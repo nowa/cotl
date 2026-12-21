@@ -368,7 +368,7 @@
     });
   });
 
-  // --- 5b. Homepage 3-Level Split Workbench & Flat Editor File Tabs ---
+  // --- 5b. Homepage 3-Level Split Workbench ---
   const railItems = Array.from(document.querySelectorAll("[data-level-select]"));
   const wbPanels = Array.from(document.querySelectorAll("[data-wb-level]"));
 
@@ -394,26 +394,6 @@
       const next =
         railItems[(idx + dir + railItems.length) % railItems.length];
       selectLevel(next.dataset.levelSelect, true);
-    });
-  });
-
-  wbPanels.forEach((panel) => {
-    const fileBtns = Array.from(panel.querySelectorAll("[data-wb-file]"));
-    const views = Array.from(panel.querySelectorAll("[data-wb-view]"));
-    const playLink = panel.querySelector("[data-wb-play]");
-    fileBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.wbFile;
-        fileBtns.forEach((b) =>
-          b.classList.toggle("is-active", b.dataset.wbFile === target),
-        );
-        views.forEach((v) => {
-          v.hidden = v.dataset.wbView !== target;
-        });
-        if (playLink && btn.dataset.playHref) {
-          playLink.setAttribute("href", btn.dataset.playHref);
-        }
-      });
     });
   });
 
