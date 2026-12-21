@@ -14,7 +14,7 @@
 4. **Mathematical Honesty in Every Figure.** Every diagram and visual motif computes something real:
    - The **8-track ECMA-10 Punched Paper Tape** (`tape.html`) encodes true 7-bit ASCII byte values plus an authentic Track-8 even-parity check bit along a golden-ratio sprocket rail.
    - The **Sub-Turing Lattice** (`lattice.html`) renders `L1 ⊂ L2 ⊂ L3` alongside Gentzen natural-deduction judgments (`Γ ⊢ e : Value` and `Γ ⊢ s : Step`).
-5. **Concentric Spatial Harmony.** Nested surfaces obey concentric curvature (`R_outer ≈ R_inner + padding`) over a strict 4-step radius scale (`--r-xs` through `--r-lg`) and 4px/8px rhythm.
+5. **Single-Frame Hairline Grids (Zero Box-in-Box Nesting).** A section has at most **one** outer rounded frame (`--r-lg`); internal regions, level rails, editor panes, spec ledgers, and side-by-side diffs divide strictly along straight `1px solid var(--rule)` hairlines and typographic rhythm—never by nesting rounded cards inside rounded cards or piling up pill tag clouds.
 6. **Zero-Friction Developer Experience (DX).**
    - Every fenced code block across the documentation offers 1-click **`Copy`** and—for runnable `cotl` examples—1-click **`▶ Try`**, sending that exact code directly into the browser's `cotl-core` + `cotl-lsp` WebAssembly IDE Playground.
    - Left documentation navigation collapses non-current sections while expanding the active document's H2 + H3 outline; mobile viewports collapse navigation into a compact top drawer so content starts immediately above the fold.

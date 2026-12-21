@@ -368,54 +368,52 @@
     });
   });
 
-  // --- 5b. Homepage Use-Case Scenario Tablist + 3-Level Strip Sync ---
-  const usecaseTabs = Array.from(document.querySelectorAll(".usecase-tab"));
-  const usecasePanels = Array.from(
-    document.querySelectorAll("[data-usecase-panel]"),
-  );
-  const levelCards = Array.from(document.querySelectorAll("[data-level-card]"));
+  // --- 5b. Homepage 3-Level Split Workbench & Flat Editor File Tabs ---
+  const railItems = Array.from(document.querySelectorAll("[data-level-select]"));
+  const wbPanels = Array.from(document.querySelectorAll("[data-wb-level]"));
 
-  const selectUsecase = (targetKey, focusTab = false) => {
-    let activeLevel = "";
-    usecaseTabs.forEach((tab) => {
-      const active = tab.dataset.usecase === targetKey;
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-      if (active) {
-        activeLevel = tab.dataset.level || "";
-        if (focusTab) tab.focus();
-      }
+  const selectLevel = (lvl, focusRail = false) => {
+    railItems.forEach((item) => {
+      const active = item.dataset.levelSelect === lvl;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-selected", String(active));
+      item.tabIndex = active ? 0 : -1;
+      if (active && focusRail) item.focus();
     });
-    usecasePanels.forEach((panel) => {
-      panel.hidden = panel.dataset.usecasePanel !== targetKey;
+    wbPanels.forEach((panel) => {
+      panel.hidden = panel.dataset.wbLevel !== lvl;
     });
-    if (activeLevel) {
-      levelCards.forEach((card) => {
-        card.classList.toggle(
-          "is-active",
-          card.dataset.levelCard === activeLevel,
-        );
-      });
-    }
   };
 
-  usecaseTabs.forEach((tab, idx) => {
-    tab.addEventListener("click", () => selectUsecase(tab.dataset.usecase));
-    tab.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  railItems.forEach((item, idx) => {
+    item.addEventListener("click", () => selectLevel(item.dataset.levelSelect));
+    item.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
-      const dir = e.key === "ArrowRight" ? 1 : -1;
+      const dir = e.key === "ArrowDown" ? 1 : -1;
       const next =
-        usecaseTabs[(idx + dir + usecaseTabs.length) % usecaseTabs.length];
-      selectUsecase(next.dataset.usecase, true);
+        railItems[(idx + dir + railItems.length) % railItems.length];
+      selectLevel(next.dataset.levelSelect, true);
     });
   });
 
-  levelCards.forEach((card) => {
-    card.addEventListener("click", () => {
-      if (card.dataset.levelTarget) {
-        selectUsecase(card.dataset.levelTarget);
-      }
+  wbPanels.forEach((panel) => {
+    const fileBtns = Array.from(panel.querySelectorAll("[data-wb-file]"));
+    const views = Array.from(panel.querySelectorAll("[data-wb-view]"));
+    const playLink = panel.querySelector("[data-wb-play]");
+    fileBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.wbFile;
+        fileBtns.forEach((b) =>
+          b.classList.toggle("is-active", b.dataset.wbFile === target),
+        );
+        views.forEach((v) => {
+          v.hidden = v.dataset.wbView !== target;
+        });
+        if (playLink && btn.dataset.playHref) {
+          playLink.setAttribute("href", btn.dataset.playHref);
+        }
+      });
     });
   });
 
