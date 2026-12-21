@@ -1,9 +1,9 @@
 ---
 title: "cotl"
-description: "cotl is an open-source language between static data and unbounded code: statically auditable, structurally terminating at Levels 1 and 2, and built for everyday scripts and agent workflows."
+description: "A lightweight, embeddable language for everyday scripts, event daemons, and AI agent workflows—where every side effect is known before it runs."
 ---
 
-**cotl** (pronounced "cottle") is an open-source programming language (`MIT OR Apache-2.0`) for the logic that lies between static data and an unbounded general-purpose language: instant conditions, multi-step interactive actions with retries and clean-up, durable event and clock rules, and everyday scripts that orchestrate programs and files.
+**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and AI agent workflows—where every external side effect is known and auditable before step one runs.
 
 Originally created for [cotty](https://nowa.im/cotty/)—the native terminal, cross-machine session multiplexer, and programmable session kernel—`cotl` names nothing of any host in its grammar and stands on its own across Linux, macOS, and WebAssembly.
 

@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f2f2ee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)">
-<title>{{ if .IsHome }}cotl · {{ site.Params.tagline }}{{ else }}{{ .Title }} · cotl{{ end }}</title>
+<title>{{ if .IsHome }}{{ site.Params.homeTitle }}{{ else }}{{ .Title }} · cotl{{ end }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
-<meta property="og:title" content="{{ if .IsHome }}cotl · {{ site.Params.tagline }}{{ else }}{{ .Title }} · cotl{{ end }}">
+<meta property="og:title" content="{{ if .IsHome }}{{ site.Params.homeTitle }}{{ else }}{{ .Title }} · cotl{{ end }}">
 <meta property="og:description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
 <meta property="og:type" content="{{ if .IsPage }}article{{ else }}website{{ end }}">
 <link rel="canonical" href="{{ .Permalink }}">

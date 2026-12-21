@@ -14,8 +14,9 @@ buildFuture = true
   weight = 1
   contentDir = "../docs/en"
   [languages.en.params]
-    tagline = "The language between static data and unbounded code"
-    description = "cotl is an open-source language where values and effectful steps never mix: statically auditable, structurally terminating at Levels 1 and 2, and ready for everyday scripts with cotl run."
+    homeTitle = "The cotl Programming Language · Auditable Scripting & Automation"
+    tagline = "Auditable Scripting & Automation"
+    description = "A lightweight, embeddable language for everyday scripts, event daemons, and AI agent workflows—where every side effect is known before it runs."
 
 [languages.zh]
   label = "中文"
@@ -23,8 +24,9 @@ buildFuture = true
   weight = 2
   contentDir = "../docs/zh"
   [languages.zh.params]
-    tagline = "介于静态数据与无约束代码之间的可审计语言"
-    description = "cotl 是一门将纯值计算与外部动作步骤从语法上严格隔离的开源语言：运行前静态穷举副作用，第 1、2 级从结构上保证终止，同时通过 cotl run 优雅承载日常工程脚本。"
+    homeTitle = "cotl 编程语言 · 运行前可静态审计的脚本与自动化"
+    tagline = "运行前可静态审计的脚本与自动化语言"
+    description = "一门轻量、可嵌入的脚本与自动化语言，面向日常脚本、常驻规则与 Agent 工作流，在运行前即可静态看清每一步外部副作用。"
 
 [frontmatter]
   date = ["created"]
