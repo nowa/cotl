@@ -7,6 +7,8 @@
 
 #![deny(unsafe_code)]
 
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use cotl_core::{
@@ -14,6 +16,7 @@ use cotl_core::{
     Record, SaidPlace, Time, Tried, Used, Value, action_heads, laid_out, load, ops, read_value,
     said,
 };
+use cotl_lsp::{Server, Tool};
 
 const PACK_CLOCK: &str = include_str!("../../std/packs/clock.json");
 const PACK_ENV: &str = include_str!("../../std/packs/env.json");
@@ -637,6 +640,15 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
             }
         });
 
+        root.key("single_fixes").array(|arr| {
+            for finding in &findings {
+                match finding.fixed(source) {
+                    Some(patched) => arr.item().str(&patched),
+                    None => arr.item().null(),
+                }
+            }
+        });
+
         if fix_count > 0 {
             root.key("fixed").str(&working);
         } else {
@@ -729,6 +741,113 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
     json.finish()
 }
 
+#[derive(Debug)]
+struct WasmLspTool {
+    mode: String,
+}
+
+impl Files for WasmLspTool {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+        let trimmed = path.trim_start_matches('/');
+        VirtualFiles.used(from, trimmed)
+    }
+}
+
+impl Tool for WasmLspTool {
+    fn host(&mut self, _path: Option<&Path>, source: &str) -> (Rc<Host>, Option<Box<Finding>>) {
+        let selected = resolve_host(&self.mode, source);
+        (Rc::new(selected.host), None)
+    }
+
+    fn known_as(&self, path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    fn entries(&mut self, folder: &Path, most: usize) -> Vec<(String, bool)> {
+        let dir = folder.to_string_lossy();
+        let items: &[(&str, bool)] = match dir.as_ref() {
+            "/" => &[("playground.cotl", false), ("lib", true)],
+            "/lib" => &[("pictures.cotl", false), ("ver.cotl", false)],
+            _ => &[],
+        };
+        items
+            .iter()
+            .take(most)
+            .map(|(name, is_dir)| ((*name).to_owned(), *is_dir))
+            .collect()
+    }
+
+    fn text(&mut self, path: &Path, most: u64) -> Option<String> {
+        let rel = path.to_string_lossy();
+        let trimmed = rel.trim_start_matches('/');
+        let used = VirtualFiles.used("", trimmed).ok()?;
+        (used.text.len() as u64 <= most).then_some(used.text)
+    }
+}
+
+/// Runs `cotl-lsp` (`textDocument/hover` and optional `textDocument/completion`)
+/// at 0-based `(line, character)` on the active Playground buffer.
+#[must_use]
+pub fn lsp_inspect(
+    source: &str,
+    mode: &str,
+    line0: u32,
+    col0: u32,
+    want_completion: bool,
+) -> String {
+    let tool = WasmLspTool {
+        mode: if mode.is_empty() {
+            "auto".to_owned()
+        } else {
+            mode.to_owned()
+        },
+    };
+    let mut server = Server::new(tool);
+    let _ = server
+        .take(br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"rootUri":"file:///"}}"#);
+    let _ = server.take(br#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
+
+    let mut escaped_src = String::with_capacity(source.len() + 16);
+    write_escaped(&mut escaped_src, source);
+    let open_msg = format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":\
+         {{\"textDocument\":{{\"uri\":\"file:///playground.cotl\",\"languageId\":\"cotl\",\
+         \"version\":1,\"text\":{escaped_src}}}}}}}"
+    );
+    let _ = server.take(open_msg.as_bytes());
+
+    let hover_req = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/hover\",\"params\":\
+         {{\"textDocument\":{{\"uri\":\"file:///playground.cotl\"}},\"position\":\
+         {{\"line\":{line0},\"character\":{col0}}}}}}}"
+    );
+    let hover_resp = server.take(hover_req.as_bytes());
+
+    let comp_resp = if want_completion {
+        let comp_req = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/completion\",\"params\":\
+             {{\"textDocument\":{{\"uri\":\"file:///playground.cotl\"}},\"position\":\
+             {{\"line\":{line0},\"character\":{col0}}}}}}}"
+        );
+        server.take(comp_req.as_bytes())
+    } else {
+        Vec::new()
+    };
+
+    let mut json = Json::with_capacity(1024);
+    json.object(|root| {
+        match hover_resp.iter().rfind(|m| m.contains("\"id\":")) {
+            Some(raw) => root.key("hover").raw(raw),
+            None => root.key("hover").null(),
+        }
+        match comp_resp.iter().rfind(|m| m.contains("\"id\":")) {
+            Some(raw) => root.key("completion").raw(raw),
+            None => root.key("completion").null(),
+        }
+    });
+    json.finish()
+}
+
 /// Safe, pointer-width-agnostic WebAssembly linear-memory ABI.
 ///
 /// Reuses thread-local input and output buffers so callers never reconstruct raw
@@ -781,6 +900,40 @@ pub mod ffi {
                 .and_then(|s| std::str::from_utf8(s).ok())
                 .unwrap_or("");
             super::analyze(src, mode, assumes)
+        });
+
+        OUTPUT.with(|cell| {
+            let mut out = cell.borrow_mut();
+            out.clear();
+            out.extend_from_slice(json.as_bytes());
+            out.len()
+        })
+    }
+
+    /// Runs [`super::lsp_inspect`] over `[0..src_len]` and `[src_len..src_len+mode_len]`
+    /// of the input buffer at 0-based `(line0, col0)` and stores the UTF-8 JSON result
+    /// in the reusable output buffer, returning its byte length.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn wasm_lsp_buffered(
+        src_len: usize,
+        mode_len: usize,
+        line0: u32,
+        col0: u32,
+        want_completion: u32,
+    ) -> usize {
+        let json = INPUT.with(|cell| {
+            let buf = cell.borrow();
+            let end_mode = src_len.saturating_add(mode_len);
+            let src = buf
+                .get(..src_len)
+                .and_then(|s| std::str::from_utf8(s).ok())
+                .unwrap_or("");
+            let mode = buf
+                .get(src_len..end_mode)
+                .and_then(|s| std::str::from_utf8(s).ok())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("auto");
+            super::lsp_inspect(src, mode, line0, col0, want_completion != 0)
         });
 
         OUTPUT.with(|cell| {
@@ -941,5 +1094,20 @@ action name_tab() {
         let _ = parse_json(&out_cotty);
         assert!(out_cotty.contains("\"ok\": true"), "{out_cotty}");
         assert!(out_cotty.contains("tab.rename"), "{out_cotty}");
+    }
+
+    #[test]
+    fn lsp_inspect_serves_hover_and_dot_completions() {
+        let src = "action main() {\n  file.\n}\nfn stem(p) = path.stem(p)\n";
+        let comp = lsp_inspect(src, "level3", 1, 7, true);
+        let _ = parse_json(&comp);
+        assert!(
+            comp.contains("file.copy") || comp.contains("copy"),
+            "{comp}"
+        );
+
+        let hov = lsp_inspect(src, "level3", 3, 21, false);
+        let _ = parse_json(&hov);
+        assert!(hov.contains("path.stem"), "{hov}");
     }
 }

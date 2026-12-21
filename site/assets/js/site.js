@@ -282,6 +282,36 @@
     });
   });
 
+  // --- 5b. Homepage Use-Case Scenario Tablist (ARIA + Keyboard Arrows) ---
+  const usecaseTabs = Array.from(document.querySelectorAll(".usecase-tab"));
+  const usecasePanels = Array.from(
+    document.querySelectorAll("[data-usecase-panel]"),
+  );
+
+  const selectUsecase = (targetKey, focusTab = false) => {
+    usecaseTabs.forEach((tab) => {
+      const active = tab.dataset.usecase === targetKey;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && focusTab) tab.focus();
+    });
+    usecasePanels.forEach((panel) => {
+      panel.hidden = panel.dataset.usecasePanel !== targetKey;
+    });
+  };
+
+  usecaseTabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => selectUsecase(tab.dataset.usecase));
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      const dir = e.key === "ArrowRight" ? 1 : -1;
+      const next =
+        usecaseTabs[(idx + dir + usecaseTabs.length) % usecaseTabs.length];
+      selectUsecase(next.dataset.usecase, true);
+    });
+  });
+
   // --- 6. Search Dialog (Cmd/Ctrl+K or `/`) ---
   const dialog = document.getElementById("search-dialog");
   const openBtn = document.getElementById("search-open");
@@ -399,8 +429,10 @@
     }
   });
 
-  // --- 7. Right Table-of-Contents Scrollspy ---
-  const tocLinks = Array.from(document.querySelectorAll(".docs-toc nav a"));
+  // --- 7. Active Document H2/H3 Outline Scrollspy ---
+  const tocLinks = Array.from(
+    document.querySelectorAll(".sidebar-subtoc nav a, .docs-toc nav a"),
+  );
   if (tocLinks.length > 0 && "IntersectionObserver" in window) {
     const map = new Map();
     for (const link of tocLinks) {

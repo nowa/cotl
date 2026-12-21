@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 cotl-core = { path = "../core" }
+cotl-lsp = { path = "../lsp" }
 
 [lints]
 workspace = true

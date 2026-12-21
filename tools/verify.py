@@ -647,11 +647,17 @@ def check_built_site(errors: list[str]) -> int:
         errors.append("Missing `site/public/wasm/cotl_wasm.wasm`")
     else:
         head = wasm.read_bytes()[:8]
-        size = wasm.stat().st_size
+        raw_bytes = wasm.read_bytes()
+        size = len(raw_bytes)
+        gz_size = len(gzip.compress(raw_bytes, compresslevel=9))
         if head != b"\x00asm\x01\x00\x00\x00":
             errors.append(f"Invalid core WebAssembly header in {wasm}: {head!r}")
-        if size > 1_048_576:
-            errors.append(f"cotl_wasm.wasm is unstripped ({size} bytes > 1 MiB budget)")
+        if size > 1_258_291:
+            errors.append(f"cotl_wasm.wasm exceeds 1.2 MiB raw budget ({size} bytes)")
+        if gz_size > 524_288:
+            errors.append(
+                f"cotl_wasm.wasm exceeds 512 KiB gzip budget ({gz_size} bytes)"
+            )
 
     for idx_rel in ("search.json", "zh/search.json"):
         idx_path = PUBLIC_DIR / idx_rel

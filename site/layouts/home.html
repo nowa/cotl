@@ -5,16 +5,16 @@
 <main id="main" class="home-canvas">
 
   <!-- =====================================================================
-       STAGE 1 · SPLIT ARCHITECTURAL MASTHEAD (5fr Pitch : 7fr Live X-Ray)
+       SECTION 1 · HERO — WHAT COTL IS, CORE VALUE & PRE-FLIGHT PROOF
        ===================================================================== -->
   <section class="masthead-grid" aria-labelledby="hero-heading">
-    <!-- Left Tile: Sculptural Two-Tone Pitch -->
+    <!-- Left Tile: Clear Developer Value Proposition -->
     <div class="bento-tile masthead-pitch">
       <div class="pitch-top">
         <div class="pitch-tag">
           <span class="dot-v" aria-hidden="true"></span>
           <span class="dot-s" aria-hidden="true"></span>
-          <span>{{ if $zh }}V ∩ S = ∅ · MIT / Apache-2.0{{ else }}V ∩ S = ∅ · MIT / Apache-2.0{{ end }}</span>
+          <span>{{ if $zh }}工程自动化与脚本语言 · MIT / Apache-2.0{{ else }}Automation &amp; Scripting Language · MIT / Apache-2.0{{ end }}</span>
         </div>
         {{ partial "tape.html" . }}
       </div>
@@ -22,25 +22,27 @@
       <div class="pitch-body">
         <h1 class="tone-h1" id="hero-heading">
           {{ if $zh }}
-            未运行，先知晓一切。<br>
-            <span class="tone-muted">为 </span><span
-              class="phrase-slot"
-              id="phrase-slot"
-              tabindex="0"
-              role="button"
-              title="点击切换场景"
-              data-phrases='["日常工程脚本","多 Agent 编排","跨重启常驻规则","40ns 按键热路径","运行前安全审计"]'>日常工程脚本</span><span class="tone-muted"> 而生的语言。</span>
+            写日常脚本、常驻规则与 Agent 工作流，<br>
+            <span class="tone-muted">运行前看清每一步外部操作。</span>
           {{ else }}
-            Code that tells before it runs.<br>
-            <span class="tone-muted">The language for </span><span
-              class="phrase-slot"
-              id="phrase-slot"
-              tabindex="0"
-              role="button"
-              title="Click to cycle domains"
-              data-phrases='["everyday scripts.","coding agents.","durable daemons.","40ns key policies.","pre-flight audits."]'>everyday scripts.</span>
+            Write everyday scripts, event daemons, and agent workflows—<br>
+            <span class="tone-muted">and see every side effect before running.</span>
           {{ end }}
         </h1>
+
+        <p class="hero-lead">
+          {{ if $zh }}
+            <code>cotl</code> 源自终端环境 <a href="{{ $cottyURL }}" target="_blank" rel="noopener">cotty ↗</a>，用来替代易碎的 Bash、<code>justfile</code>、定时巡检脚本与 YAML 字符串模板。在执行第一条系统调用之前，编译器就会校验全部类型与内联测试、列出所有进程和文件副作用清单，并支持零风险 <code>--dry</code> 空跑。
+          {{ else }}
+            Born in the <a href="{{ $cottyURL }}" target="_blank" rel="noopener">cotty ↗</a> terminal, <code>cotl</code> replaces fragile Bash, <code>justfile</code>s, cron glue, and YAML string templates. Before executing a single syscall, the compiler verifies types and inline tests, prints a complete manifest of process and file effects, and dry-runs every branch safely.
+          {{ end }}
+        </p>
+
+        <div class="hero-proof-pills">
+          <span class="proof-pill"><strong class="is-rose">cotl effects</strong> {{ if $zh }}运行前穷举外部命令与读写{{ else }}Static side-effect manifest{{ end }}</span>
+          <span class="proof-pill"><strong class="is-blue">argv + --help</strong> {{ if $zh }}零引号注入 · 签名即 CLI{{ else }}Zero shell-quoting bugs{{ end }}</span>
+          <span class="proof-pill"><strong class="is-blue">--dry --assume</strong> {{ if $zh }}不碰系统模拟测试全部分支{{ else }}Zero-syscall branch dry-run{{ end }}</span>
+        </div>
 
         <div class="install-capsule">
           <code><span class="prompt">$</span>cargo install --git {{ $repoURL }} cotl</code>
@@ -51,50 +53,50 @@
 
         <div class="cta-row">
           <a class="btn-disc" href="{{ ("playground/" | relLangURL) }}">
-            <span class="btn-disc-icon" aria-hidden="true">→</span>
-            <span>{{ if $zh }}打开 Playground{{ else }}Open Playground{{ end }}</span>
+            <span class="btn-disc-icon" aria-hidden="true">▶</span>
+            <span>{{ if $zh }}打开 IDE Playground 试跑{{ else }}Open IDE Playground{{ end }}</span>
           </a>
           <a class="btn-pill" href="{{ ("docs/language/" | relLangURL) }}">
-            {{ if $zh }}一页读完语法{{ else }}1-Page Spec{{ end }}
+            {{ if $zh }}1 页读完语法{{ else }}1-Page Language Spec{{ end }}
           </a>
-          <a class="btn-pill" href="{{ $cottyURL }}" target="_blank" rel="noopener">
-            {{ if $zh }}源自 cotty ↗{{ else }}Born in cotty ↗{{ end }}
+          <a class="btn-pill" href="#usecases">
+            {{ if $zh }}查看四大适用场景 ↓{{ else }}See 4 Use Cases ↓{{ end }}
           </a>
         </div>
       </div>
     </div>
 
-    <!-- Right Tile: Atmospheric Obsidian Window + Static Effect X-Ray HUD -->
-    <div class="dark-stage masthead-stage" aria-label="{{ if $zh }}cotl 静态副作用透视示意{{ else }}cotl static effect X-ray preview{{ end }}">
+    <!-- Right Tile: Concrete Source + Pre-Flight CLI Proof Window -->
+    <div class="dark-stage masthead-stage" aria-label="{{ if $zh }}release.cotl 与运行前静态检查输出{{ else }}release.cotl and pre-flight compiler audit output{{ end }}">
       <div class="stage-grid-bg" aria-hidden="true"></div>
 
       <div class="stage-composition">
-        <!-- Floating Source Window -->
+        <!-- Source Window -->
         <div class="glass-window">
           <div class="win-bar">
             <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span>release.cotl</span>
             <span class="win-legend">
-              <span><i class="dot-v" style="display:inline-block;vertical-align:middle;margin-right:4px"></i>{{ if $zh }}纯值 V{{ else }}Value V{{ end }}</span>
-              <span><i class="dot-s" style="display:inline-block;vertical-align:middle;margin-right:4px"></i>{{ if $zh }}步骤 S{{ else }}Step S{{ end }}</span>
+              <span><i class="dot-v" style="display:inline-block;vertical-align:middle;margin-right:4px"></i>{{ if $zh }}纯计算 fn{{ else }}Pure fn{{ end }}</span>
+              <span><i class="dot-s" style="display:inline-block;vertical-align:middle;margin-right:4px"></i>{{ if $zh }}外部步骤 action{{ else }}Effectful step{{ end }}</span>
             </span>
           </div>
 
           <div class="xray-lines">
             <div class="xray-row">
               <span class="xray-code"><span class="hl-kw">action</span> <span class="hl-fn">main</span>(to: text, force: bool = <span class="hl-num">false</span>) {</span>
-              <span class="xray-badge is-blue">CLI + --help</span>
+              <span class="xray-badge is-blue">{{ if $zh }}自动 CLI + --help{{ else }}Auto CLI + --help{{ end }}</span>
             </div>
             <div class="xray-row is-step">
               <span class="xray-code">  <span class="hl-act">proc.read</span> [<span class="hl-str">"git"</span>, <span class="hl-str">"status"</span>, <span class="hl-str">"-s"</span>] <span class="hl-kw">as</span> dirty</span>
-              <span class="xray-badge is-rose">starts · ≤ 1×</span>
+              <span class="xray-badge is-rose">{{ if $zh }}argv 直传 · ≤ 1×{{ else }}starts · ≤ 1×{{ end }}</span>
             </div>
             <div class="xray-row">
               <span class="xray-code">  <span class="hl-kw">if</span> dirty != <span class="hl-str">""</span> <span class="hl-kw">and not</span> force { <span class="hl-kw">fail</span> <span class="hl-str">"uncommitted"</span> }</span>
             </div>
             <div class="xray-row is-step">
               <span class="xray-code">  <span class="hl-act">proc.run</span> [<span class="hl-str">"make"</span>, <span class="hl-str">"build"</span>] <span class="hl-kw">retry</span> <span class="hl-num">2</span> <span class="hl-kw">wait</span> <span class="hl-num">3s</span></span>
-              <span class="xray-badge is-rose">starts · ≤ 3×</span>
+              <span class="xray-badge is-rose">{{ if $zh }}内置重试 · ≤ 3×{{ else }}starts · ≤ 3×{{ end }}</span>
             </div>
             <div class="xray-row is-step">
               <span class="xray-code">  <span class="hl-act">file.copy</span> p to=<span class="hl-fn">path.join</span>(to, <span class="hl-fn">route</span>(p)) <span class="hl-kw">each</span> p <span class="hl-kw">in</span> pages</span>
@@ -105,24 +107,25 @@
             </div>
             <div class="xray-row is-val">
               <span class="xray-code"><span class="hl-kw">fn</span> <span class="hl-fn">route</span>(p) = <span class="hl-kw">if</span> <span class="hl-fn">path.stem</span>(p) == <span class="hl-str">"index"</span> <span class="hl-kw">then</span> <span class="hl-str">"index.html"</span> <span class="hl-kw">else</span> <span class="hl-fn">path.stem</span>(p)</span>
-              <span class="xray-badge is-blue">E = ∅</span>
+              <span class="xray-badge is-blue">{{ if $zh }}纯函数 · 零 I/O{{ else }}pure · 0 I/O{{ end }}</span>
             </div>
             <div class="xray-row is-val">
               <span class="xray-code"><span class="hl-kw">example</span> <span class="hl-fn">route</span>(<span class="hl-str">"public/why.html"</span>) <span class="hl-kw">gives</span> <span class="hl-str">"why"</span></span>
-              <span class="xray-badge is-blue">✓ checked</span>
+              <span class="xray-badge is-blue">{{ if $zh }}运行前自动单测{{ else }}checked pre-run{{ end }}</span>
             </div>
           </div>
         </div>
 
-        <!-- Overlapping Pre-Flight Compiler HUD -->
+        <!-- Pre-Flight Terminal Audit Card -->
         <div class="hud-card">
           <div class="hud-head">
-            <span><span style="color:#ff6ba6">$</span> cotl effects release.cotl</span>
+            <span><span style="color:#ff6ba6">$</span> cotl check release.cotl &amp;&amp; cotl effects release.cotl</span>
             <a href="{{ ("playground/?ex=release" | relLangURL) }}" class="hud-pill-ok" style="text-decoration:none">
-              {{ if $zh }}在 Playground 中试跑 →{{ else }}Run in Playground →{{ end }}
+              {{ if $zh }}▶ 在 Playground 中运行并修改 →{{ else }}▶ Run &amp; edit in Playground →{{ end }}
             </a>
           </div>
           <div class="hud-list">
+            <div style="color:#7ee787">ok: 1 file (1/1 inline examples passed)</div>
             <div>line 2 · <b>starts</b>  proc.read ["git", "status", "-s"] · at most 1</div>
             <div>line 4 · <b>starts</b>  proc.run ["make", "build"] · at most 3</div>
             <div>line 5 · <b>writes</b>  file.copy … to=…</div>
@@ -133,47 +136,392 @@
   </section>
 
   <!-- =====================================================================
-       STAGE 2 · VISUAL SPECTRUM & COUNTABLE EMPIRICAL CHARTS ("WHY COTL")
+       SECTION 2 · FOUR CONCRETE SCENARIOS & TRANSPARENT BOUNDARIES
        ===================================================================== -->
-  <section class="bento-tile bento-section" aria-labelledby="why-heading">
+  <section class="bento-tile bento-section" id="usecases" aria-labelledby="usecases-heading">
     <div class="bento-head">
       <div>
-        <span class="stage-kicker">{{ if $zh }}诞生于 cotty · 基于 10,000+ 份真实配置与脚本的测量{{ else }}Born in cotty · Measured Across 10,000+ Real Configs &amp; Scripts{{ end }}</span>
-        <h2 class="tone-h2" id="why-heading">
+        <span class="stage-kicker">{{ if $zh }}四大核心适用场景 · 与在线 Playground 一一对应{{ else }}Four Core Scenarios · Tightly Paired with the Interactive Playground{{ end }}</span>
+        <h2 class="tone-h2" id="usecases-heading">
           {{ if $zh }}
-            静态数据太弱，通用脚本太盲。<span class="tone-muted">中间缺了一格可判定的代数。</span>
+            它最适合干什么？<span class="tone-muted">一套语法覆盖四类高频工程任务。</span>
           {{ else }}
-            Data is too weak. Scripts are opaque. <span class="tone-muted">cotl fills the decidable middle.</span>
+            What is cotl best suited for? <span class="tone-muted">One language across four engineering jobs.</span>
           {{ end }}
         </h2>
       </div>
-      <a class="arrow-link" href="{{ ("why/" | relLangURL) }}">{{ if $zh }}阅读实测报告 →{{ else }}Read empirical rationale →{{ end }}</a>
+      <a class="arrow-link" href="{{ ("learn/levels/" | relLangURL) }}">{{ if $zh }}完整三级场景与选型指南 →{{ else }}Full levels &amp; scoping guide →{{ end }}</a>
+    </div>
+
+    <!-- 4-Tab Scenario Selector -->
+    <div class="usecase-tabs" role="tablist" aria-label="{{ if $zh }}四大适用场景{{ else }}Four primary use cases{{ end }}">
+      <button type="button" class="usecase-tab" role="tab" aria-selected="true" data-usecase="scripts">
+        {{ if $zh }}01 · 日常构建与运维脚本{{ else }}01 · Build, Release &amp; Ops Scripts{{ end }}
+      </button>
+      <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="tasks">
+        {{ if $zh }}02 · 多子命令并行任务集{{ else }}02 · Project Taskfiles &amp; Batches{{ end }}
+      </button>
+      <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="daemons">
+        {{ if $zh }}03 · 常驻日志与定时规则{{ else }}03 · Log, Cron &amp; Event Daemons{{ end }}
+      </button>
+      <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="agents">
+        {{ if $zh }}04 · AI Agent 护栏与应用内嵌{{ else }}04 · Agent Guardrails &amp; Embedding{{ end }}
+      </button>
+    </div>
+
+    <!-- Scenario Panel 1: Everyday Scripts -->
+    <div class="usecase-panel" data-usecase-panel="scripts">
+      <div class="usecase-grid">
+        <div class="usecase-copy">
+          <span class="level-pill is-rose">{{ if $zh }}替代易碎的 Bash 与 50–300 行胶水 Python · cotl run (Level 3){{ else }}Replaces Fragile Bash &amp; 50–300 Line Glue Python · cotl run (Level 3){{ end }}</span>
+          <h3>{{ if $zh }}写发布、打包、迁移和 CI 脚本，告别空格拆词与半途崩溃{{ else }}Write release, CI, and migration scripts without shell traps{{ end }}</h3>
+          <ul class="usecase-wins">
+            <li>
+              {{ if $zh }}
+                <strong>函数签名即 CLI：</strong><code>action main(to: text = "/srv/site", force: bool = false)</code> 自动解析命令行标志并生成 <code>--help</code>，无需手写 <code>getopts</code> 或 <code>argparse</code>。
+              {{ else }}
+                <strong>Signature = CLI:</strong> <code>action main(to: text = "/srv/site", force: bool = false)</code> automatically parses flags and prints <code>--help</code> with zero boilerplate.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>根除引号与注入漏洞：</strong><code>proc.run ["git", "tag", tag]</code> 直接传递操作系统 <code>argv</code> 数组，路径含空格、引号或通配符绝不意外展开。
+              {{ else }}
+                <strong>Zero shell-quoting bugs:</strong> <code>proc.run ["git", "tag", tag]</code> passes an exact OS <code>argv</code> vector—spaces, quotes, and globs never explode mid-run.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>自动善后与优雅重试：</strong>语法原生提供 <code>retry 3 wait 2s</code> 与 <code>defer</code>；<code>file.temp</code> 临时目录和后台子进程组在退出或 <code>Ctrl+C</code> 时自动回收。
+              {{ else }}
+                <strong>Built-in retries &amp; cleanup:</strong> First-class <code>retry 3 wait 2s</code> and <code>defer</code>; temp directories and child process groups clean up automatically on exit or <code>Ctrl+C</code>.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>上线前零风险空跑：</strong><code>cotl run --dry --assume proc.read='" M a.md"'</code> 在本地微秒级走通报错与回滚分支。
+              {{ else }}
+                <strong>Pre-flight simulation:</strong> <code>cotl run --dry --assume proc.read='" M a.md"'</code> tests failure and rollback branches in microseconds without touching disk.
+              {{ end }}
+            </li>
+          </ul>
+          <div class="usecase-actions">
+            <a class="btn-disc is-compact" href="{{ ("playground/?ex=release" | relLangURL) }}">
+              <span class="btn-disc-icon" aria-hidden="true">▶</span>
+              <span>{{ if $zh }}在 Playground 中调试此脚本 (可故意改错体验诊断){{ else }}Debug this script in Playground{{ end }}</span>
+            </a>
+            <a class="arrow-link" href="{{ ("hosts/run/" | relLangURL) }}">{{ if $zh }}阅读 cotl run 手册 →{{ else }}cotl run docs →{{ end }}</a>
+          </div>
+        </div>
+
+        <div class="usecase-code">
+          <div class="diff-head">
+            <strong>release.cotl</strong>
+            <span class="diff-tag-good">$ cotl run release.cotl --to /var/www</span>
+          </div>
+          <pre class="cotl-static"><code># Builds the static pages and copies them to the target directory.
+action main(to: text = "/srv/site", force: bool = false) {
+  proc.read ["git", "status", "--porcelain"] as changed
+  if changed != "" and not force {
+    script.fail "there are uncommitted changes (pass --force)"
+  }
+  proc.run ["make", "build"]
+  for page in file.glob("public/*.html") {
+    file.copy from=page to=path.join(to, served(page))
+  }
+  out.print f"deployed to {to}"
+}
+
+fn served(page) =
+  if path.stem(page) == "index" then "index.html" else path.stem(page)
+
+example served("public/why.html") gives "why"</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Panel 2: Taskfiles & Parallel Batches -->
+    <div class="usecase-panel" data-usecase-panel="tasks" hidden>
+      <div class="usecase-grid">
+        <div class="usecase-copy">
+          <span class="level-pill is-rose">{{ if $zh }}替代 justfile / Makefile / xargs 批处理 · cotl run (Level 3){{ else }}Replaces justfile / Makefile / xargs Pipelines · cotl run (Level 3){{ end }}</span>
+          <h3>{{ if $zh }}一个 tasks.cotl 统一仓库命令，自带类型检查、模块复用与多核并发{{ else }}One typed taskfile for your repo with inline tests and multicore workers{{ end }}</h3>
+          <ul class="usecase-wins">
+            <li>
+              {{ if $zh }}
+                <strong>省略 <code>main</code> 即多子命令工具：</strong>文件内每个公开 <code>action</code> 自动成为子命令，执行 <code>cotl run tasks.cotl</code> 自动打印命令清单与文档注释。
+              {{ else }}
+                <strong>Omit <code>main</code> for subcommands:</strong> Every public <code>action</code> becomes a typed CLI subcommand; running <code>cotl run tasks.cotl</code> lists all commands and doc comments.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>一行开启多核工作池：</strong><code>each p in todo parallel 4</code> 按指定并发度调度外部程序，任一任务失败立即取消剩余队列并干净回收子进程。
+              {{ else }}
+                <strong>1-line worker pools:</strong> <code>each p in todo parallel 4</code> schedules commands across cores and cleanly cancels sibling jobs on first failure.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong><code>use</code> 模块化与 <code>example</code> 内联单测：</strong>把路径计算、版本解析抽进纯函数库，每次运行前自动执行紧贴函数的 <code>example</code> 断言。
+              {{ else }}
+                <strong><code>use</code> modules &amp; <code>example</code> tests:</strong> Extract pure helpers into shared <code>.cotl</code> files with inline <code>example</code> assertions verified before every run.
+              {{ end }}
+            </li>
+          </ul>
+          <div class="usecase-actions">
+            <a class="btn-disc is-compact" href="{{ ("playground/?ex=parallel" | relLangURL) }}">
+              <span class="btn-disc-icon" aria-hidden="true">▶</span>
+              <span>{{ if $zh }}在 Playground 中体验 parallel 4 任务集{{ else }}Try parallel 4 taskfile in Playground{{ end }}</span>
+            </a>
+            <a class="arrow-link" href="{{ ("learn/moving/" | relLangURL) }}">{{ if $zh }}查看 justfile 迁移对照 →{{ else }}justfile migration guide →{{ end }}</a>
+          </div>
+        </div>
+
+        <div class="usecase-code">
+          <div class="diff-head">
+            <strong>thumbnails.cotl</strong>
+            <span class="diff-tag-good">$ cotl run thumbnails.cotl thumbnails --width 1200</span>
+          </div>
+          <pre class="cotl-static"><code>use "lib/pictures.cotl" as pictures
+
+# Resizes pictures that have no thumbnail yet, four at a time.
+action thumbnails(folder = "photos", width: int = 800) {
+  let todo = [
+    p for p in file.glob(path.join(folder, "*.jpg"))
+    where not file.exists(pictures.small(p))
+  ]
+  proc.run ["convert", p, "-resize", text(width), pictures.small(p)] each p in todo parallel 4
+  out.print f"{len(todo)} thumbnails generated"
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Panel 3: Event & Timer Daemons -->
+    <div class="usecase-panel" data-usecase-panel="daemons" hidden>
+      <div class="usecase-grid">
+        <div class="usecase-copy">
+          <span class="level-pill is-rose">{{ if $zh }}替代零散 crontab + systemd 循环脚本 · cotl serve (Level 2 + --state){{ else }}Replaces Ad-Hoc Crontabs &amp; Shell Loops · cotl serve (Level 2 + --state){{ end }}</span>
+          <h3>{{ if $zh }}写日志盯盘、定时巡检与告警守护，语法保证永不死循环、重启不丢状态{{ else }}Log watchers and timer daemons that never hang and survive restarts{{ end }}</h3>
+          <ul class="usecase-wins">
+            <li>
+              {{ if $zh }}
+                <strong>单次触发结构性必停：</strong>第 2 级在语法层禁止无界 <code>while</code> 与递归，编译器从结构上保证每条事件处理必在有限步内结束，绝不卡死守护进程。
+              {{ else }}
+                <strong>Guaranteed to halt per event:</strong> Level 2 forbids unbounded <code>while</code> and recursion, proving syntactically that no handler can ever spin forever.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>内置持续防抖与队列背压：</strong>直接用 <code>held 2m</code>（状态持续满 2 分钟才触发）、<code>every 15m</code> 冷却节流与 <code>mode queue 20</code> 控制并发洪峰。
+              {{ else }}
+                <strong>First-class temporal &amp; queue controls:</strong> Express <code>held 2m</code> debounce, <code>every 15m</code> cooldowns, and <code>mode queue 20</code> backpressure without state-machine spaghetti.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>跨重启无缝续跑 (<code>--state</code>)：</strong><code>keep</code> 变量与正在倒计时的等待点以源码行列坐标落盘，服务重启后精准接续剩余等待时长。
+              {{ else }}
+                <strong>Restart-proof state (<code>--state</code>):</strong> <code>keep</code> variables and in-flight <code>held</code> timers serialize as source coordinates and resume cleanly after a reboot.
+              {{ end }}
+            </li>
+          </ul>
+          <div class="usecase-actions">
+            <a class="btn-disc is-compact" href="{{ ("playground/?ex=journal" | relLangURL) }}">
+              <span class="btn-disc-icon" aria-hidden="true">▶</span>
+              <span>{{ if $zh }}在 Playground 中模拟日志流 (试试写死循环看拦截){{ else }}Simulate journal stream in Playground{{ end }}</span>
+            </a>
+            <a class="arrow-link" href="{{ ("hosts/serve/" | relLangURL) }}">{{ if $zh }}阅读 cotl serve 手册 →{{ else }}cotl serve docs →{{ end }}</a>
+          </div>
+        </div>
+
+        <div class="usecase-code">
+          <div class="diff-head">
+            <strong>journal.cotl</strong>
+            <span class="diff-tag-good">$ cotl serve journal.cotl --state /var/lib/cotl --lines journal -- journalctl -f -o json</span>
+          </div>
+          <pre class="cotl-static"><code>place serve lines journal
+
+keep alerts = 0
+
+# Sends an alert on priority 0..3 journal lines (at most 20 queued).
+on journal mode queue 20 when event.PRIORITY in ["0", "1", "2", "3"] {
+  set alerts = alerts + 1
+  proc.run ["notify-send", "--", event.SYSLOG_IDENTIFIER ?? "journal", event.MESSAGE]
+}
+
+on clock.tick 1h {
+  out.print f"{clock.now}: watching journal ({alerts} alerts)"
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Panel 4: AI Agent Guardrails & Host Embedding -->
+    <div class="usecase-panel" data-usecase-panel="agents" hidden>
+      <div class="usecase-grid">
+        <div class="usecase-copy">
+          <span class="level-pill is-blue">{{ if $zh }}替代 YAML 模板拼凑与高危内嵌脚本 · cotty &amp; JSON Pack (Level 1 &amp; 2){{ else }}Replaces YAML String Templates &amp; Unsafe Embedded Lua/JS · Level 1 &amp; 2{{ end }}</span>
+          <h3>{{ if $zh }}给 AI Agent 和宿主应用一套零样本会写、人类一秒能审计的自动化层{{ else }}Give AI agents and host apps a language people can audit in one glance{{ end }}</h3>
+          <ul class="usecase-wins">
+            <li>
+              {{ if $zh }}
+                <strong>AI 一次写对，执行前先亮底牌：</strong>整门语言仅 1 页规范（零样本 Agent 实测一次通过率 <code>40/40</code>）；运行前用 <code>cotl effects</code> 即可向用户展示精确权限卡片。
+              {{ else }}
+                <strong>40/40 zero-shot AI accuracy + pre-run audit:</strong> Fits on a 1-page spec; run <code>cotl effects</code> on agent-authored scripts to show users every action before approving.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>38 纳秒纯值热路径 (Level 1)：</strong>挂载在键盘快捷键或路由策略时，编译器彻底剥夺一切 I/O 能力，在 <a href="{{ $cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue)">cotty ↗</a> 客户端本地 ~38 ns 完成求值。
+              {{ else }}
+                <strong>38ns pure-value hot path (Level 1):</strong> Strip all I/O at compile time for keybindings and routing predicates—evaluates in ~38ns locally inside <a href="{{ $cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue)">cotty ↗</a>.
+              {{ end }}
+            </li>
+            <li>
+              {{ if $zh }}
+                <strong>任意语言通过 JSON 即可嵌入：</strong>无需绑定 C ABI，写一份 JSON 能力包（<code>--pack</code>）声明你的应用允许读取哪些事实、调用哪些动作，即可把 <code>cotl</code> 嵌入 Go / Rust / Python 程序。
+              {{ else }}
+                <strong>Embed in any language via JSON packs:</strong> Declare allowed facts and actions in a JSON Schema pack (<code>--pack</code>)—no C FFI required for Go, Python, or Rust hosts.
+              {{ end }}
+            </li>
+          </ul>
+          <div class="usecase-actions">
+            <a class="btn-disc is-compact" href="{{ ("playground/?ex=cotty" | relLangURL) }}">
+              <span class="btn-disc-icon" aria-hidden="true">▶</span>
+              <span>{{ if $zh }}体验 cotty 终端与 Agent 规则{{ else }}Try cotty &amp; agent rules{{ end }}</span>
+            </a>
+            <a class="btn-pill is-compact" href="{{ ("playground/?ex=autofix" | relLangURL) }}">
+              {{ if $zh }}💡 体验 AI 常见误写一键修复{{ else }}💡 Try AI Quick-Fix Demo{{ end }}
+            </a>
+          </div>
+        </div>
+
+        <div class="usecase-code">
+          <div class="diff-head">
+            <strong>cotty.cotl</strong>
+            <span class="diff-tag-good">place cotty · Level 2 + keeps</span>
+          </div>
+          <pre class="cotl-static"><code>place cotty
+
+# Prompts for a name and renames the focused tab; exits quietly on Esc.
+action name_tab() {
+  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
+  tab.rename name=chosen
+}
+
+# Notifies when a background agent has waited 2 minutes uninterrupted.
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision"
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Honest Engineering Scope Table: When to Choose cotl vs Rust / Go / Python -->
+    <div class="boundary-strip">
+      <div class="bento-tile boundary-box">
+        <span class="card-kicker is-blue">{{ if $zh }}✓ 首选 cotl 的最佳适用区{{ else }}✓ Best Fit — Reach for cotl{{ end }}</span>
+        <ul class="scope-list">
+          <li>{{ if $zh }}<strong>10–500 行构建、发布、部署与运维脚本</strong> — 需要参数解析、重试清理、零拆词注入与上线前 <code>--dry</code> 演练。{{ else }}<strong>10–500 line build, release &amp; ops scripts</strong> — typed CLI flags, retries, automatic cleanup, and <code>--dry</code> testing.{{ end }}</li>
+          <li>{{ if $zh }}<strong>仓库多子命令任务集</strong> — 替代 <code>Makefile</code> / <code>justfile</code>，带跨平台路径处理、内联单测与 <code>parallel N</code> 并发。{{ else }}<strong>Project taskfiles</strong> — replacing <code>justfile</code> / <code>Makefile</code> with typed subcommands, inline tests, and <code>parallel N</code>.{{ end }}</li>
+          <li>{{ if $zh }}<strong>常驻日志流监控、定时巡检与通知守护</strong> — 需要结构性必停与重启后状态不丢（<code>cotl serve --state</code>）。{{ else }}<strong>Log, cron &amp; webhook daemons</strong> — guaranteed-halting event rules that survive restarts (<code>cotl serve --state</code>).{{ end }}</li>
+          <li>{{ if $zh }}<strong>AI Agent 生成的工作流与宿主软件配置/插件层</strong> — 人类必须在运行前通过 <code>cotl effects</code> 审查全部副作用。{{ else }}<strong>AI-authored workflows &amp; app config/plugin layers</strong> — where humans audit exact permissions via <code>cotl effects</code> before running.{{ end }}</li>
+        </ul>
+      </div>
+
+      <div class="bento-tile boundary-box">
+        <span class="card-kicker is-rose">{{ if $zh }}→ 明确边界：什么时候交给 Rust / Go / Python{{ else }}→ Honest Boundary — When to Use Rust / Go / Python{{ end }}</span>
+        <ul class="scope-list">
+          <li>{{ if $zh }}<strong>CPU 密集型数值/矩阵计算与复杂内存算法</strong> — 请用 Rust / C / Python 原生库实现计算二进制，再用 <code>cotl</code> 在外层编排调度。{{ else }}<strong>Heavy numerical/matrix compute &amp; custom data structures</strong> — write the kernel in Rust/C/Python and orchestrate it from <code>cotl</code>.{{ end }}</li>
+          <li>{{ if $zh }}<strong>底层二进制网络协议与高并发 Socket 服务端</strong> — <code>cotl</code> 专注于编排进程、文件与结构化事件流，而非编写字节流服务器。{{ else }}<strong>Binary wire protocols &amp; high-concurrency socket servers</strong> — <code>cotl</code> orchestrates processes, files, and JSON streams, not raw sockets.{{ end }}</li>
+          <li>{{ if $zh }}<strong>万行级大型业务应用与复杂自定义代数数据类型</strong> — <code>cotl</code> 刻意保持一页纸的轻量值类型（数、文本、布尔、时长、时刻、列表、记录）。{{ else }}<strong>10,000+ line domain systems &amp; deep type hierarchies</strong> — <code>cotl</code> intentionally keeps a small 1-page set of transparent data types.{{ end }}</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       SECTION 3 · SOLID TECHNICAL & EMPIRICAL FOUNDATION ("HOW IT WORKS")
+       ===================================================================== -->
+  <section class="bento-tile bento-section" id="foundation" aria-labelledby="why-heading">
+    <div class="bento-head">
+      <div>
+        <span class="stage-kicker">{{ if $zh }}扎实底层支撑 · 为什么 Bash / Python / YAML 做不到这些保证？{{ else }}Solid Technical Proof · Why Bash, Python &amp; YAML Cannot Guarantee This{{ end }}</span>
+        <h2 class="tone-h2" id="why-heading">
+          {{ if $zh }}
+            靠编译器铁律保证，而非人工小心。<span class="tone-muted">三项底层设计与万份仓库实测。</span>
+          {{ else }}
+            Enforced by compiler structure, not discipline. <span class="tone-muted">Three invariants and 10,000+ measured repos.</span>
+          {{ end }}
+        </h2>
+      </div>
+      <a class="arrow-link" href="{{ ("why/" | relLangURL) }}">{{ if $zh }}阅读完整设计与实测报告 →{{ else }}Read full design &amp; empirical study →{{ end }}</a>
+    </div>
+
+    <!-- 3 Concrete Architectural Pillars Backing the Value -->
+    <div class="foundation-3">
+      <div class="foundation-card">
+        <span class="card-kicker is-blue">{{ if $zh }}基石 01 · 为什么能静态穷举全部副作用？{{ else }}Pillar 01 · How Static Effect Audits Are Exact{{ end }}</span>
+        <h3>{{ if $zh }}纯函数 <code>fn</code> 与具名动作 <code>action</code> 语法级隔离{{ else }}Syntactic Separation of Pure <code>fn</code> and Literal <code>action</code>s{{ end }}</h3>
+        <p>
+          {{ if $zh }}
+            在 Python 或 Shell 中，任意函数深处都可能调用 <code>os.system</code> 或用字符串动态拼出命令名，受莱斯定理限制无法在运行前穷举。<code>cotl</code> 在语法上规定：<strong><code>fn</code> 内严禁调用任何 <code>action</code></strong>，且每一次外部调用都必须是源码中写明的具名动作（无 <code>eval</code>、无动态函数指针）。因此调用图在编译期 100% 闭合，<code>cotl effects</code> 才能精确算出每一步操作与重试次数上界。
+          {{ else }}
+            In Python or Bash, any helper can hide an <code>os.system</code> call or compute command names dynamically. In <code>cotl</code>, <strong><code>fn</code> definitions can never invoke an <code>action</code></strong>, and every external call names a literal action in source (no <code>eval</code> or first-class action handles). Because the call graph is closed at compile time, <code>cotl effects</code> computes an exact effect manifest and retry upper bound.
+          {{ end }}
+        </p>
+      </div>
+
+      <div class="foundation-card">
+        <span class="card-kicker is-rose">{{ if $zh }}基石 02 · 为什么同一门语言能兼顾热路径与脚本？{{ else }}Pillar 02 · How One Grammar Spans 38ns to Scripts{{ end }}</span>
+        <h3>{{ if $zh }}按运行位置分三级能力挂载 (<code>L1 ⊂ L2 ⊂ L3</code>){{ else }}Three Nested Host Capability Levels (<code>L1 ⊂ L2 ⊂ L3</code>){{ end }}</h3>
+        <p>
+          {{ if $zh }}
+            文件顶部的 <code>place</code> 决定编译器放开哪些语法：<strong>Level 1</strong> 仅允许纯值表达式与有界步数（零 I/O，本地 ~38 ns 判定按键策略）；<strong>Level 2</strong> 开放具名动作与事件规则，但禁止 <code>while</code> 与递归（数学保证单次触发必停，等待点可按源码行列坐标落盘跨重启恢复）；<strong>Level 3 (<code>cotl run</code>)</strong> 放开 <code>while</code>、流式读行与 <code>parallel N</code>，完整承载日常工程脚本。
+          {{ else }}
+            A file's <code>place</code> header tells the compiler which subset is legal: <strong>Level 1</strong> permits only pure expressions (~38ns key/policy checks, zero I/O); <strong>Level 2</strong> adds actions and event rules while forbidding <code>while</code> and recursion (guaranteeing every handler halts and allowing waiting runs to persist as source coordinates across restarts); <strong>Level 3 (<code>cotl run</code>)</strong> unlocks <code>while</code>, streaming lines, and <code>parallel N</code>.
+          {{ end }}
+        </p>
+      </div>
+
+      <div class="foundation-card">
+        <span class="card-kicker is-blue">{{ if $zh }}基石 03 · 为什么执行既快又可靠？{{ else }}Pillar 03 · How Execution Stays Fast &amp; Memory-Safe{{ end }}</span>
+        <h3>{{ if $zh }}20 字节寄存器虚拟机 ≡ 规范参考解释器{{ else }}20-Byte Register VM ≡ Reference Spec Interpreter{{ end }}</h3>
+        <p>
+          {{ if $zh }}
+            内核 <code>cotl-core</code> 开启 <code>#![forbid(unsafe_code)]</code> 且<strong>零外部 crate 依赖</strong>。源码编译为紧凑的 20 字节定长寄存器指令，通过模糊测试持续与直接按 RFC 语义编写的参考解释器做双轨差分比对——纯计算吞吐比 CPython 与 Lua 5.4 快 <strong>7%–27%</strong>，且同一份内核直接编译为 WebAssembly 驱动本站 Playground。
+          {{ else }}
+            <code>cotl-core</code> enforces <code>#![forbid(unsafe_code)]</code> with <strong>zero external dependencies</strong>. Source compiles to a 20-byte fixed-width register VM continuously differential-fuzzed against a direct spec interpreter—running <strong>7%–27% faster</strong> than CPython and Lua 5.4 while compiling unchanged to WebAssembly to power this site's Playground.
+          {{ end }}
+        </p>
+      </div>
     </div>
 
     <!-- Precision Computability Phase Diagram SVG -->
-    <svg class="spectrum-diagram" viewBox="0 0 960 156" role="img" aria-label="{{ if $zh }}可计算性与静态可判定性光谱图{{ else }}Computability and static decidability spectrum{{ end }}">
-      <!-- Connecting axis -->
+    <svg class="spectrum-diagram" viewBox="0 0 960 156" role="img" aria-label="{{ if $zh }}静态数据、cotl 三级语言与无约束脚本的能力定位对比图{{ else }}Positioning of cotl between static data formats and unbounded scripting languages{{ end }}">
       <line x1="40" y1="78" x2="920" y2="78" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4 4"/>
 
       <!-- Left Zone: Static Data -->
       <rect x="16" y="20" width="248" height="116" rx="12" fill="var(--paper)" stroke="var(--rule-strong)" stroke-width="1"/>
-      <text x="36" y="48" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">L0 · YAML / TOML / JSON</text>
-      <text x="36" y="74" fill="var(--ink)" font-family="var(--sans)" font-size="15" font-weight="600">{{ if $zh }}纯静态数据{{ else }}Static Data{{ end }}</text>
-      <text x="36" y="98" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">✓ E = ∅</text>
-      <text x="36" y="116" fill="var(--rose)" font-family="var(--mono)" font-size="11">{{ if $zh }}✕ 无分支与重试 → 退化为字符串模板{{ else }}✕ No logic → string-template rot{{ end }}</text>
+      <text x="36" y="48" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">YAML / TOML / JSON</text>
+      <text x="36" y="74" fill="var(--ink)" font-family="var(--sans)" font-size="15" font-weight="600">{{ if $zh }}纯静态配置文件{{ else }}Static Config Data{{ end }}</text>
+      <text x="36" y="98" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">{{ if $zh }}✓ 运行前易审计{{ else }}✓ Easy to inspect{{ end }}</text>
+      <text x="36" y="116" fill="var(--rose)" font-family="var(--mono)" font-size="11">{{ if $zh }}✕ 缺条件与重试 → 塞进字符串模板{{ else }}✕ No logic → string-template rot{{ end }}</text>
 
       <!-- Center Zone: cotl Stratified Sub-Turing Lattice -->
       <rect x="292" y="8" width="376" height="140" rx="14" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.5"/>
-      <text x="314" y="34" fill="var(--blue)" font-family="var(--mono)" font-size="11" font-weight="600">cotl · V ∩ S = ∅ · L1 ⊂ L2 ⊂ L3</text>
-      <text x="314" y="60" fill="var(--ink)" font-family="var(--sans)" font-size="16" font-weight="600">{{ if $zh }}纯值与具名步骤正交分级{{ else }}Orthogonal Values &amp; Literal Steps{{ end }}</text>
-      <!-- Three nested pills inside center -->
+      <text x="314" y="34" fill="var(--blue)" font-family="var(--mono)" font-size="11" font-weight="600">{{ if $zh }}cotl · 纯计算与具名动作隔离 · L1 ⊂ L2 ⊂ L3{{ else }}cotl · Pure fn + Named Actions · L1 ⊂ L2 ⊂ L3{{ end }}</text>
+      <text x="314" y="60" fill="var(--ink)" font-family="var(--sans)" font-size="16" font-weight="600">{{ if $zh }}既有代码表达力，又保留运行前可审计性{{ else }}Expressive Logic + Pre-Run Auditability{{ end }}</text>
+
       <rect x="314" y="76" width="98" height="52" rx="8" fill="var(--surface)" stroke="var(--blue)" stroke-width="1"/>
       <text x="326" y="96" fill="var(--blue)" font-family="var(--mono)" font-size="11" font-weight="600">L1 · Value</text>
-      <text x="326" y="114" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">E = ∅ · ~40ns</text>
+      <text x="326" y="114" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">0 I/O · ~38ns</text>
 
       <rect x="422" y="76" width="112" height="52" rx="8" fill="var(--surface)" stroke="var(--rose)" stroke-width="1"/>
-      <text x="434" y="96" fill="var(--rose)" font-family="var(--mono)" font-size="11" font-weight="600">L2 · Rule</text>
-      <text x="434" y="114" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">∀P, P↓ · keeps</text>
+      <text x="434" y="96" fill="var(--rose)" font-family="var(--mono)" font-size="11" font-weight="600">L2 · Daemon</text>
+      <text x="434" y="114" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">{{ if $zh }}必停 · --state{{ else }}halts · --state{{ end }}</text>
 
       <rect x="544" y="76" width="104" height="52" rx="8" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="1"/>
       <text x="556" y="96" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="600">L3 · Script</text>
@@ -181,13 +529,13 @@
 
       <!-- Right Zone: Unbounded Turing Languages -->
       <rect x="696" y="20" width="248" height="116" rx="12" fill="var(--paper)" stroke="var(--rule-strong)" stroke-width="1"/>
-      <text x="716" y="48" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">L∞ · Bash / Python / Lua</text>
-      <text x="716" y="74" fill="var(--ink)" font-family="var(--sans)" font-size="15" font-weight="600">{{ if $zh }}无约束图灵脚本{{ else }}Unbounded Code{{ end }}</text>
-      <text x="716" y="98" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">✓ Arbitrary I/O &amp; loops</text>
-      <text x="716" y="116" fill="var(--rose)" font-family="var(--mono)" font-size="11">{{ if $zh }}✕ 莱斯定理：运行前无法穷举副作用{{ else }}✕ Rice's theorem: opaque ahead{{ end }}</text>
+      <text x="716" y="48" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">Bash / Python / Lua</text>
+      <text x="716" y="74" fill="var(--ink)" font-family="var(--sans)" font-size="15" font-weight="600">{{ if $zh }}无约束通用脚本{{ else }}Unbounded General Scripts{{ end }}</text>
+      <text x="716" y="98" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">{{ if $zh }}✓ 任意循环与系统调用{{ else }}✓ Arbitrary I/O &amp; loops{{ end }}</text>
+      <text x="716" y="116" fill="var(--rose)" font-family="var(--mono)" font-size="11">{{ if $zh }}✕ 不跑一遍无法知晓会改什么{{ else }}✕ Opaque until actually executed{{ end }}</text>
     </svg>
 
-    <!-- 3 Countable Data Tiles (Visual bars & ticks, 1 crisp line each) -->
+    <!-- 3 Empirical Measurement Tiles -->
     <div class="metrics-3">
       <div class="metric-tile">
         <div class="metric-num">34.3<span class="unit-rose">%</span></div>
@@ -199,9 +547,9 @@
         </svg>
         <p class="metric-caption">
           {{ if $zh }}
-            <strong>5,719 份 YAML 自动化</strong>与 273 个工作流（45.8%）被迫把逻辑塞进无行号的字符串模板。
+            实测 <strong>5,719 份 YAML 自动化</strong>与 273 个工作流（45.8%）因缺乏表达力，被迫把代码塞进无行号、无检查的字符串模板。
           {{ else }}
-            Of <strong>5,719 YAML automations</strong> (and 45.8% of n8n flows) escape into untyped string templates.
+            Of <strong>5,719 YAML automations</strong> (and 45.8% of 273 n8n workflows) escape into untyped string templates with zero line-number checking.
           {{ end }}
         </p>
       </div>
@@ -215,9 +563,9 @@
         </svg>
         <p class="metric-caption">
           {{ if $zh }}
-            <strong>4,864 份终端 Lua 配置</strong>中的函数从不需要无界 <code>while</code>——Level 2 结构性必停足以覆盖。
+            实测 <strong>4,864 份真实终端 Lua 配置</strong>中的函数从未使用无界 <code>while</code>——证明第 2 级“必停规则”足以覆盖绝大多数宿主扩展。
           {{ else }}
-            Of functions across <strong>4,864 terminal configs</strong> never use unbounded loops—Level 2 covers them cleanly.
+            Of functions across <strong>4,864 real terminal Lua configs</strong> never use unbounded loops—proving Level 2's halting rules cover real customization.
           {{ end }}
         </p>
       </div>
@@ -231,9 +579,9 @@
         </svg>
         <p class="metric-caption">
           {{ if $zh }}
-            从未见过 cotl 的 AI Agent 仅读 <strong>1 页语言规范</strong>，改写 40 份日常脚本全部通过静态检查。
+            从未见过 <code>cotl</code> 的 AI Agent 仅读 <strong>1 页语言规范</strong>，改写 40 份日常运维与构建脚本全部通过 <code>cotl check</code> 静态检查。
           {{ else }}
-            Everyday scripts rewritten by zero-shot AI agents from our <strong>1-page spec</strong> that passed <code>cotl check</code>.
+            Everyday build and ops scripts rewritten by zero-shot AI agents from our <strong>1-page spec</strong> that passed <code>cotl check</code>.
           {{ end }}
         </p>
       </div>
@@ -241,165 +589,24 @@
   </section>
 
   <!-- =====================================================================
-       STAGE 4 · THREE MINIATURE SCENE BENTO CARDS (L1, L2, L3)
+       SECTION 4 · CODE-FOR-CODE MIGRATION DIFF (SH / JUST / PYTHON -> COTL)
        ===================================================================== -->
-  <section class="bento-tile bento-section" aria-labelledby="levels-heading">
+  <section class="bento-tile bento-section" id="rosetta" aria-labelledby="rosetta-heading">
     <div class="bento-head">
       <div>
-        <span class="stage-kicker">{{ if $zh }}同一套语法 · 三级能力挂载点{{ else }}One Orthogonal Grammar · Three Capability Levels{{ end }}</span>
-        <h2 class="tone-h2" id="levels-heading">
-          {{ if $zh }}
-            按运行位置精准分级。<span class="tone-muted">从 40 纳秒按键判定，到日常通用脚本。</span>
-          {{ else }}
-            Stratified by where it runs. <span class="tone-muted">From 40ns hot paths to everyday scripts.</span>
-          {{ end }}
-        </h2>
-      </div>
-      <a class="arrow-link" href="{{ ("learn/levels/" | relLangURL) }}">{{ if $zh }}三级能力与选型边界 →{{ else }}Levels &amp; boundaries →{{ end }}</a>
-    </div>
-
-    <div class="scenes-3">
-      <!-- Scene 1: Level 1 Pure Values -->
-      <div class="bento-tile scene-card">
-        <div class="mini-stage" aria-hidden="true">
-          <div class="keycap-row">
-            <span class="keycap-3d">Ctrl</span>
-            <span style="color:var(--ink-3)">+</span>
-            <span class="keycap-3d">K</span>
-            <span style="margin-left:auto;color:var(--blue);font-weight:600">E = ∅</span>
-          </div>
-          <div class="mini-expr">cwd starts "/srv/" and not zoomed</div>
-          <div class="ns-meter">
-            <span>38 ns</span>
-            <span class="ns-track"><i class="ns-fill"></i></span>
-            <span>0 I/O · 10k cap</span>
-          </div>
-        </div>
-
-        <div class="scene-copy">
-          <span class="level-pill is-blue">Level 1 · Pure Value</span>
-          <h3>{{ if $zh }}亚微秒级按键与策略判定{{ else }}Sub-µs Key &amp; Policy Predicates{{ end }}</h3>
-          <p>
-            {{ if $zh }}
-              仅允许纯表达式与非递归 <code>fn</code>。在 <a href="{{ $cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue)">cotty ↗</a> 客户端本地瞬时拍板，绝不阻塞键盘。
-            {{ else }}
-              Pure expressions and non-recursive <code>fn</code> only. Evaluates locally in <a href="{{ $cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue)">cotty ↗</a> in tens of nanoseconds.
-            {{ end }}
-          </p>
-          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=level1" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
-        </div>
-      </div>
-
-      <!-- Scene 2: Level 2 + keeps Durable Rules -->
-      <div class="bento-tile scene-card">
-        <div class="mini-stage" aria-hidden="true">
-          <div class="timeline-track">
-            <span class="tl-node">held 2m</span>
-            <span class="tl-line"></span>
-            <span class="tl-node is-restart">⚡ restart</span>
-            <span class="tl-line"></span>
-            <span class="tl-node" style="color:var(--blue);border-color:var(--blue)">resumed ✓</span>
-          </div>
-          <div class="disk-capsule">
-            state/runs.json → (line 9, col 3, env, sha256)
-          </div>
-          <div class="ns-meter">
-            <span>Meyer–Ritchie ∀P, P↓</span>
-            <span style="color:var(--rose)">cotl serve --state</span>
-          </div>
-        </div>
-
-        <div class="scene-copy">
-          <span class="level-pill is-rose">Level 2 + keeps · cotl serve</span>
-          <h3>{{ if $zh }}结构性必停、跨重启续跑的守护规则{{ else }}Restart-Proof Event &amp; Clock Daemons{{ end }}</h3>
-          <p>
-            {{ if $zh }}
-              禁止无界循环与递归，单次触发从语法上必停；等待态作为纯数据坐标落盘，进程重启后无缝接续。
-            {{ else }}
-              Terminates by syntactic form. Waiting rules serialize as source coordinates and resume across restarts.
-            {{ end }}
-          </p>
-          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=journal" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
-        </div>
-      </div>
-
-      <!-- Scene 3: Level 3 Everyday Scripts -->
-      <div class="bento-tile scene-card">
-        <div class="mini-stage" aria-hidden="true">
-          <div style="display:flex;justify-content:space-between;color:var(--ink)">
-            <span>$ cotl run tasks.cotl</span>
-            <span style="color:var(--blue)">parallel 4</span>
-          </div>
-          <div class="lane-grid">
-            <div class="lane-row"><span>w1</span><span class="lane-bar"><i style="width:92%"></i></span></div>
-            <div class="lane-row"><span>w2</span><span class="lane-bar"><i style="width:76%"></i></span></div>
-            <div class="lane-row"><span>w3</span><span class="lane-bar"><i style="width:88%"></i></span></div>
-            <div class="lane-row"><span>w4</span><span class="lane-bar"><i style="width:64%"></i></span></div>
-          </div>
-          <div class="ns-meter">
-            <span>auto --help · argv</span>
-            <span>defer + group reap</span>
-          </div>
-        </div>
-
-        <div class="scene-copy">
-          <span class="level-pill is-rose">Level 3 · cotl run</span>
-          <h3>{{ if $zh }}替代 Bash、justfile 与胶水 Python{{ else }}Everyday Scripts &amp; Project Taskfiles{{ end }}</h3>
-          <p>
-            {{ if $zh }}
-              放开 <code>while</code>、流式行读取与多核并行，自带 CLI 解析、零拆词注入、子进程组自动回收与 <code>--dry</code> 空跑。
-            {{ else }}
-              Unlocks <code>while</code>, streaming lines, and <code>parallel N</code> with zero shell quoting bugs, auto-<code>--help</code>, and <code>--dry</code>.
-            {{ end }}
-          </p>
-          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=parallel" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
-        </div>
-      </div>
-    </div>
-
-    <!-- Crisp Tag Strip: Sweet Spot vs Hand-Off -->
-    <div class="boundary-strip">
-      <div class="bento-tile boundary-box">
-        <span class="card-kicker is-blue">{{ if $zh }}✓ 首选 cotl 的甜点区{{ else }}✓ Sweet Spot — Reach for cotl{{ end }}</span>
-        <div class="chip-cluster">
-          <span class="scope-chip">{{ if $zh }}10–400 行构建/发布脚本{{ else }}10–400 line build &amp; ops scripts{{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}多子命令任务集 (替代 just){{ else }}Project taskfiles (justfile){{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}日志/定时/Webhook 守护{{ else }}Log, cron &amp; webhook daemons{{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}Agent 与终端可审计自动化{{ else }}Auditable agent workflows{{ end }}</span>
-        </div>
-      </div>
-
-      <div class="bento-tile boundary-box">
-        <span class="card-kicker is-rose">{{ if $zh }}→ 交给 Rust / Go / Python 的边界{{ else }}→ Boundary — Hand off to Rust / Go / Python{{ end }}</span>
-        <div class="chip-cluster">
-          <span class="scope-chip">{{ if $zh }}重度数值与矩阵计算{{ else }}Heavy numerical / matrix compute{{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}底层二进制协议解析{{ else }}Binary wire-protocol parsing{{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}原始网络 Socket 服务{{ else }}Raw socket servers{{ end }}</span>
-          <span class="scope-chip">{{ if $zh }}大型复杂类型系统{{ else }}Large custom type hierarchies{{ end }}</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- =====================================================================
-       STAGE 5 · SYNTAX-HIGHLIGHTED ROSETTA DIFF (SH / JUST / PYTHON -> COTL)
-       ===================================================================== -->
-  <section class="bento-tile bento-section" aria-labelledby="rosetta-heading">
-    <div class="bento-head">
-      <div>
-        <span class="stage-kicker">{{ if $zh }}30 秒代码对照 · 告别隐式陷阱{{ else }}Side-by-Side · Eliminating Implicit Footguns{{ end }}</span>
+        <span class="stage-kicker">{{ if $zh }}真实代码逐行对比 · 看清少写了哪些样板与隐患{{ else }}Line-by-Line Code Comparison · See Exactly Which Footguns Disappear{{ end }}</span>
         <h2 class="tone-h2" id="rosetta-heading">
           {{ if $zh }}
-            从旧脚本平移。<span class="tone-muted">更短的代码，多出一整层编译期安全。</span>
+            和熟悉的 Shell、justfile、Python 直接对比。<span class="tone-muted">更短的代码，多出一整层编译期确定性。</span>
           {{ else }}
-            Move from shell, just, or glue Python. <span class="tone-muted">Fewer lines, pre-flight certainty.</span>
+            Compare directly with Shell, justfile, and Python. <span class="tone-muted">Shorter code, pre-flight certainty.</span>
           {{ end }}
         </h2>
       </div>
-      <a class="arrow-link" href="{{ ("learn/moving/" | relLangURL) }}">{{ if $zh }}完整迁移手册 →{{ else }}Full migration guide →{{ end }}</a>
+      <a class="arrow-link" href="{{ ("learn/moving/" | relLangURL) }}">{{ if $zh }}完整迁移对照表 →{{ else }}Full migration cheat-sheet →{{ end }}</a>
     </div>
 
-    <div class="rosetta-tabs" role="tablist" aria-label="{{ if $zh }}迁移对照{{ else }}Migration tabs{{ end }}">
+    <div class="rosetta-tabs" role="tablist" aria-label="{{ if $zh }}语言迁移对比{{ else }}Migration tabs{{ end }}">
       <button type="button" class="rosetta-tab" role="tab" aria-selected="true" data-rosetta="shell">POSIX sh → cotl</button>
       <button type="button" class="rosetta-tab" role="tab" aria-selected="false" data-rosetta="just">justfile → cotl</button>
       <button type="button" class="rosetta-tab" role="tab" aria-selected="false" data-rosetta="python">Python → cotl</button>
@@ -448,8 +655,8 @@ with ThreadPoolExecutor(4) as ex:
         <div class="diff-head">
           <strong>release.sh</strong>
           <span class="diff-tags">
-            <span class="diff-tag-bad">✕ quoting traps</span>
-            <span class="diff-tag-bad">✕ manual trap</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 引号与空通配符陷阱{{ else }}✕ quoting &amp; glob traps{{ end }}</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 手写 trap 清理{{ else }}✕ manual trap cleanup{{ end }}</span>
           </span>
         </div>
         {{ transform.Highlight $shSrc "sh" "" }}
@@ -459,8 +666,8 @@ with ThreadPoolExecutor(4) as ex:
         <div class="diff-head">
           <strong>release.cotl</strong>
           <span class="diff-tags">
-            <span class="diff-tag-good">✓ direct argv</span>
-            <span class="diff-tag-good">✓ auto temp cleanup</span>
+            <span class="diff-tag-good">{{ if $zh }}✓ argv 直传{{ else }}✓ direct argv{{ end }}</span>
+            <span class="diff-tag-good">{{ if $zh }}✓ 临时目录自动回收{{ else }}✓ auto temp cleanup{{ end }}</span>
             <span class="diff-tag-good">✓ cotl effects</span>
           </span>
         </div>
@@ -486,8 +693,8 @@ action main(tag) {
         <div class="diff-head">
           <strong>justfile</strong>
           <span class="diff-tags">
-            <span class="diff-tag-bad">✕ shells out per line</span>
-            <span class="diff-tag-bad">✕ untyped strings</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 每行调用外部 shell{{ else }}✕ shells out per line{{ end }}</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 参数无类型校验{{ else }}✕ untyped string args{{ end }}</span>
           </span>
         </div>
         {{ transform.Highlight $justSrc "makefile" "" }}
@@ -497,8 +704,8 @@ action main(tag) {
         <div class="diff-head">
           <strong>tasks.cotl</strong>
           <span class="diff-tags">
-            <span class="diff-tag-good">✓ auto subcommand list</span>
-            <span class="diff-tag-good">✓ typed port: int</span>
+            <span class="diff-tag-good">{{ if $zh }}✓ 自动生成子命令菜单{{ else }}✓ auto subcommand CLI{{ end }}</span>
+            <span class="diff-tag-good">✓ port: int</span>
           </span>
         </div>
         <pre class="cotl-static"><code>let image = "site:latest"
@@ -522,8 +729,8 @@ action serve(port: int = 8000) {
         <div class="diff-head">
           <strong>resize.py</strong>
           <span class="diff-tags">
-            <span class="diff-tag-bad">✕ argparse boilerplate</span>
-            <span class="diff-tag-bad">✕ opaque before run</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 冗长 argparse 样板{{ else }}✕ argparse boilerplate{{ end }}</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 运行前无法静态审计{{ else }}✕ opaque before run{{ end }}</span>
           </span>
         </div>
         {{ transform.Highlight $pySrc "python" "" }}
@@ -534,7 +741,7 @@ action serve(port: int = 8000) {
           <strong>resize.cotl</strong>
           <span class="diff-tags">
             <span class="diff-tag-good">✓ parallel 4</span>
-            <span class="diff-tag-good">✓ inline example test</span>
+            <span class="diff-tag-good">{{ if $zh }}✓ 内联 example 单测{{ else }}✓ inline example test{{ end }}</span>
           </span>
         </div>
         <pre class="cotl-static"><code># Resizes pictures that have no thumbnail yet, four at a time.
@@ -551,10 +758,27 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
   </section>
 
   <!-- =====================================================================
-       STAGE 6 · OPEN-AIR 1PX MONOLINE ARCHITECTURE GRID (SUPERLOGICAL STYLE)
+       SECTION 5 · COMPLETE SINGLE-BINARY TOOLCHAIN
        ===================================================================== -->
-  <section class="monoline-showcase" aria-label="{{ if $zh }}工程与工具链特性{{ else }}Architecture and tooling highlights{{ end }}">
+  <section class="monoline-showcase" aria-label="{{ if $zh }}单二进制工具链与编辑器支持{{ else }}Single-binary toolchain and editor support{{ end }}">
     <ul class="mono-grid">
+      <li class="mono-item">
+        <svg class="mono-icon" viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="9" width="36" height="30" rx="4"/>
+          <path d="M6 17h36"/>
+          <path d="M14 25l4 4-4 4" class="accent-rose"/>
+          <path d="M22 33h10" class="accent-blue"/>
+        </svg>
+        <h3 class="mono-title">{{ if $zh }}单二进制全套工具链{{ else }}All-in-One Binary{{ end }}</h3>
+        <p class="mono-desc">
+          {{ if $zh }}
+            <code>run</code> · <code>serve</code> · <code>check --fix</code> · <code>fmt</code> · <code>effects</code> · <code>try</code> · <code>lsp</code> 全部内置，无需配虚拟环境。
+          {{ else }}
+            <code>run</code>, <code>serve</code>, <code>check --fix</code>, <code>fmt</code>, <code>effects</code>, <code>try</code>, and <code>lsp</code> in one zero-setup binary.
+          {{ end }}
+        </p>
+      </li>
+
       <li class="mono-item">
         <svg class="mono-icon" viewBox="0 0 48 48" aria-hidden="true">
           <rect x="6" y="10" width="15" height="28" rx="3" class="accent-blue"/>
@@ -565,7 +789,7 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
         <h3 class="mono-title">Engine ≡ Reference</h3>
         <p class="mono-desc">
           {{ if $zh }}
-            20 字节寄存器虚拟机与规范参考解释器双轨差分验证，速度领先 Python / Lua 7%–27%。
+            20 字节寄存器虚拟机与规范参考解释器双轨差分模糊验证，求值快于 Python / Lua 7%–27%。
           {{ else }}
             20-byte register VM differential-fuzzed against a spec interpreter; 7%–27% faster than Python &amp; Lua.
           {{ end }}
@@ -581,9 +805,9 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
         <h3 class="mono-title">{{ if $zh }}零 unsafe · 零外部依赖{{ else }}Zero unsafe · Zero Deps{{ end }}</h3>
         <p class="mono-desc">
           {{ if $zh }}
-            <code>cotl-core</code> 不含一行 <code>unsafe</code>，不触碰系统 I/O，原生直编 Linux、macOS 与 WebAssembly。
+            <code>cotl-core</code> 严禁 <code>unsafe</code> 与系统调用，可嵌入任何宿主，原样编译至 Linux、macOS 与 WASM。
           {{ else }}
-            <code>cotl-core</code> forbids <code>unsafe</code> and OS I/O, compiling cleanly to Linux, macOS, and WASM.
+            <code>cotl-core</code> forbids <code>unsafe</code> and OS I/O, embedding cleanly across Linux, macOS, and WASM.
           {{ end }}
         </p>
       </li>
@@ -596,29 +820,12 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
           <circle cx="15" cy="27" r="1.4" class="accent-blue"/>
           <path d="M20 13h12M20 20h12M20 27h9M20 34h7"/>
         </svg>
-        <h3 class="mono-title">{{ if $zh }}整门语言一页纸{{ else }}Fits on One Page{{ end }}</h3>
+        <h3 class="mono-title">{{ if $zh }}五大编辑器开箱支持{{ else }}5 Editors Out of the Box{{ end }}</h3>
         <p class="mono-desc">
           {{ if $zh }}
-            无宿主全局变量、无隐式魔法；<code>cotl guide</code> 离线自带规范，人类与 Agent 几分钟即可掌握。
+            内置 Tree-sitter 语法与 <code>cotl lsp</code>，直接支持 Neovim、VS Code、Zed、Vim 与 Emacs。
           {{ else }}
-            Zero host globals or hidden magic. Ships offline in <code>cotl guide</code> for people and AI agents.
-          {{ end }}
-        </p>
-      </li>
-
-      <li class="mono-item">
-        <svg class="mono-icon" viewBox="0 0 48 48" aria-hidden="true">
-          <rect x="6" y="9" width="36" height="30" rx="4"/>
-          <path d="M6 17h36"/>
-          <path d="M14 25l4 4-4 4" class="accent-rose"/>
-          <path d="M22 33h10" class="accent-blue"/>
-        </svg>
-        <h3 class="mono-title">cotl lsp + cotl fmt</h3>
-        <p class="mono-desc">
-          {{ if $zh }}
-            单一二进制内置语义高亮、一键 <code>--fix</code>、跨文件重命名与唯一排版，开箱支持五大编辑器。
-          {{ else }}
-            One binary ships semantic LSP, <code>--fix</code>, rename, and canonical formatting for 5 editors.
+            Ships Tree-sitter grammar and <code>cotl lsp</code> packages for Neovim, VS Code, Zed, Vim, and Emacs.
           {{ end }}
         </p>
       </li>

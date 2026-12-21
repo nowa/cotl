@@ -39,12 +39,5 @@
       </div>
     </article>
   </main>
-
-  {{- if gt (len .Fragments.Identifiers) 1 }}
-  <aside class="docs-toc" aria-label="{{ T "on_this_page" }}">
-    <p class="toc-label">{{ T "on_this_page" }}</p>
-    {{ .TableOfContents }}
-  </aside>
-  {{- end }}
 </div>
 {{ end }}

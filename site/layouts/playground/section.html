@@ -1,93 +1,147 @@
 {{ define "main" }}
 {{- $zh := eq site.Language.Lang "zh" -}}
-<main id="main" class="studio-shell">
+<main id="main" class="ide-shell">
 
-  <!-- Left Rail: Curated Immersive Chapters -->
-  <aside class="studio-sidebar" aria-label="{{ if $zh }}精选场景案例{{ else }}Curated examples{{ end }}">
-    <div class="studio-sidebar-head">
-      <span>{{ if $zh }}精选场景{{ else }}Examples{{ end }}</span>
-    </div>
-    <div class="studio-chapters" id="pg-chapters" role="listbox" aria-label="{{ if $zh }}选择案例{{ else }}Choose an example{{ end }}"></div>
-    <select id="pg-preset" class="visually-hidden" aria-label="{{ if $zh }}选择案例{{ else }}Choose preset{{ end }}"></select>
-  </aside>
+  <!-- Top IDE Workbench Toolbar -->
+  <header class="ide-toolbar">
+    <div class="ide-toolbar-left">
+      <label for="pg-preset" class="ide-label">{{ if $zh }}示例：{{ else }}Example:{{ end }}</label>
+      <select id="pg-preset" class="ide-select" aria-label="{{ if $zh }}选择示例{{ else }}Choose example{{ end }}"></select>
 
-  <!-- Center Pane: Distraction-Free Syntax-Highlighted Code Studio -->
-  <section class="studio-editor" aria-label="{{ if $zh }}代码编辑器{{ else }}Code editor{{ end }}">
-    <div class="studio-pane-bar">
-      <div class="studio-file-meta">
-        <strong id="pg-filename" class="studio-filename">release.cotl</strong>
-        <span id="pg-story" class="studio-story"></span>
-      </div>
-      <div class="studio-actions">
-        <button type="button" class="studio-btn is-fix" id="pg-btn-fix" hidden>
-          {{ if $zh }}自动修复 (--fix){{ else }}Auto-Fix (--fix){{ end }}
-        </button>
-        <button type="button" class="studio-btn" id="pg-btn-fmt" title="cotl fmt">
-          {{ if $zh }}格式化{{ else }}Format{{ end }}
-        </button>
-        <button type="button" class="studio-btn is-ghost" id="pg-btn-reset" title="{{ if $zh }}重置当前案例{{ else }}Reset example{{ end }}">
-          {{ if $zh }}重置{{ else }}Reset{{ end }}
-        </button>
+      <div class="ide-filetab" aria-current="true">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M3.5 2h6l3 3v9h-9V2Z"/>
+          <path d="M9.5 2v3h3"/>
+        </svg>
+        <span id="pg-filename">release.cotl</span>
+        <span id="pg-dirty-dot" class="ide-dirty-dot" hidden title="{{ if $zh }}已修改{{ else }}Modified{{ end }}">●</span>
       </div>
     </div>
 
-    <div class="studio-code-area">
-      <div class="studio-gutter" id="pg-gutter" aria-hidden="true">1</div>
-      <div class="studio-code-stack">
-        <pre class="studio-highlight" id="pg-highlight" aria-hidden="true"></pre>
-        <textarea id="pg-source" class="studio-textarea" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="cotl source editor"></textarea>
-      </div>
+    <div class="ide-toolbar-right">
+      <label for="pg-host-mode" class="ide-label">{{ if $zh }}宿主挂载点：{{ else }}Host:{{ end }}</label>
+      <select id="pg-host-mode" class="ide-select is-compact" aria-label="{{ if $zh }}切换宿主挂载点级别{{ else }}Host capability boundary{{ end }}">
+        <option value="auto">{{ if $zh }}自动识别 (按文件声明){{ else }}Auto (from file){{ end }}</option>
+        <option value="level3">cotl run · Level 3 ({{ if $zh }}日常脚本{{ else }}Script{{ end }})</option>
+        <option value="level2">cotl serve · Level 2 ({{ if $zh }}常驻规则{{ else }}Daemon{{ end }})</option>
+        <option value="cotty">cotty · Level 2 ({{ if $zh }}终端宿主{{ else }}Terminal{{ end }})</option>
+        <option value="level1">key · Level 1 ({{ if $zh }}纯值条件{{ else }}Pure Value{{ end }})</option>
+      </select>
+
+      <button type="button" class="ide-btn" id="pg-btn-fmt" title="{{ if $zh }}规范格式化 (Shift+Alt+F){{ else }}Format code (Shift+Alt+F){{ end }}">
+        Format
+      </button>
+
+      <button type="button" class="ide-btn is-ghost" id="pg-btn-reset" title="{{ if $zh }}重置当前示例{{ else }}Reset to original example{{ end }}">
+        {{ if $zh }}重置{{ else }}Reset{{ end }}
+      </button>
+
+      <button type="button" class="ide-btn is-run" id="pg-btn-run" title="{{ if $zh }}静态检查并空跑 (Ctrl/⌘ + Enter){{ else }}Check &amp; Dry-Run (Ctrl/⌘ + Enter){{ end }}">
+        <span aria-hidden="true">▶</span>
+        <span>{{ if $zh }}运行 (Dry Run){{ else }}Run (--dry){{ end }}</span>
+        <kbd>⌘↵</kbd>
+      </button>
     </div>
-  </section>
+  </header>
 
-  <!-- Right Pane: Unified Live Output Stream (Zero Tabs!) -->
-  <section class="studio-console" aria-label="{{ if $zh }}实时推演与静态审计{{ else }}Live simulation and pre-flight audit{{ end }}">
-    <!-- Top: 1-Click Simulated World State Switcher -->
-    <div class="studio-world-bar">
-      <div class="studio-world-row">
-        <span class="studio-world-label" id="pg-world-label">{{ if $zh }}模拟环境输入{{ else }}Simulate world{{ end }}</span>
-        <div class="studio-world-pills" id="pg-world-pills" role="group"></div>
-        <button type="button" class="studio-custom-toggle" id="pg-toggle-assumes" aria-expanded="false">
-          {{ if $zh }}自定义{{ else }}Custom{{ end }}
-        </button>
+  <!-- Guided Hands-On Experiment Strip -->
+  <div class="ide-guide-bar">
+    <span class="ide-guide-story" id="pg-story"></span>
+    <div class="ide-try-chips" id="pg-try-chips" aria-label="{{ if $zh }}动手体验建议{{ else }}Hands-on experiments{{ end }}"></div>
+  </div>
+
+  <!-- Main IDE Split Workspace: Left Editor | Right Terminal + Problems/Effects -->
+  <div class="ide-workspace">
+
+    <!-- LEFT: Code Editor + LSP Autocomplete + Live Symbol/Hover Status Bar -->
+    <section class="ide-editor-pane" aria-label="{{ if $zh }}代码编辑器{{ else }}Code editor{{ end }}">
+      <div class="ide-editor-canvas">
+        <div class="ide-gutter" id="pg-gutter" aria-hidden="true"></div>
+
+        <div class="ide-code-stack" id="pg-code-stack">
+          <pre class="ide-highlight" id="pg-highlight" aria-hidden="true"></pre>
+          <textarea
+            id="pg-source"
+            class="ide-textarea"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            aria-label="cotl editor"></textarea>
+
+          <!-- Floating cotl-lsp Autocomplete Popup (triggers on `.` or Ctrl+Space) -->
+          <div class="ide-autocomplete" id="pg-autocomplete" role="listbox" hidden></div>
+        </div>
       </div>
-      <div class="studio-assumes-drawer" id="pg-assumes-drawer" hidden>
-        <textarea id="pg-assumes" class="studio-assumes-input" rows="3" spellcheck="false" placeholder='proc.read = ""' aria-label="Custom assumed values"></textarea>
-      </div>
-    </div>
 
-    <!-- Main Unified Output Stream -->
-    <div class="studio-stream" id="pg-output" aria-live="polite"></div>
-
-    <!-- Quiet Bottom Status & Optional Compiler Internals Drawer -->
-    <details class="studio-internals">
-      <summary class="studio-internals-bar">
-        <span id="pg-status-dot" class="studio-status-ok">●</span>
-        <span id="pg-status-summary">WASM · loading…</span>
-        <span class="studio-internals-right">
-          <span id="pg-place-pill">run · Level 3</span>
+      <!-- Bottom IDE Symbol Hover & Quick-Fix Bar (powered live by cotl-lsp) -->
+      <footer class="ide-statusbar">
+        <div class="ide-hover-info" id="pg-hover-bar">
+          <span class="ide-lsp-tag">LSP</span>
+          <span id="pg-hover-text">
+            {{ if $zh }}点击任意函数或动作查看签名；输入 . 或按 Ctrl+Space 触发自动补全{{ else }}Click any symbol for its signature; type . or press Ctrl+Space for completion{{ end }}
+          </span>
+          <button type="button" class="ide-quickfix-pill" id="pg-inline-fix" hidden></button>
+        </div>
+        <div class="ide-cursor-meta">
+          <span id="pg-cursor-pos">Ln 1, Col 1</span>
+          <span>·</span>
+          <span id="pg-place-pill">run · L3</span>
           <span>·</span>
           <span id="pg-time-pill">— µs</span>
-          <span class="studio-chevron" aria-hidden="true">▾</span>
-        </span>
-      </summary>
-      <div class="studio-internals-body">
-        <div class="studio-level-override">
-          <span>{{ if $zh }}测试更严格的宿主挂载级别：{{ else }}Test stricter host boundary:{{ end }}</span>
-          <div class="studio-level-group" role="group">
-            <button type="button" class="pg-level-btn" data-mode="auto" aria-pressed="true">{{ if $zh }}默认{{ else }}Default{{ end }}</button>
-            <button type="button" class="pg-level-btn" data-mode="level1" aria-pressed="false">Level 1</button>
-            <button type="button" class="pg-level-btn" data-mode="level2" aria-pressed="false">Level 2</button>
-            <button type="button" class="pg-level-btn" data-mode="level3" aria-pressed="false">Level 3</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- RIGHT: Split Terminal (Top) + IDE Problems & Effects Panel (Bottom) -->
+    <section class="ide-right-pane" aria-label="{{ if $zh }}终端与诊断面板{{ else }}Terminal and diagnostics{{ end }}">
+
+      <!-- Top Half: Integrated Terminal ($ cotl check && cotl run --dry) -->
+      <div class="ide-terminal-box">
+        <div class="ide-panel-head is-terminal-head">
+          <span class="ide-panel-title">TERMINAL · DRY-RUN SANDBOX</span>
+          <div class="ide-world-controls">
+            <span class="ide-world-caption" id="pg-world-label">{{ if $zh }}模拟环境：{{ else }}Mock env:{{ end }}</span>
+            <div class="ide-world-pills" id="pg-world-pills" role="group"></div>
+            <button type="button" class="ide-assumes-btn" id="pg-toggle-assumes" aria-expanded="false">--assume ▾</button>
           </div>
         </div>
-        <div class="studio-ir-block">
-          <div class="studio-ir-label">{{ if $zh }}20 字节定长寄存器虚拟机指令 (Form IR){{ else }}20-Byte Register VM Bytecode (Form IR){{ end }}</div>
-          <pre id="pg-ir-pre" class="studio-ir-pre"></pre>
+
+        <div class="ide-assumes-drawer" id="pg-assumes-drawer" hidden>
+          <div class="ide-assumes-hint">
+            {{ if $zh }}按 <code>名称 = cotl字面量</code> 覆盖任意宿主事实或动作返回值（每行一条）：{{ else }}Override any host fact or action return value as <code>name = literal</code> (one per line):{{ end }}
+          </div>
+          <textarea id="pg-assumes" class="ide-assumes-input" rows="3" spellcheck="false" aria-label="Mocked --assume values"></textarea>
         </div>
+
+        <div class="ide-terminal-body" id="pg-terminal" aria-live="polite"></div>
       </div>
-    </details>
-  </section>
+
+      <!-- Bottom Half: VS Code / Zed Style Problems + Static Effects + Bytecode Panel -->
+      <div class="ide-problems-box">
+        <div class="ide-panel-tabs" role="tablist" aria-label="{{ if $zh }}诊断与分析面板{{ else }}Diagnostics and analysis{{ end }}">
+          <button type="button" class="ide-ptab" role="tab" aria-selected="true" data-ptab="problems">
+            <span>{{ if $zh }}问题 (Problems){{ else }}Problems{{ end }}</span>
+            <span class="ide-pbadge" id="cnt-problems">0</span>
+          </button>
+          <button type="button" class="ide-ptab" role="tab" aria-selected="false" data-ptab="effects">
+            <span>{{ if $zh }}副作用清单 (cotl effects){{ else }}Effects Manifest{{ end }}</span>
+            <span class="ide-pbadge" id="cnt-effects">0</span>
+          </button>
+          <button type="button" class="ide-ptab" role="tab" aria-selected="false" data-ptab="bytecode">
+            <span>{{ if $zh }}虚拟机字节码 (20B IR){{ else }}VM Bytecode{{ end }}</span>
+          </button>
+
+          <button type="button" class="ide-fixall-btn" id="pg-btn-fix" hidden>
+            💡 {{ if $zh }}一键修复全部 (--fix){{ else }}Quick Fix All (--fix){{ end }}
+          </button>
+        </div>
+
+        <div class="ide-panel-content" id="pg-panel-body" role="tabpanel"></div>
+      </div>
+
+    </section>
+
+  </div>
 
 </main>
 {{ end }}

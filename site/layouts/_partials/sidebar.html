@@ -1,25 +1,57 @@
+{{- /*
+  Contextual Documentation Tree:
+  - Collapses all non-current sections by default (showing only the 1-line section summary).
+  - Expands the current section AND renders the active document's own H2 + H3
+    heading outline directly beneath the active page with live scrollspy.
+*/ -}}
+{{- $zh := eq site.Language.Lang "zh" -}}
+{{- $hasHeadings := gt (len $.Fragments.Identifiers) 0 -}}
 <aside class="docs-sidebar" aria-label="Documentation">
   {{- range site.Params.sections }}
     {{- with site.GetPage . }}
-      <div class="sidebar-group">
-        <a class="sidebar-heading" href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
+      {{- $isCurrentSec := or (eq $.Section .Section) (eq $.RelPermalink .RelPermalink) -}}
+      {{- $pages := .RegularPages.ByWeight -}}
+      {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end -}}
+      {{- $isSingleSec := eq (len $pages) 0 -}}
+
+      <details class="sidebar-details"{{ if $isCurrentSec }} open{{ end }}>
+        <summary class="sidebar-summary{{ if $isCurrentSec }} is-current-sec{{ end }}">
+          <span>{{ .LinkTitle }}</span>
+          <span class="sidebar-chevron" aria-hidden="true">▸</span>
+        </summary>
+
         <ul class="sidebar-list">
+          {{- $isOverviewActive := eq $.RelPermalink .RelPermalink -}}
           <li>
-            <a href="{{ .RelPermalink }}"{{ if eq $.RelPermalink .RelPermalink }} aria-current="page"{{ end }}>
-              {{ if eq site.Language.Lang "zh" }}概览{{ else }}Overview{{ end }}
+            <a href="{{ .RelPermalink }}"{{ if $isOverviewActive }} aria-current="page"{{ end }}>
+              {{- if $isSingleSec -}}
+                {{ .Title }}
+              {{- else -}}
+                {{ if $zh }}概览{{ else }}Overview{{ end }}
+              {{- end -}}
             </a>
+            {{- if and $isOverviewActive $hasHeadings }}
+              <div class="sidebar-subtoc">
+                {{ $.TableOfContents }}
+              </div>
+            {{- end }}
           </li>
-          {{- $pages := .RegularPages.ByWeight }}
-          {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end }}
+
           {{- range $p := $pages }}
+            {{- $isPageActive := eq $.RelPermalink $p.RelPermalink -}}
             <li>
-              <a href="{{ $p.RelPermalink }}"{{ if eq $.RelPermalink $p.RelPermalink }} aria-current="page"{{ end }}>
+              <a href="{{ $p.RelPermalink }}"{{ if $isPageActive }} aria-current="page"{{ end }}>
                 {{- with $p.Params.rfc }}RFC {{ printf "%04d" . }}: {{ end }}{{ $p.LinkTitle -}}
               </a>
+              {{- if and $isPageActive $hasHeadings }}
+                <div class="sidebar-subtoc">
+                  {{ $.TableOfContents }}
+                </div>
+              {{- end }}
             </li>
           {{- end }}
         </ul>
-      </div>
+      </details>
     {{- end }}
   {{- end }}
 </aside>

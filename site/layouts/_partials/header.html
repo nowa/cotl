@@ -1,3 +1,5 @@
+{{- $zh := eq site.Language.Lang "zh" -}}
+{{- $sec := .Section -}}
 <header class="site-header">
   <div class="site-header-inner">
     <div class="brand-group">
@@ -5,20 +7,84 @@
         <span class="wordmark-cot">cot</span><span class="wordmark-l">l</span><span class="cursor" aria-hidden="true"></span>
       </a>
       <a class="origin-whisper" href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener">
-        <span>{{ if eq site.Language.Lang "zh" }}源自{{ else }}from{{ end }}</span>
+        <span>{{ if $zh }}源自{{ else }}from{{ end }}</span>
         <span><span class="co">co</span><span class="tty">tty</span> ↗</span>
       </a>
     </div>
 
+    <!-- Compact 4-Item Developer Navigation with Grouped Dropdowns -->
     <nav class="top-nav" aria-label="Primary">
-      {{- range site.Params.sections }}
-        {{- with site.GetPage . }}
-          <a href="{{ .RelPermalink }}"{{ if or (eq $.RelPermalink .RelPermalink) (eq $.Section .Section) }} aria-current="section"{{ end }}>{{ .LinkTitle }}</a>
-        {{- end }}
-      {{- end }}
-      {{- with site.GetPage "playground" }}
-        <a href="{{ .RelPermalink }}" class="nav-playground-link"{{ if eq $.Section "playground" }} aria-current="section"{{ end }}>{{ .LinkTitle }}</a>
-      {{- end }}
+      <a class="top-nav-link" href="{{ ("why/" | relLangURL) }}"{{ if eq $sec "why" }} aria-current="section"{{ end }}>
+        {{ if $zh }}设计初衷{{ else }}Why{{ end }}
+      </a>
+
+      <!-- Learn Dropdown -->
+      <div class="nav-dropdown" data-dropdown>
+        <button type="button" class="top-nav-link top-nav-trigger"{{ if eq $sec "learn" }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
+          <span>{{ if $zh }}快速上手{{ else }}Learn{{ end }}</span>
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+        </button>
+        <div class="dropdown-menu is-nav-menu" role="menu" hidden>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/" | relLangURL) }}">
+            <span>{{ if $zh }}5 分钟快速上手{{ else }}5-Minute Quickstart{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/levels/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/levels/" | relLangURL) }}">
+            <span>{{ if $zh }}三级能力与适用场景{{ else }}3 Levels &amp; Use Cases{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/moving/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/moving/" | relLangURL) }}">
+            <span>{{ if $zh }}从 Shell / Python 迁移{{ else }}Migrate from Shell / Python{{ end }}</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Docs & Reference Dropdown (Groups Docs, Hosts, Tooling, RFCs) -->
+      {{- $inDocs := or (eq $sec "docs") (eq $sec "hosts") (eq $sec "tooling") (eq $sec "rfcs") -}}
+      <div class="nav-dropdown" data-dropdown>
+        <button type="button" class="top-nav-link top-nav-trigger"{{ if $inDocs }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
+          <span>{{ if $zh }}文档{{ else }}Docs{{ end }}</span>
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+        </button>
+        <div class="dropdown-menu is-nav-wide" role="menu" hidden>
+          <div class="dropdown-col">
+            <div class="dropdown-group-title">{{ if $zh }}语言与工具链{{ else }}Language &amp; Tooling{{ end }}</div>
+            <a class="dropdown-item" role="menuitem" href="{{ ("docs/language/" | relLangURL) }}">
+              <span>{{ if $zh }}单页语言规范{{ else }}1-Page Language Spec{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("docs/cli/" | relLangURL) }}">
+              <span>{{ if $zh }}命令行工具手册{{ else }}CLI Reference{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("docs/architecture/" | relLangURL) }}">
+              <span>{{ if $zh }}编译器与 20B 虚拟机{{ else }}Compiler &amp; 20B VM{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("tooling/" | relLangURL) }}">
+              <span>{{ if $zh }}编辑器与 cotl lsp{{ else }}Editors &amp; cotl lsp{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("rfcs/" | relLangURL) }}">
+              <span>{{ if $zh }}RFC 正式规范 (0017–0021){{ else }}Formal RFCs (0017–0021){{ end }}</span>
+            </a>
+          </div>
+          <div class="dropdown-col">
+            <div class="dropdown-group-title">{{ if $zh }}运行宿主与嵌入{{ else }}Hosts &amp; Embedding{{ end }}</div>
+            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/run/" | relLangURL) }}">
+              <span>{{ if $zh }}cotl run · 日常脚本{{ else }}cotl run · Everyday Scripts{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/serve/" | relLangURL) }}">
+              <span>{{ if $zh }}cotl serve · 常驻规则{{ else }}cotl serve · Event Daemons{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/cotty/" | relLangURL) }}">
+              <span>{{ if $zh }}cotty 宿主与自定义嵌入{{ else }}cotty Host &amp; Embedding{{ end }}</span>
+            </a>
+            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/" | relLangURL) }}">
+              <span>{{ if $zh }}标准 JSON 能力包一览{{ else }}Standard JSON Packs{{ end }}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <a class="top-nav-link is-play-link" href="{{ ("playground/" | relLangURL) }}"{{ if eq $sec "playground" }} aria-current="section"{{ end }}>
+        <span class="play-dot" aria-hidden="true"></span>
+        <span>Playground</span>
+      </a>
     </nav>
 
     <div class="header-tools">
@@ -53,16 +119,13 @@
       <!-- 3. Theme Icon + Dropdown Menu -->
       <div class="nav-dropdown" data-dropdown>
         <button type="button" class="icon-btn" id="theme-menu-btn" data-dropdown-trigger aria-haspopup="menu" aria-expanded="false" aria-label="{{ T "theme_toggle" }}" title="{{ T "theme_toggle" }}">
-          <!-- Light Icon -->
           <svg class="theme-glyph" data-glyph="light" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
             <circle cx="10" cy="10" r="3.6"></circle>
             <path d="M10 2.4v1.8M10 15.8v1.8M2.4 10h1.8M15.8 10h1.8M4.6 4.6l1.3 1.3M14.1 14.1l1.3 1.3M15.4 4.6l-1.3 1.3M5.9 14.1l-1.3 1.3"></path>
           </svg>
-          <!-- Dark Icon -->
           <svg class="theme-glyph" data-glyph="dark" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
             <path d="M16.4 12.3A6.8 6.8 0 0 1 7.7 3.6a6.8 6.8 0 1 0 8.7 8.7Z"></path>
           </svg>
-          <!-- System Icon -->
           <svg class="theme-glyph" data-glyph="system" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="2.8" y="3.8" width="14.4" height="10" rx="1.8"></rect>
             <path d="M7 16.6h6M10 13.8v2.8"></path>
