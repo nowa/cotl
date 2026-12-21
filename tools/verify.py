@@ -13,8 +13,8 @@ Checks:
    (`cotl check` and `cotl fmt --check`) against every ```cotl block in the
    authored `cotl.dev` documentation and every preset in `playground.js`.
 5. Built site integrity (`site/public/`): WASM magic & stripped size budget,
-   `CNAME`, JSON search indexes, `llms.txt`, and zero broken internal links or
-   `#anchor` fragments across every generated HTML page.
+   Cloudflare Pages `_headers`, JSON search indexes, `llms.txt`, and zero broken
+   internal links or `#anchor` fragments across every generated HTML page.
 """
 
 from __future__ import annotations
@@ -445,15 +445,6 @@ def find_cotl_binary() -> Path | None:
             p = Path(cargo_target) / profile / "cotl"
             if p.is_file():
                 return p
-    home_cargo = Path.home() / ".cargo" / "targets"
-    if home_cargo.is_dir():
-        matches = sorted(
-            home_cargo.glob("**/debug/cotl"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        if matches:
-            return matches[0]
     return None
 
 
@@ -620,9 +611,15 @@ def check_built_site(errors: list[str]) -> int:
         errors.append(f"Missing Hugo output directory `{PUBLIC_DIR}`")
         return 0
 
-    cname = PUBLIC_DIR / "CNAME"
-    if not cname.is_file() or cname.read_text(encoding="utf-8").strip() != "cotl.dev":
-        errors.append("site/public/CNAME must exist and equal `cotl.dev`")
+    headers = PUBLIC_DIR / "_headers"
+    has_wasm_mime = (
+        headers.is_file()
+        and "Content-Type: application/wasm" in headers.read_text(encoding="utf-8")
+    )
+    if not has_wasm_mime:
+        errors.append(
+            "site/public/_headers must exist and declare `Content-Type: application/wasm`"
+        )
 
     wasm = PUBLIC_DIR / "wasm" / "cotl_wasm.wasm"
     if not wasm.is_file():

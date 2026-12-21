@@ -1,40 +1,39 @@
+# Verifies the Rust workspace, WebAssembly engine, editor grammars, and cotl.dev site.
+# Only GitHub's own actions are used, pinned to a commit SHA; Hugo is verified by SHA-256.
+
 name: Verify
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST: "1.100.1"
+
 jobs:
   verify:
     name: Build, Test & Verify Site
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
+      - name: Install pinned Rust toolchain and WebAssembly target
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component rustfmt,clippy
+          rustup target add --toolchain "$RUST" wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Setup Hugo
-        uses: peaceiris/actions-hugo@v3
-        with:
-          hugo-version: "0.147.0"
-          extended: true
-
-      - name: Run full verification suite
-        run: make verify
+      - name: Verify Rust formatting, lints, tests, WASM engine, and Hugo site
+        run: |
+          shellcheck tools/pages-build.sh
+          make lint test wasm CARGO="rustup run $RUST cargo"
+          sh tools/pages-build.sh
+          python3 tools/verify.py
