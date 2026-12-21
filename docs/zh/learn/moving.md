@@ -1,15 +1,15 @@
 ---
-title: "从 Shell、justfile 或 Python 迁移到 cotl"
-linkTitle: "脚本迁移对照指南"
+title: "从 Shell、Lua、justfile 或 Python 迁移到 cotl"
+linkTitle: "语言迁移对照指南"
 weight: 20
-description: "将 POSIX Shell 脚本、justfile 与胶水 Python 脚本改写为 cotl run 的完整语法映射表与实践准则。"
+description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以及胶水 Python 脚本改写为 cotl 的完整语法映射表与实践准则。"
 ---
 
-`cotl` 不做黑盒自动转译器：阅读旧脚本（或交给读取了本页指南的 AI Agent），写出 `.cotl` 文件，用 `cotl check` 与 `cotl effects` 静态核对行为，再用 `cotl run --dry --assume` 空跑验证。
+`cotl` 不做黑盒自动转译器：阅读旧脚本或插件（或交给读取了本页指南的 AI Agent），写出 `.cotl` 文件，用 `cotl check` 与 `cotl effects` 静态核对每一步外部副作用，再用 `cotl run --dry --assume` 或 `cotl try` 空跑验证。
 
 ## 底层心智模型的四处改变
 
-- **没有隐式 Shell 层。** 每条外部命令都是纯粹的字符串列表（`["git", "tag", tag]`），每个元素固定对应一个参数：不会按空格拆词，不会擅自展开 `*` 或 `~`，也永远不需要手写转义引号。通配符使用 `file.glob("*.md")`，环境变量使用 `env("HOME")`。
+- **没有隐式 Shell 层，也没有越权系统后门。** 每条外部命令都是纯粹的字符串列表（`["git", "tag", tag]`），每个元素固定对应一个参数，不会按空格拆词，也不会擅自展开 `*` 或 `~`；内嵌在宿主应用中的扩展同样无法调用 `os.execute`，只能使用宿主显式挂载的能力包动作。
 - **步骤失败默认终止运行。** 相当于全脚本默认开启没有例外漏洞的 `set -euo pipefail` 以及处处 `check=True`。允许非零退出码的步骤必须显式写出 `else pass`、`else { … }` 或 `ok=[0, 1]`。
 - **未定义名称与错误参数在第 1 步执行前即被静态拦截。**
 - **子进程组与临时目录随运行自动回收。** `proc.start` 拉起的进程组与 `file.temp` 创建的路径在退出或收到 `INT` / `TERM` / `HUP` 信号时自动清理，无需手写 `trap`。
@@ -63,6 +63,56 @@ action main(tag) {
   proc.run ["git", "push", "origin", tag] else {
     out.error "the tag was not pushed"
   }
+}
+```
+
+## 内嵌 Lua 配置与插件 → `cotl`（Level 1 与 Level 2）
+
+许多终端、编辑器与服务端程序通过内嵌 Lua 提供配置扩展与插件机制，但随之引入两类根源性风险：插件回调一旦进入死循环就会直接卡死宿主主线程，而 `os.execute` / `io.popen` 则让第三方脚本或 AI 生成的 `hook` 拥有运行前无法审计的任意系统权限。将宿主挂载点按需设为 **Level 1**（纯计算，零 I/O，约 38 纳秒返回）与 **Level 2**（仅限宿主 JSON 能力包动作，禁 `while` 与递归保证单次必停，`cotl effects` 运行前列出全部副作用），即可在保留脚本表达力的同时彻底消除上述隐患：
+
+| 内嵌 Lua 写法 | `cotl`（Level 1 & Level 2）写法 |
+|---|---|
+| 高频热路径判定函数 `function(ctx) return … end` | **Level 1** 纯表达式 `let` 或 `fn`（零 I/O，支持内联 `example` 单测） |
+| 事件监听回调 `app.on("agent", function(ev) … end)` | **Level 2** 规则 `on agent when … { … }`（从语法结构上保证每次触发必停） |
+| 越权系统调用 `os.execute(…)` / `io.popen(…)` | 宿主在 JSON Schema `--pack` 中显式声明的白名单动作（运行前可由 `cotl effects` 审计） |
+| 手写防抖计时器与状态表 | 规则头部直接声明 `held 2m every 15m` 与 `mode queue 20` |
+| 模块级可变变量 `local count = 0` | `keep count = 0` 与 `set count += 1`（开启状态持久化时跨宿主重启自动保留） |
+| 阻塞式 `sleep` 或轮询 `while` 循环 | 非阻塞等待 `wait until COND up to 30s` 或 `retry 3 wait 2s` |
+
+将一段内嵌 Lua 扩展改写为受沙箱保护的 Level 2 `cotl` 规则：
+
+```lua
+local notified = 0
+
+app.register_command("rename_tab", function()
+  local chosen = app.prompt("Name of the tab", app.basename(app.cwd()))
+  if not chosen then return end
+  app.rename_tab(chosen)
+end)
+
+app.on("agent", function(ev)
+  if app.agent_state() == "blocked" and app.session() ~= ev.session then
+    os.execute("sleep 120 && notify-send '" .. app.agent_app() .. "' 'needs decision'")
+    notified = notified + 1
+  end
+end)
+```
+
+```cotl
+place cotty
+
+keep notified = 0
+
+# Prompts for a tab title and exits cleanly on Esc.
+action rename_tab() {
+  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
+  tab.rename name=chosen
+}
+
+# Alerts when a background agent stays blocked for 2 minutes uninterrupted.
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  set notified += 1
+  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision (#{notified})"
 }
 ```
 

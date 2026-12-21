@@ -1,16 +1,16 @@
 ---
-title: "Moving from Shell, justfiles, or Python"
+title: "Moving from Shell, Lua, justfiles, or Python"
 linkTitle: "Moving to cotl"
 weight: 20
-description: "Side-by-side translation guide for rewriting POSIX shell scripts, justfiles, and glue Python scripts for cotl run."
+description: "Side-by-side translation guide for rewriting POSIX shell scripts, embedded Lua configs and plugins, justfiles, and glue Python scripts in cotl."
 ---
 
-Nothing translates a script mechanically: read the old script, write the `cotl` file, check it with `cotl check` and `cotl effects`, dry-run it with `cotl run --dry --assume`, and compare outputs.
+Nothing translates a script mechanically: read the old script or plugin, write the `cotl` file, check it with `cotl check` and `cotl effects`, dry-run it with `cotl run --dry --assume` or `cotl try`, and compare outputs.
 
 ## What changes at the root
 
-- **There is no shell.** Every command is a list of texts (`["git", "tag", tag]`), and each element is one exact argument. Nothing is split on spaces, no `*` or `~` is expanded implicitly, and no quoting is needed. Use `file.glob("*.md")` for wildcards and `env("HOME")` for environment variables.
-- **A step that fails ends the script.** That is `set -euo pipefail` without bash's silent exceptions, and `check=True` everywhere. Mark expected non-zero statuses explicitly with `else pass`, `else { … }`, or `ok=[0, 1]`.
+- **There is no shell and no ambient OS escape.** Every command is a list of texts (`["git", "tag", tag]`), and each element is one exact argument. Nothing is split on spaces, no `*` or `~` is expanded implicitly, and embedded plugins cannot reach `os.execute` unless the host explicitly mounts a process pack.
+- **A step that fails ends the run.** That is `set -euo pipefail` without bash's silent exceptions, and `check=True` everywhere. Mark expected non-zero statuses explicitly with `else pass`, `else { … }`, or `ok=[0, 1]`.
 - **Unknown names and wrong arguments fail before step 1 runs.**
 - **Started programs and temp files end with the run.** `proc.start` process groups and `file.temp` paths are cleaned up automatically on exit or `INT`/`TERM`/`HUP` signals—no manual `trap` needed.
 
@@ -63,6 +63,56 @@ action main(tag) {
   proc.run ["git", "push", "origin", tag] else {
     out.error "the tag was not pushed"
   }
+}
+```
+
+## Embedded Lua → `cotl` (Levels 1 & 2)
+
+Applications that embed Lua for user configurations, keybinding filters, event callbacks, or third-party plugins inherit two systemic risks: callbacks can spin in unbounded loops that freeze the host UI thread, and `os.execute` / `io.popen` hide arbitrary side effects behind dynamic strings. Mounting `cotl` at **Level 1** (pure predicates, `0` I/O, `~38 ns`) and **Level 2** (sandboxed host actions, guaranteed halting, static `cotl effects` manifests) removes both hazards:
+
+| In embedded Lua | In `cotl` (Levels 1 & 2) |
+|---|---|
+| Hot-path predicate `function(ctx) return … end` | **Level 1** `let` or `fn` expression (`0` I/O, inline `example` tests) |
+| Event callback `app.on("agent", function(ev) … end)` | **Level 2** `on agent when … { … }` (structurally guaranteed to halt) |
+| Shell escape `os.execute(…)` / `io.popen(…)` | Explicit host actions declared in a JSON Schema `--pack` (auditable via `cotl effects`) |
+| Debounce timer + manual state table | Declarative `held 2m every 15m` and `mode queue 20` on the rule head |
+| Module-level mutable variable `local count = 0` | `keep count = 0` and `set count += 1` (persisted across host restarts when `keeps` is enabled) |
+| Blocking `sleep` / polling `while` loop | Non-blocking `wait until COND up to 30s` or `retry 3 wait 2s` |
+
+Example rewrite from an embedded Lua callback to a sandboxed Level 2 `cotl` extension:
+
+```lua
+local notified = 0
+
+app.register_command("rename_tab", function()
+  local chosen = app.prompt("Name of the tab", app.basename(app.cwd()))
+  if not chosen then return end
+  app.rename_tab(chosen)
+end)
+
+app.on("agent", function(ev)
+  if app.agent_state() == "blocked" and app.session() ~= ev.session then
+    os.execute("sleep 120 && notify-send '" .. app.agent_app() .. "' 'needs decision'")
+    notified = notified + 1
+  end
+end)
+```
+
+```cotl
+place cotty
+
+keep notified = 0
+
+# Prompts for a tab title and exits cleanly on Esc.
+action rename_tab() {
+  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
+  tab.rename name=chosen
+}
+
+# Alerts when a background agent stays blocked for 2 minutes uninterrupted.
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  set notified += 1
+  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision (#{notified})"
 }
 ```
 

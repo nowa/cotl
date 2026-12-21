@@ -1,6 +1,6 @@
 # cotl — Auditable Scripting & Automation
 
-**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and AI agent workflows—where every external side effect is known before step one runs.
+**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and embedded extensions—where you see every external side effect before it runs.
 
 Why engineers and coding agents reach for `cotl`:
 
@@ -14,6 +14,7 @@ This repository holds the language engine, two standalone hosts (`cotl run` and 
 
 - `cotl run` executes everyday command-line scripts and multi-subcommand project taskfiles—replacing fragile POSIX shell scripts, `justfile`s, and 50–400 line glue Python scripts.
 - `cotl serve` runs long-lived, restart-proof event and timer rules over `journalctl`, clocks, or custom JSON-lines protocols.
+- `cotl-core` embeds directly into host applications (Levels 1 & 2, zero `unsafe`, 7–27% faster than Lua 5.4 and Python)—replacing opaque embedded Lua configs, plugins, and YAML string templates with sandboxed JSON Schema capability packs and static side-effect manifests.
 
 [Website & IDE Playground (cotl.dev)](https://cotl.dev) · [中文说明](README.zh.md) · [Design System](DESIGN.md) · [Born in cotty](https://nowa.im/cotty/)
 

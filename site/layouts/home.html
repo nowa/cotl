@@ -20,19 +20,19 @@
       <div class="pitch-body">
         <h1 class="tone-h1" id="hero-heading">
           {{ if $zh }}
-            写脚本、守护规则与 Agent 自动化，<br>
+            写脚本、守护规则与内嵌扩展，<br>
             <span class="tone-muted">运行前看清每一步副作用。</span>
           {{ else }}
-            Scripts, daemons, and agent workflows.<br>
-            <span class="tone-muted">Every side effect visible ahead of time.</span>
+            Scripts, daemons, and embedded extensions.<br>
+            <span class="tone-muted">See every side effect before it runs.</span>
           {{ end }}
         </h1>
 
         <p class="hero-lead">
           {{ if $zh }}
-            替代 Bash、<code>justfile</code> 与 YAML 模板——自带类型化 CLI、静态副作用清单与 <code>--dry</code> 空跑。
+            替代 Bash、<code>justfile</code>、YAML 模板与内嵌 Lua——自带类型化 CLI、静态副作用清单与 <code>--dry</code> 空跑。
           {{ else }}
-            Replaces Bash, <code>justfile</code>s, and YAML templates with typed CLIs, static effect audits, and <code>--dry</code> runs.
+            Replaces Bash, <code>justfile</code>s, YAML templates, and embedded Lua—with typed CLIs, static side-effect manifests, and <code>--dry</code> runs.
           {{ end }}
         </p>
 
@@ -56,7 +56,7 @@
     </div>
 
     <!-- Right Dark Stage: Live Code + Pre-Flight CLI Output -->
-    <div class="dark-stage masthead-stage" aria-label="{{ if $zh }}release.cotl 与运行前静态审计输出{{ else }}release.cotl and pre-flight compiler output{{ end }}">
+    <div class="dark-stage masthead-stage" aria-label="{{ if $zh }}release.cotl 与运行前静态副作用清单{{ else }}release.cotl and pre-flight side-effect manifest{{ end }}">
       <div class="stage-grid-bg" aria-hidden="true"></div>
 
       <div class="stage-composition">
@@ -122,113 +122,151 @@
   </section>
 
   <!-- =====================================================================
-       SECTION 2 · FOUR SCENARIOS — UNIFIED CODE WINDOW (ZERO PROSE WALLS)
+       SECTION 2 · THREE PROGRESSIVE LEVELS × REAL DEVELOPER SCENARIOS
        ===================================================================== -->
   <section class="bento-tile bento-section" id="usecases" aria-labelledby="usecases-heading">
     <div class="bento-head">
       <div>
-        <span class="stage-kicker">{{ if $zh }}适用场景{{ else }}Use Cases{{ end }}</span>
+        <span class="stage-kicker">{{ if $zh }}三级能力设计 · Level 1 ⊂ Level 2 ⊂ Level 3{{ else }}Three Capability Levels · Level 1 ⊂ Level 2 ⊂ Level 3{{ end }}</span>
         <h2 class="tone-h2" id="usecases-heading">
           {{ if $zh }}
-            四类核心任务。<span class="tone-muted">一套语法通吃。</span>
+            一套语法，按场景分三级放开能力。<span class="tone-muted">从纳秒级应用内嵌到日常主力脚本。</span>
           {{ else }}
-            Four everyday jobs. <span class="tone-muted">One clean grammar.</span>
+            One syntax, unlocked across three levels. <span class="tone-muted">From nanosecond app hooks to CLI scripts.</span>
           {{ end }}
         </h2>
       </div>
 
-      <div class="usecase-tabs" role="tablist" aria-label="{{ if $zh }}适用场景{{ else }}Use cases{{ end }}">
-        <button type="button" class="usecase-tab" role="tab" aria-selected="true" data-usecase="scripts">
-          {{ if $zh }}日常脚本{{ else }}Scripts{{ end }}
+      <a class="arrow-link" href="{{ ("learn/levels/" | relLangURL) }}">
+        {{ if $zh }}三级能力详解 →{{ else }}Explore the 3 levels →{{ end }}
+      </a>
+    </div>
+
+    <!-- Interactive 3-Level Capability Strip (Synced with Scenario Tabs Below) -->
+    <div class="level-ladder" aria-label="{{ if $zh }}三级能力边界{{ else }}Three progressive capability levels{{ end }}">
+      <button type="button" class="level-step is-active" data-level-card="1" data-level-target="l1">
+        <div class="level-step-top">
+          <span class="level-pill is-blue">Level 1</span>
+          <strong>{{ if $zh }}纯计算策略{{ else }}Pure Predicates{{ end }}</strong>
+        </div>
+        <span class="level-step-desc">
+          {{ if $zh }}仅纯函数 fn · 禁一切 I/O 与循环（~38 ns 必停）{{ else }}Pure fn &amp; expressions · 0 I/O, no loops (~38 ns){{ end }}
+        </span>
+      </button>
+
+      <button type="button" class="level-step" data-level-card="2" data-level-target="l2-plugin">
+        <div class="level-step-top">
+          <span class="level-pill is-rose">Level 2</span>
+          <strong>{{ if $zh }}应用扩展与常驻守护{{ else }}App Plugins &amp; Daemons{{ end }}</strong>
+        </div>
+        <span class="level-step-desc">
+          {{ if $zh }}开放白名单动作与事件 · 禁 while 与递归（单次必停）{{ else }}Host-declared actions &amp; events · no while/recursion (always halts){{ end }}
+        </span>
+      </button>
+
+      <button type="button" class="level-step" data-level-card="3" data-level-target="l3">
+        <div class="level-step-top">
+          <span class="level-pill is-ink">Level 3</span>
+          <strong>{{ if $zh }}日常命令行脚本{{ else }}Everyday CLI Scripts{{ end }}</strong>
+        </div>
+        <span class="level-step-desc">
+          {{ if $zh }}放开 while、流读取与 parallel N · 副作用仍运行前可查{{ else }}Unlocks while, streams &amp; parallel N · side effects still static{{ end }}
+        </span>
+      </button>
+    </div>
+
+    <div class="usecase-bar">
+      <div class="usecase-tabs" role="tablist" aria-label="{{ if $zh }}按级别查看场景示例{{ else }}Scenarios by capability level{{ end }}">
+        <button type="button" class="usecase-tab" role="tab" aria-selected="true" data-usecase="l1" data-level="1">
+          {{ if $zh }}L1 · 内嵌条件{{ else }}L1 · Pure Policy{{ end }}
         </button>
-        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="tasks">
-          {{ if $zh }}任务集{{ else }}Taskfiles{{ end }}
+        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="l2-plugin" data-level="2">
+          {{ if $zh }}L2 · 插件与 Agent{{ else }}L2 · Plugins &amp; Agents{{ end }}
         </button>
-        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="daemons">
-          {{ if $zh }}常驻守护{{ else }}Daemons{{ end }}
+        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="l2-daemon" data-level="2">
+          {{ if $zh }}L2 · 常驻守护{{ else }}L2 · Daemons{{ end }}
         </button>
-        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="agents">
-          {{ if $zh }}Agent 内嵌{{ else }}Agents{{ end }}
+        <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="l3" data-level="3">
+          {{ if $zh }}L3 · 脚本与任务集{{ else }}L3 · Scripts &amp; Tasks{{ end }}
         </button>
       </div>
     </div>
 
-    <!-- Tab 1: Scripts -->
-    <div class="usecase-window" data-usecase-panel="scripts">
+    <!-- Tab 1: Level 1 — Embedded Pure Predicates -->
+    <div class="usecase-window" data-usecase-panel="l1">
       <div class="uc-topbar">
         <div class="uc-title-group">
-          <strong>release.cotl</strong>
-          <span class="level-pill is-rose">{{ if $zh }}替代 Bash / 胶水 Python{{ else }}Replaces Bash &amp; glue Python{{ end }}</span>
+          <strong>policy.cotl</strong>
+          <span class="level-pill is-blue">{{ if $zh }}Level 1 · 替代内嵌 Lua 条件 / 表达式引擎{{ else }}Level 1 · Replaces embedded Lua predicates{{ end }}</span>
         </div>
-        <a class="uc-play-btn" href="{{ ("playground/?ex=release" | relLangURL) }}">
+        <a class="uc-play-btn" href="{{ ("playground/?ex=level1" | relLangURL) }}">
           ▶ {{ if $zh }}在 Playground 运行{{ else }}Run in Playground{{ end }}
         </a>
       </div>
-      <pre class="cotl-static"><code>action main(to: text = "/srv/site", force: bool = false) {
-  proc.read ["git", "status", "--porcelain"] as changed
-  if changed != "" and not force { script.fail "uncommitted changes" }
-  proc.run ["make", "build"]
-  for page in file.glob("public/*.html") {
-    file.copy from=page to=path.join(to, served(page))
-  }
+      <pre class="cotl-static"><code># Host mounts this file at Level 1: pure compute only, compiler forbids all I/O.
+fn is_source(file) = path.ext(file) in ["rs", "go", "ts", "cotl"]
+
+fn allow_auto_test(cwd, running, target) =
+  cwd starts "/workspace/" and "vim" not in running and is_source(target)
+
+example allow_auto_test("/workspace/api", ["zsh"], "main.rs") gives true
+example allow_auto_test("/workspace/api", ["vim"], "main.rs") gives false</code></pre>
+      <div class="uc-footbar">
+        <code class="uc-cli">{{ if $zh }}宿主内嵌求值 (~38 ns) · 编译期自动验算 example 单测{{ else }}Embedded host eval (~38 ns) · inline examples verified at check time{{ end }}</code>
+        <div class="win-chips">
+          <span class="win-chip">✓ {{ if $zh }}绝对零 I/O{{ else }}Zero I/O{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}绝不阻塞宿主主线程{{ else }}Never blocks host UI{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}零 unsafe 引擎{{ else }}0-unsafe VM{{ end }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Level 2 — App Plugins & Agent Extensions (Replaces Embedded Lua & YAML) -->
+    <div class="usecase-window" data-usecase-panel="l2-plugin" hidden>
+      <div class="uc-topbar">
+        <div class="uc-title-group">
+          <strong>plugin.cotl</strong>
+          <span class="level-pill is-rose">{{ if $zh }}Level 2 · 替代内嵌 Lua 插件与 YAML 模板{{ else }}Level 2 · Replaces embedded Lua plugins &amp; YAML{{ end }}</span>
+        </div>
+        <a class="uc-play-btn" href="{{ ("playground/?ex=cotty" | relLangURL) }}">
+          ▶ {{ if $zh }}在 Playground 运行{{ else }}Run in Playground{{ end }}
+        </a>
+      </div>
+      <pre class="cotl-static"><code># Embedded in host app (cotty): can only invoke JSON pack actions; no os.execute, no while.
+place cotty
+
+action name_tab() {
+  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
+  tab.rename name=chosen
 }
 
-fn served(p) = if path.stem(p) == "index" then "index.html" else path.stem(p)
-example served("public/why.html") gives "why"</code></pre>
-      <div class="uc-footbar">
-        <code class="uc-cli">$ cotl run release.cotl --to /var/www</code>
-        <div class="win-chips">
-          <span class="win-chip">✓ {{ if $zh }}自动 --help{{ else }}Auto --help{{ end }}</span>
-          <span class="win-chip">✓ {{ if $zh }}argv 零拆词注入{{ else }}Direct argv{{ end }}</span>
-          <span class="win-chip">✓ {{ if $zh }}临时目录自动清理{{ else }}Auto cleanup{{ end }}</span>
-          <span class="win-chip">✓ --dry</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab 2: Taskfiles -->
-    <div class="usecase-window" data-usecase-panel="tasks" hidden>
-      <div class="uc-topbar">
-        <div class="uc-title-group">
-          <strong>thumbnails.cotl</strong>
-          <span class="level-pill is-rose">{{ if $zh }}替代 justfile / Makefile / xargs{{ else }}Replaces justfile &amp; xargs{{ end }}</span>
-        </div>
-        <a class="uc-play-btn" href="{{ ("playground/?ex=parallel" | relLangURL) }}">
-          ▶ {{ if $zh }}在 Playground 运行{{ else }}Run in Playground{{ end }}
-        </a>
-      </div>
-      <pre class="cotl-static"><code>use "lib/pictures.cotl" as pictures
-
-action thumbnails(folder = "photos", width: int = 800) {
-  let todo = [
-    p for p in file.glob(path.join(folder, "*.jpg"))
-    where not file.exists(pictures.small(p))
-  ]
-  proc.run ["convert", p, "-resize", text(width), pictures.small(p)] each p in todo parallel 4
-  out.print f"{len(todo)} thumbnails generated"
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision"
 }</code></pre>
       <div class="uc-footbar">
-        <code class="uc-cli">$ cotl run thumbnails.cotl thumbnails --width 1200</code>
+        <code class="uc-cli">$ cotl effects --pack cotty.json plugin.cotl</code>
         <div class="win-chips">
-          <span class="win-chip">✓ {{ if $zh }}免 main 自动子命令{{ else }}Typed subcommands{{ end }}</span>
-          <span class="win-chip">✓ parallel 4</span>
-          <span class="win-chip">✓ {{ if $zh }}use 模块复用{{ else }}use modules{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}无 os.execute 越权{{ else }}No os.execute escape{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}运行前看清副作用{{ else }}Static effect manifest{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}40/40 Agent 通过率{{ else }}40/40 zero-shot AI{{ end }}</span>
+          <a class="win-chip is-link" href="{{ ("playground/?ex=autofix" | relLangURL) }}">💡 --fix →</a>
         </div>
       </div>
     </div>
 
-    <!-- Tab 3: Daemons -->
-    <div class="usecase-window" data-usecase-panel="daemons" hidden>
+    <!-- Tab 3: Level 2 — Event & Timer Daemons (`cotl serve`) -->
+    <div class="usecase-window" data-usecase-panel="l2-daemon" hidden>
       <div class="uc-topbar">
         <div class="uc-title-group">
           <strong>journal.cotl</strong>
-          <span class="level-pill is-rose">{{ if $zh }}替代 crontab + shell 循环{{ else }}Replaces cron &amp; shell loops{{ end }}</span>
+          <span class="level-pill is-rose">{{ if $zh }}Level 2 · 替代 crontab + Shell 监控循环{{ else }}Level 2 · Replaces cron &amp; shell loops{{ end }}</span>
         </div>
         <a class="uc-play-btn" href="{{ ("playground/?ex=journal" | relLangURL) }}">
           ▶ {{ if $zh }}在 Playground 运行{{ else }}Run in Playground{{ end }}
         </a>
       </div>
-      <pre class="cotl-static"><code>place serve lines journal
+      <pre class="cotl-static"><code># Standalone daemon (`cotl serve`): consumes JSON lines; forbids `while` so handlers always finish.
+place serve lines journal
 keep alerts = 0
 
 on journal mode queue 20 when event.PRIORITY in ["0", "1", "2", "3"] {
@@ -240,43 +278,44 @@ on clock.tick 1h {
   out.print f"{clock.now}: watching journal ({alerts} alerts)"
 }</code></pre>
       <div class="uc-footbar">
-        <code class="uc-cli">$ cotl serve journal.cotl --state /var/lib/cotl --lines journal</code>
+        <code class="uc-cli">$ cotl serve journal.cotl --state /var/lib/cotl -- journalctl -f -o json</code>
         <div class="win-chips">
-          <span class="win-chip">✓ {{ if $zh }}禁 while 必停{{ else }}Guaranteed halting{{ end }}</span>
-          <span class="win-chip">✓ held 2m · queue 20</span>
+          <span class="win-chip">✓ {{ if $zh }}禁 while · 单次必停{{ else }}Guaranteed halting{{ end }}</span>
+          <span class="win-chip">✓ queue 20</span>
           <span class="win-chip">✓ --state {{ if $zh }}重启续跑{{ else }}restart-proof{{ end }}</span>
         </div>
       </div>
     </div>
 
-    <!-- Tab 4: Agents & Embedding -->
-    <div class="usecase-window" data-usecase-panel="agents" hidden>
+    <!-- Tab 4: Level 3 — Everyday CLI Scripts & Multi-Command Taskfiles (`cotl run`) -->
+    <div class="usecase-window" data-usecase-panel="l3" hidden>
       <div class="uc-topbar">
         <div class="uc-title-group">
-          <strong>cotty.cotl</strong>
-          <span class="level-pill is-blue">{{ if $zh }}替代 YAML 模板与内嵌脚本{{ else }}Replaces YAML templates &amp; Lua/JS{{ end }}</span>
+          <strong>thumbnails.cotl</strong>
+          <span class="level-pill is-ink">{{ if $zh }}Level 3 · 替代 Bash / justfile / 胶水 Python{{ else }}Level 3 · Replaces Bash, justfile &amp; glue Python{{ end }}</span>
         </div>
-        <a class="uc-play-btn" href="{{ ("playground/?ex=cotty" | relLangURL) }}">
+        <a class="uc-play-btn" href="{{ ("playground/?ex=parallel" | relLangURL) }}">
           ▶ {{ if $zh }}在 Playground 运行{{ else }}Run in Playground{{ end }}
         </a>
       </div>
-      <pre class="cotl-static"><code>place cotty
+      <pre class="cotl-static"><code>use "lib/pictures.cotl" as pictures
 
-action name_tab() {
-  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
-  tab.rename name=chosen
-}
-
-on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
-  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision"
+# Without `main`, every public `action` becomes a typed CLI subcommand with `--help`.
+action thumbnails(folder = "photos", width: int = 800) {
+  let todo = [
+    p for p in file.glob(path.join(folder, "*.jpg"))
+    where not file.exists(pictures.small(p))
+  ]
+  proc.run ["convert", p, "-resize", text(width), pictures.small(p)] each p in todo parallel 4
+  out.print f"{len(todo)} thumbnails generated"
 }</code></pre>
       <div class="uc-footbar">
-        <code class="uc-cli">$ cotl effects --pack cotty.json cotty.cotl</code>
+        <code class="uc-cli">$ cotl run thumbnails.cotl thumbnails --width 1200</code>
         <div class="win-chips">
-          <span class="win-chip">✓ {{ if $zh }}40/40 Agent 通过率{{ else }}40/40 zero-shot AI{{ end }}</span>
-          <span class="win-chip">✓ ~38ns Level 1</span>
-          <span class="win-chip">✓ JSON --pack</span>
-          <a class="win-chip is-link" href="{{ ("playground/?ex=autofix" | relLangURL) }}">💡 --fix →</a>
+          <span class="win-chip">✓ {{ if $zh }}自动子命令与 --help{{ else }}Typed subcommands{{ end }}</span>
+          <span class="win-chip">✓ {{ if $zh }}argv 零拆词注入{{ else }}Direct argv{{ end }}</span>
+          <span class="win-chip">✓ parallel 4</span>
+          <span class="win-chip">✓ --dry</span>
         </div>
       </div>
     </div>
@@ -286,6 +325,7 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
       <div class="bento-tile boundary-box">
         <span class="card-kicker is-blue">{{ if $zh }}✓ 首选 cotl{{ else }}✓ Best Fit — cotl{{ end }}</span>
         <div class="chip-cluster">
+          <span class="scope-chip">{{ if $zh }}应用配置与插件（替代 Lua）{{ else }}App configs &amp; plugins (Lua){{ end }}</span>
           <span class="scope-chip">{{ if $zh }}构建与发布脚本{{ else }}Build &amp; release scripts{{ end }}</span>
           <span class="scope-chip">{{ if $zh }}多子命令任务集{{ else }}Repo taskfiles{{ end }}</span>
           <span class="scope-chip">{{ if $zh }}日志与定时守护{{ else }}Log &amp; cron daemons{{ end }}</span>
@@ -306,17 +346,17 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
   </section>
 
   <!-- =====================================================================
-       SECTION 3 · VISUAL PROOF (3 DIAGRAM CARDS, 1 SHORT LINE EACH)
+       SECTION 3 · TECHNICAL GUARANTEES (SELF-EXPLANATORY TO ANY DEVELOPER)
        ===================================================================== -->
   <section class="bento-tile bento-section" id="foundation" aria-labelledby="why-heading">
     <div class="bento-head">
       <div>
-        <span class="stage-kicker">{{ if $zh }}底层基石{{ else }}How It Works{{ end }}</span>
+        <span class="stage-kicker">{{ if $zh }}技术原理{{ else }}Technical Guarantees{{ end }}</span>
         <h2 class="tone-h2" id="why-heading">
           {{ if $zh }}
-            为什么运行前就能算清？<span class="tone-muted">三项编译器铁律。</span>
+            为什么运行前就能看清每一步副作用？<span class="tone-muted">三项语言级设计保证。</span>
           {{ else }}
-            Why pre-flight audits hold. <span class="tone-muted">Three compiler invariants.</span>
+            How can you see every side effect before it runs? <span class="tone-muted">Three language-level guarantees.</span>
           {{ end }}
         </h2>
       </div>
@@ -324,59 +364,59 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
     </div>
 
     <div class="scenes-3">
-      <!-- Proof 1 -->
+      <!-- Proof 1: Syntactic Separation of Pure Compute and External Actions -->
       <div class="bento-tile scene-card">
         <div class="mini-stage" aria-hidden="true">
           <div class="proof-box is-blue">
             <span><b>fn</b> route(p)</span>
-            <span>0 I/O</span>
+            <span>{{ if $zh }}纯计算 · 0 I/O{{ else }}pure · 0 I/O{{ end }}</span>
           </div>
-          <div class="proof-sep">V ∩ S = ∅</div>
+          <div class="proof-sep">fn ∩ action = ∅ · {{ if $zh }}无动态 eval{{ else }}no dynamic eval{{ end }}</div>
           <div class="proof-box is-rose">
             <span><b>proc.run</b> ["make"]</span>
-            <span>{{ if $zh }}字面具名{{ else }}literal call{{ end }}</span>
+            <span>{{ if $zh }}字面写明动作名{{ else }}literal action{{ end }}</span>
           </div>
         </div>
         <div class="scene-copy">
-          <h3>{{ if $zh }}纯函数与外部动作隔离{{ else }}Pure <code>fn</code> ≠ Named <code>action</code>{{ end }}</h3>
-          <p>{{ if $zh }}<code>fn</code> 禁调动作且无 <code>eval</code>，编译期 100% 穷举副作用。{{ else }}<code>fn</code> forbids I/O and <code>eval</code>, closing the effect graph statically.{{ end }}</p>
+          <h3>{{ if $zh }}纯计算与外部动作语法隔离{{ else }}Pure <code>fn</code> and External <code>action</code> Never Mix{{ end }}</h3>
+          <p>{{ if $zh }}<code>fn</code> 内禁调外部动作，且所有外部调用均须在源码中字面写明，<code>cotl effects</code> 无需运行即可静态列出全部副作用。{{ else }}<code>fn</code> cannot perform I/O and every external step is named literally in source, so <code>cotl effects</code> lists all side effects statically.{{ end }}</p>
         </div>
       </div>
 
-      <!-- Proof 2 -->
+      <!-- Proof 2: Zero Ambient Authority & Three Progressive Levels -->
       <div class="bento-tile scene-card">
         <div class="mini-stage" aria-hidden="true">
           <div class="tier-stack">
-            <div class="tier-row is-l1"><b>L1 · key</b><span>~38 ns · 0 I/O</span></div>
-            <div class="tier-row is-l2"><b>L2 · serve</b><span>{{ if $zh }}必停 · --state{{ else }}halts · --state{{ end }}</span></div>
-            <div class="tier-row is-l3"><b>L3 · run</b><span>while · parallel N</span></div>
+            <div class="tier-row is-l1"><b>Level 1 · {{ if $zh }}纯表达式{{ else }}Pure Eval{{ end }}</b><span>{{ if $zh }}禁一切 I/O 与循环{{ else }}0 I/O · no loops{{ end }}</span></div>
+            <div class="tier-row is-l2"><b>Level 2 · {{ if $zh }}插件与守护{{ else }}Plugins &amp; Daemons{{ end }}</b><span>{{ if $zh }}禁 while 与递归（必停）{{ else }}No while/recursion{{ end }}</span></div>
+            <div class="tier-row is-l3"><b>Level 3 · {{ if $zh }}命令行脚本{{ else }}CLI Scripts{{ end }}</b><span>{{ if $zh }}仅用宿主白名单能力包{{ else }}Declared packs only{{ end }}</span></div>
           </div>
         </div>
         <div class="scene-copy">
-          <h3>{{ if $zh }}按风险分三级能力挂载{{ else }}Three Capability Levels{{ end }}</h3>
-          <p>{{ if $zh }}<code>place</code> 锁定上限：快捷键零 I/O，常驻守护永不死循环。{{ else }}<code>place</code> locks the ceiling: 0-I/O keys, halting daemons, full scripts.{{ end }}</p>
+          <h3>{{ if $zh }}零隐式权限与三级能力边界{{ else }}Zero Ambient Authority &amp; Three Levels{{ end }}</h3>
+          <p>{{ if $zh }}语言内置零系统调用（无 <code>os.execute</code>），只能调用宿主挂载的 JSON 能力包；Level 1–2 从语法上杜绝无界死循环。{{ else }}Code has zero ambient OS access (no <code>os.execute</code>), calls only host-mounted JSON packs, and halts by construction at Levels 1–2.{{ end }}</p>
         </div>
       </div>
 
-      <!-- Proof 3 -->
+      <!-- Proof 3: Check-Time Inline Examples & Zero-Syscall Dry Runs -->
       <div class="bento-tile scene-card">
         <div class="mini-stage" aria-hidden="true">
-          <div class="stat-bars">
-            <div class="stat-bar-row"><strong>40/40</strong><span>{{ if $zh }}AI 读 1 页规范通过{{ else }}Zero-shot AI pass{{ end }}</span></div>
-            <div class="stat-bar-row"><strong>97.2%</strong><span>{{ if $zh }}配置无需无界循环{{ else }}Configs need no while{{ end }}</span></div>
-            <div class="stat-bar-row is-rose"><strong>+7–27%</strong><span>{{ if $zh }}20B VM 快于 Python/Lua{{ else }}20B VM vs Python/Lua{{ end }}</span></div>
+          <div class="tier-stack">
+            <div class="tier-row is-l1"><b>cotl check</b><span>{{ if $zh }}运行前验算全部 example{{ else }}Verifies inline examples{{ end }}</span></div>
+            <div class="tier-row is-l2"><b>--dry --assume</b><span>{{ if $zh }}零系统调用预演分支{{ else }}0-syscall branch dry run{{ end }}</span></div>
+            <div class="tier-row is-l3"><b>0 unsafe · 20B VM</b><span>{{ if $zh }}快于 Lua / Python 7–27%{{ else }}+7–27% vs Lua &amp; Python{{ end }}</span></div>
           </div>
         </div>
         <div class="scene-copy">
-          <h3>{{ if $zh }}双轨 20B 寄存器虚拟机{{ else }}Dual-Verified 20B VM{{ end }}</h3>
-          <p>{{ if $zh }}零 <code>unsafe</code> 内核与参考解释器持续差分模糊验证。{{ else }}Zero-<code>unsafe</code> VM differential-fuzzed against the spec.{{ end }}</p>
+          <h3>{{ if $zh }}编译期内联单测与零调用空跑{{ else }}Check-Time Tests &amp; Zero-Syscall Dry Runs{{ end }}</h3>
+          <p>{{ if $zh }}检查阶段直接验算纯函数 <code>example</code> 断言；<code>--dry --assume</code> 在零 <code>unsafe</code> 寄存器虚拟机中预演真实分支而不触碰系统。{{ else }}<code>cotl check</code> runs inline <code>example</code> assertions ahead of time, while <code>--dry --assume</code> simulates branches in a zero-<code>unsafe</code> VM.{{ end }}</p>
         </div>
       </div>
     </div>
   </section>
 
   <!-- =====================================================================
-       SECTION 4 · SIDE-BY-SIDE DIFF (SH / JUST / PYTHON -> COTL)
+       SECTION 4 · SIDE-BY-SIDE DIFF (SH / LUA / JUST / PYTHON -> COTL)
        ===================================================================== -->
   <section class="bento-tile bento-section" id="rosetta" aria-labelledby="rosetta-heading">
     <div class="bento-head">
@@ -393,6 +433,7 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
 
       <div class="rosetta-tabs" role="tablist" aria-label="{{ if $zh }}语言迁移对比{{ else }}Migration tabs{{ end }}" style="margin-bottom:0">
         <button type="button" class="rosetta-tab" role="tab" aria-selected="true" data-rosetta="shell">sh → cotl</button>
+        <button type="button" class="rosetta-tab" role="tab" aria-selected="false" data-rosetta="lua">Lua → cotl</button>
         <button type="button" class="rosetta-tab" role="tab" aria-selected="false" data-rosetta="just">just → cotl</button>
         <button type="button" class="rosetta-tab" role="tab" aria-selected="false" data-rosetta="python">Python → cotl</button>
       </div>
@@ -410,6 +451,18 @@ for f in target/release/*.so; do cp "$f" "$tmp/"; done
 tar -C "$tmp" -czf "release-$tag.tar.gz" .
 git tag "$tag" && git push origin "$tag" \
   || echo "the tag was not pushed" >&2` -}}
+
+    {{- $luaSrc := `local notified = 0
+
+app.on("agent", function(ev)
+  if app.agent_state() == "blocked"
+     and app.session() ~= ev.session then
+    -- Arbitrary shell escape + blocks or loses timer on restart
+    os.execute("sleep 120 && notify-send '"
+      .. app.agent_app() .. "' 'needs decision'")
+    notified = notified + 1
+  end
+end)` -}}
 
     {{- $justSrc := `image := "site:latest"
 
@@ -465,6 +518,37 @@ with ThreadPoolExecutor(4) as ex:
   proc.run ["git", "push", "origin", tag] else {
     out.error "the tag was not pushed"
   }
+}</code></pre>
+      </div>
+    </div>
+
+    <div class="rosetta-pair" data-rosetta-panel="lua" hidden>
+      <div class="diff-pane">
+        <div class="diff-head">
+          <strong>plugin.lua</strong>
+          <span class="diff-tags">
+            <span class="diff-tag-bad">{{ if $zh }}✕ os.execute 越权黑盒{{ else }}✕ os.execute escape{{ end }}</span>
+            <span class="diff-tag-bad">{{ if $zh }}✕ 可阻塞宿主 / 重启丢状态{{ else }}✕ blocks host / loses state{{ end }}</span>
+          </span>
+        </div>
+        {{ transform.Highlight $luaSrc "lua" "" }}
+      </div>
+
+      <div class="diff-pane is-cotl">
+        <div class="diff-head">
+          <strong>plugin.cotl</strong>
+          <span class="diff-tags">
+            <span class="diff-tag-good">{{ if $zh }}✓ 仅限宿主能力包{{ else }}✓ sandboxed pack{{ end }}</span>
+            <span class="diff-tag-good">{{ if $zh }}✓ 单次必停{{ else }}✓ guaranteed halt{{ end }}</span>
+            <span class="diff-tag-good">✓ effects</span>
+          </span>
+        </div>
+        <pre class="cotl-static"><code>place cotty
+keep notified = 0
+
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  set notified = notified + 1
+  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision (#{notified})"
 }</code></pre>
       </div>
     </div>
@@ -558,7 +642,7 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
           <path d="M10 17h7M10 23h7M31 17h7M31 23h7"/>
         </svg>
         <h3 class="mono-title">Engine ≡ Reference</h3>
-        <p class="mono-desc">{{ if $zh }}快于 Python / Lua 7–27%{{ else }}7–27% faster than Python &amp; Lua{{ end }}</p>
+        <p class="mono-desc">{{ if $zh }}快于 Lua / Python 7–27%{{ else }}7–27% faster than Lua &amp; Python{{ end }}</p>
       </li>
 
       <li class="mono-item">
@@ -567,8 +651,8 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
           <circle cx="24" cy="24" r="6" class="accent-blue"/>
           <path d="M24 6v12M40 15L29 21M8 15l11 6"/>
         </svg>
-        <h3 class="mono-title">{{ if $zh }}零 unsafe · 零依赖{{ else }}Zero unsafe · Zero Deps{{ end }}</h3>
-        <p class="mono-desc">Linux · macOS · 390 KiB WASM</p>
+        <h3 class="mono-title">{{ if $zh }}零 unsafe · 可直接嵌入{{ else }}Zero unsafe · Embeddable{{ end }}</h3>
+        <p class="mono-desc">Rust · C/Go · 390 KiB WASM</p>
       </li>
 
       <li class="mono-item">

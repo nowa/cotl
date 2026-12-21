@@ -22,10 +22,10 @@
       <label for="pg-host-mode" class="ide-label">{{ if $zh }}宿主挂载点：{{ else }}Host:{{ end }}</label>
       <select id="pg-host-mode" class="ide-select is-compact" aria-label="{{ if $zh }}切换宿主挂载点级别{{ else }}Host capability boundary{{ end }}">
         <option value="auto">{{ if $zh }}自动识别 (按文件声明){{ else }}Auto (from file){{ end }}</option>
-        <option value="level3">cotl run · Level 3 ({{ if $zh }}日常脚本{{ else }}Script{{ end }})</option>
-        <option value="level2">cotl serve · Level 2 ({{ if $zh }}常驻规则{{ else }}Daemon{{ end }})</option>
-        <option value="cotty">cotty · Level 2 ({{ if $zh }}终端宿主{{ else }}Terminal{{ end }})</option>
-        <option value="level1">key · Level 1 ({{ if $zh }}纯值条件{{ else }}Pure Value{{ end }})</option>
+        <option value="level3">Level 3 · cotl run ({{ if $zh }}命令行脚本{{ else }}CLI Script{{ end }})</option>
+        <option value="level2">Level 2 · cotl serve ({{ if $zh }}常驻守护{{ else }}Event Daemon{{ end }})</option>
+        <option value="cotty">Level 2 · {{ if $zh }}应用插件沙箱 (cotty){{ else }}App Plugin Sandbox (cotty){{ end }}</option>
+        <option value="level1">Level 1 · {{ if $zh }}纯计算策略 (零 I/O){{ else }}Pure Predicate (0 I/O){{ end }}</option>
       </select>
 
       <button type="button" class="ide-btn" id="pg-btn-fmt" title="{{ if $zh }}规范格式化 (Shift+Alt+F){{ else }}Format code (Shift+Alt+F){{ end }}">

@@ -2110,10 +2110,84 @@ body {
   background: var(--rose-soft);
   color: var(--rose);
 }
+.level-pill.is-ink {
+  background: var(--wash);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+}
 
 /* --------------------------------------------------------------------------
- * Homepage Section 2 & 3: Code-First Use Cases & Visual Proof Cards
+ * Homepage Section 2 & 3: 3-Level Capability Strip + Unified Scenario Window
  * -------------------------------------------------------------------------- */
+.level-ladder {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--pane-gap);
+  margin-bottom: 0.9rem;
+}
+
+.level-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.82rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  text-align: left;
+  font-family: var(--sans);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.level-step:hover {
+  border-color: var(--rule-strong);
+}
+.level-step.is-active {
+  background: var(--surface);
+  border-color: var(--blue);
+  box-shadow: var(--shadow-tile);
+}
+.level-step[data-level-card="2"].is-active {
+  border-color: var(--rose);
+}
+.level-step[data-level-card="3"].is-active {
+  border-color: var(--rule-strong);
+}
+
+.level-step-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.48rem;
+}
+.level-step-top strong {
+  font-size: var(--text-base);
+  font-weight: 590;
+  color: var(--ink);
+}
+
+.level-step-desc {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.usecase-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+@media (max-width: 860px) {
+  .level-ladder {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .usecase-tabs {
   display: inline-flex;
   flex-wrap: wrap;

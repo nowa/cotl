@@ -368,22 +368,35 @@
     });
   });
 
-  // --- 5b. Homepage Use-Case Scenario Tablist (ARIA + Keyboard Arrows) ---
+  // --- 5b. Homepage Use-Case Scenario Tablist + 3-Level Strip Sync ---
   const usecaseTabs = Array.from(document.querySelectorAll(".usecase-tab"));
   const usecasePanels = Array.from(
     document.querySelectorAll("[data-usecase-panel]"),
   );
+  const levelCards = Array.from(document.querySelectorAll("[data-level-card]"));
 
   const selectUsecase = (targetKey, focusTab = false) => {
+    let activeLevel = "";
     usecaseTabs.forEach((tab) => {
       const active = tab.dataset.usecase === targetKey;
       tab.setAttribute("aria-selected", String(active));
       tab.tabIndex = active ? 0 : -1;
-      if (active && focusTab) tab.focus();
+      if (active) {
+        activeLevel = tab.dataset.level || "";
+        if (focusTab) tab.focus();
+      }
     });
     usecasePanels.forEach((panel) => {
       panel.hidden = panel.dataset.usecasePanel !== targetKey;
     });
+    if (activeLevel) {
+      levelCards.forEach((card) => {
+        card.classList.toggle(
+          "is-active",
+          card.dataset.levelCard === activeLevel,
+        );
+      });
+    }
   };
 
   usecaseTabs.forEach((tab, idx) => {
@@ -395,6 +408,14 @@
       const next =
         usecaseTabs[(idx + dir + usecaseTabs.length) % usecaseTabs.length];
       selectUsecase(next.dataset.usecase, true);
+    });
+  });
+
+  levelCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      if (card.dataset.levelTarget) {
+        selectUsecase(card.dataset.levelTarget);
+      }
     });
   });
 

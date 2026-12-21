@@ -209,11 +209,11 @@ on clock.tick 1h {
     },
     {
       id: "cotty",
-      file: "cotty.cotl",
-      labelEn: "04 · cotty Terminal Action & Agent Guardrail (Level 2)",
-      labelZh: "04 · cotty 终端交互动作与 Agent 阻塞提醒 (Level 2)",
-      storyEn: "Interactive tab prompt + held-2m background agent notification rule.",
-      storyZh: "终端键盘模态输入框 + 后台 Agent 持续等待 2 分钟（held 2m）自动发通知。",
+      file: "plugin.cotl",
+      labelEn: "04 · App Plugin & Agent Hook (Level 2 · Replaces Embedded Lua)",
+      labelZh: "04 · 应用插件与 Agent 护栏规则 (Level 2 · 替代内嵌 Lua 插件)",
+      storyEn: "Sandboxed inside a host app via JSON packs: interactive prompt + held-2m notification, zero os.execute.",
+      storyZh: "嵌入宿主应用的沙箱扩展（无 os.execute 越权）：交互输入框 + Agent 阻塞 2 分钟自动提醒。",
       worldPromptEn: "Agent:",
       worldPromptZh: "模拟状态：",
       worlds: [
@@ -247,13 +247,13 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
     },
     {
       id: "level1",
-      file: "key.cotl",
-      labelEn: "05 · 38ns Keybinding Predicate (Level 1 · Pure Value)",
-      labelZh: "05 · 38 纳秒纯值按键策略 (Level 1 · 零副作用必停)",
-      storyEn: "Evaluates on every keystroke against cached terminal facts with zero I/O.",
-      storyZh: "每次按键在本地数十纳秒内完成纯计算，语法层彻底禁止一切外部 I/O 动作。",
+      file: "policy.cotl",
+      labelEn: "05 · 38ns Embedded Predicate (Level 1 · Pure Compute, 0 I/O)",
+      labelZh: "05 · 38 纳秒内嵌纯计算条件 (Level 1 · 零 I/O，替代 Lua 条件)",
+      storyEn: "Evaluates in tens of nanoseconds inside a host hot path; compiler forbids all external I/O and loops.",
+      storyZh: "嵌入宿主高频热路径在数十纳秒内完成纯计算，编译器从语法层彻底禁止一切外部 I/O 与循环。",
       worldPromptEn: "Pane:",
-      worldPromptZh: "当前窗格：",
+      worldPromptZh: "当前环境：",
       worlds: [
         {
           labelEn: "zsh in /srv",

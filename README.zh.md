@@ -1,6 +1,6 @@
 # cotl — 运行前可静态审计的脚本与自动化语言
 
-**cotl**（读作 “cottle”）是一门基于 `MIT OR Apache-2.0` 开源的轻量、可嵌入脚本与自动化语言，面向日常工程脚本、常驻事件规则与 AI Agent 工作流，在执行第一步之前即可静态看清每一步外部副作用。
+**cotl**（读作 “cottle”）是一门基于 `MIT OR Apache-2.0` 开源的轻量、可嵌入脚本与自动化语言，面向日常命令行脚本、常驻事件守护与应用内嵌扩展，让你在运行前看清每一步外部副作用。
 
 核心特性与设计保证：
 
@@ -12,8 +12,9 @@
 
 本仓库包含语言核心引擎、两个独立宿主（`cotl run` 与 `cotl serve`）、驱动 [cotl.dev](https://cotl.dev/zh/) 的 WebAssembly + `cotl-lsp` 在线 IDE 引擎、五大编辑器接入包，以及完全用 `cotl` 自身编写并驱动 CI 的自举工程脚本（`tasks.cotl`、`tools/verify.cotl`、`editors/queries.cotl`）——最初诞生于 [cotty](https://nowa.im/cotty/)：
 
-- `cotl run` 运行日常命令行脚本与项目多子命令任务集，优雅替代易碎的 Shell 脚本、`justfile` 与 50–400 行胶水 Python 脚本。
-- `cotl serve` 常驻监听时钟、`journalctl` 行流或自定义 JSON 行协议，可靠执行事件与定时规则。
+- `cotl run` 运行日常命令行脚本与项目多子命令任务集，替代易碎的 Shell 脚本、`justfile` 与 50–400 行胶水 Python 脚本。
+- `cotl serve` 常驻监听时钟、`journalctl` 行流或自定义 JSON 行协议，可靠执行结构性必停、跨重启续跑的事件与定时规则。
+- `cotl-core` 可直接嵌入各类宿主应用（Level 1 与 Level 2，零 `unsafe`，求值快于 Lua 5.4 与 Python 7–27%），以 JSON Schema 能力包沙箱与运行前副作用清单替代黑盒内嵌 Lua 配置、插件回调及 YAML 字符串模板。
 
 [官方网站与 IDE Playground (cotl.dev)](https://cotl.dev/zh/) · [English](README.md) · [设计系统规范](DESIGN.md) · [诞生于 cotty](https://nowa.im/cotty/)
 
