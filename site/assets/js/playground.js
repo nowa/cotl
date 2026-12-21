@@ -1,22 +1,32 @@
-// cotl.dev — Obsidian Stage WebAssembly Multi-Lens Playground
-// Loads `cotl_wasm.wasm` (zero-unsafe `cotl-core`), renders live syntax highlighting,
-// scenario capsules, and five compiler lenses: Effects, Dry Run, Check, Format, and 20B IR.
+// cotl.dev — Dedicated Immersive WebAssembly Playground Studio
+// Zero tabs, curated real-world chapters with 1-click "Simulate world" toggles,
+// live syntax-highlighted editor with Tab indentation & click-to-error-line,
+// unified Simulated Run + Pre-Flight Effects stream, and collapsible VM internals.
 
 (() => {
   "use strict";
 
   const presetSelect = document.getElementById("pg-preset");
-  const scenarioBar = document.getElementById("pg-scenario-bar");
+  const chaptersBox = document.getElementById("pg-chapters");
+  const filenameEl = document.getElementById("pg-filename");
+  const storyEl = document.getElementById("pg-story");
   const sourceInput = document.getElementById("pg-source");
   const highlightPre = document.getElementById("pg-highlight");
-  const assumesInput = document.getElementById("pg-assumes");
   const gutter = document.getElementById("pg-gutter");
+  const worldLabel = document.getElementById("pg-world-label");
+  const worldPills = document.getElementById("pg-world-pills");
+  const toggleAssumesBtn = document.getElementById("pg-toggle-assumes");
+  const assumesDrawer = document.getElementById("pg-assumes-drawer");
+  const assumesInput = document.getElementById("pg-assumes");
   const outputBox = document.getElementById("pg-output");
-  const statusBadge = document.getElementById("pg-status-badge");
+  const statusDot = document.getElementById("pg-status-dot");
+  const statusSummary = document.getElementById("pg-status-summary");
   const placePill = document.getElementById("pg-place-pill");
   const timePill = document.getElementById("pg-time-pill");
+  const irPre = document.getElementById("pg-ir-pre");
   const btnFix = document.getElementById("pg-btn-fix");
   const btnFmt = document.getElementById("pg-btn-fmt");
+  const btnReset = document.getElementById("pg-btn-reset");
 
   if (!presetSelect || !sourceInput || !outputBox) return;
 
@@ -27,14 +37,29 @@
   const PRESETS = [
     {
       id: "release",
-      pillEn: "01 · Release Script",
-      pillZh: "01 · 发布脚本",
-      badge: "L3",
-      labelEn: "1 · Everyday Release Script (Level 3 · cotl run)",
-      labelZh: "1 · 日常构建发布脚本 (Level 3 · cotl run)",
-      defaultLens: "effects",
-      assumes:
-        'proc.read = ""\nfile.glob = ["public/index.html", "public/why.html"]',
+      file: "release.cotl",
+      titleEn: "Safe Release Script",
+      titleZh: "安全构建与发布脚本",
+      subEn: "Everyday CLI script · cotl run",
+      subZh: "日常命令行脚本 · cotl run",
+      storyEn: "Aborts on dirty git trees unless --force is passed; builds and deploys clean URLs.",
+      storyZh: "工作区有未提交改动时自动拦截，干净时编译并按路由规则部署静态页面。",
+      worldPromptEn: "Git tree",
+      worldPromptZh: "模拟工作区",
+      worlds: [
+        {
+          labelEn: "Clean repo",
+          labelZh: "工作区干净",
+          assumes:
+            'proc.read = ""\nfile.glob = ["public/index.html", "public/why.html"]',
+        },
+        {
+          labelEn: "Uncommitted edit",
+          labelZh: "存在未提交修改",
+          assumes:
+            'proc.read = " M docs/why.md"\nfile.glob = ["public/index.html", "public/why.html"]',
+        },
+      ],
       code: `# Builds the static pages and copies them to the target directory.
 action main(to: text = "/srv/site", force: bool = false) {
   proc.read ["git", "status", "--porcelain"] as changed
@@ -58,14 +83,29 @@ example served("public/index.html") gives "index.html"
     },
     {
       id: "parallel",
-      pillEn: "02 · Parallel 4",
-      pillZh: "02 · 多核并行",
-      badge: "L3",
-      labelEn: "2 · Multicore Batch Taskfile (Level 3 · parallel 4)",
-      labelZh: "2 · 多核并行批处理与跨文件复用 (Level 3 · parallel 4)",
-      defaultLens: "dry",
-      assumes:
-        'file.glob = ["photos/lattice.jpg", "photos/tape.jpg"]\nfile.exists = false',
+      file: "thumbnails.cotl",
+      titleEn: "4-Core Batch Taskfile",
+      titleZh: "多核并行批处理任务集",
+      subEn: "Multicore taskfile · parallel 4",
+      subZh: "替代 justfile 与 xargs · parallel 4",
+      storyEn: "Imports a pure helper module and resizes missing thumbnails across 4 worker threads.",
+      storyZh: "跨文件复用纯函数模块，自动过滤未生成缩略图的图片并开启 4 核并行处理。",
+      worldPromptEn: "Disk state",
+      worldPromptZh: "模拟磁盘",
+      worlds: [
+        {
+          labelEn: "2 new photos",
+          labelZh: "2 张新图片",
+          assumes:
+            'file.glob = ["photos/lattice.jpg", "photos/tape.jpg"]\nfile.exists = false',
+        },
+        {
+          labelEn: "All cached",
+          labelZh: "缩略图均已存在",
+          assumes:
+            'file.glob = ["photos/lattice.jpg", "photos/tape.jpg"]\nfile.exists = true',
+        },
+      ],
       code: `use "lib/pictures.cotl" as pictures
 
 # Resizes pictures that have no thumbnail yet, four at a time.
@@ -81,14 +121,29 @@ action thumbnails(folder = "photos", width: int = 800) {
     },
     {
       id: "journal",
-      pillEn: "03 · Journal Daemon",
-      pillZh: "03 · 常驻日志守护",
-      badge: "L2+keeps",
-      labelEn: "3 · Durable Systemd Journal & Clock Rules (Level 2 + keeps)",
-      labelZh: "3 · 常驻日志监控与定时规则守护 (Level 2 + keeps · cotl serve)",
-      defaultLens: "dry",
-      assumes:
-        'event = {PRIORITY: "2", SYSLOG_IDENTIFIER: "sshd", MESSAGE: "auth timeout"}',
+      file: "journal.cotl",
+      titleEn: "Systemd Journal Daemon",
+      titleZh: "常驻日志与定时规则守护",
+      subEn: "Guaranteed termination · cotl serve",
+      subZh: "结构性必停 + 状态持久化 · cotl serve",
+      storyEn: "Watches journalctl JSON lines and hourly clock ticks; persisted state survives restarts.",
+      storyZh: "实时消费 journalctl JSON 事件流与整点时钟，计数与等待现场跨重启不丢失。",
+      worldPromptEn: "Incoming event",
+      worldPromptZh: "模拟到达事件",
+      worlds: [
+        {
+          labelEn: "sshd error (P2)",
+          labelZh: "sshd 告警 (优先级 2)",
+          assumes:
+            'event = {PRIORITY: "2", SYSLOG_IDENTIFIER: "sshd", MESSAGE: "auth timeout"}',
+        },
+        {
+          labelEn: "Routine info (P6)",
+          labelZh: "普通日志 (优先级 6)",
+          assumes:
+            'event = {PRIORITY: "6", SYSLOG_IDENTIFIER: "systemd", MESSAGE: "started timer"}',
+        },
+      ],
       code: `place serve lines journal
 
 keep alerts = 0
@@ -107,14 +162,29 @@ on clock.tick 1h {
     },
     {
       id: "cotty",
-      pillEn: "04 · cotty Agent",
-      pillZh: "04 · cotty 规则",
-      badge: "L2",
-      labelEn: "4 · Interactive Terminal Action & Agent Rule (Level 2 · cotty)",
-      labelZh: "4 · 终端交互动作与 Agent 阻塞提醒 (Level 2 · cotty)",
-      defaultLens: "effects",
-      assumes:
-        'cwd = "/srv/cotty"\nask.text = "release-v0"\nagent.app = "claude"\nagent.state = "blocked"\nsession = "main/s1"\nevent = {session: "build/s4"}',
+      file: "cotty.cotl",
+      titleEn: "cotty Agent & Tab Workflow",
+      titleZh: "cotty 终端交互与 Agent 提醒",
+      subEn: "Embedded Level 2 host · cotty",
+      subZh: "终端内嵌 Level 2 宿主 · cotty",
+      storyEn: "Combines interactive modal prompts with debounced background-agent notifications.",
+      storyZh: "组合终端模态输入框与后台 Agent 持续阻塞 2 分钟（held 2m）自动提醒规则。",
+      worldPromptEn: "Session state",
+      worldPromptZh: "模拟终端交互",
+      worlds: [
+        {
+          labelEn: "Agent blocked",
+          labelZh: "后台 Agent 等待拍板",
+          assumes:
+            'cwd = "/srv/cotty"\nask.text = "release-v0"\nagent.app = "claude"\nagent.state = "blocked"\nsession = "main/s1"\nevent = {session: "build/s4"}',
+        },
+        {
+          labelEn: "Agent working",
+          labelZh: "Agent 正常运行中",
+          assumes:
+            'cwd = "/srv/cotty"\nask.text = "release-v0"\nagent.app = "claude"\nagent.state = "working"\nsession = "main/s1"\nevent = {session: "build/s4"}',
+        },
+      ],
       code: `place cotty
 
 # Prompts for a name and renames the focused tab; exits quietly on Esc.
@@ -131,13 +201,28 @@ on agent held 2m every 15m when agent.state == "blocked" and session != event.se
     },
     {
       id: "level1",
-      pillEn: "05 · 40ns Key Policy",
-      pillZh: "05 · 40ns 纯值条件",
-      badge: "L1",
-      labelEn: "5 · Sub-µs Key & Policy Predicate (Level 1 · Pure Value)",
-      labelZh: "5 · 亚微秒纯值按键与策略判定 (Level 1 · 零副作用必停)",
-      defaultLens: "dry",
-      assumes: 'cwd = "/srv/cotty"\njob = ["zsh", "cargo"]\npanes = 2',
+      file: "key.cotl",
+      titleEn: "38ns Keybinding Policy",
+      titleZh: "38 纳秒纯值按键策略",
+      subEn: "Zero I/O pure value · Level 1",
+      subZh: "零副作用有界纯值层 · Level 1",
+      storyEn: "Runs on every keystroke against cached terminal facts with zero syscalls or hangs.",
+      storyZh: "在每次敲击键盘时基于客户端本地缓存事实瞬时求值，从语法上杜绝外部调用与卡顿。",
+      worldPromptEn: "Active pane",
+      worldPromptZh: "模拟当前窗格",
+      worlds: [
+        {
+          labelEn: "In /srv/cotty (zsh)",
+          labelZh: "位于 /srv/cotty (zsh)",
+          assumes: 'cwd = "/srv/cotty"\njob = ["zsh", "cargo"]\npanes = 2',
+        },
+        {
+          labelEn: "Inside vim zoomed",
+          labelZh: "正在 vim 中且已全屏",
+          assumes:
+            'cwd = "/srv/cotty"\njob = ["zsh", "vim"]\npanes = 2\nzoomed = true',
+        },
+      ],
       code: `place key
 
 fn is_source(name) = path.ext(name) in ["rs", "toml", "cotl"]
@@ -153,13 +238,22 @@ example is_source("notes.txt") gives false
     },
     {
       id: "autofix",
-      pillEn: "06 · Auto-Fix Drift",
-      pillZh: "06 · 一键纠偏",
-      badge: "--fix",
-      labelEn: "6 · Cross-Language Drift & Auto-Fix (cotl check --fix)",
-      labelZh: "6 · 跨语言常见误写与一键自动纠偏 (cotl check --fix)",
-      defaultLens: "check",
-      assumes: "",
+      file: "drift.cotl",
+      titleEn: "AI Syntax Drift Auto-Fix",
+      titleZh: "跨语言常见误写一键纠偏",
+      subEn: "Mechanical repair · cotl check --fix",
+      subZh: "编译器确定性修复 · cotl check --fix",
+      storyEn: "Click Auto-Fix to repair Python, JS, and C habits (def, null, &&, True, +=, elif) in one pass.",
+      storyZh: "当用户或大模型误写出 Python/JS 习惯语法时，点击一键修复即可自动纠偏为合法 cotl。",
+      worldPromptEn: "Scenario",
+      worldPromptZh: "修复演示",
+      worlds: [
+        {
+          labelEn: "Default args",
+          labelZh: "默认参数运行",
+          assumes: "",
+        },
+      ],
       code: `# Click "Auto-Fix (--fix)" to repair Python/JS/C habits in one pass.
 def ready(tag, clean) =
   tag != null && clean == True
@@ -177,7 +271,7 @@ action main(tag = "v0.1.0") {
     },
   ];
 
-  // Safe DOM builder — zero innerHTML with untrusted strings.
+  // Safe DOM helper — zero untrusted innerHTML
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -196,48 +290,80 @@ action main(tag = "v0.1.0") {
   };
 
   let wasmExports = null;
+  let currentIdx = 0;
+  let currentWorldIdx = 0;
   let activeMode = "auto";
-  let activeLens = "effects";
   let latestReport = null;
-  const scenarioPills = [];
+  const chapterButtons = [];
 
-  // Populate select + clickable scenario capsules
+  // Populate left chapters + hidden select
   PRESETS.forEach((preset, idx) => {
     presetSelect.appendChild(
       el("option", {
         value: String(idx),
-        text: isZh ? preset.labelZh : preset.labelEn,
+        text: isZh ? preset.titleZh : preset.titleEn,
       }),
     );
-    if (scenarioBar) {
-      const pill = el(
+    if (chaptersBox) {
+      const btn = el(
         "button",
         {
           type: "button",
-          className: "pg-scenario-pill",
-          "aria-pressed": idx === 0 ? "true" : "false",
+          id: preset.id,
+          className: "studio-chapter",
+          role: "option",
+          "aria-selected": idx === 0 ? "true" : "false",
         },
-        el("span", { text: isZh ? preset.pillZh : preset.pillEn }),
-        el("small", { text: preset.badge }),
+        el(
+          "div",
+          { className: "studio-chapter-top" },
+          el("span", {
+            className: "studio-chapter-num",
+            text: String(idx + 1).padStart(2, "0"),
+          }),
+          el("strong", { text: isZh ? preset.titleZh : preset.titleEn }),
+        ),
+        el("span", {
+          className: "studio-chapter-sub",
+          text: isZh ? preset.subZh : preset.subEn,
+        }),
       );
-      pill.addEventListener("click", () => {
-        presetSelect.value = String(idx);
-        loadPreset(idx);
-      });
-      scenarioPills.push(pill);
-      scenarioBar.appendChild(pill);
+      btn.addEventListener("click", () => selectChapter(idx, true));
+      chapterButtons.push(btn);
+      chaptersBox.appendChild(btn);
     }
   });
 
-  const syncEditorVisuals = () => {
+  // Jump editor cursor to a 1-based line number when clicking a diagnostic
+  const jumpToLine = (lineNo) => {
+    const lines = sourceInput.value.split("\n");
+    const target = Math.max(1, Math.min(lineNo, lines.length));
+    let start = 0;
+    for (let i = 0; i < target - 1; i++) {
+      start += lines[i].length + 1;
+    }
+    const end = start + lines[target - 1].length;
+    sourceInput.focus();
+    sourceInput.setSelectionRange(start, end);
+    const lineHeight = 22;
+    sourceInput.scrollTop = Math.max(0, (target - 4) * lineHeight);
+  };
+
+  // Sync line numbers (marking error lines!) and live syntax colors
+  const syncEditorVisuals = (errorLines = new Set()) => {
     const text = sourceInput.value;
     if (gutter) {
       const count = Math.max(1, text.split("\n").length);
-      let lines = "";
+      const frag = document.createDocumentFragment();
       for (let i = 1; i <= count; i++) {
-        lines += i === count ? String(i) : `${i}\n`;
+        const lineSpan = el("span", {
+          className: errorLines.has(i) ? "gutter-line is-err" : "gutter-line",
+          text: String(i),
+        });
+        frag.appendChild(lineSpan);
       }
-      gutter.textContent = lines;
+      gutter.replaceChildren(frag);
+      gutter.scrollTop = sourceInput.scrollTop;
     }
     if (highlightPre && typeof window.cotlHighlightNode === "function") {
       window.cotlHighlightNode(highlightPre, text);
@@ -255,6 +381,27 @@ action main(tag = "v0.1.0") {
       gutter.scrollTop = sourceInput.scrollTop;
     }
   });
+
+  // Support Tab key 2-space indentation in editor
+  sourceInput.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const start = sourceInput.selectionStart;
+      const end = sourceInput.selectionEnd;
+      const val = sourceInput.value;
+      sourceInput.value = `${val.slice(0, start)}  ${val.slice(end)}`;
+      sourceInput.selectionStart = sourceInput.selectionEnd = start + 2;
+      refreshAnalysis();
+    }
+  });
+
+  if (toggleAssumesBtn && assumesDrawer) {
+    toggleAssumesBtn.addEventListener("click", () => {
+      const nextOpen = assumesDrawer.hidden;
+      assumesDrawer.hidden = !nextOpen;
+      toggleAssumesBtn.setAttribute("aria-expanded", String(nextOpen));
+    });
+  }
 
   const runWasmAnalyze = (source, mode, assumes) => {
     if (!wasmExports) return null;
@@ -283,393 +430,345 @@ action main(tag = "v0.1.0") {
       outPtr,
       outLen,
     );
-    const jsonText = decoder.decode(outSlice);
-    return { report: JSON.parse(jsonText), elapsedMicros };
+    return {
+      report: JSON.parse(decoder.decode(outSlice)),
+      elapsedMicros,
+    };
   };
 
-  const renderEffectsLens = (report) => {
-    if (!report.ok) {
-      return el(
-        "p",
-        { className: "lens-empty" },
-        isZh
-          ? "当前源码存在静态错误（无法装载运行），请切至 Check 查看诊断或点击一键修复。"
-          : "File has static errors and is not loaded. Switch to Check or click Auto-Fix.",
-      );
-    }
-    if (report.effects.length === 0) {
-      return el(
-        "p",
-        { className: "lens-empty" },
-        isZh
-          ? "∅ 零外部副作用 — 纯值计算，不启动外部程序、不写入或删除任何文件。"
-          : "∅ Zero external side effects — pure computation only; starts, writes, and removes nothing.",
-      );
-    }
-    const frag = document.createDocumentFragment();
-    for (const eff of report.effects) {
-      const bound =
-        eff.times !== null
-          ? isZh
-            ? `≤ ${eff.times} 次`
-            : `at most ${eff.times}×`
-          : isZh
-            ? "循环内按需"
-            : "loop-bounded";
-      const head = el(
-        "div",
-        { className: "effect-head" },
-        el("span", { className: "tag-effect", text: eff.kinds }),
-        el("span", {
-          className: "tag-line",
-          text: `line ${eff.line} · in ${eff.within} · ${bound}${eff.deferred ? " · deferred" : ""}`,
-        }),
-      );
-      const body = el("div", { className: "effect-code", text: eff.use });
-      frag.appendChild(el("div", { className: "effect-item" }, head, body));
-    }
-    return frag;
-  };
-
-  const renderDryRunLens = (report) => {
+  // Render Unified Stream: Diagnostics (if any) -> Simulated Run -> Pre-Flight Effects
+  const renderUnifiedStream = (report) => {
+    outputBox.replaceChildren();
     const frag = document.createDocumentFragment();
 
+    // 1. Assume parse errors (if user typed invalid custom inputs)
     for (const err of report.assume_errors || []) {
       frag.appendChild(
         el(
           "div",
-          { className: "finding-item is-error" },
-          el("div", { text: `--assume: ${err}` }),
+          { className: "stream-diag is-error" },
+          el("strong", { text: "Input error: " }),
+          el("span", { text: err }),
         ),
       );
+    }
+
+    // 2. Static Findings (shown prominently ONLY when findings exist!)
+    if ((report.findings || []).length > 0) {
+      const diagSection = el("div", { className: "stream-block" });
+      const headRow = el(
+        "div",
+        { className: "stream-heading" },
+        el("span", {
+          text: isZh
+            ? `编译期检查 (${report.findings.length})`
+            : `Static Check (${report.findings.length})`,
+        }),
+      );
+      if (report.stats.fixable > 0 && report.fixed) {
+        const inlineFix = el("button", {
+          type: "button",
+          className: "studio-btn is-fix",
+          text: isZh
+            ? `一键自动修复 ${report.stats.fixable} 处问题`
+            : `Repair ${report.stats.fixable} issue${report.stats.fixable > 1 ? "s" : ""} (--fix)`,
+        });
+        inlineFix.addEventListener("click", () => {
+          sourceInput.value = report.fixed;
+          refreshAnalysis();
+        });
+        headRow.appendChild(inlineFix);
+      }
+      diagSection.appendChild(headRow);
+
+      for (const f of report.findings) {
+        const isErr = f.level === "error";
+        const jumpBtn = el("button", {
+          type: "button",
+          className: "diag-loc",
+          text: `L${f.line}:${f.column}`,
+        });
+        jumpBtn.addEventListener("click", () => jumpToLine(f.line));
+
+        const card = el(
+          "div",
+          { className: `stream-diag${isErr ? " is-error" : ""}` },
+          el(
+            "div",
+            { className: "stream-diag-top" },
+            jumpBtn,
+            el("span", { className: "diag-code", text: f.code }),
+          ),
+          el("div", { className: "diag-msg", text: f.message }),
+        );
+        diagSection.appendChild(card);
+      }
+      frag.appendChild(diagSection);
     }
 
     if (!report.ok) {
-      frag.appendChild(
-        el(
-          "p",
-          { className: "lens-empty" },
-          isZh
-            ? "存在编译期错误，所有动作均不会启动。"
-            : "Static errors refused the file before any step could run.",
-        ),
-      );
-      return frag;
+      outputBox.appendChild(frag);
+      return;
     }
 
+    // 3. Simulated Execution (`cotl run --dry` / `cotl try` / `let` evaluation)
+    const simBlock = el("div", { className: "stream-block" });
+    simBlock.appendChild(
+      el(
+        "div",
+        { className: "stream-heading" },
+        el("span", {
+          text: isZh ? "模拟运行轨迹 (Dry Run)" : "Simulated Run (--dry)",
+        }),
+        report.stats.examples_total > 0
+          ? el("span", {
+              className: "stream-note-ok",
+              text: isZh
+                ? `✓ ${report.stats.examples_passed}/${report.stats.examples_total} 内联示例通过`
+                : `✓ ${report.stats.examples_passed}/${report.stats.examples_total} examples passed`,
+            })
+          : null,
+      ),
+    );
+
     for (const item of report.lets || []) {
-      frag.appendChild(
+      simBlock.appendChild(
         el(
           "div",
-          { className: "let-item" },
+          { className: "trace-card" },
           el(
             "div",
-            { className: "effect-head" },
-            el("span", { className: "tag-value", text: "let" }),
-            el("strong", { text: item.name }),
+            { className: "trace-head" },
+            el("code", { className: "trace-title", text: `let ${item.name}` }),
             el("span", {
-              className: "tag-line",
-              text: `${item.units} units`,
+              className: "trace-meta",
+              text: `${item.units} steps`,
             }),
           ),
           el("div", {
-            className: "effect-code",
-            text: item.ok ? `= ${item.value}` : `failed: ${item.error}`,
+            className: "trace-result is-val",
+            text: item.ok ? `→ ${item.value}` : `✗ ${item.error}`,
           }),
         ),
       );
     }
 
     for (const tr of report.tried || []) {
-      const statusPill =
+      const outcomeText =
         tr.kind === "rule"
-          ? el("span", {
-              className: tr.set_off ? "tag-value" : "tag-line",
-              text: tr.set_off
-                ? isZh
-                  ? "触发 ✓"
-                  : "set off ✓"
-                : isZh
-                  ? "未触发"
-                  : "skipped",
-            })
-          : el("span", {
-              className: tr.ok ? "tag-value" : "tag-effect",
-              text: tr.ok ? `gives ${tr.gives}` : `failed (${tr.error_code})`,
-            });
+          ? tr.set_off
+            ? isZh
+              ? "✓ 条件满足，触发执行"
+              : "✓ Triggered"
+            : isZh
+              ? "— 条件未满足，跳过"
+              : "— Guard false · skipped"
+          : tr.ok
+            ? isZh
+              ? "✓ 执行完毕"
+              : "✓ Completed"
+            : isZh
+              ? `✗ 中止 (${tr.error_code})`
+              : `✗ Aborted (${tr.error_code})`;
+
+      const outcomeCls =
+        tr.kind === "rule"
+          ? tr.set_off
+            ? "is-ok"
+            : "is-muted"
+          : tr.ok
+            ? "is-ok"
+            : "is-err";
 
       const card = el(
         "div",
-        { className: "try-card" },
+        { className: "trace-card" },
         el(
           "div",
-          { className: "effect-head" },
-          el("strong", { text: tr.head }),
-          statusPill,
+          { className: "trace-head" },
+          el("code", { className: "trace-title", text: tr.head }),
+          el("span", { className: `trace-outcome ${outcomeCls}`, text: outcomeText }),
         ),
       );
 
-      if (tr.when) {
-        const readsText = (tr.reads || [])
-          .map((r) => `${r.name}=${r.value}`)
-          .join(", ");
+      if (tr.when && (tr.reads || []).length > 0) {
         card.appendChild(
           el("div", {
-            className: "tag-line",
-            text: `when ${tr.when}${readsText ? `  [${readsText}]` : ""}`,
+            className: "trace-reads",
+            text: tr.reads.map((r) => `${r.name} = ${r.value}`).join("  ·  "),
           }),
         );
       }
 
       if (tr.calls && tr.calls.length > 0) {
-        const list = el("ol", { className: "try-calls" });
+        const list = el("div", { className: "trace-steps" });
         for (const call of tr.calls) {
           list.appendChild(
-            el("li", {
-              text: `L${call.line}: ${call.written}${call.deferred ? " (defer)" : ""}`,
-            }),
+            el(
+              "div",
+              { className: "trace-step-line" },
+              el("span", { className: "trace-ln", text: `${call.line}` }),
+              el("code", {
+                text: `${call.written}${call.deferred ? "  # defer" : ""}`,
+              }),
+            ),
           );
         }
         card.appendChild(list);
       }
 
+      if (tr.kept && tr.kept.length > 0) {
+        card.appendChild(
+          el("div", {
+            className: "trace-reads",
+            text: `keep → ${tr.kept.map((k) => `${k.name} = ${k.value}`).join(", ")}`,
+          }),
+        );
+      }
+
       if (!tr.ok && tr.error_message) {
         card.appendChild(
           el("div", {
-            className: "effect-code",
-            text: `L${tr.error_line}: ${tr.error_code}: ${tr.error_message}`,
+            className: "trace-fail-line",
+            text: `L${tr.error_line}: ${tr.error_message}`,
           }),
         );
       }
 
-      frag.appendChild(card);
+      simBlock.appendChild(card);
     }
 
-    if (
-      (report.lets || []).length === 0 &&
-      (report.tried || []).length === 0
-    ) {
-      frag.appendChild(
-        el(
-          "p",
-          { className: "lens-empty" },
-          isZh
-            ? "文件中没有可空跑的 let、action 或 on 规则。"
-            : "No top-level let, action, or rule to dry-run.",
-        ),
-      );
-    }
+    frag.appendChild(simBlock);
 
-    return frag;
-  };
-
-  const renderCheckLens = (report) => {
-    const frag = document.createDocumentFragment();
-
-    if (report.stats.examples_total > 0) {
-      frag.appendChild(
-        el(
-          "div",
-          { className: "let-item" },
-          el(
-            "div",
-            { className: "effect-head" },
-            el("span", { className: "tag-value", text: "examples" }),
-            el("strong", {
-              text: `${report.stats.examples_passed} / ${report.stats.examples_total} passed`,
-            }),
-          ),
-        ),
-      );
-    }
-
-    if ((report.findings || []).length === 0) {
-      frag.appendChild(
-        el(
-          "p",
-          { className: "lens-empty" },
-          isZh
-            ? "✓ ok: 0 错误，0 警告 — 所有名称、类型与示例断言均通过编译期检验。"
-            : "✓ ok: 0 errors, 0 warnings — every name, type, and inline example verified.",
-        ),
-      );
-      return frag;
-    }
-
-    for (const f of report.findings) {
-      const isErr = f.level === "error";
-      const item = el(
-        "div",
-        { className: `finding-item${isErr ? " is-error" : ""}` },
-        el(
-          "div",
-          { className: "effect-head" },
-          el("span", {
-            className: isErr ? "tag-effect" : "tag-value",
-            text: `${f.level} · ${f.code}`,
-          }),
-          el("span", {
-            className: "tag-line",
-            text: `line ${f.line}:${f.column}`,
-          }),
-        ),
-        el("div", { className: "effect-code", text: f.message }),
-      );
-      if (f.fix && f.fix.replacement !== undefined) {
-        item.appendChild(
-          el("div", {
-            className: "tag-line",
-            text: `fix → ${JSON.stringify(f.fix.replacement)}`,
-          }),
-        );
-      }
-      frag.appendChild(item);
-    }
-    return frag;
-  };
-
-  const renderFmtLens = (report) => {
-    if (!report.fmt?.ok) {
-      return el(
-        "p",
-        { className: "lens-empty" },
-        isZh
-          ? "存在语法错误，cotl fmt 保持原文件不动。"
-          : "Syntax error present — cotl fmt leaves the source untouched.",
-      );
-    }
-    const pre = el("pre", { className: "pg-pre" });
-    if (typeof window.cotlHighlightNode === "function") {
-      window.cotlHighlightNode(pre, report.fmt.text);
-    } else {
-      pre.textContent = report.fmt.text;
-    }
-    return el(
-      "div",
-      { className: "let-item" },
+    // 4. Pre-Flight Static Effects (`cotl effects`)
+    const effBlock = el("div", { className: "stream-block" });
+    effBlock.appendChild(
       el(
         "div",
-        { className: "effect-head" },
+        { className: "stream-heading" },
         el("span", {
-          className: report.fmt.changed ? "tag-effect" : "tag-value",
-          text: report.fmt.changed ? "would reformat" : "canonical ✓",
+          text: isZh
+            ? `运行前副作用上界 (cotl effects · ${report.effects.length})`
+            : `Pre-Flight Effect Bound (cotl effects · ${report.effects.length})`,
         }),
       ),
-      pre,
     );
-  };
 
-  const renderIrLens = (report) => {
-    if (!report.ok || !report.rows) {
-      return el(
-        "p",
-        { className: "lens-empty" },
-        isZh
-          ? "通过静态检查后在此显示 20 字节定长寄存器字节码指令序列。"
-          : "Fix static errors to inspect the 20-byte fixed-width register VM instructions.",
+    if (report.effects.length === 0) {
+      effBlock.appendChild(
+        el(
+          "div",
+          { className: "trace-empty" },
+          isZh
+            ? "∅ 零外部副作用 — 不会启动子进程，也不会写入或删除任何文件。"
+            : "∅ Zero external side effects — touches no processes and writes no files.",
+        ),
       );
+    } else {
+      const effList = el("div", { className: "eff-table" });
+      for (const eff of report.effects) {
+        const cap =
+          eff.times !== null
+            ? isZh
+              ? `≤ ${eff.times}×`
+              : `≤ ${eff.times}×`
+            : isZh
+              ? "循环"
+              : "loop";
+        effList.appendChild(
+          el(
+            "div",
+            { className: "eff-row" },
+            el("span", { className: "eff-kind", text: eff.kinds }),
+            el("code", { className: "eff-call", text: eff.use }),
+            el("span", { className: "eff-cap", text: cap }),
+          ),
+        );
+      }
+      effBlock.appendChild(effList);
     }
-    return el("pre", { className: "pg-pre", text: report.rows });
-  };
 
-  const renderCurrentLens = () => {
-    if (!latestReport) return;
-    outputBox.replaceChildren();
-    let content;
-    switch (activeLens) {
-      case "effects":
-        content = renderEffectsLens(latestReport);
-        break;
-      case "dry":
-        content = renderDryRunLens(latestReport);
-        break;
-      case "check":
-        content = renderCheckLens(latestReport);
-        break;
-      case "fmt":
-        content = renderFmtLens(latestReport);
-        break;
-      case "ir":
-        content = renderIrLens(latestReport);
-        break;
-      default:
-        content = renderEffectsLens(latestReport);
-    }
-    outputBox.appendChild(content);
+    frag.appendChild(effBlock);
+    outputBox.appendChild(frag);
   };
 
   const refreshAnalysis = () => {
-    syncEditorVisuals();
     const res = runWasmAnalyze(
       sourceInput.value,
       activeMode,
       assumesInput ? assumesInput.value : "",
     );
-    if (!res) return;
+
+    if (!res) {
+      syncEditorVisuals();
+      return;
+    }
 
     const { report, elapsedMicros } = res;
     latestReport = report;
 
-    if (statusBadge) {
-      statusBadge.className = report.ok ? "badge-ok" : "badge-err";
-      statusBadge.textContent = report.ok
+    const errLines = new Set(
+      (report.findings || [])
+        .filter((f) => f.level === "error")
+        .map((f) => f.line),
+    );
+    syncEditorVisuals(errLines);
+
+    if (statusDot) {
+      statusDot.className = report.ok
+        ? "studio-status-ok"
+        : "studio-status-err";
+    }
+    if (statusSummary) {
+      statusSummary.textContent = report.ok
         ? isZh
-          ? `✓ 就绪${report.stats.examples_total ? ` · ${report.stats.examples_passed}/${report.stats.examples_total} 示例` : ""}`
-          : `✓ ok${report.stats.examples_total ? ` · ${report.stats.examples_passed}/${report.stats.examples_total} ex` : ""}`
+          ? "编译通过 · 静态分析就绪"
+          : "Checked · 0 static errors"
         : isZh
-          ? `${report.stats.errors} 处错误`
-          : `${report.stats.errors} error${report.stats.errors === 1 ? "" : "s"}`;
+          ? `${report.stats.errors} 处编译错误`
+          : `${report.stats.errors} static error${report.stats.errors === 1 ? "" : "s"}`;
     }
     if (placePill) placePill.textContent = report.place.label;
     if (timePill) timePill.textContent = `${elapsedMicros} µs`;
-
-    const cntEffects = document.getElementById("cnt-effects");
-    const cntDry = document.getElementById("cnt-dry");
-    const cntCheck = document.getElementById("cnt-check");
-    if (cntEffects) cntEffects.textContent = String(report.stats.effects);
-    if (cntDry) {
-      cntDry.textContent = String(
-        (report.tried?.length || 0) + (report.lets?.length || 0),
-      );
+    if (irPre) {
+      irPre.textContent =
+        report.rows ||
+        (isZh ? "修复静态错误后显示字节码。" : "Fix errors to inspect VM rows.");
     }
-    if (cntCheck) {
-      cntCheck.textContent = String(
-        report.stats.errors + report.stats.warnings,
-      );
-    }
-
     if (btnFix) {
       btnFix.hidden = !(report.stats.fixable > 0 && report.fixed);
     }
 
-    renderCurrentLens();
+    renderUnifiedStream(report);
   };
 
-  // Lens tabs (ARIA + Keyboard Arrows)
-  const lensTabs = Array.from(document.querySelectorAll(".pg-tab"));
-  const selectLens = (lens, focusTab = false) => {
-    activeLens = lens;
-    lensTabs.forEach((tab) => {
-      const selected = tab.dataset.lens === lens;
-      tab.setAttribute("aria-selected", String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      if (selected && focusTab) tab.focus();
+  const renderWorldBar = (preset) => {
+    if (worldLabel) {
+      worldLabel.textContent = isZh
+        ? preset.worldPromptZh
+        : preset.worldPromptEn;
+    }
+    if (!worldPills) return;
+    worldPills.replaceChildren();
+    preset.worlds.forEach((w, wIdx) => {
+      const btn = el("button", {
+        type: "button",
+        className: "world-pill",
+        "aria-pressed": String(wIdx === currentWorldIdx),
+        text: isZh ? w.labelZh : w.labelEn,
+      });
+      btn.addEventListener("click", () => {
+        currentWorldIdx = wIdx;
+        Array.from(worldPills.children).forEach((c, cIdx) =>
+          c.setAttribute("aria-pressed", String(cIdx === wIdx)),
+        );
+        if (assumesInput) assumesInput.value = w.assumes;
+        refreshAnalysis();
+      });
+      worldPills.appendChild(btn);
     });
-    renderCurrentLens();
   };
 
-  lensTabs.forEach((tab, idx) => {
-    tab.addEventListener("click", () => selectLens(tab.dataset.lens));
-    tab.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      e.preventDefault();
-      const dir = e.key === "ArrowRight" ? 1 : -1;
-      const next = lensTabs[(idx + dir + lensTabs.length) % lensTabs.length];
-      selectLens(next.dataset.lens, true);
-    });
-  });
-
-  // Level buttons
   const levelBtns = Array.from(document.querySelectorAll(".pg-level-btn"));
   levelBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -678,33 +777,47 @@ action main(tag = "v0.1.0") {
         b.setAttribute("aria-pressed", String(b === btn)),
       );
       refreshAnalysis();
-      if (
-        (activeMode === "level1" || activeMode === "level2") &&
-        latestReport &&
-        !latestReport.ok
-      ) {
-        selectLens("check");
-      }
     });
   });
 
-  const loadPreset = (idx) => {
-    const preset = PRESETS[idx] || PRESETS[0];
-    scenarioPills.forEach((pill, pIdx) => {
-      pill.setAttribute("aria-pressed", String(pIdx === idx));
+  const selectChapter = (idx, updateUrl = false) => {
+    const safeIdx = idx >= 0 && idx < PRESETS.length ? idx : 0;
+    currentIdx = safeIdx;
+    currentWorldIdx = 0;
+    const preset = PRESETS[safeIdx];
+
+    presetSelect.value = String(safeIdx);
+    chapterButtons.forEach((btn, bIdx) => {
+      btn.setAttribute("aria-selected", String(bIdx === safeIdx));
     });
+
+    if (filenameEl) filenameEl.textContent = preset.file;
+    if (storyEl) {
+      storyEl.textContent = isZh ? preset.storyZh : preset.storyEn;
+    }
+
     sourceInput.value = preset.code;
-    if (assumesInput) assumesInput.value = preset.assumes;
+    if (assumesInput) {
+      assumesInput.value = preset.worlds[0]?.assumes || "";
+    }
+    renderWorldBar(preset);
+
     activeMode = "auto";
     levelBtns.forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset.mode === "auto")),
     );
-    selectLens(preset.defaultLens);
+
+    if (updateUrl && window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("ex", preset.id);
+      window.history.replaceState(null, "", url.toString());
+    }
+
     refreshAnalysis();
   };
 
   presetSelect.addEventListener("change", () => {
-    loadPreset(Number(presetSelect.value));
+    selectChapter(Number(presetSelect.value), true);
   });
 
   sourceInput.addEventListener("input", refreshAnalysis);
@@ -728,7 +841,21 @@ action main(tag = "v0.1.0") {
     });
   }
 
-  loadPreset(0);
+  if (btnReset) {
+    btnReset.addEventListener("click", () => {
+      selectChapter(currentIdx, false);
+    });
+  }
+
+  // Deep-link initial preset via `?ex=journal` or `#journal`
+  const params = new URLSearchParams(window.location.search);
+  const hashId = window.location.hash.replace(/^#/, "");
+  const requestedId = params.get("ex") || hashId;
+  const initialIdx = Math.max(
+    0,
+    PRESETS.findIndex((p) => p.id === requestedId),
+  );
+  selectChapter(initialIdx, false);
 
   const initWasm = async () => {
     const url = document.body.dataset.wasmUrl;
@@ -750,10 +877,7 @@ action main(tag = "v0.1.0") {
       wasmExports = instance.exports;
       refreshAnalysis();
     } catch (err) {
-      if (statusBadge) {
-        statusBadge.className = "badge-err";
-        statusBadge.textContent = "WASM unavailable";
-      }
+      if (statusSummary) statusSummary.textContent = "WASM unavailable";
       console.error("Failed to load cotl_wasm.wasm:", err);
     }
   };

@@ -50,9 +50,9 @@
         </div>
 
         <div class="cta-row">
-          <a class="btn-disc" href="#playground">
-            <span class="btn-disc-icon" aria-hidden="true">↓</span>
-            <span>{{ if $zh }}在线交互试跑{{ else }}Try Live in Browser{{ end }}</span>
+          <a class="btn-disc" href="{{ ("playground/" | relLangURL) }}">
+            <span class="btn-disc-icon" aria-hidden="true">→</span>
+            <span>{{ if $zh }}打开 Playground{{ else }}Open Playground{{ end }}</span>
           </a>
           <a class="btn-pill" href="{{ ("docs/language/" | relLangURL) }}">
             {{ if $zh }}一页读完语法{{ else }}1-Page Spec{{ end }}
@@ -118,10 +118,9 @@
         <div class="hud-card">
           <div class="hud-head">
             <span><span style="color:#ff6ba6">$</span> cotl effects release.cotl</span>
-            <span class="hud-pills">
-              <span class="hud-pill-ok">0 syscalls run</span>
-              <span class="hud-pill-ok">220 µs</span>
-            </span>
+            <a href="{{ ("playground/?ex=release" | relLangURL) }}" class="hud-pill-ok" style="text-decoration:none">
+              {{ if $zh }}在 Playground 中试跑 →{{ else }}Run in Playground →{{ end }}
+            </a>
           </div>
           <div class="hud-list">
             <div>line 2 · <b>starts</b>  proc.read ["git", "status", "-s"] · at most 1</div>
@@ -134,98 +133,7 @@
   </section>
 
   <!-- =====================================================================
-       STAGE 2 · OBSIDIAN INTERACTIVE WEBASSEMBLY WORKBENCH
-       ===================================================================== -->
-  <section class="dark-stage workbench-stage" id="playground" aria-labelledby="pg-heading">
-    <div class="stage-header">
-      <div>
-        <span class="stage-kicker">{{ if $zh }}实时 WebAssembly 编译器 · 浏览器本地 0 网络请求{{ else }}Live WebAssembly Compiler · 0 Server Round-Trips{{ end }}</span>
-        <h2 class="tone-h2" id="pg-heading">
-          {{ if $zh }}
-            边改边看编译器推演。<span class="tone-muted">切换 L1 / L2 / L3 体验形式化能力边界。</span>
-          {{ else }}
-            Inspect every effect before execution. <span class="tone-muted">Toggle L1 / L2 / L3 live.</span>
-          {{ end }}
-        </h2>
-      </div>
-      <div class="pg-telemetry">
-        <span id="pg-status-badge" class="badge-ok">WASM · loading…</span>
-        <span id="pg-place-pill">run · Level 3</span>
-        <span id="pg-time-pill">— µs</span>
-      </div>
-    </div>
-
-    <!-- Clickable Scenario Capsules (populated & synced by playground.js) -->
-    <div class="pg-scenario-bar" id="pg-scenario-bar" role="group" aria-label="{{ if $zh }}示例场景{{ else }}Example scenarios{{ end }}"></div>
-    <select id="pg-preset" class="visually-hidden" aria-label="{{ if $zh }}选择示例{{ else }}Select preset{{ end }}"></select>
-
-    <div class="playground-frame">
-      <div class="pg-toolbar">
-        <div class="pg-controls">
-          <span style="font-family:var(--mono);font-size:0.72rem;color:var(--stage-ink-3)">
-            {{ if $zh }}挂载点级别 (Place Level)：{{ else }}Place capability level:{{ end }}
-          </span>
-          <div class="pg-levels" role="group" aria-label="{{ if $zh }}挂载点能力级别{{ else }}Place capability level{{ end }}">
-            <button type="button" class="pg-level-btn" data-mode="auto" aria-pressed="true">{{ if $zh }}自动{{ else }}Auto{{ end }}</button>
-            <button type="button" class="pg-level-btn" data-mode="level1" aria-pressed="false">L1 · Value</button>
-            <button type="button" class="pg-level-btn" data-mode="level2" aria-pressed="false">L2 · Rule</button>
-            <button type="button" class="pg-level-btn" data-mode="level3" aria-pressed="false">L3 · Script</button>
-          </div>
-        </div>
-
-        <div class="pg-editor-actions">
-          <button type="button" class="pg-mini-btn is-fix" id="pg-btn-fix" hidden>
-            {{ if $zh }}一键修复 (--fix){{ else }}Auto-Fix (--fix){{ end }}
-          </button>
-          <button type="button" class="pg-mini-btn" id="pg-btn-fmt">cotl fmt</button>
-        </div>
-      </div>
-
-      <div class="pg-workbench">
-        <div class="pg-editor-pane">
-          <div class="pg-editor-wrap">
-            <div class="pg-gutter" id="pg-gutter" aria-hidden="true">1</div>
-            <div class="pg-code-stack">
-              <pre class="pg-highlight" id="pg-highlight" aria-hidden="true"></pre>
-              <textarea id="pg-source" class="pg-textarea" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="cotl source code"></textarea>
-            </div>
-          </div>
-
-          <div class="pg-assumes-bar">
-            <div class="pg-assumes-head">
-              <span>{{ if $zh }}空跑模拟事实与返回值 (--assume NAME = VALUE){{ else }}Dry-run mocked facts &amp; returns (--assume NAME = VALUE){{ end }}</span>
-            </div>
-            <textarea id="pg-assumes" class="pg-assumes-input" rows="2" spellcheck="false" aria-label="Dry-run assumed values"></textarea>
-          </div>
-        </div>
-
-        <div class="pg-output-pane">
-          <div class="pg-tabs" role="tablist" aria-label="{{ if $zh }}编译器分析透镜{{ else }}Compiler lenses{{ end }}">
-            <button type="button" class="pg-tab" role="tab" aria-selected="true" data-lens="effects">
-              Effects <span class="pg-count" id="cnt-effects">0</span>
-            </button>
-            <button type="button" class="pg-tab" role="tab" aria-selected="false" data-lens="dry">
-              Dry Run <span class="pg-count" id="cnt-dry">0</span>
-            </button>
-            <button type="button" class="pg-tab" role="tab" aria-selected="false" data-lens="check">
-              Check <span class="pg-count" id="cnt-check">0</span>
-            </button>
-            <button type="button" class="pg-tab" role="tab" aria-selected="false" data-lens="fmt">
-              Format
-            </button>
-            <button type="button" class="pg-tab" role="tab" aria-selected="false" data-lens="ir">
-              20B IR
-            </button>
-          </div>
-
-          <div class="pg-lens-body" id="pg-output" role="tabpanel" aria-live="polite"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- =====================================================================
-       STAGE 3 · VISUAL SPECTRUM & COUNTABLE EMPIRICAL CHARTS ("WHY COTL")
+       STAGE 2 · VISUAL SPECTRUM & COUNTABLE EMPIRICAL CHARTS ("WHY COTL")
        ===================================================================== -->
   <section class="bento-tile bento-section" aria-labelledby="why-heading">
     <div class="bento-head">
@@ -378,6 +286,7 @@
               Pure expressions and non-recursive <code>fn</code> only. Evaluates locally in <a href="{{ $cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue)">cotty ↗</a> in tens of nanoseconds.
             {{ end }}
           </p>
+          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=level1" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
         </div>
       </div>
 
@@ -410,6 +319,7 @@
               Terminates by syntactic form. Waiting rules serialize as source coordinates and resume across restarts.
             {{ end }}
           </p>
+          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=journal" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
         </div>
       </div>
 
@@ -442,6 +352,7 @@
               Unlocks <code>while</code>, streaming lines, and <code>parallel N</code> with zero shell quoting bugs, auto-<code>--help</code>, and <code>--dry</code>.
             {{ end }}
           </p>
+          <a class="arrow-link" style="margin-top:0.55rem" href="{{ ("playground/?ex=parallel" | relLangURL) }}">{{ if $zh }}在 Playground 中体验 →{{ else }}Try in Playground →{{ end }}</a>
         </div>
       </div>
     </div>

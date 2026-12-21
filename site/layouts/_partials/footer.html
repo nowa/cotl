@@ -11,6 +11,9 @@
     <span class="footer-hairline" aria-hidden="true"></span>
 
     <nav class="footer-links" aria-label="Footer">
+      {{- with site.GetPage "playground" }}
+        <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
+      {{- end }}
       {{- range site.Params.sections }}
         {{- with site.GetPage . }}
           <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>

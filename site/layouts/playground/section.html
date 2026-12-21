@@ -1,0 +1,93 @@
+{{ define "main" }}
+{{- $zh := eq site.Language.Lang "zh" -}}
+<main id="main" class="studio-shell">
+
+  <!-- Left Rail: Curated Immersive Chapters -->
+  <aside class="studio-sidebar" aria-label="{{ if $zh }}精选场景案例{{ else }}Curated examples{{ end }}">
+    <div class="studio-sidebar-head">
+      <span>{{ if $zh }}精选场景{{ else }}Examples{{ end }}</span>
+    </div>
+    <div class="studio-chapters" id="pg-chapters" role="listbox" aria-label="{{ if $zh }}选择案例{{ else }}Choose an example{{ end }}"></div>
+    <select id="pg-preset" class="visually-hidden" aria-label="{{ if $zh }}选择案例{{ else }}Choose preset{{ end }}"></select>
+  </aside>
+
+  <!-- Center Pane: Distraction-Free Syntax-Highlighted Code Studio -->
+  <section class="studio-editor" aria-label="{{ if $zh }}代码编辑器{{ else }}Code editor{{ end }}">
+    <div class="studio-pane-bar">
+      <div class="studio-file-meta">
+        <strong id="pg-filename" class="studio-filename">release.cotl</strong>
+        <span id="pg-story" class="studio-story"></span>
+      </div>
+      <div class="studio-actions">
+        <button type="button" class="studio-btn is-fix" id="pg-btn-fix" hidden>
+          {{ if $zh }}自动修复 (--fix){{ else }}Auto-Fix (--fix){{ end }}
+        </button>
+        <button type="button" class="studio-btn" id="pg-btn-fmt" title="cotl fmt">
+          {{ if $zh }}格式化{{ else }}Format{{ end }}
+        </button>
+        <button type="button" class="studio-btn is-ghost" id="pg-btn-reset" title="{{ if $zh }}重置当前案例{{ else }}Reset example{{ end }}">
+          {{ if $zh }}重置{{ else }}Reset{{ end }}
+        </button>
+      </div>
+    </div>
+
+    <div class="studio-code-area">
+      <div class="studio-gutter" id="pg-gutter" aria-hidden="true">1</div>
+      <div class="studio-code-stack">
+        <pre class="studio-highlight" id="pg-highlight" aria-hidden="true"></pre>
+        <textarea id="pg-source" class="studio-textarea" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="cotl source editor"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Pane: Unified Live Output Stream (Zero Tabs!) -->
+  <section class="studio-console" aria-label="{{ if $zh }}实时推演与静态审计{{ else }}Live simulation and pre-flight audit{{ end }}">
+    <!-- Top: 1-Click Simulated World State Switcher -->
+    <div class="studio-world-bar">
+      <div class="studio-world-row">
+        <span class="studio-world-label" id="pg-world-label">{{ if $zh }}模拟环境输入{{ else }}Simulate world{{ end }}</span>
+        <div class="studio-world-pills" id="pg-world-pills" role="group"></div>
+        <button type="button" class="studio-custom-toggle" id="pg-toggle-assumes" aria-expanded="false">
+          {{ if $zh }}自定义{{ else }}Custom{{ end }}
+        </button>
+      </div>
+      <div class="studio-assumes-drawer" id="pg-assumes-drawer" hidden>
+        <textarea id="pg-assumes" class="studio-assumes-input" rows="3" spellcheck="false" placeholder='proc.read = ""' aria-label="Custom assumed values"></textarea>
+      </div>
+    </div>
+
+    <!-- Main Unified Output Stream -->
+    <div class="studio-stream" id="pg-output" aria-live="polite"></div>
+
+    <!-- Quiet Bottom Status & Optional Compiler Internals Drawer -->
+    <details class="studio-internals">
+      <summary class="studio-internals-bar">
+        <span id="pg-status-dot" class="studio-status-ok">●</span>
+        <span id="pg-status-summary">WASM · loading…</span>
+        <span class="studio-internals-right">
+          <span id="pg-place-pill">run · Level 3</span>
+          <span>·</span>
+          <span id="pg-time-pill">— µs</span>
+          <span class="studio-chevron" aria-hidden="true">▾</span>
+        </span>
+      </summary>
+      <div class="studio-internals-body">
+        <div class="studio-level-override">
+          <span>{{ if $zh }}测试更严格的宿主挂载级别：{{ else }}Test stricter host boundary:{{ end }}</span>
+          <div class="studio-level-group" role="group">
+            <button type="button" class="pg-level-btn" data-mode="auto" aria-pressed="true">{{ if $zh }}默认{{ else }}Default{{ end }}</button>
+            <button type="button" class="pg-level-btn" data-mode="level1" aria-pressed="false">Level 1</button>
+            <button type="button" class="pg-level-btn" data-mode="level2" aria-pressed="false">Level 2</button>
+            <button type="button" class="pg-level-btn" data-mode="level3" aria-pressed="false">Level 3</button>
+          </div>
+        </div>
+        <div class="studio-ir-block">
+          <div class="studio-ir-label">{{ if $zh }}20 字节定长寄存器虚拟机指令 (Form IR){{ else }}20-Byte Register VM Bytecode (Form IR){{ end }}</div>
+          <pre id="pg-ir-pre" class="studio-ir-pre"></pre>
+        </div>
+      </div>
+    </details>
+  </section>
+
+</main>
+{{ end }}

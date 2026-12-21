@@ -1,6 +1,6 @@
 // cotl.dev — Core Interactive Behavior & Zero-XSS Semantic Highlighter
-// Theme switcher, kinetic phrase cycler, static cotl syntax coloring, Rosetta tabs,
-// Cmd/Ctrl+K search modal, and TOC scrollspy.
+// Icon dropdown menus (Language & Theme), kinetic phrase cycler, static cotl syntax
+// coloring, Rosetta tabs, Cmd/Ctrl+K search modal, and TOC scrollspy.
 
 (() => {
   "use strict";
@@ -15,7 +15,9 @@
     "every", "lines", "pack", "as", "and", "or", "not", "starts",
     "ends", "matches",
   ]);
-  const LITERALS = new Set(["true", "false", "none", "int", "num", "bool", "text", "list", "record"]);
+  const LITERALS = new Set([
+    "true", "false", "none", "int", "num", "bool", "text", "list", "record",
+  ]);
 
   const TOKEN_RE =
     /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(\d+(?:\.\d+)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
@@ -79,21 +81,124 @@
         frag.appendChild(document.createTextNode("\n"));
       }
     });
-    // Trailing newline keeps pre height synced when textarea ends with \n
     if (sourceText.endsWith("\n")) {
       frag.appendChild(document.createTextNode(" "));
     }
     targetEl.replaceChildren(frag);
   };
 
-  // Highlight all static cotl blocks on the page (Rosetta diff + docs `language-cotl`)
   document
     .querySelectorAll("pre.cotl-static code, pre code.language-cotl")
     .forEach((codeEl) => {
       window.cotlHighlightNode(codeEl, codeEl.textContent || "");
     });
 
-  // --- 1. Kinetic Masthead Phrase Slot (calm 1-pass cycle + click/keyboard step) ---
+  // --- 1. Header Icon Dropdown Menus (Language & Theme) ---
+  const dropdowns = Array.from(document.querySelectorAll("[data-dropdown]"));
+
+  const closeAllDropdowns = (except = null) => {
+    for (const dd of dropdowns) {
+      if (dd === except) continue;
+      const btn = dd.querySelector("[data-dropdown-trigger]");
+      const menu = dd.querySelector(".dropdown-menu");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+      if (menu) menu.hidden = true;
+    }
+  };
+
+  for (const dd of dropdowns) {
+    const btn = dd.querySelector("[data-dropdown-trigger]");
+    const menu = dd.querySelector(".dropdown-menu");
+    if (!btn || !menu) continue;
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      closeAllDropdowns(dd);
+      menu.hidden = !willOpen;
+      btn.setAttribute("aria-expanded", String(willOpen));
+    });
+
+    dd.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        menu.hidden = true;
+        btn.setAttribute("aria-expanded", "false");
+        btn.focus();
+      } else if (
+        (e.key === "ArrowDown" || e.key === "ArrowUp") &&
+        !menu.hidden
+      ) {
+        e.preventDefault();
+        const items = Array.from(menu.querySelectorAll(".dropdown-item"));
+        if (!items.length) return;
+        const cur = items.indexOf(document.activeElement);
+        const dir = e.key === "ArrowDown" ? 1 : -1;
+        const next =
+          cur === -1
+            ? items[0]
+            : items[(cur + dir + items.length) % items.length];
+        next.focus();
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("[data-dropdown]")) {
+      closeAllDropdowns();
+    }
+  });
+
+  // --- 2. Theme Selection Menu (light | dark | system) ---
+  const themeChoices = Array.from(
+    document.querySelectorAll("[data-theme-choice]"),
+  );
+  const themeGlyphs = Array.from(document.querySelectorAll(".theme-glyph"));
+
+  const getStoredTheme = () => {
+    try {
+      const val = localStorage.getItem("cotl-theme");
+      return val === "light" || val === "dark" ? val : "system";
+    } catch {
+      return "system";
+    }
+  };
+
+  const applyThemeUI = (mode) => {
+    if (mode === "light" || mode === "dark") {
+      document.documentElement.dataset.theme = mode;
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    for (const glyph of themeGlyphs) {
+      glyph.hidden = glyph.dataset.glyph !== mode;
+    }
+    for (const item of themeChoices) {
+      const active = item.dataset.themeChoice === mode;
+      item.setAttribute("aria-checked", String(active));
+      item.classList.toggle("is-active", active);
+      const check = item.querySelector(".dropdown-check");
+      if (check) check.textContent = active ? "✓" : "";
+    }
+  };
+
+  applyThemeUI(getStoredTheme());
+
+  for (const item of themeChoices) {
+    item.addEventListener("click", () => {
+      const next = item.dataset.themeChoice || "system";
+      try {
+        if (next === "system") {
+          localStorage.removeItem("cotl-theme");
+        } else {
+          localStorage.setItem("cotl-theme", next);
+        }
+      } catch {}
+      applyThemeUI(next);
+      closeAllDropdowns();
+    });
+  }
+
+  // --- 3. Kinetic Masthead Phrase Slot ---
   const phraseSlot = document.getElementById("phrase-slot");
   if (phraseSlot) {
     let phrases = [];
@@ -132,57 +237,7 @@
     }
   }
 
-  // --- 2. Theme Toggle (system -> light -> dark) ---
-  const themeBtn = document.getElementById("theme-toggle");
-  const themeIcon = document.getElementById("theme-icon");
-  const themeText = document.getElementById("theme-text");
-
-  const getStoredTheme = () => {
-    try {
-      const val = localStorage.getItem("cotl-theme");
-      return val === "light" || val === "dark" ? val : "system";
-    } catch {
-      return "system";
-    }
-  };
-
-  const applyThemeUI = (mode) => {
-    if (mode === "light" || mode === "dark") {
-      document.documentElement.dataset.theme = mode;
-    } else {
-      delete document.documentElement.dataset.theme;
-    }
-    if (!themeBtn || !themeIcon) return;
-    const icons = { system: "◐", light: "☀", dark: "☾" };
-    const labels = {
-      system: themeBtn.dataset.labelSystem || "Auto",
-      light: themeBtn.dataset.labelLight || "Light",
-      dark: themeBtn.dataset.labelDark || "Dark",
-    };
-    themeIcon.textContent = icons[mode];
-    if (themeText) themeText.textContent = labels[mode];
-    themeBtn.title = `Theme: ${labels[mode]}`;
-  };
-
-  applyThemeUI(getStoredTheme());
-
-  if (themeBtn) {
-    themeBtn.addEventListener("click", () => {
-      const current = getStoredTheme();
-      const next =
-        current === "system" ? "light" : current === "light" ? "dark" : "system";
-      try {
-        if (next === "system") {
-          localStorage.removeItem("cotl-theme");
-        } else {
-          localStorage.setItem("cotl-theme", next);
-        }
-      } catch {}
-      applyThemeUI(next);
-    });
-  }
-
-  // --- 3. Copy Buttons ---
+  // --- 4. Copy Buttons ---
   document.querySelectorAll("[data-copy]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const text = btn.getAttribute("data-copy") || "";
@@ -197,7 +252,7 @@
     });
   });
 
-  // --- 4. Rosetta Migration Tablist (ARIA + Keyboard Arrows) ---
+  // --- 5. Rosetta Migration Tablist (ARIA + Keyboard Arrows) ---
   const rosettaTabs = Array.from(document.querySelectorAll(".rosetta-tab"));
   const rosettaPanels = Array.from(
     document.querySelectorAll("[data-rosetta-panel]"),
@@ -227,7 +282,7 @@
     });
   });
 
-  // --- 5. Search Dialog (Cmd/Ctrl+K or `/`) ---
+  // --- 6. Search Dialog (Cmd/Ctrl+K or `/`) ---
   const dialog = document.getElementById("search-dialog");
   const openBtn = document.getElementById("search-open");
   const closeBtn = document.getElementById("search-close");
@@ -301,6 +356,7 @@
   };
 
   const openSearch = async () => {
+    closeAllDropdowns();
     if (!dialog || typeof dialog.showModal !== "function") return;
     if (!dialog.open) dialog.showModal();
     if (input) {
@@ -343,7 +399,7 @@
     }
   });
 
-  // --- 6. Right Table-of-Contents Scrollspy ---
+  // --- 7. Right Table-of-Contents Scrollspy ---
   const tocLinks = Array.from(document.querySelectorAll(".docs-toc nav a"));
   if (tocLinks.length > 0 && "IntersectionObserver" in window) {
     const map = new Map();
