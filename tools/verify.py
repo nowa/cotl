@@ -611,6 +611,27 @@ def check_built_site(errors: list[str]) -> int:
         errors.append(f"Missing Hugo output directory `{PUBLIC_DIR}`")
         return 0
 
+    wrangler = ROOT / "wrangler.jsonc"
+    if not wrangler.is_file():
+        errors.append("Missing `wrangler.jsonc` at repository root")
+    else:
+        wrangler_body = "\n".join(
+            line
+            for line in wrangler.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("//")
+        )
+        try:
+            cfg = json.loads(wrangler_body)
+            if (
+                cfg.get("name") != "cotl"
+                or cfg.get("assets", {}).get("directory") != "./site/public"
+            ):
+                errors.append(
+                    "wrangler.jsonc must configure `name: cotl` and `assets.directory: ./site/public`"
+                )
+        except json.JSONDecodeError as exc:
+            errors.append(f"Invalid JSONC in wrangler.jsonc: {exc}")
+
     headers = PUBLIC_DIR / "_headers"
     has_wasm_mime = (
         headers.is_file()

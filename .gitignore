@@ -2,6 +2,7 @@
 /site/public/
 /site/resources/
 /site/.hugo_build.lock
+/.wrangler/
 editors/tree-sitter-cotl/node_modules/
 editors/vscode/node_modules/
 editors/vscode/*.vsix
