@@ -1,19 +1,143 @@
-// cotl.dev — Site-wide progressive enhancements:
-// 1. 3-state theme cycle (Auto -> Light -> Dark) persisted in localStorage.
-// 2. Instant client-side search modal (Cmd/Ctrl+K or `/`).
-// 3. One-click copy buttons, Rosetta migration tabs, and TOC scrollspy.
+// cotl.dev — Core Interactive Behavior & Zero-XSS Semantic Highlighter
+// Theme switcher, kinetic phrase cycler, static cotl syntax coloring, Rosetta tabs,
+// Cmd/Ctrl+K search modal, and TOC scrollspy.
 
 (() => {
   "use strict";
 
-  const root = document.documentElement;
+  // --- 0. Shared Zero-XSS `cotl` Semantic Tokenizer ---
+  const KEYWORDS = new Set([
+    "action", "fn", "on", "let", "keep", "set", "place", "use",
+    "example", "given", "gives", "when", "if", "then", "else",
+    "for", "in", "where", "take", "while", "each", "parallel",
+    "concurrent", "retry", "wait", "until", "up", "to", "within",
+    "defer", "return", "stop", "fail", "pass", "mode", "held",
+    "every", "lines", "pack", "as", "and", "or", "not", "starts",
+    "ends", "matches",
+  ]);
+  const LITERALS = new Set(["true", "false", "none", "int", "num", "bool", "text", "list", "record"]);
 
-  // --- 1. Theme Switcher ---
+  const TOKEN_RE =
+    /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(\d+(?:\.\d+)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
+
+  const highlightCotlLine = (frag, line) => {
+    let last = 0;
+    let firstToken = true;
+    TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = TOKEN_RE.exec(line)) !== null) {
+      if (m.index > last) {
+        const before = line.slice(last, m.index);
+        frag.appendChild(document.createTextNode(before));
+        if (before.trim().length > 0) firstToken = false;
+      }
+      const [full, cmt, str, num, ident] = m;
+      let cls = "";
+      if (cmt !== undefined) {
+        cls = "hl-cmt";
+      } else if (str !== undefined) {
+        cls = "hl-str";
+      } else if (num !== undefined) {
+        cls = "hl-num";
+      } else if (ident !== undefined) {
+        const afterChar = line[m.index + full.length] || "";
+        if (KEYWORDS.has(ident)) {
+          cls = "hl-kw";
+        } else if (LITERALS.has(ident)) {
+          cls = "hl-num";
+        } else if (afterChar === "(") {
+          cls = "hl-fn";
+        } else if (firstToken && ident.includes(".")) {
+          cls = "hl-act";
+        } else if (ident.includes(".")) {
+          cls = "hl-fn";
+        }
+      }
+      if (cls) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = full;
+        frag.appendChild(span);
+      } else {
+        frag.appendChild(document.createTextNode(full));
+      }
+      firstToken = false;
+      last = m.index + full.length;
+    }
+    if (last < line.length) {
+      frag.appendChild(document.createTextNode(line.slice(last)));
+    }
+  };
+
+  window.cotlHighlightNode = (targetEl, sourceText) => {
+    if (!targetEl) return;
+    const frag = document.createDocumentFragment();
+    const lines = sourceText.split("\n");
+    lines.forEach((line, idx) => {
+      highlightCotlLine(frag, line);
+      if (idx < lines.length - 1) {
+        frag.appendChild(document.createTextNode("\n"));
+      }
+    });
+    // Trailing newline keeps pre height synced when textarea ends with \n
+    if (sourceText.endsWith("\n")) {
+      frag.appendChild(document.createTextNode(" "));
+    }
+    targetEl.replaceChildren(frag);
+  };
+
+  // Highlight all static cotl blocks on the page (Rosetta diff + docs `language-cotl`)
+  document
+    .querySelectorAll("pre.cotl-static code, pre code.language-cotl")
+    .forEach((codeEl) => {
+      window.cotlHighlightNode(codeEl, codeEl.textContent || "");
+    });
+
+  // --- 1. Kinetic Masthead Phrase Slot (calm 1-pass cycle + click/keyboard step) ---
+  const phraseSlot = document.getElementById("phrase-slot");
+  if (phraseSlot) {
+    let phrases = [];
+    try {
+      phrases = JSON.parse(phraseSlot.dataset.phrases || "[]");
+    } catch {}
+    if (phrases.length > 1) {
+      let idx = 0;
+      const stepPhrase = () => {
+        idx = (idx + 1) % phrases.length;
+        phraseSlot.classList.add("is-stepping");
+        setTimeout(() => {
+          phraseSlot.textContent = phrases[idx];
+          phraseSlot.classList.remove("is-stepping");
+        }, 170);
+      };
+      phraseSlot.addEventListener("click", stepPhrase);
+      phraseSlot.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          stepPhrase();
+        }
+      });
+
+      const reduceMotion = window.matchMedia?.(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      if (!reduceMotion) {
+        let ticks = 0;
+        const timer = setInterval(() => {
+          ticks += 1;
+          stepPhrase();
+          if (ticks >= phrases.length) clearInterval(timer);
+        }, 2400);
+      }
+    }
+  }
+
+  // --- 2. Theme Toggle (system -> light -> dark) ---
   const themeBtn = document.getElementById("theme-toggle");
   const themeIcon = document.getElementById("theme-icon");
   const themeText = document.getElementById("theme-text");
 
-  const getSavedTheme = () => {
+  const getStoredTheme = () => {
     try {
       const val = localStorage.getItem("cotl-theme");
       return val === "light" || val === "dark" ? val : "system";
@@ -24,28 +148,27 @@
 
   const applyThemeUI = (mode) => {
     if (mode === "light" || mode === "dark") {
-      root.dataset.theme = mode;
+      document.documentElement.dataset.theme = mode;
     } else {
-      delete root.dataset.theme;
+      delete document.documentElement.dataset.theme;
     }
-    if (!themeBtn || !themeIcon || !themeText) return;
-    if (mode === "light") {
-      themeIcon.textContent = "☀";
-      themeText.textContent = themeBtn.dataset.labelLight || "Light";
-    } else if (mode === "dark") {
-      themeIcon.textContent = "☾";
-      themeText.textContent = themeBtn.dataset.labelDark || "Dark";
-    } else {
-      themeIcon.textContent = "◐";
-      themeText.textContent = themeBtn.dataset.labelSystem || "Auto";
-    }
+    if (!themeBtn || !themeIcon) return;
+    const icons = { system: "◐", light: "☀", dark: "☾" };
+    const labels = {
+      system: themeBtn.dataset.labelSystem || "Auto",
+      light: themeBtn.dataset.labelLight || "Light",
+      dark: themeBtn.dataset.labelDark || "Dark",
+    };
+    themeIcon.textContent = icons[mode];
+    if (themeText) themeText.textContent = labels[mode];
+    themeBtn.title = `Theme: ${labels[mode]}`;
   };
 
-  applyThemeUI(getSavedTheme());
+  applyThemeUI(getStoredTheme());
 
   if (themeBtn) {
     themeBtn.addEventListener("click", () => {
-      const current = getSavedTheme();
+      const current = getStoredTheme();
       const next =
         current === "system" ? "light" : current === "light" ? "dark" : "system";
       try {
@@ -59,7 +182,7 @@
     });
   }
 
-  // --- 2. Copy Buttons ---
+  // --- 3. Copy Buttons ---
   document.querySelectorAll("[data-copy]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const text = btn.getAttribute("data-copy") || "";
@@ -74,7 +197,7 @@
     });
   });
 
-  // --- 3. Rosetta Migration Tablist (ARIA + Keyboard Arrows) ---
+  // --- 4. Rosetta Migration Tablist (ARIA + Keyboard Arrows) ---
   const rosettaTabs = Array.from(document.querySelectorAll(".rosetta-tab"));
   const rosettaPanels = Array.from(
     document.querySelectorAll("[data-rosetta-panel]"),
@@ -104,7 +227,7 @@
     });
   });
 
-  // --- 4. Search Dialog (Cmd/Ctrl+K or `/`) ---
+  // --- 5. Search Dialog (Cmd/Ctrl+K or `/`) ---
   const dialog = document.getElementById("search-dialog");
   const openBtn = document.getElementById("search-open");
   const closeBtn = document.getElementById("search-close");
@@ -220,7 +343,7 @@
     }
   });
 
-  // --- 5. Right Table-of-Contents Scrollspy ---
+  // --- 6. Right Table-of-Contents Scrollspy ---
   const tocLinks = Array.from(document.querySelectorAll(".docs-toc nav a"));
   if (tocLinks.length > 0 && "IntersectionObserver" in window) {
     const map = new Map();

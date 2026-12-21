@@ -23,6 +23,14 @@
       <h1>{{ .Title }}</h1>
       {{ partial "tape.html" . }}
 
+      {{- with .File }}
+        {{- if eq .ContentBaseName "levels" }}
+          {{ partial "lattice.html" $ }}
+        {{- else if eq .ContentBaseName "architecture" }}
+          {{ partial "arch-diagram.html" $ }}
+        {{- end }}
+      {{- end }}
+
       {{ .Content }}
 
       <div class="eot-mark">

@@ -1,9 +1,9 @@
-/* Chroma syntax highlighting mapped strictly to cotl.dev's accessible two-color palette */
-.chroma { color: var(--ink); background: transparent; }
-.chroma .c, .chroma .ch, .chroma .cm, .chroma .c1, .chroma .cs { color: var(--ink-3); font-style: italic; }
-.chroma .k, .chroma .kc, .chroma .kd, .chroma .kn, .chroma .kp, .chroma .kr { color: var(--rose); font-weight: 580; }
-.chroma .kt, .chroma .nb, .chroma .nf, .chroma .fm { color: var(--blue); }
-.chroma .s, .chroma .sa, .chroma .sb, .chroma .sc, .chroma .dl, .chroma .sd, .chroma .s2, .chroma .se, .chroma .sh, .chroma .si, .chroma .sx, .chroma .sr, .chroma .s1, .chroma .ss { color: var(--blue); }
-.chroma .m, .chroma .mb, .chroma .mf, .chroma .mh, .chroma .mi, .chroma .il, .chroma .mo { color: var(--rose); }
-.chroma .o, .chroma .ow { color: var(--ink-2); }
+/* Chroma syntax highlighting mapped to cotl.dev's dual-theme semantic tokens */
+.chroma { color: var(--ink); background: transparent !important; }
+.chroma .c, .chroma .ch, .chroma .cm, .chroma .c1, .chroma .cs { color: var(--syn-cmt); font-style: italic; }
+.chroma .k, .chroma .kc, .chroma .kd, .chroma .kn, .chroma .kp, .chroma .kr { color: var(--syn-kw); font-weight: 560; }
+.chroma .kt, .chroma .nb, .chroma .nf, .chroma .fm { color: var(--syn-fn); }
+.chroma .s, .chroma .sa, .chroma .sb, .chroma .sc, .chroma .dl, .chroma .sd, .chroma .s2, .chroma .se, .chroma .sh, .chroma .si, .chroma .sx, .chroma .sr, .chroma .s1, .chroma .ss { color: var(--syn-str); }
+.chroma .m, .chroma .mb, .chroma .mf, .chroma .mh, .chroma .mi, .chroma .il, .chroma .mo { color: var(--syn-num); }
+.chroma .o, .chroma .ow { color: var(--ink-3); }
 .chroma .nv, .chroma .na { color: var(--ink); }

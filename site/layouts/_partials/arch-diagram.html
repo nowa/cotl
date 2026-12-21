@@ -1,0 +1,44 @@
+{{- $zh := eq site.Language.Lang "zh" -}}
+<div class="doc-figure">
+  <svg viewBox="0 0 760 210" role="img" aria-label="{{ if $zh }}cotl 单遍编译器与双解释器五路同源流水线{{ else }}cotl single-pass compiler and 5-projection pipeline{{ end }}">
+    <!-- Input Source -->
+    <rect x="12" y="64" width="118" height="82" rx="9" fill="var(--paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+    <text x="26" y="92" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">UTF-8 ≤ 1 MiB</text>
+    <text x="26" y="114" fill="var(--ink)" font-family="var(--mono)" font-size="13" font-weight="600">file.cotl</text>
+    <text x="26" y="132" fill="var(--blue)" font-family="var(--mono)" font-size="10">+ Place JSON</text>
+
+    <line x1="130" y1="105" x2="164" y2="105" stroke="var(--rule-strong)" stroke-width="1.2"/>
+
+    <!-- Single-Pass Reader & Form IR -->
+    <rect x="164" y="42" width="212" height="126" rx="11" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+    <text x="182" y="68" fill="var(--blue)" font-family="var(--mono)" font-size="10.5" font-weight="600">{{ if $zh }}单遍解析器 (cotl-core){{ else }}SINGLE-PASS READER{{ end }}</text>
+    <text x="182" y="92" fill="var(--ink)" font-family="var(--sans)" font-size="14" font-weight="600">Form IR</text>
+    <text x="182" y="114" fill="var(--ink-2)" font-family="var(--mono)" font-size="10">• name &amp; cycle check</text>
+    <text x="182" y="131" fill="var(--ink-2)" font-family="var(--mono)" font-size="10">• Level 1 / 2 / 3 gate</text>
+    <text x="182" y="148" fill="var(--ink-2)" font-family="var(--mono)" font-size="10">• int / bool / num types</text>
+
+    <!-- Fan-out connectors -->
+    <path d="M376 70 L424 30 M376 88 L424 68 M376 105 L424 105 M376 122 L424 142 M376 140 L424 180" stroke="var(--rule-strong)" stroke-width="1.1" fill="none"/>
+
+    <!-- 5 Projections -->
+    <rect x="424" y="12" width="320" height="32" rx="7" fill="var(--paper)" stroke="var(--rule-strong)"/>
+    <text x="438" y="32" fill="var(--blue)" font-family="var(--mono)" font-size="11" font-weight="600">1 · cotl check --fix</text>
+    <text x="590" y="32" fill="var(--ink-3)" font-family="var(--mono)" font-size="10.5">diagnostics + examples</text>
+
+    <rect x="424" y="50" width="320" height="32" rx="7" fill="var(--paper)" stroke="var(--rose)"/>
+    <text x="438" y="70" fill="var(--rose)" font-family="var(--mono)" font-size="11" font-weight="600">2 · cotl effects</text>
+    <text x="590" y="70" fill="var(--ink-3)" font-family="var(--mono)" font-size="10.5">O(N) static effect bound</text>
+
+    <rect x="424" y="88" width="320" height="32" rx="7" fill="var(--paper)" stroke="var(--rule-strong)"/>
+    <text x="438" y="108" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="600">3 · cotl try / --dry</text>
+    <text x="590" y="108" fill="var(--ink-3)" font-family="var(--mono)" font-size="10.5">0-syscall sandbox trace</text>
+
+    <rect x="424" y="126" width="320" height="32" rx="7" fill="var(--paper)" stroke="var(--rule-strong)"/>
+    <text x="438" y="146" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="600">4 · cotl lsp</text>
+    <text x="590" y="146" fill="var(--ink-3)" font-family="var(--mono)" font-size="10.5">semantic tokens &amp; rename</text>
+
+    <rect x="424" y="164" width="320" height="34" rx="7" fill="var(--blue-soft)" stroke="var(--blue)"/>
+    <text x="438" y="185" fill="var(--blue)" font-family="var(--mono)" font-size="11" font-weight="600">5 · 20B Register VM ≡ Reference</text>
+    <text x="658" y="185" fill="var(--ink-2)" font-family="var(--mono)" font-size="10">+7..27%</text>
+  </svg>
+</div>

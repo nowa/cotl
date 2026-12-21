@@ -1,31 +1,28 @@
 <footer class="site-footer">
-  <div class="site-footer-inner">
-    <div style="max-width:34rem">
-      <div style="display:flex;align-items:center;gap:0.65rem;margin-bottom:0.4rem">
-        <a class="wordmark" href="{{ site.Home.RelPermalink }}" style="font-size:1rem">
-          <span class="wordmark-cot">cot</span><span class="wordmark-l">l</span>
-        </a>
-        <span style="font-family:var(--mono);font-size:0.75rem">{{ T "license_note" }}</span>
-      </div>
-      <p style="margin:0;line-height:1.55">
-        {{ T "colophon_origin" }}
-        <a href="{{ site.Params.cottyURL }}" style="color:var(--blue);text-decoration:none" target="_blank" rel="noopener">cotty ↗</a>
-      </p>
-    </div>
+  <div class="site-footer-bar">
+    <a class="wordmark" href="{{ site.Home.RelPermalink }}" style="font-size:0.95rem">
+      <span class="wordmark-cot">cot</span><span class="wordmark-l">l</span>
+    </a>
+    <span style="font-family:var(--mono);font-size:0.74rem">{{ T "license_note" }}</span>
+    <a href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener" style="color:var(--blue);text-decoration:none;font-family:var(--mono);font-size:0.74rem">
+      {{ T "born_in_cotty" }} ↗
+    </a>
 
-    <div class="footer-links">
+    <span class="footer-hairline" aria-hidden="true"></span>
+
+    <nav class="footer-links" aria-label="Footer">
       {{- range site.Params.sections }}
         {{- with site.GetPage . }}
           <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
         {{- end }}
       {{- end }}
       {{- with site.Home.OutputFormats.Get "LLMS" }}
-        <a href="{{ .RelPermalink }}">llms.txt</a>
+        <a href="{{ .RelPermalink }}" style="font-family:var(--mono);font-size:0.74rem">llms.txt</a>
       {{- end }}
       {{- with site.Home.OutputFormats.Get "LLMSFull" }}
-        <a href="{{ .RelPermalink }}">llms-full.txt</a>
+        <a href="{{ .RelPermalink }}" style="font-family:var(--mono);font-size:0.74rem">llms-full.txt</a>
       {{- end }}
       <a href="{{ site.Params.repoURL }}" target="_blank" rel="noopener">GitHub ↗</a>
-    </div>
+    </nav>
   </div>
 </footer>

@@ -4,7 +4,10 @@
       <a class="wordmark" href="{{ site.Home.RelPermalink }}" aria-label="cotl">
         <span class="wordmark-cot">cot</span><span class="wordmark-l">l</span><span class="cursor" aria-hidden="true"></span>
       </a>
-      <span class="version-pill">v0</span>
+      <a class="origin-whisper" href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener">
+        <span>{{ if eq site.Language.Lang "zh" }}源自{{ else }}from{{ end }}</span>
+        <span><span class="co">co</span><span class="tty">tty</span> ↗</span>
+      </a>
     </div>
 
     <nav class="top-nav" aria-label="Primary">
@@ -16,32 +19,35 @@
     </nav>
 
     <div class="header-tools">
-      <button type="button" class="search-trigger" id="search-open" aria-label="{{ T "search_placeholder" }}">
-        <span>{{ T "search_placeholder" }}</span>
+      <button type="button" class="tool-pill" id="search-open" aria-label="{{ T "search_placeholder" }}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8"></circle>
+          <path d="M10.7 10.7L14 14" stroke-linecap="round"></path>
+        </svg>
         <kbd>{{ T "search_shortcut" }}</kbd>
       </button>
 
-      <a class="cotty-bridge" href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener">
-        <span>{{ if eq site.Language.Lang "zh" }}源自{{ else }}Born in{{ end }}</span>
-        <span><span class="co">co</span><span class="tty">tty</span> ↗</span>
-      </a>
-
-      <div class="lang-switch" aria-label="Language">
+      <div class="lang-pill" aria-label="Language">
         {{- range $.AllTranslations }}
           {{- if eq .Language.Lang $.Language.Lang }}
-            <span class="active-lang">{{ if eq .Language.Lang "zh" }}中文{{ else }}EN{{ end }}</span>
+            <span class="active-lang">{{ if eq .Language.Lang "zh" }}中{{ else }}EN{{ end }}</span>
           {{- else }}
-            <a href="{{ .RelPermalink }}" hreflang="{{ .Language.Locale }}">{{ if eq .Language.Lang "zh" }}中文{{ else }}EN{{ end }}</a>
+            <a href="{{ .RelPermalink }}" hreflang="{{ .Language.Locale }}">{{ if eq .Language.Lang "zh" }}中{{ else }}EN{{ end }}</a>
           {{- end }}
         {{- end }}
       </div>
 
-      <button type="button" class="theme-btn" id="theme-toggle" aria-label="{{ T "theme_toggle" }}" data-label-light="{{ T "theme_light" }}" data-label-dark="{{ T "theme_dark" }}" data-label-system="{{ T "theme_system" }}">
+      <button type="button" class="tool-pill" id="theme-toggle" aria-label="{{ T "theme_toggle" }}" title="{{ T "theme_toggle" }}" data-label-light="{{ T "theme_light" }}" data-label-dark="{{ T "theme_dark" }}" data-label-system="{{ T "theme_system" }}">
         <span id="theme-icon" aria-hidden="true">◐</span>
-        <span id="theme-text">{{ T "theme_system" }}</span>
+        <span id="theme-text" class="visually-hidden">{{ T "theme_system" }}</span>
       </button>
 
-      <a class="repo-link" href="{{ site.Params.repoURL }}" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="tool-pill" href="{{ site.Params.repoURL }}" target="_blank" rel="noopener" aria-label="GitHub">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 .2a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.49c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48l-.01 2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 8 .2Z"></path>
+        </svg>
+        <span>GitHub</span>
+      </a>
     </div>
   </div>
 </header>
