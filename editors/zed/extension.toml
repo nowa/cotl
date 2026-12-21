@@ -1,5 +1,5 @@
 # The extension of Zed for cotl. Zed takes the grammar from a Git repository at a
-# commit, which this file does not name: `dev.py` beside it writes the extension
+# commit, which this file does not name: `dev.cotl` beside it writes the extension
 # with the table of the grammar, for Zed's "install dev extension".
 id = "cotl"
 name = "cotl"

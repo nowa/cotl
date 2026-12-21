@@ -1,45 +1,39 @@
-# Makefile for cotl and cotl.dev (MIT OR Apache-2.0)
+# Thin bootstrap Makefile delegating repository tasks to `tasks.cotl` (MIT OR Apache-2.0)
 
-CARGO       ?= $(if $(shell command -v rustup 2>/dev/null),rustup run stable cargo,cargo)
-HUGO        ?= $(if $(shell command -v hugo 2>/dev/null),hugo,mise exec -- hugo)
-PYTHON      ?= python3
-NODE        ?= node
-WASM_TARGET ?= wasm32-unknown-unknown
-WASM_OUT    := site/static/wasm/cotl_wasm.wasm
+CARGO  ?= $(if $(shell command -v rustup 2>/dev/null),rustup run stable cargo,cargo)
+PYTHON ?= python3
+COTL   := target/debug/cotl
 
-.PHONY: all build test lint fmt wasm site serve verify editors install clean
+.PHONY: all bootstrap build test lint fmt wasm site serve verify editors install clean
 
 all: build
+
+bootstrap:
+	$(CARGO) build -p cotl --bin cotl
 
 build:
 	$(CARGO) build --release -p cotl
 
-test:
-	$(CARGO) test --workspace
+test: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl test
 
-lint:
-	$(CARGO) fmt --all -- --check
-	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	$(NODE) --check site/assets/js/site.js
-	$(NODE) --check site/assets/js/playground.js
-	$(PYTHON) editors/queries.py
+lint: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl lint
 
-fmt:
-	$(CARGO) fmt --all
+fmt: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl fmt
 
-wasm:
-	$(CARGO) build --profile wasm -p cotl-wasm --target $(WASM_TARGET)
-	mkdir -p $(dir $(WASM_OUT))
-	cp target/$(WASM_TARGET)/wasm/cotl_wasm.wasm $(WASM_OUT)
+wasm: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl wasm
 
-site:
-	$(HUGO) --source site --gc --cleanDestinationDir --panicOnWarning
+site: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl site
 
-serve:
-	$(HUGO) server --source site --renderToMemory
+serve: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl serve
 
-verify: lint test wasm site
-	$(PYTHON) tools/verify.py
+verify: bootstrap
+	CARGO="$(CARGO)" $(COTL) run tasks.cotl verify
 
 editors:
 	$(CARGO) build -p cotl --bin cotl -p cotl-core --example marks -p cotl-made --example files

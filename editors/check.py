@@ -46,7 +46,7 @@ makes of a line.
 Of what the other editors are given it says whether
 
 - the copies of the queries for Zed, and the list of patterns in the mode of Emacs,
-  are the ones that `queries.py` makes of `highlights.scm` and `injections.scm`, and
+  are the ones that `queries.cotl` makes of `highlights.scm` and `injections.scm`, and
   capture the nodes that `highlights.scm` captures;
 - tree-sitter reads each query of the extension of Zed with the grammar, and the two
   files of TOML of the extension name the language as the grammar does;
@@ -106,7 +106,6 @@ MAKER = os.path.join(REPO, "target/debug/examples/files")
 TOOL = os.path.join(REPO, "target/debug/cotl")
 
 sys.path.insert(0, HERE)
-import queries
 import textmate
 
 # How many files of each kind are made from the grammar.
@@ -760,23 +759,42 @@ def for_tree_sitter(home, folder, texts, said, failures):
 
 
 def for_copies(home, good, ours, captures, failures):
-    """The copies of the queries that `queries.py` makes, and the extension of Zed
+    """The copies of the queries that `queries.cotl` makes, and the extension of Zed
     around its copy."""
-    for path, _ in queries.stale():
-        failures.append(
-            f"{os.path.relpath(path, HERE)} is not what queries.py makes: "
-            "python3 editors/queries.py --write"
-        )
-    with open(queries.SOURCE, encoding="utf-8") as file:
-        query = file.read()
+    queries_script = os.path.join(HERE, "queries.cotl")
+    zed_highlights = os.path.join(HERE, "zed", "languages", "cotl", "highlights.scm")
+    emacs_el = os.path.join(HERE, "emacs", "cotl-ts-mode.el")
+
+    chk = subprocess.run(
+        [TOOL, "run", queries_script],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    if chk.returncode != 0:
+        for line in (chk.stdout + chk.stderr).splitlines():
+            if line.strip():
+                failures.append(
+                    f"{line.strip()} (run: cotl run editors/queries.cotl --write)"
+                )
+
     emacs = os.path.join(home, "emacs.scm")
-    with open(emacs, "w", encoding="utf-8") as file:
-        file.write("\n".join(text for _, text in queries.for_emacs(query)) + "\n")
+    gen = subprocess.run(
+        [TOOL, "run", queries_script, "--emacs-scm", emacs],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    if gen.returncode != 0:
+        failures.append(f"queries.cotl --emacs-scm failed:\n{gen.stderr}")
+
     wanted = {
         path: {span for name, span in found if name != "spell"}
         for path, found in ours.items()
     }
-    for name, copy in [("Zed", queries.ZED), ("Emacs", emacs)]:
+    for name, copy in [("Zed", zed_highlights), ("Emacs", emacs)]:
         theirs = captures(copy)
         same = sum(
             1 for path in wanted if {span for _, span in theirs[path]} == wanted[path]
@@ -820,13 +838,13 @@ def for_copies(home, good, ours, captures, failures):
     print(f"zed: tree-sitter reads its {read} queries, and its files name one language")
 
     # The mode of Emacs, where no Emacs is named: its brackets balance.
-    with open(queries.EMACS, encoding="utf-8") as file:
+    with open(emacs_el, encoding="utf-8") as file:
         mode = file.read()
     depth = balance(mode)
     if depth != 0:
         failures.append("cotl-ts-mode.el: its brackets do not balance")
     print(
-        "cotl-ts-mode.el: its list of patterns is made by queries.py, and its brackets "
+        "cotl-ts-mode.el: its list of patterns is made by queries.cotl, and its brackets "
         f"{'balance' if depth == 0 else 'do not balance'}"
     )
 
@@ -1137,7 +1155,13 @@ def for_emacs(home, texts, said, failures, emacs):
 
     def asked(function, *words):
         return subprocess.run(
-            [emacs, "--batch", "-Q", "-l", queries.EMACS]
+            [
+                emacs,
+                "--batch",
+                "-Q",
+                "-l",
+                os.path.join(HERE, "emacs", "cotl-ts-mode.el"),
+            ]
             + ["-l", os.path.join(HERE, "emacs.el"), "-f", function, *words],
             check=False,
             stdin=subprocess.DEVNULL,

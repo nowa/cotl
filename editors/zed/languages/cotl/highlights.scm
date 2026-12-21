@@ -1,4 +1,4 @@
-; Made by editors/queries.py from tree-sitter-cotl/queries/highlights.scm, in
+; Made by editors/queries.cotl from tree-sitter-cotl/queries/highlights.scm, in
 ; the names of captures that Zed reads. Change that file, and not this.
 
 (comment) @comment

@@ -15,7 +15,7 @@
 ;; is started, and `M-x eglot' starts it.
 ;;
 ;; The patterns of the highlighting are not written here: they are made
-;; from `tree-sitter-cotl/queries/highlights.scm' by `queries.py', with
+;; from `tree-sitter-cotl/queries/highlights.scm' by `queries.cotl', with
 ;; the faces of Emacs in the place of the names of captures.  Where two
 ;; patterns take the same node, the later one holds.  A text with values
 ;; is given a function in the place of a face, so that a value inside it
@@ -46,7 +46,7 @@
     table)
   "The syntax table of `cotl-ts-mode': a comment, the two quotes, and a name.")
 
-;; The patterns: made by editors/queries.py from highlights.scm.
+;; The patterns: made by editors/queries.cotl from highlights.scm.
 (defconst cotl-ts-mode--queries
   '((comment . "(comment) @font-lock-comment-face")
     (variable . "(name) @font-lock-variable-use-face

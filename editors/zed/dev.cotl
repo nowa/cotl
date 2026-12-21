@@ -1,0 +1,31 @@
+#!/usr/bin/env -S cotl run
+# Writes the Zed extension into FOLDER using this Git checkout and HEAD commit.
+action main(folder) {
+  let target = path.normal(path.join(script.cwd, folder))
+  if file.exists(target) {
+    if not file.is_dir(target) or len(file.list(target)) > 0 {
+      fail f"{target} holds something already"
+    }
+  }
+  proc.read ["git", "rev-parse", "--show-toplevel"] folder=script.dir as top else {
+    fail "this folder is in no checkout of Git"
+  }
+  proc.read ["git", "rev-parse", "HEAD"] folder=script.dir as commit else {
+    fail "this folder is in no checkout of Git"
+  }
+  let grammar = "editors/tree-sitter-cotl"
+  proc.read ["git", "status", "--porcelain", "--", path.join(top, grammar)] folder=script.dir as changed
+  if trim(changed) != "" {
+    fail f"{grammar} is not as its commit has it; Zed would take the commit"
+  }
+  file.mkdir target
+  let parts = ["extension.toml", "Cargo.toml", "src", "languages"]
+  file.copy path.join(script.dir, part) to=path.join(target, part) each part in parts
+  file.write path.join(target, "extension.toml") append=true text=grammar_block(top, commit, grammar)
+  out.print f"written: {target}, with the grammar of {slice(commit, 0, 12)}"
+}
+
+fn grammar_block(top, commit, grammar) =
+  f"\n[grammars.cotl]\nrepository = \"file://{top}\"\nrev = \"{commit}\"\npath = \"{grammar}\"\n"
+
+example grammar_block("/repo", "abcdef123456", "editors/tree-sitter-cotl") gives "\n[grammars.cotl]\nrepository = \"file:///repo\"\nrev = \"abcdef123456\"\npath = \"editors/tree-sitter-cotl\"\n"

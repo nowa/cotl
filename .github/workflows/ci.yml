@@ -1,4 +1,5 @@
-# Verifies the Rust workspace, WebAssembly engine, editor grammars, and cotl.dev site.
+# Verifies the Rust workspace, WebAssembly engine, editor queries, and cotl.dev site
+# using cotl itself (`tasks.cotl` + `tools/verify.cotl` + `editors/queries.cotl`).
 # Only GitHub's own actions are used, pinned to a commit SHA; Hugo is verified by SHA-256.
 
 name: Verify
@@ -31,9 +32,7 @@ jobs:
           rustup toolchain install "$RUST" --profile minimal --component rustfmt,clippy
           rustup target add --toolchain "$RUST" wasm32-unknown-unknown
 
-      - name: Verify Rust formatting, lints, tests, WASM engine, and Hugo site
+      - name: Bootstrap cotl and run self-hosted verification suite (tasks.cotl)
         run: |
-          shellcheck tools/pages-build.sh
-          make lint test wasm CARGO="rustup run $RUST cargo"
-          sh tools/pages-build.sh
-          python3 tools/verify.py
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tasks.cotl verify

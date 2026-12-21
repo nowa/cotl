@@ -129,7 +129,7 @@ With the stable toolchain of Rust, from the root of the repository:
 cargo build --release -p cotl
 ```
 
-The tool is `target/release/cotl`. It is built for Linux, and its tests pass on macOS as well. One crate comes from outside, `libc`, for the groups of processes and their signals.
+The tool is `target/release/cotl`. It is built for Linux, and its tests pass on macOS as well. One crate comes from outside, `libc`, for the groups of processes and their signals. Once built, the repository's own tasks and site verifier run in cotl itself (`cotl run tasks.cotl` and `cotl run tasks.cotl verify`).
 
 ## The crates
 

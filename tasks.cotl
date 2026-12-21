@@ -1,0 +1,117 @@
+#!/usr/bin/env -S cotl run
+# Self-hosted repository task suite for cotl and cotl.dev.
+# Run `cotl run tasks.cotl` to list all commands, or `cotl run tasks.cotl verify`.
+
+let repo_scripts = [
+  "tasks.cotl",
+  "tools/verify.cotl",
+  "editors/queries.cotl",
+  "editors/zed/dev.cotl"
+]
+
+# Builds the optimized release `cotl` CLI binary.
+action build() {
+  _cargo ["build", "--release", "-p", "cotl"]
+}
+
+# Runs the Rust workspace test suite (optionally filtered by name).
+action test(filter = "") {
+  let args = if filter != "" then ["test", "--workspace", filter] else ["test", "--workspace"]
+  _cargo args
+}
+
+# Checks Rust formatting, Clippy, shell/JS syntax, cotl scripts, and editor queries.
+action lint() {
+  _cargo ["fmt", "--all", "--", "--check"]
+  _cargo ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+  if proc.which("shellcheck") != none {
+    proc.run ["shellcheck", "tools/pages-build.sh"] folder=script.dir
+  }
+  if proc.which("node") != none {
+    proc.run ["node", "--check", js] folder=script.dir
+      each js in ["site/assets/js/site.js", "site/assets/js/playground.js"]
+  }
+  _cotl ["fmt", "--check"] + repo_scripts
+  _cotl ["check"] + repo_scripts
+  _cotl ["run", "editors/queries.cotl"]
+}
+
+# Formats all Rust crates and repository cotl scripts.
+action fmt() {
+  _cargo ["fmt", "--all"]
+  _cotl ["fmt"] + repo_scripts
+}
+
+# Compiles cotl-wasm (cotl-core + cotl-lsp) and stages it in site/static/wasm/.
+action wasm(target = "wasm32-unknown-unknown") {
+  _cargo ["build", "--profile", "wasm", "-p", "cotl-wasm", "--target", target]
+  let out_dir = path.join([script.dir, "site", "static", "wasm"])
+  file.mkdir out_dir
+  file.copy path.join([script.dir, "target", target, "wasm", "cotl_wasm.wasm"])
+    to=path.join(out_dir, "cotl_wasm.wasm")
+}
+
+# Builds the bilingual Hugo site with pinned Hugo and --panicOnWarning.
+action site() {
+  proc.run ["sh", "tools/pages-build.sh"] folder=script.dir
+}
+
+# Starts the local Hugo live-reload server in memory.
+action serve() {
+  let hugo = if proc.which("hugo") != none then ["hugo"] else ["mise", "exec", "--", "hugo"]
+  proc.run hugo + ["--source", "site", "server", "--renderToMemory"] folder=script.dir
+}
+
+# Runs the complete lint, test, WASM, Hugo site, and end-to-end verification pipeline.
+action verify() {
+  lint
+  test
+  wasm
+  site
+  _cotl ["run", "tools/verify.cotl"]
+}
+
+# Installs the `cotl` CLI binary into ~/.cargo/bin.
+action install() {
+  _cargo ["install", "--path", "cli"]
+}
+
+# Removes target/ and site/public/ build artifacts.
+action clean() {
+  _cargo ["clean"]
+  file.remove path.join([script.dir, "site", "public"]) recursive=true
+}
+
+action _cargo(words: list) {
+  proc.run cargo_prefix(env("CARGO"), env("RUST"), proc.which("rustup") != none) + words
+    folder=script.dir
+}
+
+action _cotl(words: list) {
+  let bin = find_cotl(script.dir)
+  if bin == none {
+    fail "could not locate built `cotl` binary (run `cargo build -p cotl` first)"
+  }
+  proc.run [bin] + words folder=script.dir
+}
+
+fn cargo_prefix(cargo_env, rust_env, has_rustup) {
+  if (cargo_env ?? "") != "" { return shell.words(cargo_env) }
+  if (rust_env ?? "") != "" and has_rustup { return ["rustup", "run", rust_env, "cargo"] }
+  if has_rustup { return ["rustup", "run", "stable", "cargo"] }
+  return ["cargo"]
+}
+
+example cargo_prefix("rustup run 1.100.1 cargo", none, true) gives ["rustup", "run", "1.100.1", "cargo"]
+example cargo_prefix(none, "1.100.1", true) gives ["rustup", "run", "1.100.1", "cargo"]
+example cargo_prefix(none, none, false) gives ["cargo"]
+
+fn find_cotl(root) {
+  let from_env = env("COTL_BIN") ?? ""
+  if from_env != "" and file.exists(from_env) { return from_env }
+  for rel in ["target/release/cotl", "target/debug/cotl"] {
+    let p = path.join(root, rel)
+    if file.exists(p) { return p }
+  }
+  return proc.which("cotl")
+}

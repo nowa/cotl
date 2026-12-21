@@ -46,7 +46,7 @@ Copy or symlink `editors/vscode` into `~/.vscode/extensions/cotl` (zero `node_mo
 
 ### 3. Zed
 
-Generate a dev extension pointing at your local checkout with `python3 editors/zed/dev.py FOLDER`, then choose **zed: install dev extension** in Zed. It compiles `tree-sitter-cotl` and launches `cotl lsp`.
+Generate a dev extension pointing at your local checkout with `cotl run editors/zed/dev.cotl FOLDER`, then choose **zed: install dev extension** in Zed. It compiles `tree-sitter-cotl` and launches `cotl lsp`.
 
 ### 4. Vim
 

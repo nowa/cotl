@@ -1,0 +1,280 @@
+#!/usr/bin/env -S cotl run
+# Generates Zed highlight/injection queries and Emacs treesit patterns from
+# tree-sitter-cotl/queries/highlights.scm (or verifies that copies are up to date).
+
+let zed_captures = {
+  spell: "",
+  module: "@variable @namespace",
+  "string.regexp": "@string.regex"
+}
+
+let emacs_captures = {
+  comment: ["font-lock-comment-face", "comment"],
+  spell: none,
+  variable: ["font-lock-variable-use-face", "variable"],
+  "variable.parameter": ["font-lock-variable-name-face", "variable"],
+  module: ["font-lock-constant-face", "constant"],
+  function: ["font-lock-function-name-face", "definition"],
+  "function.call": ["font-lock-function-call-face", "function"],
+  property: ["font-lock-property-use-face", "property"],
+  label: ["font-lock-constant-face", "constant"],
+  "type.builtin": ["font-lock-type-face", "type"],
+  string: ["font-lock-string-face", "string"],
+  "string.escape": ["font-lock-escape-face", "escape-sequence"],
+  "string.regexp": ["font-lock-regexp-face", "string"],
+  "punctuation.special": ["font-lock-misc-punctuation-face", "string-interpolation"],
+  number: ["font-lock-number-face", "number"],
+  boolean: ["font-lock-constant-face", "constant"],
+  "constant.builtin": ["font-lock-constant-face", "constant"],
+  keyword: ["font-lock-keyword-face", "keyword"],
+  "keyword.function": ["font-lock-keyword-face", "keyword"],
+  "keyword.import": ["font-lock-keyword-face", "keyword"],
+  "keyword.conditional": ["font-lock-keyword-face", "keyword"],
+  "keyword.repeat": ["font-lock-keyword-face", "keyword"],
+  "keyword.return": ["font-lock-keyword-face", "keyword"],
+  "keyword.exception": ["font-lock-keyword-face", "keyword"],
+  "keyword.operator": ["font-lock-keyword-face", "keyword"],
+  operator: ["font-lock-operator-face", "operator"],
+  "punctuation.bracket": ["font-lock-bracket-face", "bracket"],
+  "punctuation.delimiter": ["font-lock-delimiter-face", "delimiter"]
+}
+
+let by_function = {
+  "(text_with_values) @font-lock-string-face": "(text_with_values) @cotl-ts-mode--text-with-values"
+}
+
+let emacs_levels = [
+  ["comment", "definition"],
+  ["keyword", "string", "type"],
+  ["constant", "escape-sequence", "number", "string-interpolation"],
+  ["bracket", "delimiter", "function", "operator", "property", "variable"]
+]
+
+let emacs_begin = ";; The patterns: made by editors/queries.cotl from highlights.scm.\n"
+let emacs_end = ";; The end of what is made.\n"
+
+# Checks or writes Zed and Emacs query copies; writes raw Emacs SCM when --emacs-scm is given.
+action main(write: bool = false, emacs_scm = "") {
+  let source_path = path.join([script.dir, "tree-sitter-cotl", "queries", "highlights.scm"])
+  let inj_path = path.join([script.dir, "tree-sitter-cotl", "queries", "injections.scm"])
+  let zed_path = path.join([script.dir, "zed", "languages", "cotl", "highlights.scm"])
+  let zed_inj_path = path.join([script.dir, "zed", "languages", "cotl", "injections.scm"])
+  let emacs_path = path.join([script.dir, "emacs", "cotl-ts-mode.el"])
+
+  let query = file.read(source_path)
+
+  if emacs_scm != "" {
+    let target = path.join(script.cwd, emacs_scm)
+    let body = join([pair.query for pair in for_emacs(query)], "\n") + "\n"
+    file.write target text=body
+    stop
+  }
+
+  let injections = file.read(inj_path)
+  let mode = file.read(emacs_path)
+
+  let wanted = [
+    {path: zed_path, text: for_zed(query, "highlights.scm")},
+    {path: zed_inj_path, text: for_zed(injections, "injections.scm")},
+    {path: emacs_path, text: with_block(mode, emacs_block(query))}
+  ]
+
+  let stale_count = 0
+  for item in wanted {
+    let current = if file.exists(item.path) then file.read(item.path) else ""
+    if current != item.text {
+      let rel = path.relative(item.path, script.dir)
+      if write {
+        file.write item.path text=item.text
+        out.print f"written: {rel}"
+      } else {
+        set stale_count += 1
+        out.print f"not what queries.cotl makes: {rel}"
+      }
+    }
+  }
+
+  if stale_count > 0 and not write {
+    script.fail "" status=1
+  }
+}
+
+fn piece_kind(tok) {
+  if tok starts ";" { return "comment" }
+  if tok starts "\"" { return "text" }
+  if tok starts "@" { return "capture" }
+  if tok == "(" or tok == "[" { return "open" }
+  if tok == ")" or tok == "]" { return "close" }
+  if trim(tok) == "" { return "space" }
+  return "rest"
+}
+
+example piece_kind("@keyword.return") gives "capture"
+example piece_kind("(let") gives "rest"
+
+fn pieces(query) {
+  let raw = [
+    m.text
+    for m in re.all(
+      query,
+      re";[^\n]*|\"(?:[^\"\\\n]|\\.)*\"|@[A-Za-z0-9_.\-]+|[(\[]|[)\]]|\s+|[^;\"@()\[\]\s]+"
+    )
+  ]
+  if join(raw, "") != query {
+    fail "highlights.scm: could not tokenize query"
+  }
+  return [{kind: piece_kind(t), text: t} for t in raw]
+}
+
+fn for_zed(query, name = "highlights.scm") {
+  let head =
+    f"; Made by editors/queries.cotl from tree-sitter-cotl/queries/{name}, in\n"
+    + "; the names of captures that Zed reads. Change that file, and not this.\n\n"
+  let found = pieces(query)
+  let start = 0
+  while start < len(found) and found[start].kind in ["comment", "space"] {
+    set start += 1
+  }
+  let out = [head]
+  let mapping_keys = keys(zed_captures)
+  for item in slice(found, start) {
+    let tok = item.text
+    if item.kind == "capture" {
+      let cap = slice(tok, 1)
+      if cap in mapping_keys {
+        set tok = zed_captures[cap]
+        if tok == "" and len(out) > 0 and trim(out[len(out) - 1]) == "" {
+          set out = slice(out, 0, len(out) - 1)
+        }
+      }
+    }
+    set out += [tok]
+  }
+  return join(out, "")
+}
+
+fn patterns(query) {
+  let found = []
+  let now = []
+  let depth = 0
+  for item in pieces(query) {
+    if item.kind == "comment" { continue }
+    let has_capture = (count p in now where p.kind == "capture") > 0
+    let closed = len(now) > 0 and depth == 0 and has_capture
+    if closed and item.kind in ["open", "text", "rest"] {
+      set found += [now]
+      set now = []
+    }
+    if item.kind == "space" and len(now) == 0 { continue }
+    if item.kind == "open" {
+      set depth += 1
+    } else if item.kind == "close" {
+      set depth = depth - 1
+    }
+    set now += [item]
+  }
+  if len(now) > 0 {
+    set found += [now]
+  }
+  return found
+}
+
+fn clean_bracket_spaces(s) {
+  let a = re.replace(s, re"([(\[]) ", m => m.groups[0])
+  return re.replace(a, re" ([)\]])", m => m.groups[0])
+}
+
+example clean_bracket_spaces("( name: [ \"a\" ] )") gives "(name: [\"a\"])"
+
+fn for_emacs(query) {
+  let pairs = []
+  let seen_fns = []
+  let fn_keys = keys(by_function)
+  let cap_keys = keys(emacs_captures)
+
+  for pat in patterns(query) {
+    let features = []
+    let out = []
+    for item in pat {
+      if item.kind == "capture" {
+        let cap = slice(item.text, 1)
+        if cap not in cap_keys {
+          fail f"highlights.scm: unknown capture @{cap}"
+        }
+        let given = emacs_captures[cap]
+        if given == none {
+          while len(out) > 0 and trim(out[len(out) - 1]) == "" {
+            set out = slice(out, 0, len(out) - 1)
+          }
+          continue
+        }
+        set out += ["@" + given[0]]
+        if given[1] not in features {
+          set features += [given[1]]
+        }
+      } else if item.kind == "space" {
+        set out += [" "]
+      } else {
+        set out += [item.text]
+      }
+    }
+    if len(features) != 1 {
+      fail f"highlights.scm: pattern maps to {len(features)} features"
+    }
+    let feature = features[0]
+    let rendered = clean_bracket_spaces(trim(join(out, "")))
+    if rendered in fn_keys {
+      set rendered = by_function[rendered]
+      if rendered not in seen_fns {
+        set seen_fns += [rendered]
+      }
+    }
+    if len(pairs) > 0 and pairs[len(pairs) - 1].feature == feature {
+      let last_idx = len(pairs) - 1
+      let prev = pairs[last_idx].query
+      set pairs[last_idx] = {feature: feature, query: prev + "\n" + rendered}
+    } else {
+      set pairs += [{feature: feature, query: rendered}]
+    }
+  }
+
+  let known = sort(unique(flat(emacs_levels)))
+  let used = sort(unique([p.feature for p in pairs]))
+  if used != known {
+    fail f"highlights.scm: Emacs features differ from levels: {used} vs {known}"
+  }
+  if sort(seen_fns) != sort(unique(values(by_function))) {
+    fail "highlights.scm: a pattern of by_function was not matched"
+  }
+  return pairs
+}
+
+fn lisp_quote(s) =
+  "\"" + replace(replace(s, "\\", "\\\\"), "\"", "\\\"") + "\""
+
+example lisp_quote("a \"b\" c") gives "\"a \\\"b\\\" c\""
+
+fn emacs_block(query) {
+  let rows = [f"({p.feature} . {lisp_quote(p.query)})" for p in for_emacs(query)]
+  let lvl_rows = ["(" + join(lvl, " ") + ")" for lvl in emacs_levels]
+  return emacs_begin
+    + "(defconst cotl-ts-mode--queries\n  '("
+    + join(rows, "\n    ")
+    + ")\n  \"The patterns of the highlighting, each with its feature, in their order.\")\n\n"
+    + "(defconst cotl-ts-mode--levels\n  '("
+    + join(lvl_rows, "\n    ")
+    + ")\n  \"The features of the highlighting, by the level that turns them on.\")\n"
+    + emacs_end
+}
+
+fn with_block(mode, made) {
+  let parts_a = split(mode, emacs_begin)
+  if len(parts_a) != 2 {
+    fail "cotl-ts-mode.el: missing BEGIN marker line"
+  }
+  let parts_b = split(parts_a[1], emacs_end)
+  if len(parts_b) != 2 {
+    fail "cotl-ts-mode.el: missing END marker line"
+  }
+  return parts_a[0] + made + parts_b[1]
+}

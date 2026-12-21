@@ -79,7 +79,7 @@ In VS Code 1.138 the extension was run as it is taken above. The editor found it
 Zed takes a language as an extension, and the grammar of an extension from a Git repository at a commit. The folder `zed/` is the extension without that one table. With the grammar committed in the checkout, this writes the extension into a folder, with the checkout as the repository:
 
 ```text
-$ python3 zed/dev.py FOLDER
+$ cotl run zed/dev.cotl FOLDER
 ```
 
 In Zed, "zed: install dev extension" takes the folder. Zed then compiles the grammar and the code of the extension itself, for which it needs Rust from rustup; it fetches the crate `zed_extension_api` and what it compiles a grammar with.
@@ -165,11 +165,11 @@ What each editor takes, and from where, is in [How editors take a language](http
 | `vscode/package.json`, `language-configuration.json` | What VS Code needs around it |
 | `vscode/extension.js`, `client.js`, `test.js`, `inside.js` | The client of `cotl lsp` for VS Code, what starts it, its test under Node, and the test that VS Code itself starts |
 | `zed/extension.toml`, `Cargo.toml`, `src/lib.rs` | The extension of Zed: its name, and the code that says how the server is started |
-| `zed/languages/cotl/` | What Zed is told of the language: `config.toml`, and the queries. `highlights.scm` and `injections.scm` are made by `queries.py`; the brackets, the indentation, the outline and where a quote is closed are written there |
-| `zed/dev.py` | Writes the extension with this checkout as the repository of the grammar |
+| `zed/languages/cotl/` | What Zed is told of the language: `config.toml`, and the queries. `highlights.scm` and `injections.scm` are made by `queries.cotl`; the brackets, the indentation, the outline and where a quote is closed are written there |
+| `zed/dev.cotl` | Writes the extension with this checkout as the repository of the grammar |
 | `vim/ftdetect/`, `vim/syntax/`, `vim/ftplugin/` | How Vim knows a file of cotl, its syntax, and its comment mark |
-| `emacs/cotl-ts-mode.el` | The mode of Emacs. Its list of patterns is made by `queries.py` |
-| `queries.py` | Makes the copies of the queries for Zed and for Emacs |
+| `emacs/cotl-ts-mode.el` | The mode of Emacs. Its list of patterns is made by `queries.cotl` |
+| `queries.cotl` | Makes the copies of the queries for Zed and for Emacs |
 | `check.py`, `textmate.py`, `vim.lua`, `nvim.lua`, `vim.vim`, `emacs.el` | The check below, and what it has Neovim, Vim and Emacs run |
 
 ## What a grammar cannot tell
@@ -190,7 +190,7 @@ It holds the two grammars and the syntax of Vim to the reader of the tool, over 
 - `src/parser.c` is what `tree-sitter generate` makes of `grammar.js`, and the tests pass.
 - tree-sitter parses every text that is of the grammar with no error.
 - In each of those texts, the words of the language, the types, the comments and the patterns are the ones that the reader marks, for the query of tree-sitter, for the grammar of TextMate and for the syntax of Vim. The grammar of TextMate is read as an editor reads it: `textmate.py` keeps the rules that are open, and Oniguruma, the library that the editors use, reads the patterns. The syntax of Vim is read by the engine of Neovim, which says through `vim.lua` what it takes each byte for. Where a Vim is named, Vim reads it as well, through `vim.vim`, and says what it does with a file: its type, by its ending and by its first line, its comment settings, `gq` on a comment, and the comment commands.
-- The copies of the queries for Zed, and the list of patterns in the mode of Emacs, are the ones that `queries.py` makes, and capture the nodes that `highlights.scm` captures.
+- The copies of the queries for Zed, and the list of patterns in the mode of Emacs, are the ones that `queries.cotl` makes, and capture the nodes that `highlights.scm` captures.
 - tree-sitter reads each query of the extension of Zed with the grammar, and the extension, its language and the grammar name one language.
 - Neovim, started with the lines that this README has for it, has from the server the finding of a file, where a name is given, its uses, and a rename, each with a file of the folder that is not open, and the layout of a file that is not in it. This is done through `nvim.lua`.
 - The brackets of the mode of Emacs balance. That is all that is said of the mode where no Emacs is named. Where one is, it loads the mode and `emacs.el`: the faces that it gives every text are held to the reader, and it says the mode of a file, its items, a value in a text, a comment, the files of the repository indented again from nothing, and what Eglot has from the server, with a fix put in, and with a name: where it is given, its uses, a rename that is refused and one that is done, and then the layout of a file that is not in it.
@@ -212,5 +212,5 @@ The parser is made at version 14 of tree-sitter's ABI and not at 15, the newest:
 After a change of `queries/highlights.scm` or of `queries/injections.scm`, the copies are made again:
 
 ```text
-$ python3 queries.py --write
+$ cotl run queries.cotl --write
 ```

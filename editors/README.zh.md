@@ -79,7 +79,7 @@ $ node vscode/test.js PATH-OF-COTL
 Zed 以扩展的形式接入一门语言，扩展的语法定义则取自某个 Git 仓库的指定提交。`zed/` 目录就是这个扩展，只缺声明语法定义来源的那一张表。语法定义在当前 checkout 中提交之后，执行下面的命令即可把扩展写入指定目录，并以当前 checkout 作为语法定义的仓库：
 
 ```text
-$ python3 zed/dev.py FOLDER
+$ cotl run zed/dev.cotl FOLDER
 ```
 
 在 Zed 中执行“zed: install dev extension”并选择该目录。随后 Zed 会自行编译语法定义和扩展代码，这需要通过 rustup 安装的 Rust；它还会下载 crate `zed_extension_api` 以及编译语法定义所需的工具。
@@ -165,11 +165,11 @@ mode 中的高亮模式由 `tree-sitter-cotl/queries/highlights.scm` 生成，�
 | `vscode/package.json`、`language-configuration.json` | VS Code 扩展所需的配套文件 |
 | `vscode/extension.js`、`client.js`、`test.js`、`inside.js` | 面向 VS Code 的 `cotl lsp` 客户端、启动它的入口文件、它在 Node 下的测试，以及由 VS Code 自身启动的测试 |
 | `zed/extension.toml`、`Cargo.toml`、`src/lib.rs` | Zed 扩展：扩展名称，以及说明如何启动语言服务器的代码 |
-| `zed/languages/cotl/` | 提供给 Zed 的语言描述：`config.toml` 和若干 query 文件。`highlights.scm` 与 `injections.scm` 由 `queries.py` 生成；括号、缩进、大纲以及引号自动闭合的规则直接写在该目录中 |
-| `zed/dev.py` | 生成扩展，并以当前 checkout 作为语法定义的仓库 |
+| `zed/languages/cotl/` | 提供给 Zed 的语言描述：`config.toml` 和若干 query 文件。`highlights.scm` 与 `injections.scm` 由 `queries.cotl` 生成；括号、缩进、大纲以及引号自动闭合的规则直接写在该目录中 |
+| `zed/dev.cotl` | 生成扩展，并以当前 checkout 作为语法定义的仓库 |
 | `vim/ftdetect/`、`vim/syntax/`、`vim/ftplugin/` | Vim 的文件类型识别、语法规则和注释符号设置 |
-| `emacs/cotl-ts-mode.el` | Emacs 的 mode，其中的模式列表由 `queries.py` 生成 |
-| `queries.py` | 生成面向 Zed 和 Emacs 的 query 副本 |
+| `emacs/cotl-ts-mode.el` | Emacs 的 mode，其中的模式列表由 `queries.cotl` 生成 |
+| `queries.cotl` | 生成面向 Zed 和 Emacs 的 query 副本 |
 | `check.py`、`textmate.py`、`vim.lua`、`nvim.lua`、`vim.vim`、`emacs.el` | 下文的自动化检查，以及它交给 Neovim、Vim 和 Emacs 执行的脚本 |
 
 ## 语法定义无法判定的内容
@@ -190,7 +190,7 @@ $ make editors WITH="--vim vim --emacs emacs --code code-oss"
 - `src/parser.c` 与 `tree-sitter generate` 根据 `grammar.js` 生成的结果一致，且测试全部通过。
 - 凡符合语法的文本，tree-sitter 解析时均无错误。
 - 在每一段这样的文本中，tree-sitter 的 query、TextMate 语法定义和 Vim 语法规则标出的关键字、类型、注释和正则表达式，都与解析器标出的一致。TextMate 语法定义按编辑器的方式解释：`textmate.py` 维护当前生效的规则，模式匹配交给各编辑器所用的库 Oniguruma。Vim 语法规则由 Neovim 的引擎解释，并通过 `vim.lua` 报告每个字节的归类。指定了 Vim 时，还会通过 `vim.vim` 让 Vim 解释一遍，并报告它对文件的处理：凭扩展名和首行识别出的文件类型、注释设置、对注释执行 `gq` 的结果，以及注释相关命令。
-- 面向 Zed 的 query 副本和 Emacs mode 中的模式列表，都与 `queries.py` 生成的结果一致，capture 到的节点也与 `highlights.scm` 相同。
+- 面向 Zed 的 query 副本和 Emacs mode 中的模式列表，都与 `queries.cotl` 生成的结果一致，capture 到的节点也与 `highlights.scm` 相同。
 - Zed 扩展中的每个 query 都能由 tree-sitter 结合语法定义正常加载；扩展、它的语言配置与语法定义声明的是同一门语言。
 - 按本 README 给出的配置启动 Neovim 后，能从语言服务器取得文件的诊断项、名称的定义处、引用以及一次重命名（每一项都涉及工作区目录中一份未打开的文件），还能取得一份不符合规范格式的文件的格式化结果。这一步通过 `nvim.lua` 完成。
 - Emacs mode 的括号配对正确。未指定 Emacs 时，对该 mode 的检查仅限于此。指定了 Emacs 时，检查会加载 mode 和 `emacs.el`：把它为每段文本设置的 face 与解析器逐一核对，并报告文件所用的 mode、imenu 条目、字符串中的插值、注释、仓库中各文件从零重新缩进的结果，以及 Eglot 从语言服务器取得的内容，包括应用一项修复，以及针对一个名称的定义处、引用、一次被拒绝的重命名和一次成功的重命名，最后是一份不符合规范格式的文件的格式化结果。
@@ -212,5 +212,5 @@ parser 按 tree-sitter ABI 第 14 版生成，而不是最新的第 15 版：202
 修改 `queries/highlights.scm` 或 `queries/injections.scm` 之后，重新生成副本：
 
 ```text
-$ python3 queries.py --write
+$ cotl run queries.cotl --write
 ```

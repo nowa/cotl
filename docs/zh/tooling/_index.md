@@ -46,7 +46,7 @@ vim.lsp.enable("cotl")
 
 ### 3. Zed
 
-执行 `python3 editors/zed/dev.py FOLDER` 生成指向当前本地仓库的扩展目录，随后在 Zed 中运行 **zed: install dev extension** 选择该目录，即可自动编译 `tree-sitter-cotl` 并启用 `cotl lsp`。
+执行 `cotl run editors/zed/dev.cotl FOLDER` 生成指向当前本地仓库的扩展目录，随后在 Zed 中运行 **zed: install dev extension** 选择该目录，即可自动编译 `tree-sitter-cotl` 并启用 `cotl lsp`。
 
 ### 4. Vim
 
