@@ -33,6 +33,8 @@
 
       {{ .Content }}
 
+      {{ partial "doc-pager.html" . }}
+
       <div class="eot-mark">
         <span><span class="halmos">∎</span>EOT · cotl</span>
         <a href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener" style="color:var(--ink-3);text-decoration:none">{{ T "born_in_cotty" }} ↗</a>

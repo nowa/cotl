@@ -1,0 +1,44 @@
+{{- /* Sequential ← Prev / Next → Reading Navigation across the ordered documentation tree */ -}}
+{{- $zh := eq site.Language.Lang "zh" -}}
+{{- $seq := slice -}}
+{{- range site.Params.sections -}}
+  {{- with site.GetPage . -}}
+    {{- $seq = $seq | append . -}}
+    {{- $pages := .RegularPages.ByWeight -}}
+    {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end -}}
+    {{- range $p := $pages -}}
+      {{- $seq = $seq | append $p -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- $curIdx := -1 -}}
+{{- range $idx, $item := $seq -}}
+  {{- if eq $item.RelPermalink $.RelPermalink -}}
+    {{- $curIdx = $idx -}}
+  {{- end -}}
+{{- end -}}
+
+{{- if ge $curIdx 0 -}}
+  {{- $prev := cond (gt $curIdx 0) (index $seq (sub $curIdx 1)) nil -}}
+  {{- $next := cond (lt (add $curIdx 1) (len $seq)) (index $seq (add $curIdx 1)) nil -}}
+  {{- if or $prev $next }}
+    <nav class="doc-pager" aria-label="{{ if $zh }}上下篇导航{{ else }}Sequential page navigation{{ end }}">
+      {{- with $prev }}
+        <a class="doc-pager-card is-prev" href="{{ .RelPermalink }}">
+          <span class="doc-pager-dir">← {{ if $zh }}上一篇{{ else }}Previous{{ end }}</span>
+          <strong class="doc-pager-title">{{ with .Params.rfc }}RFC {{ printf "%04d" . }}: {{ end }}{{ .LinkTitle }}</strong>
+        </a>
+      {{- else }}
+        <div></div>
+      {{- end }}
+
+      {{- with $next }}
+        <a class="doc-pager-card is-next" href="{{ .RelPermalink }}">
+          <span class="doc-pager-dir">{{ if $zh }}下一篇{{ else }}Next{{ end }} →</span>
+          <strong class="doc-pager-title">{{ with .Params.rfc }}RFC {{ printf "%04d" . }}: {{ end }}{{ .LinkTitle }}</strong>
+        </a>
+      {{- end }}
+    </nav>
+  {{- end }}
+{{- end -}}

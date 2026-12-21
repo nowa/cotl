@@ -29,7 +29,7 @@
 {{- $css := slice (resources.Get "css/site.css") (resources.Get "css/syntax.css") | resources.Concat "css/cotl.css" | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 </head>
-<body{{ if eq .Section "playground" }} class="is-playground"{{ end }} data-search-index="{{ (site.Home.OutputFormats.Get "SearchIndex").RelPermalink }}" data-wasm-url="{{ "wasm/cotl_wasm.wasm" | relURL }}" data-lang="{{ site.Language.Lang }}">
+<body{{ if eq .Section "playground" }} class="is-playground"{{ end }} data-search-index="{{ (site.Home.OutputFormats.Get "SearchIndex").RelPermalink }}" data-wasm-url="{{ "wasm/cotl_wasm.wasm" | relURL }}" data-playground-url="{{ ("playground/" | relLangURL) }}" data-lang="{{ site.Language.Lang }}">
 <a class="skip" href="#main">{{ T "skip" }}</a>
 {{ partial "header.html" . }}
 {{ block "main" . }}{{ end }}

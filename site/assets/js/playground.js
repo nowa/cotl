@@ -1282,13 +1282,49 @@ action main(tag = "v0.1.0") {
     btnReset.addEventListener("click", () => loadExample(currentIdx, false));
   }
 
-  // Deep-link initial example
+  // Deep-link initial example (or load custom snippet sent via `▶ Try` from Docs)
   const params = new URLSearchParams(window.location.search);
-  const reqId = params.get("ex") || window.location.hash.replace(/^#/, "");
-  const initIdx = Math.max(
-    0,
-    PRESETS.findIndex((p) => p.id === reqId),
-  );
+  let initIdx = 0;
+  if (params.get("try") === "1") {
+    try {
+      const stored = JSON.parse(
+        sessionStorage.getItem("cotl-try-snippet") || "null",
+      );
+      if (stored && typeof stored.code === "string" && stored.code.trim()) {
+        const customIdx = PRESETS.length;
+        PRESETS.push({
+          id: "docs-snippet",
+          file: "snippet.cotl",
+          labelEn: "★ From Docs · Custom Snippet",
+          labelZh: "★ 来自文档 · 当前代码片段",
+          storyEn:
+            "Loaded directly from documentation — edit freely, inspect effects, or dry-run!",
+          storyZh:
+            "已从文档代码块直接载入 —— 可自由修改代码、查看静态副作用清单或模拟空跑！",
+          worldPromptEn: "Assumes:",
+          worldPromptZh: "模拟环境：",
+          worlds: [{ labelEn: "Default", labelZh: "默认环境", assumes: "" }],
+          experiments: [],
+          code: stored.code,
+        });
+        presetSelect.appendChild(
+          el("option", {
+            value: String(customIdx),
+            text: isZh
+              ? "★ 来自文档 · 当前代码片段"
+              : "★ From Docs · Custom Snippet",
+          }),
+        );
+        initIdx = customIdx;
+      }
+    } catch {}
+  } else {
+    const reqId = params.get("ex") || window.location.hash.replace(/^#/, "");
+    initIdx = Math.max(
+      0,
+      PRESETS.findIndex((p) => p.id === reqId),
+    );
+  }
   loadExample(initIdx, false);
 
   const initWasm = async () => {

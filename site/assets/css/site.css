@@ -53,12 +53,35 @@
   --syn-num: #0354a6;
   --syn-cmt: #687083;
 
-  /* Geometry & Golden-Ratio Rhythm */
-  --pane-gap: 0.75rem;
-  --radius-sm: 0.425rem;
-  --radius-pill: 999px;
-  --radius-pane: 0.925rem;
+  /* Concentric Geometry & Spatial Rhythm (DESIGN.md §2.3) */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+
+  --r-xs: 0.275rem;
+  --r-sm: 0.45rem;
+  --r-md: 0.72rem;
+  --r-lg: 0.95rem;
+  --r-pill: 999px;
+
+  /* Backwards-compatible aliases mapped strictly to concentric scale */
+  --pane-gap: var(--sp-3);
+  --radius-sm: var(--r-sm);
+  --radius-pill: var(--r-pill);
+  --radius-pane: var(--r-lg);
   --nav-height: 3.35rem;
+
+  /* Modular Type Scale (DESIGN.md §2.2) */
+  --text-xs: 0.72rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.3125rem;
+  --text-2xl: clamp(1.6rem, 2.3vw, 2.15rem);
+  --text-display: clamp(2.1rem, 3.3vw, 3.45rem);
 
   --sans: "Suisse Intl", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
     "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
@@ -571,9 +594,9 @@ body {
 .tone-h1 {
   margin: 0;
   color: var(--ink);
-  font-size: clamp(2.15rem, 3.35vw, 3.55rem);
+  font-size: var(--text-display);
   font-weight: 540;
-  line-height: 1.07;
+  line-height: 1.08;
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
@@ -581,11 +604,22 @@ body {
 .tone-h2 {
   margin: 0;
   color: var(--ink);
-  font-size: clamp(1.5rem, 2.2vw, 2.2rem);
+  font-size: var(--text-2xl);
   font-weight: 540;
-  line-height: 1.15;
+  line-height: 1.16;
   letter-spacing: -0.028em;
   text-wrap: balance;
+}
+
+/* Tabular Numerals for Technical & Mathematical Precision */
+.ide-gutter,
+.ide-cursor-meta,
+.ide-pbadge,
+.stat-bar-row strong,
+.tier-row,
+.xray-badge,
+.eot-mark {
+  font-variant-numeric: tabular-nums;
 }
 
 .tone-muted {
@@ -1895,66 +1929,6 @@ body {
   text-underline-offset: 0.22em;
 }
 
-.spectrum-diagram {
-  width: 100%;
-  height: auto;
-  display: block;
-  margin-bottom: 1.25rem;
-}
-
-.metrics-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--pane-gap);
-}
-
-.metric-tile {
-  padding: 1.35rem 1.4rem;
-  border-radius: 0.75rem;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 0.9rem;
-}
-
-.metric-num {
-  font-family: var(--mono);
-  font-size: clamp(1.75rem, 2.6vw, 2.35rem);
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  color: var(--ink);
-}
-.metric-num .unit-accent {
-  color: var(--blue);
-}
-.metric-num .unit-rose {
-  color: var(--rose);
-}
-
-.metric-viz {
-  width: 100%;
-  height: 2.35rem;
-  display: block;
-}
-
-.metric-caption {
-  margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-.metric-caption strong {
-  color: var(--ink);
-  font-weight: 580;
-}
-
-@media (max-width: 900px) {
-  .metrics-3 { grid-template-columns: minmax(0, 1fr); }
-}
-
 /* --------------------------------------------------------------------------
  * Stage 4: Three Tactile Miniature Scene Bento Tiles (L1 / L2 / L3)
  * -------------------------------------------------------------------------- */
@@ -2607,9 +2581,14 @@ body {
 }
 
 .docs-shell > main,
+.docs-nav-col,
 .docs-sidebar {
   min-width: 0;
   max-width: 100%;
+}
+
+.mobile-nav-toggle {
+  display: none;
 }
 
 .docs-sidebar {
@@ -2739,12 +2718,44 @@ body {
 @media (max-width: 900px) {
   .docs-shell {
     grid-template-columns: minmax(0, 1fr);
-    padding: 1rem 0.75rem 3rem;
-    gap: 1rem;
+    padding: 0.85rem 0.75rem 3rem;
+    gap: 0.75rem;
+  }
+  .mobile-nav-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.62rem 0.9rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    box-shadow: var(--shadow-tile);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: var(--text-sm);
+    font-weight: 560;
+    cursor: pointer;
+  }
+  .mobile-nav-toggle-lead {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .mobile-nav-chevron {
+    color: var(--ink-3);
+    transition: transform 0.15s ease;
+  }
+  .mobile-nav-toggle[aria-expanded="true"] .mobile-nav-chevron {
+    transform: rotate(180deg);
   }
   .docs-sidebar {
     position: static;
     max-height: none;
+    margin-top: 0.45rem;
+  }
+  .docs-sidebar:not(.is-open) {
+    display: none;
   }
 }
 
@@ -2804,10 +2815,11 @@ body {
   height: 1.25rem;
   width: auto;
   max-width: 100%;
-  opacity: 0.85;
+  opacity: 0.88;
 }
 .proof-tape .hole-data { fill: var(--blue); }
 .proof-tape .hole-feed { fill: var(--rose-signal); }
+.proof-tape .hole-parity { fill: var(--rose); opacity: 0.72; }
 .proof-tape .tape-rail { stroke: var(--rule); stroke-width: 0.75; }
 
 .article h2 {
@@ -2851,7 +2863,7 @@ body {
   opacity: 0.7;
 }
 
-.article :where(p, ul, ol, pre, blockquote, .table-wrap, .highlight) {
+.article :where(p, ul, ol, pre, blockquote, .table-wrap, .highlight, .code-frame) {
   margin-top: 0.92rem;
   margin-bottom: 0;
 }
@@ -2859,8 +2871,152 @@ body {
 .article .highlight {
   max-width: 100%;
 }
-.article .highlight > pre {
+.article .highlight > pre,
+.article .code-frame > pre,
+.article .code-frame > .highlight {
   margin-top: 0;
+}
+
+/* Code Block DX Toolbar (Copy + ▶ Try in Playground) */
+.code-frame {
+  position: relative;
+  max-width: 100%;
+}
+
+.code-toolbar {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.5rem;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  opacity: 0.78;
+  transition: opacity 0.14s ease;
+}
+.code-frame:hover .code-toolbar,
+.code-frame:focus-within .code-toolbar {
+  opacity: 1;
+}
+
+.code-lang-tag {
+  padding: 0.12rem 0.42rem;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  user-select: none;
+}
+
+.code-act-btn {
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.code-act-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+.code-act-btn.is-try {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-family: var(--sans);
+  font-weight: 570;
+}
+.code-act-btn.is-try:hover {
+  background: var(--blue);
+  color: #ffffff;
+}
+
+/* Sequential Documentation Pager (← Previous / Next →) */
+.doc-pager {
+  margin-top: 2.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.doc-pager-card {
+  padding: 0.85rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  text-decoration: none !important;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.doc-pager-card:hover {
+  border-color: var(--blue);
+  background: var(--wash);
+}
+.doc-pager-card.is-next {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.doc-pager-dir {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.doc-pager-title {
+  font-size: var(--text-sm);
+  color: var(--ink);
+  font-weight: 580;
+}
+
+@media (max-width: 600px) {
+  .doc-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .doc-pager-card.is-next {
+    text-align: left;
+    align-items: flex-start;
+  }
+}
+
+/* Compiler-Diagnostic 404 Page */
+.diag-404-shell {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 4.5rem) 1rem;
+}
+
+.diag-404-card {
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.diag-404-card h1 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  color: var(--ink);
+}
+
+.diag-404-pre {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink);
+  overflow-x: auto;
 }
 
 .article strong {

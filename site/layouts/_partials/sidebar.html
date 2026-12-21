@@ -6,7 +6,18 @@
 */ -}}
 {{- $zh := eq site.Language.Lang "zh" -}}
 {{- $hasHeadings := gt (len $.Fragments.Identifiers) 0 -}}
-<aside class="docs-sidebar" aria-label="Documentation">
+<div class="docs-nav-col">
+  <button type="button" class="mobile-nav-toggle" id="mobile-nav-toggle" aria-expanded="false" aria-controls="docs-sidebar-panel">
+    <span class="mobile-nav-toggle-lead">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        <path d="M2.5 4h11M2.5 8h7.5M2.5 12h11"/>
+      </svg>
+      <span>{{ if $zh }}文档目录与本页大纲{{ else }}Docs &amp; On This Page{{ end }}</span>
+    </span>
+    <span class="mobile-nav-chevron" aria-hidden="true">▾</span>
+  </button>
+
+  <aside class="docs-sidebar" id="docs-sidebar-panel" aria-label="Documentation">
   {{- range site.Params.sections }}
     {{- with site.GetPage . }}
       {{- $isCurrentSec := or (eq $.Section .Section) (eq $.RelPermalink .RelPermalink) -}}
@@ -54,4 +65,5 @@
       </details>
     {{- end }}
   {{- end }}
-</aside>
+  </aside>
+</div>

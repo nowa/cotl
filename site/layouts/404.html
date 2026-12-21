@@ -1,15 +1,32 @@
 {{ define "main" }}
-<main id="main" class="home-shell" style="max-width:42rem;padding-top:4.236rem">
-  <div class="surface-panel card-pad">
-    <div class="card-kicker is-rose">error · not_there (404)</div>
-    <h1 style="margin:0.25rem 0 0.75rem;color:var(--ink);font-size:1.5rem">
-      {{ if eq site.Language.Lang "zh" }}未找到该路径对应的页面{{ else }}No page stands at this path{{ end }}
-    </h1>
-    <pre style="margin:0.75rem 0;padding:0.7rem 0.9rem;border-radius:6px;background:var(--wash);font-family:var(--mono);font-size:0.82rem">$ cotl check &lt;url&gt;
-1:1: error[not_there]: page does not exist at this route</pre>
-    <a class="btn-secondary" href="{{ site.Home.RelPermalink }}" style="margin-top:0.5rem">
-      {{ if eq site.Language.Lang "zh" }}返回 cotl.dev 首页{{ else }}Return to cotl.dev{{ end }}
-    </a>
-  </div>
+{{- $zh := eq site.Language.Lang "zh" -}}
+<main id="main" class="diag-404-shell">
+  <section class="bento-tile diag-404-card" aria-labelledby="err-404-title">
+    <span class="stage-kicker">cotl check · HTTP 404</span>
+    <h1 id="err-404-title">{{ if $zh }}未找到该页面{{ else }}Page not found{{ end }}</h1>
+    <pre class="diag-404-pre"><code><span class="hl-kw">error</span> <span class="hl-act">not_there</span>: {{ if $zh }}当前路径未挂载任何文档或资源{{ else }}no page is mounted at this URL{{ end }}
+  <span class="hl-cmt">│</span>
+<span class="hl-num">1</span> <span class="hl-cmt">│</span> GET <span id="err-404-path">/…</span>
+  <span class="hl-cmt">│</span>     <span class="hl-kw">^^^^</span> {{ if $zh }}编译器在构建产物中未检索到此路由{{ else }}route does not exist in site manifest{{ end }}
+  <span class="hl-cmt">=</span> <span class="hl-fn">fix</span>: {{ if $zh }}返回首页、阅读一页语言规范，或打开在线 Playground{{ else }}return home, read the 1-page spec, or open the IDE Playground{{ end }}</code></pre>
+    <div class="cta-row">
+      <a class="btn-disc is-compact" href="{{ site.Home.RelPermalink }}">
+        <span class="btn-disc-icon" aria-hidden="true">→</span>
+        <span>{{ if $zh }}返回首页{{ else }}Back to Home{{ end }}</span>
+      </a>
+      <a class="btn-pill is-compact" href="{{ ("docs/language/" | relLangURL) }}">
+        {{ if $zh }}1 页语言规范{{ else }}1-Page Spec{{ end }}
+      </a>
+      <a class="btn-pill is-compact" href="{{ ("playground/" | relLangURL) }}">
+        Playground
+      </a>
+    </div>
+  </section>
 </main>
+<script>
+(() => {
+  const el = document.getElementById("err-404-path");
+  if (el && window.location?.pathname) el.textContent = window.location.pathname;
+})();
+</script>
 {{ end }}

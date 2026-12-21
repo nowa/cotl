@@ -450,10 +450,13 @@ action _check_built_site(root) {
       }
     }
   }
-  for txt_rel in ["llms.txt", "llms-full.txt"] {
+  for txt_rel in ["llms.txt", "llms-full.txt", "404.html"] {
     if not file.exists(path.join(pub, txt_rel)) {
-      set errors += [f"Missing LLM documentation export `{txt_rel}`"]
+      set errors += [f"Missing built site output `{txt_rel}`"]
     }
+  }
+  if not file.exists(path.join(root, "DESIGN.md")) {
+    set errors += ["Missing Design System specification `DESIGN.md` at repository root"]
   }
 
   # HTML internal links & #anchor fragments
@@ -813,6 +816,11 @@ fn check_wcag_css(css) {
   let errs = []
   if css matches re"grid-template-columns:\s*1fr\b" {
     set errs += ["site.css: bare `grid-template-columns: 1fr` causes mobile <pre> overflow; use `minmax(0, 1fr)`"]
+  }
+  for ds_tok in ["--r-xs", "--r-sm", "--r-md", "--r-lg", "--r-pill", "--text-xs", "--text-sm", "--text-base", "--text-lg", "--text-xl", "--text-2xl", "--text-display"] {
+    if replace(css, ds_tok + ":", "") == css {
+      set errs += [f"site.css: missing Design System token `{ds_tok}` (DESIGN.md §2)"]
+    }
   }
 
   for theme_entry in entries(themes) {

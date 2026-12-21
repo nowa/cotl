@@ -87,11 +87,97 @@
     targetEl.replaceChildren(frag);
   };
 
+  // --- 0b. Article Code-Block DX Toolbar (Copy + 1-Click `▶ Try` in Playground) ---
+  const isZhDoc = document.body.dataset.lang === "zh";
+  const playgroundUrl = document.body.dataset.playgroundUrl || "/playground/";
+  const inRfcs = window.location.pathname.includes("/rfcs/");
+
+  // Capture raw code strings BEFORE syntax highlighting alters DOM children
+  const rawCodeMap = new WeakMap();
+  document.querySelectorAll(".article pre code").forEach((codeEl) => {
+    rawCodeMap.set(codeEl, (codeEl.textContent || "").replace(/\s+$/, "") + "\n");
+  });
+
   document
     .querySelectorAll("pre.cotl-static code, pre code.language-cotl")
     .forEach((codeEl) => {
       window.cotlHighlightNode(codeEl, codeEl.textContent || "");
     });
+
+  document.querySelectorAll(".article pre").forEach((preEl) => {
+    const codeEl = preEl.querySelector("code");
+    if (!codeEl) return;
+    const rawCode = rawCodeMap.get(codeEl) || codeEl.textContent || "";
+    const langAttr =
+      codeEl.dataset.lang ||
+      (codeEl.className.match(/language-([a-z0-9_-]+)/i)?.[1] ?? "");
+    const lang = langAttr.toLowerCase();
+
+    const targetBox = preEl.parentElement?.classList.contains("highlight")
+      ? preEl.parentElement
+      : preEl;
+    if (targetBox.parentElement?.classList.contains("code-frame")) return;
+
+    const frame = document.createElement("div");
+    frame.className = "code-frame";
+    targetBox.parentNode.insertBefore(frame, targetBox);
+    frame.appendChild(targetBox);
+
+    const bar = document.createElement("div");
+    bar.className = "code-toolbar";
+
+    if (lang && lang !== "text" && lang !== "fallback") {
+      const tag = document.createElement("span");
+      tag.className = "code-lang-tag";
+      tag.textContent = lang;
+      bar.appendChild(tag);
+    }
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "code-act-btn";
+    const copyLabel = isZhDoc ? "复制" : "Copy";
+    copyBtn.textContent = copyLabel;
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(rawCode.trimEnd());
+        copyBtn.textContent = "✓";
+        setTimeout(() => {
+          copyBtn.textContent = copyLabel;
+        }, 1200);
+      } catch {}
+    });
+    bar.appendChild(copyBtn);
+
+    if (lang === "cotl" && !inRfcs) {
+      const tryBtn = document.createElement("button");
+      tryBtn.type = "button";
+      tryBtn.className = "code-act-btn is-try";
+      tryBtn.textContent = isZhDoc ? "▶ 试跑" : "▶ Try";
+      tryBtn.addEventListener("click", () => {
+        try {
+          sessionStorage.setItem(
+            "cotl-try-snippet",
+            JSON.stringify({ code: rawCode, from: document.title }),
+          );
+        } catch {}
+        window.location.href = `${playgroundUrl}?try=1`;
+      });
+      bar.appendChild(tryBtn);
+    }
+
+    frame.appendChild(bar);
+  });
+
+  // --- 0c. Mobile Documentation Drawer Toggle ---
+  const mobileNavBtn = document.getElementById("mobile-nav-toggle");
+  const sidebarPanel = document.getElementById("docs-sidebar-panel");
+  if (mobileNavBtn && sidebarPanel) {
+    mobileNavBtn.addEventListener("click", () => {
+      const open = sidebarPanel.classList.toggle("is-open");
+      mobileNavBtn.setAttribute("aria-expanded", String(open));
+    });
+  }
 
   // --- 1. Header Icon Dropdown Menus (Language & Theme) ---
   const dropdowns = Array.from(document.querySelectorAll("[data-dropdown]"));

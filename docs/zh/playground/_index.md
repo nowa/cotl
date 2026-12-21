@@ -2,5 +2,5 @@
 title: "Playground"
 linkTitle: "Playground"
 type: "playground"
-description: "cotl 在线交互 Playground：在浏览器本地通过 WebAssembly 实时编辑和模拟运行日常脚本、常驻规则与按键条件，即刻查看空跑轨迹与静态副作用清单。"
+description: "由 cotl-core 与 cotl-lsp 原生编译为 WebAssembly 驱动的在线 IDE Playground：支持波浪线实时诊断、自动补全、签名悬停、Quick Fix 一键修复、静态副作用清单与零系统调用终端空跑。"
 ---

@@ -1,21 +1,21 @@
-# cotl
+# cotl — Auditable Scripting & Automation
 
-cotl, said "cottle", is a language for the logic that lies between data and a general language: an everyday script that starts programs, steps with a choice, another try and a clean-up, a rule that runs on events and on time. Data cannot say these. A general language can, but nothing can tell ahead whether its script ends, what it may start or change, or what becomes of it when its process ends while it waits. cotl is made so that the text tells, to the person who reads a file and to the agent that wrote it.
+**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and AI agent workflows—where every external side effect is known before step one runs.
 
-How the text tells:
+Why engineers and coding agents reach for `cotl`:
 
-- **Two kinds of line.** A value is computed and changes nothing. A step uses an action, whose name is written and never computed. So the whole of a file can be read before any of it runs: a tool checks every name, computes the examples that are written in the file, lists the programs that it may start and the files that it may write, and works a run out with nothing done.
-- **Three levels.** A place takes values alone; or steps as well, where no loop is without a bound and nothing calls itself, so that every run ends by its form; or, for a script that a person starts, loops that go on until their work is done as well.
-- **Time is the host's.** A rule joins an event to steps. A rule that waits is data that its host keeps: it goes on after the host has started again.
-- **Nothing of a host is in the language.** The program that runs a file is its host. A host says in data which facts a file may read, which actions it may use and which events it may hear. So one tool checks, tries and lists the files of every host, and an agent that has learnt the language for one host writes it for another.
-- **One page holds the language.** The guide comes with the tool, with the language on one page and a page for each host. It is written for a person and for an agent that has never seen cotl: each example of it is a file that `cotl check` accepts.
+- **Values and steps never mix (`Value ∩ Step = ∅`).** A value (`let`, `fn`, `when`, `example`) computes and changes nothing. A step invokes a host `action` whose name is written literally in source and never computed dynamically. Because the call graph is closed at compile time, `cotl` checks every name and inline unit test, prints an exact manifest of processes and files a script can touch (`cotl effects`), and dry-runs branches (`--dry --assume`) before executing a single syscall.
+- **One grammar, three host capability levels (`L1 ⊂ L2 ⊂ L3`).** Mount Level 1 for zero-I/O ~38ns predicates; Level 2 for event and timer rules that structurally guarantee halting; or Level 3 (`cotl run`) for full everyday scripts with `while`, streaming lines, and multicore `parallel N`.
+- **Host-owned time and restart-proof waits.** A waiting Level 2 rule (`held 2m`, `every 15m`, `wait`) serializes as text-anchored data coordinates and resumes cleanly after a daemon or machine restart (`--state`).
+- **Zero host globals, embeddable anywhere.** Hosts declare allowed facts, actions, and events in pure JSON Schema packs (`--pack`), so one self-contained `cotl` binary checks, formats, dry-runs, and serves LSP intelligence for every host.
+- **Fits on one page.** The entire language specification fits on one page (`cotl guide`), enabling both developers and zero-shot coding agents (`40/40` pass rate) to write clean, auditable automation immediately.
 
-This repository holds the language, two standalone hosts, the WebAssembly engine of [cotl.dev](https://cotl.dev), and one tool, `cotl` (born in [cotty](https://nowa.im/cotty/)):
+This repository holds the language engine, two standalone hosts (`cotl run` and `cotl serve`), the WebAssembly + `cotl-lsp` IDE Playground of [cotl.dev](https://cotl.dev), editor packages for five editors, and its own self-hosted build and verification scripts (`tasks.cotl`, `tools/verify.cotl`, `editors/queries.cotl`)—originally born in [cotty](https://nowa.im/cotty/):
 
-- `cotl run` runs a file as a script that a person starts from a shell. It stands where a shell script, a justfile or a small Python script stands, and it can be used every day as it is.
-- `cotl serve` stays, takes the events of the clock and of one program that it starts, and sets off the rules of files.
+- `cotl run` executes everyday command-line scripts and multi-subcommand project taskfiles—replacing fragile POSIX shell scripts, `justfile`s, and 50–400 line glue Python scripts.
+- `cotl serve` runs long-lived, restart-proof event and timer rules over `journalctl`, clocks, or custom JSON-lines protocols.
 
-[Website & Playground (cotl.dev)](https://cotl.dev) · [中文说明](README.zh.md) · [Born in cotty](https://nowa.im/cotty/)
+[Website & IDE Playground (cotl.dev)](https://cotl.dev) · [中文说明](README.zh.md) · [Design System](DESIGN.md) · [Born in cotty](https://nowa.im/cotty/)
 
 ## A script
 
