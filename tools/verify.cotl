@@ -811,6 +811,9 @@ fn check_wcag_css(css) {
   let fg_tokens = ["--ink", "--ink-2", "--ink-3", "--blue", "--rose"]
   let bg_tokens = ["--paper", "--surface"]
   let errs = []
+  if css matches re"grid-template-columns:\s*1fr\b" {
+    set errs += ["site.css: bare `grid-template-columns: 1fr` causes mobile <pre> overflow; use `minmax(0, 1fr)`"]
+  }
 
   for theme_entry in entries(themes) {
     let tname = theme_entry.key
