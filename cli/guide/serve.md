@@ -1,0 +1,287 @@
+# cotl serve on one page
+
+`cotl serve FILE ... [-- PROGRAM ...]` stays, takes events, and sets off the rules of files of
+cotl. Its events are the clock's and those of one program that it starts, the source. The
+language, with its rules, is on the page of `cotl guide language`, and the steps of a rule use
+what a script uses, on the page of `cotl guide run`. `cotl describe place serve` lists every
+name.
+
+```cotl file=journal.cotl
+place serve lines journal
+
+# Shows an error of the journal on the desktop. Twenty may wait, and what comes past that is
+# passed over.
+on journal mode queue 20 when event.PRIORITY in ["0", "1", "2", "3"] {
+  proc.run ["notify-send", "--", event.SYSLOG_IDENTIFIER ?? "journal", event.MESSAGE]
+}
+
+# Says each hour that the host is there.
+on clock.tick 1h {
+  out.print f"{clock.now}: watching the journal"
+}
+```
+
+```text
+cotl check journal.cotl
+cotl serve journal.cotl -- journalctl -f -o json
+```
+
+The first line of the file says where it is read: at the place `serve`, with a source whose
+lines are events of the name `journal`. So `cotl check`, `cotl serve` and an editor read it
+alike, with no option.
+
+## The command line
+
+```text
+cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
+           [--lines NAME | --pack FILE] FILE ... [-- PROGRAM [ARGUMENT ...]]
+
+--lines NAME     the program is a plain source: each line that it writes is an event of this name
+--pack FILE      the program gives the pack of this file, and speaks the protocol below
+--state FOLDER   the place keeps: `keep`, and the runs that wait, in this folder
+--place FILE     the place of a file, which may have less than `serve`, and the level 3
+--trace          prints each rule when a run of it begins, and each call before it is done
+--json           what the host says on the standard error, as lines of JSON
+--dry            works every run out and does nothing: prints each call and each answer
+```
+
+- The program after `--` is started as an element of a command is: by its name, with each
+  argument as it is, and no shell. It needs `lines` or `pack`: in the first line of a file,
+  or as the option.
+- What the first line of a file says needs no option: `place serve lines NAME` for `--lines
+  NAME`, `place serve pack "FILE"` for `--pack FILE`, and `place "FILE"` for `--place FILE`,
+  each path from the folder of the file. The files of one host are read at one place, so
+  one of them may say it for all. A line that says otherwise than an option, or than the
+  line of another file, is an error, `not_here`, and nothing is started.
+- With no `--`, the host serves the clock alone.
+- Where a file has an error, nothing is started, and the status is 2.
+
+## The events
+
+- **The clock.** `on clock.tick 5m` is set off each time that duration has passed, the first
+  time one duration after the host began. `on clock.at "08:30"` is set off at that time of
+  each day, in the zone of the system. `event.time` is the time. A time that passed while the
+  host did not run is not made up for.
+- **A plain source,** with `lines NAME`. A line that is a JSON object is the fields of the
+  event, and any other line is the event `{line: TEXT}`. The name may have dots. Such an event
+  takes no answer.
+- **A source with a pack,** with `pack "FILE"`. The pack names its events, what a rule may ask
+  each for, the answers that each takes, and the actions of the source. They are used as the
+  host's own are.
+
+## A run
+
+- This place is of level 2: no `while`, no `for` over a stream, and no action or function that
+  reaches itself. A run has 10,000,000 units of work between two waits and 10,000 calls, and
+  fails with `limit` past either. A service that reads a stream in a rule asks for level 3,
+  with `--place FILE`.
+- The steps use the facts and the actions of `cotl run`, with the same failures, but for
+  four: `script.input`, `script.lines` and `script.terminal` are not here, as a rule has no
+  standard input and no terminal, nor is `script.fail`, as a rule fails with `fail`.
+  `script.path` and `script.dir` are of the file in which the rule stands.
+- What an event carries comes from outside. Where it becomes an element of a command, write
+  `"--"` before it, as the first example does, so that a text which begins with `-` is no
+  option of the program. For a program that takes no `--`, let the `when` look at the text
+  first: `when not (event.unit starts "-")`.
+- A run that fails ends no other run and does not end the host. It is one line on the standard
+  error, `FILE:LINE: failed: CODE: MESSAGE`.
+- A `when` that fails does not hold, and the host says so.
+- The runs take turns at their steps, and what they wait for goes on side by side. A `set` of
+  a kept value is whole before another run goes on.
+- `mode` says what an event does that comes while a run of its rule goes on: nothing without
+  it, `restart`, `queue N`, `parallel N`.
+- A program that a run began with `proc.start` is ended when that run ends. A program that a
+  run starts has no standard input.
+- `out.print` writes on the host's standard output, and `out.error` on its standard error.
+
+## A source that takes answers
+
+A program that wants an answer gives a pack: a file of JSON with its events, what each is
+asked for, the answers that it takes, and its actions.
+
+```json pack=hooks
+{
+  "pack": "hooks",
+  "version": 1,
+  "actions": [
+    {"name": "http.send", "description": "Writes a line to the one who asked.", "main": "text",
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "http.get", "description": "A request came.", "asked_for": {"type": "string"},
+     "fields": {"type": "object"}, "within": 10,
+     "answers": [
+       {"name": "respond", "main": "status",
+        "params": {"type": "object",
+                   "properties": {"status": {"type": "integer"}, "text": {"type": "string"}},
+                   "required": ["status"]}}
+     ],
+     "combine": "first"},
+    {"name": "http.post", "description": "A request with a body came.", "asked_for": {"type": "string"},
+     "fields": {"type": "object"}, "within": 10,
+     "answers": [
+       {"name": "respond", "main": "status",
+        "params": {"type": "object",
+                   "properties": {"status": {"type": "integer"}, "text": {"type": "string"}},
+                   "required": ["status"]}}
+     ],
+     "combine": "first"}
+  ]
+}
+```
+
+```cotl file=hooks.cotl
+place serve pack "hooks.json"
+
+# A request is let in when it carries the token of this machine. A request without the
+# header fails the condition, and a condition that fails does not hold.
+fn signed(request) = env("HOOK_TOKEN") != none and request.headers["x-hook-token"] == env("HOOK_TOKEN")
+
+on http.get "/health" => respond(200, text="ok")
+
+# Puts the site of this folder in place. One at a time, and three may wait.
+on http.post "/hooks/deploy" mode queue 3 when signed(event) {
+  if event.json.ref != "refs/heads/main" {
+    return respond(202, text="not the main branch")
+  }
+  http.send "building"
+  proc.run ["git", "pull", "--ff-only"] within=30s
+  proc.run ["systemctl", "--user", "restart", "site"] within=15s
+  return respond(200, text="in place")
+}
+example {event: {headers: {"x-hook-token": "t"}, json: {ref: "refs/heads/main"}}, env: "t"}
+  gives {answer: "respond", status: 200}
+example {event: {headers: {}, json: {ref: "refs/heads/main"}}, env: "t"} gives []
+```
+
+```text
+cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
+```
+
+- **What an event is asked for** stands after its name: `on http.post "/hooks/deploy"`. What
+  the value means is the pack's.
+- **An answer** is written as a function is, with the answer's first parameter without its
+  name: `respond(200, text="ok")`. A rule answers with `=>` or with `return`. A run that ends
+  without `return`, and a rule that is not set off, has answered nothing.
+- **Several rules of one event are each set off,** and the pack's `combine` says whose answer
+  counts: `"first"`, the first rule in the order of the files and the lines that answers; or a
+  list of the answers' names, in which the one that stands earliest wins.
+- **`within`** of an event is the seconds for which the host waits for answers. The run goes
+  on after that, and what it answers then is dropped.
+- **No answer is no.** A rule that lets something through is not set off when its condition
+  fails, as when a header that it reads is missing: so nothing is answered, and a source for
+  such rules takes no answer as a refusal. Write a service with rules that let through, each
+  with what it needs in its own `when`.
+
+## State
+
+- With `--state FOLDER` a file may have `keep`, and what a rule sets of such a value is there
+  for the runs after it and for the host that is started next. Without it, a `keep` is an
+  error when `cotl serve` reads the file. `cotl check` reads a file of this place as a host
+  with `--state` does, and so takes a `keep`.
+- A run that waits for a time, in `wait`, `wait until`, `held` or `every`, is written down in
+  the folder, and the host that is started next goes on with it. A run that waits for a
+  program, or that started one, ends with its host.
+- What a run set is written before the run uses an action. So a rule that sets and then calls
+  has kept by the time it calls.
+- What a rule set is written before its answer is said, too: a source that has read an answer
+  finds what the rule had set, also with the host that is started next. The host writes the
+  folder once for the events that came together, and then says their answers.
+- One host uses a folder at a time.
+
+```cotl file=build.cotl
+place serve lines build
+
+keep failures = 0
+
+# Builds what was pushed, and says so after three failures in a row.
+on build mode restart {
+  proc.run ["make", "site"] within=5m else {
+    set failures += 1
+    if failures >= 3 { proc.run ["notify-send", f"the build failed {failures} times"] }
+    fail failed
+  }
+  set failures = 0
+}
+example {event: {branch: "main"}, failures: 2} gives ["proc.run"]
+```
+
+## Known before it starts
+
+The files stand first. Each says its place in its first line, so the three commands read it
+as this host does. For a file without the line, `--place serve` says so, with `--lines NAME`
+or `--pack FILE`.
+
+```text
+cotl check hooks.cotl                                     # reads the files and works the examples out
+cotl effects build.cotl                                   # what each rule may start, write and read
+cotl try hooks.cotl:10 --assume env='"t"' \
+    --event '{"headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}'
+                                                          # works the rule of that line out with an event
+cotl serve --dry ...                                      # takes the events of the source and does nothing
+```
+
+```text
+on http.post "/hooks/deploy": set off
+when signed(event)
+read env("HOOK_TOKEN") = "t"
+hooks.cotl:14: http.send "building"
+hooks.cotl:15: proc.run ["git", "pull", "--ff-only"] within=30s
+hooks.cotl:16: proc.run ["systemctl", "--user", "restart", "site"] within=15s
+gives {answer: "respond", status: 200, text: "in place"}
+```
+
+The lines after the head are the condition and what it read: each fact, as a file writes its
+use, and each kept value of the file, with what it was. The first 1,000 are listed. Without
+`--assume env=...` the line is `read env("HOOK_TOKEN") = none`, and the rule is not set off:
+a fact that is not assumed is the empty value of its type.
+
+## The end and the status
+
+- When the output of the source ends, the host takes no more events, lets each run have its
+  turns until it ends or waits, and ends: with status 0 where the source ended with 0, or
+  still ran 5 s after its input was closed and was ended by the host, and with 1 otherwise.
+- At the signals INT, TERM and HUP the host ends each run, with its deferred steps, ends the
+  source, and ends with status 0. A run that is written down where it waits is not ended.
+- Status 2: nothing was done.
+
+## Writing a source
+
+A source with a pack speaks in lines of JSON, each an object with `kind`: it writes them on
+its standard output, and reads the host's on its standard input.
+
+```text
+source  {"kind": "hello", "protocol": 0, "pack": "hooks", "version": 1}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}, {"watch": 2, "name": "http.post", "asked": "/hooks/deploy"}]}
+source  {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health", "headers": {}}}
+host    {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
+source  {"kind": "event", "event": 8, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {}, "json": {"ref": "refs/heads/main"}}}
+host    {"kind": "answer", "event": 8}
+source  {"kind": "event", "event": 9, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}}
+host    {"kind": "call", "call": 1, "do": "http.send", "with": {"text": "building"}, "event": 9}
+source  {"kind": "done", "call": 1}
+host    {"kind": "answer", "event": 9, "answer": "respond", "with": {"status": 200, "text": "in place"}}
+```
+
+That is one session with the rules above, where `HOOK_TOKEN` is `t`. Event 8 carries no
+token: its rule is not set off, and nothing is answered. Event 9 carries it: the rule uses
+`http.send`, the source says that it is done, and the rule goes on to its answer. A source
+that cannot do what a call asks says so instead, and the step fails with that code. Here no
+step takes the failure, so the run ends, and nothing is answered:
+
+```text
+host    {"kind": "call", "call": 1, "do": "http.send", "with": {"text": "building"}, "event": 9}
+source  {"kind": "failed", "call": 1, "code": "not_there", "message": "the client has gone", "final": true}
+host    {"kind": "answer", "event": 9}
+```
+
+- `hello` is the first line, within 5 s, with the name and the version of the pack's file.
+- `watches` says each event and asked value that the rules name, numbered from 1. An event
+  says the watches that it is for; without `watches` it is for every watch of its name.
+- `event` of an event is a text or a whole number of the source's choosing, which the answer
+  carries. For each such event that takes an answer the host writes one `answer`, also when
+  nothing was answered: the line then has no `answer`.
+- A `call` is a use of an action of the pack. The source says `done`, with `gives` where the
+  action gives something, or `failed`, with `code`, `message` and `final`.
+- A value is written as JSON: `none` as `null`, a duration as its seconds, a time as its text.
+- When the host ends it closes the source's input, and sends TERM after 5 s.

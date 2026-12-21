@@ -1,0 +1,257 @@
+//! The functions of JSON and of times: `json.parse`, `json.text`, `time.parse` and
+//! `time.text`.
+
+use crate::tables::HashMap;
+
+use super::given::Given;
+use crate::failure::{FailureCode, Fallible, Work};
+use crate::json::{Json, write_text};
+use crate::ops;
+use crate::time::{self, Zone};
+use crate::value::{Duration, Text, Value};
+
+pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.through_text(text.bytes())?;
+    match Json::read(text.as_str()) {
+        Ok(json) => Value::from_json(&json, work),
+        Err(error) => Err(given.fail(
+            FailureCode::BadInput,
+            &format!("the text is no JSON: {error}"),
+        )),
+    }
+}
+
+/// Writes as JSON a value that holds nothing and is no text: `none`, a `bool`, a
+/// number, a duration or a time.
+fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
+    match value {
+        Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
+        Value::Int(int) => out.push_str(&int.to_string()),
+        Value::Num(num) => ops::write_num(num.get(), out),
+        Value::Duration(duration) if duration.0 % Duration::SECOND == 0 => {
+            out.push_str(&(duration.0 / Duration::SECOND).to_string())
+        }
+        Value::Duration(duration) => {
+            ops::write_num(duration.0 as f64 / Duration::SECOND as f64, out)
+        }
+        Value::Time(moment) => {
+            out.push('"');
+            time::write(*moment, zone, out);
+            out.push('"');
+        }
+        _ => out.push_str("null"),
+    }
+}
+
+/// How many bytes [`write_json`] writes for a value on one line, with a time in UTC:
+/// what the value counts as where a place keeps it. `None` where that is more than
+/// `most`, and `u64::MAX` for what is more than a number says.
+///
+/// A list, a record or a long text that has more holders than one is counted once,
+/// and what it counted as is used again where the value holds it again. So the count
+/// takes the time of what the value holds, each thing once, and not of what it would
+/// be written out as: a value that holds one list many times over is made in a few
+/// units, and is counted in no more work than that.
+pub(crate) fn json_bytes(value: &Value, most: u64) -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut plain = String::new();
+    // What each thing with more holders than one counted as, by where it lies.
+    let mut counted: HashMap<usize, u64> = HashMap::default();
+    let mut open: Vec<Counted<'_>> = Vec::new();
+    let mut next = Some(value);
+    loop {
+        if let Some(value) = next.take() {
+            let place = value.shared_place();
+            let known = place.and_then(|place| counted.get(&place).copied());
+            let more = match (known, value) {
+                (Some(known), _) => known,
+                (None, Value::Text(text)) => {
+                    let size = crate::json::text_bytes(text.as_str());
+                    // A short text is counted sooner than it is looked up.
+                    if let Some(place) = place.filter(|_| text.as_str().len() >= LONG) {
+                        counted.insert(place, size);
+                    }
+                    size
+                }
+                (None, Value::List(list)) if !list.is_empty() => {
+                    open.push(Counted {
+                        inside: Open::List(list.iter()),
+                        first: true,
+                        shared: place.map(|place| (place, bytes)),
+                    });
+                    1
+                }
+                (None, Value::Record(record)) if !record.is_empty() => {
+                    open.push(Counted {
+                        inside: Open::Record(Box::new(record.iter())),
+                        first: true,
+                        shared: place.map(|place| (place, bytes)),
+                    });
+                    1
+                }
+                (None, Value::List(_) | Value::Record(_)) => 2,
+                (None, value) => {
+                    plain.clear();
+                    write_plain(value, &crate::time::Ahead(0), &mut plain);
+                    plain.len() as u64
+                }
+            };
+            bytes = bytes.saturating_add(more);
+        }
+        if bytes > most {
+            return None;
+        }
+        let Some(last) = open.last_mut() else {
+            return Some(bytes);
+        };
+        let found = match &mut last.inside {
+            Open::List(elements) => elements.next().map(|element| (None, element)),
+            Open::Record(fields) => fields.next().map(|(name, field)| (Some(name), field)),
+        };
+        match found {
+            Some((name, value)) => {
+                // What stands between two, and a name with what stands after it.
+                let first = std::mem::take(&mut last.first);
+                bytes = bytes.saturating_add(if first { 0 } else { 2 });
+                if let Some(name) = name {
+                    bytes = bytes.saturating_add(crate::json::text_bytes(name.as_str()) + 2);
+                }
+                next = Some(value);
+            }
+            None => {
+                let shared = open.pop().and_then(|closed| closed.shared);
+                bytes = bytes.saturating_add(1);
+                if let Some((place, before)) = shared {
+                    counted.insert(place, bytes - before);
+                }
+            }
+        }
+    }
+}
+
+/// From how many bytes on a text with more holders than one is counted once, and
+/// what it counted as kept for the next time that the value holds it.
+const LONG: usize = 64;
+
+/// A list or a record that is being counted: its elements, whether none of them was
+/// counted yet, and, where it has more holders than one, its place and the count
+/// before it.
+struct Counted<'a> {
+    inside: Open<'a>,
+    first: bool,
+    shared: Option<(usize, u64)>,
+}
+
+/// A list or a record that is being written.
+enum Open<'a> {
+    List(std::slice::Iter<'a, Value>),
+    Record(Box<dyn Iterator<Item = (&'a Text, &'a Value)> + 'a>),
+}
+
+/// Writes a value as JSON: a record is an object, a list an array, `none` is `null`, a
+/// duration is its seconds as a number, and a time is its text of RFC 3339. On one
+/// line, with a space after each comma and colon, or with `indent`, each element and
+/// each field on a line of its own, so many spaces further in for each level.
+///
+/// What is open is kept in a list, and not in calls inside one another, so a value may
+/// be as deep as a file can make it.
+pub(crate) fn write_json(
+    value: &Value,
+    indent: Option<usize>,
+    zone: &dyn Zone,
+    out: &mut String,
+    work: &mut Work,
+) -> Fallible<()> {
+    let line = |out: &mut String, depth: usize| {
+        if let Some(indent) = indent {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', indent * depth));
+        }
+    };
+    let mut open: Vec<(Open<'_>, bool)> = Vec::new();
+    let mut next = Some(value);
+    loop {
+        if let Some(value) = next.take() {
+            match value {
+                Value::Text(text) => write_text(out, text.as_str()),
+                Value::List(list) if list.is_empty() => out.push_str("[]"),
+                Value::Record(record) if record.is_empty() => out.push_str("{}"),
+                Value::List(list) => {
+                    out.push('[');
+                    open.push((Open::List(list.iter()), true));
+                }
+                Value::Record(record) => {
+                    out.push('{');
+                    open.push((Open::Record(Box::new(record.iter())), true));
+                }
+                plain => write_plain(plain, zone, out),
+            }
+            work.text_fits(out.len())?;
+        }
+        let depth = open.len();
+        let Some((inside, first)) = open.last_mut() else {
+            break;
+        };
+        let (found, close) = match inside {
+            Open::List(elements) => (elements.next().map(|element| (None, element)), ']'),
+            Open::Record(fields) => (fields.next().map(|(name, field)| (Some(name), field)), '}'),
+        };
+        match found {
+            Some((name, value)) => {
+                work.count(1)?;
+                if !std::mem::take(first) {
+                    out.push_str(if indent.is_some() { "," } else { ", " });
+                }
+                line(out, depth);
+                if let Some(name) = name {
+                    write_text(out, name.as_str());
+                    out.push_str(": ");
+                }
+                next = Some(value);
+            }
+            None => {
+                open.pop();
+                line(out, depth - 1);
+                out.push(close);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let indent = match given.may_int(1)? {
+        None => None,
+        Some(indent @ 0..=16) => Some(indent as usize),
+        Some(_) => {
+            return Err(given.fail(FailureCode::OutOfRange, "`indent` is from 0 to 16 spaces"));
+        }
+    };
+    let mut written = String::new();
+    write_json(given.value(0), indent, zone, &mut written, work)?;
+    work.make_text(written.len())?;
+    Ok(Value::text(written))
+}
+
+pub(super) fn time_parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.through_text(text.bytes())?;
+    match time::read(text.as_str().trim()) {
+        Some(moment) => Ok(Value::Time(moment)),
+        None => Err(given.fail(
+            FailureCode::BadInput,
+            "the text is no time of RFC 3339, as `2026-11-30T09:05:00+08:00` and `2026-11-30T01:05:00Z` are",
+        )),
+    }
+}
+
+pub(super) fn time_text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let Value::Time(moment) = given.value(0) else {
+        return Err(given.wrong(0, "a time"));
+    };
+    let mut written = String::new();
+    time::write(*moment, zone, &mut written);
+    work.make_text(written.len())?;
+    Ok(Value::text(written))
+}

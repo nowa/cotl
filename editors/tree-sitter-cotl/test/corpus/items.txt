@@ -1,0 +1,366 @@
+==================
+The line that says the place
+==================
+
+place run
+
+---
+
+(file
+  (place
+    (word)))
+
+==================
+The place of a host of rules
+==================
+
+place serve pack "hooks.json" pack "more.json" lines agent.said
+
+---
+
+(file
+  (place
+    (word)
+    (pack
+      (text))
+    (pack
+      (text))
+    (lines
+      (name
+        (word)
+        (word)))))
+
+==================
+The place of a file
+==================
+
+place "desk.json" lines line
+
+---
+
+(file
+  (place
+    (text)
+    (lines
+      (name
+        (word)))))
+
+==================
+Other files, names and kept values
+==================
+
+use "lib/text.cotl" as text
+use "more.cotl"
+  as more
+let limit = 3
+keep seen = {}
+
+---
+
+(file
+  (use
+    (text)
+    (word))
+  (use
+    (text)
+    (word))
+  (let
+    (word)
+    (number))
+  (keep
+    (word)
+    (record)))
+
+==================
+Functions
+==================
+
+fn double(n) = n * 2
+fn clamp(n: num, low: num = 0, high: num = 1) =
+  let least = if n < low then low else n
+  if least > high then high else least
+fn sum(xs: list) {
+  let total = 0
+  for x in xs { set total += x }
+  return total
+}
+fn none_at_all() = none
+
+---
+
+(file
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (product
+      (name
+        (word))
+      (number)))
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)
+        (type))
+      (parameter
+        (word)
+        (type)
+        (number))
+      (parameter
+        (word)
+        (type)
+        (number)))
+    (let
+      (word)
+      (conditional
+        (test
+          (name
+            (word))
+          (name
+            (word)))
+        (name
+          (word))
+        (name
+          (word))))
+    (conditional
+      (test
+        (name
+          (word))
+        (name
+          (word)))
+      (name
+        (word))
+      (name
+        (word))))
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)
+        (type)))
+    (block
+      (let
+        (word)
+        (number))
+      (for
+        (word)
+        (name
+          (word))
+        (block
+          (set
+            (word)
+            (name
+              (word)))))
+      (return
+        (name
+          (word)))))
+  (function
+    (word)
+    (parameters)
+    (none)))
+
+==================
+Actions
+==================
+
+action main() { }
+action greet(name: text = "world", loud: bool = false, kind: "a" | "b" = "a") {
+  out.print f"hello {name}"
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block))
+  (action
+    (word)
+    (parameters
+      (parameter
+        (word)
+        (type)
+        (text))
+      (parameter
+        (word)
+        (type)
+        (false))
+      (parameter
+        (word)
+        (type
+          (text)
+          (text))
+        (text)))
+    (block
+      (call
+        (name
+          (word)
+          (word))
+        (text_with_values
+          (value_in_text
+            (name
+              (word))))))))
+
+==================
+Rules
+==================
+
+on key "ctrl+a" { open }
+on timer 5m, timer 1h { tick }
+on agent.said, line when event.text starts "hi" => {reply: "yo"}
+on temperature held 10s every 1m mode single when event.value > 30 {
+  warn
+}
+on job mode restart { run }
+on job mode queue { run }
+on job mode queue 4 { run }
+on job mode parallel 2 when true { run }
+on line
+  when event.ok
+  => none
+
+---
+
+(file
+  (rule
+    (trigger
+      (name
+        (word))
+      (text))
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word))
+      (duration))
+    (trigger
+      (name
+        (word))
+      (duration))
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)
+        (word)))
+    (trigger
+      (name
+        (word)))
+    (test
+      (name
+        (word)
+        (word))
+      (text))
+    (record
+      (field
+        (word)
+        (text))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (held
+      (duration))
+    (every
+      (duration))
+    (mode)
+    (test
+      (name
+        (word)
+        (word))
+      (number))
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (mode)
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (mode)
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (mode
+      (number))
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (mode
+      (number))
+    (true)
+    (block
+      (call
+        (name
+          (word)))))
+  (rule
+    (trigger
+      (name
+        (word)))
+    (name
+      (word)
+      (word))
+    (none)))
+
+==================
+Examples
+==================
+
+example double(2) gives 4
+example greet("x") given {name: "y"} gives none
+example clamp(2)
+  gives 1
+
+---
+
+(file
+  (example
+    (function_call
+      (name
+        (word))
+      (number))
+    (number))
+  (example
+    (function_call
+      (name
+        (word))
+      (text))
+    (record
+      (field
+        (word)
+        (text)))
+    (none))
+  (example
+    (function_call
+      (name
+        (word))
+      (number))
+    (number)))

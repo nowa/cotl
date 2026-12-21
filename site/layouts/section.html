@@ -1,0 +1,56 @@
+{{ define "main" }}
+<div class="docs-shell">
+  {{ partial "sidebar.html" . }}
+
+  <main id="main">
+    <article class="article">
+      <div class="article-eyebrow">
+        <span>cotl</span>
+        <span aria-hidden="true">/</span>
+        <span>{{ .LinkTitle }}</span>
+        {{- with .OutputFormats.Get "markdown" }}
+          <a href="{{ .RelPermalink }}" style="margin-left:auto">{{ T "raw_markdown" }}</a>
+        {{- end }}
+      </div>
+
+      <h1>{{ .Title }}</h1>
+      {{ partial "tape.html" . }}
+
+      {{ .Content }}
+
+      {{- if .RegularPages }}
+      {{- $pages := .RegularPages.ByWeight }}
+      {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end }}
+      <div class="cards-2" style="margin-top:1.75rem">
+        {{- range $p := $pages }}
+          <div class="surface-panel card-pad">
+            {{- with $p.Params.rfc }}
+              <div class="card-kicker is-blue">RFC {{ printf "%04d" . }}{{ with $p.Params.status }} · {{ . }}{{ end }}</div>
+            {{- end }}
+            <h3><a href="{{ $p.RelPermalink }}" style="text-decoration:none">{{ $p.Title }}</a></h3>
+            {{- with $p.Description }}
+              <p>{{ . }}</p>
+            {{- else }}
+              <p>{{ $p.Summary | plainify | truncate 140 }}</p>
+            {{- end }}
+            <a class="card-link" href="{{ $p.RelPermalink }}">{{ if eq site.Language.Lang "zh" }}阅读全文 →{{ else }}Read page →{{ end }}</a>
+          </div>
+        {{- end }}
+      </div>
+      {{- end }}
+
+      <div class="eot-mark">
+        <span><span class="halmos">∎</span>EOT · cotl</span>
+        <a href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener" style="color:var(--ink-3);text-decoration:none">{{ T "born_in_cotty" }} ↗</a>
+      </div>
+    </article>
+  </main>
+
+  {{- if gt (len .Fragments.Identifiers) 1 }}
+  <aside class="docs-toc" aria-label="{{ T "on_this_page" }}">
+    <p class="toc-label">{{ T "on_this_page" }}</p>
+    {{ .TableOfContents }}
+  </aside>
+  {{- end }}
+</div>
+{{ end }}

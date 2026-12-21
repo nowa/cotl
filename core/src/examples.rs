@@ -1,0 +1,842 @@
+//! The examples of a file, computed: `example VALUE gives VALUE`, with `given RECORD`
+//! where the value reads facts, and `example RECORD gives VALUE` directly after an
+//! action, whose run is worked out with what the record gives and uses nothing.
+//!
+//! An example is computed with nothing but what it is given. A fact that the record
+//! names is that value, for any arguments, and one that it does not name is the
+//! empty value of its type, `none` where its type takes that, or the first of the
+//! values that its type names: the same file gives the same findings on every
+//! machine. What is worked out here ends at 10,000,000
+//! units where the place sets no limit.
+
+use crate::tables::{HashMap, HashSet};
+use std::collections::VecDeque;
+
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::finding::{Code, Finding, Found};
+use crate::form::Rule;
+use crate::host::{Host, Mounted};
+use crate::pack::{Kinds, Limits, Schema};
+use crate::reference::Facts;
+use crate::run::{Needs, Reply};
+use crate::span::{Lines, Origin, Position, Span};
+use crate::time::Zone;
+use crate::value::{Duration, List, Num, Record, Time, Value};
+use crate::{Loaded, ops};
+
+/// The units of what is worked out and not done, at a place that sets none.
+pub(crate) const UNITS: u64 = 10_000_000;
+/// The calls of a run that is worked out, at a place that sets none.
+pub(crate) const CALLS: u64 = 10_000;
+
+/// A call that a run which was worked out would make.
+#[derive(Clone, Debug)]
+pub struct Call {
+    /// The name of the action.
+    pub action: String,
+    /// Its arguments, by their names.
+    pub args: Record,
+    /// The step that uses it.
+    pub at: Origin,
+    /// Whether a step that was put off makes it, itself or through the actions of
+    /// the file that it uses.
+    pub deferred: bool,
+}
+
+/// An action that was worked out and not done, as `cotl try` shows it: the calls
+/// that it would make, in order, and what it would give, or its failure.
+#[derive(Debug)]
+pub struct Tried {
+    /// The name of the action, or the head of the rule, on one line.
+    pub action: String,
+    /// Of a rule, whether it would be set off: whether its `when` holds, or the
+    /// failure of a condition that failed, which does not hold. Where it would not be
+    /// set off, there are no calls, and nothing is given.
+    pub set_off: Option<Result<bool, Box<Failure>>>,
+    /// Of a rule that has a `when`, the condition and what it read.
+    pub condition: Option<Condition>,
+    /// Of a rule with `held`, how long its run would have waited before its steps.
+    pub held: Option<Duration>,
+    /// Of a rule with `every`, the time after which its steps would be done again.
+    /// What is worked out ends there.
+    pub every: Option<Duration>,
+    /// The calls, where a run would make them.
+    pub calls: Vec<Call>,
+    /// The kept values of the file that the run would set, each with what it would
+    /// then be, in the order in which they were last set.
+    pub kept: Vec<(String, Value)>,
+    /// What the run would give, or the failure that it would end with.
+    pub ended: Result<Value, Box<Failure>>,
+}
+
+/// The condition of a rule that was tried: what decided whether it is set off.
+#[derive(Debug)]
+pub struct Condition {
+    /// The value after `when` on one line, as the file writes it.
+    pub said: String,
+    /// What it read, each once, in the order in which it first read them, with what
+    /// that was: a fact as a file writes its use, with its arguments where it was
+    /// given some, and a kept value of the file under its name. Of a condition that
+    /// failed, what it read up to there.
+    pub read: Vec<(String, Value)>,
+    /// How often it read what is not listed. Past the [`READS`] that are, a second
+    /// reading is not told from a first: each counts.
+    pub more: u64,
+}
+
+/// The most that a trial lists of what a condition read. A condition may read as many
+/// facts as it has units, each with arguments of its own, and a list of them all
+/// would be a thousand times what the run itself may hold.
+pub const READS: usize = 1_000;
+
+/// How a run that was worked out ended, and the calls that it made, in order.
+struct Outcome {
+    used: Vec<Call>,
+    /// What it read, where that was to be written down: the kept values that were
+    /// not given have no value here yet.
+    read: Reads,
+    /// The limit of the first `wait until` that it came to: of a rule with `held`,
+    /// the wait of that, which stands before its steps.
+    until: Option<Duration>,
+    /// The time of a rule's `every`, where the run came to that wait.
+    every: Option<Duration>,
+    /// The kept values of the file that the run set, each as it then is.
+    kept: Vec<(String, Value)>,
+    ended: Result<Value, Box<Failure>>,
+}
+
+/// Works a run of an action out: no action is used. Each call gives what is given
+/// for its action, or `none`, and an action that always fails, fails; a wait counts
+/// as passed, a `wait until` whose value does not hold is at its limit, and a stream
+/// gives the elements of the list that is given for it.
+fn work_out(loaded: &Loaded, action: u32, given: &Record, host: &Host, zone: &dyn Zone) -> Outcome {
+    work_out_noting(loaded, action, given, host, zone, false)
+}
+
+/// The same, and with `noting`, what the run read is written down.
+fn work_out_noting(
+    loaded: &Loaded,
+    action: u32,
+    given: &Record,
+    host: &Host,
+    zone: &dyn Zone,
+    noting: bool,
+) -> Outcome {
+    let form = loaded.main();
+    // The arguments are what the record gives under the names of the parameters.
+    let mut args = Record::default();
+    for param in &form.actions[action as usize].head.params {
+        if let Some(value) = given.get_str(&param.name) {
+            args.set(param.name.as_str().into(), value.clone());
+        }
+    }
+    let units = loaded.units.unwrap_or(UNITS);
+    let calls = loaded.calls.unwrap_or(CALLS);
+    let mut run = loaded.worked_out(action, args, units, calls);
+    let mut facts = Given::new(Some(given), host, loaded);
+    facts.read = noting.then(Reads::default);
+    let mut used = Vec::new();
+    let mut streams: HashMap<u32, VecDeque<Value>> = HashMap::default();
+    let mut answer = None;
+    let (mut until, mut every) = (None, None);
+    let ended = loop {
+        let (id, reply) = match run.go(answer.take(), &mut facts, zone) {
+            Needs::Call {
+                id,
+                action,
+                args,
+                at,
+                deferred,
+                ..
+            } => {
+                let parts: Vec<&str> = action.split('.').collect();
+                // An action that never gives fails here as a host has it.
+                let reply = match host.never_gives(&action, &args) {
+                    Some(failure) => Reply::Failed(failure),
+                    None => Reply::Gave(named(given, &parts).cloned().unwrap_or(Value::None)),
+                };
+                used.push(Call {
+                    action,
+                    args,
+                    at,
+                    deferred,
+                });
+                (id, reply)
+            }
+            // The wait of a rule's `every`: the steps were done once, and what is
+            // worked out does them no more.
+            Needs::Wait {
+                again: true, time, ..
+            } => {
+                every = Some(time);
+                break Ok(Value::None);
+            }
+            Needs::Wait { id, .. } => (id, Reply::Go),
+            Needs::Until { id, limit, .. } => {
+                until.get_or_insert(limit);
+                (id, Reply::AtLimit)
+            }
+            Needs::Next { id, stream, opens } => {
+                if let Some((fact, _)) = opens {
+                    let parts: Vec<&str> = fact.split('.').collect();
+                    let elements = match named(given, &parts) {
+                        Some(Value::List(list)) => {
+                            (0..list.len()).filter_map(|at| list.get(at)).collect()
+                        }
+                        _ => VecDeque::new(),
+                    };
+                    streams.insert(stream, elements);
+                }
+                let next = streams.get_mut(&stream).and_then(VecDeque::pop_front);
+                (id, next.map_or(Reply::Ended, Reply::Gave))
+            }
+            Needs::Close { id, stream } => {
+                streams.remove(&stream);
+                (id, Reply::Go)
+            }
+            // Every ask was answered at once, so nothing is left to wait for, and a
+            // run that is worked out hands no use to a host.
+            Needs::Answers | Needs::Use { .. } => {
+                let failure = Failure::new(
+                    FailureCode::Failed,
+                    "the run waits for an answer that an example does not give",
+                );
+                break Err(failure);
+            }
+            Needs::Done(value) => {
+                break Ok(value);
+            }
+            Needs::Stopped => {
+                break Ok(Value::None);
+            }
+            Needs::Failed(failure) => {
+                break Err(failure);
+            }
+        };
+        answer = Some((id, reply));
+    };
+    // What the run set of the kept values of its file, each as it then is.
+    let own =
+        |(of, name, value): (String, String, Value)| (of == facts.file).then_some((name, value));
+    let kept = facts.set.into_iter().filter_map(own).collect();
+    Outcome {
+        used,
+        read: facts.read.unwrap_or_default(),
+        until,
+        every,
+        kept,
+        ended,
+    }
+}
+
+/// Whether a rule is set off with what is given: whether its `when` holds, worked
+/// out as its steps are. A condition that fails does not hold, and its failure is
+/// given.
+fn set_off(
+    loaded: &Loaded,
+    rule: &Rule,
+    given: &Record,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Result<bool, Box<Failure>> {
+    let Some(when) = rule.when else {
+        return Ok(true);
+    };
+    let ended = work_out(loaded, when, given, host, zone).ended;
+    ended.map(|value| value.holds())
+}
+
+/// The same for a trial, with the condition as the text has it and what it read.
+fn condition_of(
+    loaded: &Loaded,
+    rule: &Rule,
+    given: &Record,
+    source: &str,
+    host: &Host,
+    zone: &dyn Zone,
+) -> (Result<bool, Box<Failure>>, Option<Condition>) {
+    let (Some(when), Some(at)) = (rule.when, rule.condition) else {
+        return (Ok(true), None);
+    };
+    let outcome = work_out_noting(loaded, when, given, host, zone, true);
+    let form = loaded.main();
+    let units = Some(loaded.units.unwrap_or(UNITS));
+    let mut read = Vec::with_capacity(outcome.read.listed.len());
+    for (name, value) in outcome.read.listed {
+        // A kept value that was not given is what its `keep` says: the row of that
+        // value, which the run computed for itself.
+        let value = value.or_else(|| {
+            let row = format!("keep {name}");
+            let number = form.lets.iter().position(|(of, _)| **of == *row)?;
+            let mut facts = Given::new(Some(given), host, loaded);
+            let computed = loaded.compute_number(number, units, &mut facts, zone);
+            computed.value.ok()
+        });
+        if let Some(value) = value {
+            read.push((name, value));
+        }
+    }
+    let text = source.get(at.start as usize..at.end as usize);
+    let condition = Condition {
+        said: text.map(on_one_line).unwrap_or_default(),
+        read,
+        more: outcome.read.more,
+    };
+    (outcome.ended.map(|value| value.holds()), Some(condition))
+}
+
+/// A piece of the text of a file on one line. What stands between two tokens is one
+/// space where the text has a line end or a comment there, and is kept as it is
+/// written otherwise. A text may go over lines itself: a line end in double quotes,
+/// or in a piece of a text with values, is written as its escape, which is the same
+/// text, and a text in single quotes, which read no escape, as a value is written.
+fn on_one_line(text: &str) -> String {
+    use crate::token::Kind;
+    let mut said = String::with_capacity(text.len());
+    let mut from = 0;
+    let lexed = crate::token::lex(text);
+    for token in &lexed.tokens {
+        let (start, end) = (token.span.start as usize, token.span.end as usize);
+        let (Some(gap), Some(written)) = (text.get(from..start), text.get(start..end)) else {
+            continue;
+        };
+        if gap.contains(['\n', '#']) {
+            said.push(' ');
+        } else {
+            said.push_str(gap);
+        }
+        match token.kind {
+            Kind::Text(index) if written.starts_with('\'') && written.contains(['\n', '\r']) => {
+                let read = lexed.texts.get(index as usize).map_or("", String::as_str);
+                ops::write(&Value::text(read), &mut said);
+            }
+            Kind::Text(_) | Kind::TextPiece(_) => {
+                for c in written.chars() {
+                    match c {
+                        '\n' => said.push_str("\\n"),
+                        '\r' => said.push_str("\\u{d}"),
+                        c => said.push(c),
+                    }
+                }
+            }
+            _ => said.push_str(written),
+        }
+        from = end;
+    }
+    said.trim().to_owned()
+}
+
+/// A rule that is not set off: nothing is used, and nothing is answered.
+fn held_back() -> Outcome {
+    Outcome {
+        used: Vec::new(),
+        read: Reads::default(),
+        until: None,
+        every: None,
+        kept: Vec::new(),
+        ended: Ok(Value::None),
+    }
+}
+
+/// Works out the rule or the action that stands on a line of the file, with what is
+/// given as an example gives it: the event, arguments, facts, and what each action
+/// gives, under their names. Nothing where neither stands there.
+pub(crate) fn try_action(
+    loaded: &Loaded,
+    line: u32,
+    given: &Record,
+    source: &str,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Option<Tried> {
+    let form = loaded.main();
+    let line_of = |offset: u32| form.line_starts.partition_point(|&begins| begins <= offset) as u32;
+    let stands = |span: crate::span::Span| {
+        (line_of(span.start)..=line_of(span.end.saturating_sub(1))).contains(&line)
+    };
+    if let Some(rule) = form.rules.iter().find(|rule| stands(rule.span)) {
+        let (set_off, condition) = condition_of(loaded, rule, given, source, host, zone);
+        let outcome = match set_off {
+            Ok(true) => work_out(loaded, rule.then, given, host, zone),
+            _ => held_back(),
+        };
+        return Some(Tried {
+            action: rule.said.to_string(),
+            set_off: Some(set_off),
+            condition,
+            held: outcome.until.filter(|_| rule.held),
+            every: outcome.every,
+            calls: outcome.used,
+            kept: outcome.kept,
+            ended: outcome.ended,
+        });
+    }
+    // The actions of the rules have names that no text writes, with a space.
+    let at = form
+        .actions
+        .iter()
+        .position(|action| !action.name.contains(' ') && stands(action.span))?;
+    let outcome = work_out(loaded, at as u32, given, host, zone);
+    Some(Tried {
+        action: form.actions[at].name.to_string(),
+        set_off: None,
+        condition: None,
+        held: None,
+        every: None,
+        calls: outcome.used,
+        kept: outcome.kept,
+        ended: outcome.ended,
+    })
+}
+
+/// Whether what a run gave is what an example says: a record need hold only the
+/// fields that are written, each as written, and any other value is equal to it.
+/// Each field that is looked at counts a unit, as one that is compared does.
+fn as_written(gave: &Value, wanted: &Value, work: &mut Work) -> Fallible<bool> {
+    // The pairs that are still to compare. They are kept here, and not in calls
+    // inside one another, so that a record may be as deep as a file can make it.
+    let mut pairs = vec![(gave, wanted)];
+    while let Some((gave, wanted)) = pairs.pop() {
+        match (gave, wanted) {
+            (Value::Record(gave), Value::Record(wanted)) => {
+                for (name, wanted) in wanted.iter() {
+                    work.count(1)?;
+                    let Some(gave) = gave.get(name) else {
+                        return Ok(false);
+                    };
+                    pairs.push((gave, wanted));
+                }
+            }
+            _ => {
+                if !ops::equal(gave, wanted, work)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The most bytes that a finding writes of a value: a line that a person reads.
+const WRITTEN: usize = 1_000;
+
+/// The facts of an example: what it is given, and nothing of the machine. The kept
+/// values of the file are given under their names, as its facts are; one that is not
+/// given is the value of its `keep`, and one that the run set is what it set.
+struct Given<'a> {
+    given: Option<&'a Record>,
+    host: &'a Host,
+    /// The name of the file whose kept values the record gives.
+    file: &'a str,
+    /// What was set, each under the name of its file and its own.
+    set: Vec<(String, String, Value)>,
+    /// What was read, where that is written down.
+    read: Option<Reads>,
+}
+
+/// What a run read of what it was given: each fact as a file writes its use, and each
+/// kept value of the file under its name, once, in the order in which they were first
+/// read, with what that was. A kept value that was not given has no value here: it is
+/// what its `keep` says.
+#[derive(Default)]
+struct Reads {
+    listed: Vec<(String, Option<Value>)>,
+    /// What is listed, to tell a second reading from a first.
+    known: HashSet<String>,
+    /// How many were read past those that are listed.
+    more: u64,
+}
+
+impl Reads {
+    fn note(&mut self, said: String, value: Option<&Value>) {
+        if self.known.contains(&said) {
+            return;
+        }
+        if self.listed.len() == READS {
+            // Past the list, a second reading is not told from a first.
+            self.more += 1;
+            return;
+        }
+        self.known.insert(said.clone());
+        self.listed.push((said, value.cloned()));
+    }
+}
+
+/// A fact as a file writes its use: its name, and in brackets the arguments that it
+/// was given, each cut where it is longer than a line may be.
+fn use_of(name: &str, args: &[Value]) -> String {
+    let mut said = name.to_owned();
+    if !args.is_empty() {
+        said.push('(');
+        for (at, arg) in args.iter().enumerate() {
+            if at > 0 {
+                said.push_str(", ");
+            }
+            ops::write_most(arg, &mut said, WRITTEN);
+        }
+        said.push(')');
+    }
+    said
+}
+
+impl<'a> Given<'a> {
+    fn new(given: Option<&'a Record>, host: &'a Host, loaded: &'a Loaded) -> Self {
+        Self {
+            given,
+            host,
+            file: &loaded.main().name,
+            set: Vec::new(),
+            read: None,
+        }
+    }
+}
+
+impl Facts for Given<'_> {
+    fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
+        let parts: Vec<&str> = name.split('.').collect();
+        let value = match self.given.and_then(|given| named(given, &parts)) {
+            Some(value) => value.clone(),
+            None => match self.host.fact(name) {
+                Mounted::Here(fact) => empty(&fact.kind),
+                _ => Value::None,
+            },
+        };
+        if let Some(read) = &mut self.read {
+            read.note(use_of(name, args), Some(&value));
+        }
+        Ok(value)
+    }
+
+    fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
+        let set = self
+            .set
+            .iter()
+            .find(|(of, named, _)| of == file && named == name);
+        if let Some((_, _, value)) = set {
+            return Some(value.clone());
+        }
+        if file != self.file {
+            return None;
+        }
+        let given = self.given.and_then(|given| given.get_str(name));
+        if let Some(read) = &mut self.read {
+            read.note(name.to_owned(), given);
+        }
+        given.cloned()
+    }
+
+    fn keep(&mut self, file: &str, name: &str, value: Value, _: u64) -> Fallible<()> {
+        self.set
+            .retain(|(of, named, _)| !(of == file && named == name));
+        self.set.push((file.to_owned(), name.to_owned(), value));
+        Ok(())
+    }
+}
+
+/// The value that a record gives a name with dots: under the whole name, written as a
+/// text, or under its first words with a record for the rest.
+fn named<'r>(given: &'r Record, parts: &[&str]) -> Option<&'r Value> {
+    for count in (1..=parts.len()).rev() {
+        let Some(value) = given.get_str(&parts[..count].join(".")) else {
+            continue;
+        };
+        if count == parts.len() {
+            return Some(value);
+        }
+        if let Value::Record(inner) = value
+            && let Some(found) = named(inner, &parts[count..])
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// The empty value of a type, or `none` where the type takes that. A type that names
+/// its values has no empty one: it is the first of them.
+pub(crate) fn empty(kind: &Schema) -> Value {
+    let kinds = kind.kinds;
+    let first = kind.one_of.as_ref().and_then(|values| values.first());
+    let first = first.and_then(|first| {
+        let mut free = Work::new(None, Limits::default());
+        Value::from_json(first, &mut free).ok()
+    });
+    if kinds.has(Kinds::NULL) {
+        Value::None
+    } else if let Some(first) = first {
+        first
+    } else if kinds.has(Kinds::STRING) {
+        if kind.format.as_deref() == Some("date-time") {
+            Value::Time(Time(0))
+        } else {
+            Value::text("")
+        }
+    } else if kinds.has(Kinds::INTEGER) {
+        Value::Int(0)
+    } else if kinds.meets(Kinds::FRACTION) {
+        Num::new(0.0).map_or(Value::None, Value::Num)
+    } else if kinds.has(Kinds::BOOLEAN) {
+        Value::bool(false)
+    } else if kinds.has(Kinds::ARRAY) {
+        Value::List(List::new(Vec::new()))
+    } else if kinds.has(Kinds::OBJECT) {
+        Value::Record(Record::default())
+    } else {
+        Value::None
+    }
+}
+
+/// A value as a finding writes it: cut where it is longer than a line may be.
+fn written(value: &Value) -> String {
+    let mut out = String::new();
+    ops::write_most(value, &mut out, WRITTEN);
+    out
+}
+
+/// The finding of two values that took more to compare than what is worked out has.
+fn not_compared(failure: &Failure) -> String {
+    format!(
+        "what the example gives is not compared with what it was to give: {}",
+        failed(failure)
+    )
+}
+
+fn failed(failure: &Failure) -> String {
+    format!("`{}`: {}", failure.code.as_str(), failure.message)
+}
+
+/// Computes the examples of a file, and gives a finding for each that does not hold:
+/// its own, and before them those of the files that it uses.
+pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
+    let lines = Lines::new(source);
+    let mut findings = of_used(loaded, &lines, host, zone);
+    for (span, _, message) in not_held(loaded, host, zone) {
+        findings.push(Found::error(Code::BadExample, span, message).place(&lines));
+    }
+    findings
+}
+
+/// The examples of the files that a file uses (RFC 0017, "The language: a file that
+/// uses another"): a used file is read with its examples computed, and an error in it
+/// is an error of the file that uses it. Each file is computed once, by whatever
+/// chain it is reached and however many files use it, with the forms and the rows
+/// that the file was loaded into. What does not hold is told where the file is named,
+/// or, of a file that only a used file uses, where the `use` stands that first
+/// reaches it: one finding for a file, which says how many of its examples do not
+/// hold and the first of them.
+fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
+    let forms = loaded.files();
+    let main = forms.len() - 1;
+    let mut findings = Vec::new();
+    // The files whose examples were computed, and those whose own uses were gone to.
+    let mut computed = vec![false; main];
+    let mut gone = vec![false; main];
+    let mut tell = |at: usize, through: &crate::form::UseOf| {
+        if computed.get(at).is_none_or(|computed| *computed) {
+            return;
+        }
+        computed[at] = true;
+        let bad = not_held(&loaded.used(at), host, zone);
+        let Some((_, first, message)) = bad.first() else {
+            return;
+        };
+        let file = if at == through.form as usize {
+            format!("the file `{}`", through.path)
+        } else {
+            let name = forms[at].name.rsplit(['/', '\\']).next().unwrap_or("");
+            format!(
+                "the file `{name}`, which is used through `{}`,",
+                through.path
+            )
+        };
+        let message = match bad.len() {
+            1 => format!(
+                "{file} has an example that does not hold, at {}:{}: {message}",
+                first.line, first.column
+            ),
+            count => format!(
+                "{file} has {count} examples that do not hold, the first at {}:{}: {message}",
+                first.line, first.column
+            ),
+        };
+        findings.push(Found::error(Code::BadExample, through.span, message).place(lines));
+    };
+    // A file that the file names itself is told of where it is named.
+    for used in &forms[main].uses {
+        tell(used.form as usize, used);
+    }
+    // Each of the others, at the `use` that first reaches it. They are gone through
+    // in a loop: a file may use as many as its text has room for.
+    for used in &forms[main].uses {
+        let mut open = vec![used.form as usize];
+        while let Some(at) = open.pop() {
+            tell(at, used);
+            let Some(gone) = gone.get_mut(at) else {
+                continue;
+            };
+            if !std::mem::replace(gone, true) {
+                open.extend(forms[at].uses.iter().rev().map(|used| used.form as usize));
+            }
+        }
+    }
+    findings
+}
+
+/// The examples of the file itself that do not hold: where each stands, and what is
+/// wrong with it.
+fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, String)> {
+    let units = Some(loaded.units.unwrap_or(UNITS));
+    let mut findings = Vec::new();
+    for example in &loaded.main().examples {
+        let mut nothing = Given::new(None, host, loaded);
+        let mut bad = |message: String| {
+            findings.push((example.span, example.at, message));
+        };
+        // What is given is a value of its own, computed with nothing given.
+        let given = match example.given {
+            None => None,
+            Some(number) => match loaded
+                .compute_number(number as usize, units, &mut nothing, zone)
+                .value
+            {
+                Ok(Value::Record(given)) => Some(given),
+                Ok(other) => {
+                    bad(format!(
+                        "what the example is given is a record, and this is {}",
+                        written(&other)
+                    ));
+                    continue;
+                }
+                Err(failure) => {
+                    bad(format!(
+                        "what the example is given fails with {}",
+                        failed(&failure)
+                    ));
+                    continue;
+                }
+            },
+        };
+        let wanted = loaded.compute_number(example.gives as usize, units, &mut nothing, zone);
+        let wanted = match wanted.value {
+            Ok(wanted) => wanted,
+            Err(failure) => {
+                bad(format!(
+                    "what the example is to give fails with {}",
+                    failed(&failure)
+                ));
+                continue;
+            }
+        };
+        let mut facts = Given::new(given.as_ref(), host, loaded);
+        let gave = loaded.compute_number(example.value as usize, units, &mut facts, zone);
+        match gave.value {
+            Ok(gave) => {
+                // Two values whose parts are held more than once may hold more
+                // than can be gone through: the comparison has the units of what
+                // is worked out, as each of the two had.
+                let mut work = Work::new(units, loaded.limits);
+                match ops::equal(&gave, &wanted, &mut work) {
+                    Ok(true) => {}
+                    Ok(false) => bad(format!(
+                        "the example gives {}, and not {}",
+                        written(&gave),
+                        written(&wanted)
+                    )),
+                    Err(failure) => bad(not_compared(&failure)),
+                }
+            }
+            Err(failure) => bad(format!(
+                "the example fails with {}, and was to give {}",
+                failed(&failure),
+                written(&wanted)
+            )),
+        }
+    }
+    for example in &loaded.main().action_examples {
+        let mut nothing = Given::new(None, host, loaded);
+        let mut bad = |message: String| {
+            findings.push((example.span, example.at, message));
+        };
+        let given = loaded.compute_number(example.given as usize, units, &mut nothing, zone);
+        let given = match given.value {
+            Ok(Value::Record(given)) => given,
+            Ok(other) => {
+                bad(format!(
+                    "what the example is given is a record, and this is {}",
+                    written(&other)
+                ));
+                continue;
+            }
+            Err(failure) => {
+                bad(format!(
+                    "what the example is given fails with {}",
+                    failed(&failure)
+                ));
+                continue;
+            }
+        };
+        let wanted = loaded.compute_number(example.gives as usize, units, &mut nothing, zone);
+        let wanted = match wanted.value {
+            Ok(wanted) => wanted,
+            Err(failure) => {
+                bad(format!(
+                    "what the example is to give fails with {}",
+                    failed(&failure)
+                ));
+                continue;
+            }
+        };
+        // A rule whose condition does not hold, or fails, is not set off.
+        let rule = example.rule.map(|rule| &loaded.main().rules[rule as usize]);
+        let not_set_off =
+            rule.is_some_and(|rule| !matches!(set_off(loaded, rule, &given, host, zone), Ok(true)));
+        let outcome = if not_set_off {
+            held_back()
+        } else {
+            work_out(loaded, example.action, &given, host, zone)
+        };
+        let used = outcome
+            .used
+            .iter()
+            .map(|call| Value::text(call.action.as_str()));
+        let used = Value::list(used.collect());
+        let mut work = Work::new(units, loaded.limits);
+        match (&wanted, outcome.ended) {
+            // A list is the actions that are used, in order, however the run ends.
+            (Value::List(_), _) => match ops::equal(&used, &wanted, &mut work) {
+                Ok(true) => {}
+                Ok(false) if not_set_off => bad(format!(
+                    "the rule is not set off, and the example was to use {}",
+                    written(&wanted)
+                )),
+                Ok(false) => bad(format!(
+                    "the example uses {}, and not {}",
+                    written(&used),
+                    written(&wanted)
+                )),
+                Err(failure) => bad(not_compared(&failure)),
+            },
+            (_, Ok(gave)) => match as_written(&gave, &wanted, &mut work) {
+                Ok(true) => {}
+                Ok(false) if not_set_off => bad(format!(
+                    "the rule is not set off, and the example was to give {}",
+                    written(&wanted)
+                )),
+                Ok(false) => bad(format!(
+                    "the example gives {}, and not {}",
+                    written(&gave),
+                    written(&wanted)
+                )),
+                Err(failure) => bad(not_compared(&failure)),
+            },
+            (_, Err(failure)) => bad(format!(
+                "the example fails with {}, and was to give {}",
+                failed(&failure),
+                written(&wanted)
+            )),
+        }
+    }
+    // In the order of the text: the examples of values were computed first.
+    findings.sort_by_key(|(span, _, _)| span.start);
+    findings
+}

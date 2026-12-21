@@ -1,0 +1,36 @@
+{
+  "pack": "out",
+  "version": 0,
+  "actions": [
+    {
+      "name": "out.print",
+      "description": "Writes a value to the standard output, as a text with values writes it, and then a line end.",
+      "main": "text",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {"description": "What is written: a text, or any value that a text with values takes."},
+          "end": {"type": "string", "description": "What is written after it. Without it, a line end."}
+        },
+        "required": ["text"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["prints"]
+    },
+    {
+      "name": "out.error",
+      "description": "Writes a value to the standard error, as a text with values writes it, and then a line end.",
+      "main": "text",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {"description": "What is written: a text, or any value that a text with values takes."},
+          "end": {"type": "string", "description": "What is written after it. Without it, a line end."}
+        },
+        "required": ["text"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["prints"]
+    }
+  ]
+}

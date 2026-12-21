@@ -1,0 +1,203 @@
+;;; cotl-ts-mode.el --- Major mode for cotl, on tree-sitter  -*- lexical-binding: t; -*-
+
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "29.1"))
+;; Keywords: languages
+;; SPDX-License-Identifier: MIT OR Apache-2.0
+
+;;; Commentary:
+
+;; A major mode for files of cotl.  The colours come from the tree of the
+;; grammar for tree-sitter, `tree-sitter-cotl' beside this folder, which is
+;; compiled into a folder where Emacs looks for parsers, under the name
+;; `libtree-sitter-cotl'.  What `cotl check' finds while a file is written
+;; comes from `cotl lsp', through Eglot: the mode tells Eglot how the server
+;; is started, and `M-x eglot' starts it.
+;;
+;; The patterns of the highlighting are not written here: they are made
+;; from `tree-sitter-cotl/queries/highlights.scm' by `queries.py', with
+;; the faces of Emacs in the place of the names of captures.  Where two
+;; patterns take the same node, the later one holds.  A text with values
+;; is given a function in the place of a face, so that a value inside it
+;; never has the colour of the text.
+
+;;; Code:
+
+(require 'treesit)
+
+(defgroup cotl nil
+  "The language cotl."
+  :group 'languages
+  :prefix "cotl-")
+
+(defcustom cotl-ts-mode-indent-offset 2
+  "How many columns a line stands further in than the bracket that holds it."
+  :type 'integer
+  :safe #'integerp
+  :group 'cotl)
+
+(defvar cotl-ts-mode--syntax-table
+  (let ((table (make-syntax-table)))
+    (modify-syntax-entry ?# "<" table)
+    (modify-syntax-entry ?\n ">" table)
+    (modify-syntax-entry ?\" "\"" table)
+    (modify-syntax-entry ?' "\"" table)
+    (modify-syntax-entry ?_ "_" table)
+    table)
+  "The syntax table of `cotl-ts-mode': a comment, the two quotes, and a name.")
+
+;; The patterns: made by editors/queries.py from highlights.scm.
+(defconst cotl-ts-mode--queries
+  '((comment . "(comment) @font-lock-comment-face")
+    (variable . "(name) @font-lock-variable-use-face
+(let name: (word) @font-lock-variable-use-face)
+(keep name: (word) @font-lock-variable-use-face)
+(set name: (word) @font-lock-variable-use-face)
+(for name: (word) @font-lock-variable-use-face)
+(each name: (word) @font-lock-variable-use-face)
+(built_list name: (word) @font-lock-variable-use-face)
+(search name: (word) @font-lock-variable-use-face)
+(as name: (word) @font-lock-variable-use-face)")
+    (constant . "(use name: (word) @font-lock-constant-face)
+(place place: (word) @font-lock-constant-face)")
+    (definition . "(function name: (word) @font-lock-function-name-face)
+(action name: (word) @font-lock-function-name-face)")
+    (function . "(call action: (name) @font-lock-function-call-face)
+(function_call function: (name) @font-lock-function-call-face)")
+    (variable . "(parameter name: (word) @font-lock-variable-name-face)
+(function_given name: (word) @font-lock-variable-name-face)
+(argument name: (word) @font-lock-variable-name-face)")
+    (property . "(field key: (word) @font-lock-property-use-face)
+(field_access field: (word) @font-lock-property-use-face)")
+    (constant . "(trigger event: (name) @font-lock-constant-face)
+(lines events: (name) @font-lock-constant-face)")
+    (type . "(type [\"text\" \"int\" \"num\" \"bool\" \"list\" \"record\"] @font-lock-type-face)")
+    (string . "(text) @font-lock-string-face
+(text_with_values) @cotl-ts-mode--text-with-values")
+    (string-interpolation . "(value_in_text \"{\" @font-lock-misc-punctuation-face \"}\" @font-lock-misc-punctuation-face)")
+    (escape-sequence . "(escape) @font-lock-escape-face")
+    (string . "(pattern) @font-lock-regexp-face")
+    (number . "(number) @font-lock-number-face
+(duration) @font-lock-number-face")
+    (constant . "(true) @font-lock-constant-face
+(false) @font-lock-constant-face
+(none) @font-lock-constant-face")
+    (keyword . "[\"place\" \"pack\" \"lines\" \"let\" \"keep\" \"set\" \"on\" \"held\" \"every\" \"mode\" \"single\" \"restart\" \"queue\" \"parallel\" \"when\" \"example\" \"given\" \"gives\" \"wait\" \"until\" \"up\" \"to\" \"defer\" \"pass\" \"retry\" \"as\" \"concurrent\"] @font-lock-keyword-face
+[\"fn\" \"action\"] @font-lock-keyword-face
+\"use\" @font-lock-keyword-face
+(use \"as\" @font-lock-keyword-face)
+[\"if\" \"then\" \"else\"] @font-lock-keyword-face
+[\"for\" \"while\" \"each\" \"in\" \"where\" \"take\" (break) (continue)] @font-lock-keyword-face
+[\"return\" (stop)] @font-lock-keyword-face
+\"fail\" @font-lock-keyword-face
+[\"and\" \"or\" \"not\" \"starts\" \"ends\" \"matches\" \"any\" \"all\" \"count\" \"first\"] @font-lock-keyword-face
+(test compare: \"in\" @font-lock-keyword-face)")
+    (operator . "[\"==\" \"!=\" \"<\" \"<=\" \">\" \">=\" \"??\" \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"+=\" \"=>\" \"|\"] @font-lock-operator-face")
+    (bracket . "[\"(\" \")\" \"[\" \"]\" \"{\" \"}\"] @font-lock-bracket-face")
+    (delimiter . "[\",\" \":\" \";\" \".\"] @font-lock-delimiter-face"))
+  "The patterns of the highlighting, each with its feature, in their order.")
+
+(defconst cotl-ts-mode--levels
+  '((comment definition)
+    (keyword string type)
+    (constant escape-sequence number string-interpolation)
+    (bracket delimiter function operator property variable))
+  "The features of the highlighting, by the level that turns them on.")
+;; The end of what is made.
+
+(defun cotl-ts-mode--text-with-values (node override start end &rest _)
+  "Give the face of a text to NODE, a text with values, but for its values.
+OVERRIDE, START and END are what `treesit-fontify-with-override' takes."
+  (let ((from (treesit-node-start node)))
+    (dolist (value (treesit-filter-child
+                    node (lambda (child)
+                           (equal (treesit-node-type child) "value_in_text"))))
+      (treesit-fontify-with-override
+       from (treesit-node-start value) 'font-lock-string-face override start end)
+      (setq from (treesit-node-end value)))
+    (treesit-fontify-with-override
+     from (treesit-node-end node) 'font-lock-string-face override start end)))
+
+(defvar cotl-ts-mode--font-lock-settings
+  (apply #'treesit-font-lock-rules
+         (mapcan (lambda (pattern)
+                   (list :language 'cotl
+                         :feature (car pattern)
+                         :override t
+                         (cdr pattern)))
+                 cotl-ts-mode--queries))
+  "The highlighting of `cotl-ts-mode', in the order of the patterns.")
+
+(defvar cotl-ts-mode--indent-rules
+  `((cotl
+     ((parent-is "\\`file\\'") column-0 0)
+     ((node-is ,(rx bos (or "}" "]" ")") eos)) parent-bol 0)
+     ((parent-is ,(rx bos
+                      (or "block" "parameters" "function_call" "list"
+                          "built_list" "record" "round")
+                      eos))
+      parent-bol cotl-ts-mode-indent-offset)
+     (catch-all parent-bol cotl-ts-mode-indent-offset)))
+  "The indentation of `cotl-ts-mode'.
+What stands between two brackets is a step further in than the line of the
+first, and so is a line that goes on with the one above it.")
+
+(defun cotl-ts-mode--item-p (node)
+  "Whether NODE is an item of a file, and not the word that begins one.
+The word `action' is a node of the tree as well, of the same type as the
+action that it begins."
+  (treesit-node-check node 'named))
+
+(defun cotl-ts-mode--name (node)
+  "The name that NODE gives: of a function, of an action, or the events of a rule."
+  (pcase (treesit-node-type node)
+    ((or "function" "action")
+     (treesit-node-text (treesit-node-child-by-field-name node "name") t))
+    ("rule"
+     (mapconcat (lambda (trigger)
+                  (treesit-node-text
+                   (treesit-node-child-by-field-name trigger "event") t))
+                (treesit-filter-child
+                 node (lambda (child) (equal (treesit-node-type child) "trigger")))
+                ", "))))
+
+;;;###autoload
+(define-derived-mode cotl-ts-mode prog-mode "cotl"
+  "Major mode for files of cotl, on tree-sitter."
+  :group 'cotl
+  :syntax-table cotl-ts-mode--syntax-table
+  (setq-local comment-start "# ")
+  (setq-local comment-end "")
+  (setq-local comment-start-skip "#+[ \t]*")
+  (setq-local indent-tabs-mode nil)
+  (setq-local electric-indent-chars
+              (append "{}[]()" electric-indent-chars))
+  (when (treesit-ready-p 'cotl)
+    (treesit-parser-create 'cotl)
+    (setq-local treesit-font-lock-settings cotl-ts-mode--font-lock-settings)
+    (setq-local treesit-font-lock-feature-list cotl-ts-mode--levels)
+    (setq-local treesit-simple-indent-rules cotl-ts-mode--indent-rules)
+    (setq-local treesit-defun-type-regexp
+                (cons (rx bos (or "function" "action" "rule") eos)
+                      #'cotl-ts-mode--item-p))
+    (setq-local treesit-defun-name-function #'cotl-ts-mode--name)
+    (setq-local treesit-simple-imenu-settings
+                '(("Function" "\\`function\\'" cotl-ts-mode--item-p nil)
+                  ("Action" "\\`action\\'" cotl-ts-mode--item-p nil)
+                  ("Rule" "\\`rule\\'" cotl-ts-mode--item-p nil)))
+    (treesit-major-mode-setup)))
+
+;;;###autoload
+(add-to-list 'auto-mode-alist '("\\.cotl\\'" . cotl-ts-mode))
+
+;;;###autoload
+(add-to-list 'interpreter-mode-alist '("cotl" . cotl-ts-mode))
+
+(defvar eglot-server-programs)
+
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(cotl-ts-mode . ("cotl" "lsp"))))
+
+(provide 'cotl-ts-mode)
+
+;;; cotl-ts-mode.el ends here

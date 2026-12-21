@@ -1,0 +1,14 @@
+[package]
+name = "cotl-lsp"
+description = "cotl lsp, the language as a server for an editor (RFC 0020): the messages of the Language Server Protocol, the documents, their diagnostics and fixes, semantic tokens, hover and completion. How a document is read is the tool's."
+version.workspace = true
+# The language is open source (docs/en/handbook/engineering.md#license); both texts are in the folder above.
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cotl-core = { path = "../core" }
+
+[lints]
+workspace = true

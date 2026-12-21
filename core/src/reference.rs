@@ -1,0 +1,751 @@
+//! The reference: a second way of running the form that is run, which walks its nodes.
+//!
+//! It is written to be read beside the specification, and not for speed: one arm for
+//! each kind of node, which calls itself for the parts of a value. It counts a unit at
+//! each operation, as RFC 0017 says. The tests and the fuzzer use it, to hold the
+//! engine to what the text says.
+
+pub(crate) mod steps;
+
+use crate::engine::{Engine, Files, Flow, Gave, Program};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::fits;
+use crate::form::{
+    At, BlockAt, Body, FieldKey, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
+};
+use crate::functions::{FUNCTIONS, patterns};
+use crate::ops::{self, Stars};
+use crate::time::Zone;
+use crate::tree::{Operator, Quantity};
+use crate::value::{List, Record, Text, Value};
+
+/// What a host gives to a value that is computed: the facts of its place.
+pub trait Facts {
+    /// The value of a fact, by its name, with its arguments in the order of its
+    /// parameters, where it has some.
+    fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value>;
+
+    /// The kept value of a file under a name, where one was set: what the last
+    /// [`Facts::keep`] of that name kept. `file` is the name under which the file
+    /// was loaded, or under which the host handed it over as a used file. Where
+    /// nothing was set, the value is what the `keep` of the text says, which is
+    /// computed without the host.
+    ///
+    /// A host at a place that does not keep is never asked: no file has a `keep`
+    /// there.
+    fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
+        let _ = (file, name);
+        None
+    }
+
+    /// What the value that the host keeps under the name counts as, where that is
+    /// more than its place keeps for a file. A host holds such a value only where a
+    /// file of state was written at a place that keeps more. A `set` that makes what
+    /// is kept smaller is never refused (RFC 0017, "The language: limits"), so a
+    /// value that is set over such a one is counted up to this, and not only up to
+    /// what the place keeps: the count of a value ends at a number in any case, since
+    /// a value may hold one thing many times over. `None` where nothing so large is
+    /// kept under the name, which is so for a host that wrote all it keeps itself.
+    fn kept_past(&mut self, file: &str, name: &str) -> Option<u64> {
+        let _ = (file, name);
+        None
+    }
+
+    /// A `set` of a kept value: the host keeps `value` under the name, for this
+    /// run and for those after it. `size` is what the value counts as,
+    /// [`crate::kept_size`]. A host refuses with `limit` what would pass what its
+    /// place keeps for one file, and what it kept before then stays; a value that
+    /// counts as no more than the one it kept is never refused.
+    fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {
+        let _ = (file, value, size);
+        Err(Failure::new(
+            FailureCode::Refused,
+            format!("this host keeps nothing, and `{name}` is a kept value"),
+        ))
+    }
+}
+
+/// The rows of the engine, for a run that is done with them: the steps of the run
+/// are gone through here, and what a step computes, or a step that does not wait, is
+/// done by its row.
+pub(crate) struct Rows<'a> {
+    pub(crate) program: &'a Program,
+    /// The places of the row that is done. They are those of no use of an action: the
+    /// names of a use lie with the steps, and are in the places for one row at a time.
+    pub(crate) files: &'a mut Files,
+}
+
+pub(crate) struct Reference<'a> {
+    /// The files that were loaded together: a file, and those that it uses.
+    pub(crate) forms: &'a [Form],
+    /// The file whose nodes are computed, and its number among those files.
+    pub(crate) form: &'a Form,
+    pub(crate) form_at: u32,
+    /// The rows of the engine, where a run is done with them.
+    pub(crate) rows: Option<Rows<'a>>,
+    pub(crate) facts: &'a mut dyn Facts,
+    pub(crate) zone: &'a dyn Zone,
+    pub(crate) work: &'a mut Work,
+    /// How deep the functions and the `let`s of the file stand inside one another.
+    pub(crate) depth: u32,
+}
+
+fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
+    crate::failure::wrong_kind(given, message)
+}
+
+impl Reference<'_> {
+    /// Computes a value in slots of its own.
+    pub(crate) fn row(&mut self, row: &Row) -> Fallible<Value> {
+        let mut slots = vec![Value::None; row.slots as usize];
+        self.inside(|reference| reference.value(row.value, &mut slots))
+    }
+
+    /// Does something one level further inside the functions and the `let`s of the
+    /// file, where the place lets them stand so deep.
+    fn inside<T>(&mut self, run: impl FnOnce(&mut Self) -> Fallible<T>) -> Fallible<T> {
+        let deepest = self.work.limits().depth;
+        if self.depth >= deepest {
+            return Err(Failure::new(
+                FailureCode::Limit,
+                format!("functions of the file stand more than {deepest} deep inside one another"),
+            ));
+        }
+        self.depth += 1;
+        let given = run(self);
+        self.depth -= 1;
+        given
+    }
+
+    /// Does something in another of the files that were loaded together: what a file
+    /// gives is computed among its own names.
+    pub(crate) fn in_form<T>(&mut self, form: u32, run: impl FnOnce(&mut Self) -> T) -> T {
+        let forms = self.forms;
+        let outside = std::mem::replace(&mut self.form, &forms[form as usize]);
+        let outside_at = std::mem::replace(&mut self.form_at, form);
+        let given = run(self);
+        (self.form, self.form_at) = (outside, outside_at);
+        given
+    }
+
+    /// The value of a node among the names of what is under way. Where a run is done
+    /// with the rows of the engine and the value has a row, the row computes it.
+    fn value(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
+        // A value that is written and a name that is read are read here: a row for
+        // them would do nothing but hand the names over and back.
+        let lies = matches!(
+            self.form.nodes.get(at as usize),
+            Some(Node::Constant(_) | Node::Slot(_))
+        );
+        if let Some(rows) = &mut self.rows
+            && !lies
+            && let Some(row) = rows.program.value_row(self.form_at, at)
+        {
+            let mut engine = Engine {
+                program: rows.program,
+                forms: self.forms,
+                facts: &mut *self.facts,
+                zone: self.zone,
+                work: &mut *self.work,
+            };
+            return match engine.row(rows.files, row, slots, self.depth)? {
+                Gave::Val(value) | Gave::Step(_, value) => Ok(value),
+                Gave::Plain(plain) => Ok(Value::Int(plain)),
+            };
+        }
+        self.compute(at, slots)
+    }
+
+    /// A step of an action that is done as a whole, among the names of the use that
+    /// goes on: how the steps go on after it, with the value of a `return`. `None`
+    /// where the run is done without rows, or the step is none that has one.
+    pub(crate) fn whole_step(
+        &mut self,
+        block: BlockAt,
+        step: u32,
+        slots: &mut [Value],
+    ) -> Option<Fallible<(Flow, Value)>> {
+        let rows = self.rows.as_mut()?;
+        let row = rows.program.step_row(self.form_at, block, step)?;
+        let mut engine = Engine {
+            program: rows.program,
+            forms: self.forms,
+            facts: &mut *self.facts,
+            zone: self.zone,
+            work: &mut *self.work,
+        };
+        Some(match engine.row(rows.files, row, slots, self.depth) {
+            Ok(Gave::Step(flow, value)) => Ok((flow, value)),
+            Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
+            Ok(Gave::Plain(_)) => Ok((Flow::Next, Value::None)),
+            Err(failure) => Err(failure),
+        })
+    }
+
+    /// The values of some nodes, in their order.
+    fn values(&mut self, nodes: &[At], slots: &mut [Value]) -> Fallible<Vec<Value>> {
+        nodes.iter().map(|at| self.value(*at, slots)).collect()
+    }
+
+    /// What a function or an action of the file is given, in the order of its
+    /// parameters: its arguments, and for one that is left out the value after `=` of
+    /// its parameter, which is computed in the file `of` that has the head. An
+    /// argument that the head does not take is `bad_arguments`, and so is a value
+    /// after `=` that its own parameter does not take: what is written is told when
+    /// the file is read, and what is computed here.
+    pub(crate) fn given(
+        &mut self,
+        name: &str,
+        params: &[Param],
+        args: &[Option<At>],
+        slots: &mut [Value],
+        of: u32,
+    ) -> Fallible<Vec<Value>> {
+        let mut given = Vec::with_capacity(params.len());
+        for (at, param) in params.iter().enumerate() {
+            let value = match (args.get(at).copied().flatten(), &param.default) {
+                (Some(arg), _) => {
+                    let value = self.value(arg, slots)?;
+                    self.fits(name, param, &value)?;
+                    value
+                }
+                (None, Some(default)) => {
+                    let value = self.in_form(of, |reference| reference.row(default))?;
+                    self.fits(name, param, &value)?;
+                    value
+                }
+                // The reader lets no use of the file leave out what is needed.
+                (None, None) => {
+                    let why = format!("`{name}` needs `{}`", param.name.as_str());
+                    return Err(fits::bad_arguments(why));
+                }
+            };
+            given.push(value);
+        }
+        Ok(given)
+    }
+
+    /// What an action of the file is given where a host begins it, with its arguments
+    /// by their names. One that its head does not have, one that its parameter does not
+    /// take, and one that is needed and not there are `bad_arguments`.
+    pub(crate) fn given_by_host(
+        &mut self,
+        name: &str,
+        params: &[Param],
+        args: &Record,
+    ) -> Fallible<Vec<Value>> {
+        let unknown = args.iter().find(|(arg, _)| {
+            params
+                .iter()
+                .all(|param| param.name.as_str() != arg.as_str())
+        });
+        if let Some((arg, _)) = unknown {
+            let why = format!("`{name}` has no parameter `{}`", arg.as_str());
+            return Err(fits::bad_arguments(why));
+        }
+        // What a host hands over is held to the sizes of values, and counts as what
+        // made it.
+        for (_, value) in args.iter() {
+            value.count_made(self.work)?;
+        }
+        let mut given = Vec::with_capacity(params.len());
+        for param in params {
+            let value = match (args.get(&param.name), &param.default) {
+                (Some(value), _) => {
+                    self.fits(name, param, value)?;
+                    value.clone()
+                }
+                (None, Some(default)) => {
+                    let value = self.row(default)?;
+                    self.fits(name, param, &value)?;
+                    value
+                }
+                (None, None) => {
+                    let why = format!("`{name}` needs `{}`", param.name.as_str());
+                    return Err(fits::bad_arguments(why));
+                }
+            };
+            given.push(value);
+        }
+        Ok(given)
+    }
+
+    /// Whether a parameter of a head takes a value.
+    pub(crate) fn fits(&self, name: &str, param: &Param, value: &Value) -> Fallible<()> {
+        let Some(schema) = &param.schema else {
+            return Ok(());
+        };
+        let what = format!("`{}` of `{name}`", param.name.as_str());
+        match fits::refuses(schema, value, &what) {
+            Some(why) => Err(fits::bad_arguments(why)),
+            None => Ok(()),
+        }
+    }
+
+    /// What an action of a pack is given: its arguments by their names. Arguments that
+    /// its schema does not take are `bad_arguments`.
+    pub(crate) fn given_to_pack(
+        &mut self,
+        action: &PackAction,
+        args: &[(Text, At)],
+        slots: &mut [Value],
+    ) -> Fallible<Record> {
+        let mut given = Record::default();
+        for (name, value) in args {
+            given.set(name.clone(), self.value(*value, slots)?);
+        }
+        let what = format!("`{}`", action.name);
+        match fits::refuses_fields(&action.params, &given, &what) {
+            Some(why) => Err(fits::bad_arguments(why)),
+            None => Ok(given),
+        }
+    }
+
+    /// Computes a value.
+    ///
+    /// A value that stands in brackets inside another is a call of this inside a call,
+    /// and the reader lets brackets stand 64 deep. A chain is another matter: `a.b.c`,
+    /// `a + b + c`, `a ?? b ?? c`, the `else if`s of a value and the `let`s at its head
+    /// go on for as long as a file is. So a chain is gone along, and not into: the
+    /// nodes whose left part is still to come are written down, the innermost part is
+    /// computed, and each of them then takes what its left part gave. What stands after
+    /// an `else`, after a `let`, and on the right of `and`, `or` and `??` is the next
+    /// turn of the loop. The units, and the order in which the parts are computed, are
+    /// those of the calls inside one another that this stands for.
+    fn compute(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
+        let form = self.form;
+        // The nodes whose left part is being computed, the outermost first.
+        let mut open: Vec<At> = Vec::new();
+        let mut at = at;
+        loop {
+            // Down to the part that is computed first.
+            let mut found = loop {
+                let node = &form.nodes[at as usize];
+                // A value that is written and a name that is read are no operation.
+                let counted = match node {
+                    Node::Constant(_)
+                    | Node::Slot(_)
+                    | Node::Let { .. }
+                    | Node::FileLet { .. }
+                    | Node::Kept { .. } => Ok(()),
+                    _ => self.work.count(1),
+                };
+                if let Err(failure) = counted {
+                    break Err(failure);
+                }
+                match node {
+                    Node::Index { base: left, .. }
+                    | Node::Arithmetic { left, .. }
+                    | Node::Default { first: left, .. }
+                    | Node::And { first: left, .. }
+                    | Node::Or { first: left, .. } => {
+                        open.push(at);
+                        at = *left;
+                    }
+                    Node::Let { slot, value, then } => match self.value(*value, slots) {
+                        Ok(value) => {
+                            slots[*slot as usize] = value;
+                            at = *then;
+                        }
+                        Err(failure) => break Err(failure),
+                    },
+                    Node::If {
+                        test,
+                        then,
+                        otherwise,
+                    } => match self.value(*test, slots) {
+                        Ok(test) => at = if test.holds() { *then } else { *otherwise },
+                        Err(failure) => break Err(failure),
+                    },
+                    _ => {
+                        let found = self.plain(at, slots);
+                        self.holds_kind(at, &found);
+                        break found;
+                    }
+                }
+            };
+            // Back out: each node that is open takes what its left part gave, or the
+            // value goes on with its right part.
+            at = loop {
+                let Some(outer) = open.pop() else {
+                    return found;
+                };
+                match &form.nodes[outer as usize] {
+                    Node::Index { key, .. } => {
+                        if let Ok(base) = &found {
+                            found = match self.value(*key, slots) {
+                                Ok(key) => ops::index(base, &key, self.zone, self.work),
+                                Err(failure) => Err(failure),
+                            };
+                        }
+                    }
+                    Node::Arithmetic {
+                        operator, right, ..
+                    } => {
+                        if let Ok(left) = &found {
+                            found = match self.value(*right, slots) {
+                                Ok(right) => match operator {
+                                    Operator::Add => ops::add(left, &right, self.work),
+                                    Operator::Subtract => ops::subtract(left, &right),
+                                    Operator::Multiply => ops::multiply(left, &right),
+                                    Operator::Divide => ops::divide(left, &right),
+                                    Operator::Remainder => ops::remainder(left, &right),
+                                },
+                                Err(failure) => Err(failure),
+                            };
+                            self.holds_kind(outer, &found);
+                        }
+                    }
+                    Node::Default { second, all, .. } => match &found {
+                        Ok(Value::None) => break *second,
+                        Ok(_) => {}
+                        // No `??` takes a limit.
+                        Err(failure) if failure.code == FailureCode::Limit => {}
+                        // A `??` takes what the data has not got. Any other failure is
+                        // the value's, and goes on to what stands around the `??`.
+                        Err(failure) if *all || failure.code.is_absence() => break *second,
+                        Err(_) => {}
+                    },
+                    Node::And { second, .. } if found.as_ref().is_ok_and(Value::holds) => {
+                        break *second;
+                    }
+                    Node::Or { second, .. } if found.as_ref().is_ok_and(|first| !first.holds()) => {
+                        break *second;
+                    }
+                    _ => {}
+                }
+            };
+        }
+    }
+
+    /// Where a build checks itself, a value that a node gave is of the kind that was
+    /// worked out for that node before anything ran.
+    #[inline]
+    fn holds_kind(&self, at: At, found: &Fallible<Value>) {
+        if cfg!(debug_assertions)
+            && let (Ok(value), Some(known)) = (found, self.form.kinds.get(at as usize))
+        {
+            assert!(
+                known.admits(value),
+                "the node {at} was worked out as {known:?}, and gave {value:?}"
+            );
+        }
+    }
+
+    /// Computes a value that is no chain: its node is counted already.
+    fn plain(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
+        let form = self.form;
+        match &form.nodes[at as usize] {
+            // A chain is gone along where a value is computed.
+            Node::Index { .. }
+            | Node::Arithmetic { .. }
+            | Node::Default { .. }
+            | Node::And { .. }
+            | Node::Or { .. }
+            | Node::Let { .. }
+            | Node::If { .. } => self.value(at, slots),
+            Node::Constant(value) => Ok(value.clone()),
+            Node::Slot(slot) => Ok(slots[*slot as usize].clone()),
+            Node::FileLet { form: of, number } => {
+                let forms = self.forms;
+                let row = &forms[*of as usize].lets[*number as usize].1;
+                self.in_form(*of, |reference| reference.row(row))
+            }
+            Node::Kept { keep, begins } => {
+                // What the host keeps under the name, or the value of its `keep`.
+                let name = &form.keeps[*keep as usize].name;
+                match self.facts.kept(&form.name, name) {
+                    Some(kept) => Ok(kept),
+                    None => self.value(*begins, slots),
+                }
+            }
+            Node::Fact { fact, args } => {
+                let args = self.values(args, slots)?;
+                let given = self.facts.fact(&form.facts[*fact as usize], &args)?;
+                // A fact that is read counts as a function that made what it gives.
+                given.count_made(self.work)?;
+                Ok(given)
+            }
+            Node::Not { value, times } => {
+                // Each `not` is an operation of its own.
+                self.work.count(u64::from(times.saturating_sub(1)))?;
+                let holds = self.value(*value, slots)?.holds();
+                Ok(Value::bool(holds != (times % 2 == 1)))
+            }
+            Node::Equal {
+                left,
+                right,
+                negated,
+            } => {
+                let (left, right) = (self.value(*left, slots)?, self.value(*right, slots)?);
+                Ok(Value::bool(
+                    ops::equal(&left, &right, self.work)? != *negated,
+                ))
+            }
+            Node::Order { left, right, order } => {
+                let (left, right) = (self.value(*left, slots)?, self.value(*right, slots)?);
+                let found = ops::order(&left, &right, self.work)?;
+                Ok(Value::bool(match order {
+                    Order::Less => found.is_lt(),
+                    Order::LessEqual => found.is_le(),
+                    Order::Greater => found.is_gt(),
+                    Order::GreaterEqual => found.is_ge(),
+                }))
+            }
+            Node::In {
+                left,
+                right,
+                negated,
+            } => {
+                let (left, right) = (self.value(*left, slots)?, self.value(*right, slots)?);
+                Ok(Value::bool(
+                    ops::within(&left, &right, self.work)? != *negated,
+                ))
+            }
+            Node::Starts {
+                left,
+                right,
+                at_end,
+            } => {
+                let (left, right) = (self.value(*left, slots)?, self.value(*right, slots)?);
+                Ok(Value::bool(ops::starts(&left, &right, *at_end, self.work)?))
+            }
+            Node::Stars { left, stars } => {
+                let left = self.value(*left, slots)?;
+                Ok(Value::bool(ops::matches_stars(
+                    &left,
+                    &form.stars[*stars as usize],
+                    self.work,
+                )?))
+            }
+            Node::StarsOf { left, right } => {
+                let (left, right) = (self.value(*left, slots)?, self.value(*right, slots)?);
+                let Value::Text(stars) = &right else {
+                    return Err(wrong_kind(
+                        &[&right],
+                        format!(
+                            "`matches` takes a text with stars or a pattern on its right, and this is {}",
+                            right.kind().with_article()
+                        ),
+                    ));
+                };
+                self.work.through_text(stars.bytes())?;
+                Ok(Value::bool(ops::matches_stars(
+                    &left,
+                    &Stars::new(stars.as_str()),
+                    self.work,
+                )?))
+            }
+            Node::Matches { left, pattern } => {
+                let left = self.value(*left, slots)?;
+                Ok(Value::bool(patterns::matches(
+                    &left,
+                    &form.patterns[*pattern as usize],
+                    self.work,
+                )?))
+            }
+            Node::Negative(value) => ops::negative(&self.value(*value, slots)?),
+            Node::List(elements) => {
+                self.work.make_list(elements.len())?;
+                Ok(Value::list(self.values(elements, slots)?))
+            }
+            Node::Record(fields) => {
+                self.work.make_list(fields.len())?;
+                let mut record = Record::default();
+                for (key, value) in fields {
+                    let key = match key {
+                        FieldKey::Name(name) => name.clone(),
+                        FieldKey::Computed(key) => match self.value(*key, slots)? {
+                            Value::Text(key) => key,
+                            other => {
+                                return Err(wrong_kind(
+                                    &[&other],
+                                    format!(
+                                        "a key in round brackets is a text, and this is {}",
+                                        other.kind().with_article()
+                                    ),
+                                ));
+                            }
+                        },
+                    };
+                    record.set(key, self.value(*value, slots)?);
+                }
+                Ok(Value::Record(record))
+            }
+            Node::TextWith(parts) => {
+                let mut text = String::new();
+                for part in parts {
+                    match part {
+                        Part::Text(written) => text.push_str(written.as_str()),
+                        Part::Value(value) => {
+                            ops::show(&self.value(*value, slots)?, self.zone, &mut text)?
+                        }
+                    }
+                    self.work.text_fits(text.len())?;
+                }
+                self.work.through_text(text.len())?;
+                Ok(Value::text(text))
+            }
+            Node::Search {
+                quantity,
+                slot,
+                list,
+                filter,
+            } => {
+                let list = self.value(*list, slots)?;
+                let mut count = 0;
+                for element in ops::elements(&list, "a search")? {
+                    self.work.count(1)?;
+                    slots[*slot as usize] = element.clone();
+                    let holds = match filter {
+                        Some(filter) => self.value(*filter, slots)?.holds(),
+                        None => true,
+                    };
+                    match quantity {
+                        Quantity::Any if holds => return Ok(Value::bool(true)),
+                        Quantity::All if !holds => return Ok(Value::bool(false)),
+                        Quantity::First if holds => return Ok(element.clone()),
+                        _ => count += i64::from(holds),
+                    }
+                }
+                match quantity {
+                    Quantity::Any => Ok(Value::bool(false)),
+                    Quantity::All => Ok(Value::bool(true)),
+                    Quantity::Count => Ok(Value::Int(count)),
+                    Quantity::First => Err(Failure::new(
+                        FailureCode::NotThere,
+                        "`first` found no such element in the list",
+                    )),
+                }
+            }
+            Node::Build {
+                value,
+                slot,
+                list,
+                filter,
+                take,
+            } => {
+                // The list and the number of `take` are computed once, before any element.
+                let list = self.value(*list, slots)?;
+                let take = match take {
+                    None => None,
+                    Some(take) => match self.value(*take, slots)? {
+                        Value::Int(take) => Some(take),
+                        other => {
+                            return Err(wrong_kind(
+                                &[&other],
+                                format!(
+                                    "`take` takes an int, and this is {}",
+                                    other.kind().with_article()
+                                ),
+                            ));
+                        }
+                    },
+                };
+                let mut built = Vec::new();
+                for element in ops::elements(&list, "a list that is built")? {
+                    // The elements after the last that is taken are not looked at.
+                    if take.is_some_and(|take| built.len() as i64 >= take) {
+                        break;
+                    }
+                    self.work.count(1)?;
+                    slots[*slot as usize] = element.clone();
+                    let holds = match filter {
+                        Some(filter) => self.value(*filter, slots)?.holds(),
+                        None => true,
+                    };
+                    if holds {
+                        self.work.list_fits(built.len() + 1)?;
+                        built.push(self.value(*value, slots)?);
+                    }
+                }
+                Ok(Value::list(built))
+            }
+            Node::Call { function, args, by } => {
+                let function = &FUNCTIONS[*function as usize];
+                let args = self.values(args, slots)?;
+                // A function that was written for `by` gives a key for each element.
+                let keys = match (by, args.first()) {
+                    (Some(by), Some(Value::List(list))) => {
+                        let mut keys = Vec::with_capacity(list.len());
+                        for element in list {
+                            self.work.count(1)?;
+                            slots[by.slot as usize] = element.clone();
+                            keys.push(self.value(by.value, slots)?);
+                        }
+                        Some(List::new(keys))
+                    }
+                    _ => None,
+                };
+                function.call(&args, keys.as_ref(), self.zone, self.work)
+            }
+            Node::CallFile {
+                form: of,
+                function,
+                args,
+            } => {
+                let forms = self.forms;
+                let function = &forms[*of as usize].functions[*function as usize];
+                // What the function is given lies in its first names, and nowhere else.
+                let mut inside = self.given(&function.name, &function.params, args, slots, *of)?;
+                inside.resize(function.slots as usize, Value::None);
+                // What the function does is computed in the file that has it.
+                self.in_form(*of, |reference| match function.body {
+                    Body::Value(body) => {
+                        reference.inside(|reference| reference.value(body, &mut inside))
+                    }
+                    // Its steps are done to their end: a function does not wait.
+                    Body::Steps(block) => reference.inside(|reference| {
+                        let machine = steps::Machine::new(*of, block, inside, reference.depth);
+                        machine.finish(reference)
+                    }),
+                })
+            }
+            Node::Pattern {
+                which,
+                text,
+                pattern,
+                new,
+                each,
+            } => {
+                let text = self.value(*text, slots)?;
+                let pattern = &form.patterns[*pattern as usize];
+                match (which, new, each) {
+                    (PatternUse::Find, ..) => patterns::find(&text, pattern, self.work),
+                    (PatternUse::All, ..) => patterns::all(&text, pattern, self.work),
+                    (PatternUse::Replace, Some(new), _) => {
+                        let new = self.value(*new, slots)?;
+                        patterns::replace(&text, pattern, &new, self.work)
+                    }
+                    (PatternUse::Replace, None, Some(each)) => {
+                        // The function is given each match, and what it gives replaces
+                        // it: the text is gone through once for both.
+                        let matches = patterns::Matches::of(&text, pattern, self.work)?;
+                        let found = matches.values(&text, pattern, self.work)?;
+                        let mut new = Vec::new();
+                        for found in ops::elements(&found, "`re.replace`")? {
+                            self.work.count(1)?;
+                            slots[each.slot as usize] = found.clone();
+                            new.push(self.value(each.value, slots)?);
+                        }
+                        patterns::replace_each(
+                            &text,
+                            &matches,
+                            &List::new(new),
+                            self.zone,
+                            self.work,
+                        )
+                    }
+                    (PatternUse::Replace, None, None) => Err(wrong_kind(
+                        &[],
+                        "`re.replace` takes a text or a function as `new`".to_owned(),
+                    )),
+                }
+            }
+            Node::Unbuilt(what) => Err(Failure::new(
+                FailureCode::Other("not_built".into()),
+                format!("{what} is not built yet"),
+            )),
+        }
+    }
+}

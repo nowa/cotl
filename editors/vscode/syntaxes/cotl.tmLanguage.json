@@ -1,0 +1,416 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "cotl",
+  "scopeName": "source.cotl",
+  "fileTypes": [
+    "cotl"
+  ],
+  "patterns": [
+    {
+      "include": "#place"
+    },
+    {
+      "include": "#items"
+    },
+    {
+      "include": "#steps"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "values": {
+      "comment": "What a value may hold. A value holds no step, so the words that begin a step are names in it.",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#texts"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#words"
+        },
+        {
+          "include": "#functions"
+        },
+        {
+          "include": "#marks"
+        }
+      ]
+    },
+    "comment": {
+      "name": "comment.line.number-sign.cotl",
+      "match": "#.*$"
+    },
+    "place": {
+      "comment": "The line that says the place of a file. Only on it are `pack` and `lines` words of the language.",
+      "begin": "^\\x{FEFF}?[ \\t]*(place)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?:[ \\t]+([A-Za-z_][A-Za-z0-9_]*))?",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.cotl"
+        },
+        "2": {
+          "name": "entity.name.namespace.cotl"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#texts"
+        },
+        {
+          "name": "keyword.other.cotl",
+          "match": "(?<![A-Za-z0-9_.])(pack|lines)(?![A-Za-z0-9_])"
+        }
+      ]
+    },
+    "items": {
+      "comment": "The words that begin an item of a file are words of the language where they begin a line and what an item holds follows them.",
+      "patterns": [
+        {
+          "comment": "A function or an action, and its parameters: only among them is a word like `text` a type.",
+          "begin": "^\\x{FEFF}?[ \\t]*(fn|action)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.function.cotl"
+            },
+            "2": {
+              "name": "entity.name.function.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "match": ":[ \\t]*(text|int|num|bool|list|record)(?![A-Za-z0-9_])",
+              "captures": {
+                "1": {
+                  "name": "support.type.cotl"
+                }
+              }
+            },
+            {
+              "include": "#braces"
+            },
+            {
+              "include": "#round"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        },
+        {
+          "match": "^\\x{FEFF}?[ \\t]*(use)(?=[ \\t]*[\"'])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            }
+          }
+        },
+        {
+          "match": "^\\x{FEFF}?[ \\t]*(keep)(?=[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            }
+          }
+        },
+        {
+          "match": "^\\x{FEFF}?[ \\t]*(on)(?=[ \\t]+[A-Za-z_])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            }
+          }
+        },
+        {
+          "comment": "From `example` at the beginning of a line to the end of the line, `given` before a value is the word of the example: on no other line is it one. After it stands none of the words that are never names and begin no value, no `not in`, no `take` with a value, and no name with `=`; a minus takes away from a name. A `given` before the word is a name.",
+          "begin": "^\\x{FEFF}?[ \\t]*(example)(?![A-Za-z0-9_.])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?=[ \\t]*[^ \\t\\n#])",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "name": "keyword.other.cotl",
+              "match": "(?<![A-Za-z0-9_.])(given)(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[])(?![ \\t]+given(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))"
+            },
+            {
+              "include": "#steps"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        }
+      ]
+    },
+    "steps": {
+      "comment": "The words that are words of the language by their place in a step or in a rule.",
+      "patterns": [
+        {
+          "comment": "`until` after `wait`, where something follows it on its line.",
+          "match": "(?:^\\x{FEFF}?|(?<=[{;]))[ \\t]*(wait)[ \\t]+(until)(?![A-Za-z0-9_])(?=[ \\t]*[^ \\t\\n#])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.cotl"
+            },
+            "2": {
+              "name": "keyword.control.cotl"
+            }
+          }
+        },
+        {
+          "comment": "The words that begin a step. Before a dot they are names.",
+          "match": "(?:^\\x{FEFF}?|(?<=[{;]))[ \\t]*(set|while|wait|defer|return|stop|break|continue|fail)(?![A-Za-z0-9_.])(?![ \\t]*(?:=(?![=>])|\\+=|:))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.cotl"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(up)(?![A-Za-z0-9_])[ \\t]+(to)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.cotl"
+            },
+            "2": {
+              "name": "keyword.control.cotl"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(else)(?![A-Za-z0-9_])[ \\t]+(pass)(?![A-Za-z0-9_.])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.cotl"
+            },
+            "2": {
+              "name": "keyword.control.cotl"
+            }
+          }
+        },
+        {
+          "comment": "After `retry` and to the end of its line, `wait` before a value says how long to wait between two tries.",
+          "begin": "(?<![A-Za-z0-9_.])(retry)(?![A-Za-z0-9_])(?![ \\t]*:)",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "name": "keyword.control.cotl",
+              "match": "(?<![A-Za-z0-9_.])(wait)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"
+            },
+            {
+              "include": "#steps"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        },
+        {
+          "comment": "`each` is a word of the language before a name and `in`.",
+          "name": "keyword.control.cotl",
+          "match": "(?<![A-Za-z0-9_.])(each)(?![A-Za-z0-9_])(?=[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]+in(?![A-Za-z0-9_]))"
+        },
+        {
+          "comment": "What follows the list of an `each`, of a `for` and of a list that is built.",
+          "name": "keyword.control.cotl",
+          "match": "(?<![A-Za-z0-9_.])(take|concurrent|parallel)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"
+        },
+        {
+          "comment": "What a rule holds before its steps.",
+          "name": "keyword.other.cotl",
+          "match": "(?<![A-Za-z0-9_.])(held|every)(?![A-Za-z0-9_])(?=[ \\t]+[0-9])"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(mode)(?![A-Za-z0-9_])[ \\t]+(single|restart|queue|parallel)(?![A-Za-z0-9_])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            },
+            "2": {
+              "name": "keyword.other.cotl"
+            }
+          }
+        }
+      ]
+    },
+    "texts": {
+      "patterns": [
+        {
+          "comment": "A pattern ends on the line on which it begins, and a backslash keeps the character after it.",
+          "name": "string.regexp.cotl",
+          "begin": "(?<![A-Za-z0-9_])re\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.cotl",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.cotl",
+          "begin": "(?<![A-Za-z0-9_])re'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.cotl",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "comment": "A text with values.",
+          "name": "string.interpolated.cotl",
+          "begin": "(?<![A-Za-z0-9_])f\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "name": "constant.character.escape.cotl",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.embedded.line.cotl",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.begin.cotl"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.end.cotl"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#values"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.cotl",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "comment": "A text in single quotes is taken as it is.",
+          "name": "string.quoted.single.cotl",
+          "begin": "'",
+          "end": "'"
+        }
+      ]
+    },
+    "escape": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.cotl",
+          "match": "\\\\(?:[\"\\\\nt]|u\\{[0-9a-fA-F]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.cotl",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "braces": {
+      "comment": "A record inside a value: its closing bracket does not end what the value stands in.",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#values"
+        }
+      ]
+    },
+    "round": {
+      "comment": "Round brackets among parameters: their closing bracket does not end the parameters.",
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#round"
+        },
+        {
+          "include": "#values"
+        }
+      ]
+    },
+    "numbers": {
+      "comment": "A number, and a duration.",
+      "name": "constant.numeric.cotl",
+      "match": "(?<![A-Za-z0-9_])[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d)?(?![A-Za-z0-9_])"
+    },
+    "words": {
+      "patterns": [
+        {
+          "name": "constant.language.cotl",
+          "match": "(?<![A-Za-z0-9_.])(true|false|none)(?![A-Za-z0-9_])(?![ \\t]*:)"
+        },
+        {
+          "name": "keyword.operator.word.cotl",
+          "match": "(?<![A-Za-z0-9_.])(and|or|not|in|starts|ends|matches)(?![A-Za-z0-9_])(?![ \\t]*:)"
+        },
+        {
+          "name": "keyword.control.cotl",
+          "match": "(?<![A-Za-z0-9_.])(if|then|else|for|where|retry)(?![A-Za-z0-9_])(?![ \\t]*:)"
+        },
+        {
+          "name": "keyword.other.cotl",
+          "match": "(?<![A-Za-z0-9_.])(let|as|when|gives)(?![A-Za-z0-9_])(?![ \\t]*:)"
+        },
+        {
+          "comment": "These four are words of the language before a name and `in`.",
+          "name": "keyword.operator.word.cotl",
+          "match": "(?<![A-Za-z0-9_.])(any|all|count|first)(?![A-Za-z0-9_])(?=[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]+in(?![A-Za-z0-9_]))"
+        }
+      ]
+    },
+    "functions": {
+      "comment": "A function that is used: a name with a round bracket directly after it.",
+      "name": "entity.name.function.cotl",
+      "match": "(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?=\\()"
+    },
+    "marks": {
+      "name": "keyword.operator.cotl",
+      "match": "==|!=|<=|>=|\\?\\?|=>|\\+=|[-+*/%<>=|]"
+    }
+  }
+}

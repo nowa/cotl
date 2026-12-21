@@ -1,0 +1,260 @@
+//! The word by which a host ends a run that computes ([`Run::stop_at`]): a run looks
+//! at it every so many units, and a word that is set is a limit that the run has
+//! reached.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use cotl_core::{
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
+    Reply, Run, Used, Value, load,
+};
+
+struct NoFiles;
+
+impl Files for NoFiles {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+        Err(format!("no file `{path}`"))
+    }
+}
+
+fn loaded(source: &str) -> Loaded {
+    let place = r#"{"place": "run", "level": 3, "packs": ["desk"], "parallel": 8}"#;
+    let packs = vec![Pack::from_json(cotl_made::DESK).expect("the pack")];
+    let host = Host::new(Place::from_json(place).expect("the place"), packs).expect("the host");
+    load("stop.cotl", source, &host, &mut NoFiles)
+        .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"))
+}
+
+/// A host that writes down what it is asked. It answers `say` at once, and an `echo`
+/// when the run waits for its answers, the oldest first. Its fact `ticks` sets the
+/// word, and with `refuses` fails with `limit` as well, as a fact of a host does that
+/// was ended while it waited.
+struct Desk {
+    word: &'static AtomicBool,
+    refuses: bool,
+    asked: Vec<String>,
+    open: Vec<(u32, Value)>,
+    /// What an `echo` does when it is asked.
+    at_echo: fn(&Desk),
+}
+
+impl Facts for Desk {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        assert_eq!(name, "ticks");
+        self.word.store(true, Ordering::Relaxed);
+        if self.refuses {
+            return Err(Failure::new(FailureCode::Limit, "the host ends the run"));
+        }
+        Ok(Value::Int(1))
+    }
+}
+
+impl Desk {
+    fn new(word: &'static AtomicBool) -> Self {
+        Self {
+            word,
+            refuses: false,
+            asked: Vec::new(),
+            open: Vec::new(),
+            at_echo: |_| {},
+        }
+    }
+
+    /// Goes on with a run to its end, and gives how it ended.
+    fn goes_on(&mut self, run: &mut Run) -> String {
+        let mut needs = run.go(None, self, &Ahead(0));
+        loop {
+            needs = match needs {
+                Needs::Call {
+                    id, action, args, ..
+                } => {
+                    let given = args
+                        .get_str("text")
+                        .or_else(|| args.get_str("value"))
+                        .cloned()
+                        .unwrap_or(Value::None);
+                    let shown = match &given {
+                        Value::Text(text) => text.as_str().to_owned(),
+                        Value::Int(int) => int.to_string(),
+                        other => format!("{other:?}"),
+                    };
+                    self.asked.push(format!("{action} {shown}"));
+                    if action == "echo" {
+                        (self.at_echo)(self);
+                        self.open.push((id, given));
+                        run.go(None, self, &Ahead(0))
+                    } else {
+                        run.go(Some((id, Reply::Gave(Value::None))), self, &Ahead(0))
+                    }
+                }
+                Needs::Answers => {
+                    let (id, given) = self.open.remove(0);
+                    run.go(Some((id, Reply::Gave(given))), self, &Ahead(0))
+                }
+                Needs::Done(_) => return "done".to_owned(),
+                Needs::Failed(failure) => {
+                    return format!("failed {}: {}", failure.code.as_str(), failure.message);
+                }
+                other => panic!("{other:?}"),
+            };
+        }
+    }
+}
+
+/// Runs `main` with a word, and gives what was asked and how the run ended.
+fn ran(
+    source: &str,
+    word: &'static AtomicBool,
+    set: bool,
+    host: impl FnOnce(&mut Desk),
+) -> (Vec<String>, String, bool) {
+    let loaded = loaded(source);
+    let mut run = loaded.start("main", Record::default()).expect("main");
+    run.stop_at(word);
+    word.store(set, Ordering::Relaxed);
+    let mut desk = Desk::new(word);
+    host(&mut desk);
+    let how = desk.goes_on(&mut run);
+    (desk.asked, how, run.is_stopped())
+}
+
+const ENDED: &str = "failed limit: the host ended the run";
+
+#[test]
+fn a_word_that_is_set_ends_a_run_that_computes() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = r#"
+action main() {
+  defer { say "left" }
+  let n = 0
+  while true { set n += 1 }
+  say "never"
+}
+"#;
+    let (asked, how, stopped) = ran(source, &WORD, true, |_| {});
+    assert_eq!(asked, ["say left"]);
+    assert_eq!(how, ENDED);
+    assert!(stopped);
+    // The run put the word back when it found it.
+    assert!(!WORD.load(Ordering::Relaxed));
+
+    // No `else` and no `??` takes that failure.
+    let source = r#"
+fn spin() { while true { } }
+action main() {
+  defer { say "left" }
+  say text(spin() ?? "caught")
+  _spins else { say "taken" }
+  say "never"
+}
+action _spins() { while true { } }
+"#;
+    let (asked, how, stopped) = ran(source, &WORD, true, |_| {});
+    assert_eq!(
+        (asked, how.as_str(), stopped),
+        (vec!["say left".to_owned()], ENDED, true)
+    );
+}
+
+#[test]
+fn a_word_that_is_not_set_changes_nothing() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    // More turns than a look is apart from the next, several times over.
+    let source = r#"
+action main() {
+  let n = 0
+  while n < 3000000 { set n += 1 }
+  say text(n)
+}
+"#;
+    let loaded = loaded(source);
+    let mut plain = loaded.start("main", Record::default()).expect("main");
+    let how = Desk::new(&WORD).goes_on(&mut plain);
+    let mut watched = loaded.start("main", Record::default()).expect("main");
+    watched.stop_at(&WORD);
+    let mut desk = Desk::new(&WORD);
+    assert_eq!(
+        (desk.goes_on(&mut watched), how.as_str()),
+        ("done".to_owned(), "done")
+    );
+    assert_eq!(desk.asked, ["say 3000000"]);
+    assert_eq!(watched.units(), plain.units());
+    assert!(watched.units() > 6_000_000, "{}", watched.units());
+    assert!(!watched.is_stopped());
+}
+
+#[test]
+fn a_word_that_is_set_once_more_ends_the_deferred_steps() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = r#"
+action main() {
+  defer { say "outer" }
+  defer { _tidies }
+  defer { say "inner" }
+  while true { }
+}
+action _tidies() {
+  say "tidies"
+  let t = ticks
+  while true { }
+  say "never"
+}
+"#;
+    // The deferred steps are done, the latest first. One of them reads the fact by
+    // which this host sets its word again, and computes: it is ended, and those that
+    // are left are not done.
+    let (asked, how, stopped) = ran(source, &WORD, true, |_| {});
+    assert_eq!(asked, ["say inner", "say tidies"]);
+    assert_eq!((how.as_str(), stopped), (ENDED, true));
+}
+
+#[test]
+fn a_word_ends_every_use_that_goes_on_beside() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = r#"
+action main() {
+  defer { say "left main" }
+  _work n each n in [1, 2, 3, 4] concurrent 3
+  say "never"
+}
+action _work(n: int) {
+  defer { say f"left {n}" }
+  if n == 2 { while true { } }
+  echo n
+  say f"done {n}"
+}
+"#;
+    // The first use asks its host and waits. The host sets its word then, and the
+    // second use computes: it is ended. The first is awaited, and fails where it next
+    // goes on. The third had asked before the second came to its turn, and is ended
+    // in the same way. The fourth never begins.
+    let (asked, how, stopped) = ran(source, &WORD, false, |desk| {
+        desk.at_echo = |desk| desk.word.store(true, Ordering::Relaxed);
+    });
+    assert_eq!((how.as_str(), stopped), (ENDED, true), "{asked:?}");
+    assert!(asked.contains(&"say left 2".to_owned()), "{asked:?}");
+    assert!(asked.contains(&"say left 1".to_owned()), "{asked:?}");
+    assert!(asked.contains(&"say left main".to_owned()), "{asked:?}");
+    assert!(
+        !asked.iter().any(|line| line.starts_with("say done")),
+        "{asked:?}"
+    );
+    assert!(!asked.iter().any(|line| line.ends_with(" 4")), "{asked:?}");
+}
+
+#[test]
+fn a_fact_that_fails_with_a_limit_while_the_word_is_set_ends_the_run() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = r#"
+action main() {
+  defer { say "left" }
+  say text(ticks ?? 0)
+  say "never"
+}
+"#;
+    let (asked, how, stopped) = ran(source, &WORD, false, |desk| desk.refuses = true);
+    assert_eq!(asked, ["say left"]);
+    assert_eq!(how, "failed limit: the host ends the run");
+    assert!(stopped);
+    assert!(!WORD.load(Ordering::Relaxed));
+}

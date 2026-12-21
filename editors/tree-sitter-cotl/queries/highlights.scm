@@ -1,0 +1,177 @@
+; The highlighting of cotl, in the names of captures that Neovim documents under
+; `:help treesitter-highlight-groups`. Where two patterns take the same node, the
+; later one holds.
+
+(comment) @comment @spell
+
+; Names. A name is a variable until a pattern below says what else it is.
+
+(name) @variable
+
+(let name: (word) @variable)
+(keep name: (word) @variable)
+(set name: (word) @variable)
+(for name: (word) @variable)
+(each name: (word) @variable)
+(built_list name: (word) @variable)
+(search name: (word) @variable)
+(as name: (word) @variable)
+
+(use name: (word) @module)
+(place place: (word) @module)
+
+(function name: (word) @function)
+(action name: (word) @function)
+(call action: (name) @function.call)
+(function_call function: (name) @function.call)
+
+(parameter name: (word) @variable.parameter)
+(function_given name: (word) @variable.parameter)
+(argument name: (word) @variable.parameter)
+
+(field key: (word) @property)
+(field_access field: (word) @property)
+
+(trigger event: (name) @label)
+(lines events: (name) @label)
+
+(type
+  [
+    "text"
+    "int"
+    "num"
+    "bool"
+    "list"
+    "record"
+  ] @type.builtin)
+
+; Values that are written.
+
+(text) @string
+(text_with_values) @string
+(value_in_text
+  "{" @punctuation.special
+  "}" @punctuation.special)
+(escape) @string.escape
+(pattern) @string.regexp
+(number) @number
+(duration) @number
+(true) @boolean
+(false) @boolean
+(none) @constant.builtin
+
+; The words of the language.
+
+[
+  "place"
+  "pack"
+  "lines"
+  "let"
+  "keep"
+  "set"
+  "on"
+  "held"
+  "every"
+  "mode"
+  "single"
+  "restart"
+  "queue"
+  "parallel"
+  "when"
+  "example"
+  "given"
+  "gives"
+  "wait"
+  "until"
+  "up"
+  "to"
+  "defer"
+  "pass"
+  "retry"
+  "as"
+  "concurrent"
+] @keyword
+
+[
+  "fn"
+  "action"
+] @keyword.function
+
+"use" @keyword.import
+(use "as" @keyword.import)
+
+[
+  "if"
+  "then"
+  "else"
+] @keyword.conditional
+
+[
+  "for"
+  "while"
+  "each"
+  "in"
+  "where"
+  "take"
+  (break)
+  (continue)
+] @keyword.repeat
+
+[
+  "return"
+  (stop)
+] @keyword.return
+
+"fail" @keyword.exception
+
+[
+  "and"
+  "or"
+  "not"
+  "starts"
+  "ends"
+  "matches"
+  "any"
+  "all"
+  "count"
+  "first"
+] @keyword.operator
+
+(test compare: "in" @keyword.operator)
+
+; Marks.
+
+[
+  "=="
+  "!="
+  "<"
+  "<="
+  ">"
+  ">="
+  "??"
+  "+"
+  "-"
+  "*"
+  "/"
+  "%"
+  "="
+  "+="
+  "=>"
+  "|"
+] @operator
+
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @punctuation.bracket
+
+[
+  ","
+  ":"
+  ";"
+  "."
+] @punctuation.delimiter

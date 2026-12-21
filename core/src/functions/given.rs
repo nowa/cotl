@@ -1,0 +1,99 @@
+//! What one use of a function is given: its arguments in the order of its parameters,
+//! with `none` for one that was left out.
+
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::functions::Function;
+use crate::value::{List, Record, Text, Value};
+
+/// The arguments of one use of a function.
+pub(crate) struct Given<'a> {
+    pub(super) function: &'static Function,
+    pub(super) args: &'a [Value],
+}
+
+impl<'a> Given<'a> {
+    /// The argument at a place. One that may be left out, and was, is `none`.
+    pub(super) fn value(&self, at: usize) -> &'a Value {
+        const NONE: &Value = &Value::None;
+        self.args.get(at).unwrap_or(NONE)
+    }
+
+    /// The failure of an argument that is of a kind which the function does not take:
+    /// `` `split` takes a text as `sep`, and this is an int ``.
+    #[cold]
+    pub(super) fn wrong(&self, at: usize, takes: &str) -> Box<Failure> {
+        let param = self.function.params.get(at).map_or("", |param| param.name);
+        let place = if self.function.params.len() > 1 {
+            format!(" as `{param}`")
+        } else {
+            String::new()
+        };
+        crate::failure::wrong_kind(
+            &[self.value(at)],
+            format!(
+                "`{}` takes {takes}{place}, and this is {}",
+                self.function.name,
+                self.value(at).kind().with_article()
+            ),
+        )
+    }
+
+    /// A failure of the function, with its name before the message.
+    #[cold]
+    pub(super) fn fail(&self, code: FailureCode, message: &str) -> Box<Failure> {
+        Failure::new(code, format!("`{}`: {message}", self.function.name))
+    }
+
+    pub(super) fn text(&self, at: usize) -> Fallible<&'a Text> {
+        match self.value(at) {
+            Value::Text(text) => Ok(text),
+            _ => Err(self.wrong(at, "a text")),
+        }
+    }
+
+    pub(super) fn list(&self, at: usize) -> Fallible<&'a List> {
+        match self.value(at) {
+            Value::List(list) => Ok(list),
+            _ => Err(self.wrong(at, "a list")),
+        }
+    }
+
+    pub(super) fn record(&self, at: usize) -> Fallible<&'a Record> {
+        match self.value(at) {
+            Value::Record(record) => Ok(record),
+            _ => Err(self.wrong(at, "a record")),
+        }
+    }
+
+    pub(super) fn int(&self, at: usize) -> Fallible<i64> {
+        match self.value(at) {
+            Value::Int(int) => Ok(*int),
+            _ => Err(self.wrong(at, "an int")),
+        }
+    }
+
+    /// A text that may be left out.
+    pub(super) fn may_text(&self, at: usize) -> Fallible<Option<&'a Text>> {
+        match self.value(at) {
+            Value::None => Ok(None),
+            _ => self.text(at).map(Some),
+        }
+    }
+
+    /// An int that may be left out.
+    pub(super) fn may_int(&self, at: usize) -> Fallible<Option<i64>> {
+        match self.value(at) {
+            Value::None => Ok(None),
+            _ => self.int(at).map(Some),
+        }
+    }
+}
+
+/// Puts one more value into a list that a function builds: it is counted, and the list
+/// must not get longer than a list may be.
+pub(super) fn push(values: &mut Vec<Value>, value: Value, work: &mut Work) -> Fallible<()> {
+    work.list_fits(values.len() + 1)?;
+    work.count(1)?;
+    values.push(value);
+    Ok(())
+}

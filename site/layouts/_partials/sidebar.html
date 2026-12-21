@@ -1,0 +1,25 @@
+<aside class="docs-sidebar" aria-label="Documentation">
+  {{- range site.Params.sections }}
+    {{- with site.GetPage . }}
+      <div class="sidebar-group">
+        <a class="sidebar-heading" href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
+        <ul class="sidebar-list">
+          <li>
+            <a href="{{ .RelPermalink }}"{{ if eq $.RelPermalink .RelPermalink }} aria-current="page"{{ end }}>
+              {{ if eq site.Language.Lang "zh" }}概览{{ else }}Overview{{ end }}
+            </a>
+          </li>
+          {{- $pages := .RegularPages.ByWeight }}
+          {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end }}
+          {{- range $p := $pages }}
+            <li>
+              <a href="{{ $p.RelPermalink }}"{{ if eq $.RelPermalink $p.RelPermalink }} aria-current="page"{{ end }}>
+                {{- with $p.Params.rfc }}RFC {{ printf "%04d" . }}: {{ end }}{{ $p.LinkTitle -}}
+              </a>
+            </li>
+          {{- end }}
+        </ul>
+      </div>
+    {{- end }}
+  {{- end }}
+</aside>

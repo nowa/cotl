@@ -1,0 +1,512 @@
+==================
+A step ends with its line, or at a semicolon
+==================
+
+action a() {
+  one 1
+  two 2; three 3
+  four
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word))
+        (number))
+      (call
+        (name
+          (word))
+        (number))
+      (call
+        (name
+          (word))
+        (number))
+      (call
+        (name
+          (word))))))
+
+==================
+The last end of a block may be left out
+==================
+
+action a() { one; two }
+action b() { one 1 }
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)))
+      (call
+        (name
+          (word)))))
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word))
+        (number)))))
+
+==================
+A line that begins with an operator goes on the line above
+==================
+
+let a = 1
+  + 2
+  * 3
+let b = x
+  ?? y
+let c = p
+  and q
+  or r
+let d = name
+  starts "a"
+let e = n
+  in [1, 2]
+let f = n
+  == 1
+
+---
+
+(file
+  (let
+    (word)
+    (sum
+      (number)
+      (product
+        (number)
+        (number))))
+  (let
+    (word)
+    (default
+      (name
+        (word))
+      (name
+        (word))))
+  (let
+    (word)
+    (or
+      (and
+        (name
+          (word))
+        (name
+          (word)))
+      (name
+        (word))))
+  (let
+    (word)
+    (test
+      (name
+        (word))
+      (text)))
+  (let
+    (word)
+    (test
+      (name
+        (word))
+      (list
+        (number)
+        (number))))
+  (let
+    (word)
+    (test
+      (name
+        (word))
+      (number))))
+
+==================
+A value goes on after an operator and inside brackets
+==================
+
+let a = 1 +
+  2
+let b = [
+  1,
+  2
+]
+let c = f(
+  1,
+  2
+)
+
+---
+
+(file
+  (let
+    (word)
+    (sum
+      (number)
+      (number)))
+  (let
+    (word)
+    (list
+      (number)
+      (number)))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (number)
+      (number))))
+
+==================
+A line that begins with a minus or with not is a new one
+==================
+
+fn f(x) =
+  let y = x
+  -y
+fn g(x) =
+  let y = x
+  not y
+
+---
+
+(file
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (let
+      (word)
+      (name
+        (word)))
+    (negative
+      (name
+        (word))))
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (let
+      (word)
+      (name
+        (word)))
+    (not
+      (name
+        (word)))))
+
+==================
+A call goes on over the lines of its parts
+==================
+
+action a() {
+  proc.run "make"
+    folder = "build"
+    quiet=true
+    retry 2 wait 1s
+    each target in targets
+    where target != "all"
+    take 3
+    concurrent 2
+    as out
+    else { fail failed }
+  proc.run "next"
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)
+          (word))
+        (text)
+        (argument
+          (word)
+          (text))
+        (argument
+          (word)
+          (true))
+        (retry
+          (number)
+          (duration))
+        (each
+          (word)
+          (name
+            (word))
+          (where
+            (test
+              (name
+                (word))
+              (text)))
+          (take
+            (number))
+          (at_once
+            (number)))
+        (as
+          (word))
+        (else
+          (block
+            (fail
+              (name
+                (word))))))
+      (call
+        (name
+          (word)
+          (word))
+        (text)))))
+
+==================
+A comment between the lines of a call
+==================
+
+action a() {
+  proc.run "make" # the first
+    # the second
+    retry 2
+    # the third
+    each target in targets
+  proc.run "next"
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)
+          (word))
+        (text)
+        (comment)
+        (comment)
+        (retry
+          (number))
+        (comment)
+        (each
+          (word)
+          (name
+            (word))))
+      (call
+        (name
+          (word)
+          (word))
+        (text)))))
+
+==================
+A line that begins with take is a step where no each is above it
+==================
+
+action a() {
+  one each x in xs
+  take 3
+  two 2
+  take 3
+  parallel 4
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word))
+        (each
+          (word)
+          (name
+            (word))
+          (take
+            (number))))
+      (call
+        (name
+          (word))
+        (number))
+      (call
+        (name
+          (word))
+        (number))
+      (call
+        (name
+          (word))
+        (number)))))
+
+==================
+An else on the next line belongs to the step above
+==================
+
+action a() {
+  if x {
+    one
+  }
+  else if y {
+    two
+  }
+  else {
+    three
+  }
+  wait until done up to 5s
+  else pass
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (if
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word))))
+        (if
+          (name
+            (word))
+          (block
+            (call
+              (name
+                (word))))
+          (block
+            (call
+              (name
+                (word))))))
+      (wait
+        (name
+          (word))
+        (duration)
+        (else)))))
+
+==================
+A bracket at the head of a line begins a value of its own
+==================
+
+fn f(x) =
+  let y = g
+  [x]
+fn h(x) =
+  let y = g
+  (x)
+
+---
+
+(file
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (let
+      (word)
+      (name
+        (word)))
+    (list
+      (name
+        (word))))
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (let
+      (word)
+      (name
+        (word)))
+    (round
+      (name
+        (word)))))
+
+==================
+A let at the head of a value ends with its line inside brackets
+==================
+
+let a = (
+  let b = 1
+  let c = 2; b + c
+)
+
+---
+
+(file
+  (let
+    (word)
+    (round
+      (let
+        (word)
+        (number))
+      (let
+        (word)
+        (number))
+      (sum
+        (name
+          (word))
+        (name
+          (word))))))
+
+==================
+Semicolons and empty lines between items
+==================
+
+;
+let a = 1;;
+
+let b = 2
+
+# a comment
+
+let c = 3;
+let d = 4
+
+---
+
+(file
+  (let
+    (word)
+    (number))
+  (let
+    (word)
+    (number))
+  (comment)
+  (let
+    (word)
+    (number))
+  (let
+    (word)
+    (number)))
+
+==================
+Line ends of two characters, and the mark at the head of a file
+==================
+
+﻿let a = 1
+let b = 2
+
+---
+
+(file
+  (let
+    (word)
+    (number))
+  (let
+    (word)
+    (number)))

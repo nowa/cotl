@@ -1,0 +1,1078 @@
+//! The first part of the reader: the bytes of a file become tokens.
+//!
+//! A token knows where it stands and whether it begins its line, which is all that the
+//! grammar asks of lines (RFC 0017, "The language: its text"). Texts are read here, with
+//! their escapes, and a text with values becomes the tokens of its parts.
+
+use crate::finding::{Code, Found, Kept, Level};
+use crate::span::Span;
+
+/// A mark of the language, or one of another language that a finding names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// `==`
+    Equal,
+    /// `!=`
+    NotEqual,
+    /// `<`
+    Less,
+    /// `<=`
+    LessEqual,
+    /// `>`
+    Greater,
+    /// `>=`
+    GreaterEqual,
+    /// `??`
+    Default,
+    /// `=>`
+    Arrow,
+    /// `=`
+    Is,
+    /// `+=`
+    Add,
+    /// `-=`, `*=`, `/=` or `%=`, which the language does not have: the operator before `=`.
+    Other(u8),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    /// `(`
+    RoundOpen,
+    /// `)`
+    RoundClose,
+    /// `[`
+    SquareOpen,
+    /// `]`
+    SquareClose,
+    /// `{`
+    CurlyOpen,
+    /// `}`
+    CurlyClose,
+    Comma,
+    Colon,
+    Semicolon,
+    Dot,
+    /// `|`, between the texts of a type.
+    Bar,
+    /// `&&`, which is `and`.
+    AndAnd,
+    /// `||`, which is `or`.
+    OrOr,
+    /// `!`, which is `not`.
+    Bang,
+}
+
+/// What a token is. A word is not yet a word of the language or a name: the grammar
+/// says that by its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Word,
+    /// A number without a point.
+    Int,
+    /// A number with a point.
+    Num,
+    /// A number with its unit directly after it.
+    Duration,
+    /// A text in quotes, read: the number of its text in [`Lexed::texts`].
+    Text(u32),
+    /// A pattern, `re` with a text directly after it, as it is written.
+    Pattern(u32),
+    /// `f"`, the start of a text with values.
+    TextOpen,
+    /// A piece of a text with values that is plain text.
+    TextPiece(u32),
+    /// `{` in a text with values: the tokens of a value follow.
+    ValueOpen,
+    /// The `}` that ends such a value.
+    ValueClose,
+    /// The quote that ends a text with values.
+    TextClose,
+    Mark(Mark),
+    /// The end of the file.
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Token {
+    pub(crate) kind: Kind,
+    pub(crate) span: Span,
+    /// The line on which it begins, from 1.
+    pub(crate) line: u32,
+    /// Whether it is the first token of its line. An operator that needs a value before
+    /// it goes on with the line above, and is never the first.
+    pub(crate) first: bool,
+}
+
+/// A line that holds a comment and nothing else.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Comment {
+    /// The line, from 1.
+    pub(crate) line: u32,
+    /// The text after `#`.
+    pub(crate) span: Span,
+}
+
+#[derive(Debug)]
+pub(crate) struct Lexed {
+    /// The tokens, of which the last is [`Kind::End`].
+    pub(crate) tokens: Vec<Token>,
+    pub(crate) texts: Vec<String>,
+    pub(crate) comments: Vec<Comment>,
+    pub(crate) findings: Vec<Found>,
+    /// Whether every error that was found, kept or not, carries its fix: the tokens are
+    /// then those of the text with the fixes put in.
+    pub(crate) whole: bool,
+}
+
+/// The units of a duration, with their length in milliseconds.
+pub(crate) const UNITS: [(&str, i64); 5] = [
+    ("ms", 1),
+    ("s", 1_000),
+    ("m", 60_000),
+    ("h", 3_600_000),
+    ("d", 86_400_000),
+];
+
+/// How deep a text with values may stand inside the value of another.
+const DEPTH: u32 = 64;
+
+impl<'a> Lexer<'a> {
+    fn at_the_start_of(source: &'a str) -> Self {
+        Lexer {
+            source,
+            bytes: source.as_bytes(),
+            at: 0,
+            line: 1,
+            first: true,
+            alone: true,
+            depth: 0,
+            begun: 1,
+            open_left: 8,
+            out: Lexed {
+                tokens: Vec::new(),
+                texts: Vec::new(),
+                comments: Vec::new(),
+                findings: Vec::new(),
+                whole: true,
+            },
+            found: Kept::default(),
+        }
+    }
+}
+
+/// The byte of the `}` that ends a value which the text begins with, as the value of
+/// a text with values ends: braces inside the value are counted, and one inside a
+/// text or after `#` is none. Nothing where the text has no such `}`. The text is
+/// read up to that byte and no further.
+pub(crate) fn closes(source: &str) -> Option<usize> {
+    let mut lexer = Lexer::at_the_start_of(source);
+    lexer.tokens(true).then_some(lexer.at)
+}
+
+pub(crate) fn lex(source: &str) -> Lexed {
+    let mut lexer = Lexer::at_the_start_of(source);
+    // The mark that some editors put at the head of a file of UTF-8.
+    if source.starts_with('\u{feff}') {
+        lexer.at = '\u{feff}'.len_utf8();
+    }
+    lexer.tokens(false);
+    let end = Span::new(source.len(), source.len());
+    let line = lexer.line;
+    lexer.out.tokens.push(Token {
+        kind: Kind::End,
+        span: end,
+        line,
+        first: true,
+    });
+    lexer.out.findings = lexer.found.in_order();
+    lexer.out
+}
+
+struct Lexer<'a> {
+    source: &'a str,
+    bytes: &'a [u8],
+    at: usize,
+    line: u32,
+    /// Whether the next token is the first of its line.
+    first: bool,
+    /// Whether nothing but white space stood on this line so far.
+    alone: bool,
+    depth: u32,
+    /// The line on which the token that is being read began.
+    begun: u32,
+    /// How many more texts without an end the reader goes on after.
+    open_left: u8,
+    out: Lexed,
+    /// The findings, which go into `out` when the text is read.
+    found: Kept,
+}
+
+impl Lexer<'_> {
+    fn peek(&self, ahead: usize) -> u8 {
+        self.bytes.get(self.at + ahead).copied().unwrap_or(0)
+    }
+
+    fn found(&mut self, found: Found) {
+        self.out.whole &= found.level == Level::Warning || found.fix.is_some();
+        self.found.keep(found);
+    }
+
+    fn push(&mut self, kind: Kind, start: usize) {
+        let goes_on = match kind {
+            Kind::Mark(mark) => leads(mark),
+            Kind::Word => {
+                matches!(
+                    &self.source[start..self.at],
+                    "and" | "or" | "in" | "starts" | "ends" | "matches"
+                )
+            }
+            _ => false,
+        };
+        // A text may hold line ends: the token is of the line on which it begins.
+        let (span, line) = (Span::new(start, self.at), self.begun.min(self.line));
+        self.out.tokens.push(Token {
+            kind,
+            span,
+            line,
+            first: self.first && !goes_on,
+        });
+        self.begun = u32::MAX;
+        self.first = false;
+        self.alone = false;
+    }
+
+    fn text(&mut self, text: String) -> u32 {
+        self.out.texts.push(text);
+        self.out.texts.len() as u32 - 1
+    }
+
+    fn line_end(&mut self) {
+        self.at += 1;
+        self.line += 1;
+        self.first = true;
+        self.alone = true;
+    }
+
+    /// Makes tokens to the end of the file, or, inside a text with values, to the `}`
+    /// that ends the value. It says whether it found that `}`.
+    fn tokens(&mut self, inside: bool) -> bool {
+        let mut curly = 0u32;
+        while self.at < self.bytes.len() {
+            let start = self.at;
+            let b = self.bytes[start];
+            self.begun = self.line;
+            match b {
+                b'\n' => self.line_end(),
+                b'\r' if self.returns_alone(0) => self.lone_return(),
+                b' ' | b'\t' | b'\r' => self.at += 1,
+                b'#' => self.comment(),
+                b'"' => self.double(start),
+                b'\'' => self.single(start),
+                b'0'..=b'9' => self.number(start),
+                b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.word(start),
+                b'{' if inside => {
+                    curly += 1;
+                    self.at += 1;
+                    self.push(Kind::Mark(Mark::CurlyOpen), start);
+                }
+                b'}' if inside => {
+                    if curly == 0 {
+                        return true;
+                    }
+                    curly -= 1;
+                    self.at += 1;
+                    self.push(Kind::Mark(Mark::CurlyClose), start);
+                }
+                _ => self.mark(start),
+            }
+        }
+        false
+    }
+
+    /// Whether a carriage return stands `ahead`, with no line feed after it.
+    fn returns_alone(&self, ahead: usize) -> bool {
+        self.peek(ahead) == b'\r' && self.peek(ahead + 1) != b'\n'
+    }
+
+    /// A carriage return that no line feed follows, outside a text in quotes. An
+    /// editor shows the end of a line there: what stood behind it in a comment would
+    /// be shown as a line of steps, which no reader took. So it is told of, and read
+    /// as its fix has it, as the end of the line.
+    fn lone_return(&mut self) {
+        self.found(
+            Found::syntax(
+                Span::new(self.at, self.at + 1),
+                "a carriage return without a line feed ends no line",
+            )
+            .hint("an editor shows the end of a line here")
+            .fix("\n"),
+        );
+        self.line_end();
+    }
+
+    fn comment(&mut self) {
+        let start = self.at + 1;
+        while self.at < self.bytes.len() && self.bytes[self.at] != b'\n' && !self.returns_alone(0) {
+            self.at += 1;
+        }
+        if self.alone {
+            self.out.comments.push(Comment {
+                line: self.line,
+                span: Span::new(start, self.at),
+            });
+        }
+    }
+
+    fn word(&mut self, start: usize) {
+        while matches!(self.peek(0), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_') {
+            self.at += 1;
+        }
+        match (&self.source[start..self.at], self.peek(0)) {
+            ("f", b'"') => self.with_values(start),
+            ("re", b'"' | b'\'') => self.pattern(start),
+            ("f", b'\'') => {
+                let quote = Span::new(self.at, self.at + 1);
+                self.found(
+                    Found::syntax(quote, "a text with values is written in double quotes")
+                        .hint("f\"…\" reads {VALUE}; a text in single quotes is taken as it is"),
+                );
+                self.push(Kind::Word, start);
+            }
+            _ => self.push(Kind::Word, start),
+        }
+    }
+
+    fn number(&mut self, start: usize) {
+        self.digits();
+        let mut kind = Kind::Int;
+        if self.peek(0) == b'.' && self.peek(1).is_ascii_digit() {
+            self.at += 1;
+            self.digits();
+            kind = Kind::Num;
+        }
+        let unit = self.at;
+        while matches!(self.peek(0), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_') {
+            self.at += 1;
+        }
+        let after = &self.source[unit..self.at];
+        if after.is_empty() {
+            self.push(kind, start);
+        } else if UNITS.iter().any(|&(name, _)| name == after) {
+            self.push(Kind::Duration, start);
+        } else {
+            let found = Found::syntax(
+                Span::new(unit, self.at),
+                format!("`{after}` directly after a number is no unit of a duration"),
+            );
+            let found = match after.as_bytes()[0] {
+                b'_' => found.hint("a number is written without `_`: 1000000"),
+                b'e' | b'E' => found.hint("a number is written in decimal, without an exponent"),
+                b'x' | b'b' | b'o' if &self.source[start..unit] == "0" => {
+                    found.hint("a number is written in decimal")
+                }
+                _ => found.hint("the units are ms, s, m, h and d: 200ms, 30s, 10m, 2h, 1d"),
+            };
+            self.found(found);
+            self.at = unit;
+            self.push(kind, start);
+            self.at = unit + after.len();
+        }
+    }
+
+    fn digits(&mut self) {
+        while self.peek(0).is_ascii_digit() {
+            self.at += 1;
+        }
+    }
+
+    /// A text in single quotes, taken as it is.
+    fn single(&mut self, start: usize) {
+        self.at += 1;
+        let from = self.at;
+        let Some(length) = self.source[from..].find('\'') else {
+            return self.open_text(start, 1, "a text in single quotes is not closed");
+        };
+        let text = &self.source[from..from + length];
+        self.line += text.bytes().filter(|&b| b == b'\n').count() as u32;
+        self.at = from + length + 1;
+        if is_raw_escape(text) {
+            self.found(
+                Found::warning(
+                    Code::RawEscape,
+                    Span::new(start, self.at),
+                    format!(
+                        "'{text}' is these characters as they are: single quotes read no backslash"
+                    ),
+                )
+                .hint(format!("\"{text}\", in double quotes, reads the escapes")),
+            );
+        }
+        let text = self.text(text.to_owned());
+        self.push(Kind::Text(text), start);
+    }
+
+    /// A text in double quotes, with its escapes read.
+    fn double(&mut self, start: usize) {
+        self.at += 1;
+        if !self.closes() {
+            return self.open_text(start, 1, "a text in double quotes is not closed");
+        }
+        let mut text = String::new();
+        loop {
+            match self.peek(0) {
+                b'"' => break,
+                b'\\' => self.escape(&mut text),
+                _ => self.character(&mut text),
+            }
+        }
+        self.at += 1;
+        let text = self.text(text);
+        self.push(Kind::Text(text), start);
+    }
+
+    /// Whether the text in double quotes that goes on here has its closing quote.
+    fn closes(&self) -> bool {
+        let mut at = self.at;
+        while at < self.bytes.len() {
+            match self.bytes[at] {
+                b'"' => return true,
+                b'\\' => at += 2,
+                _ => at += 1,
+            }
+        }
+        false
+    }
+
+    /// A text that has no end: the finding stands at its quote, and the reader goes on
+    /// after the line on which it began. A file with several such texts is read no
+    /// further, since each of them was looked for to the end of the file.
+    fn open_text(&mut self, start: usize, quote: usize, message: &str) {
+        self.found(Found::syntax(Span::new(start, start + quote), message));
+        self.at = start
+            + self.source[start..]
+                .find('\n')
+                .unwrap_or(self.source.len() - start);
+        let text = self.text(String::new());
+        self.push(Kind::Text(text), start);
+        self.open_left = self.open_left.saturating_sub(1);
+        if self.open_left == 0 {
+            self.at = self.bytes.len();
+        }
+    }
+
+    /// One character of a text that is no escape, a line end among them.
+    fn character(&mut self, text: &mut String) {
+        let c = self.source[self.at..].chars().next().unwrap_or('\0');
+        if c == '\n' {
+            self.line += 1;
+        }
+        text.push(c);
+        self.at += c.len_utf8().max(1);
+    }
+
+    /// A backslash in a text in double quotes, and what follows it.
+    fn escape(&mut self, text: &mut String) {
+        let start = self.at;
+        self.at += 1;
+        match self.peek(0) {
+            b'"' => text.push('"'),
+            b'\\' => text.push('\\'),
+            b'n' => text.push('\n'),
+            b't' => text.push('\t'),
+            b'u' if self.peek(1) == b'{' => return self.unicode(start, text),
+            b'\n' | b'\r' => {
+                self.found(
+                    Found::syntax(
+                        Span::new(start, start + 1),
+                        "a backslash at the end of a line is no escape",
+                    )
+                    .hint(
+                        "a text goes on over lines as it is written, and \\n is the end of a line",
+                    )
+                    .fix(""),
+                );
+                return;
+            }
+            other => {
+                let shown = self.source[self.at..]
+                    .chars()
+                    .next()
+                    .map_or(String::new(), String::from);
+                let found = Found::syntax(
+                    Span::new(start, self.at + shown.len()),
+                    format!("`\\{shown}` is no escape of a text in double quotes"),
+                );
+                let found = match other {
+                    b'r' => found.fix("\\u{d}"),
+                    b'e' => found.fix("\\u{1b}"),
+                    b'0' if !self.peek(1).is_ascii_digit() => found.fix("\\u{0}"),
+                    b'a' => found.fix("\\u{7}"),
+                    b'\'' | b'{' | b'}' | b'$' | b'`' => found.fix(shown.clone()),
+                    _ => found.hint("the escapes are \\\", \\\\, \\n, \\t and \\u{HEX}"),
+                };
+                self.found(found);
+                // What follows is read as itself, so that the text goes on to its quote.
+                if other != b'"' && self.at < self.bytes.len() {
+                    return self.character(text);
+                }
+                return;
+            }
+        }
+        self.at += 1;
+    }
+
+    /// `\u{HEX}`, with one to six digits.
+    fn unicode(&mut self, start: usize, text: &mut String) {
+        self.at += 2;
+        let digits = self.at;
+        while self.peek(0).is_ascii_hexdigit() {
+            self.at += 1;
+        }
+        let written = &self.source[digits..self.at];
+        let character = u32::from_str_radix(written, 16)
+            .ok()
+            .and_then(char::from_u32);
+        if self.peek(0) == b'}' && (1..=6).contains(&written.len()) && character.is_some() {
+            self.at += 1;
+            text.extend(character);
+        } else {
+            if self.peek(0) == b'}' {
+                self.at += 1;
+            }
+            self.found(
+                Found::syntax(Span::new(start, self.at), "this is no character of Unicode")
+                    .hint("\\u{HEX} takes one to six digits of base 16, as \\u{1b} and \\u{1F600}"),
+            );
+        }
+    }
+
+    /// A pattern: `re` with a text directly after it, taken as it is. A backslash keeps
+    /// the character after it, so a quote after one does not end the pattern.
+    fn pattern(&mut self, start: usize) {
+        let quote = self.peek(0);
+        self.at += 1;
+        let from = self.at;
+        loop {
+            match self.peek(0) {
+                b if b == quote => break,
+                // A carriage return alone is where the line ends, as its fix has it.
+                b'\n' | b'\r' | 0 if self.peek(0) != b'\r' || self.returns_alone(0) => {
+                    self.found(
+                        Found::syntax(
+                            Span::new(start, from),
+                            "a pattern is not closed on its line",
+                        )
+                        .hint("a quote inside a pattern is written with a backslash before it"),
+                    );
+                    let pattern = self.text(self.source[from..self.at].to_owned());
+                    return self.push(Kind::Pattern(pattern), start);
+                }
+                b'\\' if !matches!(self.peek(1), b'\n' | 0) && !self.returns_alone(1) => {
+                    self.at += 1;
+                    self.at += self.source[self.at..]
+                        .chars()
+                        .next()
+                        .map_or(1, char::len_utf8);
+                }
+                _ => {
+                    self.at += self.source[self.at..]
+                        .chars()
+                        .next()
+                        .map_or(1, char::len_utf8)
+                }
+            }
+        }
+        let pattern = self.text(self.source[from..self.at].to_owned());
+        self.at += 1;
+        self.push(Kind::Pattern(pattern), start);
+    }
+
+    /// A text with values: `f` with a text in double quotes directly after it. Its plain
+    /// pieces and the tokens of its values follow one another, between
+    /// [`Kind::TextOpen`] and [`Kind::TextClose`].
+    fn with_values(&mut self, start: usize) {
+        let out = &self.out;
+        let before = (
+            out.tokens.len(),
+            out.texts.len(),
+            self.found.len(),
+            out.comments.len(),
+        );
+        let (line, first) = (self.line, self.first);
+        self.at += 1;
+        if self.pieces(start) {
+            return;
+        }
+        // What was read to the end of the file was no part of this text: it is read again
+        // from the next line.
+        let (tokens, texts, findings, comments) = before;
+        self.out.tokens.truncate(tokens);
+        self.out.texts.truncate(texts);
+        self.found.truncate(findings);
+        self.out.comments.truncate(comments);
+        (self.line, self.first) = (line, first);
+        self.open_text(start, 2, "a text with values is not closed");
+    }
+
+    /// The pieces of a text with values, to its closing quote. It says whether the text
+    /// has one.
+    fn pieces(&mut self, start: usize) -> bool {
+        self.push(Kind::TextOpen, start);
+        let mut piece = String::new();
+        let mut from = self.at;
+        loop {
+            let here = self.at;
+            match (self.peek(0), self.peek(1)) {
+                (0, _) if self.at >= self.bytes.len() => return false,
+                (b'"', _) => break,
+                (b'\\', _) => self.escape(&mut piece),
+                (b'{', b'{') => {
+                    piece.push('{');
+                    self.at += 2;
+                }
+                (b'}', b'}') => {
+                    piece.push('}');
+                    self.at += 2;
+                }
+                (b'}', _) => {
+                    self.found(
+                        Found::syntax(
+                            Span::new(here, here + 1),
+                            "a single `}` in a text with values",
+                        )
+                        .fix("}}"),
+                    );
+                    piece.push('}');
+                    self.at += 1;
+                }
+                (b'{', _) => {
+                    self.piece(&mut piece, from);
+                    self.at += 1;
+                    self.push(Kind::ValueOpen, here);
+                    if self.depth >= DEPTH {
+                        return false;
+                    }
+                    self.depth += 1;
+                    let closed = self.tokens(true);
+                    self.depth -= 1;
+                    if !closed {
+                        return false;
+                    }
+                    self.at += 1;
+                    self.push(Kind::ValueClose, self.at - 1);
+                    from = self.at;
+                }
+                _ => self.character(&mut piece),
+            }
+        }
+        self.piece(&mut piece, from);
+        self.at += 1;
+        self.push(Kind::TextClose, self.at - 1);
+        true
+    }
+
+    /// Ends a plain piece of a text with values, if it holds anything.
+    fn piece(&mut self, piece: &mut String, from: usize) {
+        if !piece.is_empty() {
+            let text = self.text(std::mem::take(piece));
+            let (span, line) = (Span::new(from, self.at), self.line);
+            self.out.tokens.push(Token {
+                kind: Kind::TextPiece(text),
+                span,
+                line,
+                first: false,
+            });
+        }
+    }
+
+    fn mark(&mut self, start: usize) {
+        let two = match (self.peek(0), self.peek(1)) {
+            (b'=', b'=') => Some(Mark::Equal),
+            (b'!', b'=') => Some(Mark::NotEqual),
+            (b'<', b'=') => Some(Mark::LessEqual),
+            (b'>', b'=') => Some(Mark::GreaterEqual),
+            (b'?', b'?') => Some(Mark::Default),
+            (b'=', b'>') => Some(Mark::Arrow),
+            (b'+', b'=') => Some(Mark::Add),
+            (operator @ (b'-' | b'*' | b'/' | b'%'), b'=') => Some(Mark::Other(operator)),
+            (b'&', b'&') => Some(Mark::AndAnd),
+            (b'|', b'|') => Some(Mark::OrOr),
+            _ => None,
+        };
+        if let Some(mark) = two {
+            self.at += 2;
+            return self.push(Kind::Mark(mark), start);
+        }
+        let one = match self.peek(0) {
+            b'<' => Mark::Less,
+            b'>' => Mark::Greater,
+            b'=' => Mark::Is,
+            b'+' => Mark::Plus,
+            b'-' => Mark::Minus,
+            b'*' => Mark::Star,
+            b'/' => Mark::Slash,
+            b'%' => Mark::Percent,
+            b'(' => Mark::RoundOpen,
+            b')' => Mark::RoundClose,
+            b'[' => Mark::SquareOpen,
+            b']' => Mark::SquareClose,
+            b'{' => Mark::CurlyOpen,
+            b'}' => Mark::CurlyClose,
+            b',' => Mark::Comma,
+            b':' => Mark::Colon,
+            b';' => Mark::Semicolon,
+            b'.' => Mark::Dot,
+            b'|' => Mark::Bar,
+            b'!' => Mark::Bang,
+            _ => return self.stray(start),
+        };
+        self.at += 1;
+        self.push(Kind::Mark(one), start);
+    }
+
+    /// A character that begins no token. It is told of and left out.
+    fn stray(&mut self, start: usize) {
+        let c = self.source[start..].chars().next().unwrap_or('\0');
+        self.at += c.len_utf8().max(1);
+        let span = Span::new(start, self.at);
+        let found = if c.is_whitespace() {
+            Found::syntax(
+                span,
+                format!("the space U+{:04X} is not the plain one", c as u32),
+            )
+            .fix(" ")
+        } else if c.is_alphabetic() {
+            Found::syntax(
+                span,
+                format!("`{c}` begins no word: a name is written with a to z, digits and `_`"),
+            )
+            .hint("a text in quotes holds any character")
+        } else {
+            match c {
+                '“' | '”' => {
+                    Found::syntax(span, format!("`{c}` is no quote of the language")).fix("\"")
+                }
+                '‘' | '’' => {
+                    Found::syntax(span, format!("`{c}` is no quote of the language")).fix("'")
+                }
+                '&' => Found::syntax(span, "`&` is no mark of the language")
+                    .hint("`and` joins two conditions"),
+                '?' => Found::syntax(span, "`?` is no mark of the language")
+                    .hint("`a ?? b` gives b when a is none or fails; `if c then a else b` chooses"),
+                '$' => Found::syntax(span, "`$` is no mark of the language")
+                    .hint("a name is read as it is, and f\"{NAME}\" puts its value into a text"),
+                '`' => Found::syntax(span, "a backtick is no quote of the language")
+                    .hint("a text stands in double or single quotes"),
+                '\\' => Found::syntax(span, "a backslash stands only inside a text or a pattern")
+                    .hint("a value goes on to the next line after an operator or inside brackets"),
+                _ if c.is_control() => Found::syntax(
+                    span,
+                    format!("the character U+{:04X} is not of the language", c as u32),
+                ),
+                _ => Found::syntax(span, format!("`{c}` is no mark of the language")),
+            }
+        };
+        self.found(found);
+    }
+}
+
+/// Whether a mark needs a value before it, so that a line which begins with it goes on
+/// with the line above.
+const fn leads(mark: Mark) -> bool {
+    matches!(
+        mark,
+        Mark::Plus
+            | Mark::Star
+            | Mark::Slash
+            | Mark::Percent
+            | Mark::Default
+            | Mark::Equal
+            | Mark::NotEqual
+            | Mark::Less
+            | Mark::LessEqual
+            | Mark::Greater
+            | Mark::GreaterEqual
+            | Mark::AndAnd
+            | Mark::OrOr
+    )
+}
+
+/// Whether a text in single quotes is nothing but `\n` and `\t`.
+fn is_raw_escape(text: &str) -> bool {
+    !text.is_empty()
+        && text.len().is_multiple_of(2)
+        && text
+            .as_bytes()
+            .chunks(2)
+            .all(|pair| pair == b"\\n" || pair == b"\\t")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(source: &str) -> Vec<Kind> {
+        let lexed = lex(source);
+        assert!(lexed.findings.is_empty(), "{:?}", lexed.findings);
+        lexed.tokens.iter().map(|token| token.kind).collect()
+    }
+
+    fn messages(source: &str) -> Vec<String> {
+        lex(source)
+            .findings
+            .into_iter()
+            .map(|found| found.message)
+            .collect()
+    }
+
+    #[test]
+    fn words_numbers_and_marks() {
+        use Kind::*;
+        assert_eq!(
+            kinds("let n = 12 + 0.5 ?? 30s"),
+            [
+                Word,
+                Word,
+                Mark(super::Mark::Is),
+                Int,
+                Mark(super::Mark::Plus),
+                Num,
+                Mark(super::Mark::Default),
+                Duration,
+                End
+            ]
+        );
+        assert_eq!(
+            kinds("a.b[0] != 1.5h"),
+            [
+                Word,
+                Mark(super::Mark::Dot),
+                Word,
+                Mark(super::Mark::SquareOpen),
+                Int,
+                Mark(super::Mark::SquareClose),
+                Mark(super::Mark::NotEqual),
+                Duration,
+                End
+            ]
+        );
+    }
+
+    #[test]
+    fn a_token_knows_whether_it_begins_its_line() {
+        let lexed = lex("a\n  + b\n- c # said\n# alone\nand d");
+        let firsts: Vec<bool> = lexed.tokens.iter().map(|token| token.first).collect();
+        // a, +, b, -, c, and, d, the end: `+` and `and` go on with the line above.
+        assert_eq!(
+            firsts,
+            [true, false, false, true, false, false, false, true]
+        );
+        assert_eq!(lexed.comments.len(), 1);
+        assert_eq!(lexed.comments[0].line, 4);
+        assert_eq!(
+            lexed.comments[0]
+                .span
+                .of("a\n  + b\n- c # said\n# alone\nand d"),
+            " alone"
+        );
+    }
+
+    #[test]
+    fn a_carriage_return_ends_a_line_only_with_its_line_feed() {
+        let alone = "a carriage return without a line feed ends no line";
+        // Before a line feed it is a part of the end of the line.
+        assert_eq!(
+            messages("let a = 1\r\n# said\r\nlet p = re\"a\"\r\nlet b = 2\r\n"),
+            [""; 0]
+        );
+        // Inside a text in quotes it is a character of the text.
+        assert_eq!(messages("let a = \"x\ry\"\nlet b = 'x\ry'\n"), [""; 0]);
+        // Alone, an editor shows a line where the language has none: behind a comment
+        // that would be a line of steps that no reader takes. It is told of where it
+        // stands, with the line feed as its fix, and the text is read as the fix has
+        // it: the tokens, their lines and the comments are those of the fixed text.
+        for (text, at) in [
+            ("# said\rlet b = 2\n", &[6][..]),
+            ("let a = 1\rlet b = 2\n", &[9]),
+            ("let a = 1 # said\r", &[16]),
+            ("let a = 1\r", &[9]),
+            ("let a = f\"{b\r}\"\n", &[12]),
+            ("let a = [1,\r2]\r\n", &[11]),
+            ("# a\r# b\r\n\r\rlet c = 1\n", &[3, 9, 10]),
+            // What the fuzzer found: two lines in an editor, one comment for the reader.
+            ("\r#!/usr/bin/\r#!/u|sr/bin/env -S env -S co", &[0, 12]),
+        ] {
+            let lexed = lex(text);
+            assert!(lexed.whole, "{text:?}");
+            let found: Vec<_> = lexed
+                .findings
+                .iter()
+                .map(|found| (found.span, found.message.as_str(), found.fix.as_deref()))
+                .collect();
+            let wanted: Vec<_> = at
+                .iter()
+                .map(|&at| (Span::new(at, at + 1), alone, Some("\n")))
+                .collect();
+            assert_eq!(found, wanted, "{text:?}");
+            let mut fixed = text.as_bytes().to_vec();
+            for &at in at {
+                fixed[at] = b'\n';
+            }
+            let fixed = lex(std::str::from_utf8(&fixed).unwrap());
+            assert!(fixed.findings.is_empty(), "{text:?}");
+            let tokens = |lexed: &Lexed| -> Vec<_> {
+                let tokens = lexed.tokens.iter();
+                tokens
+                    .map(|token| (token.kind, token.span, token.line, token.first))
+                    .collect()
+            };
+            assert_eq!(tokens(&lexed), tokens(&fixed), "{text:?}");
+            let comments = |lexed: &Lexed| -> Vec<_> {
+                let comments = lexed.comments.iter();
+                comments
+                    .map(|comment| (comment.line, comment.span))
+                    .collect()
+            };
+            assert_eq!(comments(&lexed), comments(&fixed), "{text:?}");
+        }
+        // A pattern ends on its line, and so before a carriage return that is alone.
+        let closed = "a pattern is not closed on its line";
+        assert_eq!(messages("let p = re\"a\rb\"\n")[..2], [closed, alone]);
+        assert_eq!(messages("let p = re\"a\\\rb\"\n")[..2], [closed, alone]);
+        assert_eq!(
+            messages("let p = re\"a\nb\"\n")[0],
+            messages("let p = re\"a\rb\"\n")[0]
+        );
+    }
+
+    #[test]
+    fn texts_are_read() {
+        let lexed = lex(r#""a\"b\\\n\t\u{1F600}" 'c:\n' re"\"hi\"" re'a\'b'"#);
+        assert!(lexed.findings.is_empty(), "{:?}", lexed.findings);
+        assert_eq!(
+            lexed.texts,
+            ["a\"b\\\n\t\u{1F600}", "c:\\n", "\\\"hi\\\"", "a\\'b"]
+        );
+        assert_eq!(
+            lexed
+                .tokens
+                .iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            [
+                Kind::Text(0),
+                Kind::Text(1),
+                Kind::Pattern(2),
+                Kind::Pattern(3),
+                Kind::End
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_with_values_is_its_pieces() {
+        use Kind::*;
+        let lexed = lex(r#"f"{len(job)} of {{job}} in {join(xs, ", ")}""#);
+        assert!(lexed.findings.is_empty(), "{:?}", lexed.findings);
+        assert_eq!(lexed.texts, [" of {job} in ", ", "]);
+        assert_eq!(
+            lexed
+                .tokens
+                .iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            [
+                TextOpen,
+                ValueOpen,
+                Word,
+                Mark(super::Mark::RoundOpen),
+                Word,
+                Mark(super::Mark::RoundClose),
+                ValueClose,
+                TextPiece(0),
+                ValueOpen,
+                Word,
+                Mark(super::Mark::RoundOpen),
+                Word,
+                Mark(super::Mark::Comma),
+                Text(1),
+                Mark(super::Mark::RoundClose),
+                ValueClose,
+                TextClose,
+                End
+            ]
+        );
+    }
+
+    #[test]
+    fn a_record_inside_a_text_with_values_keeps_its_braces() {
+        use Kind::*;
+        assert_eq!(
+            kinds(r#"f"{ {a: 1}.a }""#),
+            [
+                TextOpen,
+                ValueOpen,
+                Mark(super::Mark::CurlyOpen),
+                Word,
+                Mark(super::Mark::Colon),
+                Int,
+                Mark(super::Mark::CurlyClose),
+                Mark(super::Mark::Dot),
+                Word,
+                ValueClose,
+                TextClose,
+                End
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_not_of_the_language_is_told() {
+        assert_eq!(
+            messages("10min"),
+            ["`min` directly after a number is no unit of a duration"]
+        );
+        assert_eq!(
+            messages(r#""a\rb""#),
+            ["`\\r` is no escape of a text in double quotes"]
+        );
+        assert_eq!(lex(r#""a\rb""#).findings[0].fix.as_deref(), Some("\\u{d}"));
+        assert_eq!(lex(r#""a\rb""#).texts, ["arb"]);
+        assert_eq!(messages("'open"), ["a text in single quotes is not closed"]);
+        assert_eq!(
+            messages("\"open\nlet a = 1"),
+            ["a text in double quotes is not closed"]
+        );
+        assert_eq!(messages("a ? b"), ["`?` is no mark of the language"]);
+        assert_eq!(
+            messages("a\u{a0}b"),
+            ["the space U+00A0 is not the plain one"]
+        );
+        assert_eq!(
+            messages(r#"f"a } b""#),
+            ["a single `}` in a text with values"]
+        );
+        assert_eq!(messages(r#"f"a {b""#).len(), 1);
+        assert_eq!(
+            messages(r#""\u{110000}""#),
+            ["this is no character of Unicode"]
+        );
+    }
+
+    #[test]
+    fn a_text_of_nothing_but_escapes_in_single_quotes_is_warned_of() {
+        let lexed = lex(r"join(job, '\n') + '\d+' + 'C:\new'");
+        assert_eq!(lexed.findings.len(), 1);
+        assert_eq!(lexed.findings[0].code, Code::RawEscape);
+        assert_eq!(lexed.findings[0].span.of(r"join(job, '\n')"), r"'\n'");
+    }
+
+    #[test]
+    fn an_open_text_ends_with_its_line() {
+        let lexed = lex("let a = \"open\nlet b = 2\n");
+        // let a = "", let b = 2, the end.
+        assert_eq!(lexed.tokens.len(), 9);
+        assert!(lexed.tokens[4].first);
+    }
+}

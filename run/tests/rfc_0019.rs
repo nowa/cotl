@@ -1,0 +1,129 @@
+//! RFC 0019 as a test: the place that the specification writes is the place of this
+//! host, and the rules that it shows for a plain source are read there with nothing
+//! found. So the place as data and the specification cannot part unseen.
+
+use cotl_core::{Files, Place, Used, check_file};
+
+const RFC_0019: &str = include_str!("../../docs/en/rfcs/0019-cotl-serve-a-host-for-rules.md");
+
+/// The blocks of a page that are fenced as a kind, each with the line on which it
+/// begins.
+fn blocks(page: &str, kind: &str) -> Vec<(usize, String)> {
+    let fence = format!("```{kind}");
+    let mut blocks = Vec::new();
+    let mut open: Option<(usize, String)> = None;
+    for (at, line) in page.lines().enumerate() {
+        match &mut open {
+            None if line == fence => open = Some((at + 2, String::new())),
+            None => {}
+            Some(_) if line == "```" => blocks.extend(open.take()),
+            Some((_, text)) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    blocks
+}
+
+struct NoFiles;
+
+impl Files for NoFiles {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+        Err(format!("no file `{path}`"))
+    }
+}
+
+#[test]
+fn the_place_of_the_specification_is_the_place_of_the_host() {
+    let written = blocks(RFC_0019, "json");
+    let [(_, place)] = written.as_slice() else {
+        panic!("the specification writes one place: {}", written.len());
+    };
+    let written = Place::from_json(place).expect("the place of the specification");
+    let ours = Place::from_json(cotl_run::SERVE).expect("the place of the host");
+    assert_eq!(written, ours);
+    assert_eq!(written.name(), "serve");
+    assert_eq!(written.level(), 2);
+}
+
+#[test]
+fn the_rules_of_a_plain_source_are_read_at_the_place() {
+    // The blocks whose rules name the event of a plain source, with that name.
+    let mut read = 0;
+    for (line, block) in blocks(RFC_0019, "text") {
+        let names = ["journal", "build"];
+        let Some(name) = names
+            .into_iter()
+            .find(|name| block.contains(&format!("on {name} ")))
+        else {
+            continue;
+        };
+        let pack = cotl_run::lines_pack(name).expect("a name of an event");
+        let host =
+            cotl_run::host_of_rules(None, Some(&pack), false).expect("the place with a source");
+        let found = check_file("rules.cotl", &block, &host, &mut NoFiles);
+        assert!(
+            found.is_empty(),
+            "the block at line {line}: {found:#?}\n{block}"
+        );
+        read += 1;
+    }
+    // The number is written down, so that a block that is passed over is seen.
+    assert_eq!(read, 2);
+}
+
+#[test]
+fn a_plain_source_gives_one_event_beside_those_of_the_clock() {
+    let pack = cotl_run::lines_pack("build.done").expect("a name with a dot");
+    let host = cotl_run::host_of_rules(None, Some(&pack), false).expect("the place with a source");
+    assert!(host.event_named("build.done").is_some());
+    assert!(host.event_named("clock.tick").is_some());
+    assert!(host.event_named("clock.at").is_some());
+    assert!(!host.event_named("build.done").unwrap().takes_answers());
+    // Without a source, the place has the events of the clock alone.
+    let alone = cotl_run::host_of_rules(None, None, false).expect("the place");
+    assert!(alone.event_named("build.done").is_none());
+    // A name of the host's own packs is no name for the lines of a source, and
+    // neither is one that is no name.
+    let clock = cotl_run::lines_pack("clock.tick").expect("a name");
+    assert!(cotl_run::host_of_rules(None, Some(&clock), false).is_err());
+    for name in [
+        "",
+        "Build",
+        "build..done",
+        "build.",
+        "9lives",
+        "a b",
+        "a\"b",
+    ] {
+        assert!(cotl_run::lines_pack(name).is_err(), "{name}");
+    }
+    // A place of a file may be of level 3 and leave the limits of work out, and
+    // may mount no more.
+    let wide = r#"{"place": "wide", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+                   "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path"], "parallel": 64,
+                   "limits": {"text": 67108864, "list": 1000000}}"#;
+    assert!(cotl_run::host_of_rules(Some(wide), Some(&pack), false).is_ok());
+    let keeps = wide.replace("\"parallel\": 64", "\"parallel\": 64, \"keeps\": true");
+    let why = cotl_run::host_of_rules(Some(&keeps), None, false).expect_err("a place that keeps");
+    assert!(why.contains("--state FOLDER"), "{why}");
+    // With a folder to keep in, the place keeps, whatever its file says of that.
+    for place in [wide, keeps.as_str()] {
+        let host = cotl_run::host_of_rules(Some(place), None, true).expect("a place that keeps");
+        assert!(
+            cotl_core::check("keep count = 0\n", &host)
+                .iter()
+                .all(|finding| !finding.is_error())
+        );
+    }
+    let host = cotl_run::host_of_rules(None, None, true).expect("the place that keeps");
+    assert!(
+        cotl_core::check("keep count = 0\n", &host)
+            .iter()
+            .all(|finding| !finding.is_error())
+    );
+    let more = wide.replace("\"script.path\"", "\"script.*\"");
+    let why = cotl_run::host_of_rules(Some(&more), None, false).expect_err("a place with more");
+    assert!(why.contains("it mounts `script.fail`"), "{why}");
+}

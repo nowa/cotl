@@ -1,0 +1,492 @@
+# cotl on one page
+
+This page is the whole of the language. The names of facts, actions and events are not on it:
+they come from the program that runs a file, the host. `cotl guide run` and `cotl guide serve`
+are the pages of the two hosts of this tool, and `cotl describe place run` lists every name
+of one.
+
+`cotl check FILE` reads a file and says what is wrong in it, with the line, a code and often
+the fix. A name that neither this page nor the host's has, and that the file does not give, is
+an error there, before anything runs. `cotl check --fix FILE` puts the fixes of the errors
+into the file and reads it again; the fix of a warning it leaves to the writer, since a file
+with warnings alone runs, and the fix would change what it does. `cotl fmt FILE` writes a
+file in the one layout of the language: how far each line stands in, and the spaces within
+it. The lines stay as they were written, and so the file says what it said.
+
+A block of these pages that is marked `cotl` is a whole file that `cotl check FILE` accepts,
+with no option. After the mark, `file=NAME` is the name under which the page speaks of the
+file. A block marked `text` shows forms, a command line, or what the tool prints.
+
+A file holds actions, functions, named values, kept values, rules and examples, and may use
+other files. Comments begin with `#`.
+
+These words are never names: `and`, `or`, `not`, `in`, `if`, `then`, `else`, `for`, `where`,
+`let`, `as`, `when`, `gives`, `starts`, `ends`, `matches`, `true`, `false`, `none`, `retry`.
+Only a field may be called so: `event.as`, `{if: 1}`. A name is letters `a` to `z` and `A` to
+`Z`, digits and `_`.
+
+## Two sorts of thing
+
+- A **value** is computed and changes nothing: `folder`, `len(xs) > 2`, `lower(name)`.
+  A function, and a fact that takes arguments, is called with brackets: `f(a, b)`.
+- A **step** does something through an action. An action is written as a command, without
+  brackets and without commas: `file.copy from=a to=b`.
+
+A value never uses an action, and a step never stands inside a value. So an action cannot be
+called inside an argument, an `if` or a `let`: do the step, name what it gave with `as`, and
+use that name.
+
+## Values
+
+```text
+"a text, with \n \t \" \\ \u{1F600}"     'taken as it is: no backslash is read'
+f"a text with {name} and {len(xs) + 1} inside"     # only a text with f before it reads { }; {{ is a brace
+re"^git\s+push"                                    # a pattern, for matches and the functions re.*
+12   0.5   true   false   none   200ms   30s   10m   2h   1d
+[1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
+a + b   a - b   a * b   a / b   a % b      # + also joins two texts or two lists; / gives a num
+a == b   a != b   a < b   a <= b   a > b   a >= b
+a and b   a or b   not a                   # `a or b` is a when a holds, else b
+x in xs   x not in xs    # an element of a list, a key of a record, a part of a text
+t starts "ab"   t ends ".rs"   words starts ["git", "push"]
+t matches "*.env"        # a pattern with stars: * is any run without /, ** any run, ? one character but /
+t matches re"\bgh\s+pr"  # a pattern found anywhere in t
+a ?? b                   # b when a is none, or when the data has not got what a asks for
+if c then a else b
+
+any x in xs where cond      all x in xs where cond      count x in xs where cond
+first x in xs where cond    # the first such x; it fails when there is none
+[expr for x in xs where cond take n]    # a new list; `where cond` and `take n` may be left out
+```
+
+- A value holds when it is not `none`, `false`, 0, an empty text, an empty list or an empty
+  record.
+- An `int` and a `num` are two kinds that compare by their size: `1 == 1.0`. A text is never
+  equal to a number. `/` of two numbers always gives a `num`: write `int(a / b)` for a whole
+  one. `%` has the sign of what it divides by.
+- A time less a time is a duration. A time or a duration may be moved by a duration, and a
+  duration multiplied or divided by a number.
+- A text in braces of an `f"…"`, `text(x)` and `join` write a value in one way: a whole `num`
+  with its point, `3.0`, a duration as `90m`, a time as RFC 3339. A list, a record and `none`
+  are not written so: `json.text(x)` writes them.
+- A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`. It is no value: it is written
+  where it is used, on the right of `matches` or as an argument of `re.find`, `re.all` and
+  `re.replace`. It has no group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no
+  `\1`: match more widely and test what was found with `where`, or take a part as a group.
+- There is no method on a value: it is `split(t, ",")`, never `t.split(",")`.
+
+```cotl
+example 7 / 2 gives 3.5
+example int(7 / 2) gives 3
+example -1 % 5 gives 4
+example "ab" + "c" gives "abc"
+example [1] + [2] gives [1, 2]
+example 90m + 30m gives 2h
+example 2h / 30m gives 4.0
+example "b" in "abc" gives true
+example "k" in {k: 1} gives true
+example [1, 2, 3][-1] gives 3
+example "src/a.rs" matches "src/*.rs" gives true
+example "src/x/a.rs" matches "src/*.rs" gives false
+example "src/x/a.rs" matches "src/**" gives true
+example "git push -f" matches re"\bpush\b" gives true
+example "" or "none given" gives "none given"
+example 0 and 5 gives 0
+example 1 == 1.0 gives true
+example "10" == 10 gives false
+example f"{1 + 1} of {3.0}" gives "2 of 3.0"
+example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
+example count x in [1, 2, 3] where x > 1 gives 2
+example first x in [1, 2, 3] where x > 1 gives 2
+example if 1 > 2 then "a" else "b" gives "b"
+```
+
+### Lines
+
+A value goes on to the next line only where it is not complete: after an operator or a comma,
+inside brackets of any kind, and where the next line begins with `+`, `*`, `/`, `%`, `??`,
+`and`, `or` or a comparison. A line that begins with `-` or `not` is a new one. The value of a
+function, and a value in round brackets, may begin with names for its parts, each on its own
+line:
+
+```cotl
+fn total(rows) =
+  let paid = [r for r in rows where r.paid]
+  sum([r.amount for r in paid])
+
+example total([{paid: true, amount: 2}, {paid: false, amount: 5}]) gives 2
+```
+
+### What fails, and `??`
+
+A value that cannot be computed **fails**, with a code:
+
+```text
+not_there     a field, a place or an element that is not there; a part of none; none given to
+              an operation or a function that takes none; a file that is not there
+bad_input     a text that a function could not read: as a number, as JSON, as a time
+wrong_kind    a kind of value that the operation or the function does not take
+out_of_range  a division by 0; a number past its range
+refused       the host refused it
+limit         a limit was reached
+```
+
+`a ?? b` gives `b` where `a` is `none`, and where `a` fails with `not_there` or `bad_input`:
+the data has not got what was asked for. Every other failure is still a failure. So `??` is
+for a field that may be missing and a text that may be no number, and it hides no mistake of
+kind. Beside `+`, `-`, `*`, `/` or `%` it needs brackets: `(a ?? 0) + 1`, or `a ?? (b + 1)`.
+
+The `when` of a rule that fails does not hold, and the host says so. An `if` and a `where`
+are no such conditions: where their value fails, the step or the value fails with it. Write
+`??` where the data may lack what is asked: `if (r.count ?? 0) > 2`.
+
+```cotl
+example {a: 1}.b ?? 0 gives 0
+example {a: {b: none}}.a.b.c ?? "x" gives "x"
+example int("x") ?? -1 gives -1
+example (none ?? 2) + 1 gives 3
+example json.parse("{") ?? {} gives {}
+```
+
+### A function given to a function
+
+A function is no value: no name holds one. Where a function of the list below takes one, it is
+written in its place as `NAME => VALUE`, the value for each thing that it is handed under that
+name:
+
+```cotl
+example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
+example sort(["b", "a"], down=true) gives ["b", "a"]
+example max([{n: 2}, {n: 5}], by="n") gives {n: 5}
+example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
+```
+
+## Functions that are always there
+
+```text
+len(x)  kind(x)  bool(x)  text(x)  int(x)  num(x)  round(x, digits?)  abs(x)
+lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+slice(x, from, to?)      # a part of a text or a list; a place past an end is that end
+min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+keys(r)  values(r)  merge(r1, r2)
+entries(r)               # a list of {key, value}, to go through a record
+group(list, by)          # a list of {key, items}
+                         # `by` is the name of a field, as "user.id", or x => VALUE
+path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, q?)  path.normal(p)
+path.ancestors(p)        # the folders above p, the nearest first
+path.within(p, root)  path.relative(p, root)
+shell.words(t)           # one command line as its words, with the quotes read
+shell.calls(t)           # a command line as a list of {program, words, text}; it fails unless
+                         # t is only plain calls joined by && || ; |
+shell.seen(t)            # every call that is written in t, however t is built; it never fails
+shell.flag(call, long, short?)     # whether an option of a call is given, as --force, or f in -rf
+shell.option(call, long, short?)   # its value, as main in --base main or --base=main, or none
+shell.options(call, long, short?)  # every value of an option that is given several times
+json.parse(t)  json.text(x, indent?)
+re.find(t, re)           # {text, groups} of the first match; it fails when there is none
+re.all(t, re)            # a list of those
+re.replace(t, re, new)   # new is a text, or m => VALUE, with m as {text, groups}
+time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
+```
+
+- An argument marked `?` may be left out, and may be given by its name: `sort(xs, down=true)`.
+- `kind(x)` is `"none"`, `"bool"`, `"int"`, `"num"`, `"text"`, `"duration"`, `"time"`, `"list"`
+  or `"record"`.
+- `text(x)` takes no `none`, no list and no record. `int` and `num` fail with `bad_input` on a
+  text that is no number, and `int` cuts a `num` at its point.
+- `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`.
+- `min` and `max` fail on an empty list, and `first` when it finds nothing: both with
+  `not_there`, which `??` takes. `sum([])` is 0.
+- A time has the fields `year`, `month`, `day`, `hour`, `minute`, `second` and `weekday`, 1
+  for Monday.
+- `path.join` takes two paths, or a list of paths where there are more:
+  `path.join([root, "profiles", name])`. A path that begins at `/` stands in place of those
+  before it.
+- `cotl describe function NAME` says more of one.
+
+```cotl
+example split("a,b", ",") gives ["a", "b"]
+example join(["a", 1], "-") gives "a-1"
+example slice([1, 2, 3], 1) gives [2, 3]
+example slice("abcdef", 0, 2) gives "ab"
+example range(3) gives [0, 1, 2]
+example entries({a: 1}) gives [{key: "a", value: 1}]
+example group([{k: "x", n: 1}, {k: "x", n: 2}], "k") gives [{key: "x", items: [{k: "x", n: 1}, {k: "x", n: 2}]}]
+example path.join("a", "b.txt") gives "a/b.txt"
+example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
+example path.stem("a/b.tar.gz") gives "b.tar"
+example path.ext("a/b.tar.gz") gives "gz"
+example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
+example json.text({a: [1, none]}) gives "{\"a\": [1, null]}"
+example re.find("v12", re"v(\d+)").groups gives ["12"]
+example max([]) ?? 0 gives 0
+```
+
+## Steps
+
+```text
+ACTION [VALUE] [NAME=VALUE ...] [retry N [wait 2s]] [each NAME in LIST ...] [as NAME] [else { STEPS } | else pass]
+let NAME = VALUE                    # a name for a value, to the end of its block
+set NAME = VALUE                    # a new value for a name that let, as or keep gave
+set NAME += VALUE                   # set NAME = NAME + VALUE: a number added, a text or a list with more at its end
+set NAME[KEY] = VALUE               # a new value at one place of a list or a record; also set NAME.FIELD = VALUE
+if VALUE { } else if VALUE { } else { }
+for NAME in VALUE [where VALUE] [take N] { }      # break ends the for, continue its turn
+while VALUE { }                     # for as long as the value holds; break and continue as in a for
+wait 10s
+wait until VALUE up to 5m [else { STEPS } | else pass]   # fails with "timeout" at the limit
+defer { STEPS }                     # put off until the block it stands in is left
+return VALUE                        # ends the action as done, and gives the value
+stop                                # ends the whole run as done
+fail "why"                          # ends the run as failed
+```
+
+- A block is the steps between `{` and `}`. A step ends at the end of its line, or at `;`.
+- An action takes its arguments by name. The one argument that the host's page writes first,
+  without `=`, may be written without its name, first: `out.print "done"`. An argument is a
+  whole value: `out.print a + b` prints one text.
+- A call may go on over lines that begin with one of its parts: an argument (`NAME=`),
+  `retry`, `each` or `as`. An `else` may also begin a line.
+- The parts of a call stand in one order: arguments, `retry`, `each`, `as`, `else`.
+- `as NAME` names what the action gave, to the end of its block.
+- At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail`
+  and `defer` are the language's words, so an action with such a name cannot be used in a step.
+- `set` changes its name and nothing else: a value that was given to another name or to a call
+  before stays as it was. A parameter is not set: give it a new name with `let`.
+  `set seen[k] = v` adds the field `k` to a record that has none, and fails for a place of a
+  list that is not there. `set seen[k] += 1` fails when `k` is not there. Only `+=` is written
+  so: for another operator write `set n = n - 1`.
+- `for` goes through a list that is there, which is computed once. With `take N` it ends after
+  N turns. `while` is for work whose end no list gives: pages that are asked for until one
+  comes empty. A number of tries is written with `retry`, and a wait for something with
+  `wait until … up to`.
+- **A for over lines.** A fact that the host's page marks as a stream gives its elements one at
+  a time, as they come, and the whole is never held: `for line in file.lines(path) { }`. Such
+  a fact stands only there, after the `in` of a `for` among steps: not in a value, not in a
+  `fn`, not in a `defer`.
+
+```cotl
+action main(folder = ".") {
+  let sizes = {}
+  for name in file.list(folder) where name ends ".log" {
+    let size = file.stat(path.join(folder, name)).size
+    if size == 0 { continue }
+    set sizes[name] = size
+  }
+  for entry in entries(sizes) {
+    out.print f"{entry.key}: {entry.value} bytes"
+  }
+}
+```
+
+### A step that fails
+
+- A step that fails ends the run, as failed, unless `else` follows it. Inside `else { }` the
+  failure is the record `failed`, with `code`, `message`, `result`, what the action gave if it
+  gave anything, and `final`, whether the same call would fail again. `else pass` goes on, and
+  the name of `as` is then `none`. No `else` takes a failure with the code `limit`.
+- `retry N` uses the action again when it fails, up to N more times, and `wait D` lets that
+  time pass before each of them. Then `else` has its turn. N is any value that gives a whole
+  number of 0 or more. A failure that is final is not tried again.
+- `fail` takes a text, or a record with `code` and `message`: `fail failed` inside an `else`
+  passes the failure on as it came.
+- `defer { }` is written right after the step that it undoes. Its steps are done when the
+  block is left, however it is left: at its end, by `break`, `continue`, `return`, `stop` or
+  `fail`, or when a step fails. Of several, the last is done first. Inside it there is no
+  `wait`, no `return`, no `stop` and no other `defer`.
+- There is no `try` and no `catch`: `else` after the step, and `defer`.
+
+```cotl
+action main(tries: int = 2) {
+  proc.read ["git", "status", "--porcelain"] as changes
+  if changes != "" { fail "commit the changes first" }
+  file.temp dir=true as scratch
+  defer { out.print f"{scratch} goes with the run" }
+  proc.run ["make", "build"] folder=script.dir
+    retry tries wait 10s
+    else {
+      out.error f"the build failed: {failed.code}: {failed.message}"
+      fail failed
+    }
+  proc.read ["git", "describe", "--tags"] as tag else pass
+  out.print f"built {tag ?? "without a tag"}"
+}
+```
+
+### A call for each element
+
+`ACTION ARGUMENTS each X in LIST` uses the action once for each element, and the arguments may
+read `X`. `where VALUE` and `take N` may follow the list, and then `concurrent N` or
+`parallel N`: N uses go on at a time. Without either, they follow one another. `as NAME` names
+the list of what the uses gave, in the order of the list. A `retry` before the `each` is of
+each use. The `each` may begin a line of its own, after the call.
+
+- `concurrent N` is for uses that wait: for a program, for the network. The uses are of the
+  run and take turns at their steps.
+- `parallel N` is for uses that compute. A use of an action of the file is then apart from the
+  run: it has its arguments and nothing else of the run, and may be done on another core. Such
+  an action reaches nothing that the host's page marks as of the run, as the standard input
+  and a started program. Where it must, write `concurrent`.
+- When a use fails, no further use begins, those that go on are awaited, and the step fails
+  with the failure of the first element in the list that failed.
+- A line that begins with `for` is a loop of its own, with a block. What has several steps for
+  each element is an action of the file, used with `each`.
+
+```cotl
+action main(files: list) {
+  proc.run ["gzip", "-k", f] each f in files where f ends ".log" parallel 4
+  proc.read ["wc", "-l", f]
+    each f in files concurrent 8
+    as counts
+  _report f each f in files
+  out.print f"{len(counts)} files counted"
+}
+
+action _report(log) {
+  out.print f"{log}: {file.stat(log).size} bytes"
+}
+```
+
+## The other things a file may hold
+
+```text
+place serve lines NAME              # where the file is read, for a file that is no script: its first line
+use "lib/git.cotl" as git           # another file of cotl: its functions as git.root(), its named values as
+                                    # git.main, and its actions as git.tag "v2"
+let NAME = VALUE                    # a named value of the file
+fn NAME(a, b) = VALUE               # a function of yours: one value
+fn NAME(a, b: int = 3) { STEPS }    # or steps that only compute, with return
+keep NAME = VALUE                   # a value that the host keeps between runs; set NAME = ...
+action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+example VALUE gives VALUE           # checked when the file is read
+example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts given
+```
+
+- `place` says where the file is read, and so which names it has. It is the first line of the
+  file that is neither empty nor a comment, and has that line to itself. `place run` is a
+  script, and a file without the line is read as one, so a script needs none. A file of rules
+  says `place serve` with its source after it: `lines NAME`, or `pack "FILE"`, by a path from
+  the folder of the file. `place "FILE"` names the file of a place. With the line, `cotl
+  check FILE` and an editor read the file where its host does. A command line that says
+  otherwise than the line is an error of the file, `not_here`: neither wins.
+- `use` stands at the head of the file, after `place` and before its other items. Its path is taken from the
+  folder of the file, and may lead above it with `..`. A name of the other file that begins
+  with `_` is not taken. The other file is read with its examples: an error in it, and an
+  example of it that does not hold, is an error of the file that uses it.
+- A `fn` gives a value and changes nothing. After `=` it is one value. With a block it is the
+  steps that only compute: `let`, `set` of its own names, `if`, `for`, `while`, `break`,
+  `continue`, `return` and `fail`. It uses no action and waits for nothing. What does one of
+  those is an action. A parameter of a `fn` without a type takes any value.
+- An action of yours is used like the host's: its first parameter may be written without its
+  name, the others by name, as `NAME 1 b=2`. An action whose name begins with `_` is the
+  file's own: nothing outside the file can use it. The comment lines directly above an action
+  are its description. It gives what `return` gives.
+- The types of a parameter are `text` (for an action, when none is written), `int`, `num`,
+  `bool`, `list`, `record`, or texts with `|` between them. One with `=` may be left out, and
+  one whose value after `=` is `none` also takes `none`.
+- `keep` is for a host that keeps, and is an error elsewhere. Its value is written alone: it
+  names no fact and nothing of the file.
+
+```cotl
+# The number of times that each word stands in a text.
+fn counts(t) {
+  let seen = {}
+  for w in split(lower(t)) {
+    set seen[w] = (seen[w] ?? 0) + 1
+  }
+  return seen
+}
+example counts("a b a") gives {a: 2, b: 1}
+```
+
+### Examples
+
+An example is checked when the file is read, and a file with one that does not hold is not
+run. `example VALUE gives VALUE` computes both and compares them. After an action or a rule, an
+example with a record gives what the run is given, each under its name: the arguments, the
+facts, what an action gives, and `event` for a rule. Then it says what must follow: a list is
+the names of the host's actions that are used, in order, and any other value is what the run
+returns. An action of the file is not in that list, and what it uses is. No action is used in
+an example, and no time is waited.
+
+```cotl
+# Says whether the folder is a crate.
+action is_crate(folder) { return file.exists(path.join(folder, "Cargo.toml")) }
+example {folder: "/srv/app", file: {exists: true}} gives true
+
+# Builds what the folder holds.
+action build(folder) {
+  proc.read ["git", "rev-parse", "HEAD"] folder=folder as commit
+  proc.run ["make", f"COMMIT={commit}"] folder=folder
+}
+example {folder: "/srv/app", proc: {read: "abc"}} gives ["proc.read", "proc.run"]
+```
+
+## Rules
+
+A rule says what sets it off, when it applies, and what follows. A host that has events lists
+them on its page; what an event carries is read under the name `event`. A file of rules says
+its place in its first line.
+
+```text
+on EVENT ["ASKED FOR"] [, EVENT ...] [held 2m] [every 15m] [mode restart] [when VALUE] { STEPS }
+on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of the event's answers
+```
+
+- The modifiers stand before `when`, and `when` before the block or `=>`.
+- A `when` that fails does not hold: a rule that reads a field which is not there is not set
+  off.
+- `held D` lets the rule wait until its `when` has held for that long, and `every D` does the
+  steps again for as long as it holds. Both need a `when`.
+- `mode` says what happens when the rule is set off while a run of it goes on: `single` (the
+  default: nothing), `restart` (that run is ended and a new one begins), `queue N` (the new
+  run waits its turn, and N may wait), `parallel N` (N go on beside one another).
+- An event that takes an answer names its answers on the host's page. In a rule each is
+  written as a function is, `deny("why")`. A rule answers with `=>` or with `return`; a run
+  that ends without `return` has answered nothing.
+- Several rules of one event are each set off.
+
+```cotl
+place serve lines door
+
+keep opened = 0
+
+on door held 5m when event.state == "open" {
+  set opened += 1
+  proc.run ["notify-send", f"the door is open: {opened} times now"]
+}
+example {event: {state: "open"}, opened: 2} gives ["proc.run"]
+example {event: {state: "closed"}} gives []
+```
+
+## Levels
+
+A place of a host takes the language at a level. At level 3, which `cotl run` has, every form
+of this page is there. Whether a place has events and whether it keeps is its own: `cotl run`
+has neither, so a rule and a `keep` are errors there. At level 2, which `cotl serve` has
+unless its place says 3, every run ends by its form: there is no `while`, no `for` over a
+stream, and no function or action that reaches itself, by any chain. A host may also set
+limits on the work of a run and on the number of its calls.
+
+## Words of other languages
+
+The checker refuses these, and its finding says what to write. The last is a warning, since
+such a text may be meant as it stands:
+
+```text
+&&  ||  !            and  or  not
+null  nil            none
+True  False          true  false
+elif                 else if
+def  function        fn
+n += 1               set n += 1
+n -= 1               set n = n - 1
+name()               name               # a fact or an action without arguments has no brackets
+t.split(",")         split(t, ",")
+0 <= x < 10          0 <= x and x < 10
+{[k]: v}             {(k): v}
+[x for x in xs if c] [x for x in xs where c]
+try / catch          else { } after the step, and defer { }
+"{name}"             f"{name}"          # a text reads { } only with f before it
+```

@@ -1,0 +1,17 @@
+//! The hash tables of this crate.
+//!
+//! A table of the standard library draws the keys of its hashes at random, so that no one
+//! can write names that all fall in one place of it. The fuzzer's build fixes them
+//! (`--cfg fuzzing`): the same input then goes the same way through each table and
+//! reaches the same code each time. So the crate names its tables by this one, and
+//! `clippy.toml` beside `Cargo.toml` refuses the names of the standard library.
+
+/// The keys that the hashes of a table are made with.
+#[cfg(not(fuzzing))]
+pub(crate) type Keys = std::hash::RandomState;
+#[cfg(fuzzing)]
+pub(crate) type Keys = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+
+/// A table from keys to values.
+#[allow(clippy::disallowed_types)]
+pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, Keys>;

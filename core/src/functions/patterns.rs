@@ -1,0 +1,174 @@
+//! What is done with a pattern: `a matches re"…"`, `re.find`, `re.all` and `re.replace`.
+//!
+//! A pattern is no value, so these are not in the table by which the other functions
+//! are run: what runs a file holds each pattern that the file writes, read once, and
+//! hands it over here.
+
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::ops;
+use crate::pattern::{Found, Pattern};
+use crate::time::Zone;
+use crate::value::{List, Record, Text, Value};
+
+fn text_of<'a>(value: &'a Value, what: &str) -> Fallible<&'a Text> {
+    match value {
+        Value::Text(text) => Ok(text),
+        other => Err(crate::failure::wrong_kind(
+            &[other],
+            format!(
+                "{what} takes a text, and this is {}",
+                other.kind().with_article()
+            ),
+        )),
+    }
+}
+
+/// `a matches re"…"`: whether the pattern is found anywhere in the text.
+pub fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<bool> {
+    pattern.found(text_of(text, "`matches`")?.as_str(), work)
+}
+
+/// A match as a value: `{text, groups}`, with `none` for a group that took no part.
+fn match_value(
+    found: &Found,
+    text: &str,
+    pattern: &Pattern,
+    names: &(Text, Text),
+    work: &mut Work,
+) -> Fallible<Value> {
+    work.make_text(found.end - found.start)?;
+    work.make_list(pattern.groups())?;
+    let mut groups = Vec::with_capacity(pattern.groups());
+    for number in 1..=pattern.groups() {
+        groups.push(match found.group(text, number) {
+            Some(group) => {
+                work.through_text(group.len())?;
+                Value::text(group)
+            }
+            None => Value::None,
+        });
+    }
+    let mut record = Record::default();
+    record.set(names.0.clone(), Value::text(&text[found.start..found.end]));
+    record.set(names.1.clone(), Value::list(groups));
+    Ok(Value::Record(record))
+}
+
+fn names() -> (Text, Text) {
+    (Text::new("text"), Text::new("groups"))
+}
+
+/// `re.find(t, re)`: `{text, groups}` of the first match. It fails without one.
+pub fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
+    let text = text_of(text, "`re.find`")?.as_str();
+    match pattern.first_in(text, work)? {
+        Some(found) => match_value(&found, text, pattern, &names(), work),
+        None => Err(Failure::new(
+            FailureCode::NotThere,
+            "`re.find`: the pattern is not found in the text",
+        )),
+    }
+}
+
+/// The matches of a pattern in a text, found once and kept in their order. `re.all`
+/// gives them as values, and `re.replace` with a function gives each of them to the
+/// function and then puts what the function gave where the match stood: the text is
+/// gone through once for both.
+#[derive(Debug)]
+pub struct Matches(Vec<Found>);
+
+impl Matches {
+    /// Every match of the pattern in the text.
+    pub fn of(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Self> {
+        let text = text_of(text, "a pattern")?.as_str();
+        pattern.all_in(text, true, work).map(Self)
+    }
+
+    /// The matches as a list of `{text, groups}`. The text and the pattern are those
+    /// that the matches were found with.
+    pub fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
+        let text = text_of(text, "a pattern")?.as_str();
+        let names = names();
+        let mut all = Vec::with_capacity(self.0.len());
+        for found in &self.0 {
+            all.push(match_value(found, text, pattern, &names, work)?);
+        }
+        Ok(Value::list(all))
+    }
+}
+
+/// `re.all(t, re)`: `{text, groups}` of every match, one after another.
+pub fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
+    Matches::of(text, pattern, work)?.values(text, pattern, work)
+}
+
+/// The text with each match replaced by what `new` gives for it.
+fn replaced(
+    text: &str,
+    matches: &[Found],
+    work: &mut Work,
+    mut new: impl FnMut(usize, &mut String) -> Fallible<()>,
+) -> Fallible<Value> {
+    let mut made = String::new();
+    let mut at = 0;
+    for (number, found) in matches.iter().enumerate() {
+        // A match of another text may stand where this text has no character.
+        let (Some(before), true) = (text.get(at..found.start), text.is_char_boundary(found.end))
+        else {
+            return Err(Failure::new(
+                FailureCode::WrongKind,
+                "`re.replace`: the matches are of another text",
+            ));
+        };
+        made.push_str(before);
+        new(number, &mut made)?;
+        work.text_fits(made.len())?;
+        at = found.end;
+    }
+    made.push_str(&text[at..]);
+    work.make_text(made.len())?;
+    Ok(Value::text(made))
+}
+
+/// `re.replace(t, re, new)` with a text: the text with every match replaced by it, as
+/// it is. What a group took is put in with a function: `m => m.groups[0]`.
+pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value> {
+    let text = text_of(text, "`re.replace`")?.as_str();
+    let Value::Text(new) = new else {
+        return Err(crate::failure::wrong_kind(
+            &[new],
+            format!(
+                "`re.replace` takes a text or a function as `new`, and this is {}",
+                new.kind().with_article()
+            ),
+        ));
+    };
+    let matches = pattern.all_in(text, false, work)?;
+    replaced(text, &matches, work, |_, made| {
+        made.push_str(new.as_str());
+        Ok(())
+    })
+}
+
+/// `re.replace(t, re, m => VALUE)`: the text with every match replaced by what the
+/// function gave for it, written as `text` writes it. `new` holds that for each match,
+/// in their order: what runs a file finds the matches, computes `new` from their
+/// values, and hands both over here.
+pub fn replace_each(
+    text: &Value,
+    matches: &Matches,
+    new: &List,
+    zone: &dyn Zone,
+    work: &mut Work,
+) -> Fallible<Value> {
+    let text = text_of(text, "`re.replace`")?.as_str();
+    if new.len() != matches.0.len() {
+        return Err(Failure::new(
+            FailureCode::WrongKind,
+            "`re.replace`: there is not one text for each match",
+        ));
+    }
+    replaced(text, &matches.0, work, |number, made| {
+        ops::show(&new.as_slice()[number], zone, made)
+    })
+}

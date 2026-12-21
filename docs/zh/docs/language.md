@@ -1,0 +1,217 @@
+---
+title: "一页读完 cotl 语言规范"
+linkTitle: "单页语言规范"
+weight: 10
+description: "浓缩于单页的 cotl 完整语法、数据类型、内置函数、步骤控制流、事件规则与内联示例参考——人类工程师与 AI Agent 均可即读即写。"
+---
+
+本页涵盖 `cotl` 语言本身的全部语法与内置函数。具体事实（Fact）、动作（Action）与事件（Event）的名称不在语言内核中，而由运行文件的宿主（Host）提供：[`cotl run`](../hosts/run.md) 与 [`cotl serve`](../hosts/serve.md) 是官方内置的两个宿主，执行 `cotl describe place run` 可打印指定挂载点开放的全部名称。
+
+`cotl check FILE` 在不执行任何外部操作的前提下读取文件，输出带行号、错误码与修复建议的诊断结果；`cotl check --fix FILE` 自动写入确定性语法修复；`cotl fmt FILE` 将代码排版为全语言唯一的规范格式。
+
+一份 `.cotl` 文件可包含动作（`action`）、纯函数（`fn`）、具名值（`let`）、持久状态（`keep`）、事件规则（`on`）与示例断言（`example`），并可通过 `use` 引入其他文件。注释以 `#` 开头。
+
+保留字（仅可作为记录字段名使用，如 `event.as` 或 `{if: 1}`）：
+`and`、`or`、`not`、`in`、`if`、`then`、`else`、`for`、`where`、`let`、`as`、`when`、`gives`、`starts`、`ends`、`matches`、`true`、`false`、`none`、`retry`。
+
+## 两类正交构造
+
+- **值（Value）** 只做纯计算，不产生任何外部副作用：`folder`、`len(xs) > 2`、`lower(name)`。函数与带参事实均使用圆括号调用：`f(a, b)`。
+- **步骤（Step）** 调用动作改变外部世界，像命令行一样书写，不加圆括号与逗号：`file.copy from=a to=b`。
+
+值中绝不能调用动作，步骤也绝不能嵌在值内部：先执行步骤并用 `as name` 绑定结果，再在后续表达式中读取 `name`。
+
+## 值与表达式
+
+```text
+"支持转义 \n \t \" \\ \u{1F600}"          '原始字符串：不解析反斜杠'
+f"内插值 {name} 与 {len(xs) + 1}"        # {{ 与 }} 表示字面花括号
+re"^git\s+push"                          # RE2 正则字面量，用于 matches 与 re.*
+12   0.5   true   false   none   200ms   30s   10m   2h   1d
+[1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
+a + b   a - b   a * b   a / b   a % b    # + 亦可拼接字符串或列表；/ 总是返回浮点数 num
+a == b   a != b   a < b   a <= b   a > b   a >= b
+a and b   a or b   not a                 # a 为真值时 `a or b` 返回 a，否则返回 b
+x in xs   x not in xs                    # 列表成员、记录键名或子串判断
+t starts "ab"   t ends ".rs"   words starts ["git", "push"]
+t matches "*.env"                        # 通配符：* 不跨 /，** 跨目录，? 单字符
+t matches re"\bgh\s+pr"                  # 正则子串匹配
+a ?? b                                   # 当 a 为 none 或触发 not_there / bad_input 时取 b
+if c then a else b
+
+any x in xs where cond      all x in xs where cond      count x in xs where cond
+first x in xs where cond                 # 未找到时触发 not_there
+[expr for x in xs where cond take n]
+```
+
+```cotl
+example 7 / 2 gives 3.5
+example int(7 / 2) gives 3
+example -1 % 5 gives 4
+example "ab" + "c" gives "abc"
+example [1] + [2] gives [1, 2]
+example 90m + 30m gives 2h
+example 2h / 30m gives 4.0
+example "src/a.rs" matches "src/*.rs" gives true
+example "src/x/a.rs" matches "src/**" gives true
+example "git push -f" matches re"\bpush\b" gives true
+example "" or "none given" gives "none given"
+example 1 == 1.0 gives true
+example "10" == 10 gives false
+example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
+example count x in [1, 2, 3] where x > 1 gives 2
+```
+
+### 求值失败码与 `??` 运算符
+
+```text
+not_there     字段、下标、元素或文件不存在；向不接受 none 的运算传入了 none
+bad_input     字符串无法解析为数字、JSON 或 RFC 3339 时间
+wrong_kind    值的数据类型与运算要求不符
+out_of_range  除以 0 或整数越界
+refused       宿主拒绝该读取请求
+limit         超出步数、调用次数或体积上限
+```
+
+`a ?? b` 仅在 `a` 为 `none` 或因缺失/格式问题触发 `not_there`、`bad_input` 时回退至 `b`；类型错误（`wrong_kind`）或资源超限（`limit`）不会被掩盖。
+
+```cotl
+example {a: 1}.b ?? 0 gives 0
+example int("x") ?? -1 gives -1
+example (none ?? 2) + 1 gives 3
+example json.parse("{") ?? {} gives {}
+```
+
+### 内置函数调用处的内联投影表达式
+
+函数不是一等公民值，因此调用图始终静态透明。内置排序、分组与正则替换函数支持在调用参数位置直接书写 `x => VALUE`：
+
+```cotl
+example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
+example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
+```
+
+## 标准内置函数全集
+
+```text
+len(x)  kind(x)  bool(x)  text(x)  int(x)  num(x)  round(x, digits?)  abs(x)
+lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+slice(x, from, to?)
+min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+keys(r)  values(r)  merge(r1, r2)  entries(r)  group(list, by)
+path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, q?)  path.normal(p)
+path.ancestors(p)  path.within(p, root)  path.relative(p, root)
+shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
+json.parse(t)  json.text(x, indent?)
+re.find(t, re)  re.all(t, re)  re.replace(t, re, new)
+time.parse(t)  time.text(time)
+```
+
+```cotl
+example entries({a: 1}) gives [{key: "a", value: 1}]
+example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
+example path.stem("a/b.tar.gz") gives "b.tar"
+example path.ext("a/b.tar.gz") gives "gz"
+example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
+example re.find("v12", re"v(\d+)").groups gives ["12"]
+```
+
+## 步骤、失败重试、延迟清理与并发批处理
+
+```text
+ACTION [VALUE] [NAME=VALUE ...] [retry N [wait 2s]] [each NAME in LIST ...] [as NAME] [else { STEPS } | else pass]
+let NAME = VALUE
+set NAME = VALUE   |   set NAME += VALUE   |   set NAME[KEY] = VALUE   |   set NAME.FIELD = VALUE
+if VALUE { } else if VALUE { } else { }
+for NAME in VALUE [where VALUE] [take N] { }
+while VALUE { }                             # 仅 Level 3 允许
+wait 10s
+wait until VALUE up to 5m [else { STEPS } | else pass]
+defer { STEPS }                             # 离开所在代码块时按后进先出顺序必跑
+return VALUE   |   stop   |   fail "why"
+```
+
+```cotl
+action main(tries: int = 2) {
+  proc.read ["git", "status", "--porcelain"] as changes
+  if changes != "" { fail "commit the changes first" }
+  file.temp dir=true as scratch
+  defer { out.print f"{scratch} goes with the run" }
+  proc.run ["make", "build"] folder=script.dir
+    retry tries wait 10s
+    else {
+      out.error f"the build failed: {failed.code}: {failed.message}"
+      fail failed
+    }
+  proc.read ["git", "describe", "--tags"] as tag else pass
+  out.print f"built {tag ?? "without a tag"}"
+}
+```
+
+按元素批量执行动作支持 `concurrent N`（同一运行内协作式并发等待 I/O）与 `parallel N`（跨多核独立并行）：
+
+```cotl
+action main(files: list) {
+  proc.run ["gzip", "-k", f] each f in files where f ends ".log" parallel 4
+  proc.read ["wc", "-l", f] each f in files concurrent 8 as counts
+  out.print f"{len(counts)} files counted"
+}
+```
+
+## 顶层声明、内联示例断言与事件规则
+
+```text
+place serve lines NAME
+use "lib/git.cotl" as git
+let NAME = VALUE
+fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
+keep NAME = VALUE
+action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
+on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
+on EVENT [when VALUE] => VALUE
+```
+
+```cotl
+# 纯计算函数内部可使用局部变量与循环，对外无任何副作用。
+fn counts(t) {
+  let seen = {}
+  for w in split(lower(t)) {
+    set seen[w] = (seen[w] ?? 0) + 1
+  }
+  return seen
+}
+example counts("a b a") gives {a: 2, b: 1}
+```
+
+紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
+
+```cotl
+place serve lines door
+
+keep opened = 0
+
+on door held 5m when event.state == "open" {
+  set opened += 1
+  proc.run ["notify-send", f"the door is open: {opened} times now"]
+}
+example {event: {state: "open"}, opened: 2} gives ["proc.run"]
+example {event: {state: "closed"}} gives []
+```
+
+## 跨语言惯用写法的自动纠偏
+
+当用户或大模型误写出其他语言的语法时，`cotl check --fix` 会直接给出精准提示并自动修复：
+
+```text
+&&  ||  !            ->  and  or  not
+null  nil            ->  none
+True  False          ->  true  false
+elif                 ->  else if
+def  function        ->  fn
+n += 1               ->  set n += 1
+t.split(",")         ->  split(t, ",")
+[x for x in xs if c] ->  [x for x in xs where c]
+"{name}"             ->  f"{name}"   （警告提示）
+```

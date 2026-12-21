@@ -1,0 +1,130 @@
+//! Files of steps that are made from the grammar by a number, and what must hold of
+//! every run of them: it ends, with everything that it asked answered; each block does
+//! what it put off once; and what the run gives does not turn on the order in which a
+//! host answers.
+
+use super::*;
+
+use cotl_made::steps::{Holds, file_of};
+
+/// How many files a test makes: so many, or as many as `COTL_STORM` says, for a
+/// longer run than that of every day.
+fn files(every_day: u64) -> u64 {
+    let asked = std::env::var("COTL_STORM").ok();
+    asked
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(every_day)
+}
+
+/// How often each block that began was tidied: the lines of `begin N` and of `tidy N`,
+/// each sorted.
+fn begun_and_tidied(asked: &[String]) -> (Vec<&str>, Vec<&str>) {
+    let named = |before: &str| {
+        let mut names: Vec<&str> = asked
+            .iter()
+            .filter_map(|line| line.strip_prefix(before))
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    (named(r#"say text="begin "#), named(r#"say text="tidy "#))
+}
+
+/// What a run of `main` asked of a host that answers in an order which a number
+/// fixes, and that ends the run after so many answers where it is told to.
+fn stormed(source: &str, limits: &str, order: u64, ends_after: Option<usize>) -> (Ran, usize) {
+    let loaded = loaded(source, limits);
+    // The run is done by the engine and by the reference beside it, and the two are
+    // held against each other, in a build with optimizations as in one without.
+    let mut run = (loaded.start_checked("main", Record::default())).expect("`main`");
+    let mut desk = Desk::default();
+    let begun = run.go(None, &mut desk, &Ahead(0));
+    let first = First::Mixed(order);
+    let (how, most) = overlaps_until(&mut desk, &mut run, begun, first, ends_after);
+    let ran = Ran {
+        asked: desk.asked,
+        how,
+        units: run.units(),
+        calls: run.calls(),
+    };
+    (ran, most)
+}
+
+#[test]
+fn files_made_from_the_grammar_end_and_tidy() {
+    let wide = ", \"parallel\": 4";
+    for seed in 0..files(400) {
+        for holds in [Holds::Sure, Holds::Failing, Holds::Any] {
+            let source = file_of(seed, holds);
+            let what = |more: &str| format!("{holds:?} {seed} {more}\n{source}");
+            // With a host that answers each thing before it goes on.
+            let after = ran_at(&source, wide, "main", &[]);
+            let (begun, tidied) = begun_and_tidied(&after.asked);
+            assert_eq!(begun, tidied, "{}", what("one after another"));
+            for order in 0..3 {
+                // With answers in any order.
+                let (ran, most) = stormed(&source, wide, order, None);
+                let (begun, tidied) = begun_and_tidied(&ran.asked);
+                assert_eq!(begun, tidied, "{}", what("in any order"));
+                assert!(most <= 4, "{}", what("in any order"));
+                if holds != Holds::Any {
+                    assert_eq!(ran.how, after.how, "{}", what("in any order"));
+                }
+                if holds == Holds::Sure {
+                    let counts = (ran.units, ran.calls);
+                    assert_eq!(counts, (after.units, after.calls), "{}", what("counts"));
+                }
+                // With a host that ends the run after some answers: from then on
+                // nothing is asked but deferred steps, and that streams be let go.
+                let after_some = Some((seed as usize + order as usize * 7) % 12);
+                let (ran, _) = stormed(&source, wide, order, after_some);
+                let (begun, tidied) = begun_and_tidied(&ran.asked);
+                assert_eq!(begun, tidied, "{}", what("ended"));
+                let end = ran.asked.iter().position(|line| line == "end");
+                for line in &ran.asked[end.map_or(ran.asked.len(), |end| end + 1)..] {
+                    let line = line.strip_prefix("-> ").unwrap_or(line);
+                    assert!(
+                        line.starts_with(r#"say text="tidy "#) || line.starts_with("close s"),
+                        "{}",
+                        what(&format!("ended, and then asked `{line}`"))
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn files_made_from_the_grammar_at_their_limits() {
+    for seed in 0..files(600) {
+        let source = file_of(seed, Holds::Any);
+        // Few calls and few units, so that a run reaches them at any of its steps.
+        let (calls, units) = (2 + seed % 37, 10 + seed * 7 % 400);
+        for (limits, calls) in [
+            (
+                format!(", \"parallel\": 8, \"calls\": {calls}"),
+                Some(calls),
+            ),
+            (format!(", \"parallel\": 8, \"units\": {units}"), None),
+            (
+                format!(", \"parallel\": 2, \"units\": {units}, \"calls\": {calls}"),
+                Some(calls),
+            ),
+        ] {
+            for order in 0..6 {
+                let what = format!("{seed} {order} {limits}\n{source}");
+                let (ran, _) = stormed(&source, &limits, order, None);
+                // A run makes no more calls than its place lets, and a tenth beside
+                // them for what it put off.
+                if let Some(calls) = calls {
+                    assert!(ran.calls <= calls + calls.div_ceil(10), "{what}");
+                }
+                // A block that began is tidied, once, unless the run reached a limit.
+                let (begun, tidied) = begun_and_tidied(&ran.asked);
+                if !ran.how.starts_with("failed limit: ") {
+                    assert_eq!(begun, tidied, "{what}");
+                }
+            }
+        }
+    }
+}

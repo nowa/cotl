@@ -1,0 +1,884 @@
+//! A run: the steps of an action as they are done, one after another (RFC 0017, "The
+//! language: steps" and "What a host does").
+//!
+//! A run goes on until it ends or needs its host: for a use of an action of a pack, or
+//! for a time to pass. It then says what it needs, and the host calls it again with the
+//! answer. Between two such calls a run holds nothing that is not its own, so a host
+//! may put it aside for as long as it likes. A fact is another matter: a value that
+//! reads one asks the host at once, through [`Facts`], and gets its answer at once.
+
+use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
+
+use crate::apart::UseApart;
+use crate::check;
+use crate::engine::{Files, Program};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::form::{Form, Rule};
+use crate::pack::Limits;
+use crate::reference::steps::{self, Waiting};
+use crate::reference::{Facts, Reference, Rows, steps::Machine};
+use crate::rules;
+use crate::span::Origin;
+use crate::time::Zone;
+use crate::value::{Duration, Record, Value};
+
+/// What a run needs of its host before it goes on, or how it ended. Each thing that is
+/// asked has a number, and the host gives that number back with its answer.
+#[derive(Debug)]
+pub enum Needs {
+    /// A use of an action of a pack, with its arguments by their names. The host
+    /// answers with what the action gave, or with its failure.
+    Call {
+        /// The number of what is asked.
+        id: u32,
+        /// The name of the action.
+        action: String,
+        /// Its arguments.
+        args: Record,
+        /// The step that uses it.
+        at: Origin,
+        /// Whether the use is one of a call with `parallel`: the host may do it
+        /// apart from the run, at the same time as the others of the call and in
+        /// whatever order, and answers when it is done.
+        apart: bool,
+        /// Whether a step that was put off makes the call, itself or through the
+        /// actions of the file that it uses: the call is made while a block is left.
+        deferred: bool,
+    },
+    /// A time to let pass. The host answers [`Reply::Go`] when it has passed: at once
+    /// where the time is nothing or less. After a time of more than nothing the work
+    /// of the run is counted anew.
+    Wait {
+        /// The number of what is asked.
+        id: u32,
+        /// How long.
+        time: Duration,
+        /// Whether it is the wait of a rule's `every`: after it the steps of the rule
+        /// are done again for as long as its `when` holds. A host that works a run
+        /// out, and does not do it, ends there: the steps are done once.
+        again: bool,
+    },
+    /// A `wait until` whose value does not hold. The host answers [`Reply::Go`] when
+    /// a fact has changed, so that the value is worked out again, and
+    /// [`Reply::AtLimit`] once the limit has passed since the first time that this was
+    /// asked for the step.
+    Until {
+        /// The number of what is asked.
+        id: u32,
+        /// The limit of the step.
+        limit: Duration,
+        /// Whether the step asked before, so that its limit runs already.
+        again: bool,
+    },
+    /// The next element of a stream, for a `for` that goes through it. With `opens`
+    /// the stream begins: the fact that gives it, and its arguments in the order of
+    /// its parameters. The asks after it name the stream by its number alone. The
+    /// host answers with [`Reply::Gave`] and the element, with [`Reply::Ended`] where
+    /// the source has ended, or with [`Reply::Failed`]; after the last two the stream
+    /// is over.
+    Next {
+        /// The number of what is asked.
+        id: u32,
+        /// The number of the stream.
+        stream: u32,
+        /// The fact and its arguments, where the stream begins.
+        opens: Option<(String, Vec<Value>)>,
+    },
+    /// A `for` was left before its stream ended: the host lets the stream go, and
+    /// answers [`Reply::Go`].
+    Close {
+        /// The number of what is asked.
+        id: u32,
+        /// The number of the stream.
+        stream: u32,
+    },
+    /// A use of an action of the file that is apart from the run: one of a call with
+    /// `parallel`, where the host said by [`Run::apart`] that it does such uses. The
+    /// host does it in a run of its own, [`crate::Loaded::start_apart`], and answers
+    /// with what that run gave, [`Reply::Gave`], with its failure, [`Reply::Failed`],
+    /// or with [`Reply::Stopped`] where it ended with `stop`. Once the host has ended
+    /// the run that asked, it ends that run as well, and answers when its deferred
+    /// steps are done: [`Reply::Ended`], or the failure of a deferred step.
+    Use {
+        /// The number of what is asked.
+        id: u32,
+        /// The use.
+        of: UseApart,
+    },
+    /// The run waits for the answers to what it asked, and asks nothing more before
+    /// one comes. It is what [`Run::go`] gives without an answer once everything that
+    /// can go on has asked: a host that lets the uses of a call go on beside one
+    /// another goes on so after each thing that is asked, and then answers in the
+    /// order in which its answers come.
+    Answers,
+    /// The run is done, and gives this.
+    Done(Value),
+    /// The run has failed.
+    Failed(Box<Failure>),
+    /// The host ended the run, and its deferred steps are done.
+    Stopped,
+}
+
+/// What a host answers to what a run asked.
+#[derive(Clone, Debug)]
+pub enum Reply {
+    /// The time has passed, or a fact has changed.
+    Go,
+    /// The limit of a `wait until` has passed.
+    AtLimit,
+    /// What the action gave, or the next element of the stream.
+    Gave(Value),
+    /// The stream has ended, or the use that the host did apart was ended with the
+    /// run.
+    Ended,
+    /// The use that the host did apart ended with `stop`, which ends the run.
+    Stopped,
+    /// The action failed. A failure with the code `limit` is taken by no `else` and
+    /// ends the run: a host gives it for a limit of the language alone.
+    Failed(Box<Failure>),
+}
+
+/// What a run has counted, and what it may still count.
+#[derive(Debug)]
+pub(crate) struct Counts {
+    /// The units of the place, where it sets them.
+    pub(crate) most_units: Option<u64>,
+    /// The calls of the place, where it sets them.
+    pub(crate) most_calls: Option<u64>,
+    /// The most uses of calls for each element that go on at a time: the `parallel` of
+    /// the place.
+    pub(crate) most_going: u32,
+    /// The uses that go on beside others now. One that waits for such a call inside
+    /// it is not counted.
+    pub(crate) going: u32,
+    /// The most uses that the host does apart from the run at a time, or 0 where it
+    /// does none: the uses of a call with `parallel` take turns in the run then.
+    pub(crate) most_apart: u32,
+    /// The uses that the host does apart now.
+    pub(crate) apart: u32,
+    /// Whether the host has ended the run: what is left are deferred steps, of which
+    /// the host is handed none.
+    pub(crate) ended: bool,
+    /// Whether the deferred steps have spent their tenth: those that are left are not
+    /// done.
+    pub(crate) dropped: bool,
+    pub(crate) limits: Limits,
+    /// The units of the run so far, without those since it last waited.
+    pub(crate) units: u64,
+    pub(crate) calls: u64,
+    /// The calls that the run may still make.
+    pub(crate) calls_left: u64,
+    /// Whether the run has reached one of its two limits: its deferred steps then have
+    /// a tenth of each beside them, and no more.
+    pub(crate) over: bool,
+    /// Whether a use was refused for the calls of the run, since that was last looked
+    /// at.
+    refused: bool,
+    /// The number of the next thing that is asked of the host.
+    pub(crate) next_id: u32,
+    /// The word by which the host ends the run while it computes, where it gave one.
+    stop: Option<&'static AtomicBool>,
+    /// Whether the host has ended the run by that word.
+    stopped: bool,
+}
+
+impl Counts {
+    /// The counts of a run at a place, or of a function, which makes no call.
+    pub(crate) fn new(
+        units: Option<u64>,
+        calls: Option<u64>,
+        parallel: u32,
+        limits: Limits,
+    ) -> Self {
+        Self {
+            most_going: parallel,
+            going: 0,
+            most_apart: 0,
+            apart: 0,
+            ended: false,
+            dropped: false,
+            most_units: units,
+            most_calls: calls,
+            limits,
+            units: 0,
+            calls: 0,
+            calls_left: calls.unwrap_or(u64::MAX),
+            over: false,
+            refused: false,
+            next_id: 0,
+            stop: None,
+            stopped: false,
+        }
+    }
+
+    /// The counts of the steps of a function. A function makes no call and does not
+    /// wait, and its units are those of the value that uses it: no tenth is beside them.
+    pub(crate) fn of_function(limits: Limits) -> Self {
+        Self {
+            over: true,
+            ..Self::new(None, None, 1, limits)
+        }
+    }
+
+    /// The number of the next thing that is asked of the host.
+    pub(crate) fn ask(&mut self) -> u32 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    /// Counts one use of an action of a pack.
+    pub(crate) fn call(&mut self) -> Fallible<()> {
+        if self.calls_left == 0 {
+            self.refused = true;
+            return Err(Failure::new(
+                FailureCode::Limit,
+                format!(
+                    "the run passed the limit of {} calls",
+                    self.most_calls.unwrap_or(u64::MAX)
+                ),
+            ));
+        }
+        self.calls_left -= 1;
+        self.calls += 1;
+        Ok(())
+    }
+
+    /// The run has waited: the work between two waits begins anew.
+    pub(crate) fn rested(&mut self, work: &mut Work) {
+        // What is left of the tenth of the deferred steps stays what it is.
+        if !self.over {
+            self.units += work.units();
+            *work = Work::new(self.most_units, self.limits).watching(self.stop);
+        }
+    }
+
+    /// The steps of a rule are done again, by its `every`: the run has the calls of its
+    /// place anew. Its units are anew after the wait before.
+    pub(crate) fn anew(&mut self) {
+        // What is left of the tenth of the deferred steps stays what it is.
+        if !self.over {
+            self.calls_left = self.most_calls.unwrap_or(u64::MAX);
+        }
+    }
+
+    /// A failure with `limit` has come. Where the run has spent its units or its calls
+    /// for the first time, its deferred steps get a tenth of each beside them, and
+    /// `true` is given. Where it has spent that tenth as well, `false`: the deferred
+    /// steps that are left are not done.
+    ///
+    /// The word of a host that ends the run is such a limit: the first time the run
+    /// is over, as it is past its units, and the second time the deferred steps that
+    /// are left are not done.
+    pub(crate) fn tenth(&mut self, work: &mut Work) -> bool {
+        let stopped = work.take_stopped();
+        self.stopped |= stopped;
+        let spent = stopped || work.is_spent() || std::mem::take(&mut self.refused);
+        if !spent {
+            return true;
+        }
+        if self.over {
+            self.dropped = true;
+            return false;
+        }
+        self.over = true;
+        self.units += work.units();
+        // A tenth, and a whole one where the tenth is a part of one: a place that
+        // lets a run make any call lets its deferred steps make one.
+        *work = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
+            .watching(self.stop);
+        self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
+        true
+    }
+}
+
+/// What a run has counted toward the limits of its place, and whether it has reached
+/// one. A host that does a call of a run as a run of another file hands it from the
+/// one to the other, [`Run::counted`] and [`Run::counts_on`]: the runs of one use
+/// then have the units and the calls of the place together, as the uses of the
+/// actions of one file have them.
+#[derive(Debug, Clone, Copy)]
+pub struct Counted {
+    /// The units since the run last waited, or since it reached a limit.
+    units: u64,
+    calls_left: u64,
+    over: bool,
+    dropped: bool,
+}
+
+/// The steps of a run as far as they have come, with what they have counted.
+#[derive(Debug)]
+struct Going {
+    /// The arguments that the host gave, until the run has begun.
+    begins: Option<Record>,
+    machine: Machine,
+    work: Work,
+    counts: Counts,
+    /// Whether the run has ended: it then needs nothing more.
+    ended: bool,
+}
+
+impl Going {
+    /// The steps of a use that another run handed to its host.
+    fn of_use(forms: &[Form], of: &UseApart, counts: Counts) -> Self {
+        let action = &forms[of.form as usize].actions[of.action as usize];
+        let mut slots = vec![Value::None; action.slots as usize];
+        for (slot, given) in slots.iter_mut().zip(&of.given) {
+            *slot = given.clone().value();
+        }
+        Self {
+            begins: None,
+            // The action stands as deep as it stood in the run that asked.
+            machine: Machine::new(of.form, action.block, slots, of.depth),
+            work: Work::new(counts.most_units, counts.limits),
+            counts,
+            ended: false,
+        }
+    }
+
+    fn new(forms: &[Form], action: u32, args: Record, counts: Counts) -> Self {
+        let main = forms.len() - 1;
+        let of = &forms[main].actions[action as usize];
+        let slots = vec![Value::None; of.slots as usize];
+        Self {
+            begins: Some(args),
+            // The action that a host begins stands at the first level.
+            machine: Machine::new(main as u32, of.block, slots, 1),
+            work: Work::new(counts.most_units, counts.limits),
+            counts,
+            ended: false,
+        }
+    }
+
+    fn go(
+        &mut self,
+        forms: &[Form],
+        action: u32,
+        rows: Option<Rows<'_>>,
+        answer: Option<(u32, Reply)>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        if self.ended {
+            return Needs::Failed(Failure::new(
+                FailureCode::Refused,
+                "the run has ended, and goes on no more",
+            ));
+        }
+        let main = &forms[forms.len() - 1];
+        let mut reference = Reference {
+            forms,
+            form: main,
+            form_at: forms.len() as u32 - 1,
+            rows,
+            facts,
+            zone,
+            work: &mut self.work,
+            depth: 1,
+        };
+        if let Some(args) = self.begins.take() {
+            let action = &main.actions[action as usize];
+            match reference.given_by_host(&action.name, &action.params, &args) {
+                Ok(given) => self.machine.begin(given),
+                Err(failure) => {
+                    self.ended = true;
+                    return Needs::Failed(failure);
+                }
+            }
+        }
+        let needs = self.machine.go(&mut reference, &mut self.counts, answer);
+        self.ended = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
+        needs
+    }
+
+    /// The host ends the run, with the failure of what the run awaited where that
+    /// has failed. `None` where the steps go on to their end as in `go`.
+    fn end(&mut self, failed: Option<(u32, Box<Failure>)>) -> Option<Needs> {
+        if self.ended {
+            return None;
+        }
+        if self.begins.take().is_some() {
+            // A run that has not begun awaited nothing.
+            self.ended = true;
+            return Some(Needs::Stopped);
+        }
+        self.counts.ended = true;
+        self.machine.end(&mut self.counts, failed);
+        None
+    }
+
+    fn units(&self) -> u64 {
+        self.counts.units + self.work.units()
+    }
+
+    fn counted(&self) -> Counted {
+        Counted {
+            units: self.work.units(),
+            calls_left: self.counts.calls_left,
+            over: self.counts.over,
+            dropped: self.counts.dropped,
+        }
+    }
+
+    fn counts_on(&mut self, counted: Counted) {
+        let counts = &mut self.counts;
+        // A limit that was reached stays reached: a run that is past one takes no
+        // counts from before it.
+        if counts.over && !counted.over {
+            return;
+        }
+        counts.over = counted.over;
+        counts.dropped = counted.dropped;
+        counts.calls_left = counted.calls_left;
+        // A run that has reached a limit has the tenth of its deferred steps.
+        let most = match counts.over {
+            true => counts.most_units.map(|units| units.div_ceil(10)),
+            false => counts.most_units,
+        };
+        self.work = Work::new(most, counts.limits)
+            .counted(counted.units)
+            .watching(counts.stop);
+        // Steps that begin after a limit are deferred ones. Steps that go on are told
+        // of the limit as they are of one that they reached: they fail with it now.
+        if counts.over && self.begins.is_some() {
+            self.machine.begins_over();
+        }
+    }
+
+    /// Steps that were made again from what a host wrote down, with the counts of
+    /// the place and what the run had counted: its units, its calls, and those of
+    /// its calls that count toward the calls of its place.
+    fn resumed(machine: Machine, mut counts: Counts, counted: (u64, u64, u64)) -> Self {
+        let (units, calls, spent) = counted;
+        counts.units = units;
+        counts.calls = calls;
+        counts.calls_left = counts.calls_left.saturating_sub(spent);
+        // The steps wait under the first number, and ask on from there.
+        counts.next_id = 1;
+        Self {
+            begins: None,
+            machine,
+            work: Work::new(counts.most_units, counts.limits),
+            counts,
+            ended: false,
+        }
+    }
+}
+
+/// The files of a run. A run holds them together with the file that they were
+/// loaded for, so it goes on where its host has let that file go: a host reads its
+/// files again while runs of them wait.
+#[derive(Debug)]
+pub(crate) struct Held {
+    /// The files that were loaded together.
+    forms: Rc<Vec<Form>>,
+    /// The file of the action, by its number among them: the run has the files up
+    /// to it.
+    main: usize,
+    /// The same files as rows of instructions, where the run is done with them.
+    program: Option<Rc<Program>>,
+}
+
+impl Held {
+    pub(crate) fn new(forms: &Rc<Vec<Form>>, main: usize, program: Option<&Rc<Program>>) -> Self {
+        Self {
+            forms: Rc::clone(forms),
+            main,
+            program: program.map(Rc::clone),
+        }
+    }
+
+    /// The files of the run, the file of the action last.
+    fn forms(&self) -> &[Form] {
+        &self.forms[..=self.main]
+    }
+
+    /// The file of the action.
+    fn main(&self) -> &Form {
+        &self.forms[self.main]
+    }
+
+    /// A rule of the file of the action, by its number.
+    fn rule(&self, rule: usize) -> &Rule {
+        &self.main().rules[rule]
+    }
+}
+
+/// A run of an action of a file. It holds the files that it is a run of, and
+/// borrows nothing: it outlives the [`crate::Loaded`] that started it.
+#[derive(Debug)]
+pub struct Run {
+    /// The files that were loaded together, the file of the action last.
+    held: Held,
+    /// The places of the row that is done.
+    files: Files,
+    /// The number of its action.
+    action: u32,
+    going: Going,
+    /// The same run by the reference alone, where the run checks itself.
+    beside: Option<Box<Going>>,
+    /// The rule, by its number among the rules of the file, where the action is
+    /// what follows one: what the run gives is held to the answers that the events
+    /// of the rule take.
+    rule: Option<usize>,
+}
+
+impl Run {
+    pub(crate) fn new(
+        held: Held,
+        action: u32,
+        args: Record,
+        counts: Counts,
+        beside: Option<Counts>,
+    ) -> Self {
+        let forms = held.forms();
+        let beside = beside.map(|counts| Box::new(Going::new(forms, action, args.clone(), counts)));
+        let going = Going::new(forms, action, args, counts);
+        let rule = held
+            .main()
+            .rules
+            .iter()
+            .position(|rule| rule.then == action);
+        Self {
+            held,
+            files: Files::default(),
+            action,
+            going,
+            beside,
+            rule,
+        }
+    }
+
+    /// A run of a use that another run handed to its host.
+    pub(crate) fn of_use(held: Held, of: UseApart, counts: Counts, beside: Option<Counts>) -> Self {
+        let forms = held.forms();
+        let beside = beside.map(|counts| Box::new(Going::of_use(forms, &of, counts)));
+        let going = Going::of_use(forms, &of, counts);
+        Self {
+            held,
+            files: Files::default(),
+            action: of.action,
+            going,
+            beside,
+            rule: None,
+        }
+    }
+
+    /// What a host that keeps writes down of the run where it waits, so that the run
+    /// goes on when the host starts again (RFC 0017, "The language: rules"): a
+    /// record in terms of the text. It holds the line and the column of the rule, or
+    /// the name of the action where the run is that of an action; what the run has
+    /// counted; and its `uses`: for each use of an action that the run is inside, the
+    /// outermost first, the file and the action, the names of the text with their
+    /// values, and what is open in it, each by the word of its step, its line and its
+    /// column, the step at which the use waits last. A column counts the bytes of its
+    /// line, from 1.
+    ///
+    /// `None` where nothing is written of the run: it has not begun, has ended or is
+    /// being ended, it has reached a limit, or it waits for more than a time: for an
+    /// action, for a stream, or with uses side by side. Such a run is lost with its
+    /// host.
+    pub fn written(&self) -> Option<Record> {
+        let (going, counts) = (&self.going, &self.going.counts);
+        let quiet = !(going.ended || going.begins.is_some() || counts.over || counts.ended)
+            && counts.going == 0
+            && counts.apart == 0
+            && !counts.stopped;
+        if !quiet {
+            return None;
+        }
+        let uses = going.machine.written(self.held.forms())?;
+        let main = self.held.main();
+        let most_calls = counts.most_calls.unwrap_or(u64::MAX);
+        let spent = most_calls.saturating_sub(counts.calls_left);
+        let count = |count: u64| Value::Int(i64::try_from(count).unwrap_or(i64::MAX));
+        let mut written = Record::default();
+        match self.rule {
+            Some(rule) => {
+                let rule = self.held.rule(rule);
+                let (line, column) = steps::stands(main, rule.span.start);
+                written.set("line".into(), Value::Int(line));
+                written.set("column".into(), Value::Int(column));
+            }
+            None => {
+                let action = main.actions.get(self.action as usize)?;
+                written.set("action".into(), Value::text(&*action.name));
+            }
+        }
+        written.set("units".into(), count(going.units()));
+        written.set("calls".into(), count(counts.calls));
+        written.set("spent".into(), count(spent));
+        written.set("uses".into(), uses);
+        Some(written)
+    }
+
+    /// The rule of the run, by its number among the rules of the file, where the run
+    /// is that of a rule: a host that made the run again from what was written down
+    /// reads here whose run it is.
+    pub fn rule(&self) -> Option<usize> {
+        self.rule
+    }
+
+    /// What the run waits for, where that is a time: a host that made the run again
+    /// from what was written down reads here what it is to answer.
+    pub fn waits(&self) -> Option<Waiting> {
+        if self.going.ended {
+            return None;
+        }
+        self.going.machine.waiting()
+    }
+
+    /// The run that was written down, made again: its steps for the engine, and
+    /// beside them those for the reference where the run checks itself.
+    pub(crate) fn resumed(
+        held: Held,
+        of: (u32, Option<usize>),
+        machines: (Machine, Option<Machine>),
+        counts: impl Fn() -> Counts,
+        counted: (u64, u64, u64),
+    ) -> Self {
+        let (machine, twin) = machines;
+        let beside = twin.map(|twin| Box::new(Going::resumed(twin, counts(), counted)));
+        Self {
+            held,
+            files: Files::default(),
+            action: of.0,
+            going: Going::resumed(machine, counts(), counted),
+            beside,
+            rule: of.1,
+        }
+    }
+
+    /// Goes on with the run until it ends or needs its host. The first time, nothing
+    /// is answered; after that, the answer to what the run asked, with its number.
+    ///
+    /// The arguments are looked at when the run begins: with one that its action does
+    /// not take, or without one that it needs, the run fails with `bad_arguments` and
+    /// has done nothing.
+    ///
+    /// Without an answer, a run that waits for one gives [`Needs::Answers`], and is
+    /// as it was.
+    ///
+    /// A run that has ended fails with `refused` when it is asked to go on, and so
+    /// does one that is given an answer to what it did not ask.
+    ///
+    /// What the run of a rule gives is its answer to the event. It is held to the
+    /// answers that the events of the rule take, as the reader holds an answer that
+    /// is written: one that they do not take, or whose fields are not what its
+    /// parameters take, fails the run with `bad_arguments`, and a value that is no
+    /// answer with `wrong_kind`. The deferred steps of the run are done by then.
+    pub fn go(
+        &mut self,
+        answer: Option<(u32, Reply)>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        match (self.turn(answer, facts, zone), self.rule) {
+            (Needs::Done(gave), Some(rule)) => match rules::taken(self.held.rule(rule), &gave) {
+                Ok(()) => Needs::Done(gave),
+                Err(failure) => Needs::Failed(failure),
+            },
+            (needs, _) => needs,
+        }
+    }
+
+    /// One turn of the run, with the reference beside it where the run checks itself.
+    fn turn(
+        &mut self,
+        answer: Option<(u32, Reply)>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        let (forms, action) = (self.held.forms(), self.action);
+        let rows = self.held.program.as_deref().map(|program| Rows {
+            program,
+            files: &mut self.files,
+        });
+        let Some(beside) = &mut self.beside else {
+            return self.going.go(forms, action, rows, answer, facts, zone);
+        };
+        // The reference does the same turn, with the same answer of the host and with
+        // the facts as the host gave them to the engine.
+        let same_answer = answer.clone();
+        let mut told = check::Told::new(facts);
+        let needs = self.going.go(forms, action, rows, answer, &mut told, zone);
+        if self.going.counts.stopped {
+            // The host ended the run where it computed. The reference counts in
+            // other pieces and would be ended elsewhere, so it is let go.
+            self.beside = None;
+            return needs;
+        }
+        let mut again = told.again();
+        let by_reference = beside.go(forms, action, None, same_answer, &mut again, zone);
+        again.ended();
+        check::same_needs(&needs, &by_reference);
+        check::same_counts(
+            (self.going.units(), self.going.counts.calls),
+            (beside.units(), beside.counts.calls),
+            &needs,
+        );
+        needs
+    }
+
+    /// The host ends the run. What the run waited for is given up, and it leaves every
+    /// block that it is in, the innermost first, with the deferred steps of each. Those
+    /// may use actions: the run then needs its host as in [`Run::go`], which goes on
+    /// with it, until it gives [`Needs::Stopped`], or its failure where a deferred step
+    /// failed. A host that will not wait longer for them drops the run.
+    ///
+    /// A run that is in the middle of deferred steps tidies up already, and does that
+    /// `defer` to its end first: what a deferred step asked is awaited still, and
+    /// the host goes on with it. Such a step waits for nothing but its calls, and
+    /// each of them says so, [`Needs::Call`] with `deferred`: a host gives up
+    /// everything else that the run asked. Where the run awaits nothing else, this
+    /// gives [`Needs::Answers`]. The run leaves its blocks where that `defer` is
+    /// over. Of uses side by side, each is ended so by itself.
+    ///
+    /// A run that is ended before it said how it ended is never done: one whose last
+    /// step was done, and which only let its streams go, is stopped as well. One that
+    /// had failed gives its failure.
+    pub fn end(&mut self, facts: &mut dyn Facts, zone: &dyn Zone) -> Needs {
+        self.ends(None, facts, zone)
+    }
+
+    /// The host ends the run as [`Run::end`] does, where what the run awaited under
+    /// this number has failed while the host ended that: a run of another file did
+    /// the call, the host ended it first, and a deferred step of it failed, or it had
+    /// failed before. The run leaves its blocks as failed with that failure, and no
+    /// `else` takes it. A run that had failed before ends with its own failure, the
+    /// first, but a `limit` stands before any other.
+    pub fn end_failed(
+        &mut self,
+        id: u32,
+        failure: Box<Failure>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        self.ends(Some((id, failure)), facts, zone)
+    }
+
+    fn ends(
+        &mut self,
+        failed: Option<(u32, Box<Failure>)>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        let twin = self.beside.as_mut();
+        let by_reference = twin.and_then(|beside| beside.end(failed.clone()));
+        let ended = self.going.end(failed);
+        match ended {
+            Some(needs) => {
+                if let (Some(_), Some(by_reference)) = (&self.beside, &by_reference) {
+                    check::same_needs(&needs, by_reference);
+                }
+                needs
+            }
+            None => self.go(None, facts, zone),
+        }
+    }
+
+    /// Gives the run a word of its host to look at. While the run computes and asks
+    /// its host for nothing, it looks at the word every so many units; once the word
+    /// is set, the run has reached a limit: what it does fails with `limit`, which
+    /// nothing takes, it leaves its blocks with their deferred steps, and ends as
+    /// failed. The run puts the word back when it finds it set. Found set once more,
+    /// it ends the deferred steps that are left.
+    ///
+    /// A failure with the code `limit` that the host gives while the word is set, as
+    /// from a fact that waited for something, is that end as well.
+    pub fn stop_at(&mut self, word: &'static AtomicBool) {
+        self.going.counts.stop = Some(word);
+        self.going.work = self.going.work.clone().watching(Some(word));
+    }
+
+    /// Says that the host does uses apart from the run, at most so many at a time:
+    /// the uses of an action of the file by a call with `parallel` are then asked of
+    /// the host, [`Needs::Use`], and are not done in the run. Without this, and with
+    /// 0, they take turns in the run, as those of a call with `concurrent` do. It is
+    /// said before the run first goes on.
+    ///
+    /// A run that is held to `units` or to `calls` hands out nothing, since both are
+    /// counted in one run: [`crate::Loaded::may_hand_out`] says whether a place sets
+    /// either. Neither does a run after it has reached a limit, or after its host
+    /// has ended it: what it does then are deferred steps.
+    ///
+    /// The `parallel` of the place holds for the run with the uses that it hands
+    /// out. A use apart counts as one of it where its action has no call with
+    /// `concurrent` or `parallel` in its steps, nor reaches one. Where it has, the
+    /// use counts as its share: the `parallel` of the place divided by the most uses
+    /// of its call that go on at a time, which is the number that the call says, held
+    /// to `most` and to the place; and the uses of calls for each element inside that
+    /// use are held to the share. So what a use apart has room for follows from the
+    /// text and the place, and from the host only where it does fewer at a time than
+    /// the call says.
+    pub fn apart(&mut self, most: u32) {
+        let counts = &self.going.counts;
+        let limited = counts.most_units.is_some() || counts.most_calls.is_some();
+        let most = if limited {
+            0
+        } else {
+            most.min(counts.most_going)
+        };
+        let twin = self.beside.as_mut().map(|beside| &mut beside.counts);
+        for counts in std::iter::once(&mut self.going.counts).chain(twin) {
+            counts.most_apart = most;
+        }
+    }
+
+    /// Whether the run ended with `stop`. A run of a use that was handed to a host
+    /// then ends the run that asked for it.
+    pub fn has_stopped(&self) -> bool {
+        self.going.machine.has_stopped()
+    }
+
+    /// Whether the host has ended the run by its word. Such a run has reached a
+    /// limit, and leaves its blocks already, with their deferred steps.
+    pub fn is_stopped(&self) -> bool {
+        self.going.counts.stopped
+    }
+
+    /// Whether uses of a call with `parallel` go on now. What the run asks then is
+    /// asked by one of them: the steps outside such a call wait for it.
+    pub fn side_by_side(&self) -> bool {
+        self.going.counts.going > 0
+    }
+
+    /// What the run has counted toward the limits of its place: [`Counted`].
+    pub fn counted(&self) -> Counted {
+        self.going.counted()
+    }
+
+    /// The run counts on from what another run of the same place counted, and has
+    /// what that one had left: its units until it next waits, its calls, and, where
+    /// that one had reached a limit, the tenth of the deferred steps. A host says it
+    /// to a run that it begins for a call of another, before the run first goes on,
+    /// and to that other with what the run counted, once the run has ended.
+    ///
+    /// A run that is told of a limit so, and has steps that go on, fails with
+    /// `limit` when it next goes on, whatever it is answered then, and leaves its
+    /// blocks with their deferred steps. Answered with the failure of the run that
+    /// reached the limit, it fails with that one, which says where the limit was
+    /// reached. A run that begins so does deferred steps, and fails where their
+    /// tenth is spent.
+    ///
+    /// A limit that was reached stays reached: a run that is past one takes no
+    /// counts from before it. The word of a host, [`Run::stop_at`], is of each run,
+    /// and is not handed on with the counts.
+    pub fn counts_on(&mut self, counted: Counted) {
+        self.going.counts_on(counted);
+        if let Some(beside) = &mut self.beside {
+            beside.counts_on(counted);
+        }
+    }
+
+    /// The units that the run has counted, and with them those that it counted on
+    /// from, since the run that counted them last waited.
+    pub fn units(&self) -> u64 {
+        self.going.units()
+    }
+
+    /// The uses of actions of packs that the run has made.
+    pub fn calls(&self) -> u64 {
+        self.going.counts.calls
+    }
+}

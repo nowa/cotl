@@ -1,0 +1,21 @@
+# cotl — Complete Specification & Guide Corpus
+
+{{ .RawContent }}
+{{- range site.Params.sections }}
+{{- with site.GetPage . }}
+
+---
+
+# {{ .Title }}
+
+{{ .RawContent }}
+{{- range .RegularPages.ByWeight }}
+
+---
+
+# {{ .Title }}
+
+{{ .RawContent }}
+{{- end }}
+{{- end }}
+{{- end }}

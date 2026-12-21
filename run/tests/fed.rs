@@ -1,0 +1,102 @@
+//! A host of rules that is fed lines inside the process (RFC 0019, "Verification"):
+//! what it says to its source and on its standard error, with no program, no signal
+//! and no time.
+
+use cotl_core::Pack;
+use cotl_run::fed;
+
+/// The pack of a guard: an event whose answers are joined by their names, one that
+/// takes none, and an action.
+const GUARD: &str = r#"{
+  "pack": "guard",
+  "version": 3,
+  "actions": [
+    {"name": "note.add", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "tool.use", "within": 3,
+     "fields": {"type": "object"},
+     "answers": [
+       {"name": "deny", "main": "text",
+        "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+       {"name": "allow"}
+     ],
+     "combine": ["deny", "allow"]},
+    {"name": "tick", "fields": {"type": "object"}}
+  ]
+}"#;
+
+const RULES: &str = r#"on tool.use when event.command == "push" {
+  defer { note.add "after" }
+  note.add "seen"
+  return deny("not on main")
+}
+
+on tool.use when event.n > 1 => allow()
+
+on tick {
+  note.add "tick"
+  wait 1h
+  note.add "never"
+}
+"#;
+
+#[test]
+fn a_host_that_is_fed_says_the_watches_the_calls_and_the_answers() {
+    let pack = Pack::from_json(GUARD).expect("the pack");
+    let lines = [
+        r#"{"kind": "event", "event": "a1", "name": "tool.use", "fields": {"command": "push"}}"#,
+        r#"{"kind": "done", "call": 1}"#,
+        "no line of the protocol",
+        r#"{"kind": "done", "call": 2}"#,
+        r#"{"kind": "event", "name": "tick", "fields": {}}"#,
+        r#"{"kind": "event", "event": 7, "name": "tool.use", "fields": {"n": 2}}"#,
+    ];
+    let fed = fed(RULES, &pack, &lines).expect("the rules are read");
+    assert_eq!(
+        fed.said,
+        [
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "tool.use"}, {"watch": 2, "name": "tick"}]}"#,
+            r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "seen"}, "event": "a1"}"#,
+            r#"{"kind": "call", "call": 2, "do": "note.add", "with": {"text": "after"}, "event": "a1"}"#,
+            r#"{"kind": "answer", "event": "a1", "answer": "deny", "with": {"text": "not on main"}}"#,
+            r#"{"kind": "call", "call": 3, "do": "note.add", "with": {"text": "tick"}}"#,
+            r#"{"kind": "answer", "event": 7, "answer": "allow", "with": {}}"#,
+        ],
+        "{:#?}",
+        fed.said
+    );
+    // The condition of the second rule fails for the first event, and for the third
+    // too, where the first rule's does: each is told once in a while, as the object
+    // of `--json`, with what the source calls the event. The line that is no line of
+    // the protocol is something of the host. The source never said what became of
+    // the third call: when its output ends, the call fails, and its run with it.
+    assert_eq!(
+        fed.told,
+        [
+            r#"{"kind": "run", "file": "rules.cotl", "line": 7, "event": "a1", "ended": "failed", "code": "not_there", "message": "the record has no field `n`"}"#,
+            r#"{"kind": "host", "message": "a line of the source is passed over: the line is no object of JSON: `json.parse`: the text is no JSON: this begins no value of JSON (at byte 0)"}"#,
+            r#"{"kind": "run", "file": "rules.cotl", "line": 1, "event": 7, "ended": "failed", "code": "not_there", "message": "the record has no field `command`"}"#,
+            r#"{"kind": "run", "file": "rules.cotl", "line": 10, "ended": "failed", "code": "refused", "message": "the output of the source ended before it said what became of the call"}"#,
+        ],
+        "{:#?}",
+        fed.told
+    );
+}
+
+#[test]
+fn rules_with_an_error_are_told_and_a_host_that_is_fed_uses_nothing_else() {
+    let pack = Pack::from_json(GUARD).expect("the pack");
+    // The place of such a host mounts the pack of its source alone.
+    let refused = fed("on tick {\n  proc.run [\"true\"]\n}\n", &pack, &[]);
+    let why = refused.expect_err("an error of the rules");
+    assert!(why.starts_with("rules.cotl:2:3: error "), "{why}");
+    let refused = fed("use \"other.cotl\" as other\n", &pack, &[]);
+    let why = refused.expect_err("an error of the rules");
+    assert!(why.contains("reads no file"), "{why}");
+    // With no line, the host says the watches and nothing else.
+    let fed = fed(RULES, &pack, &[]).expect("the rules are read");
+    assert_eq!(fed.said.len(), 1);
+    assert!(fed.told.is_empty());
+}

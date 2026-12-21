@@ -1,0 +1,202 @@
+//! What stands at a place of a document, and which names may be written there.
+
+use cotl_core::{Entry, FUNCTIONS, Host, Item, Mark, Marks, What, function_named};
+
+/// The mark at a byte of a text: the one that holds it, or the one that ends there.
+pub(crate) fn mark_at(marks: &Marks, offset: usize) -> Option<&Mark> {
+    let holds = |mark: &&Mark| (mark.bytes.0 as usize) <= offset && offset < mark.bytes.1 as usize;
+    let ends = |mark: &&Mark| mark.bytes.1 as usize == offset;
+    let at = marks
+        .marks
+        .partition_point(|mark| (mark.bytes.1 as usize) < offset);
+    let near = &marks.marks[at..marks.marks.len().min(at + 2)];
+    near.iter().find(holds).or_else(|| near.iter().find(ends))
+}
+
+/// The name that a file gives at a byte of a text, as a mark: one that holds the
+/// byte or ends there, or a key in quotes that names what the file gives. A cursor
+/// that stands directly after a name stands at the name, whatever follows it.
+pub(crate) fn name_at(marks: &Marks, offset: usize) -> Option<Mark> {
+    let holds = |mark: &&Mark| (mark.bytes.0 as usize) <= offset && offset <= mark.bytes.1 as usize;
+    let at = marks
+        .marks
+        .partition_point(|mark| (mark.bytes.1 as usize) < offset);
+    let near = &marks.marks[at..marks.marks.len().min(at + 2)];
+    let mut names = near.iter().filter(|mark| mark.given_at.is_some());
+    // Of two names that touch, which no text has, the one that begins there.
+    if let Some(mark) = names.rfind(holds) {
+        return Some(*mark);
+    }
+    let holds = |bytes: (u32, u32)| (bytes.0 as usize) <= offset && offset <= bytes.1 as usize;
+    let quoted = marks.quoted.iter().find(|(bytes, _)| holds(*bytes));
+    quoted.map(|&(bytes, given)| Mark {
+        what: What::Text,
+        given: false,
+        bytes,
+        given_at: Some(cotl_core::GivenAt::Here(given)),
+    })
+}
+
+/// The item of a document that gives a name.
+fn item_named<'a>(marks: &'a Marks, what: What, name: &str) -> Option<&'a Item> {
+    let gives = |item: &&Item| matches!(&item.name, Some((of, own)) if *of == what && own == name);
+    marks.items.iter().find(gives)
+}
+
+/// The first line of an item, as the file writes it, without the `{` of its block.
+fn head_of<'a>(text: &'a str, item: &Item) -> &'a str {
+    let written = text
+        .get(item.bytes.0 as usize..item.bytes.1 as usize)
+        .unwrap_or_default();
+    let line = written.lines().next().unwrap_or_default().trim_end();
+    line.strip_suffix('{').unwrap_or(line).trim_end()
+}
+
+/// What is told of a mark, as lines: the first is a head, and whether it is one of the
+/// language. Nothing for a mark of which nothing is told.
+fn told(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<(Vec<String>, bool)> {
+    let name = text.get(mark.bytes.0 as usize..mark.bytes.1 as usize)?;
+    let lines = |told: String| told.lines().map(str::to_owned).collect();
+    match mark.what {
+        What::FunctionOfLanguage => Some((lines(function_named(name)?.described()), false)),
+        What::Fact => Some((host.told(Entry::Fact, name)?, false)),
+        What::ActionOfHost => Some((host.told(Entry::Action, name)?, false)),
+        What::Event => Some((host.told(Entry::Event, name)?, false)),
+        What::Function | What::Action | What::Let | What::Kept => {
+            let item = item_named(marks, mark.what, name)?;
+            let mut lines = vec![head_of(text, item).to_owned()];
+            let comment = item.comment.iter();
+            lines.extend(comment.filter_map(|&(start, end)| {
+                Some(text.get(start as usize..end as usize)?.trim().to_owned())
+            }));
+            Some((lines, true))
+        }
+        _ => None,
+    }
+}
+
+/// What a hover shows for a mark, as Markdown: the head as a block of code, and the
+/// other lines after it.
+pub(crate) fn hover(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<String> {
+    let (lines, of_language) = told(text, marks, host, mark)?;
+    let (head, rest) = lines.split_first()?;
+    let language = if of_language { "cotl" } else { "text" };
+    let mut shown = format!("```{language}\n{head}\n```");
+    // The comment of a file is prose, whose lines go on; what is told of an entry of
+    // a place is a line for each thing.
+    let between = if of_language { "\n" } else { "  \n" };
+    let rest: Vec<&str> = rest.iter().map(|line| line.trim()).collect();
+    if !rest.is_empty() {
+        shown.push('\n');
+        shown.push_str(&rest.join(between));
+    }
+    Some(shown)
+}
+
+/// A name that may be written, with the kind that the protocol has for it and, where
+/// the name is whole, its head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) label: String,
+    pub(crate) kind: u32,
+    pub(crate) detail: Option<String>,
+}
+
+// The kinds of the protocol for a name that is offered.
+const METHOD: u32 = 2;
+const FUNCTION: u32 = 3;
+const VARIABLE: u32 = 6;
+const MODULE: u32 = 9;
+const CONSTANT: u32 = 21;
+const EVENT: u32 = 23;
+
+/// The names of a place and the functions of the language, each with its kind and
+/// its head.
+fn known(host: &Host) -> Vec<(&str, u32, Option<String>)> {
+    let mut names: Vec<(&str, u32, Option<String>)> = Vec::new();
+    for (entry, name) in host.names() {
+        let kind = match entry {
+            Entry::Fact => VARIABLE,
+            Entry::Action => METHOD,
+            Entry::Event => EVENT,
+        };
+        let head = host
+            .told(entry, name)
+            .and_then(|lines| lines.into_iter().next());
+        names.push((name, kind, head));
+    }
+    for function in FUNCTIONS.iter() {
+        let head = format!("{} gives {}", function.signature(), function.gives);
+        names.push((function.name, FUNCTION, Some(head)));
+    }
+    names
+}
+
+/// The names that may be written at a byte of a text, by what stands before it: after
+/// a name and a dot, the words that go on such a name; otherwise the first words of
+/// the names of the place and of the language, the names that the document gives, and
+/// the names that are given above in the item that holds the byte.
+pub(crate) fn offers(text: &str, marks: &Marks, host: &Host, offset: usize) -> Vec<Offer> {
+    let before = text.get(..offset).unwrap_or(text);
+    let of_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+    // What is written of a name before the byte: the letters, digits, `_` and dots
+    // that stand directly before it.
+    let begun = before
+        .rsplit(|c: char| !of_name(c))
+        .next()
+        .unwrap_or_default();
+    let head = begun.rfind('.').map_or("", |dot| &begun[..=dot]);
+    let mut offers: Vec<Offer> = Vec::new();
+    let mut offer = |label: &str, kind: u32, detail: Option<String>| {
+        if !label.is_empty() && !offers.iter().any(|offer| offer.label == label) {
+            offers.push(Offer {
+                label: label.to_owned(),
+                kind,
+                detail,
+            });
+        }
+    };
+    for (name, kind, detail) in known(host) {
+        let Some(rest) = name.strip_prefix(head) else {
+            continue;
+        };
+        match rest.split_once('.') {
+            Some((word, _)) => offer(word, MODULE, None),
+            // The `*` of a family stands for any word, so none is offered for it.
+            None if rest == "*" => {}
+            None => offer(rest, kind, detail),
+        }
+    }
+    if !head.is_empty() {
+        return offers;
+    }
+    for item in &marks.items {
+        let Some((what, name)) = &item.name else {
+            continue;
+        };
+        let kind = match what {
+            What::Function => FUNCTION,
+            What::Action => METHOD,
+            What::Let => CONSTANT,
+            What::File => MODULE,
+            _ => VARIABLE,
+        };
+        let detail = (*what != What::File).then(|| head_of(text, item).to_owned());
+        offer(name, kind, detail);
+    }
+    let holds = |item: &&Item| (item.bytes.0 as usize) <= offset && offset <= item.bytes.1 as usize;
+    if let Some(item) = marks.items.iter().find(holds) {
+        let above = marks.marks.iter().filter(|mark| {
+            mark.given
+                && matches!(mark.what, What::Name | What::Parameter)
+                && mark.bytes.0 >= item.bytes.0
+                && (mark.bytes.1 as usize) < offset
+        });
+        for mark in above {
+            if let Some(name) = text.get(mark.bytes.0 as usize..mark.bytes.1 as usize) {
+                offer(name, VARIABLE, None);
+            }
+        }
+    }
+    offers
+}

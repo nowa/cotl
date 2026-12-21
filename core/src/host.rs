@@ -1,0 +1,1133 @@
+//! A host as the reader sees it: one place, and the packs that the host has.
+//!
+//! A file reads, uses and hears only what its place mounts. What a pack of the host has
+//! and the place does not mount is told apart from what nothing has, so that the finding
+//! can say which it is.
+
+use crate::tables::{HashMap, HashSet};
+use std::borrow::Cow;
+
+use crate::failure::{Failure, FailureCode};
+use crate::ops;
+use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits, is_word};
+use crate::value::{Record, Value};
+
+/// A place and the packs of its host, checked against one another.
+#[derive(Clone, Debug)]
+pub struct Host {
+    place: Place,
+    packs: Vec<Pack>,
+    /// Where each name is, so that a file is read in time in proportion to its text
+    /// whatever the host has.
+    facts: HashMap<String, Entry>,
+    /// The families of facts, each under the words before its `*`.
+    families: HashMap<String, Entry>,
+    actions: HashMap<String, Entry>,
+    events: HashMap<String, Entry>,
+    /// The first words of the names that the place mounts.
+    heads: HashSet<String>,
+    /// The most words that the name of a fact has.
+    longest_fact: usize,
+}
+
+/// Where a name is among the packs: the pack and the place in its list.
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    pack: usize,
+    at: usize,
+    mounted: bool,
+}
+
+/// What a name is at a place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Mounted<'a, T> {
+    /// The place mounts it.
+    Here(&'a T),
+    /// A pack of the host has it, and the place does not mount it.
+    NotHere,
+    /// No pack of the host has it.
+    Nothing,
+}
+
+impl Host {
+    /// Puts a place together with the packs of its host. Every pack that the place
+    /// names must be among them, and the names of two packs that it mounts must not meet.
+    pub fn new(place: Place, packs: Vec<Pack>) -> Result<Self, DataError> {
+        let fail = |message: String| {
+            Err(DataError {
+                at: String::new(),
+                message,
+            })
+        };
+        for (at, pack) in packs.iter().enumerate() {
+            if packs[..at].iter().any(|earlier| earlier.name == pack.name) {
+                return fail(format!("two packs are named `{}`", pack.name));
+            }
+        }
+        for name in &place.packs {
+            if !packs.iter().any(|pack| pack.name == *name) {
+                return fail(format!(
+                    "the place `{}` mounts the pack `{name}`, which was not given",
+                    place.name
+                ));
+            }
+        }
+        // Each name that is mounted, with the pack that has it.
+        let mut mounted: HashMap<&str, &str> = HashMap::default();
+        for pack in packs.iter().filter(|pack| place.packs.contains(&pack.name)) {
+            for name in mounted_names(&place, pack) {
+                match mounted.insert(name, &pack.name) {
+                    Some(earlier) if earlier != pack.name => {
+                        return fail(format!(
+                            "the packs `{earlier}` and `{}` both have `{name}`, and the place `{}` mounts both",
+                            pack.name, place.name
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // A family has every name with one word in place of its `*`, so a name of
+        // another pack that is one of them meets it. Few hosts have a family, and one
+        // without is not asked name by name.
+        let families: HashMap<&str, (&str, &str)> = mounted
+            .iter()
+            .filter_map(|(name, pack)| Some((name.strip_suffix(".*")?, (*name, *pack))))
+            .collect();
+        let of_place = || packs.iter().filter(|pack| place.packs.contains(&pack.name));
+        for pack in of_place().filter(|_| !families.is_empty()) {
+            for name in mounted_names(&place, pack) {
+                let family = name
+                    .rsplit_once('.')
+                    .and_then(|(beginning, _)| families.get(beginning));
+                if let Some((family, other)) = family
+                    && *other != pack.name
+                {
+                    return fail(format!(
+                        "the pack `{other}` has the family `{family}` and the pack `{}` has `{name}`, a name of it, and the place `{}` mounts both",
+                        pack.name, place.name
+                    ));
+                }
+            }
+        }
+        // A family is mounted whole. A name of `only` that is one name of a family,
+        // and fits nothing that is mounted, would mount nothing and tell no one.
+        for pack in of_place().filter(|pack| !place.sources.contains(&pack.name)) {
+            let Some(only) = &place.only else { break };
+            let left_out = pack.facts.iter().filter(|fact| !place.mounts(&fact.name));
+            for (fact, beginning) in left_out.filter_map(|fact| Some((fact, fact.family()?))) {
+                let one = only.iter().find(|pattern| {
+                    let of_it = pattern.rsplit_once('.');
+                    of_it.is_some_and(|(before, _)| before == beginning)
+                        && !mounted.keys().any(|name| fits(pattern, name))
+                });
+                if let Some(one) = one {
+                    return fail(format!(
+                        "`only` of the place `{}` has `{one}`, which is a name of the family `{}` and of nothing else: a family is mounted whole, by `{}`",
+                        place.name, fact.name, fact.name
+                    ));
+                }
+            }
+        }
+        let heads = mounted
+            .keys()
+            .filter_map(|name| name.split('.').next())
+            .map(str::to_owned)
+            .collect();
+        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, facts: bool| {
+            let mut found: HashMap<String, Entry> = HashMap::default();
+            for (pack_at, pack) in packs.iter().enumerate() {
+                let of_place = place.packs.contains(&pack.name);
+                for (at, name) in entries(pack).into_iter().enumerate() {
+                    let mounts = match facts {
+                        true => place.mounts_fact(&pack.name, name),
+                        false => place.mounts(name),
+                    };
+                    let entry = Entry {
+                        pack: pack_at,
+                        at,
+                        mounted: of_place && mounts,
+                    };
+                    // Where several packs have a name, the one that is mounted is it.
+                    if entry.mounted || !found.contains_key(name) {
+                        found.insert(name.to_owned(), entry);
+                    }
+                }
+            }
+            found
+        };
+        let facts = index(
+            &|pack| pack.facts.iter().map(|fact| fact.name.as_str()).collect(),
+            true,
+        );
+        let actions = index(
+            &|pack| {
+                pack.actions
+                    .iter()
+                    .map(|action| action.name.as_str())
+                    .collect()
+            },
+            false,
+        );
+        let events = index(
+            &|pack| {
+                pack.events
+                    .iter()
+                    .map(|event| event.name.as_str())
+                    .collect()
+            },
+            false,
+        );
+        let longest_fact = facts
+            .keys()
+            .map(|name| name.split('.').count())
+            .max()
+            .unwrap_or(0);
+        let families = facts
+            .iter()
+            .filter_map(|(name, entry)| Some((name.strip_suffix(".*")?.to_owned(), *entry)))
+            .collect();
+        Ok(Self {
+            place,
+            packs,
+            facts,
+            families,
+            actions,
+            events,
+            heads,
+            longest_fact,
+        })
+    }
+
+    /// The place.
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
+    /// The packs of the host, those that the place does not mount among them.
+    pub fn packs(&self) -> &[Pack] {
+        &self.packs
+    }
+
+    /// The same host for a run that is worked out and not done: where the place sets
+    /// no `units` or no `calls`, such a run has 10,000,000 units and 10,000 calls
+    /// (RFC 0017), so that what works a file out always ends.
+    #[must_use]
+    pub fn worked_out(mut self) -> Self {
+        self.place.units.get_or_insert(10_000_000);
+        self.place.calls.get_or_insert(10_000);
+        self
+    }
+
+    /// Whether the place mounts a fact or an action of this name.
+    pub fn has(&self, name: &str) -> bool {
+        matches!(self.fact(name), Mounted::Here(_)) || matches!(self.action(name), Mounted::Here(_))
+    }
+
+    /// Whether the place mounts a fact or an action of this name that is of the run:
+    /// one that no action of the file reaches which a call with `parallel` uses. A call
+    /// with `parallel` of such an action of a pack itself is done in the run, as one
+    /// with `concurrent` is.
+    pub fn of_run(&self, name: &str) -> bool {
+        matches!(self.fact(name), Mounted::Here(fact) if fact.of_run)
+            || matches!(self.action(name), Mounted::Here(action) if action.of_run)
+    }
+
+    /// What this place has that another has not, each as a few words: a name that it
+    /// mounts, a higher level, keeping, more uses side by side, a larger limit. A host
+    /// that takes its place from a file holds the file to its own place with this:
+    /// with nothing given back, a file that is read at this place does nothing that
+    /// the other place would not let it do.
+    pub fn more_than(&self, other: &Host) -> Vec<String> {
+        let mut more = Vec::new();
+        // The names that this place mounts and the other does not. A fact of this
+        // place that is a name of a family of the other is there too.
+        let mut mounts = |ours: &HashMap<String, Entry>, there: &dyn Fn(&str) -> bool| {
+            let mounted = ours.iter().filter(|(_, entry)| entry.mounted);
+            let mut names: Vec<&String> = mounted
+                .map(|(name, _)| name)
+                .filter(|name| !there(name))
+                .collect();
+            names.sort_unstable();
+            more.extend(names.iter().map(|name| format!("it mounts `{name}`")));
+        };
+        mounts(&self.facts, &|name| {
+            matches!(other.fact(name), Mounted::Here(_))
+        });
+        mounts(&self.actions, &|name| {
+            matches!(other.action(name), Mounted::Here(_))
+        });
+        mounts(&self.events, &|name| {
+            matches!(other.event(name), Mounted::Here(_))
+        });
+        let (ours, theirs) = (&self.place, &other.place);
+        if ours.level > theirs.level {
+            more.push(format!("level {}, past {}", ours.level, theirs.level));
+        }
+        if ours.keeps && !theirs.keeps {
+            more.push("it keeps".to_owned());
+        }
+        // No limit is more than any limit.
+        let past = |ours: Option<u64>, theirs: Option<u64>| match (ours, theirs) {
+            (None, Some(theirs)) => Some(format!("no limit, past {theirs}")),
+            (Some(ours), Some(theirs)) if ours > theirs => Some(format!("{ours}, past {theirs}")),
+            _ => None,
+        };
+        let counts = [
+            ("units", ours.units, theirs.units),
+            ("calls", ours.calls, theirs.calls),
+            (
+                "parallel",
+                Some(ours.parallel.into()),
+                Some(theirs.parallel.into()),
+            ),
+            (
+                "limits.text",
+                Some(ours.limits.text),
+                Some(theirs.limits.text),
+            ),
+            (
+                "limits.file",
+                Some(ours.limits.file),
+                Some(theirs.limits.file),
+            ),
+            (
+                "limits.list",
+                Some(ours.limits.list),
+                Some(theirs.limits.list),
+            ),
+            (
+                "limits.depth",
+                Some(ours.limits.depth.into()),
+                Some(theirs.limits.depth.into()),
+            ),
+            // What a place keeps for a file is a limit of it whether it keeps or not:
+            // a host that makes its place keep gives it no more room by that.
+            (
+                "limits.kept",
+                Some(ours.limits.kept),
+                Some(theirs.limits.kept),
+            ),
+        ];
+        for (name, ours, theirs) in counts {
+            more.extend(past(ours, theirs).map(|past| format!("`{name}` {past}")));
+        }
+        more
+    }
+
+    /// The packs that the place mounts.
+    fn mounted(&self) -> impl Iterator<Item = &Pack> {
+        self.packs
+            .iter()
+            .filter(|pack| self.place.packs.contains(&pack.name))
+    }
+
+    /// A use of an action as a file writes it: the name of the action, the argument
+    /// that may stand first without its name, and the others as `NAME=VALUE`, in the
+    /// order in which the run gives them. Each value is written by [`ops::write`].
+    pub fn written(&self, action: &str, args: &Record) -> String {
+        self.written_most(action, args, usize::MAX)
+            .unwrap_or_default()
+    }
+
+    /// The same use, where it takes no more than so many bytes to write, and nothing
+    /// where it takes more: an argument whose parts are held more than once may
+    /// take more than any memory.
+    pub fn written_most(&self, action: &str, args: &Record, most: usize) -> Option<String> {
+        let main = match self.action(action) {
+            Mounted::Here(found) => found.main.as_deref(),
+            _ => None,
+        };
+        let mut out = action.to_owned();
+        let one = |out: &mut String, value: &Value| {
+            let left = most.saturating_sub(out.len());
+            ops::write_most(value, out, left)
+        };
+        if let Some(value) = main.and_then(|main| args.get_str(main)) {
+            out.push(' ');
+            if !one(&mut out, value) {
+                return None;
+            }
+        }
+        for (name, value) in args.iter() {
+            if Some(name.as_str()) != main {
+                out.push(' ');
+                out.push_str(name.as_str());
+                out.push('=');
+                if !one(&mut out, value) {
+                    return None;
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// A use of an action or of a fact as a file writes it, where only some of its
+    /// arguments are written: one that is computed is `…`. A fact has its arguments
+    /// in brackets, in the order of its parameters.
+    pub fn written_use(&self, name: &str, with: &Record, computed: &[String]) -> String {
+        let one = |out: &mut String, argument: &str| match with.get_str(argument) {
+            Some(value) => ops::write(value, out),
+            None => out.push('…'),
+        };
+        let mut out = name.to_owned();
+        if let Mounted::Here(fact) = self.fact(name) {
+            let names: Vec<&str> = match &fact.params {
+                Some(params) => params.properties.iter().map(|(name, _)| &**name).collect(),
+                None => Vec::new(),
+            };
+            let given =
+                |name: &&str| with.get_str(name).is_some() || computed.iter().any(|of| of == name);
+            let given: Vec<&str> = names.into_iter().filter(given).collect();
+            if !given.is_empty() {
+                out.push('(');
+                for (at, argument) in given.iter().enumerate() {
+                    if at > 0 {
+                        out.push_str(", ");
+                    }
+                    one(&mut out, argument);
+                }
+                out.push(')');
+            }
+            return out;
+        }
+        let main = match self.action(name) {
+            Mounted::Here(found) => found.main.as_deref(),
+            _ => None,
+        };
+        let is_given =
+            |name: &str| with.get_str(name).is_some() || computed.iter().any(|of| of == name);
+        if let Some(main) = main.filter(|main| is_given(main)) {
+            out.push(' ');
+            one(&mut out, main);
+        }
+        let written = with.iter().map(|(name, _)| name.as_str());
+        for argument in written.chain(computed.iter().map(String::as_str)) {
+            if Some(argument) != main {
+                out.push(' ');
+                out.push_str(argument);
+                out.push('=');
+                one(&mut out, argument);
+            }
+        }
+        out
+    }
+
+    /// The failure of a use of an action that never gives: one that is mounted here
+    /// and whose `gives` is the schema that no value fits (RFC 0017, "Packs"). Every
+    /// use of it fails, for good, with the text of its main argument as the message,
+    /// and with no message where it has no main argument or that is no text. An
+    /// example and a run that is worked out end a use of it so, since nothing is
+    /// done for it. `None` for every other name.
+    pub fn never_gives(&self, name: &str, args: &Record) -> Option<Box<Failure>> {
+        let Mounted::Here(action) = self.action(name) else {
+            return None;
+        };
+        if !action.gives.fits_nothing() {
+            return None;
+        }
+        let main = action.main.as_ref().and_then(|main| args.get_str(main));
+        let message = match main {
+            Some(Value::Text(text)) => text.as_str(),
+            _ => "",
+        };
+        // It fails for good: no `retry` tries again what never gives.
+        let mut failure = Failure::new(FailureCode::Failed, message);
+        failure.is_final = true;
+        Some(failure)
+    }
+
+    /// A fact by a name: the fact of that name, or the family that has the name,
+    /// whose last word then stands in place of the `*`. Where one of the two is
+    /// mounted, it is that one.
+    pub(crate) fn fact(&self, name: &str) -> Mounted<'_, Fact> {
+        let family = match name.rsplit_once('.') {
+            Some((beginning, last)) if !self.families.is_empty() && is_word(last) => {
+                self.families.get(beginning)
+            }
+            _ => None,
+        };
+        let both = [self.facts.get(name), family];
+        let mounted = both.iter().flatten().find(|entry| entry.mounted);
+        match mounted.or_else(|| both.iter().flatten().next()) {
+            Some(entry) if entry.mounted => Mounted::Here(&self.packs[entry.pack].facts[entry.at]),
+            Some(_) => Mounted::NotHere,
+            None => Mounted::Nothing,
+        }
+    }
+
+    pub(crate) fn action(&self, name: &str) -> Mounted<'_, Action> {
+        match self.actions.get(name) {
+            Some(entry) if entry.mounted => {
+                Mounted::Here(&self.packs[entry.pack].actions[entry.at])
+            }
+            Some(_) => Mounted::NotHere,
+            None => Mounted::Nothing,
+        }
+    }
+
+    /// What an action that the place mounts takes as its arguments: an object, whose
+    /// members are the arguments.
+    pub fn params(&self, action: &str) -> Option<&Schema> {
+        match self.action(action) {
+            Mounted::Here(action) => Some(&action.params),
+            _ => None,
+        }
+    }
+
+    /// What the value of a fact that the place mounts is, by the name of the fact or
+    /// by a name of its family.
+    pub fn fact_type(&self, fact: &str) -> Option<&Schema> {
+        match self.fact(fact) {
+            Mounted::Here(fact) => Some(&fact.kind),
+            _ => None,
+        }
+    }
+
+    /// Whether an action or an event of this name is of a pack that the place has as
+    /// a source: the host of the place does not do such an action itself, it asks the
+    /// source for it.
+    pub fn of_source(&self, name: &str) -> bool {
+        let entry = self.actions.get(name).or_else(|| self.events.get(name));
+        entry.is_some_and(|entry| {
+            entry.mounted && self.place.sources.contains(&self.packs[entry.pack].name)
+        })
+    }
+
+    /// An event that the place mounts, by its name: what a host of rules reads of it
+    /// when it joins the answers of the rules and holds them to their time.
+    pub fn event_named(&self, name: &str) -> Option<&Event> {
+        match self.event(name) {
+            Mounted::Here(event) => Some(event),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn event(&self, name: &str) -> Mounted<'_, Event> {
+        match self.events.get(name) {
+            Some(entry) if entry.mounted => Mounted::Here(&self.packs[entry.pack].events[entry.at]),
+            Some(_) => Mounted::NotHere,
+            None => Mounted::Nothing,
+        }
+    }
+
+    /// The facts that the place mounts.
+    pub(crate) fn facts(&self) -> impl Iterator<Item = &Fact> {
+        self.mounted().flat_map(|pack| {
+            let mounted = |fact: &&Fact| self.place.mounts_fact(&pack.name, &fact.name);
+            pack.facts.iter().filter(mounted)
+        })
+    }
+
+    /// The actions that the place mounts.
+    pub(crate) fn actions(&self) -> impl Iterator<Item = &Action> {
+        self.mounted()
+            .flat_map(|pack| &pack.actions)
+            .filter(|action| self.place.mounts(&action.name))
+    }
+
+    /// The events that the place mounts.
+    pub(crate) fn events(&self) -> impl Iterator<Item = &Event> {
+        self.mounted()
+            .flat_map(|pack| &pack.events)
+            .filter(|event| self.place.mounts(&event.name))
+    }
+
+    /// Whether a word begins a name of the place: `file` where it mounts `file.read`.
+    pub fn begins_a_name(&self, word: &str) -> bool {
+        self.heads.contains(word)
+    }
+
+    /// The most words that the name of a fact of the host has: no longer beginning of a
+    /// name with dots can be a fact.
+    pub(crate) fn longest_fact(&self) -> usize {
+        self.longest_fact
+    }
+}
+
+/// Every name of a pack that a place mounts.
+fn mounted_names<'a>(place: &'a Place, pack: &'a Pack) -> impl Iterator<Item = &'a str> {
+    let facts = pack.facts.iter().map(|fact| fact.name.as_str());
+    let actions = pack.actions.iter().map(|action| action.name.as_str());
+    let events = pack.events.iter().map(|event| event.name.as_str());
+    facts
+        .filter(|name| place.mounts_fact(&pack.name, name))
+        .chain(actions.chain(events).filter(|name| place.mounts(name)))
+}
+
+/// The names of a list that are nearest to one that was not found, the nearest first:
+/// three at most, and none that is far from it. A host tells a name of its own that
+/// was not found with the same judgment as the reader tells one of a file.
+///
+/// A family of facts in the list, as `var.*`, stands for its names. It has one for
+/// every word, so the last word of the name that was not found is not weighed: where
+/// the words before it are near to those before the `*`, the name of the family with
+/// that last word is near, as `var.file` for `vars.file`. A name that asks for a
+/// family, as `vars.*`, is held against a family as against any other name.
+pub fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut left = u64::MAX;
+    nearest_within(wanted, names, &mut left)
+}
+
+/// The nearest names as [`nearest`] gives them, within the work that is left: for a
+/// reader that looks for the nearest names of many names that were not found, among
+/// names that the text it reads gave. The work is counted in steps, and `left` is
+/// lessened by what was done: looking at a name is a step and one more for each
+/// byte of it and of the name that is wanted, and working out how near the two are
+/// is a step for each pair of their characters. Where `left` does not reach, no
+/// name is given, and it is 0 from then on: a finding past it has no nearest names,
+/// looks at no name, and is a finding all the same.
+pub fn nearest_within<'a>(
+    wanted: &str,
+    names: impl Iterator<Item = &'a str>,
+    left: &mut u64,
+) -> Vec<String> {
+    if *left == 0 {
+        return Vec::new();
+    }
+    let allowed = |text: &str| (text.chars().count() / 3).max(1);
+    let most = allowed(wanted);
+    let asks_family = wanted.ends_with(".*");
+    let before_last = wanted
+        .rsplit_once('.')
+        .filter(|(_, last)| is_word(last))
+        .map(|(beginning, last)| (beginning, last, allowed(beginning)));
+    let mut near: Vec<(usize, Cow<'a, str>)> = Vec::new();
+    for name in names {
+        let look = wanted.len().min(LONGEST_NEAR) + name.len() + 1;
+        let look = u64::try_from(look).unwrap_or(u64::MAX);
+        if *left <= look {
+            *left = 0;
+            return Vec::new();
+        }
+        *left -= look;
+        if let Some(family) = name.strip_suffix(".*").filter(|_| !asks_family) {
+            if let Some((beginning, last, most)) = before_last
+                && let Some(distance) = distance(beginning, family, most, left)
+            {
+                near.push((distance, Cow::Owned(format!("{family}.{last}"))));
+            }
+            continue;
+        }
+        // A name that only lacks its beginning, as `name` for `path.name`, is near.
+        let ends_with_it = name.rsplit('.').next() == Some(wanted) && name != wanted;
+        let distance = if ends_with_it {
+            Some(0)
+        } else {
+            distance(wanted, name, most, left)
+        };
+        if let Some(distance) = distance {
+            near.push((distance, Cow::Borrowed(name)));
+        }
+    }
+    if *left == 0 {
+        return Vec::new();
+    }
+    near.sort();
+    near.dedup();
+    near.into_iter()
+        .take(3)
+        .map(|(_, name)| name.into_owned())
+        .collect()
+}
+
+/// The longest name that is looked at for how near it is. A longer one is no slip of
+/// typing, and the work for one name stays small.
+const LONGEST_NEAR: usize = 64;
+
+/// How many characters must be put in, taken out, changed, or swapped with the one
+/// beside them to make one text of another, or nothing where it is more than `most`.
+/// Two letters in the wrong order are the commonest slip of typing, and count as one.
+/// The work is a step for each character of the first text against each one of the
+/// second, and is taken from `left`: where that does not reach, `left` is 0 and
+/// nothing is worked out.
+fn distance(a: &str, b: &str, most: usize, left: &mut u64) -> Option<usize> {
+    if *left == 0 || a.len() > LONGEST_NEAR || b.len() > LONGEST_NEAR {
+        return None;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > most {
+        return None;
+    }
+    let work = u64::try_from(a.len() * b.len()).unwrap_or(u64::MAX);
+    if *left <= work {
+        *left = 0;
+        return None;
+    }
+    *left -= work;
+    let mut two_before: Vec<usize> = Vec::new();
+    let mut before: Vec<usize> = (0..=b.len()).collect();
+    for i in 0..a.len() {
+        let mut row = vec![i + 1; b.len() + 1];
+        for j in 0..b.len() {
+            let changed = before[j] + usize::from(a[i] != b[j]);
+            row[j + 1] = changed.min(row[j] + 1).min(before[j + 1] + 1);
+            if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
+                row[j + 1] = row[j + 1].min(two_before[j - 1] + 1);
+            }
+        }
+        two_before = std::mem::replace(&mut before, row);
+    }
+    (before[b.len()] <= most).then_some(before[b.len()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack(text: &str) -> Pack {
+        Pack::from_json(text).unwrap()
+    }
+
+    fn place(text: &str) -> Place {
+        Place::from_json(text).unwrap()
+    }
+
+    #[test]
+    fn a_name_is_here_or_not_here_or_nothing() {
+        let host = Host::new(
+            place(r#"{"place": "p", "level": 1, "units": 100, "packs": ["a"], "only": ["folder", "pane.*"]}"#),
+            vec![
+                pack(r#"{"pack": "a", "facts": [{"name": "folder", "type": {"type": "string"}}, {"name": "job"}], "actions": [{"name": "pane.zoom"}]}"#),
+                pack(r#"{"pack": "clock", "facts": [{"name": "clock.now"}], "events": [{"name": "clock.tick"}]}"#),
+            ],
+        )
+        .unwrap();
+        assert!(matches!(host.fact("folder"), Mounted::Here(fact) if fact.name == "folder"));
+        assert!(matches!(host.fact("job"), Mounted::NotHere));
+        assert!(matches!(host.fact("clock.now"), Mounted::NotHere));
+        assert!(matches!(host.fact("nothing"), Mounted::Nothing));
+        assert!(matches!(host.action("pane.zoom"), Mounted::Here(_)));
+        assert!(matches!(host.event("clock.tick"), Mounted::NotHere));
+        assert_eq!(host.facts().count(), 1);
+        // What a fact is, of a fact that the place mounts.
+        let folder = host.fact_type("folder").expect("it is mounted");
+        assert_eq!(folder.kinds(), crate::Kinds::STRING);
+        for name in ["job", "clock.now", "nothing"] {
+            assert!(host.fact_type(name).is_none(), "{name}");
+        }
+        assert!(host.begins_a_name("pane") && !host.begins_a_name("clock"));
+        assert_eq!(host.longest_fact(), 2);
+    }
+
+    #[test]
+    fn the_pack_of_a_source_gives_its_events_and_actions_and_none_of_its_facts() {
+        // The names of a pack need not begin with the name of the pack, and a fact of
+        // the source may be named as something of the place is.
+        let packs = || {
+            vec![
+                pack(r#"{"pack": "env", "facts": [{"name": "env"}]}"#),
+                pack(
+                    r#"{"pack": "files", "facts": [{"name": "file.exists"}], "actions": [{"name": "file.write"}]}"#,
+                ),
+                pack(
+                    r#"{"pack": "hooks", "facts": [{"name": "environment"}, {"name": "file.special"}],
+                         "actions": [{"name": "http.send"}], "events": [{"name": "http.get"}]}"#,
+                ),
+            ]
+        };
+        let source = &packs()[2];
+        let mounted = |host: &Host| {
+            assert!(matches!(host.fact("env"), Mounted::Here(_)));
+            assert!(matches!(host.fact("file.exists"), Mounted::Here(_)));
+            assert!(matches!(host.action("file.write"), Mounted::Here(_)));
+            assert!(matches!(host.action("http.send"), Mounted::Here(_)));
+            assert!(matches!(host.event("http.get"), Mounted::Here(_)));
+            assert!(matches!(host.fact("environment"), Mounted::NotHere));
+            assert!(matches!(host.fact("file.special"), Mounted::NotHere));
+            assert_eq!(host.facts().count(), 2);
+            assert!(!host.has("environment") && host.has("http.send"));
+        };
+        // A place that mounts all of its packs.
+        let all = place(r#"{"place": "p", "level": 3, "packs": ["env", "files"]}"#);
+        mounted(&Host::new(all.with_source(source), packs()).unwrap());
+        // A place that names what it mounts, with a beginning that a fact of the
+        // source fits.
+        let named = place(
+            r#"{"place": "p", "level": 3, "packs": ["env", "files"], "only": ["env", "file.*"]}"#,
+        );
+        let host = Host::new(named.with_source(source), packs()).unwrap();
+        mounted(&host);
+        // What the host describes has none of those facts either.
+        let told = host.described_json().join("\n");
+        assert!(told.contains("\"name\": \"http.get\"") && told.contains("\"name\": \"env\""));
+        assert!(
+            !told.contains("environment") && !told.contains("file.special"),
+            "{told}"
+        );
+        assert!(!host.described().join("\n").contains("file.special"));
+        // Nor has the list of every fact of the place, and the lists of the
+        // actions and of the events have those of the source.
+        let count = |entry| host.written_entries(entry).len();
+        assert_eq!(count(crate::Entry::Fact), 2);
+        assert_eq!(count(crate::Entry::Action), 2);
+        assert_eq!(count(crate::Entry::Event), 1);
+        // A fact of the source that is named as a fact of the place meets nothing.
+        let same = pack(
+            r#"{"pack": "hooks", "facts": [{"name": "env"}], "events": [{"name": "http.get"}]}"#,
+        );
+        let all = place(r#"{"place": "p", "level": 3, "packs": ["env", "files"]}"#);
+        let mut with = packs();
+        with[2] = same.clone();
+        let host = Host::new(all.with_source(&same), with).unwrap();
+        assert!(matches!(host.fact("env"), Mounted::Here(fact) if fact.name == "env"));
+        assert_eq!(host.facts().count(), 2);
+    }
+
+    #[test]
+    fn a_name_that_two_packs_have_is_the_one_that_is_mounted() {
+        let a = pack(r#"{"pack": "a", "facts": [{"name": "folder", "description": "of a"}]}"#);
+        let b = pack(r#"{"pack": "b", "facts": [{"name": "folder", "description": "of b"}]}"#);
+        let host = Host::new(
+            place(r#"{"place": "p", "level": 3, "packs": ["b"]}"#),
+            vec![a, b],
+        )
+        .unwrap();
+        assert!(matches!(host.fact("folder"), Mounted::Here(fact) if fact.description == "of b"));
+    }
+
+    #[test]
+    fn a_family_has_each_name_with_one_word_for_its_star() {
+        let term = || {
+            pack(
+                r#"{"pack": "term", "facts": [
+                    {"name": "folder"},
+                    {"name": "var", "description": "all of them"},
+                    {"name": "var.*", "description": "one of them"},
+                    {"name": "front.var.*"}]}"#,
+            )
+        };
+        // A pack that is not mounted, with a name of the family and a family of its own.
+        let other = || {
+            pack(
+                r#"{"pack": "other", "facts": [{"name": "var.file", "description": "of other"}, {"name": "net.*"}]}"#,
+            )
+        };
+        let host = Host::new(
+            place(r#"{"place": "p", "level": 1, "units": 100, "packs": ["term"]}"#),
+            vec![other(), term()],
+        )
+        .unwrap();
+        let is = |name: &str, described: &str| {
+            assert!(
+                matches!(host.fact(name), Mounted::Here(fact) if fact.description == described),
+                "{name}"
+            );
+        };
+        // The family that is mounted, and not the fact of that name which is not.
+        is("var.file", "one of them");
+        is("var.in_editor", "one of them");
+        is("var", "all of them");
+        // The family as its pack writes it: what a host asks an entry by.
+        is("var.*", "one of them");
+        let kind = |name: &str| {
+            host.fact_type(name)
+                .and_then(|kind| kind.description.as_deref())
+        };
+        assert_eq!(kind("var.file"), kind("var.*"));
+        assert!(host.fact_type("var.file").is_some() && host.fact_type("var.a.b").is_none());
+        assert!(
+            matches!(host.fact("front.var.file"), Mounted::Here(fact) if fact.name == "front.var.*")
+        );
+        // One word stands for the star, and it is a word.
+        for name in [
+            "var.a.b",
+            "front.var",
+            "front.var.a.b",
+            "var.a b",
+            "var.",
+            "var.1",
+            "front",
+        ] {
+            assert!(matches!(host.fact(name), Mounted::Nothing), "{name}");
+        }
+        assert!(matches!(host.fact("net.up"), Mounted::NotHere));
+        assert_eq!(host.longest_fact(), 3);
+        assert!(host.begins_a_name("var") && host.begins_a_name("front"));
+        assert!(!host.begins_a_name("net"));
+
+        // A place mounts a family whole, by its name or by a beginning of it.
+        let mounts = |only: &str| {
+            let place = place(&format!(
+                r#"{{"place": "p", "level": 1, "units": 100, "packs": ["term"], "only": [{only}]}}"#
+            ));
+            let host = Host::new(place, vec![term()]).map_err(|error| error.to_string())?;
+            Ok::<_, String>(matches!(host.fact("var.file"), Mounted::Here(_)))
+        };
+        for only in [r#""var.*""#, r#""v*""#, r#""*""#, r#""var.*", "var.file""#] {
+            assert_eq!(mounts(only), Ok(true), "{only}");
+        }
+        for only in [r#""var""#, r#""front.*""#, r#""folder""#] {
+            assert_eq!(mounts(only), Ok(false), "{only}");
+        }
+        // One name of it is no entry, and would mount nothing: it is refused.
+        for one in ["var.file", "var.f*"] {
+            assert_eq!(
+                mounts(&format!(r#""folder", "{one}""#)),
+                Err(format!(
+                    "`only` of the place `p` has `{one}`, which is a name of the family `var.*` and of nothing else: a family is mounted whole, by `var.*`"
+                ))
+            );
+        }
+        // A fact, an action, and what is of the run are asked of a name of a family as
+        // of any other.
+        assert!(host.has("var.file") && host.has("front.var.file") && host.has("folder"));
+        assert!(!host.has("var.a.b") && !host.has("net.up") && !host.of_run("var.file"));
+        let of_run = pack(r#"{"pack": "term", "facts": [{"name": "secret.*", "of_run": true}]}"#);
+        let place = place(r#"{"place": "p", "level": 3, "packs": ["term"]}"#);
+        let host = Host::new(place, vec![of_run]).unwrap();
+        assert!(host.of_run("secret.api") && !host.of_run("secret") && !host.of_run("secret.a.b"));
+    }
+
+    #[test]
+    fn a_name_of_only_that_fits_an_entry_beside_a_family_is_kept() {
+        let mounts = |only: &str, source: bool| {
+            let term = pack(
+                r#"{"pack": "term", "facts": [{"name": "var.*"}],
+                    "actions": [{"name": "var.set"}, {"name": "var.find"}]}"#,
+            );
+            let feed = pack(
+                r#"{"pack": "feed", "facts": [{"name": "feed.*"}], "events": [{"name": "feed.came"}]}"#,
+            );
+            let place = place(&format!(
+                r#"{{"place": "p", "level": 3, "packs": ["term"], "only": [{only}]}}"#
+            ));
+            let place = if source {
+                place.with_source(&feed)
+            } else {
+                place
+            };
+            let host = Host::new(place, vec![term, feed]).map_err(|error| error.to_string())?;
+            let fact = matches!(host.fact("var.file"), Mounted::Here(_));
+            let action = matches!(host.action("var.set"), Mounted::Here(_));
+            Ok::<_, String>((fact, action))
+        };
+        // An action of the family's beginning is an entry, and is mounted by its name
+        // or by a beginning of it, without the family.
+        assert_eq!(mounts(r#""var.set""#, false), Ok((false, true)));
+        assert_eq!(mounts(r#""var.s*""#, false), Ok((false, true)));
+        assert_eq!(mounts(r#""var.f*""#, false), Ok((false, false)));
+        assert_eq!(mounts(r#""var.*""#, false), Ok((true, true)));
+        // What fits nothing but names of the family is refused.
+        for one in ["var.file", "var.g*"] {
+            let error = mounts(&format!(r#""{one}""#), false).unwrap_err();
+            assert!(
+                error.starts_with(&format!("`only` of the place `p` has `{one}`")),
+                "{error}"
+            );
+        }
+        // The facts of a source are never mounted: no name is held against its family.
+        assert_eq!(mounts(r#""var.*", "feed.other""#, true), Ok((true, true)));
+    }
+
+    #[test]
+    fn a_place_with_a_family_has_more_than_one_with_some_of_its_names() {
+        let host = |facts: &str, only: &str| {
+            let place = place(&format!(
+                r#"{{"place": "p", "level": 1, "units": 100, "packs": ["term"]{only}}}"#
+            ));
+            let pack = pack(&format!(r#"{{"pack": "term", "facts": [{facts}]}}"#));
+            Host::new(place, vec![pack]).unwrap()
+        };
+        let family = host(r#"{"name": "folder"}, {"name": "var.*"}"#, "");
+        let named = host(r#"{"name": "folder"}, {"name": "var.file"}"#, "");
+        let without = host(
+            r#"{"name": "folder"}, {"name": "var.*"}"#,
+            r#", "only": ["folder"]"#,
+        );
+        // A name of the family is nothing more, and the family is more than a name.
+        assert_eq!(named.more_than(&family), Vec::<String>::new());
+        assert_eq!(family.more_than(&named), ["it mounts `var.*`"]);
+        assert_eq!(family.more_than(&family), Vec::<String>::new());
+        // A family that the other place does not mount gives it nothing.
+        assert_eq!(family.more_than(&without), ["it mounts `var.*`"]);
+        assert_eq!(named.more_than(&without), ["it mounts `var.file`"]);
+        assert_eq!(without.more_than(&family), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_name_of_a_family_of_another_pack_meets_it() {
+        let term = || pack(r#"{"pack": "term", "facts": [{"name": "var.*"}]}"#);
+        let error = |other: &str, packs: &str| {
+            let place = place(&format!(
+                r#"{{"place": "p", "level": 3, "packs": [{packs}]}}"#
+            ));
+            Host::new(place, vec![term(), pack(other)])
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
+        let both = r#""term", "other""#;
+        for (other, name) in [
+            (
+                r#"{"pack": "other", "facts": [{"name": "var.file"}]}"#,
+                "var.file",
+            ),
+            (
+                r#"{"pack": "other", "actions": [{"name": "var.set"}]}"#,
+                "var.set",
+            ),
+            (
+                r#"{"pack": "other", "events": [{"name": "var.changed"}]}"#,
+                "var.changed",
+            ),
+        ] {
+            assert_eq!(
+                error(other, both),
+                Err(format!(
+                    "the pack `term` has the family `var.*` and the pack `other` has `{name}`, a name of it, and the place `p` mounts both"
+                ))
+            );
+            // A pack that the place does not mount meets nothing.
+            assert_eq!(error(other, r#""term""#), Ok(()));
+        }
+        assert_eq!(
+            error(r#"{"pack": "other", "facts": [{"name": "var.*"}]}"#, both),
+            Err(
+                "the packs `term` and `other` both have `var.*`, and the place `p` mounts both"
+                    .to_owned()
+            )
+        );
+        // A name with more words, or with fewer, is none of the family's.
+        assert_eq!(
+            error(
+                r#"{"pack": "other", "facts": [{"name": "var"}, {"name": "var.a.b"}, {"name": "front.var.*"}]}"#,
+                both
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn packs_that_do_not_fit_a_place_are_refused() {
+        let error = |place_text: &str, packs: Vec<Pack>| {
+            Host::new(place(place_text), packs).unwrap_err().to_string()
+        };
+        assert_eq!(
+            error(r#"{"place": "p", "level": 3, "packs": ["a"]}"#, Vec::new()),
+            "the place `p` mounts the pack `a`, which was not given"
+        );
+        let a = || pack(r#"{"pack": "a", "facts": [{"name": "folder"}]}"#);
+        let b = || pack(r#"{"pack": "b", "actions": [{"name": "folder"}]}"#);
+        assert_eq!(
+            error(
+                r#"{"place": "p", "level": 3, "packs": ["a", "b"]}"#,
+                vec![a(), b()]
+            ),
+            "the packs `a` and `b` both have `folder`, and the place `p` mounts both"
+        );
+        assert!(
+            Host::new(
+                place(r#"{"place": "p", "level": 3, "packs": ["a"]}"#),
+                vec![a(), b()]
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            error(r#"{"place": "p", "level": 3}"#, vec![a(), a()]),
+            "two packs are named `a`"
+        );
+        // One pack may give a fact and an event one name: they stand at different places.
+        let both =
+            pack(r#"{"pack": "c", "facts": [{"name": "mode"}], "events": [{"name": "mode"}]}"#);
+        assert!(
+            Host::new(
+                place(r#"{"place": "p", "level": 3, "packs": ["c"]}"#),
+                vec![both]
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_nearest_names() {
+        let names = [
+            "notice.show",
+            "notify",
+            "tab.new",
+            "tab.rename",
+            "path.name",
+            "pane.zoom",
+        ];
+        let near = |wanted: &str| nearest(wanted, names.iter().copied());
+        assert_eq!(near("notfy"), ["notify"]);
+        assert_eq!(near("tab.renam"), ["tab.rename"]);
+        assert_eq!(near("name"), ["path.name"]);
+        assert_eq!(near("show"), ["notice.show"]);
+        // Two letters in the wrong order are one change.
+        assert_eq!(near("noitfy"), ["notify"]);
+        assert!(near("something.else").is_empty());
+    }
+
+    #[test]
+    fn a_family_is_near_by_the_words_before_the_last() {
+        let names = [
+            "pane.left",
+            "tab.title",
+            "var.*",
+            "front.var.*",
+            "front.folder",
+            "selection.*",
+            "v.*",
+        ];
+        let near = |wanted: &str| nearest(wanted, names.iter().copied());
+        // The last word is kept as it was written, whatever it is.
+        assert_eq!(near("vars.file"), ["var.file"]);
+        assert_eq!(
+            near("vra.a_long_name_of_a_variable"),
+            ["var.a_long_name_of_a_variable"]
+        );
+        assert_eq!(near("frnt.var.x"), ["front.var.x"]);
+        assert_eq!(near("front.vr.x"), ["front.var.x"]);
+        // And gives no name the room of its length: these are far from `var`.
+        for far in [
+            "tab.title_of_window",
+            "agent.status_line",
+            "env.HOME_FOLDER",
+            "pane.the_left_one",
+            "tab.x",
+        ] {
+            assert_eq!(near(far), Vec::<String>::new(), "{far}");
+        }
+        assert_eq!(near("pane.leftt"), ["pane.left"]);
+        // A word alone is the name of no family, and none is told as its pack writes
+        // it, which no file can write.
+        for alone in ["var", "vars", "file", "selection_x", "selection"] {
+            assert_eq!(near(alone), Vec::<String>::new(), "{alone}");
+        }
+        // A name that asks for a family is held against one as against any name.
+        assert_eq!(near("vars.*"), ["var.*"]);
+        assert_eq!(near("front.vr.*"), ["front.var.*"]);
+        assert_eq!(near("vars.fi-le"), Vec::<String>::new());
+    }
+    #[test]
+    fn the_nearest_names_are_looked_for_within_the_work_that_is_left() {
+        let names = ["folder", "holder", "program"];
+        // Looking at a name is a step, and one for each byte of it and of the five
+        // that were written: 12, 12 and 13. `folder` and `holder` are held against
+        // the five, a step for each character of one against each of the other, 30
+        // and 30, and `program` is too long to be near.
+        let mut left = 1000;
+        let near = nearest_within("foldr", names.iter().copied(), &mut left);
+        assert_eq!((near, left), (vec!["folder".to_owned()], 903));
+        let mut left = 98;
+        let near = nearest_within("foldr", names.iter().copied(), &mut left);
+        assert_eq!((near, left), (vec!["folder".to_owned()], 1));
+        // Where the work does not reach, no name is given, and none from then on:
+        // not at the last name that is looked at, and not at the first.
+        for short in [97, 85, 12, 1] {
+            let mut left = short;
+            assert!(nearest_within("foldr", names.iter().copied(), &mut left).is_empty());
+            assert_eq!(left, 0, "{short}");
+        }
+        // Past it no name is looked at, however many there are.
+        let mut left = 0;
+        let endless = std::iter::repeat("folder");
+        assert!(nearest_within("foldr", endless, &mut left).is_empty());
+        let mut left = 1 << 20;
+        let endless = std::iter::repeat("folder");
+        assert!(nearest_within("foldr", endless, &mut left).is_empty());
+        assert_eq!(left, 0);
+        // What is asked without it is not held to any.
+        assert_eq!(nearest("foldr", names.iter().copied()), ["folder"]);
+    }
+}

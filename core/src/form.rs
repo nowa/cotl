@@ -1,0 +1,677 @@
+//! The form that is run: a file after its names are found.
+//!
+//! Flat lists of nodes, with numbers for one another. A name of a value or of the steps
+//! is the number of a slot, a fact is an entry of a list, a function of the language is
+//! its number in the table, and each node still knows where it stands in the text.
+//! Everything that computes reads this form, and nothing but the part that makes it
+//! reads the tree.
+
+use crate::head::ActionHead;
+use crate::kinds::Known;
+use crate::ops::Stars;
+use crate::pack::{Answer, Schema};
+use crate::pattern::Pattern;
+use crate::span::{Origin, Position, Span};
+use crate::tree::{Mode, Operator, Quantity};
+use crate::value::{Text, Value};
+
+/// The number of a node of a value.
+pub(crate) type At = u32;
+
+/// A node of a value.
+#[derive(Debug)]
+pub(crate) enum Node {
+    /// A value that is written.
+    Constant(Value),
+    /// A name of the value or of the steps.
+    Slot(u32),
+    /// A `let` of a file, which is computed where it is read: of the file itself, or
+    /// of one that it uses. `form` is the number of that file among those that were
+    /// loaded together.
+    FileLet {
+        form: u32,
+        number: u32,
+    },
+    /// A fact of the place, with its arguments in the order of its parameters.
+    Fact {
+        fact: u32,
+        args: Vec<At>,
+    },
+    /// A kept value of the file, by its number among them: what the host keeps
+    /// under its name, and where nothing was set, `begins`, the value of its `keep`.
+    Kept {
+        keep: u32,
+        begins: At,
+    },
+    /// `a.name` and `a[k]`.
+    Index {
+        base: At,
+        key: At,
+    },
+    /// `a ?? b`: the second value where the first is `none` or fails because the data
+    /// has not got what was asked for, with `not_there` or with `bad_input`. With
+    /// `all`, for every failure of the first but a limit: no text writes that, and the
+    /// test of a rule that holds no more is made of it, since a condition that fails
+    /// does not hold whatever it fails with.
+    Default {
+        first: At,
+        second: At,
+        all: bool,
+    },
+    And {
+        first: At,
+        second: At,
+    },
+    Or {
+        first: At,
+        second: At,
+    },
+    /// `not`, written so many times.
+    Not {
+        value: At,
+        times: u32,
+    },
+    /// `==`, and `!=` with `negated`.
+    Equal {
+        left: At,
+        right: At,
+        negated: bool,
+    },
+    /// `<`, `<=`, `>` and `>=`.
+    Order {
+        left: At,
+        right: At,
+        order: Order,
+    },
+    /// `in`, and `not in` with `negated`.
+    In {
+        left: At,
+        right: At,
+        negated: bool,
+    },
+    /// `starts`, and `ends` with `at_end`.
+    Starts {
+        left: At,
+        right: At,
+        at_end: bool,
+    },
+    /// `matches` with a text that is written: the pattern with stars is read once.
+    Stars {
+        left: At,
+        stars: u32,
+    },
+    /// `matches` with a text that is computed.
+    StarsOf {
+        left: At,
+        right: At,
+    },
+    /// `matches` with a pattern.
+    Matches {
+        left: At,
+        pattern: u32,
+    },
+    Arithmetic {
+        operator: Operator,
+        left: At,
+        right: At,
+    },
+    Negative(At),
+    If {
+        test: At,
+        then: At,
+        otherwise: At,
+    },
+    List(Vec<At>),
+    Record(Vec<(FieldKey, At)>),
+    /// A text with values: `f"…"`.
+    TextWith(Vec<Part>),
+    /// `any x in xs where c`, and `all`, `count` and `first`.
+    Search {
+        quantity: Quantity,
+        slot: u32,
+        list: At,
+        filter: Option<At>,
+    },
+    /// `[v for x in xs where c take n]`
+    Build {
+        value: At,
+        slot: u32,
+        list: At,
+        filter: Option<At>,
+        take: Option<At>,
+    },
+    /// A `let` at the head of a value: the name, its value, and what follows.
+    Let {
+        slot: u32,
+        value: At,
+        then: At,
+    },
+    /// A use of a function of the language, by its number in the table, with its
+    /// arguments in the order of its parameters and `none` for one that is left out.
+    /// With `by`, a function was written for the parameter that takes one.
+    Call {
+        function: u32,
+        args: Vec<At>,
+        by: Option<Given>,
+    },
+    /// A use of a function of a file, the file itself or one that it uses, with its
+    /// arguments in the order of its parameters. One that is left out has the value
+    /// after `=` of its parameter.
+    CallFile {
+        form: u32,
+        function: u32,
+        args: Vec<Option<At>>,
+    },
+    /// `re.find`, `re.all` and `re.replace`.
+    Pattern {
+        which: PatternUse,
+        text: At,
+        pattern: u32,
+        new: Option<At>,
+        each: Option<Given>,
+    },
+    /// What is not built yet: it fails where it is reached, and says what it is.
+    Unbuilt(&'static str),
+}
+
+/// A function that is written where it is given: `x => VALUE`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Given {
+    pub(crate) slot: u32,
+    pub(crate) value: At,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Order {
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PatternUse {
+    Find,
+    All,
+    Replace,
+}
+
+/// The key of a field of a record that is written.
+#[derive(Debug)]
+pub(crate) enum FieldKey {
+    Name(Text),
+    /// A key in round brackets, which is computed and must be a text.
+    Computed(At),
+}
+
+/// A part of a text with values.
+#[derive(Debug)]
+pub(crate) enum Part {
+    Text(Text),
+    Value(At),
+}
+
+/// A value with the slots that computing it needs: a `let` of the file, and the value
+/// after `=` of a parameter.
+#[derive(Debug)]
+pub(crate) struct Row {
+    pub(crate) value: At,
+    pub(crate) slots: u32,
+    /// What is known of each slot, once the kinds are worked out.
+    pub(crate) kinds: Vec<Known>,
+}
+
+/// The number of a block of steps.
+pub(crate) type BlockAt = u32;
+
+/// A block of steps, each with where it stands in the text.
+#[derive(Debug, Default)]
+pub(crate) struct Block {
+    pub(crate) steps: Vec<Step>,
+    pub(crate) spans: Vec<Span>,
+}
+
+/// A step.
+#[derive(Debug)]
+pub(crate) enum Step {
+    /// A use of an action.
+    Call(Box<Call>),
+    /// `let NAME = VALUE`
+    Let {
+        slot: u32,
+        value: At,
+    },
+    /// `set NAME = VALUE`, with the places after the name, and `+=` where `add` is set.
+    Set {
+        slot: u32,
+        places: Vec<At>,
+        add: bool,
+        value: At,
+    },
+    /// `set NAME = VALUE` where the name is a kept value of the file, by its number
+    /// among them: the host keeps what the name then has.
+    Keep {
+        keep: u32,
+        places: Vec<At>,
+        add: bool,
+        value: At,
+    },
+    /// `if`: the blocks with their values, and the block of the last `else`.
+    If {
+        arms: Vec<(At, BlockAt)>,
+        otherwise: Option<BlockAt>,
+    },
+    /// `for NAME in LIST where VALUE take VALUE { }`
+    For {
+        slot: u32,
+        list: At,
+        filter: Option<At>,
+        take: Option<At>,
+        block: BlockAt,
+    },
+    /// `for NAME in FACT`, where the fact gives its elements one at a time: the fact,
+    /// by its number among those that the file reads, with its arguments in the order
+    /// of its parameters.
+    ForStream {
+        slot: u32,
+        fact: u32,
+        args: Vec<At>,
+        filter: Option<At>,
+        take: Option<At>,
+        block: BlockAt,
+    },
+    While {
+        test: At,
+        block: BlockAt,
+    },
+    /// `wait DURATION`
+    Wait(At),
+    /// The wait of `every` between two doings of a rule's steps: a `wait` after which
+    /// the run has the calls of its place anew, as its units are after any wait.
+    Every(At),
+    /// `wait until VALUE up to DURATION`
+    WaitUntil {
+        test: At,
+        limit: At,
+        otherwise: Option<Else>,
+    },
+    Defer(BlockAt),
+    Return(At),
+    Stop,
+    Break,
+    Continue,
+    Fail(At),
+    /// What is not built yet: the step fails where it is reached, and says what it is.
+    Unbuilt(&'static str),
+}
+
+/// A kept value of a file.
+#[derive(Debug)]
+pub(crate) struct Keep {
+    pub(crate) name: Box<str>,
+    /// The value of its `keep`, which it has until it is set: a node that reads the
+    /// row of that value, which stands among the `let`s of the file under a name
+    /// that no text can write.
+    pub(crate) begins: At,
+}
+
+/// What follows `else` after a step.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Else {
+    /// `else pass`
+    Pass,
+    /// `else { }`: its steps, and the slot of `failed` in them.
+    Steps { block: BlockAt, failed: u32 },
+}
+
+/// One use of an action, as a step.
+#[derive(Debug)]
+pub(crate) struct Call {
+    pub(crate) action: Callee,
+    pub(crate) retry: Option<Retry>,
+    pub(crate) each: Option<Each>,
+    /// The slot of the name after `as`.
+    pub(crate) result: Option<u32>,
+    pub(crate) otherwise: Option<Else>,
+}
+
+/// The action that a call uses, with what it is given.
+#[derive(Debug)]
+pub(crate) enum Callee {
+    /// An action of a pack, by its number among those that the file uses, with its
+    /// arguments by their names, in the order of the text.
+    OfPack { action: u32, args: Vec<(Text, At)> },
+    /// An action of a file, the file itself or one that it uses, with its arguments
+    /// in the order of its parameters. One that is left out has the value after `=`
+    /// of its parameter.
+    OfFile {
+        form: u32,
+        action: u32,
+        args: Vec<Option<At>>,
+    },
+}
+
+/// `retry N wait D`
+#[derive(Debug)]
+pub(crate) struct Retry {
+    pub(crate) times: Tries,
+    pub(crate) wait: Option<At>,
+}
+
+/// How many more times a call uses its action when it fails.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Tries {
+    /// A number that the text writes: the tools count with it.
+    Written(u32),
+    /// A value, computed when a use begins.
+    Value(At),
+}
+
+/// The `for` of a call: one use for each element.
+#[derive(Debug)]
+pub(crate) struct Each {
+    pub(crate) slot: u32,
+    pub(crate) list: At,
+    pub(crate) filter: Option<At>,
+    pub(crate) take: Option<At>,
+    /// The most uses that go on at a time, where the call says `concurrent` or
+    /// `parallel`.
+    pub(crate) most: Option<At>,
+    /// Whether the call says `parallel`: its uses are apart from the run, and a host
+    /// may do those of an action of the file elsewhere than in the run.
+    pub(crate) apart: bool,
+}
+
+/// A parameter of a function or of an action of the file. The parameters have the first
+/// slots, in their order.
+#[derive(Debug)]
+pub(crate) struct Param {
+    pub(crate) name: Text,
+    /// The value after its `=`, where it has one.
+    pub(crate) default: Option<Row>,
+    /// What it takes, where its head says so: a value that does not fit is
+    /// `bad_arguments` at use.
+    pub(crate) schema: Option<Schema>,
+}
+
+/// What a function of the file gives.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Body {
+    /// A value.
+    Value(At),
+    /// What its steps return.
+    Steps(BlockAt),
+}
+
+/// A function of the file.
+#[derive(Debug)]
+pub(crate) struct Function {
+    pub(crate) name: Box<str>,
+    pub(crate) params: Vec<Param>,
+    pub(crate) body: Body,
+    pub(crate) slots: u32,
+    /// What is known of each slot, once the kinds are worked out.
+    pub(crate) kinds: Vec<Known>,
+    /// What is known of the value that it gives, before anything runs.
+    pub(crate) gives: Known,
+}
+
+/// An action of the file.
+#[derive(Debug)]
+pub(crate) struct Action {
+    pub(crate) name: Box<str>,
+    /// Where it stands in the text, from its name to the end of its steps.
+    pub(crate) span: Span,
+    pub(crate) params: Vec<Param>,
+    /// Its head as the file writes it, for a host that shows it and fills it.
+    pub(crate) head: ActionHead,
+    pub(crate) block: BlockAt,
+    pub(crate) slots: u32,
+    /// The name that each slot has in the text, and where that name is given: a
+    /// parameter, the name of a `let`, of an `as` or of a `for`. A slot without one
+    /// is none that a text names. What a host writes down of a run that waits names
+    /// its values so, and by no number.
+    pub(crate) names: Vec<Option<(Box<str>, Span)>>,
+    /// What is known of each slot, once the kinds are worked out.
+    pub(crate) kinds: Vec<Known>,
+    /// Whether a use of it may have uses of its own going on side by side: a call
+    /// with `concurrent` or `parallel` stands in its steps, or in those of an action
+    /// that it reaches. [`mark_side_by_side`] says so, once the files are loaded.
+    pub(crate) side_by_side: bool,
+}
+
+/// Says of each action of the files whether a use of it may have uses of its own
+/// going on side by side: whether a call with `concurrent` or `parallel` stands in
+/// its steps, or in those of an action that it uses, itself or through others, in
+/// its file or in one that the file uses. A use of such an action apart from the run
+/// is handed a share of the place's `parallel` for them, and a use of any other
+/// counts as one.
+pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
+    // What each action says itself, and for each action those that use it.
+    let mut marked: Vec<Vec<bool>> = Vec::with_capacity(forms.len());
+    let mut users: Vec<Vec<Vec<(u32, u32)>>> = forms
+        .iter()
+        .map(|form| vec![Vec::new(); form.actions.len()])
+        .collect();
+    let mut open = Vec::new();
+    for (form_at, form) in forms.iter().enumerate() {
+        let mut of_form = Vec::with_capacity(form.actions.len());
+        for (action_at, action) in form.actions.iter().enumerate() {
+            let (itself, uses) = form.calls_of(action.block);
+            let user = (form_at as u32, action_at as u32);
+            for (form, action) in uses {
+                let used = users.get_mut(form as usize);
+                if let Some(used) = used.and_then(|of| of.get_mut(action as usize)) {
+                    used.push(user);
+                }
+            }
+            if itself {
+                open.push(user);
+            }
+            of_form.push(itself);
+        }
+        marked.push(of_form);
+    }
+    // An action that uses one that is marked is marked: each is gone through once.
+    while let Some((form, action)) = open.pop() {
+        for &(form, action) in &users[form as usize][action as usize] {
+            let mark = &mut marked[form as usize][action as usize];
+            if !*mark {
+                *mark = true;
+                open.push((form, action));
+            }
+        }
+    }
+    for (form, marked) in forms.iter_mut().zip(marked) {
+        for (action, marked) in form.actions.iter_mut().zip(marked) {
+            action.side_by_side = marked;
+        }
+    }
+}
+
+/// An action of a pack that the file uses.
+#[derive(Debug)]
+pub(crate) struct PackAction {
+    pub(crate) name: Box<str>,
+    /// What it takes: arguments that do not fit are `bad_arguments` at use.
+    pub(crate) params: Schema,
+}
+
+/// An event that sets a rule off, with what it is asked for.
+#[derive(Debug)]
+pub(crate) struct Trigger {
+    pub(crate) event: Box<str>,
+    pub(crate) asked: Option<Value>,
+}
+
+/// A rule of the file. Its condition, and what follows when it is set off, are each an
+/// action of the file whose name no text can write, and whose one argument is the
+/// event. So whatever does the steps of an action does those of a rule.
+#[derive(Debug)]
+pub(crate) struct Rule {
+    /// Where it stands in the text, from `on` to the end of its steps or of its value.
+    pub(crate) span: Span,
+    /// Its head on one line: `on`, and its events with what each is asked for, as a
+    /// file writes them. A list of effects and a trial name it by this.
+    pub(crate) said: Box<str>,
+    pub(crate) triggers: Vec<Trigger>,
+    /// The answers that every one of its events takes: what a run of it may give.
+    pub(crate) answers: Vec<Answer>,
+    pub(crate) mode: Mode,
+    /// Whether it has `held`, and whether it has `every`: both are steps of what
+    /// follows, and a host that shows a rule says them.
+    pub(crate) held: bool,
+    pub(crate) every: bool,
+    /// The action that gives the value of its `when`, where it has one.
+    pub(crate) when: Option<u32>,
+    /// Where the value of its `when` stands in the text: a trial shows it.
+    pub(crate) condition: Option<Span>,
+    /// The action that does what follows: its steps, or the computing of its answer,
+    /// with the waits of `held` and of `every` around them.
+    pub(crate) then: u32,
+}
+
+/// An example of a value, `example VALUE [given RECORD] gives VALUE`: its values by
+/// their numbers among the `let`s of the file.
+#[derive(Debug)]
+pub(crate) struct Example {
+    pub(crate) span: Span,
+    /// Where it stands in the text, as a line and a column: a file that uses this one
+    /// tells of an example that does not hold, and has not this text.
+    pub(crate) at: Position,
+    pub(crate) value: u32,
+    pub(crate) given: Option<u32>,
+    pub(crate) gives: u32,
+}
+
+/// An example of an action, which stands directly after it: `example RECORD gives
+/// VALUE`. The record is what is given, and both values stand among the `let`s.
+#[derive(Debug)]
+pub(crate) struct ActionExample {
+    pub(crate) span: Span,
+    /// Where it stands in the text, as that of an example of a value is.
+    pub(crate) at: Position,
+    /// The action, by its number in the file: of an example of a rule, the action
+    /// that does what follows the rule.
+    pub(crate) action: u32,
+    /// The rule, by its number in the file, where the example is one of a rule.
+    pub(crate) rule: Option<u32>,
+    pub(crate) given: u32,
+    pub(crate) gives: u32,
+}
+
+/// A `use` of a file: where its path stands, the path as it is written, and the file
+/// that it names, by the number of its form.
+#[derive(Debug)]
+pub(crate) struct UseOf {
+    pub(crate) span: Span,
+    pub(crate) path: Box<str>,
+    pub(crate) form: u32,
+}
+
+/// A file, ready to be run.
+#[derive(Debug, Default)]
+pub(crate) struct Form {
+    /// The name under which the file was loaded.
+    pub(crate) name: std::rc::Rc<str>,
+    /// The files that the file uses, in the order of the text.
+    pub(crate) uses: Vec<UseOf>,
+    /// The offset at which each line of the text begins: a run says the line of a
+    /// step with them.
+    pub(crate) line_starts: Vec<u32>,
+    pub(crate) nodes: Vec<Node>,
+    /// Where each node stands in the text.
+    pub(crate) spans: Vec<Span>,
+    /// What is known of the value of each node, before anything runs. The engine is
+    /// made from it, and the reference holds what it computes against it where a
+    /// build checks itself.
+    pub(crate) kinds: Vec<Known>,
+    /// The `let`s of the file, with their names. After them stand the values of the
+    /// examples, under names that no text can write: they have a space.
+    pub(crate) lets: Vec<(Box<str>, Row)>,
+    /// The examples of values, in the order of the text.
+    pub(crate) examples: Vec<Example>,
+    /// The examples of actions, in the order of the text.
+    pub(crate) action_examples: Vec<ActionExample>,
+    pub(crate) functions: Vec<Function>,
+    /// The actions of the file, in the order of the text, and after them those of its
+    /// rules.
+    pub(crate) actions: Vec<Action>,
+    /// The rules of the file, in the order of the text.
+    pub(crate) rules: Vec<Rule>,
+    pub(crate) blocks: Vec<Block>,
+    /// The actions of packs that the file uses.
+    pub(crate) pack_actions: Vec<PackAction>,
+    /// The names of the facts that the file reads.
+    pub(crate) facts: Vec<Box<str>>,
+    /// The kept values of the file, in the order of the text.
+    pub(crate) keeps: Vec<Keep>,
+    pub(crate) patterns: Vec<Pattern>,
+    pub(crate) stars: Vec<Stars>,
+}
+
+impl Form {
+    /// Whether a call with `concurrent` or `parallel` stands in a block or in a block
+    /// inside it, and the actions of files that its calls use. The blocks are gone
+    /// through in a loop, since they may stand as deep as a file writes them.
+    fn calls_of(&self, block: BlockAt) -> (bool, Vec<(u32, u32)>) {
+        let (mut side_by_side, mut uses) = (false, Vec::new());
+        let mut open = vec![block];
+        while let Some(at) = open.pop() {
+            for step in &self.blocks[at as usize].steps {
+                match step {
+                    Step::Call(call) => {
+                        side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
+                        if let Callee::OfFile { form, action, .. } = &call.action {
+                            uses.push((*form, *action));
+                        }
+                        if let Some(Else::Steps { block, .. }) = call.otherwise {
+                            open.push(block);
+                        }
+                    }
+                    Step::If { arms, otherwise } => {
+                        open.extend(arms.iter().map(|(_, block)| *block));
+                        open.extend(*otherwise);
+                    }
+                    Step::For { block, .. }
+                    | Step::ForStream { block, .. }
+                    | Step::While { block, .. }
+                    | Step::Defer(block) => open.push(*block),
+                    Step::WaitUntil {
+                        otherwise: Some(Else::Steps { block, .. }),
+                        ..
+                    } => open.push(*block),
+                    Step::Let { .. }
+                    | Step::Set { .. }
+                    | Step::Keep { .. }
+                    | Step::Wait(_)
+                    | Step::Every(_)
+                    | Step::WaitUntil { .. }
+                    | Step::Return(_)
+                    | Step::Stop
+                    | Step::Break
+                    | Step::Continue
+                    | Step::Fail(_)
+                    | Step::Unbuilt(_) => {}
+                }
+            }
+        }
+        (side_by_side, uses)
+    }
+
+    /// Where a step of a block stands in the text of the file.
+    pub(crate) fn origin(&self, at: (BlockAt, u32)) -> Origin {
+        let start = self.blocks[at.0 as usize].spans[at.1 as usize].start;
+        let line = self.line_starts.partition_point(|&begins| begins <= start);
+        Origin {
+            file: self.name.clone(),
+            line: line.max(1) as u32,
+        }
+    }
+
+    pub(crate) fn node(&mut self, node: Node, span: Span) -> At {
+        self.nodes.push(node);
+        self.spans.push(span);
+        self.nodes.len() as At - 1
+    }
+}

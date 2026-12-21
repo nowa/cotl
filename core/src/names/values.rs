@@ -1,0 +1,759 @@
+//! The names of a value (RFC 0017, "The language: values" and "functions").
+
+use super::arguments::{Slot, Taker, Written, kind, signature};
+use super::{Finder, Local, Lookup, Unit, listed};
+use crate::finding::{Code, Found};
+use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
+use crate::host::{Mounted, nearest_within};
+use crate::pack::{Kinds, is_word};
+use crate::parse::NEVER;
+use crate::pattern::Pattern;
+use crate::span::Span;
+use crate::tree::{Argument, Body, Compare, Given, Key, Name, Place, TextPart, Value, ValueKind};
+
+impl<'a> Finder<'a> {
+    pub(super) fn value(&mut self, value: &'a Value) {
+        let stream_here = std::mem::take(&mut self.stream_here);
+        if self.full() {
+            return;
+        }
+        match &value.kind {
+            ValueKind::None
+            | ValueKind::Bool(_)
+            | ValueKind::Int(_)
+            | ValueKind::Num(_)
+            | ValueKind::Duration(..)
+            | ValueKind::Text { double: false, .. } => {}
+            ValueKind::Text { text, double: true } => self.plain_braces(text, value.span),
+            ValueKind::TextWith(parts) => {
+                for part in parts {
+                    if let TextPart::Value(inside) = part {
+                        self.value(inside);
+                    }
+                }
+            }
+            ValueKind::Pattern(_) => {
+                let message = "a pattern is no value: it stands on the right of `matches`, and as an argument of `re.find`, `re.all` and `re.replace`";
+                self.report(Found::syntax(value.span, message));
+            }
+            ValueKind::Name(name) => self.name(name, stream_here),
+            ValueKind::Call { name, arguments } => {
+                self.call(name, arguments, value.span, stream_here)
+            }
+            ValueKind::List(values) | ValueKind::And(values) | ValueKind::Or(values) => {
+                for value in values {
+                    self.value(value);
+                }
+            }
+            ValueKind::Default(values) => {
+                for (at, value) in values.iter().enumerate() {
+                    self.value(value);
+                    if let Some(after) = values.get(at + 1) {
+                        self.never_none(value, after);
+                    }
+                }
+            }
+            ValueKind::Build(build) => {
+                // The list and the number of `take` are computed once, before any element.
+                self.value(&build.list);
+                if let Some(take) = &build.take {
+                    self.value(take);
+                }
+                self.open_with(&build.name, Local::Element);
+                if let Some(filter) = &build.filter {
+                    self.value(filter);
+                }
+                self.value(&build.value);
+                self.close();
+            }
+            ValueKind::Record(fields) => {
+                for field in fields {
+                    if let Key::Computed(key) = &field.key {
+                        self.value(key);
+                    }
+                    self.value(&field.value);
+                }
+            }
+            ValueKind::Search(search) => {
+                self.value(&search.list);
+                self.open_with(&search.name, Local::Element);
+                if let Some(filter) = &search.filter {
+                    self.value(filter);
+                }
+                self.close();
+            }
+            ValueKind::Body(body) => self.body(body),
+            ValueKind::Piece { base, places } => {
+                self.value(base);
+                for place in places {
+                    if let Place::At(at) = place {
+                        self.value(at);
+                    }
+                }
+            }
+            ValueKind::Negative(inside) | ValueKind::Not { value: inside, .. } => {
+                self.value(inside)
+            }
+            ValueKind::Chain { first, rest } => {
+                self.value(first);
+                for (_, value) in rest {
+                    self.value(value);
+                }
+            }
+            ValueKind::Test {
+                left,
+                compare,
+                right,
+            } => {
+                self.value(left);
+                // A pattern is written where it is used, and is no value of its own.
+                match (&right.kind, compare) {
+                    (ValueKind::Pattern(text), Compare::Matches) => self.pattern(text, right.span),
+                    _ => self.value(right),
+                }
+            }
+            ValueKind::If { arms, otherwise } => {
+                for (test, then) in arms {
+                    self.value(test);
+                    self.value(then);
+                }
+                self.value(otherwise);
+            }
+        }
+    }
+
+    /// A pattern where it is used. It is read here, so that what is no pattern, and a
+    /// pattern that is too large, is told when the file is read.
+    pub(super) fn pattern(&mut self, text: &str, span: Span) {
+        let Err(error) = Pattern::new(text) else {
+            return;
+        };
+        // The pattern stands after `re` and its quote, as it is written.
+        let last = span.end as usize - 1;
+        let from = (span.start as usize + 3 + error.at).min(last);
+        let message = format!("this is no pattern: {}", error.message);
+        let found = Found::syntax(Span::new(from, last.max(from + 1)), message);
+        self.report(match error.hint {
+            Some(hint) => found.hint(hint),
+            None => found,
+        });
+    }
+
+    /// A value with the names that a `let` at its head gives.
+    pub(super) fn body(&mut self, body: &'a Body) {
+        self.open();
+        for (name, value) in &body.lets {
+            self.value(value);
+            self.declare(name, Local::Element);
+        }
+        self.value(&body.value);
+        self.close();
+    }
+
+    /// A text in double quotes that holds the name of something in braces.
+    fn plain_braces(&mut self, text: &str, span: Span) {
+        let mut names = 0;
+        let mut first = None;
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            rest = &rest[open + 1..];
+            let Some(close) = rest.find('}') else { break };
+            let inside = &rest[..close];
+            let words: Vec<&str> = inside.split('.').collect();
+            let is_name = words.iter().all(|word| is_word(word)) && !NEVER.contains(&words[0]);
+            if is_name && !matches!(self.lookup(&words), Lookup::Nothing | Lookup::NotMounted(_)) {
+                names += 1;
+                first.get_or_insert(inside);
+            }
+            rest = &rest[close + 1..];
+        }
+        let Some(first) = first else { return };
+        let message = format!(
+            "this text holds `{{{first}}}` as it is written: only a text with `f` before it reads a value in braces"
+        );
+        let mut found = Found::warning(Code::PlainBraces, span, message);
+        // The fix is the `f` alone where every brace of the text is such a name.
+        let written = span.of(self.source);
+        let braces = text.matches(['{', '}']).count();
+        found = if braces == names * 2 && !written.contains("\\u{") {
+            found.fix(format!("f{written}"))
+        } else {
+            found.hint("write `f` before the text, and `{{` and `}}` for the braces that are meant as they are")
+        };
+        self.report(found);
+    }
+
+    /// `??` after a fact that always has a value.
+    fn never_none(&mut self, value: &'a Value, after: &'a Value) {
+        let ValueKind::Name(name) = &value.kind else {
+            return;
+        };
+        let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        let Lookup::Fact {
+            fact,
+            name: fact_name,
+            words: count,
+        } = self.lookup(&words)
+        else {
+            return;
+        };
+        if count != words.len()
+            || fact.params.is_some()
+            || fact.stream
+            || fact.kind.kinds.has(Kinds::NULL)
+        {
+            return;
+        }
+        let Some(mark) = self.mark_between(value.span, after.span, "??") else {
+            return;
+        };
+        let message = format!(
+            "the fact `{fact_name}` always has a value, so what stands after `??` is never taken"
+        );
+        let hint = "`or` takes the value after it when the one before it does not hold, as an empty text does not";
+        self.report(
+            Found::warning(Code::NeverNone, mark, message)
+                .hint(hint)
+                .fix("or"),
+        );
+    }
+
+    /// Where a mark stands between two values, with the comments between them passed over.
+    fn mark_between(&self, before: Span, after: Span, mark: &str) -> Option<Span> {
+        let between = self.source.get(before.end as usize..after.start as usize)?;
+        let mut at = 0;
+        while at < between.len() {
+            let rest = &between[at..];
+            if rest.starts_with('#') {
+                at += rest.find('\n').unwrap_or(rest.len());
+            } else if rest.starts_with(mark) {
+                let start = before.end as usize + at;
+                return Some(Span::new(start, start + mark.len()));
+            } else {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        None
+    }
+
+    fn name(&mut self, name: &'a Name, stream_here: bool) {
+        let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        let found = self.lookup(&words);
+        let what = match &found {
+            Lookup::Keep => Some("a kept value"),
+            Lookup::Let(_) => Some("a `let` of the file"),
+            Lookup::Used => Some("a name of another file"),
+            Lookup::Fact { .. } => Some("a fact"),
+            _ => None,
+        };
+        if let Some(what) = what
+            && !self.written_out(name.span(), &name.text(), what)
+        {
+            return;
+        }
+        match found {
+            Lookup::Local | Lookup::Event | Lookup::Failed => {}
+            // A kept value is of the run that reads it.
+            Lookup::Keep => self.binds(|| format!("the kept value `{}`", words[0])),
+            Lookup::Used => self.used_name(name, &words),
+            Lookup::Let(target) => self.reach(Unit::Let(target)),
+            Lookup::Fact {
+                fact,
+                name: fact_name,
+                words: count,
+            } => {
+                if fact.of_run {
+                    self.binds(|| format!("the fact `{fact_name}`"));
+                }
+                if let Some(params) = &fact.params {
+                    let slots = Slot::of_schema(params);
+                    let written = signature(&fact_name, &slots);
+                    let message =
+                        format!("the fact `{fact_name}` is asked with its arguments: `{written}`");
+                    self.report(Found::error(Code::BadArguments, name.span(), message));
+                } else if fact.stream {
+                    let after_in = stream_here && count == words.len();
+                    self.stream(&fact_name, name.span(), after_in);
+                }
+            }
+            Lookup::NotMounted(head) => {
+                let message = format!("the place `{}` does not mount `{head}`", self.place());
+                self.report(Found::error(Code::NotHere, name.span(), message));
+            }
+            Lookup::Nothing => self.no_name(name, &words),
+        }
+    }
+
+    /// A fact that gives its elements one at a time stands only after the `in` of a
+    /// `for` among the steps of an action or of a rule, at level 3.
+    pub(super) fn stream(&mut self, name: &str, span: Span, after_in: bool) {
+        let (message, hint) = if self.level < 3 {
+            (
+                format!(
+                    "`{name}` gives its elements one at a time, to a `for` at level 3, and the place `{}` is of level {}",
+                    self.place(),
+                    self.level
+                ),
+                "a fact that is a list is read whole, and a `for` goes through it".to_owned(),
+            )
+        } else if self.in_function {
+            (
+                format!("`{name}` gives its elements one at a time, and a function waits for nothing"),
+                "a function only computes: the `for` that takes each element as it comes is written in an action".to_owned(),
+            )
+        } else if self.in_defer {
+            (
+                format!(
+                    "`{name}` gives its elements one at a time, and what is put off waits for nothing but its calls"
+                ),
+                "the `for` that takes each element stands outside the `defer`".to_owned(),
+            )
+        } else if after_in {
+            self.holds("a `for` over a stream");
+            return;
+        } else {
+            (
+                format!(
+                    "`{name}` gives its elements one at a time, and stands only after the `in` of a `for` among the steps of an action or of a rule"
+                ),
+                format!(
+                    "`for x in {name} {{ }}` takes each element as it comes; a call for each element goes through a list"
+                ),
+            )
+        };
+        self.report(Found::error(Code::NotHere, span, message).hint(hint));
+    }
+
+    /// A name that is none of what a value may name.
+    fn no_name(&mut self, name: &'a Name, words: &[&str]) {
+        let text = name.text();
+        let span = name.span();
+        if let [word] = words
+            && let Some(ours) = written_otherwise(word)
+        {
+            self.report(
+                Found::error(Code::NoFact, span, format!("`{word}` is written `{ours}`")).fix(ours),
+            );
+            return;
+        }
+        if self.is_action(&text) {
+            let message =
+                format!("`{text}` is an action: it is a step of its own, and stands in no value");
+            let hint = format!("`{text} … as NAME` in a step names what it gave");
+            self.report(Found::error(Code::NoFact, span, message).hint(hint));
+            return;
+        }
+        if self.functions.contains_key(text.as_str()) || function_named(&text).is_some() {
+            let message =
+                format!("`{text}` is a function, and stands with its arguments: `{text}(…)`");
+            let hint = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
+            self.report(Found::error(Code::NoFact, span, message).hint(hint));
+            return;
+        }
+        if self.answers.iter().any(|answer| answer.name == text) {
+            let message =
+                format!("`{text}` is an answer, and is written as a function is: `{text}()`");
+            self.report(Found::error(Code::NoFact, span, message).fix(format!("{text}()")));
+            return;
+        }
+        let there = match words[0] {
+            "event" => Some("`event` is there in a rule, and this is none"),
+            "failed" => Some("`failed` is there in the block after `else`, and this is none"),
+            _ => None,
+        };
+        if let Some(message) = there {
+            self.report(Found::error(Code::NoFact, span, message));
+            return;
+        }
+        let host = self.host;
+        let locals = self.locals().map(|(name, _)| name);
+        let of_file = self.lets.iter().chain(&self.keeps).copied();
+        // A family among the facts stands for its names: `var.file` for `vars.file`.
+        let facts = host.facts().map(|fact| fact.name.as_str());
+        let known: Vec<&str> = locals.chain(of_file).chain(facts).collect();
+        let mut near = nearest_within(&text, known.iter().copied(), &mut self.near);
+        if near.is_empty() && words.len() > 1 {
+            // The first word may be the name, and the others fields of its value.
+            near = nearest_within(words[0], known.iter().copied(), &mut self.near);
+        }
+        let message = format!(
+            "nothing is named `{text}`: no name of these lines, none of the file, and no fact of the place `{}`",
+            self.place()
+        );
+        self.report(Found::error(Code::NoFact, span, message).nearest(near));
+    }
+
+    /// A name with brackets after it: a function of the file or of the language, a
+    /// fact with arguments, or an answer of the rule's events.
+    fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span, stream_here: bool) {
+        let text = name.text();
+        let what = format!("`{text}`");
+        let first = &*name.words[0].text;
+        // The value of a `keep` uses the functions of the language, and no others.
+        let of_file =
+            matches!(name.words.as_slice(), [word] if self.functions.contains_key(&*word.text));
+        let of_used =
+            name.words.len() > 1 && self.uses.contains(&first) && self.local(first).is_none();
+        let is = if of_file {
+            Some("a function of the file")
+        } else if of_used {
+            Some("a function of another file")
+        } else if function_named(&text).is_none()
+            && matches!(self.host.fact(&text), Mounted::Here(_))
+        {
+            Some("a fact")
+        } else {
+            None
+        };
+        if let Some(is) = is
+            && !self.written_out(name.span(), &text, is)
+        {
+            self.unchecked(arguments);
+            return;
+        }
+        if let [word] = name.words.as_slice()
+            && let Some(function) = self.functions.get(&*word.text).copied()
+        {
+            self.reach(Unit::Function(&function.name.text));
+            let callee = self.callee(kind::FUNCTION, function, || {
+                let params = function.params.iter();
+                params.map(|param| Slot::of_param(param, false)).collect()
+            });
+            self.in_order(&what, &callee, arguments, span);
+            return;
+        }
+        if name.words.len() > 1 && self.uses.contains(&first) && self.local(first).is_none() {
+            self.used_function(name, arguments, span);
+            return;
+        }
+        if let Some(function) = function_named(&text) {
+            let callee = self.callee(kind::OF_LANGUAGE, function, || {
+                function.params.iter().map(Slot::of_function).collect()
+            });
+            self.in_order(&what, &callee, arguments, span);
+            return;
+        }
+        let host = self.host;
+        match host.fact(&text) {
+            Mounted::Here(fact) => {
+                if fact.of_run {
+                    self.binds(|| format!("the fact `{text}`"));
+                }
+                match &fact.params {
+                    Some(params) => {
+                        let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
+                        self.in_order(&what, &callee, arguments, span);
+                    }
+                    None => {
+                        let brackets = Span {
+                            start: name.span().end,
+                            end: span.end,
+                        };
+                        let message = format!(
+                            "the fact `{text}` takes no arguments, and is read by its name alone"
+                        );
+                        let mut found = Found::error(Code::BadArguments, brackets, message);
+                        if arguments.is_empty() {
+                            found = found.fix("");
+                        }
+                        self.report(found);
+                        self.unchecked(arguments);
+                    }
+                }
+                if fact.stream {
+                    self.stream(&text, name.span(), stream_here);
+                }
+                return;
+            }
+            Mounted::NotHere => {
+                let message = format!("the place `{}` does not mount `{text}`", self.place());
+                self.report(Found::error(Code::NotHere, name.span(), message));
+                self.unchecked(arguments);
+                return;
+            }
+            Mounted::Nothing => {}
+        }
+        if let Some(answer) = self
+            .answers
+            .iter()
+            .find(|answer| answer.name == text)
+            .copied()
+        {
+            let params = &answer.params;
+            let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
+            let mut values = Vec::new();
+            let mut named = Vec::new();
+            for argument in arguments {
+                match (&argument.name, &argument.value) {
+                    (None, Given::Value(value)) => values.push(value),
+                    (Some(name), Given::Value(value)) => named.push((name, value)),
+                    (_, Given::Function { .. }) => self.unchecked(std::slice::from_ref(argument)),
+                }
+            }
+            let (main, others) = match values.split_first() {
+                Some((main, others)) => (Some(*main), others),
+                None => (None, &[][..]),
+            };
+            let taker = Taker {
+                what: &format!("the answer `{text}`"),
+                name: &text,
+                callee: &callee,
+                closed: answer.params.closed,
+                main: answer.main.as_deref(),
+                of_file: false,
+            };
+            self.by_name(
+                &taker,
+                &Written {
+                    main,
+                    unnamed: others,
+                    named: &named,
+                    at: name.span(),
+                    step: false,
+                },
+            );
+            return;
+        }
+        self.unchecked(arguments);
+        self.no_function(name, &text, span);
+    }
+
+    /// A name that a used file gives: `ver.limit`. The words after it are fields.
+    fn used_name(&mut self, name: &'a Name, words: &[&str]) {
+        // A file that was not read is not checked here.
+        let (Some(exports), Some(&given)) = (self.given_by(words[0]), words.get(1)) else {
+            return;
+        };
+        if exports.lets.contains(given) {
+            if let Some(what) = exports.of_run.values.get(given) {
+                self.binds_by(what, format!("{}.{given}", words[0]));
+            }
+            return;
+        }
+        let file = words[0];
+        let span = name.words[0].span.to(name.words[1].span);
+        let found = if given.starts_with('_') {
+            let message = format!(
+                "`{given}` is the own name of the file that `{file}` names, and is not taken from it"
+            );
+            Found::error(Code::NoFact, span, message)
+        } else if exports.functions.contains_key(given) {
+            let message = format!(
+                "`{file}.{given}` is a function, and stands with its arguments: `{file}.{given}(…)`"
+            );
+            Found::error(Code::NoFact, span, message)
+        } else {
+            let known: Vec<String> = exports
+                .lets
+                .iter()
+                .map(|name| format!("{file}.{name}"))
+                .collect();
+            let wanted = format!("{file}.{given}");
+            let near = nearest_within(&wanted, known.iter().map(String::as_str), &mut self.near);
+            let message = format!("the file that `{file}` names gives no `{given}`");
+            Found::error(Code::NoFact, span, message).nearest(near)
+        };
+        self.report(found);
+    }
+
+    /// A function that a used file gives: `ver.parse(tag)`.
+    fn used_function(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span) {
+        let file = &*name.words[0].text;
+        let Some(exports) = self.given_by(file) else {
+            // A file that was not read is not checked here.
+            self.unchecked(arguments);
+            return;
+        };
+        let given = name.words[1..]
+            .iter()
+            .map(|word| &*word.text)
+            .collect::<Vec<_>>()
+            .join(".");
+        if let Some(heads) = exports.functions.get(&given) {
+            if let Some(what) = exports.of_run.values.get(&given) {
+                self.binds_by(what, name.text());
+            }
+            let callee = self.callee(kind::OF_USED, heads, || {
+                heads.iter().map(Slot::of_head).collect()
+            });
+            self.in_order(&format!("`{}`", name.text()), &callee, arguments, span);
+            return;
+        }
+        self.unchecked(arguments);
+        let found = if given.starts_with('_') {
+            let message = format!(
+                "`{given}` is the own function of the file that `{file}` names, and is not taken from it"
+            );
+            Found::error(Code::NoFunction, name.span(), message)
+        } else if exports.actions.contains_key(&given) {
+            let message = format!(
+                "`{file}.{given}` is an action: it is a step of its own, and stands in no value"
+            );
+            Found::error(Code::NoFunction, name.span(), message)
+        } else {
+            let known: Vec<String> = exports
+                .functions
+                .keys()
+                .map(|name| format!("{file}.{name}"))
+                .collect();
+            let known = known.iter().map(String::as_str);
+            let near = nearest_within(&name.text(), known, &mut self.near);
+            let message = format!("the file that `{file}` names gives no function `{given}`");
+            Found::error(Code::NoFunction, name.span(), message).nearest(near)
+        };
+        self.report(found);
+    }
+
+    /// The names in arguments whose parameters are not known here.
+    pub(super) fn unchecked(&mut self, arguments: &'a [Argument]) {
+        for argument in arguments {
+            match &argument.value {
+                Given::Value(value) => self.value(value),
+                Given::Function { name, value } => {
+                    self.function_given(name.span.to(value.span), None);
+                    self.open_with(name, Local::Element);
+                    self.value(value);
+                    self.close();
+                }
+            }
+        }
+    }
+
+    /// `NAME => VALUE` where no function is taken.
+    pub(super) fn function_given(&mut self, span: Span, of: Option<&str>) {
+        let message = match of {
+            Some(of) => format!(
+                "{of} takes a value, and this is a function that is written where it is given"
+            ),
+            None => {
+                "`NAME => VALUE` stands only where a function of the language takes one".to_owned()
+            }
+        };
+        let hint = "the functions that take one name it `by` or `new`, as in `sort(list, by=x => VALUE)`; a list is made from another with `[VALUE for x in LIST]`";
+        self.report(Found::syntax(span, message).hint(hint));
+    }
+
+    /// A name with brackets that is no function.
+    fn no_function(&mut self, name: &'a Name, text: &str, span: Span) {
+        let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        // A function after a value and a dot: `folder.split("/")`. The name of a function
+        // has few words, so only the last ones can be one.
+        let from = words.len().saturating_sub(LONGEST_NAME).max(1);
+        for count in from..words.len() {
+            let function = words[count..].join(".");
+            let is_function = function_named(&function).is_some()
+                || self.functions.contains_key(function.as_str());
+            if !is_function
+                || matches!(
+                    self.lookup(&words[..count]),
+                    Lookup::Nothing | Lookup::NotMounted(_)
+                )
+            {
+                continue;
+            }
+            let value = words[..count].join(".");
+            let inside = self
+                .source
+                .get(name.span().end as usize + 1..(span.end as usize).saturating_sub(1));
+            let written = match inside.map(str::trim) {
+                Some(inside) if !inside.is_empty() => format!("{function}({value}, {inside})"),
+                _ => format!("{function}({value})"),
+            };
+            let message = format!(
+                "`{function}` is a function, and takes `{value}` as its first argument: it does not stand after a dot"
+            );
+            self.report(Found::error(Code::NoFunction, span, message).hint(format!("`{written}`")));
+            return;
+        }
+        if self.is_action(text) {
+            let message =
+                format!("`{text}` is an action: it is a step of its own, and stands in no value");
+            let hint = format!("`{text} … as NAME` in a step names what it gave");
+            self.report(Found::error(Code::NoFunction, name.span(), message).hint(hint));
+            return;
+        }
+        let host = self.host;
+        let takes = host
+            .events()
+            .find(|event| event.answers.iter().any(|answer| answer.name == text));
+        if self.rule.is_some() && takes.is_some() {
+            self.bad_answer(text, name.span());
+            return;
+        }
+        if let Some(event) = takes {
+            let message = format!(
+                "`{text}` is an answer, and stands in a rule on the event `{}`",
+                event.name
+            );
+            self.report(Found::error(Code::NoFunction, name.span(), message));
+            return;
+        }
+        // The words that search a list are no functions, and are easily written as one.
+        let search = match text {
+            "count" => Some(
+                "`len(LIST)` gives how many elements a list has, and `count x in LIST where CONDITION` for how many of them a condition holds",
+            ),
+            "first" => Some(
+                "`LIST[0]` is the first element of a list, and `first x in LIST where CONDITION` the first for which a condition holds",
+            ),
+            "any" | "all" => Some(
+                "a search of a list has no brackets: `any x in LIST where CONDITION`, and `all` likewise",
+            ),
+            _ => None,
+        };
+        if let Some(hint) = search {
+            let message = format!("`{text}` begins a search of a list, and is no function");
+            self.report(Found::error(Code::NoFunction, name.span(), message).hint(hint));
+            return;
+        }
+        let of_language = FUNCTIONS.iter().map(|function| function.name);
+        let of_file = self.functions.keys().copied();
+        let asked = host.facts().filter(|fact| fact.params.is_some());
+        let facts = asked.map(|fact| fact.name.as_str());
+        let answers = self.answers.iter().map(|answer| answer.name.as_str());
+        let known = of_language.chain(of_file).chain(facts).chain(answers);
+        let near = nearest_within(text, known, &mut self.near);
+        let message = format!("no function is named `{text}`");
+        self.report(Found::error(Code::NoFunction, name.span(), message).nearest(near));
+    }
+}
+
+/// The words of other languages that are read as names, and what this language has for
+/// them: the finding of the name that was not found carries the fix.
+fn written_otherwise(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "null" | "nil" | "None" | "undefined" | "NULL" | "Nil" => "none",
+        "True" | "TRUE" => "true",
+        "False" | "FALSE" => "false",
+        _ => return None,
+    })
+}
+
+/// The kinds of a schema in the words of the language: `a text or none`.
+pub(crate) fn taken(kinds: Kinds) -> String {
+    let mut words = Vec::new();
+    let mut add = |word: &str| words.push(word.to_owned());
+    if kinds.has(Kinds::STRING) {
+        add("a text");
+    }
+    if kinds.has(Kinds::NUMBER) {
+        add("a number");
+    } else if kinds.has(Kinds::INTEGER) {
+        add("an int");
+    } else if kinds.meets(Kinds::FRACTION) {
+        add("a num");
+    }
+    if kinds.has(Kinds::BOOLEAN) {
+        add("a bool");
+    }
+    if kinds.has(Kinds::ARRAY) {
+        add("a list");
+    }
+    if kinds.has(Kinds::OBJECT) {
+        add("a record");
+    }
+    if kinds.has(Kinds::NULL) {
+        add("none");
+    }
+    listed(&words, "or")
+}

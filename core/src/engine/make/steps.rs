@@ -1,0 +1,551 @@
+//! The rows of steps: those of a function of a file, and those of an action that are
+//! done as a whole.
+//!
+//! A step is done as a whole where neither it nor a step inside it waits: a `let`, a
+//! `set`, an `if`, a `for` over a list, a `while`, a `return`, a `break`, a `stop` and a
+//! `fail`. A function has no other steps. The steps of an action that wait, as a use of
+//! an action and a `wait` do, are not made into instructions: what does the steps of a
+//! run does them one at a time, and asks for the row of each value that they compute.
+
+use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
+use super::{Loop, Maker, Making, Val, WHAT_FOR, is_plain};
+use crate::form::{Action, At, BlockAt, Body, Callee, Else, Function, Node, Step};
+use crate::kinds::Known;
+use crate::tree::Operator;
+use crate::value::Value;
+
+/// Whether a step is done as a whole: neither it nor a step inside it waits or is put
+/// off.
+pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
+    let block = |block: &BlockAt| {
+        form.blocks[*block as usize]
+            .steps
+            .iter()
+            .all(|step| is_whole(form, step))
+    };
+    match step {
+        Step::Let { .. }
+        | Step::Set { .. }
+        | Step::Return(_)
+        | Step::Stop
+        | Step::Break
+        | Step::Continue
+        | Step::Fail(_)
+        | Step::Unbuilt(_) => true,
+        Step::If { arms, otherwise } => {
+            arms.iter().all(|(_, of)| block(of)) && otherwise.as_ref().is_none_or(block)
+        }
+        Step::For { block: of, .. } | Step::While { block: of, .. } => block(of),
+        // A `set` of a kept value hands the host what it keeps: the steps of the run
+        // do it, as they do every step that needs the host.
+        Step::Keep { .. }
+        | Step::Call(_)
+        | Step::ForStream { .. }
+        | Step::Wait(_)
+        | Step::Every(_)
+        | Step::WaitUntil { .. }
+        | Step::Defer(_) => false,
+    }
+}
+
+impl Maker<'_> {
+    /// A function of a file: its value, or its steps.
+    pub(super) fn function(&mut self, unit: u32, function: &Function) {
+        self.begin(unit, Making::Unit, &function.kinds);
+        self.program.units[unit as usize].entry = self.program.code.len() as u32;
+        match function.body {
+            Body::Value(value) => self.tail(value),
+            Body::Steps(block) => {
+                self.block(block);
+                self.ends_without_return();
+            }
+        }
+        self.end(unit);
+    }
+
+    /// The steps of a function came to their end: it gives `none`. One that is known
+    /// to give a plain number always returns before.
+    fn ends_without_return(&mut self) {
+        if is_plain(self.gives) {
+            self.unbuilt("the end of a function that always returns");
+        } else {
+            let none = self.constant(&Value::None);
+            let mut ins = Ins::new(Op::ReturnVal);
+            ins.b = none.at;
+            self.emit(ins);
+        }
+    }
+
+    /// An action of a file: a row for each of its steps that is done as a whole, and
+    /// for each value that its other steps compute.
+    pub(super) fn action(&mut self, unit: u32, action: &Action) {
+        self.begin(unit, Making::Action, &action.kinds);
+        self.rows_of(action.block);
+        self.end(unit);
+    }
+
+    /// The rows of a block whose steps are done one at a time.
+    fn rows_of(&mut self, block: BlockAt) {
+        let form = self.form;
+        let at = self.form_at as usize;
+        self.program.of[at].block_units[block as usize] = self.unit;
+        for (number, step) in form.blocks[block as usize].steps.iter().enumerate() {
+            if is_whole(form, step) {
+                self.begin_row();
+                self.program.of[at].steps[block as usize][number] = self.program.code.len() as u32;
+                self.step(step);
+                let mut ins = Ins::new(Op::EndStep);
+                ins.d = Flow::Next as u32;
+                self.emit(ins);
+                continue;
+            }
+            let mut values: Vec<At> = Vec::new();
+            let mut blocks: Vec<BlockAt> = Vec::new();
+            let otherwise = |otherwise: &Option<Else>, blocks: &mut Vec<BlockAt>| {
+                if let Some(Else::Steps { block, .. }) = otherwise {
+                    blocks.push(*block);
+                }
+            };
+            match step {
+                Step::If { arms, otherwise } => {
+                    for (test, block) in arms {
+                        values.push(*test);
+                        blocks.push(*block);
+                    }
+                    blocks.extend(otherwise);
+                }
+                Step::For {
+                    list,
+                    filter,
+                    take,
+                    block,
+                    ..
+                } => {
+                    values.push(*list);
+                    values.extend(filter);
+                    values.extend(take);
+                    blocks.push(*block);
+                }
+                Step::ForStream {
+                    args,
+                    filter,
+                    take,
+                    block,
+                    ..
+                } => {
+                    values.extend(args);
+                    values.extend(filter);
+                    values.extend(take);
+                    blocks.push(*block);
+                }
+                Step::While { test, block } => {
+                    values.push(*test);
+                    blocks.push(*block);
+                }
+                Step::Wait(time) | Step::Every(time) => values.push(*time),
+                Step::WaitUntil {
+                    test,
+                    limit,
+                    otherwise: after,
+                } => {
+                    values.extend([*test, *limit]);
+                    otherwise(after, &mut blocks);
+                }
+                Step::Defer(block) => blocks.push(*block),
+                Step::Call(call) => {
+                    match &call.action {
+                        Callee::OfPack { args, .. } => {
+                            values.extend(args.iter().map(|(_, value)| *value));
+                        }
+                        Callee::OfFile { args, .. } => values.extend(args.iter().flatten()),
+                    }
+                    if let Some(retry) = &call.retry {
+                        values.extend(retry.wait);
+                    }
+                    if let Some(each) = &call.each {
+                        values.push(each.list);
+                        values.extend(each.filter);
+                        values.extend(each.take);
+                        values.extend(each.most);
+                    }
+                    otherwise(&call.otherwise, &mut blocks);
+                }
+                _ => {}
+            }
+            for value in values {
+                if self.program.of[at].values[value as usize] != NOTHING {
+                    continue;
+                }
+                self.begin_row();
+                self.program.of[at].values[value as usize] = self.program.code.len() as u32;
+                self.program.of[at].value_units[value as usize] = self.unit;
+                let mark = self.mark();
+                let held = self.operand(value);
+                let mut ins = Ins::new(Op::EndVal);
+                ins.b = held.at;
+                ins.ends = u8::from(held.temp) * ENDS_B;
+                self.emit(ins);
+                self.release(mark);
+            }
+            for block in blocks {
+                self.rows_of(block);
+            }
+        }
+    }
+
+    /// A row of an action begins: nothing is owed, and no loop is open.
+    fn begin_row(&mut self) {
+        (self.owe, self.running) = (0, 0);
+        self.loops.clear();
+    }
+
+    /// The steps of a block, all of which are done as a whole.
+    fn block(&mut self, block: BlockAt) {
+        let form = self.form;
+        for (number, step) in form.blocks[block as usize].steps.iter().enumerate() {
+            let start = self.program.code.len() as u32;
+            self.step(step);
+            self.program.marks.push(Mark {
+                start,
+                end: self.program.code.len() as u32,
+                form: self.form_at,
+                block,
+                step: number as u32,
+            });
+        }
+    }
+
+    /// One step that is done as a whole.
+    fn step(&mut self, step: &Step) {
+        let mark = self.mark();
+        self.owe += 1;
+        match step {
+            Step::Let { slot, value } => self.let_value(*slot, *value),
+            Step::Set {
+                slot,
+                places,
+                add,
+                value,
+            } => self.set(*slot, places, *add, *value),
+            Step::If { arms, otherwise } => {
+                let end = self.label();
+                for (number, (test, block)) in arms.iter().enumerate() {
+                    let next = self.label();
+                    self.cond(*test, next, false, 0);
+                    self.block(*block);
+                    if number + 1 < arms.len() || otherwise.is_some() {
+                        self.jump(Ins::new(Op::Jump), end);
+                    }
+                    self.here(next);
+                }
+                if let Some(block) = otherwise {
+                    self.block(*block);
+                }
+                self.here(end);
+            }
+            Step::For {
+                slot,
+                list,
+                filter,
+                take,
+                block,
+            } => {
+                let held = self.val_temp();
+                self.value_into(*list, held);
+                // The number of `take` is computed before the list is looked at, and
+                // looked at after it.
+                let take = take.map(|take| self.operand(take));
+                let index = self.list_check(held, WHAT_FOR);
+                let take = take.map(|take| {
+                    let take = self.take_int(take);
+                    let done = self.int_temp();
+                    self.plain_constant(done, 0);
+                    (take, done)
+                });
+                let (head, end) = (self.label(), self.label());
+                self.here(head);
+                // The steps were done for as many elements as the `for` takes.
+                if let Some((take, done)) = take {
+                    let mut ins = Ins::new(Op::IfIntLessEq);
+                    (ins.b, ins.c) = (take, done);
+                    self.jump(ins, end);
+                }
+                self.next(held, index, *slot, end);
+                if let Some(filter) = filter {
+                    self.cond(*filter, head, false, 0);
+                }
+                if let Some((_, done)) = take {
+                    let mut ins = Ins::new(Op::IntAddI);
+                    (ins.a, ins.b, ins.c) = (done, done, 1);
+                    self.emit(ins);
+                }
+                // With no `where` and no `take`, the next element is asked for at
+                // the end of the steps, which goes back to them where there is one.
+                let straight = filter.is_none() && take.is_none();
+                let body = self.label();
+                if straight {
+                    self.here(body);
+                }
+                let next = self.label();
+                self.loops.push(Loop { end, next });
+                self.block(*block);
+                self.loops.pop();
+                self.here(next);
+                if straight {
+                    self.again(held, index, *slot, body);
+                } else {
+                    self.jump(Ins::new(Op::Jump), head);
+                }
+                self.here(end);
+                self.free(held, held + 1);
+            }
+            Step::While { test, block } => {
+                // The test stands twice: before the first turn, and after each, where
+                // it ends the straight run of the steps. Each turn counts one.
+                let (body, end) = (self.label(), self.label());
+                self.owe += 1;
+                self.cond(*test, end, false, 0);
+                self.here(body);
+                let next = self.label();
+                self.loops.push(Loop { end, next });
+                self.block(*block);
+                self.loops.pop();
+                self.here(next);
+                self.owe += 1;
+                self.cond(*test, body, true, 0);
+                self.here(end);
+            }
+            Step::Return(value) => match self.making {
+                Making::Unit => self.give(*value),
+                Making::Action => {
+                    let held = self.operand(*value);
+                    let mut ins = Ins::new(Op::EndStep);
+                    (ins.b, ins.d) = (held.at, Flow::Return as u32);
+                    self.emit(ins);
+                }
+            },
+            Step::Break => match (self.loops.last(), self.making) {
+                (Some(open), _) => {
+                    let end = open.end;
+                    self.jump(Ins::new(Op::Jump), end);
+                }
+                // The loop is one that is done a step at a time.
+                (None, Making::Action) => self.leave(Flow::Break),
+                // The reader lets no `break` stand outside a loop.
+                (None, Making::Unit) => self.ends_without_return(),
+            },
+            Step::Continue => match (self.loops.last(), self.making) {
+                (Some(open), _) => {
+                    let next = open.next;
+                    self.jump(Ins::new(Op::Jump), next);
+                }
+                // The loop is one that is done a step at a time.
+                (None, Making::Action) => self.leave(Flow::Continue),
+                // The reader lets no `continue` stand outside a loop.
+                (None, Making::Unit) => self.ends_without_return(),
+            },
+            Step::Stop => match self.making {
+                Making::Action => self.leave(Flow::Stop),
+                // The reader lets no function end a run.
+                Making::Unit => self.ends_without_return(),
+            },
+            Step::Fail(value) => {
+                let held = self.operand(*value);
+                let mut ins = Ins::new(Op::FailWith);
+                ins.b = held.at;
+                self.emit(ins);
+            }
+            Step::Unbuilt(what) => self.unbuilt(what),
+            // A step that waits is not made into instructions.
+            Step::Keep { .. }
+            | Step::Call(_)
+            | Step::ForStream { .. }
+            | Step::Wait(_)
+            | Step::Every(_)
+            | Step::WaitUntil { .. }
+            | Step::Defer(_) => self.unbuilt("a step that waits, where a step is done as a whole"),
+        }
+        self.release(mark);
+    }
+
+    /// The row of a step ends, and the steps of the action leave as `flow` says.
+    fn leave(&mut self, flow: Flow) {
+        let mut ins = Ins::new(Op::EndStep);
+        ins.d = flow as u32;
+        self.emit(ins);
+    }
+
+    /// A value that a `set` reads. One that lies in the name which is set is copied,
+    /// since the name lets go of its value while that is changed; and so is one that
+    /// lies in any name where a function of a file is used before the `set` is done.
+    fn set_operand(&mut self, at: At, target: u32, calls: bool) -> Val {
+        let held = self.operand(at);
+        if !held.temp && (held.at == target || calls && held.at & super::K == 0) {
+            return self.copied(held);
+        }
+        held
+    }
+
+    /// `set NAME = VALUE`, with the places after the name, and `+=`.
+    fn set(&mut self, slot: u32, places: &[At], add: bool, value: At) {
+        let form = self.form;
+        let calls = self.calls(value) || places.iter().any(|place| self.calls(*place));
+        let place = match self.places.get(slot as usize).copied() {
+            Some(place) => place,
+            None => return,
+        };
+        match (place, places.is_empty(), add) {
+            (Place::Int(place), true, false) => self.plain_into(value, place),
+            (Place::Int(place), true, true)
+                if self.slot_kinds.get(slot as usize) == Some(&Known::Int)
+                    && self.known(value) == Known::Int =>
+            {
+                // The int is computed before the `+=` is counted, as the text has it.
+                let mut ins = match self.written_int(value) {
+                    Some(written) => {
+                        let mut ins = Ins::new(Op::IntAddI);
+                        ins.c = written as u32;
+                        ins
+                    }
+                    None => {
+                        let mut ins = Ins::new(Op::IntAdd);
+                        ins.c = self.plain_operand(value);
+                        ins
+                    }
+                };
+                self.owe += 1;
+                (ins.a, ins.b) = (place, place);
+                self.emit(ins);
+            }
+            // A plain number that is set as a value is: it fails where the text does,
+            // or is a plain number again.
+            (Place::Int(place), ..) => {
+                let known = self
+                    .slot_kinds
+                    .get(slot as usize)
+                    .copied()
+                    .unwrap_or(Known::Int);
+                let held = self.val_temp();
+                self.val_of(super::Cur::Plain(place, known), held);
+                self.put(held, places, add, value, calls);
+                let held = Val {
+                    at: held,
+                    temp: true,
+                };
+                self.op(Op::ToPlain, place, false, [Some(held), None, None], 0);
+            }
+            (Place::Val(place), true, false) => self.value_into(value, place),
+            (Place::Val(place), ..) => {
+                // `set NAME += [VALUE]` puts the element at the end of the list, and
+                // makes no list of one.
+                if let (true, true, Node::List(elements)) =
+                    (places.is_empty(), add, &form.nodes[value as usize])
+                    && let [element] = elements[..]
+                    && let Some(element) = self.lies(element)
+                    && element.at != place
+                {
+                    self.owe += 1;
+                    let mut ins = Ins::new(Op::Push);
+                    (ins.a, ins.b) = (place, element.at);
+                    self.emit(ins);
+                    return;
+                }
+                self.put(place, places, add, value, calls);
+            }
+        }
+    }
+
+    /// Where a `set` is written as `set NAME[KEY] = (NAME[KEY] ?? DEFAULT) + VALUE`,
+    /// with the same name and the same key on both sides and a key, a default and a
+    /// value that lie ready: the instruction that does it at once, before those that
+    /// do it a step at a time. Where it stands is given.
+    fn bump(&mut self, target: u32, key: At, value: At) -> Option<usize> {
+        let form = self.form;
+        let Node::Arithmetic {
+            operator: Operator::Add,
+            left,
+            right,
+        } = &form.nodes[value as usize]
+        else {
+            return None;
+        };
+        let Node::Default {
+            first,
+            second,
+            all: false,
+        } = &form.nodes[*left as usize]
+        else {
+            return None;
+        };
+        let Node::Index { base, key: read } = &form.nodes[*first as usize] else {
+            return None;
+        };
+        let (base, read, key) = (self.lies(*base)?, self.lies(*read)?, self.lies(key)?);
+        if base.at != target || read.at != key.at || key.at == target {
+            return None;
+        }
+        let (default, more) = (self.lies(*second)?, self.lies(*right)?);
+        let mut ins = Ins::new(Op::Bump);
+        (ins.a, ins.b, ins.c, ins.d) = (target, key.at, default.at, more.at);
+        Some(self.emit(ins))
+    }
+
+    /// Holds the instruction that does a `set` at once against the three that were
+    /// made after it: it passes over three, so they must be the three that do what it
+    /// does, with the same places. Where they are not, it is made to do nothing.
+    fn bump_held(&mut self, bump: usize, put: usize) {
+        let code = &mut self.program.code;
+        let held = put == bump + 3 && {
+            let (at, first, second, third) =
+                (code[bump], code[bump + 1], code[bump + 2], code[put]);
+            first.op == Op::IndexOr
+                && (first.b, first.c, first.d) == (at.a, at.b, at.c)
+                && second.op == Op::Add
+                && (second.b, second.c) == (first.a, at.d)
+                && third.op == Op::Put1
+                && (third.a, third.b, third.c, third.d) == (at.a, at.b, second.a, 0)
+        };
+        if !held {
+            // Places that are emptied, none of them: an instruction that does nothing.
+            code[bump] = Ins::new(Op::Free);
+        }
+    }
+
+    /// A `set` of a place of the file of values, through `put` of the operations.
+    fn put(&mut self, target: u32, places: &[At], add: bool, value: At, calls: bool) {
+        match places {
+            [] => {
+                let value = self.set_operand(value, target, calls);
+                let mut ins = Ins::new(Op::AddTo);
+                (ins.a, ins.b) = (target, value.at);
+                ins.ends = u8::from(value.temp) * ENDS_B;
+                self.emit(ins);
+            }
+            [key] => {
+                let bump = if add {
+                    None
+                } else {
+                    self.bump(target, *key, value)
+                };
+                let key = self.set_operand(*key, target, calls);
+                let value = self.set_operand(value, target, calls);
+                let mut ins = Ins::new(Op::Put1);
+                (ins.a, ins.b, ins.c, ins.d) = (target, key.at, value.at, u32::from(add));
+                ins.ends = (u8::from(key.temp) * ENDS_B) | (u8::from(value.temp) * ENDS_C);
+                let put = self.emit(ins);
+                if let Some(bump) = bump {
+                    self.bump_held(bump, put);
+                }
+            }
+            keys => {
+                let first = self.arguments(keys);
+                let value = self.set_operand(value, target, calls);
+                let mut ins = Ins::new(Op::PutN);
+                (ins.a, ins.b, ins.c) = (target, first, value.at);
+                ins.d = (keys.len() as u32) << 1 | u32::from(add);
+                ins.ends = u8::from(value.temp) * ENDS_C;
+                self.emit(ins);
+            }
+        }
+    }
+}

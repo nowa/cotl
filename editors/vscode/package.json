@@ -1,0 +1,66 @@
+{
+  "name": "cotl",
+  "displayName": "cotl",
+  "description": "The language cotl: what `cotl lsp` says of a file while it is written, and its colours from its grammar.",
+  "version": "0.1.0",
+  "publisher": "nowazhu",
+  "author": {
+    "name": "Nowa Zhu"
+  },
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "cotl",
+        "aliases": [
+          "cotl"
+        ],
+        "extensions": [
+          ".cotl"
+        ],
+        "firstLine": "^#!.*\\bcotl\\b",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "cotl",
+        "scopeName": "source.cotl",
+        "path": "./syntaxes/cotl.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "cotl",
+      "properties": {
+        "cotl.path": {
+          "type": "string",
+          "default": "cotl",
+          "scope": "machine",
+          "markdownDescription": "The program `cotl`: its name where it is on the path, or its whole path. The extension starts it as `cotl lsp`. A folder cannot set this."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "cotl.restart",
+        "title": "Restart the server",
+        "category": "cotl"
+      }
+    ]
+  }
+}

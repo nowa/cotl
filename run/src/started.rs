@@ -1,0 +1,455 @@
+//! Started programs: what `proc.start` begins, which runs beside the run until
+//! `proc.stop` or the end of the run ends it (RFC 0018, "The pack proc" and "The run
+//! and its end").
+//!
+//! A started program has a group of processes of its own, which its first program
+//! leads, and whatever it starts stays in that group unless it leaves. A signal that
+//! ends the program is sent to the group.
+//!
+//! A group is named by the number of the process that leads it, and the system gives
+//! a number again once nothing has it. So a program that has ended is looked at and
+//! not awaited: while the host has not awaited it, its number is its own, and a
+//! signal to the group reaches that group or nothing. It is awaited when the host
+//! is done with the group, at a `proc.stop` or at the end of the run. A script that
+//! starts very many programs would hold as many entries of the system's table, so
+//! past [`HELD`] of them the oldest that has ended is awaited, and its group is
+//! looked at then: one with no member is never sent a signal again.
+
+use std::io::{self, Read};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::process::Child;
+use std::time::{Duration, Instant};
+
+use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
+
+use crate::lines::Lines;
+use crate::programs::{self, GRACE, How};
+use crate::sys::{self, End, Sent, Signals};
+
+/// How many started programs that have ended are held without being awaited.
+pub(crate) const HELD: usize = 64;
+/// How often a group is looked at again, while it is waited for to be empty: the
+/// system tells nothing of a process that the host did not start itself.
+const LOOK: Duration = Duration::from_millis(20);
+
+/// One program of a started `pipe`.
+#[derive(Debug)]
+struct Part {
+    name: String,
+    /// The process, until it is awaited.
+    child: Option<Child>,
+    pid: u32,
+    end: Option<End>,
+}
+
+/// What the host knows of the group of a started program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    /// Its first program is not awaited: the number is the group's own.
+    Held,
+    /// Its programs were awaited, and something else was in the group then.
+    Left,
+    /// It had no member when it was last looked at, or was sent KILL: the host is
+    /// done with it.
+    Gone,
+    /// The system refused a signal to it, so nothing that the host sends ends it. The
+    /// host sends it no more, and awaits its programs when they end by themselves.
+    Refused,
+}
+
+/// What a started program writes, where the run takes it with `proc.lines`.
+#[derive(Debug)]
+struct Written {
+    /// The end of the pipe that the programs write into, until they have closed it.
+    from: Option<io::PipeReader>,
+    /// The room that the pipe is read into. It is asked of the system once and
+    /// stays: a room that is made for each read is filled with zeroes for each
+    /// read, all of it, to take a line.
+    room: Vec<u8>,
+    lines: Lines,
+    /// Whether what is written is let go and not kept: after `proc.wait` and
+    /// `proc.stop`, so that the program never waits for a reader.
+    dropped: bool,
+}
+
+/// As many bytes as one read takes of what a started program wrote.
+const ROOM: usize = 65536;
+
+/// A started program.
+#[derive(Debug)]
+pub(crate) struct Started {
+    /// The number of its first program, which is the number of its group.
+    pub(crate) pid: u32,
+    parts: Vec<Part>,
+    /// Whether it is not ended with the run.
+    pub(crate) stay: bool,
+    written: Option<Written>,
+    group: Group,
+}
+
+impl Started {
+    /// Starts the programs, in a group of their own.
+    pub(crate) fn start(how: &How, stay: bool, limit: u64) -> Fallible<Self> {
+        let (programs, reader) = programs::spawn(how, true)?;
+        let parts: Vec<Part> = programs
+            .into_iter()
+            .map(|program| Part {
+                name: program.name,
+                pid: program.child.id(),
+                child: Some(program.child),
+                end: None,
+            })
+            .collect();
+        Ok(Self {
+            pid: parts[0].pid,
+            parts,
+            stay,
+            written: reader.map(|from| Written {
+                from: Some(from),
+                room: vec![0; ROOM],
+                lines: Lines::new(limit),
+                dropped: false,
+            }),
+            group: Group::Held,
+        })
+    }
+
+    /// What `proc.start` gives: a record with the number of the process.
+    pub(crate) fn given(&self) -> Value {
+        let mut given = Record::default();
+        given.set("pid".into(), Value::Int(i64::from(self.pid)));
+        Value::Record(given)
+    }
+
+    /// Looks at the programs that have not ended, without awaiting any.
+    pub(crate) fn look(&mut self) {
+        for part in &mut self.parts {
+            if part.end.is_none() {
+                part.end = sys::ended(part.pid);
+            }
+        }
+    }
+
+    /// Whether every program has ended, as far as [`Started::look`] has seen.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.parts.iter().all(|part| part.end.is_some())
+    }
+
+    /// Whether its programs have ended and are held, not awaited.
+    pub(crate) fn is_held(&self) -> bool {
+        self.group == Group::Held && self.has_ended()
+    }
+
+    /// Awaits the programs, which have ended, and looks at the group once: from here
+    /// on its number is no longer kept for it.
+    pub(crate) fn let_go(&mut self) {
+        if !matches!(self.group, Group::Held | Group::Refused) {
+            return;
+        }
+        for part in &mut self.parts {
+            if let Some(mut child) = part.child.take() {
+                let _ = child.wait();
+            }
+        }
+        self.group = match self.group {
+            Group::Held if sys::group_lives(self.pid) => Group::Left,
+            _ => Group::Gone,
+        };
+    }
+
+    /// Sends a signal to the group, unless the host is done with it, and says what
+    /// became of the signal.
+    pub(crate) fn signal(&self, signal: i32) -> Sent {
+        match self.group {
+            Group::Gone => Sent::Gone,
+            Group::Refused => Sent::Refused,
+            Group::Held | Group::Left => sys::signal(self.pid, signal, true),
+        }
+    }
+
+    /// The system refused a signal to the group: the host is done with it, and what
+    /// runs on is noted. Its programs are not awaited here, since nothing ends them:
+    /// [`Started::let_go`] awaits them when they have ended.
+    fn give_up(&mut self) {
+        if self.group == Group::Refused {
+            return;
+        }
+        let name = self.name().to_owned();
+        let what = if self.has_ended() {
+            // Its own programs have ended, and something that they started has not.
+            format!("what {name} started, group {}", self.pid)
+        } else {
+            format!("{name}, process {}", self.pid)
+        };
+        programs::runs_on(what);
+        self.group = Group::Refused;
+    }
+
+    /// Whether the system refused a signal to it and something of it runs on.
+    pub(crate) fn runs_on(&self) -> bool {
+        self.group == Group::Refused
+    }
+
+    /// The failure of a `proc.stop` whose signal the system refused.
+    fn refused(&mut self) -> Reply {
+        self.give_up();
+        Reply::Failed(programs::refused(self.name()))
+    }
+
+    /// The first signal of a `proc.stop`. Where the system refuses it, the step fails
+    /// with this, at once: no later signal would be taken either.
+    pub(crate) fn stop(&mut self, signal: i32) -> Option<Reply> {
+        (self.signal(signal) == Sent::Refused).then(|| self.refused())
+    }
+
+    /// What `proc.wait` gives once the programs have ended: the status of the last,
+    /// or the failure of the step.
+    pub(crate) fn outcome(&self, ok: &[i64]) -> Reply {
+        let ends = self.parts.iter().map(|part| {
+            let end = part.end.expect("a program that has ended");
+            (part.name.as_str(), end)
+        });
+        match programs::outcome(ends, ok) {
+            Ok(status) => Reply::Gave(ended_with(End::Status(status as i32))),
+            Err(failure) => Reply::Failed(failure),
+        }
+    }
+
+    /// The name of the program, for a message: that of the last of a `pipe`.
+    pub(crate) fn name(&self) -> &str {
+        &self.parts[self.parts.len() - 1].name
+    }
+
+    /// Goes on with a `proc.stop`, whose first signal was sent: it gives what the
+    /// program ended with once the programs have ended and the group is empty. At
+    /// `kill_at` what still runs is sent KILL, and `killed` says that this was done.
+    /// Where the system refuses that signal, the step fails, and the program runs on.
+    pub(crate) fn stopping(
+        &mut self,
+        now: Instant,
+        kill_at: Instant,
+        killed: &mut bool,
+    ) -> Option<Reply> {
+        self.look();
+        if !self.has_ended() {
+            if now >= kill_at && !*killed {
+                // A group of which one program took the signal has taken it. One of
+                // its own programs that did not is waited for no longer.
+                let sent = self.signal(sys::KILL);
+                *killed = true;
+                if sent == Sent::Refused || self.some_part_is_out_of_reach() {
+                    return Some(self.refused());
+                }
+            }
+            return None;
+        }
+        self.let_go();
+        if self.group == Group::Left {
+            if sys::group_lives(self.pid) && now < kill_at {
+                return None;
+            }
+            // Either nothing is left of it, or what is left has had its time.
+            if self.signal(sys::KILL) == Sent::Refused {
+                return Some(self.refused());
+            }
+            self.group = Group::Gone;
+        }
+        let last = self.parts[self.parts.len() - 1].end;
+        Some(Reply::Gave(ended_with(
+            last.expect("a program that has ended"),
+        )))
+    }
+
+    /// When a `proc.stop` must be looked at again.
+    pub(crate) fn stopping_due(&self, now: Instant, kill_at: Instant, killed: bool) -> Instant {
+        if self.has_ended() {
+            // Only the group is waited for, and nothing tells when it is empty.
+            kill_at.min(now + LOOK)
+        } else if killed {
+            // The end of the programs wakes the host by itself.
+            now + GRACE
+        } else {
+            kill_at
+        }
+    }
+
+    /// Lets go of what the program wrote and was not taken, and of whatever it
+    /// writes from here on.
+    pub(crate) fn drop_written(&mut self) {
+        if let Some(written) = &mut self.written {
+            written.lines.drop_all();
+            written.dropped = true;
+        }
+    }
+
+    /// Whether the run takes what the program writes: it was started with
+    /// `output="read"`.
+    pub(crate) fn is_read(&self) -> bool {
+        self.written.is_some()
+    }
+
+    /// The file to wait on for more of what the program writes, where there may be
+    /// more.
+    pub(crate) fn reads(&self) -> Option<BorrowedFd<'_>> {
+        let from = self.written.as_ref()?.from.as_ref()?;
+        Some(from.as_fd())
+    }
+
+    /// Whether what the program writes is read whenever there is some, and let go.
+    pub(crate) fn drains(&self) -> bool {
+        self.written
+            .as_ref()
+            .is_some_and(|written| written.dropped && written.from.is_some())
+    }
+
+    /// Takes what has been written, once the file of [`Started::reads`] can be read.
+    pub(crate) fn read(&mut self) {
+        let Some(written) = &mut self.written else {
+            return;
+        };
+        let Some(from) = &mut written.from else {
+            return;
+        };
+        match from.read(&mut written.room) {
+            // The last program that wrote has ended, or has closed its output.
+            Ok(0) => {
+                written.from = None;
+                written.lines.end();
+            }
+            Ok(_) if written.dropped => {}
+            Ok(read) => written.lines.feed(&written.room[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                written.from = None;
+                written.lines.end();
+            }
+        }
+    }
+
+    /// The next line of what the program wrote; that there is none any more; or
+    /// nothing, where more must be read first.
+    pub(crate) fn line(&mut self) -> Option<Reply> {
+        match &mut self.written {
+            Some(written) => written.lines.next("what the program wrote"),
+            None => Some(Reply::Ended),
+        }
+    }
+
+    /// Ends the program with the run: TERM to its group, and KILL after a while to
+    /// what still runs, or at once with `hurry`. It returns once nothing of the group
+    /// is left, or KILL was sent. A signal that ends a run and comes meanwhile is
+    /// what `hurry` says from then on, and is given back.
+    pub(crate) fn end(&mut self, signals: &Signals, mut hurry: bool) -> bool {
+        if self.leave() {
+            return hurry;
+        }
+        let kill_at = Instant::now() + GRACE;
+        loop {
+            let now = Instant::now();
+            if self.has_left(hurry || now >= kill_at) {
+                return hurry;
+            }
+            // The end of a program wakes the wait through the signals. The end of
+            // something else in the group does not, so the group is looked at again
+            // after a short while.
+            let left = kill_at.saturating_duration_since(now).min(LOOK);
+            let millis = left.as_micros().div_ceil(1000) as u64;
+            let _ = sys::wait(&[signals.fd()], Some(millis));
+            hurry |= signals.came().iter().any(|taken| taken.ends);
+        }
+    }
+}
+
+impl Started {
+    /// Whether one of its own programs still runs and the system does not let the
+    /// host signal it.
+    fn some_part_is_out_of_reach(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.end.is_none() && !sys::may_signal(part.pid))
+    }
+
+    /// Begins the end of the program with its run: nothing reads what it writes any
+    /// more, and its group is sent TERM. Whether there is nothing to wait for:
+    /// nothing of the group is left already, or the system refused the signal, so
+    /// that the host cannot end it and waits for it no longer.
+    pub(crate) fn leave(&mut self) -> bool {
+        self.unread();
+        self.look();
+        if self.has_ended() {
+            self.let_go();
+        }
+        match self.signal(sys::TERM) {
+            Sent::Taken => false,
+            Sent::Gone => {
+                self.group = Group::Gone;
+                true
+            }
+            Sent::Refused => {
+                self.give_up();
+                true
+            }
+        }
+    }
+
+    /// Whether there is nothing more to wait for, after [`Started::leave`]: nothing
+    /// of the group is left by now. With `kill`, what still runs is sent KILL, and
+    /// nothing is left but what the system does not let the host signal, which is
+    /// noted and runs on.
+    pub(crate) fn has_left(&mut self, kill: bool) -> bool {
+        if matches!(self.group, Group::Gone | Group::Refused) {
+            return true;
+        }
+        self.look();
+        if self.has_ended() {
+            self.let_go();
+            if !sys::group_lives(self.pid) {
+                self.group = Group::Gone;
+                return true;
+            }
+        }
+        if kill {
+            if self.signal(sys::KILL) == Sent::Refused || self.some_part_is_out_of_reach() {
+                self.give_up();
+                return true;
+            }
+            for part in &mut self.parts {
+                if let Some(mut child) = part.child.take() {
+                    let _ = child.wait();
+                }
+            }
+            self.group = Group::Gone;
+            return true;
+        }
+        false
+    }
+
+    /// Nothing reads what the program writes any more: the end of its pipe that was
+    /// read is closed.
+    pub(crate) fn unread(&mut self) {
+        self.written = None;
+    }
+
+    /// How often the group of a program that is on its way out is looked at: the end
+    /// of something in the group that the host did not start wakes no wait.
+    pub(crate) const LOOK: Duration = LOOK;
+}
+
+/// What a program ended with, as `proc.wait` and `proc.stop` give it: `{exit_status}`,
+/// or `{signal}` with the signal's name.
+fn ended_with(end: End) -> Value {
+    let mut given = Record::default();
+    match end {
+        End::Status(status) => given.set("exit_status".into(), Value::Int(i64::from(status))),
+        End::Signal(signal) => given.set("signal".into(), Value::text(sys::name(signal))),
+    }
+    Value::Record(given)
+}
+
+/// The failure of a `program` that `proc.start` did not give in this run.
+pub(crate) fn not_started() -> Box<Failure> {
+    Failure::new(
+        FailureCode::BadArguments,
+        "`program` is what proc.start gave in this run, and this is not",
+    )
+}

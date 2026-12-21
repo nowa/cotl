@@ -1,0 +1,514 @@
+---
+title: cotl serve, a host for rules
+rfc: 19
+status: accepted
+created: 2026-12-02
+affects:
+  - architecture/cotl.md
+---
+
+## Summary
+
+`cotl serve` stays, takes events, and sets off the rules of files of cotl. It is the host of the rules of [RFC 0017](0017-a-language-for-rules-and-steps.md) on a person's own machine, as `cotl run` of [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md) is the host of its scripts, and it adds nothing to the language. Its events are the clock's and those of one program that it starts, the source. A source that knows nothing of cotl writes lines, and each line is an event. A source that gives a pack speaks a protocol of JSON lines: it says what happened, takes the answer that the rules gave, and does the actions of its pack. So what listens to a network, reads a queue or watches a folder is a program away, and the host opens no socket. A rule is as RFC 0017 has it, with `when`, `held`, `every`, `mode`, and an answer by `=>` or `return`; its steps use the packs of `cotl run`, at a place of level 2 with limits of work, so every run ends, and a run that fails ends nothing but itself. With a folder for its state the host keeps the kept values and the runs that wait. Since the files are cotl, all of them are read before the source is started, a tool lists what each rule may start and write, an example of a rule is worked out when its file is read, and a rule is tried with an event that is written. Version 0 has one source and no listener of its own, and runs on Linux and macOS.
+
+## Motivation
+
+RFC 0017 specifies rules, and no host runs them yet. The tool reads a rule, works out its examples, lists its effects, and tries it with an event that is written. What sets a rule off when something happens is a host, and there is none. The runner of cotty, which RFC 0017 plans, is for cotty's own events and comes after cotty's first version. What follows is why rules want a host that is not cotty's, and why that host listens to nothing itself.
+
+- **People write programs that stay.** Of 300 public shell scripts around Hyprland, 7.3% listen to its events and stay. Of 5,719 automations of Home Assistant, 15.8% have a state that must hold for a time, 13.0% say what happens when the automation is set off while it runs, and 35.8% use a value that the program keeps for them ([What automation in other fields needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)).
+- **What stays is mostly a loop around something that waits.** Of 119 public Python scripts that parse arguments and start programs, 37 have a `while`: in 15 every such loop only waits or tries again, and in 10 more it waits or reads what comes ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)).
+- **A script can stay, and then has none of what a rule has.** In `cotl run` a script takes the lines of a program with a `for` over a stream. It then does one line at a time, a step that fails with no `else` ends the script, no limit of work holds for a turn, and what happens when a line comes while the last is not done is written by hand each time.
+- **A listener is another kind of program.** RFC 0018 gave `cotl run` no pack for the network, because it brings a library for TLS, a dependency to decide on its own. A program that faces a network also holds every connection to limits of size and of time. Programs that do so exist, and each already has a way to hand what it took to another program.
+- **If nothing is done,** a rule of cotl runs only inside cotty, and a service on a person's machine is a script in a general language around the same few forms: wait for an event, test it, start programs, and not twice at once.
+
+## Goals and non-goals
+
+Goals:
+
+1. The rules of RFC 0017 run on a person's machine with nothing but the tool: `when`, `held`, `every`, `mode`, answers and their joining, kept values, and runs that wait.
+2. Any program can be a source. One that writes lines is a source as it is. One that takes answers speaks a protocol that fits on a page, and is written in a few dozen lines of any language that reads JSON.
+3. A service stays there. Every run ends by its form and its limits, a run that fails ends no other, and a rule that is set off while it runs does what its `mode` says.
+4. What RFC 0017 says of a file before anything runs holds here: no source is started for a file with an error, and the checker, the list of effects, the examples and the trying of a rule start no source.
+5. An error falls shut. An event that takes an answer gets one line of answer whatever happened, and a rule that failed has answered nothing.
+6. The time from the line of an event to the line of its answer is held against the same rule written for other programs that filter lines, in a kept run. The budget is set with that run: for an event that comes alone, what the host takes over the floor of the measurement is no more than what the best of those programs takes in the same turns. [From an event to its answer](https://nowa.im/cotty/evidence/2026-12-from-an-event-to-its-answer/) is the run. The budget is not met, and by the decision of open question 17 nothing is changed for it: on four cores of one speed the host took 13.7 to 15.6 µs over the floor where jq took 11.5 to 15.1 µs, behind it by 0.1 to 3.5 µs in each of six rounds, and ahead of Ruby, Python and Node in each.
+
+Non-goals:
+
+- **A listener.** HTTP, TLS, a WebSocket, a queue: each is a source, and none is part of the host. No source for HTTP comes with version 0.
+- **Several sources.** Version 0 starts one program.
+- **Facts of a source.** Version 0 mounts the events and the actions of a source's pack, and no fact of it.
+- **Many cores.** The runs of rules take turns on one thread. A run that computes is held to the units of its place.
+- **Reading a changed file again.** The host is started again; with a folder for its state, what it kept is there.
+- **Starting the host with the machine,** and starting it again after a fault. That is the work of systemd or launchd.
+- **cotty's runner.** It stays as RFC 0017 has it, and does not become this host with cotty as the source: it is a host of its own, built on the crate of this one ([Open questions](#open-questions), the ninth).
+
+## Prior art
+
+- **CGI.** A web server starts a program for each request, gives it the request in variables of the environment and the body on its standard input, and takes the response from its standard output ([RFC 3875](https://www.rfc-editor.org/rfc/rfc3875)). Nothing stays between two requests.
+- **inetd, and systemd after it,** listen for a program: with `Accept=yes` in a socket unit, "a service instance is spawned for each incoming connection and only the connection socket is passed to it" (systemd.socket(5), systemd 262).
+- **webhook** makes HTTP endpoints from a file of hooks. A hook has an `id`, a command to execute and a `trigger-rule` that the request must meet, and data of the request reaches the command as arguments or as variables of the environment ([its README](https://github.com/adnanh/webhook)).
+- **websocketd** starts a program for each WebSocket connection: a message from the client is a line on the program's standard input, and a line that the program prints is a message ([its README](https://github.com/joewalnes/websocketd)).
+- **The runtime API of AWS Lambda** has the program ask for its next event: it gets the event from `/runtime/invocation/next`, where a header says the time by which it must be done, and posts what it gives to `/runtime/invocation/ID/response` ([its documentation](https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html)).
+- **Programs say what happens as lines.** `journalctl -o json` "formats entries as JSON objects, separated by newline characters" (journalctl(1), systemd 262), and `inotifywait -m` prints a line for each change in a folder, in a form that an option sets.
+- **Home Assistant** gives an automation a `mode` for when it is set off while it runs, which RFC 0017 took for its rules.
+
+## Proposal
+
+### A source is a program
+
+```sh
+cotl serve journal.cotl --lines journal -- journalctl -f -o json
+```
+
+```text
+# Shows an error of the journal on the desktop. Twenty may wait, and what comes
+# past that is passed over.
+on journal mode queue 20 when event.PRIORITY in ["0", "1", "2", "3"] {
+  proc.run ["notify-send", "--", event.SYSLOG_IDENTIFIER ?? "journal", event.MESSAGE]
+}
+
+# Says each hour that the host is there.
+on clock.tick 1h {
+  out.print f"{clock.now}: watching the journal"
+}
+```
+
+- The host reads the files, and then starts the program that stands after `--`. That program is the source. It ends with the host.
+- With `--lines NAME`, each line that the source writes is an event of that name. A line that is a JSON object is the event's fields, and any other line is the field `line`.
+- The clock's events are the host's own. With no source, the host serves the clock alone.
+- The steps are those of a script of `cotl run`: the same packs, with the same failures.
+
+### A source that takes answers
+
+A program that wants an answer gives a pack: a file of JSON in the format of RFC 0017, with its events, what each is asked for, the answers it takes, and its actions.
+
+```sh
+cotl serve hooks.cotl --pack hooks.json -- hooks-listener 127.0.0.1:8080
+```
+
+```text
+# A request is let in when it carries the token of this machine. A request without the
+# header fails the condition, and a condition that fails does not hold.
+fn signed(request) = env("HOOK_TOKEN") != none and request.headers["x-hook-token"] == env("HOOK_TOKEN")
+
+on http.get "/health" => respond(200, text="ok")
+
+# Puts the site of this folder in place. One at a time, and three may wait.
+on http.post "/hooks/deploy" mode queue 3 when signed(event) {
+  if event.json.ref != "refs/heads/main" {
+    return respond(202, text="not the main branch")
+  }
+  proc.run ["git", "pull", "--ff-only"] within=30s
+  proc.run ["systemctl", "--user", "restart", "site"] within=15s
+  return respond(200, text="in place")
+}
+```
+
+The host and the source speak in lines of JSON. The host says which events the rules name, the source says each that came, and the host says what the rules answered:
+
+```text
+source  {"kind": "hello", "protocol": 0, "pack": "hooks", "version": 1}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}, {"watch": 2, "name": "http.post", "asked": "/hooks/deploy"}]}
+source  {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health", "headers": {}}}
+host    {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
+source  {"kind": "event", "event": 8, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {}, "json": {"ref": "refs/heads/main"}}}
+host    {"kind": "answer", "event": 8}
+```
+
+- The second request carries no token. Its rule is not set off, nothing is answered, and the line says so. What the source does then is its own: this one would answer 404.
+- `hooks-listener` is a program that is not written. What it must do is in [The protocol](#the-protocol).
+
+### Every run ends, and none ends another
+
+- The place is of level 2: no `while`, no `for` over a stream, no action that reaches itself. A run has the `units` and the `calls` of the place, and a step that waits for a program has its `within`.
+- A run that fails is told on the standard error, with its file, its line and its failure. The host goes on.
+- `mode` is of RFC 0017: `single`, `restart`, `queue N`, `parallel N`. Without it, an event that comes while the rule's run goes on sets off nothing.
+- The runs take turns at their steps, as the uses of `concurrent` do in a script. What they wait for goes on side by side.
+- A service that reads a stream in a rule asks for it: `--place FILE`, with a place of level 3.
+
+### No answer is no
+
+Two rules of RFC 0017 decide how a service is written that lets something through.
+
+- **Several rules of one event are each set off.** `combine` says whose answer counts. It holds no rule back, so a rule that refuses does not stop the steps of another.
+- **A condition that fails does not hold.** A rule that refuses when a header is wrong is not set off when the header is missing, since reading it fails.
+
+So a rule that refuses can let through, and a rule that lets through cannot: when its condition fails, nothing is done and nothing is answered. A service is written with rules of the second kind, each with what it needs in its own `when`, as `signed(event)` above. A pack for such a source says that no answer is a refusal, and its program holds to it.
+
+### State that stays
+
+- With `--state FOLDER`, the place keeps: a file may have `keep`, and a run that waits in `wait`, `wait until`, `held` or `every` goes on when the host is started again, as RFC 0017 says of a place that keeps.
+- Without it, a `keep` in a file is an error when the file is read, and a run that waits ends with the host. The host then says that `--state` makes the place keep. The file of a place that says `keeps` needs the folder as well.
+- A run that waits goes on from its wait whichever way the host before ended: killed, ended by a signal, or ended with its source. At a signal a run that is written down is not ended, and its deferred steps are still ahead of it for the next host. A run that was in the middle of its steps when the host was killed is lost, as RFC 0017 says, and nothing of it is done a second time.
+- Until it is set, a kept value is what its `keep` says, as the file has it now. Once it is set it stays so, also for the host that is started next, for as long as the file has a `keep` of its name. What was kept under a name that no `keep` of the file has any more is let go when the host starts.
+- A kept value is of its file, and a file is known by its path, with the links of that path followed. A file that several files use has its kept values once, for all of them.
+
+### Known before it starts
+
+- `cotl check --place serve` reads the files as the host does, and works out the examples of each rule.
+- `cotl effects` lists, for each rule, what it may start, write and read.
+- `cotl try FILE:LINE --event JSON` works the rule of a line out with an event that is written, and does nothing.
+- `cotl serve --dry` takes the events of a source and does nothing: each call that a rule would make is printed, and so is each answer.
+
+### What this host leaves out
+
+Whatever listens is a program: a web server with a small program behind it, `socat`, a client of a queue. So TLS, the limits of a connection and the sign-in of a network are where they are already written, and the host's own code reads lines from a pipe.
+
+## Specification
+
+The key words must, should and may are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+
+### Stability and version
+
+- The shape of the host is decided, and so is each of the [Open questions](#open-questions). Steps 1 to 4 of [Implementation](#implementation) are built as this text has them: the rules in the language's crate, the host with a plain source, the clock, `mode` and its end, the protocol with a source that gives a pack, and the state with `--state`, which is the kept values and the runs that wait. Of step 5, `--dry`, `--json`, the fuzz target and the page of the guide are built, and the first of the two kept runs is done.
+- The protocol has the number 0. A source says the number that it speaks in its first line, and the host takes a source of its own number alone.
+- The numbers of the place, and the times that the host waits, are provisional.
+
+### Quick start
+
+```sh
+cotl check --place serve --lines journal journal.cotl
+cotl serve journal.cotl --lines journal -- journalctl -f -o json
+cotl serve --trace cron.cotl
+cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}' --assume env='"t"'
+```
+
+### Terms and invariants
+
+| Term | Meaning |
+|---|---|
+| Source | The program that the host starts. Its lines are events. |
+| Plain source | A source that speaks no protocol: each of its lines is an event of one name. |
+| Watch | One event that the rules name, with what it is asked for. The host numbers its watches. |
+| Turn | The steps of one run up to the next thing that it waits for. |
+
+Invariants, beside those of RFC 0017:
+
+1. The host hands no text to a shell, as in RFC 0018.
+2. Where a file has an error, no source is started and no rule is set off.
+3. A run that fails ends no other run, and does not end the host.
+4. The host does one turn at a time. A `set` of a kept value is whole before another run goes on.
+5. For each event of a source that takes an answer and says its `event`, the host writes one line `answer`, for as long as the source reads what it is told: also when no rule answered, when the time of the event was over, and when the event was refused, unless its line was longer than a text of the place may be. A host that a second signal ends at once writes no more.
+6. When the host has ended, however it ended while it ran, its source has ended, and so has every program that a run started with `proc.start` without `stay`, but for a program that the system kept the host from ending, which the host has named on its standard error.
+7. `cotl check`, `cotl effects`, `cotl try` and `cotl serve --dry` use no action, and the first three start no source.
+8. With `--state`, no run uses an action and the host says no answer while something that a run set before it, or a run that was written down before it, is not in the folder, unless the folder cannot be written, which the host says.
+
+### Format and semantics
+
+#### The command line
+
+`cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]`
+
+| Option | Does |
+|---|---|
+| `--lines NAME` | Takes the source as a plain source, whose lines are events of this name. |
+| `--pack FILE` | Takes the source as one that speaks the protocol and gives the pack of this file. |
+| `--state FOLDER` | Makes the place keep, with what it keeps in this folder. |
+| `--place FILE` | Takes the place from a file, with the packs of this host. It may have less than the place `serve` and nothing more, but that its level may be 3 and that it may leave out `units` and `calls`. |
+| `--trace` | Prints each call on the standard error before it is done, as `cotl run --trace` does, and each rule when a run of it begins: `FILE:LINE:` and its head. |
+| `--json` | Writes what the host says on the standard error as lines of JSON, each with `kind`. |
+| `--dry` | Works every run out and uses no action, as `cotl run --dry` does. Each call and each answer is printed on the standard output. |
+
+- A program after `--` needs `--lines` or `--pack`, and each of the two needs a program. Otherwise nothing is done, and the status is 2. The first line of a file may say either in place of the option, and the file of a place in place of `--place`, as [The files](#the-files) have it.
+- With no `--`, the host serves the clock's events alone. Where no rule of the files names one of them either, nothing could set a rule off: nothing is done, and the status is 2.
+- An option stands before the files or after them, and before `--`: what follows `--` is the source's.
+- The program is started as an element of a command of RFC 0018 is: by its name, found on `PATH`, with each argument as it is.
+
+With `--json`, each thing that the host says on the standard error is an object of JSON on one line:
+
+| `kind` | Its fields | What it says |
+|---|---|---|
+| `finding` | Those of `cotl check --json` | An error of a file. The host does not start. |
+| `host` | `message`, and `file` and `line` where it is of a rule | Something of the host itself: why it did not start, what it passed over or refused, what it could not write. |
+| `rule` | `file`, `line`, `rule` | With `--trace`: a run of the rule begins. With `goes_on` as `true`, a run that waited goes on. |
+| `call` | `file`, `line`, `call` | With `--trace`: a call, before it is done. |
+| `run` | `file`, `line`, `event`, `ended`, `code`, `message` | A run that ended as failed and a condition that failed, with `ended` as `failed`. A run that waited and is let go, with `ended` as `let go` and no `code`. `event` is what the source calls the event, where it does. |
+
+What a rule writes with `out.error`, and what a program that it starts writes on its standard error, is not the host's, and stays as it is written.
+
+#### The files
+
+- Each file is read as RFC 0017 says, at the place below. Where one has an error, each finding is written as `cotl check` writes it, nothing is started, and the status is 2.
+- The order of the files is that of their names, as in RFC 0017, whatever the order of the command line: the name of a file is the last part of its path, and of two files with one name the path as it was written decides. A file that is named twice is read once.
+- A file may hold actions, functions and `let`s beside its rules, and may use other files, as a script does. The host starts no action by itself.
+- A file may say its place in its first line, as RFC 0017 has it for [a file that says its place](0017-a-language-for-rules-and-steps.md#the-language-a-file-that-says-its-place): `place serve`, or `place "FILE"` for the file of a place as `--place FILE` gives one, and after it `pack "FILE"` for the pack that the source gives or `lines NAME` for the name of its lines. The host takes from the lines of its files what the command line leaves out: where `hooks.cotl` begins with `place serve pack "hooks.json"`, the command `cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080` is whole.
+- The files of one host are read at one place, so what the line of one file says holds for the others. A line that says otherwise than the command line or than the line of another of the files, that names `run` or a place that this host does not have, that names more than one source, or that names a file which cannot be taken as a place or as a pack, is `not_here` at that part of the line: the finding is written as `cotl check` writes it, nothing is started, and the status is 2. So it is with a line that names a source where no program stands after `--`, which the host says in a line of its own.
+
+#### The place
+
+```json
+{"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+ "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.os", "script.arch"],
+ "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
+ "limits": {"text": 67108864, "list": 1000000}}
+```
+
+- The packs are those of RFC 0018, and `clock` with its two events. The standard input is not mounted, nor `script.fail`: a rule fails with `fail`.
+- The time of day of `clock.at` is of the zone of the system. On a day whose clock passes over that time, the event comes at the time that the system puts in its place.
+- A time is shown in the zone of the system as well: its fields, and its text, as `2026-12-02T09:00:00+08:00`. What is worked out, by an example and by `cotl try`, shows a time in UTC, so that it is the same on every machine.
+- What a rule asks the clock for is looked at before anything is started: `clock.tick` a duration of more than nothing, and `clock.at` a time of day as `"08:30"`. Another value is an error of the file, and the status is 2. The first event of `clock.tick` comes one such duration after the host began.
+- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started.
+- With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is a name of RFC 0017, and may have dots.
+- With `--state`, `keeps` is true.
+- `script.path` and `script.dir` are of the file in which the rule stands.
+- At this place the uses of a call with `parallel` take turns in the run, by RFC 0017: a place that sets `units` or `calls` counts them in the one run.
+
+#### The source
+
+- The host starts the source after the files are read, as `proc.start` starts a program: in a process group of its own, with a pipe to its standard input and one from its standard output. Its standard error is the host's.
+- A plain source's standard input is closed.
+- The host says of a line that it passes over, and of an event that it refuses, once in a minute for each kind of such a thing: a source that writes many of them does not fill the standard error.
+- When the source's output ends, the host takes no more of its events. Each run that goes on has its turns until it ends or waits, and so has each run that waits its turn by the `mode` of its rule. Then the host ends: a run that waits for a time stays written down where the place keeps ([State](#state)), and is ended as stopped otherwise, with its deferred steps.
+- When the output of a source that speaks the protocol has ended, a call of it that a run waits for fails with `refused`, and so does each call that is made after. Its input stays open until the host ends: what the rules answer to its last events is written still.
+- When the host ends, it closes the source's input, and after 5 s sends TERM to the source's process group, and KILL after 5 s more to what still runs. What the source has not read yet of what the host wrote is written first, for as long as the source reads, and until TERM is sent at the latest. What the source writes until then is read and let go, so that a source which writes on its way out is not held by a pipe that is full. A plain source has no input that could be closed: where a signal ends the host, it is sent TERM at once.
+
+#### A plain source
+
+- A line is the bytes up to a line feed, without it and without a carriage return before it. The last line needs no line feed.
+- A line that is a JSON object is the fields of the event. Any other line is the event `{line: TEXT}`.
+- A line that is not UTF-8, or that is longer than a text of the place may be, is no event, and the host says so.
+
+#### The protocol
+
+Each line is one JSON object in UTF-8 with a field `kind`, a text. A reader ignores a field that it does not know. A line of a kind that it does not know, and a line that is no such object, is passed over, and the host says so.
+
+From the source:
+
+| `kind` | Fields | Meaning |
+|---|---|---|
+| `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. |
+| `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
+| `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
+| `failed` | `call`, `code`, `message`, `final` | The call failed, as a failure of RFC 0017: a code, a message, and whether the same call would fail again. |
+
+From the host:
+
+| `kind` | Fields | Meaning |
+|---|---|---|
+| `watches` | `watches` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. |
+| `answer` | `event`, `answer`, `with` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. |
+| `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+
+- The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
+- The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
+- A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text.
+- An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
+- A source that ends an event before its answer came need say nothing. The host's answer is then passed over by the source.
+- The watches are numbered from 1, in the order in which the rules name them: that of the files and of the lines. Two rules ask an event for the same where the two values are equal.
+- An event that names a watch which the host did not write, or a watch of another event, counts for its other watches, and the host says so. An event that takes an answer and says no `event` sets its rules off and cannot be answered, and the host says so. A line `event` whose `event` is neither a text nor a whole number is passed over.
+- A time in a line of the host is written in UTC, whatever the zone of the system: a line is the same on every machine.
+- The host does not hold what the source says to the schemas of its pack: the fields of an event, and what a call gives. A value of another type than the pack says fails where a rule uses it, as RFC 0017 has it: in a `when`, which then does not hold, or in a step.
+- In `failed`, the code is `failed` where none is written, and the message is empty where none is. The failure is the one that a `fail` makes of such a record: without `final`, it is final where its code says so, and a record of which `fail` makes no failure, as one with the code `limit`, fails the call with `wrong_kind`.
+- A `done` or a `failed` whose call no run waits for is passed over. The host says so where it never made that call.
+- The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Past that the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
+- While the host ends at a signal it goes on reading the lines of the source, for what they say of calls: a deferred step may use an action of the source. An event that comes then is refused, and is answered with nothing where it takes an answer.
+
+#### Events and rules
+
+- The host takes the events in the order in which their lines came, and looks at each when it comes: for each rule that names one of the event's watches, in the order of the files and of the lines, it works out the `when`, and sets the rule off by its `mode`.
+- A `when` that fails does not hold. The host says so, once for each rule and each code of failure in a minute.
+- An event of the clock is looked at as an event of a source is. One whose time passed while the host did not run, or while it did a turn, is not made up for. Once the source's output has ended, the clock sets nothing off either.
+- With `restart`, of several events that come before the run that is being ended has ended, the last has the next run.
+- A rule that names one event twice, with the same value asked, is set off by it once.
+- **The answer** of an event that takes one is written when it is known: with `combine` a list, when a rule gave the answer that stands first in the list, or when every run that the event set off has ended; with `"first"`, when the first rule in the order of the files and the lines that answers has answered and every rule before it has ended; and at the event's `within` whatever came. An answer that comes after that is dropped.
+- Of several rules that give the answer which is written, the first in the order of the files and the lines counts, among those that have given it by then. So with a list, a rule that gives the answer which stands first in it is not held back by a rule before it that takes longer.
+- A run has answered when it has ended, with its deferred steps, as RFC 0017 has it.
+- A rule that is not set off because of its `mode`, and one that waits in a `queue` past the time of the event, has answered nothing. With `restart`, a run that is ended for the next event has answered nothing, and so has an event whose turn another event took.
+- A run that an event set off goes on after the answer was written. Its steps are not ended by the event's time.
+
+#### The run
+
+- A run does its steps as a run of RFC 0018 does: the same actions with the same failures, the same end of a program at its `within`, and the same end of what `proc.start` began.
+- A program that a run began with `proc.start` without `stay` is ended when that run ends, as RFC 0018 ends it at the end of a script, and not when the host ends. With `stay` it is ended neither with the run nor with the host.
+- A program that the host was to end and that the system keeps it from ending runs on, as RFC 0018 says of [a program that the host cannot end](0018-cotl-run-a-host-for-everyday-scripts.md#the-run-and-its-end): a `proc.stop` of it fails with `refused`, and the end of its run waits for it no longer than RFC 0018 says. As soon as the host finds that such a program runs on, it says a line for it on its standard error, `cotl serve: NAME, process NUMBER runs on: the system does not let this host signal it`. The status of the host stays that of its own end, as it does where a run has failed: a host that stays has no run whose 0 would hide the program.
+- A run that ends as failed, and a condition that failed, is one line on the standard error: `FILE:LINE: failed: CODE: MESSAGE`. With `--json` it is `{"kind": "run", "file": …, "line": …, "event": …, "ended": "failed", "code": …, "message": …}`.
+- `out.print` writes on the host's standard output, and `out.error` on its standard error. A program that a run starts has no standard input.
+- Where what reads the host's standard output has gone, the host ends as at a signal, and its status is 128 and the number of PIPE, as `cotl run` has it.
+- A call of an action of the source waits for its `done` or `failed`. Where the run is ended before, the call is awaited no longer, and what the source says of it later is passed over.
+- With `--dry`, a run is worked out as `cotl run --dry` works one out. Each call is printed on the standard output as a line of `--trace` is, and gives `none`; a call of an action whose `gives` is `false` fails, as RFC 0017 has it of every use of one. A fact is read as in a run. No time is waited: a `wait` has passed, a `wait until` is at its limit, a `held` has held, and the steps of an `every` are done once. A call of an action of the source is printed as any other, and is not said to the source.
+- With `--dry`, the answer to an event is printed on the standard output, as the line that a host which does its runs writes to the source. The source is told that nothing was answered, once the answer is known: it waits for nothing, and does what it does where no rule answers.
+
+#### State
+
+- The folder of `--state` is made where it is not there, for the user alone. It holds a file `cotl-state` of one line, `cotl state 0`, which says the form of the folder, and which the host holds locked for as long as it runs. One host uses a folder at a time: a second one that is given the same folder ends with status 2.
+- A folder that holds other things and no `cotl-state` is none of a host's: nothing is written there, and the status is 2. An empty folder becomes a host's.
+- For each file the host writes there its kept values and its runs that wait, as RFC 0017 says of a place that keeps, within the limit of that RFC for one file. Beside `cotl-state` stands one file for each file of cotl of which something is kept, named by the SHA-256 of the path under which that file is known. Toward the limit, each kept value that was set counts as its name and the bytes of its JSON, and each run that waits as the bytes of its JSON.
+- What is written is the host's own form, with a number for the form. It holds every value that a run can make, each as the kind that it is: a duration that was kept is a duration when it is read again. A host that does not read the form of a folder, or one of its files, ends with status 2, and changes nothing there.
+- What a run set of its kept values is in the folder before any run uses an action, before the host says an answer to its source, and before the host waits for anything. So the order of a `set` and a call in the text is their order for a host that is killed between the two: a rule that sets and then calls has kept by the time it calls, and one that calls and then sets has called by the time it keeps. And an answer is never ahead of what stands behind it: a source that has read an answer finds, with the host that is started next, what the rule had set when it gave that answer.
+- Between two of those the host writes the folder once, for all that was set. It takes the lines that its source wrote a few at a time, 64 at most, does the turns that they set off, writes the folder, and then says the answers, in the order in which they were given. So a rule that sets and answers is written once for the events that came together, and a rule that uses an action after each `set` is written at each. How many lines are taken together is the host's own, and nothing may count on it. A host that is killed before that writing has lost what the rules set for those lines, and has answered none of them: for the source, these are events without an answer.
+- A run is written down when it begins to wait for a time and for nothing else: in a `wait`, in a `wait until`, in the `held` or the `every` of its rule, and between two tries of a call with `retry` and `wait`. It is written once for each such wait: a `wait until` that looks again is not written anew.
+- What is written of a run is what RFC 0017 says: the rule by its line and column; each use of an action of a file that the run is inside, with the names of the text and their values, and what is open in it by the line and column of each step; and what the run has counted. A column counts the bytes of its line, from 1. With it stand the SHA-256 of the text of the rule's file and of each file that it uses, and the time of the system at which the wait ends.
+- A run is written into the file of state of its rule's file, with the kept values of that file: what the run set there and where it waits are written as one. A run that would pass the limit fails with `limit` at the step where it would have waited.
+- A run is not written down where it waits for more than a time: for a program, for an action, for a stream, or with uses side by side. Nor is a run that is being ended, nor one for which the host holds something that ends with the run: a program that the run started with `proc.start`, or a file that `file.temp` made. Such a run ends with its host.
+- A run that goes on after its wait is written down no longer, and the folder says so before anything is done for the run. A host that is killed after that has lost the run, and does none of its steps a second time. What a run only computed and set between two waits is written with the second wait, or not at all.
+- Two files of the folder are not written as one. The files of the command line are written first, in their order, and then the files that they use. So a run is written before the kept values of a file that it uses: a host that is killed between the two has the run at its new wait, and has lost what an action of the used file set on the way there.
+- When the host starts, it takes up the runs that are written for its files. A run whose file, or a file that it uses, has another hash, and a run that the host cannot make again from the text, is let go: none of its deferred steps is done, and the host says so on the standard error, with the line of the rule. A run that is taken up waits on. Its wait ends at the time that was written, and at once where that time has passed. A `wait until` and a `held` look at once at what they wait for, and then have what is left of their limit. With `--trace` the host says of each run that it takes up.
+- A run that was taken up is a run of its rule for the `mode`. What it gives answers no event: the event that set it off was of the host before.
+- When the host ends, at a signal or with its source, a run that is written down is not ended. It stays written, none of its deferred steps is done, and the next host takes it up. The events that waited their turn behind it by the `mode` of its rule are let go: a host takes up runs, and no events.
+- A file of the folder is written as a whole beside the one that is there, made sure of on the disk, and then put in its place. The one that is there is whole whenever the host or the machine ends.
+- Where the folder cannot be written, the host says so once, goes on with what it keeps in memory, and writes when it next can.
+- With `--dry`, the host reads the folder and writes nothing. It makes no folder, and one that is not there keeps nothing. It takes the folder from no host, so a host that runs may use it at the same time, and it takes up no run that waits there. What a run sets is there for the runs after it, until the host ends.
+
+#### The end and the status
+
+| Status | When |
+|---|---|
+| 0 | The source's output ended and the source ended with status 0, or still ran after its 5 s and was ended by the host; or a signal asked the host to end, and it ended as below. |
+| 1 | The source ended with another status, or by a signal that the host did not send. |
+| 2 | Nothing was done: a file has an error, the command line does not fit, nothing could set a rule off, the source could not be started, or its `hello` was not as it must be. |
+| 128 and the signal's number | A second signal ended the host before its runs and its source had ended. |
+
+- At the signals INT, TERM and HUP the host takes no more events, ends each run as RFC 0018 ends a run at a signal, with the same time for the deferred steps, ends the source, and ends. A run that is written down where it waits is not ended: it stays so ([State](#state)). At a second signal it ends at once: the deferred steps that were left are not done, and the status is 128 and the number of that signal, as `cotl run` has it.
+- How a run ended is no part of the status.
+
+#### The tool
+
+- `cotl check`, `cotl effects` and `cotl try` with `--place serve` read at the place above. `--lines NAME` and `--pack FILE` add the pack of a source, as they do for `cotl serve`. A file whose first line says the same, as `place serve lines journal`, is read so without the options.
+- `cotl describe place serve` prints the place and what it mounts, as RFC 0018 has it for `run`.
+- `cotl guide serve` prints the page of this host: a fourth topic of the guide, beside the three of RFC 0018. `cotl guide` without a topic has it after the page of `run`. Each block of cotl of the page is one that `cotl check` accepts at this place, with the source that the block names, and the tests check each, as RFC 0018 says of the guide. What the page shows of `cotl try` is what the tool prints, and a test holds that as well.
+- With `--lines NAME` and the file of a place, the three read at that place as `cotl serve --place FILE --lines NAME` does. So they do with one `--pack FILE` and the file of a place that mounts other packs than that one: at that place as `cotl serve --place FILE --pack FILE` takes it. The file of a place that mounts that pack alone is a place of its own, with that pack.
+- The examples of a rule, the effects of a rule and `cotl try` with `--event JSON` are those of RFC 0017: the JSON is the record `event`.
+- The three read a file at the place as `--state` makes it, with `keeps`: whether a host is given a folder is a matter of its start, and none of the file.
+- An example and `cotl try` are given a kept value under its name, as they are given a fact; one that is not given is what its `keep` says. `cotl try` prints each kept value that the run would set, as it then is: `keeps NAME = VALUE`, and with `--json` a line of the kind `keeps` with `name` and `value`. A kept value that the condition of the rule read stands among what the condition read, `read NAME = VALUE`, as RFC 0017 has it for a fact.
+
+### Detection and fallback
+
+- A source says its protocol in `hello`. The host of this RFC takes 0 and nothing else.
+- A source learns that it speaks to a host of another number when its input is closed with nothing said.
+- A plain source needs to know nothing: every program that writes lines is one.
+
+### Relation to existing protocols
+
+- **[RFC 0017](0017-a-language-for-rules-and-steps.md):** this host does what that RFC asks of a host, points 1 to 8, and changes nothing of the language, of the format of a pack or of a place.
+- **[RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md):** the packs, their failures and the rules of a started program are that RFC's. `cotl run` stays the host of scripts, and has no rules.
+- **[RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/):** its interface for scripts is how cotty's runner hears cotty's events. This protocol is not that interface, and nothing of cotty speaks it in version 0.
+
+### Examples and test vectors
+
+A rule with `mode restart`, and the lines of a plain source one second apart:
+
+```text
+on build mode restart {
+  proc.run ["make", "site"] within=5m
+}
+```
+
+```text
+source  {"branch": "main"}
+host    sets the rule off: run 1
+source  {"branch": "main"}
+host    ends run 1 as stopped, with its deferred steps and with `make` ended; sets the rule off: run 2
+```
+
+An event that two rules answer, where the pack says `"combine": ["deny", "allow"]`:
+
+```text
+source  {"kind": "event", "event": "a1", "name": "tool.use", "fields": {"tool": "shell", "command": "git push"}}
+        the rule of line 3 gives allow(), and the rule of line 9 gives deny("not on main")
+host    {"kind": "answer", "event": "a1", "answer": "deny", "with": {"text": "not on main"}}
+```
+
+An event past its time, where the pack says `"within": 10` and the one rule of the event still waits for a program:
+
+```text
+source  {"kind": "event", "event": 9, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy"}}
+        ten seconds pass
+host    {"kind": "answer", "event": 9}
+```
+
+A call of an action of the source:
+
+```text
+host    {"kind": "call", "call": 1, "do": "http.send", "with": {"text": "building"}, "event": 9}
+source  {"kind": "done", "call": 1}
+host    {"kind": "call", "call": 2, "do": "http.send", "with": {"text": "done"}, "event": 9}
+source  {"kind": "failed", "call": 2, "code": "not_there", "message": "the client has gone", "final": true}
+```
+
+### Known implementations
+
+The crate `cotl-run` of this repository has the host, with all five steps of [Implementation](#implementation), and the tool has `cotl serve`.
+
+## Alternatives considered
+
+- **A listener in the host,** as `cotl serve --listen 127.0.0.1:8080`. Not chosen: it brings a reader of HTTP that faces strangers, and with TLS a dependency. What a listener must hold a connection to is the same for every program behind it, and web servers do it.
+- **The host as a filter,** with events on its standard input and answers on its standard output. Not chosen: `out.print` then has nowhere to write, a source that takes answers needs both ends joined by hand, and the host cannot end what it did not start.
+- **A socket that sources connect to.** Not chosen for version 0: it adds an address, the rights to it, and sources that come and go while runs wait for them.
+- **A script of level 3 as the service.** It needs nothing new, and is what `cotl run` gives today. Not chosen as the answer: it has no `mode`, no `held`, no answer with a time, and one failure ends it.
+- **The pack said by the source alone,** in its first line. Not chosen: a file could then be checked only by starting a program.
+- **A rule that refuses holds the others back,** so that a guard is written once, as a rule of its own. Not chosen: the order of rules would decide what runs, across files, and a guard whose condition fails would let through.
+- **JSON-RPC 2.0** for the lines. Its form is a call and its result. Here most lines are events, an event is for several watches at once, and its answer may be nothing; and cotty's other lines of JSON carry `kind`.
+- **Runs of rules on several cores.** Not chosen for version 0: a rule's work is mostly waiting, and kept values are whole between turns only on one thread.
+
+## Compatibility and migration
+
+- Nothing existing changes: `cotl run`, the language and the format of a pack stay as they are.
+- A script of `cotl run` that loops over the lines of a program becomes a file of rules by taking the body of its loop as the steps of a rule and its `if` as the `when`. The actions are the same.
+- A hook of webhook becomes a rule: its `trigger-rule` is the `when`, and its command a `proc.run`.
+
+## Security and privacy
+
+- **Whose things these are.** The files are the person's. The source is a program that the person chose, and has the rights of the host. The fields of an event are whoever's can reach the source: a rule treats them as a stranger's.
+- **No shell.** A field reaches a program as one argument, as it is. A field that begins with `-` is read by most programs as an option: an element `--` is written before such an element, as in the first example. The host refuses no such element in version 0, as `cotl run` refuses none ([Open questions](#open-questions), the seventh).
+- **Errors fall shut,** by [No answer is no](#no-answer-is-no).
+- **A flood of events** costs one `when` for each event and each rule. The runs of a rule are held to its `mode`, and each to the limits of the place.
+- **What is written down.** With `--state`, kept values and waiting runs hold fields of events. The folder is the user's alone. What the host says on the standard error holds the messages of failures, which may hold such fields, and `--trace` prints every argument of every call.
+- **Nothing leaves the machine** by the host itself: it opens no socket.
+
+## Drawbacks and risks
+
+- **A second host to keep,** with a protocol that sources come to rely on.
+- **No source for HTTP comes with it.** Until one is written, a service that answers requests needs a program of the person's.
+- **One thread.** A run that computes for long holds the others up, within the units of the place.
+- **Level 2 has no streams.** A rule that follows what a program prints needs the place of level 3, where a run ends by its steps and its limits and no more by its form.
+- **A call that the source does not answer** holds its run, and by the `mode` of the rule the events that come after. Nothing ends such a call but the end of its run: a call has no time of its own.
+- **An answer waits for the disk.** Where a rule set a kept value, its answer is said after the folder is written, and after the turns of the lines that the host took with it. On a disk that takes 12 ms to make sure of a file, that is the least such an answer takes.
+- **The answer and the steps part ways.** An event whose time is over is answered with nothing, and the run goes on: a source that tries again then meets a rule that still runs, and what happens is the rule's `mode`.
+
+## Verification
+
+- Every block of cotl in this RFC is read by a test, at the place of this host with the packs that the block names, and every transcript is played against the host by a test.
+- The reference and the engine of the language give the same for every rule that the tests and the fuzzer make.
+- A fuzz target feeds the host lines of a source: no line ends the host or makes it write a line that is no JSON.
+- A kept run measures the time from an event's line to its answer's line, and what the host holds while nothing comes, and sets the budget of goal 6. Done: [From an event to its answer](https://nowa.im/cotty/evidence/2026-12-from-an-event-to-its-answer/). Idle, the host held 4.7 MiB, of which 0.46 MiB has no file behind it, and it gave a first answer 1.6 to 2.5 ms after its start.
+- A source for a day: a kept run in which a program writes events for a day, with rules of each `mode`, and the host's memory is read each hour. Done, on another machine, from 2026-12-03 to 2026-12-04 ([A source for a day](https://nowa.im/cotty/evidence/2026-12-a-source-for-a-day/)): a source wrote 1,190,429 jobs and 99,446 beats in 24 hours, every job had one line of answer within its time, and a second host read the kept counts back from the folder as they were sent. The host held 704 KB with no file behind it after the first hour and 712 KB from the seventh hour to the last, on one thread. A check of three parts of 5 s before that day had 3,092 late answers to 4,841 jobs on that machine, whose disk takes about 12 ms to make sure of a file; with the host of 2026-12-05, which writes the folder once for the lines that it took together, the same check had none to 5,196, and the check of six parts of 20 s had none to 11,334, as before.
+- A host that is killed has answered nothing that its folder has not got. A test kills the host three times in the middle of events of which each sets a kept value and is answered, after 1, 70 and 333 answers that the source has read: the next host over the folder holds a count that is no less than the highest that the source was answered with. A second test holds the store of a host that is fed: the answers to the lines that came together are held until the folder is written, it is written once for them, and they are said in their order.
+
+## Open questions
+
+The first five stand together: they are the shape of the host. They, the eleventh and the twelfth were decided by the maintainer on 2026-12-02, as they were proposed. What the building of the protocol had left open was decided on the same day, as [The source](#the-source) and [The protocol](#the-protocol) now have it. The thirteenth to the seventeenth were decided by the maintainer on 2026-12-03: the thirteenth to the sixteenth as they are built, and the seventeenth so that nothing is changed for it. The sixth to the tenth were decided by the maintainer on 2026-12-04, and they stand together: a source gives events and no facts, so cotty's runner, whose rules read cotty's facts, is no source of this host; and what a version after 0 may add, a source for HTTP and more sources than one, is added beside one source and the clock. None waits. The RFC was accepted by the maintainer on 2026-12-04.
+
+1. **The name.** Decided on 2026-12-02: `cotl serve`. `cotl rules` says what the host runs and stands nearer to cotty's `cotty rules run`; `serve` says what it does, and is the word of programs that stay.
+2. **Who starts whom.** Decided on 2026-12-02: the host starts the source. The other ways are in [Alternatives considered](#alternatives-considered).
+3. **A plain source.** Decided on 2026-12-02: in version 0, with the option `--lines NAME`, so that a program which exists is a source as it is. Without it, every source would speak the protocol.
+4. **The level.** Decided on 2026-12-02: 2 with limits, and level 3 by `--place`.
+5. **The status at a signal.** Decided on 2026-12-02: 0, since a host that was asked to end has done what was asked. `cotl run` gives 128 and the signal's number, for a script that did not finish. A host that a second signal ended at once did not finish its end, and gives 128 and the signal's number as well.
+6. **Facts of a source.** Decided on 2026-12-04: none in version 0. A value never waits, and a fact that a program gives would be asked for in the middle of one. What a rule needs of its source comes with the event, in its fields.
+7. **An element of a command that begins with `-`.** Decided on 2026-12-04: this host refuses none in version 0, as `cotl run` refuses none, and `cotl check` says nothing of one. The question was whether the host refuses an element that was not written in the file and stands before no `--`, and how it knows which were written. A value does not say where it came from, and one that did would be a change of the values of the language, for every host and for what a host keeps. Without that the host has only how an element is written. Were every element refused that is not a written text, an action that is handed its options as a list would be refused with it. Were an element refused that is written as a field of `event`, a `let` before the command would take the refusal away, and two files that say the same would not do the same. So the one who writes the rule says it: `"--"` before such an element, or a `when` that looks at the text where the program takes no `--`, as the guide has both; and `cotl effects` lists each command of a file with the elements that are computed. RFC 0018 asks the same of `cotl run`, and counts it in the forty programs when they are written again: what the count gives is for both hosts.
+8. **A source for HTTP.** Decided on 2026-12-04: none in version 0. Whether one is written here, and how it meets a web server, as a program behind a proxy, by FastCGI or by SCGI, is decided after version 0, in an RFC of its own with the comparison.
+9. **cotty's runner.** Decided on 2026-12-04: `cotty rules run` does not become this host with a program of cotty as the source. Its rules read cotty's facts, and a source gives none. It is a host of its own that is built on the crate of this one, so that the turns of the runs, their waits and what is kept are written once. How much of the two is one is settled when the runner is built, at its step of RFC 0017.
+10. **Several sources,** and events of the host's own beside the clock's, as a change of a file. Decided on 2026-12-04: one source in version 0, and no event of the host's own but the clock's. A program that watches is a source: one that watches files gives its lines with `--lines`. Two sources are two hosts.
+11. **The zone of `clock.at`, and of a time that is shown.** Decided on 2026-12-02: the system's for both, since a person writes the time of the wall and reads it. The host reads the system's table of zones for it, which `cotl run` does not: it writes a time in UTC. What is worked out, by an example and by `cotl try`, stays in UTC, so that it is the same on every machine.
+12. **A time for a call of the source.** Decided on 2026-12-02: none in version 0. A call that the source does not answer holds its run. The host cannot know how long an action of a source may take, and a source that has ended, or that reads no more, fails its calls already. Where a time is needed later, an action of a pack says `within`, as an event does, and such a call fails with `timeout`: that is a change of the format of a pack, and is none of version 0.
+13. **Kept values: what the texts left open.** Decided on 2026-12-03, as it is built. The value of a `keep` names no fact and nothing of the file, so that it is one value, which the text says alone; RFC 0017 says so since that day. Until it is set, a kept value is that value as the file has it now, and is not written down. A `set` of a kept value counts a unit for each 64 bytes of what the value counts as, as a text that is made does, so that the work of counting is held to the units of the place. A kept value counts as its name and its JSON. What a run set is written before the run uses an action, where the first text of this RFC said before the end of its turn. The form of the folder is the one in which a value goes from one run to another, and no text that a person reads: it holds a value of any depth, which a text that the reader of cotl reads back does not. A folder with other things is refused. The tool reads a file as `--state` makes the place. Where the folder cannot be written, the host goes on. A host whose folder was written at a place that keeps more may read a value that is more than its own place keeps: it counts the value as what it is, and takes a `set` that makes it no larger, which RFC 0017 says of a `set` that makes what is kept smaller. For that a host says to a run what such a value counts as, which is one more function of a host. A place of `--place` keeps no more for a file than the place `serve`.
+14. **Runs that wait: what the texts left open.** Decided on 2026-12-03, as it is built. A run is written down only where it waits for a time and for nothing else, and where its host holds nothing that ends with it: so a run that started a program ends with the host, as every run does where the place does not keep. A column counts bytes. The hashes are those of the rule's file and of every file that it uses, whether the run stands in that file or not. A run is written once where it begins to wait, and what a `wait until` counted while it looked is not kept. Once a run goes on it is written down no longer, so that a host which is killed loses a run and never does a step twice; for the same reason a run is written before the kept values of a file that it uses. At a signal, and at the end with the source, a run that is written down stays, where a run that is not written is ended with its deferred steps; what waited its turn behind it is let go. A host that starts lets a `wait until` look at once, and says on the standard error of each run that it lets go. Each wait is a writing of the file of state as a whole, made sure of on the disk, and the action after it is one more. A kept run timed the two ([What a wait takes where the host keeps](https://nowa.im/cotty/evidence/2026-12-what-a-wait-takes-where-the-host-keeps/)): 0.9 to 1.7 ms on a laptop's disk for a file of state up to 64 KiB, and 7.3 to 8.2 ms with 8 MiB of kept values in the file, which are written each time though the wait changed nothing of them. On another machine's disk the two took 18.2 to 24.6 ms for a file up to 64 KiB. The host does nothing else while it writes. The runs stay in the file of the kept values in this form of the folder: for a rule that waits seconds or longer a wait takes a millisecond or two on the first disk and 18 to 25 ms on the second, and a file of their own for the runs is looked at again where the form of the folder changes.
+15. **A host that works its runs out: what the texts left open.** Decided on 2026-12-03, as it is built. The source is told that nothing was answered, so that what was worked out with every action giving `none` moves nothing, and the answer that was worked out is printed as the line of the protocol. The folder of `--state` is read and not taken, so that a person can work new rules out against what a host that runs has kept. This host has no `--assume`: an action gives `none`. The events of the clock come at their times.
+16. **The lines of `--json`.** Decided on 2026-12-03, as it is built. Five kinds, as [The command line](#the-command-line) has them. A condition that failed is of the kind `run`, as a run that failed is. A run that waited and is let go is of that kind too. What `out.error` and a started program write is left as it is, so the standard error is lines of JSON alone only where the rules write nothing there.
+17. **The rest of goal 6.** Decided on 2026-12-03: the budget stays unmet beside jq, as goal 6 says, and none of the three things below is done, since each changes the values of the language or which failure a text gets, for a few microseconds of an event. The host is behind jq by 0.1 to 3.5 µs for an event that comes alone, and the kept run says what that is made of: for an event the host asks for memory 91 times where jq asks 24 times. Three things would take from it, and none is built. The line of an event read into its record in one pass, where it is read as JSON and the record made from that: it changes which failure a text gets that is too large and is no JSON as well, since the limit would be found while the text is read. A text held as one piece of memory, where it is a holder and its bytes: a change of the values of the language, for every host. A run that is made with less. Or the budget stays unmet beside jq, and the RFC says so, as it does now.
+
+## Implementation
+
+In this order, each step with its tests:
+
+1. Rules in the language's crate: a rule in the form that is run, in the reference and in the engine; `event`, answers and their joining; the examples of a rule, its effects, and `cotl try` with `--event`. Built.
+2. The host: many runs that take turns, the clock's events, a plain source, `mode`, `held` and `every`, what the host says, and its end. Built, with `--trace` and `--place`.
+3. The protocol: `hello`, the watches, events with answers and their times, and calls. Built.
+4. State: `keep`, and the runs that wait. Built, with `--state` and its folder.
+5. `--dry` and `--json`, the fuzz target, the two kept runs, and the page of the guide. `--dry`, `--json`, the fuzz target and the page of the guide are built, and the kept run of goal 6 is done. The run of a day is done as well: it ended on 2026-12-04.
+
+## Revisions
+
+- 2026-12-04: the day beside a source was run and collected, and the verification and the fifth step of the implementation say what it found ([A source for a day](https://nowa.im/cotty/evidence/2026-12-a-source-for-a-day/)). The fourteenth open question has the time of the two writings on a second disk, which is sixteen to twenty times that of the first ([What a wait takes where the host keeps](https://nowa.im/cotty/evidence/2026-12-what-a-wait-takes-where-the-host-keeps/)). Nothing of the host is changed by either. One thing is put to the maintainer: a rule that sets a kept value at every event writes the file of state once for each, about 12 ms on the second disk, and one writing for all the lines that the host read from its source at once would make that less.
+- 2026-12-05: the maintainer decided what the line of 2026-12-04 put to them, and it is built. The rule is written first: invariant 8, and the lines on state in [Format and semantics](#format-and-semantics), say that no action is used and no answer is said while what stands behind it is not in the folder, and that between two such moments the host writes the folder once. The host takes the lines of its source a few at a time, 64 at most, does the turns that they set off, writes the folder, and then says the answers in their order; the first text had a writing at the end of each turn, before the next line was read. A run that begins to wait is written in the same writing, and a run still has the folder written before it uses an action. With it, the check of three parts of 5 s on the second disk, which had 3,092 late answers to 4,841 jobs, has none to 5,196, and the same parts on the first disk and six parts of 20 s on the second have none, as before ([A source for a day](https://nowa.im/cotty/evidence/2026-12-a-source-for-a-day/)). The answers that wait for the writing are held in one text that keeps its room from one writing to the next, and with them what the host holds with no file behind it rose by 180 KB over a run of ten minutes, to 740 KB, where the host before it rose by 164 KB, to 696 KB. The verification has that check and two tests, and a new drawback says that an answer waits for the disk. Of the same day, with the revision of RFC 0018 for a program that the host cannot end: such a program is named on the standard error of this host and left, which invariant 6 and a line of [Format and semantics](#format-and-semantics) say; the status of the host is not changed by it.
+- 2026-12-05: a file of rules may say its place in its first line, with the revision of RFC 0017 of the same day ([cotl](https://nowa.im/cotty/architecture/cotl/)). `place serve`, or the file of a place, with `pack "FILE"` or `lines NAME` after it, says what `--place`, `--pack` and `--lines` say, and the host takes from the lines of its files what the command line leaves out. The files of one host are read at one place: a line that says otherwise than the command line or than another file's line, or that names what this host does not take, is `not_here`, and the host does not start. Two lines of [The files](#the-files), a sentence of [The command line](#the-command-line) and one of [The tool](#the-tool) say it.
+- 2026-12-05: the known implementation has all five steps.

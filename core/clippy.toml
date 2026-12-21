@@ -1,0 +1,5 @@
+# The tables of this crate take the keys of the build: see `src/tables.rs`.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "name `crate::tables::HashMap`, whose keys the fuzzer's build fixes" },
+    { path = "std::collections::HashSet", reason = "name `crate::tables::HashSet`, whose keys the fuzzer's build fixes" },
+]

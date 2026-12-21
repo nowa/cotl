@@ -1,0 +1,42 @@
+{{ define "main" }}
+<div class="docs-shell">
+  {{ partial "sidebar.html" . }}
+
+  <main id="main">
+    <article class="article">
+      <div class="article-eyebrow">
+        {{- with .CurrentSection }}
+          <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
+          <span aria-hidden="true">/</span>
+        {{- end }}
+        {{- with .Params.rfc }}
+          <span class="status-badge">RFC {{ printf "%04d" . }}</span>
+        {{- end }}
+        {{- with .Params.status }}
+          <span class="status-badge">{{ . }}</span>
+        {{- end }}
+        {{- with .OutputFormats.Get "markdown" }}
+          <a href="{{ .RelPermalink }}" style="margin-left:auto">{{ T "raw_markdown" }}</a>
+        {{- end }}
+      </div>
+
+      <h1>{{ .Title }}</h1>
+      {{ partial "tape.html" . }}
+
+      {{ .Content }}
+
+      <div class="eot-mark">
+        <span><span class="halmos">∎</span>EOT · cotl</span>
+        <a href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener" style="color:var(--ink-3);text-decoration:none">{{ T "born_in_cotty" }} ↗</a>
+      </div>
+    </article>
+  </main>
+
+  {{- if gt (len .Fragments.Identifiers) 1 }}
+  <aside class="docs-toc" aria-label="{{ T "on_this_page" }}">
+    <p class="toc-label">{{ T "on_this_page" }}</p>
+    {{ .TableOfContents }}
+  </aside>
+  {{- end }}
+</div>
+{{ end }}

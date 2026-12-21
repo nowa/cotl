@@ -1,0 +1,241 @@
+//! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `split`, `join`,
+//! `lines`, `replace`, `slice` and `text`.
+
+use super::given::Given;
+use crate::failure::{FailureCode, Fallible, Work};
+use crate::ops;
+use crate::time::Zone;
+use crate::value::{List, Part, Text, Value};
+
+pub(super) fn len(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let count = match given.value(0) {
+        Value::Text(text) => {
+            work.through_text(text.bytes())?;
+            text.as_str().chars().count()
+        }
+        Value::List(list) => list.len(),
+        Value::Record(record) => record.len(),
+        _ => return Err(given.wrong(0, "a text, a list or a record")),
+    };
+    Ok(Value::Int(count as i64))
+}
+
+pub(super) fn kind(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    Ok(Value::text(given.value(0).kind().as_str()))
+}
+
+pub(super) fn lower(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.make_text(text.bytes())?;
+    let lower = text.as_str().to_lowercase();
+    // A few letters are longer in lower case, as `İ` is.
+    work.text_fits(lower.len())?;
+    Ok(Value::text(lower))
+}
+
+pub(super) fn upper(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.make_text(text.bytes())?;
+    let upper = text.as_str().to_uppercase();
+    // A few letters are more than one in upper case, as `ß` is.
+    work.text_fits(upper.len())?;
+    Ok(Value::text(upper))
+}
+
+pub(super) fn trim(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.through_text(text.bytes())?;
+    let trimmed = text.as_str().trim();
+    Ok(if trimmed.len() == text.bytes() {
+        Value::Text(text.clone())
+    } else {
+        Value::text(trimmed)
+    })
+}
+
+/// The parts of a text as a list, with room for so many of them. Where the parts are
+/// counted by one look at the bytes, the list is made at its size and is not moved as
+/// it grows; where they are not, the room is none.
+///
+/// The list holds the text and where each part lies, and no text for a part: a part
+/// becomes one when it is read. Each part counts as an element that is made does, so a
+/// file counts the same as with a text for each.
+fn parts(
+    whole: &Text,
+    parts: impl Iterator<Item = Part>,
+    room: usize,
+    work: &mut Work,
+) -> Fallible<Value> {
+    let most = usize::try_from(work.limits().list).unwrap_or(usize::MAX);
+    let mut made = Vec::with_capacity(room.min(most));
+    for part in parts {
+        work.list_fits(made.len() + 1)?;
+        work.count(1)?;
+        made.push(part);
+    }
+    Ok(Value::List(List::of_parts(whole.clone(), made)))
+}
+
+/// How often a byte stands in a text.
+fn count_of(byte: u8, text: &str) -> usize {
+    text.bytes().filter(|own| *own == byte).count()
+}
+
+/// The parts of a text between `sep`, or between runs of white space. With an empty
+/// `sep`, its characters.
+pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.through_text(text.bytes())?;
+    let whole = text.as_str();
+    let piece = |piece: &str| Part::of(piece, whole);
+    let Some(sep) = given.may_text(1)? else {
+        return parts(text, whole.split_whitespace().map(piece), 0, work);
+    };
+    match sep.as_str().as_bytes() {
+        [] => {
+            let characters = whole.char_indices();
+            parts(
+                text,
+                characters.map(|(at, character)| Part::at(at, at + character.len_utf8(), whole)),
+                whole.chars().count(),
+                work,
+            )
+        }
+        // What stands between is most often one byte. The parts are then counted by one
+        // look at the bytes, and found by going through the bytes: a line of a log split
+        // so, with one field read, took a fifth to a quarter less time than with a
+        // search for a text (experiment "The values of cotl on their own"). A text of
+        // one byte is one of ASCII, so each part ends where a character does, and each
+        // begins one byte after the part before it ends.
+        [byte] => {
+            let mut from = 0;
+            let pieces = whole.as_bytes().split(|own| own == byte);
+            parts(
+                text,
+                pieces.map(|piece| {
+                    let part = Part::at(from, from + piece.len(), whole);
+                    from += piece.len() + 1;
+                    part
+                }),
+                count_of(*byte, whole) + 1,
+                work,
+            )
+        }
+        _ => parts(text, whole.split(sep.as_str()).map(piece), 0, work),
+    }
+}
+
+/// The elements of a list joined, each written as `text` writes it.
+pub(super) fn join(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let list = given.list(0)?;
+    let sep = given.may_text(1)?.map_or("", |sep| sep.as_str());
+    let mut joined = String::new();
+    for (at, element) in list.iter().enumerate() {
+        work.count(1)?;
+        if at > 0 {
+            joined.push_str(sep);
+        }
+        ops::show(element, zone, &mut joined)?;
+        work.text_fits(joined.len())?;
+    }
+    work.through_text(joined.len())?;
+    Ok(Value::text(joined))
+}
+
+pub(super) fn lines(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let text = given.text(0)?;
+    work.through_text(text.bytes())?;
+    // A line more than the text has, where it ends with the end of a line.
+    let room = count_of(b'\n', text.as_str()) + 1;
+    let whole = text.as_str();
+    parts(
+        text,
+        whole.lines().map(|line| Part::of(line, whole)),
+        room,
+        work,
+    )
+}
+
+pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (text, old, new) = (given.text(0)?, given.text(1)?, given.text(2)?);
+    if old.is_empty() {
+        return Err(given.fail(
+            FailureCode::BadInput,
+            "`old` is empty, so there is nothing to look for",
+        ));
+    }
+    work.through_text(text.bytes())?;
+    // How long the text gets is known before it is made.
+    let found = text.as_str().matches(old.as_str()).count();
+    if found == 0 {
+        return Ok(Value::Text(text.clone()));
+    }
+    let made =
+        (text.bytes() - found * old.bytes()).saturating_add(found.saturating_mul(new.bytes()));
+    work.make_text(made)?;
+    Ok(Value::text(
+        text.as_str().replace(old.as_str(), new.as_str()),
+    ))
+}
+
+/// A place of `slice`: from the end when negative, and an end where it is past one.
+fn clamped(at: i64, length: usize) -> usize {
+    let length = i64::try_from(length).unwrap_or(i64::MAX);
+    let from_start = if at < 0 {
+        at.saturating_add(length)
+    } else {
+        at
+    };
+    from_start.clamp(0, length) as usize
+}
+
+pub(super) fn slice(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (from, to) = (given.int(1)?, given.may_int(2)?);
+    match given.value(0) {
+        Value::List(list) => {
+            let from = clamped(from, list.len());
+            let to = to
+                .map_or(list.len(), |to| clamped(to, list.len()))
+                .max(from);
+            work.make_list(to - from)?;
+            Ok(Value::list(list.as_slice()[from..to].to_vec()))
+        }
+        Value::Text(text) => {
+            work.through_text(text.bytes())?;
+            let characters = text.as_str();
+            let length = if characters.is_ascii() {
+                characters.len()
+            } else {
+                characters.chars().count()
+            };
+            let from = clamped(from, length);
+            let to = to.map_or(length, |to| clamped(to, length)).max(from);
+            if from == 0 && to == length {
+                return Ok(Value::Text(text.clone()));
+            }
+            // Where a character begins, in bytes.
+            let byte = |at: usize| {
+                if characters.is_ascii() {
+                    at
+                } else {
+                    characters
+                        .char_indices()
+                        .nth(at)
+                        .map_or(characters.len(), |(byte, _)| byte)
+                }
+            };
+            Ok(Value::text(&characters[byte(from)..byte(to)]))
+        }
+        _ => Err(given.wrong(0, "a text or a list")),
+    }
+}
+
+pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    if let Value::Text(text) = given.value(0) {
+        return Ok(Value::Text(text.clone()));
+    }
+    let mut written = String::new();
+    ops::show(given.value(0), zone, &mut written)?;
+    work.make_text(written.len())?;
+    Ok(Value::text(written))
+}

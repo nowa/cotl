@@ -1,0 +1,49 @@
+{
+  "pack": "standin",
+  "facts": [
+    {"name": "cwd", "type": {"type": "string"}},
+    {"name": "session", "type": {"type": "string"}},
+    {"name": "state", "type": {"type": "string"}},
+    {"name": "agent.app", "type": {"type": "string"}},
+    {"name": "agent.state", "type": {"type": "string"}},
+    {"name": "clock.now"},
+    {"name": "env", "params": {"type": "object", "properties": {"name": {}}, "required": ["name"]}},
+    {"name": "file.exists", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.is_dir", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.read", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.list", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.glob", "params": {"type": "object", "properties": {"pattern": {}}, "required": ["pattern"]}},
+    {"name": "file.sha256", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "script.lines", "stream": true},
+    {"name": "file.lines", "stream": true, "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "proc.lines", "stream": true, "params": {"type": "object", "properties": {"program": {}}, "required": ["program"]}}
+  ],
+  "actions": [
+    {"name": "ask.pick", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "ask.text", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "command.run", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "font.reset"},
+    {"name": "font.resize", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "inbox.open"},
+    {"name": "notice.show", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "pane.zoom", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "tab.new", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "tab.rename", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "text.send", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "proc.run", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
+    {"name": "proc.read", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
+    {"name": "proc.start", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
+    {"name": "proc.wait", "params": {"type": "object", "additionalProperties": true, "properties": {"program": {}}}, "main": "program"},
+    {"name": "file.remove", "params": {"type": "object", "additionalProperties": true, "properties": {"path": {}}}, "main": "path"},
+    {"name": "file.temp", "params": {"type": "object", "additionalProperties": true}},
+    {"name": "out.print", "params": {"type": "object", "additionalProperties": true, "properties": {"text": {}}}, "main": "text"},
+    {"name": "out.error", "params": {"type": "object", "additionalProperties": true, "properties": {"text": {}}}, "main": "text"},
+    {"name": "script.fail", "params": {"type": "object", "additionalProperties": true, "properties": {"message": {}}}, "main": "message", "gives": false}
+  ],
+  "events": [
+    {"name": "agent"},
+    {"name": "command"},
+    {"name": "clock.at", "asked_for": {"type": "string"}},
+    {"name": "request", "combine": ["deny", "allow"], "answers": [{"name": "deny", "main": "text", "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"name": "allow"}]}
+  ]
+}

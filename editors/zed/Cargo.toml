@@ -1,0 +1,18 @@
+# The code of the extension, which Zed compiles to WebAssembly when it takes the
+# extension. It is a workspace of its own: no part of the tool is built with it, and
+# the tool takes nothing from it.
+[package]
+name = "cotl-zed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7.0"
+
+[workspace]

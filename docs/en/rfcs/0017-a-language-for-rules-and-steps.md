@@ -1,0 +1,1246 @@
+---
+title: cotl, a language for rules and steps
+rfc: 17
+status: accepted
+created: 2026-11-28
+affects:
+  - architecture/cotl.md
+  - handbook/engineering.md
+---
+
+## Summary
+
+cotl, said "cottle", is a language for the logic that lies between data and a general language: the condition of a key, steps with a choice, another try and a clean-up, a rule that runs on events and on time, an everyday script that starts programs. Data cannot say these. A general language can, but nothing can tell ahead whether its script ends, what it may start or change, or what becomes of it when its process ends while it waits. cotl is made so that the text tells, to the person who reads a file and to the agent that wrote it. It has two kinds of line. A value is computed and changes nothing. A step uses an action, whose name is written and never computed. A place takes it at one of three levels: values alone; steps as well, where nothing loops without a bound and no action or function calls itself, so that every value and every run ends by its form; and, for a script that a person starts, loops without a written end and functions that call themselves as well, which end with their steps, at a limit where the place sets one, or when the person ends them. The program that runs a file, its host, says with packs which facts the file may read, which actions it may use and which events it may hear, place by place, and the language names nothing of any host. So before a file is used, a tool checks it, computes the examples written in it, lists what it may use, and works a run out without using an action. Time is the host's: a rule ties events to a value or to steps, and one that waits is data that the host keeps, and goes on after the host starts again. An agent writes it from one page. cotty is its first host: the client computes conditions at a key and does the actions of the person's files, and a runner beside it runs their rules. A second host, `cotl run`, is to run everyday scripts, by [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md). The language is open source, under MIT OR Apache-2.0.
+
+## Motivation
+
+Logic that data cannot hold gets written all the same. Where a program gives people data alone, a language grows inside the data: 34.3% of 5,719 automations of Home Assistant carry a template in their YAML, and 45.8% of 273 workflows of n8n have a node of code ([What automation in other fields needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)). Where a program gives people a whole language, what they write in it is mostly small, and nothing can say before it runs what it will do. cotty met this in [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/), which gives a person three ways to add logic: a condition on a binding, steps in the settings file, and a script, with a runner for scripts whose language is its open question 1. Measurements of our own say what a language for this has to hold, in cotty and outside it.
+
+- **What people write in a whole language is mostly small.** In 3,440 public configurations of WezTerm and 1,424 of Rex, the code differs by the place where it runs. Of the 2,864 functions of WezTerm at a key, an answer, a drawing, a start or an event, 2.8% have a loop without a bound and 10.2% keep a value between calls; of the 2,485 functions of Rex at a key or in an action, 8.2% and 8.6% ([What the code in terminal configurations needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-config-code-needs-of-a-language/)).
+- **A form for rules removes most code.** Where a program has a form of its own for what sets a rule off, its condition and its steps, about four units in five do their steps in order: 79.1% of 5,719 automations of Home Assistant, with 1.0% that have a loop without a written bound, and of those 60, 56 wait each time round. Where a program only starts another program, people write shell and Python: of 243 hook programs of Claude Code, 14.0% have such a loop, and of those 34 programs, 20 go through a text word by word and 10 go up the folders of a path ([What automation in other fields needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)).
+- **Time and kept values are asked for more often than loops.** In the same automations, 15.8% have a state that must hold for a time, 13.0% say what happens when the automation is set off while it runs, and 35.8% use a value that the program keeps for them.
+- **People settle most of an agent's questions ahead.** Of 5,170 rules of permission in public settings of Claude Code, 62.4% allow, 30.5% refuse and 7.1% ask (the same record).
+- **Failure is asked about where steps reach outside the program.** 18.9% of the conditions of GitHub Actions are `always()`, for a step that runs however the steps before it ended, and 4.2% are `failure()`. Of 273 workflows of n8n, 8.1% have a node that goes on after a failure and 3.7% a node that tries again, and every node that tries again reaches a service over the network (the same record).
+- **An agent writes a language it has never seen from one page.** Fifty units of other people's automation were written again in a sketch of this language by agents that had its page and a list of a host's names. 42 programs were of the sketch at the first try and 48 after one round of a checker's lines, and none used a word of another language. What was wrong was wrong in the page, and this RFC changes those points ([Real automation written again in a sketch of a language](https://nowa.im/cotty/evidence/2026-11-real-automation-in-a-sketch-of-a-language/)).
+- **Everyday scripts can be written in it, and what they lack is the host's.** Forty scripts were written again in the grammar of this RFC by agents that had one page of the language and one page of a stand-in host: thirty public shell scripts, Python scripts and justfiles, and ten of this repository. A checker of the grammar read 34 programs at the first try and all forty after one round of its lines. By the agents' notes 17 programs do all that their unit does and 23 a part. In fourteen units what is left out is the output of a started program seen while it runs, which is a host's to give; one unit has a loop without a bound. Four things that the checker refused or warned of, by the grammar as it stood, are changed here: `else pass` after `wait until`, a name that begins with `_`, the first argument of a file's action without its name, and the warning for a backslash in single quotes ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)).
+- **A script that stands where a Python script stands asks for more.** Of 119 public Python scripts that parse arguments and start programs, 62 use a function as a value, 24 of them as the key of a sort. 37 have a `while`: in 15 every such loop only waits or tries again, in 10 more it waits or reads what comes, and 12 have a loop that does neither. 14 do things at the same time, 8 have a function that calls itself, and 30 change `sys.path` to reach other files of their project, 21 of them with a folder above their own (the same record).
+
+**Why the language is not cotty's alone.** These measurements come from other programs, and one form fits them: a home, a pipeline, a desktop and the guards of an agent each have facts, actions and events of their own, and the same few ways of putting them together. A language that names nothing of its host is checked, tried and listed for its effects by one tool, and an agent that has learnt it for one host writes it for another. It also makes plain what a file of cotty's can reach: what cotty mounts at that place, and nothing else.
+
+**If nothing is done,** a condition stays without a test for a part of a text, every decision beyond a condition is a script in a general language, and cotty ships an interpreter of that language. A script in a general language can run without end, cannot be listed for what it may start, and is lost when its process ends while it waits.
+
+In cotty this serves the scenarios that RFC 0016 serves: a person who makes cotty their own, and an agent that sets it up for them. Outside cotty the two are the same: a person who keeps rules and scripts for their own tools, and an agent that writes them, whose work is read before it is used.
+
+## Goals and non-goals
+
+Goals:
+
+1. One language for the places where a person writes logic: the condition of a binding, the steps of an action, and a rule on events. A condition of RFC 0016 is a value of it.
+2. Three levels. A place that takes values only can compute a file with no chance of an effect. A place that takes steps as well runs actions and rules, and each run of it ends by its form. A place for scripts takes loops without a written end as well.
+3. The language names nothing of its host. A host says in data what a file may read, use and hear at each place, and may give less at one place than at another.
+4. At levels 1 and 2, every value and every run of steps ends by its form. What a file may use, and with which written arguments, is listed from its text alone at every level, and how often at most where the text says it.
+5. Time and kept values belong to the host. A rule that waits holds no process, and goes on after the host starts again.
+6. An agent writes it from one page. A checker reads the files and gives each finding with its place, and a fix where the fix is mechanical.
+7. A value reaches a program as an argument, never as a piece of the text of a shell.
+8. What the measured functions on keys do, and what `if-shell` and `run-shell` do in tmux, can be written in it.
+9. It is small enough to implement in Rust without `unsafe` and to test in [the fuzzer](https://nowa.im/cotty/architecture/fuzzing/).
+10. It serves everyday scripts as well: a host of its own mounts packs for programs, files and the network, and none of that is added to what cotty mounts.
+
+Non-goals:
+
+- **A general language at every place.** A loop without a written end and a function that calls itself are of level 3 alone, which no place of cotty takes. At no level is a function a value that is named, kept or handed on, and there are no types of the person's and no exceptions.
+- **Another place to bind keys.** Keys are bound in the settings file. A file of cotl adds actions for them to name.
+- **The other hosts.** This RFC specifies what a host does, and cotty as one. The host for everyday scripts, `cotl run`, is that of [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md), with its packs. A gateway of a home and a host for the tools of an agent are not planned.
+- **A library for the network.** A host that reaches the network gives actions for it.
+- **A sandbox.** What a file can reach is what its host mounts. What a program that a file starts can reach is the system's to limit.
+- **Drawing,** as in RFC 0016.
+
+## Prior art
+
+- **VS Code** has a `when` clause over the names of its context. Of the 10,413 such clauses in a sample of public `keybindings.json` files, 75.5% are one name or names joined with and, and 1.6% use a regular expression; they name 673 different facts ([the record](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)).
+- **Home Assistant** writes an automation as triggers, conditions and actions in YAML. A trigger has `for`, the time its state must hold, and an automation has `mode`, which says what happens when it is set off while it runs: `single`, `restart`, `queued` or `parallel`. A choice inside the actions is written as nested YAML.
+- **Ladder logic,** the language of industrial controllers, is rules and nothing else: each rung is one rule, its conditions on the left and what it sets on the right. A timer in a rung gives its output only after its input has held for a set time without a break, and a latch keeps a value until another rung clears it (IEC 61131-3; [Ladder logic](https://en.wikipedia.org/wiki/Ladder_logic)).
+- **Loop programs.** A language whose only loop runs a number of times that is fixed when the loop begins computes exactly the primitive recursive functions, and every program of it ends (Meyer and Ritchie, [The complexity of loop programs](https://dl.acm.org/doi/10.1145/800196.806014), 1967).
+- **Starlark,** the language of Bazel's build files, is Python without `while`, without recursion and without exceptions, so that a file always ends. Codex uses it for the rules of what a command may do, where a rule carries examples that are checked when the file is read (Codex's source, `codex-rs/execpolicy`).
+- **Codex takes a command apart before its rules see it,** in two ways: a strict one that gives the calls only when the text is plain calls joined by `&&`, `||`, `;` and `|`, and a loose one that gives every call whose words are written, which its source says must not be used to prove that a command is safe (`codex-rs/shell-command/src/bash.rs`).
+- **Claude Code** lets a person write rules that allow, refuse or ask about a tool before the agent uses it, and takes the answer of a hook as the person's. The rules match a tool by its name and a command by its beginning or by a pattern with stars ([the record](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)).
+- **tmux** has `if-shell -F`, a condition on its formats that starts no program, and formats with comparisons and matches of patterns (tmux 3.8, its manual).
+- **Hyprland** had a settings language of its own without conditions, events or functions, and people wrote shell scripts around its command line. Of 300 such public scripts, 42.7% have a choice and 7.3% listen to its events and stay ([the record](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)). Its version 0.55 made Lua its main format.
+- **Swift and Zig have `defer`:** steps that are written beside the step that takes something, and done when the block they stand in is left, the last first. Go has the word too, for the end of a function (The Swift Programming Language, the Zig language reference, the Go specification).
+- **Programs for workflows write a retry on one unit,** and not around several. A node of n8n has `retryOnFail`, with `maxTries` and `waitBetweenTries`; a task of Ansible has `retries` and `delay`; a state of AWS Step Functions has `Retry`, with `MaxAttempts`, `IntervalSeconds` and the errors that it is for (their documentation).
+
+## Proposal
+
+### Two kinds of line
+
+- **A value** is computed, reads facts, and changes nothing. A function is called with brackets: `path.name(cwd)`.
+- **A step** uses an action. It is written as the command line writes it, the name and then the arguments by name: `pane.focus to="left"`, as in `cotty do pane.focus to=left`.
+
+A value never uses an action, and a step never stands inside a value. So a reader sees at each place whether a line can change something, and a host can take values alone where nothing may change: cotty does at a key.
+
+### A condition is a value
+
+The `when` of a binding takes a value. A condition that RFC 0016 allows keeps its meaning, and a value adds what that grammar leaves out: comparisons of size, tests of a part of a text, patterns, and the functions.
+
+```toml
+[[bind]]
+key = "ctrl+t"
+when = 'cwd starts "/srv/" and "vim" not in job and path.ext(var.file) in ["rs", "toml"]'
+do = "popup.open"
+with = { command = ["cargo", "test"] }
+```
+
+The client works it out, from the facts it holds, within a limit of work.
+
+### An action is steps
+
+A file of cotl in the folder `actions` adds actions to the registry. The settings file binds them by name, as any action. An action whose name begins with `_` stays the file's own.
+
+```text
+# Asks for a name and gives it to the tab.
+action name_tab() {
+  ask.text title="Name of the tab" initial=path.name(cwd) as name else { stop }
+  tab.rename name=name
+}
+```
+
+A step that fails ends the steps, unless `else` follows it. Here a person who leaves the question without an answer ends the action quietly. An action gives a value back with `return`.
+
+### A function computes
+
+A `fn` gives a value and changes nothing, so it can stand in a condition and in any other value. It is one value after `=`, or a block of what only computes:
+
+```text
+# The number of times that each word stands in a text.
+fn counts(text) {
+  let seen = {}
+  for w in split(lower(text)) {
+    set seen[w] = (seen[w] ?? 0) + 1
+  }
+  return seen
+}
+example counts("a b a") gives {a: 2, b: 1}
+```
+
+Such a block has `let`, `set` of its own names, `if`, `for`, `break`, `continue`, `return` and `fail`. It uses no action and waits for nothing. So a computation with a loop, or with several ways out, is a function and no action, and a place that takes values alone can have it.
+
+A function may be given a value that it computes for each element, written where it is used:
+
+```text
+fn longest(text, n: int = 3) = slice(sort(split(text), by=w => len(w), down=true), 0, n)
+```
+
+`w => len(w)` stands as an argument of a function of the language that takes one, and nowhere else. It has no name, it is handed to no function of a file, and no parameter is ever called. So nothing is reached by a way that the text does not show.
+
+A file takes the functions and the actions of another with `use "lib/ver.cotl" as ver`, and then writes `ver.parse(tag)`.
+
+### A rule
+
+A rule says what sets it off, when it applies, and what follows.
+
+```text
+# Tell me when an agent has waited for me for two minutes and I am looking elsewhere.
+on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
+  notice.show text=f"{agent.app} in {path.name(cwd)} is waiting"
+}
+```
+
+- `on` names events of the host. What the event carries is read under the name `event`.
+- `when` is a value.
+- `held 2m` lets the rule wait until its condition has held for two minutes without a break. `every 15m` does the steps again each quarter of an hour for as long as it still holds. `mode` says what happens when the rule is set off while its steps run.
+- The host keeps the time. A rule that waits is a line in the host's state, with the place it has reached and the names it has given. It goes on when the host starts again.
+- Where an event takes an answer, a rule gives one: with `=> VALUE` in place of its steps, or with `return` among them.
+
+At levels 1 and 2 there is no `while`. What a loop without a bound is written for elsewhere is here a modifier of a rule, a `wait until` with a limit, a `for` over a list that is there, or a function.
+
+### Failure is part of the flow
+
+- In a value, `a ?? b` gives `b` when `a` is `none`, or when the data has not got what `a` asks for: a field that is not there, a text that is no number. Any other failure of `a` is a failure all the same.
+- In steps, `else { }` after a step handles its failure, with what failed under the name `failed`. `fail failed` passes it on as it came.
+- `retry 2 wait 5s` after a call uses the action again when it fails, before `else` has its turn.
+- `defer { }` puts steps off until the block they stand in is left, however it is left. It is written beside the step that it undoes.
+
+```text
+# The pane fills its tab while its command runs, and goes back however this ends.
+action zoom_while_busy() {
+  pane.zoom set=true
+  defer { pane.zoom set=false }
+  wait until state == "prompt" up to 30m
+}
+```
+
+The pane goes back when the shell is at its prompt, when the half hour is over and the wait fails, and when the client ends the run. There are no exceptions to raise or to catch.
+
+### Packs and places
+
+The language has words, operators and functions that compute. Everything else is the host's, and the host says it in data.
+
+- **A pack** is a list of facts, actions and events, each with its name, its types and a line of description. cotty's pack is what `cotty describe` prints.
+- **A place** is where a host takes cotl: the condition of a binding, a file of rules. For each place the host says the level, the packs, and if it likes the names of them that are there. A name that is not mounted at a place is an error when the file is read.
+- **Three standard packs** come with the language, for a host to mount or to leave out: `clock`, the time and events of the clock; `env`, the variables of the environment; `file`, reading files and folders.
+
+So the same file is as strong as its place makes it. A rule of a few lines can start a program where the host mounts an action that does, and a file with loops and functions can reach nothing where the host mounts nothing.
+
+### A third level, for scripts
+
+A script that a person starts at a terminal is another case than a rule in a client. The person can end it, nothing is drawn while it runs, and what it is written for often has no end that its text could state: a list of work that grows as it is done, or lines that come until a program ends.
+
+- **Level 3** adds `while VALUE { }`, a `for` over a source that gives its elements as they come, and a function or an action that reaches itself.
+- **Levels 1 and 2 stay as they are,** and cotty's places are of those. A condition, an action and a rule of cotty still end by their form.
+- **What ends a run of level 3** is its steps, a limit where its place sets one, or the person.
+
+```text
+# A script, at a place of level 3: every file that a file names, and those that they name.
+fn reach(start) {
+  let seen = []
+  let todo = [start]
+  while todo != [] {
+    let f = todo[0]
+    set todo = slice(todo, 1)
+    if f not in seen {
+      set seen += [f]
+      set todo += [n for n in lines(file.read(f) ?? "") where n ends ".cotl"]
+    }
+  }
+  return seen
+}
+```
+
+What a file may use is read from its text at level 3 as at the others, since the names are written there too. What is lost inside such a loop is the count of how often.
+
+### cotty as a host
+
+- **At a key,** the client takes a value: level 1, cotty's facts of what is in front, the time now, and the functions. Nothing there waits or reads a disk.
+- **For the files of the folder `actions`,** the client takes levels 1 and 2, with cotty's facts and actions, the time now, and nothing else. It does their steps itself: a binding of RFC 0016 names one call, and several calls at a key are an action of such a file.
+- **For the files of the folder `rules`,** the runner takes levels 1 and 2: cotty's facts, actions and events, the three standard packs, and kept values. It is the runner of RFC 0016, a program beside the client that speaks the interface for scripts, and it runs cotl where that RFC had Lua: open question 1. So what lives long, waits, reads the disk and keeps state stands outside the program that draws.
+- **Nothing is narrowed for the person's own files.** A file of the person's can start any program through `command.run`, so a limit on what it may read would stop no one. `cotty config effects` shows what a file starts, types and reads.
+- **A rule may answer an agent's request,** on the machine where the request waits. That is decided, by open questions 3 and 6, and is built after v0.1.
+
+### Other hosts
+
+The measurements come from five fields. This is what a host of each would mount, and what of this RFC carries it. The counts are of the sketch, whose form this RFC changes; the units are to be written again, by [Verification](#verification). The everyday scripts alone were written in this grammar.
+
+| Field | The host mounts | What carries it | Measured |
+|---|---|---|---|
+| Tools and desktops: an editor, a window manager, a terminal | Its state as facts, its commands as actions, its events | Conditions at level 1; actions and rules at level 2 | 10 scripts of Hyprland written in the sketch, 5 of them whole |
+| The tools of an agent, used in one program | Each tool as an action, with its input schema as the action's parameters | An action with `for`, `take`, `break` and `return`; `retry` on a call; every written argument checked before the first call; effects with the most times of each call | Not sampled. The nearest, 9 Code nodes of n8n, are functions and nothing else |
+| The guards of an agent | The use of a tool as an event that takes an answer, and no pack that reads or starts anything | Rules at level 1, with `=> VALUE`; `shell.calls` | 9 hook programs, 5 of them whole; 3 lacked an answer after steps, which is here |
+| Tasks and pipelines | An action that starts a program with arguments and a limit of time; `file`, `env` | Actions; `else` and `retry` after a step; `defer` for what must be done on every way out; a value is one argument | 10 shell texts of workflows, 8 of them whole; in this grammar, 40 everyday scripts, 17 of them whole |
+| Rules of a home, or of many tenants | Devices as facts and actions, `clock`, a store for kept values | `held`, `every`, `mode`, `keep`; limits of work | 10 automations of Home Assistant, 8 of them whole |
+
+### What can be said before anything runs
+
+The name of an action in a step is written, never computed. So a checker lists, for each rule and each action of a file, what it may use, with the arguments that are written and, where the text says it, the most times each use can happen, and works a rule out against an event without using anything.
+
+## Specification
+
+This specifies cotl in three parts. The first is the language: its text, its values, its steps, its rules, its examples, its limits, and the functions that are always there. The second is what a host gives: packs, places, the standard packs, and the tool that checks a file against them. The third is cotty as a host: its files, its places, its pack and its commands. cotty implements all three. It is for people who write a configuration, authors of agents, authors of programs that take cotl, and tests. The requirements use must, should and may.
+
+### Stability and version
+
+Version 0. `cotl describe` and `cotty describe` report the version as `language`. Until a host ships it, nothing here carries a promise of compatibility. Within a version:
+
+- a word of the language keeps its meaning, and the words that are never names stay those of [The language: its text](#the-language-its-text);
+- a new word is one that is read by its place, so no name of a person's file stops being a name;
+- a function keeps its name, its arguments and its meaning, and new functions are added under a name with a dot;
+- a field of a pack or of a place keeps its meaning, and new fields are optional;
+- a limit is not lowered, what counts as a unit does not change, and a code keeps its meaning.
+
+### Quick start
+
+```text
+# ~/.config/cotty/rules/agents.cotl
+on agent held 2m when agent.state == "blocked" and session != event.session {
+  notice.show text=f"{agent.app} in {path.name(cwd)} is waiting"
+}
+example {event: {state: "blocked", session: "laptop/s4"}, agent: {state: "blocked", app: "claude"},
+  cwd: "/home/u/site", session: "laptop/s1"} gives ["notice.show"]
+```
+
+```text
+$ cotty config check
+ok: 2 files, 1 binding, 1 rule, 1 example
+$ cotty rules try agents.cotl:2 --event '{"event":"agent","session":"laptop/s4","state":"blocked"}' --json
+{"kind": "rule", "rule": "on agent", "set_off": true}
+{"kind": "value", "when": "agent.state == \"blocked\" and session != event.session", "holds": true, "read": {"agent.state": "blocked", "session": "laptop/s1"}}
+{"kind": "call", "do": "notice.show", "with": {"text": "claude in site is waiting"}, "file": "/home/u/.config/cotty/rules/agents.cotl", "line": 3}
+{"kind": "summary", "rule": "on agent", "calls": 1, "held": "2m"}
+```
+
+Nothing was shown: `try` uses no action.
+
+### Terms and invariants
+
+| Term | Meaning |
+|---|---|
+| Value | Something computed from literals, names and functions. Computing it changes nothing. |
+| Step | One use of an action, or a word that orders such uses: `if`, `for`, `wait`. |
+| Level | How much of the language a place takes: level 1 is values, level 2 is values and steps, and level 3 is those with the loops and the functions that do not end by their form. |
+| Function | A named computation with arguments that gives a value. The language has a fixed set, and a file adds its own with `fn`. |
+| Rule | Events, a condition, and a value or steps, with the modifiers that say how its time is kept. |
+| Run | One doing of the steps of a rule or of an action. It ends as done, as failed, or as stopped when the host ends it. |
+| Kept value | A value of a file, made with `keep`, that the host keeps between runs. |
+| Holds | What a value does as a condition, unless it is `none`, `false`, 0, an empty text, an empty list or an empty record. |
+| Fails | What a value or a step does when it cannot be computed or done. A failure has a code and a message. |
+| Example | A value with what it must give, checked when the file is read. |
+| Host | A program that takes cotl: it reads files, computes values and runs steps. |
+| Fact, action, event | What a host lets a file read, use and hear. In cotty they are those of RFC 0016. |
+| Pack | A list of facts, actions and events that a host declares in data. |
+| Place | Where a host takes cotl, with the level and the packs it mounts there. |
+| Answer | A value that a rule gives to an event that takes one. |
+
+Invariants:
+
+1. Computing a value uses no action, starts nothing, and changes nothing.
+2. At levels 1 and 2, every value and every run ends by its form, and at the latest at a limit of [The language: limits](#the-language-limits). At level 3 a run ends with its steps, at a limit where its place sets one, or when its host or the person ends it.
+3. At levels 1 and 2, a function or an action of a file never reaches itself, by any chain.
+4. The name of an action in a step, and the name of a function in a value, is written in the text and never computed. A function that is given to a function is written where it is given, and has no name.
+5. A value becomes one argument. It is never read again as text of the language, and never split.
+6. No word, function or rule of the language names something of one host.
+7. A file reads, uses and hears only what its place mounts. What is not mounted is an error when the file is read, and never a failure at use.
+8. A file with an error, or with an example that does not hold, is not loaded, and changes nothing that the other files give.
+9. A rule that waits is data in the host's state, and no process or thread of its own.
+10. A run does the deferred steps that it has reached at most once, and does them whenever it leaves their block while its host runs.
+11. In cotty, no run delays a key or a frame.
+
+### Format and semantics
+
+#### The language: its text
+
+```text
+file      = [ place ] { item }
+place     = "place" ( word | text ) { "pack" text } [ "lines" name ]
+item      = use | let | function | kept | action | rule | example
+use       = "use" text "as" word
+let       = "let" word "=" value
+function  = "fn" word "(" [ param { "," param } ] ")" ( "=" body | block )
+kept      = "keep" word "=" value
+action    = "action" word "(" [ param { "," param } ] ")" block
+param     = word [ ":" type ] [ "=" value ]
+type      = "text" | "int" | "num" | "bool" | "list" | "record" | text { "|" text }
+rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )
+trigger   = name [ text | number | duration ]
+modifier  = "held" duration | "every" duration
+          | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
+example   = "example" value [ "given" value ] "gives" value
+
+block     = "{" { step end } "}"
+step      = call
+          | "let" word "=" value
+          | "set" word { "[" value "]" | "." word } ( "=" | "+=" ) value
+          | "if" value block { "else" "if" value block } [ "else" block ]
+          | "for" word "in" value [ "where" value ] [ "take" value ] block
+          | "while" value block
+          | "wait" value
+          | "wait" "until" value "up" "to" value [ "else" ( block | "pass" ) ]
+          | "defer" block
+          | "return" value | "stop" | "break" | "continue" | "fail" value
+call      = name [ value ] { word "=" value } [ "retry" value [ "wait" value ] ] [ each ]
+            [ "as" word ] [ "else" ( block | "pass" ) ]
+each      = "each" word "in" value [ "where" value ] [ "take" value ]
+            [ ( "concurrent" | "parallel" ) value ]
+end       = line-end | ";"
+
+body      = { "let" word "=" value end } value
+value     = "if" value "then" value "else" value | or
+or        = and { "or" and }
+and       = not { "and" not }
+not       = "not" not | test
+test      = default [ compare default ]
+compare   = "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not" "in" | "starts" | "ends" | "matches"
+default   = sum { "??" sum }
+sum       = product { ( "+" | "-" ) product }
+product   = unary { ( "*" | "/" | "%" ) unary }
+unary     = [ "-" ] piece
+piece     = atom { "." word | "[" value "]" }
+atom      = name
+          | name "(" [ argument { "," argument } ] ")"
+          | text | ftext | pattern | number | duration | "true" | "false" | "none"
+          | "[" [ value { "," value } ] "]"
+          | "[" value "for" word "in" value [ "where" value ] [ "take" value ] "]"
+          | "{" [ field { "," field } ] "}"
+          | ( "any" | "all" | "count" | "first" ) word "in" default [ "where" value ]
+          | "(" body ")"
+argument  = [ word "=" ] ( value | word "=>" value )
+field     = ( word | text | "(" value ")" ) ":" value
+name      = word { "." word }
+word      = ( letter | "_" ) { letter | digit | "_" }
+letter    = "a" … "z" | "A" … "Z"
+digit     = "0" … "9"
+number    = digit { digit } [ "." digit { digit } ]
+duration  = number ( "ms" | "s" | "m" | "h" | "d" )
+text      = '"' characters '"' | "'" characters "'"
+ftext     = "f" '"' characters '"'
+pattern   = "re" text
+```
+
+- **Lines.** A step, an item and a `let` at the head of a value end at the end of the first line on which they are complete, or at `;`. So a value goes on to the next line where it is not yet complete, after an operator, a comma or a word that needs something after it; inside round, square or curly brackets, where the end of a line means nothing; and where the next line begins with an operator that needs a value before it: `+`, `*`, `/`, `%`, `??`, `and`, `or`, or a comparison other than `not in`. No step, item or value begins with one of those. A line that begins with `-` or with `not` is a new one, since a value may begin with either. An `else` on the next line still belongs to the step before it, and a call goes on over the lines that begin with one of its parts: an argument, which is a name and `=` on one line, with or without a space between them, `retry`, `each` or `as`. A line that begins with `for` is a step of its own, which is why the list of a call has a word of its own. The last `end` of a block may be left out. A comment begins with `#` and ends with its line. A line ends with a line feed, before which a carriage return may stand. Outside a text in quotes, a carriage return that no line feed follows is an error, whose fix is a line feed: an editor shows the end of a line there, and the language has none.
+- **A text in double quotes** reads `\"`, `\\`, `\n`, `\t` and `\u{HEX}`, and nothing else.
+- **A text in single quotes** is taken as it is. It reads no backslash, and cannot hold a single quote. One that is nothing but `\n` and `\t`, as `'\n'` is, is a warning, `raw_escape`, with a hint that names the double quotes. A longer text is not warned of: a text of another language keeps its backslashes, and so does a path of Windows.
+- **A text with values** is `f` with a text in double quotes directly after it. It reads the same escapes, and reads `{VALUE}` as the value written as text. `{{` and `}}` are the braces themselves. Between the braces a value is read as anywhere, a text in quotes of either kind included. A list, a record or `none` inside braces fails; `json.text` writes them.
+- **A pattern** is `re` with a text directly after it. That text is taken as it is, in either kind of quotes, and a backslash in it keeps the character after it: `\"` does not end `re"…"`, nor `\'` a pattern in single quotes, and the pattern reads each as the quote. Nothing is lost by it, since no pattern ends with a single backslash.
+- **A text over several lines.** A text in double or in single quotes, and a text with values, may go on over lines, and then holds the ends of those lines as they are written. A pattern ends on the line on which it begins. A text or a pattern that is not closed is `syntax`, at its first quote.
+- **A name** is written with the letters `a` to `z`, small or capital, digits and `_`, and with no other letter: two names that look the same could otherwise be two, and this can be opened later with no file changed. A text and a comment hold any character.
+- **A number** is written in decimal. One without a point is an `int`, of 64 bits with a sign; one with a point is a `num`, of 64 bits. A duration is a number with its unit directly after it.
+- **Words that are never names:** `and`, `or`, `not`, `in`, `if`, `then`, `else`, `for`, `where`, `let`, `as`, `when`, `gives`, `starts`, `ends`, `matches`, `true`, `false`, `none` and `retry`. After a dot, any word is a name: `event.as`.
+- **Words that are read by their place.** Every other word of the grammar is a word of the language only where the grammar puts it, and a name elsewhere: an argument may be named `to`, `set` or `on`, and a fact `mode`. Three places need a rule. At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` and `defer` are the language's, so an action with one of those names cannot be used in a step. A file may still give an action such a name: a key or a command line uses it, and a step of the same file that begins with the word is the language's, with the warning `step_word`. After the arguments of a call, `each` with a name and `in` after it is the language's, and a line that begins so goes on the call above it: nothing else begins so, since `in` is never a name. At the start of a value, `any`, `all`, `count` and `first` begin a search of a list when a word and `in` follow them.
+- **What is not of the language.** A reader must refuse a text that this grammar does not give, with `syntax`. Where the text holds a word or a mark that another language uses for something this one has, the finding must carry the `fix`: `&&` is `and`, `||` is `or`, `!` is `not`, `null` and `nil` are `none`, `elif` is `else if`, `True` and `False` are `true` and `false`, `def` and `function` are `fn`. For `try`, `catch` and `finally` it carries a `hint` that names `else` after a step and `defer`. `NAME += VALUE` without `set` before it carries the `fix` that puts `set` there, and so does a name with places after it: `counts[k] += 1` is `set counts[k] += 1`. Another operator before `=` carries the `fix` that writes it out: `n -= 1` is `set n = n - 1`. A `retry` that stands after the `each` or the `as` of its call, and an `each` that stands after the `as`, carry the `fix` that puts them before. A `for` in the place of the `each` of a call carries the `fix` that writes `each`, also where it begins a line of its own and `concurrent`, `parallel` or `as` shows whose it is; a `for` with no block and none of those is read in two ways, as a loop whose `{` is missing and as the list of the call above, and the `hint` names both. An `if` where a `where` stands, in a list that is built, in a search, in a `for` and in the `each` of a call, carries the `fix` that writes `where`. A key in square brackets with one value in them, `{[k]: v}`, carries the `fix` that writes round ones. A comparison that goes on with another, `0 <= x < 10`, carries the `fix` that writes both, `0 <= x and x < 10`, where both are of size and the middle is a name, a place of one or a number; any other is told of with a `hint`, since a middle that is computed would be computed twice. `??` beside `+`, `-`, `*`, `/` or `%` with no bracket between them is refused, and the `hint` has both ways of bracketing: `a + b ?? c` is read in two ways, and one of them loses `a` without a word. A `-` before a value is no such mark. A call with empty brackets, `name()`, carries the `fix` that takes them away. A value that stands after a call's first argument without a name carries the `fix` that puts its name before it, where the action tells which parameter it is: the next one of an action of the file, or the one that a pack's action still needs. A modifier of a rule that stands after its `when` carries the `fix` that puts it before: the grammar keeps one order. A comma with nothing after it, before the bracket that closes a list, a record, the arguments of a function or the parameters of a head, is refused as well, and carries the `fix` that takes it away.
+- **A text in double quotes that holds the name of something in braces,** as `"{cwd}"`, is a warning, `plain_braces`, whose fix is the `f` before it.
+
+#### The language: values
+
+| Kind | Written | Notes |
+|---|---|---|
+| `none` | `none` | Nothing. |
+| `bool` | `true`, `false` | |
+| `int`, `num` | `12`, `0.5` | An `int` is a whole number of 64 bits with a sign. A `num` is a number of 64 bits with a point: it is always a finite number, and it has one zero, so `-0.0` is `0.0`. The two compare by their size, whichever each is. |
+| `text` | `"a"`, `'a'`, `f"a {b}"` | A sequence of Unicode characters. |
+| `duration` | `200ms`, `30s`, `10m`, `2h`, `1d` | Whole microseconds, of 64 bits with a sign. One that is written with a point, as `1.5h`, is the nearest microsecond, and half of one is the microsecond above. |
+| `time` | from a host, and from `time.parse` | A moment, in whole microseconds, within the years 0000 to 9999. It has the fields `year`, `month`, `day`, `hour`, `minute`, `second` and `weekday`, 1 for Monday, in the time zone of the host. |
+| `list` | `[1, 2]` | |
+| `record` | `{name: "a", (key): 2}` | Fields with names, in the order in which they were written. A key in round brackets is computed, and must be a text. |
+
+A pattern is not a value. It stands only on the right of `matches` and as an argument of a function `re.*`, written there as it is, so every pattern of a file is known when the file is read.
+
+| Written | Gives | Fails when |
+|---|---|---|
+| `a.name`, `a["name"]`, `a[2]` | The field of a record, or the element of a list or the character of a text at that place, from 0, and from the end when negative. | `a` is `none`; the field or the place is not there. |
+| `a ?? b` | `a`, or `b` when `a` is `none` or fails with `not_there` or with `bad_input`: the data has not got what was asked for. | `a` fails with another code; `b` fails. |
+| `a or b`, `a and b` | `a or b` is `a` when `a` holds, else `b`. `a and b` is `b` when `a` holds, else `a`. The right side is computed only when it is needed. | |
+| `not a` | `true` or `false`, by whether `a` holds. | |
+| `a == b`, `a != b` | Whether they are equal. Values of two kinds are not equal, except an `int` and a `num` of the same size. | |
+| `a < b`, `<=`, `>`, `>=` | The order of two numbers, two texts by their characters, two durations or two times. | The kinds differ. |
+| `a in b`, `a not in b` | Whether `a` is an element of the list, a key of the record, or a part of the text. | `b` is none of the three. |
+| `a starts b`, `a ends b` | Whether the text begins or ends with the text, or the list with the list. | The kinds differ. |
+| `a matches b` | With a text on the right, a pattern with stars that the whole of `a` must fit: `*` is any run of characters other than `/`, `**` any run, `?` one character other than `/`. With a pattern, whether it is found anywhere in `a`. | `a` is not a text. |
+| `a + b` | The sum of two numbers; two texts or two lists joined; a time or a duration moved by a duration. | Other kinds; a result past the range of its kind. |
+| `a - b`, `a * b`, `a / b`, `a % b` | As in arithmetic. `/` gives a `num`. Two times give a duration, and a time or a duration less a duration is moved back by it. A duration times a number, or divided by one, is a duration; a duration divided by a duration is a `num`. `%` has the sign of what it divides by: `-1 % 5` is 4. | Division by 0; other kinds; a result past the range of its kind. |
+| `if c then a else b` | `a` when `c` holds, else `b`. Only that one is computed. | |
+| `any x in xs where c` | Whether `c` holds for an element. `all`: for every element. `count`: for how many. `first`: the first such element. Without `where`: whether there is one, `true`, how many there are, and the first. | `xs` is not a list; `first` finds none. |
+| `[v for x in xs where c]` | A new list, of `v` for each element for which `c` holds. | `xs` is not a list. |
+| `[v for x in xs where c take n]` | The same, for the first `n` elements for which `c` holds. The elements after them are not looked at. With or without `where`. | `n` is not an `int`. |
+
+- **A name** is looked for in this order: a name given inside the value or the steps, with `let`, `for`, `as`, or as a parameter; a name of the file; `event` and `failed`, where they are; a fact of the place. A name that is none of them is an error when the file is read: `not_here` when a pack of the host has it and the place does not mount it, and `no_fact` otherwise, with `nearest`.
+- **A name with dots** is read from its left: the longest beginning that is a name, and the words after it as fields. `agent.state` is a fact of cotty, and `event.session` the field `session` of `event`. A name of a [family of facts](#packs), as `var.file`, is a name as the others are.
+- **A fact** has the type that its pack gives it, and is read from the host when the value is computed. A fact whose type does not take `none` always has a value, and `??` after it is a warning, `never_none`, whose fix is `or`.
+- **A fact with arguments** is written as a function is: `env("HOME")`.
+- **A `let` at the head of a value** names a part of it for what follows. A `let` of a file is computed again in each value or run that reads it.
+- **A function given to a function.** `NAME => VALUE` stands as an argument where the table of [The language: functions](#the-language-functions) says that a function is taken, and is the value for each thing that the function hands it under that name. It reads the names around it. It is no value: it is not named, not kept, not given to a function or an action of a file, and no parameter is called. Anywhere else it is `syntax`.
+- **A function of a file** computes a value from its parameters, which are written as those of an action are, with a type and with a value after `=` where wanted. A parameter of a function that has no type takes any value, where that of an action is a text. A parameter whose value after `=` is `none` takes `none` beside its type, in a function and in an action. A value after `=` is held to the type of its parameter as an argument is: a written one when the file is read, and a computed one where the parameter is left out, as `bad_arguments`. After `=` it is one value. With a block, it is the steps that only compute: `let`, `set`, `if`, `for`, `break`, `continue`, `return`, `fail`, and `while` at level 3. A `set` in it gives a new value to a name of the block and to nothing else. A use of an action, `wait`, `defer`, `stop`, a `for` over a stream and a `set` of a kept value are errors there when the file is read, `not_here`, with the hint to write an action. The function gives what its `return` gives, and `none` at the end of its block; a `fail` fails the value with that failure. At levels 1 and 2 it must not reach itself, by any chain of the functions of the file. The reader follows the calls, and a chain that closes is an error of each function in it, `cycle`.
+- **A pattern** has the syntax of RE2 without `\C`, without named classes of Unicode other than `\pL` and `\pN`, and with the flags `i`, `m` and `s`. A repetition with a count, as `{3}` and `{2,5}`, takes a count of 1,000 at most, as in RE2. The size of a pattern is the number of its characters, where an escape and a class in square brackets count as one, and where each repetition with a count is written out as copies of what it repeats: as many as its largest count, or as its least where it has no largest. A pattern of a size over 10,000 is `syntax` when the file is read. An implementation must match in time that is at most in proportion to the length of the text times the size of the pattern. Brackets stand 64 deep at most in a pattern. `\pL` is a character that Unicode calls alphabetic and that is no number, and `\pN` is a character of its categories Nd, Nl and No. Where case does not count, two characters are the same where the lower case of their upper case is the same, each taken from the mapping of Unicode where that is one character, and as the character itself where it is several; a class takes a character where it holds one that is the same as it, so `(?i)[s]` takes what `(?i)s` takes. A match is the one that RE2 finds: the first in the text, and there the one that the pattern prefers. Of the matches of `re.all` and `re.replace`, an empty one that stands directly after the match before it is left out.
+- **A number past its range.** An `int`, a `num`, a duration or a time that an operation or a function would give past its range fails with `out_of_range`, and so does a `num` that would be no number. A number or a duration that is written past its range is `syntax` when the file is read.
+- **A value as a text.** `f"{x}"`, `text(x)` and `join` write a value in one way. A text is itself, a `bool` is `true` or `false`, and an `int` is its digits. A `num` is the fewest digits that are read back as the same `num`; of those the nearest to it; and of two that are as near, the one whose last digit is even. They are laid out as ECMAScript lays a number out, and with a point where the `num` is whole: all of the digits from 0.000001 up to 1e21, as `3.0` and `0.00001`, and an exponent outside that, as `1e+21` and `1.5e-7`. A duration is as the language writes one, in the largest of its units of which it is a whole number, as `90m` and `1500ms`, and in milliseconds with a point where it has a part of one. A time is as RFC 3339 writes it, in the zone of the host, with `Z` for UTC. `none`, a list and a record are not written so, and fail with `wrong_kind`: `json.text` writes them.
+- **A value as a file writes it.** Where a tool shows a value, as in a call that it prints, it writes the value as a file would: `none`, `true` and `false`, an `int`, a `num` and a duration as above, a text in double quotes with its escapes, a list in square brackets, and a record in braces with a name in quotes where it is no plain name. A control character of a text is written as `\u{…}`, so what is written is one line. A time is the use of `time.parse` that gives it, in UTC, and a `num` that is laid out with an exponent is the use of `num` on its text. Read as a value, what is written gives the value again.
+- **Between a value and JSON,** in the arguments of an action, in what it gives and in the fields of an event: a record is an object, a list an array, `none` is `null`, a duration is its seconds as a number, and a time is its text of RFC 3339.
+
+A value that fails has one of these codes, or the code that a `fail` in a function of the file gives:
+
+| Code | When |
+|---|---|
+| `not_there` | A field, a place or an element that was asked for is not there, or a part of `none` was asked for, or an operation or a function was given `none` where it takes none, or a file that a fact was to read is not there. |
+| `wrong_kind` | An operation or a function got a kind of value that it does not take, and that is not `none`. |
+| `bad_input` | A function could not read its text: as a number, as JSON, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
+| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; or a `retry` of less than 0. |
+| `refused` | The host refused this use of a fact, or the system refused it to the host. |
+| `limit` | A limit of [The language: limits](#the-language-limits) was reached. |
+
+A condition that fails does not hold, whatever `not` stands before it, and the host keeps the failure for the person to see.
+
+#### The language: functions
+
+| Function | Gives |
+|---|---|
+| `len(x)` | The number of characters, elements or fields. |
+| `kind(x)` | The kind of the value, as a text: `"text"`, `"list"` and so on. |
+| `lower(t)`, `upper(t)`, `trim(t)` | The text in lower case, in upper case, without white space at its ends. |
+| `split(t, sep?)`, `join(list, sep?)`, `lines(t)` | The parts of a text between `sep`, or between runs of white space, and its characters where `sep` is empty; the elements of a list joined, each written as `text` writes it; the lines of a text, of which an empty text has none. |
+| `replace(t, old, new)` | The text with every `old` replaced. |
+| `slice(x, from, to?)` | The part of a text or of a list from the place `from` up to the place `to`, which is left out, or to the end without `to`. Places are counted as for `a[2]`, from the end when negative. A place past either end is taken as that end, and the part is empty where `from` is not before `to`. So `slice` does not fail with `not_there`: `slice(xs, 0, 20)` of a list of fewer than 20 is the whole list. |
+| `text(x)`, `int(x)`, `num(x)`, `bool(x)`, `round(x, digits?)`, `abs(x)` | The value as a text or as a number; whether the value holds; a number rounded; a number or a duration without its sign. `int` cuts a `num` at its point. `int` and `num` fail on a text that is no number. `round` gives the nearest whole number, as an `int`; with `digits` it gives the number rounded to so many digits after its point, as the kind that it was. A half goes away from 0, and a `num` is rounded as the number that it exactly is: `round(2.675, 2)` is 2.67. |
+| `min(list, by?)`, `max(list, by?)`, `sum(list)` | The least, the greatest and the sum. `min` and `max` also take texts, durations or times, and fail on an empty list; with `by` they give the element for which the field that it names, or the value of `by=x => VALUE`, is the least or the greatest, and the first of several. The `sum` of an empty list is 0. |
+| `sort(list, by?, down?)`, `reverse(list)`, `unique(list, by?)`, `flat(list)` | A list in order, by a field named in `by` as `"user.id"`, or by the value that `by=x => VALUE` gives for each element; turned round; without repeats, and with `by` without the elements whose field of that name, or whose value of `by=x => VALUE`, an earlier one had; with the lists inside it opened by one level. |
+| `range(to)`, `range(from, to, step?)` | The whole numbers from one up to another, the last left out. |
+| `keys(r)`, `values(r)`, `entries(r)`, `merge(r1, r2)` | Of a record: the names of its fields, their values, and both as a list of `{key, value}`, in the order of the fields; a record with the fields of both, the second winning. |
+| `group(list, by)` | A list of `{key, items}`, in the order in which each key first came. `by` is the name of a field, or `x => VALUE`. |
+| `path.name(p)`, `path.stem(p)`, `path.ext(p)`, `path.parent(p)` | The last part of a path, that without its ending, the ending without its dot, and the path without its last part: `.` for a path of one part, and `/` for `/`. |
+| `path.join(p, q?)`, `path.normal(p)` | Paths as one, with `/` between them: `p` and `q`, or the paths of a list `p`, with `q` after them where it is given, and a path that begins at `/` in place of those before it; a path without `.` and `..`, by its text alone. |
+| `path.ancestors(p)` | The folders above a path, the nearest first. |
+| `path.within(p, root)`, `path.relative(p, root)` | Whether a path lies under another, by their texts made normal; the path from there, with `..` for each part of `root` that the path does not lie under. A `root` that leads above where it begins has nothing under it, and no path from it. |
+| `shell.words(t)` | One call of a command line as its words, with the quotes read. It fails on an open quote. |
+| `shell.calls(t)` | A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `\|\|`, `;` and `\|`, each word of which is the word that its program gets. |
+| `shell.seen(t)` | Every call whose words are written in the text, however the text is built. It never fails, and it can miss a call that the text computes, or that a program runs which is not among those that it looks into. |
+| `shell.flag(call, long, short?)` | Whether an option of a call is given, with a value or without one: as `--force`, `--force=now` or `-f`, and where its letter stands among others, as `f` in `-rf`. The words after `--` are no options. A long name counts only whole: a shortened one that a program takes, as `--forc`, is not seen. The short name is one letter, and a name of more fails with `bad_input`: it would be found inside other names, as `name` in `-iname`. |
+| `shell.option(call, long, short?)`, `shell.options(call, long, short?)` | The value of an option of a call, or `none`: the text after `--base=`, the word after `--base` or `-b`, whatever it begins with, or what stands behind the letter in its word, as `main` in `-bmain`. Which options take a value is known to the program alone, so the option that is asked for is read as one that takes a value, and the word after it as no option. Of an option that is given several times `shell.option` gives the last value, as most programs read it, and `shell.options` gives every value in order. |
+| `json.parse(t)`, `json.text(x, indent?)` | A value from JSON, and JSON from a value. |
+| `re.find(t, re)`, `re.all(t, re)`, `re.replace(t, re, new)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
+| `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
+
+- A function reaches nothing: it reads no file, no clock and nothing of the host.
+- A function takes its arguments in order, and those marked `?` also by name: `sort(list, by="size")`. One of those that is given `none` is as one that is left out. A function of a file takes its parameters in order, and those with a value after `=` also by name.
+- A function that is not there is an error when the file is read, `no_function`, with `nearest`. A value followed by a dot and a function, as in `cwd.split("/")`, is that error, with the `hint` `split(cwd, "/")`.
+- A wrong number of arguments, or a wrong kind that shows in the text, is an error when the file is read, `bad_arguments`.
+- `shell.calls` is for a rule that lets something through, since it gives a list only when it has understood all of the text. `shell.seen` is for a rule that refuses what it finds.
+- `shell.calls` fails on a word that the shell computes: one that holds `$`, a backtick, `*`, `?`, a square or a curly bracket, `<(…)` or `>(…)` outside quotes that keep it, or a `~` at its head or after `=` or `:`. It fails as well on a stream that is led to or from a file, on `&`, on round brackets, on a variable that is set before a call, on a word of the shell such as `if`, `!` and `time`, on a comment, and on a text that holds no call.
+- `shell.seen` looks into `$(…)`, backticks, `<(…)` and `>(…)`. It reads as a command line once more the text after `-c` of a shell, the words of `eval`, the words after the host of `ssh`, and the words of `watch` without `-x`. It takes as a call the command after the options of `sudo`, `doas`, `env`, `nohup`, `nice`, `ionice`, `time`, `command`, `exec`, `builtin`, `xargs`, `stdbuf`, `setsid`, `timeout` and `watch -x`, what `env -S` holds, and what `find` runs after `-exec`, `-execdir`, `-ok` and `-okdir`. The options of those programs are read as `getopt` reads them. Texts that run inside one another are looked into 8 deep.
+
+#### The language: steps
+
+- **A call** uses an action with its arguments, each by its name. Where the pack marks one argument of the action as its main one, that argument may be written first, without its name: `notify "done" title="build"`. The main argument of an action of a file is its first parameter. The arguments are checked against the action's parameters when the file is read, where they are written values, and at use otherwise. What does not fit is `bad_arguments`. The arguments of an action of the file are computed in the order of its parameters, and those of an action of a pack in the order in which they are written.
+- **`as NAME`** names what the action gave, for the steps after its own, to the end of its block. In the `else` of its own step the name is not there. It is `none` when the step failed and its `else` went on.
+- **A step that fails** ends the run, as failed, with the failure's code. With `else { }` after the step, the steps of that block are done in its place and the run goes on. Inside the block, `failed` is a record with `code`, `message`, `result`, what the action gave if it gave anything, and `final`, whether the same call would fail again. `else pass` goes on and does nothing. A failure with `limit` is taken by no `else`: the run ends with it.
+- **`retry N`** after the arguments of a call uses the action again when it fails, up to N more times, with the same arguments, which are computed once. `wait D` after it lets that time pass before each of those uses, and at no other time; D is computed before each of them. When the last use has failed, the step has failed with that failure, and its `else` has its turn. A failure that is final is not tried again: `bad_arguments`, `refused` and `limit` are final, and a host marks those of its own that the same call would meet again. N is a value, as every other bound of a step is: a whole number, 0 or more, computed when the use begins, after its arguments. Another kind of value fails the step with `wrong_kind`, and a number below 0 with `out_of_range`. Each use of an action of a pack counts as a call.
+- **`let`** names a value for the steps after it, to the end of its block. **`set`** gives a new value to a name that a `let` or an `as` of these steps gave, or to a kept value of the file. Where both have the name, it is the name of these steps. A kept value that is set stays so for the runs after. The value of a `keep` names no fact and nothing of the file, so that it is one value, which the text says alone, and until a `set` the kept value is that value. A `set` of a kept value counts a unit for each 64 bytes, or part of 64 bytes, of the value's JSON on one line; against what a place keeps for a file, a kept value counts as its name and that JSON.
+- **`set NAME[KEY] = VALUE`** and **`set NAME.FIELD = VALUE`** give the name a value that differs in that one place, and the place may lie deeper, as in `set a.b[k] = v`. In a record the field is changed, or added at the end where it is not there. In a list the element must be there, or the step fails with `not_there`. No other name changes with it: a value that was given to another name, to a call or into another value before stays as it was. It counts as one operation, and as the elements of the value besides where something else still holds that value. The keys of the places are computed first, in the order of the text, and then the value.
+- **`set NAME += VALUE`** is `set NAME = NAME + VALUE`: a number is added to, and a text or a list gets the value at its end, as in `set total += size` and `set done += [name]`. The name may have places after it, as in `set seen[k] += 1`, and a place that is not there fails with `not_there`, as reading it does. No other operator is written so.
+- **`if`** does the steps of the first block whose value holds, or those of the last `else`.
+- **`for`** does its steps for each element of a list, in order. The list is computed once. With `where`, the value is computed when an element's turn comes, and the steps are done for it if the value holds. With `take N`, the `for` ends once its steps have been done for N elements; N is computed once, with the list, and with 0 or less nothing is done. **`break`** ends the `for` it stands in, and the run goes on after it. **`continue`** ends the turn of the `for` it stands in, and the `for` goes on with its next element: the steps that the turn put off are done, and an element that had its turn counts for `take`, however the turn ended.
+- **`while VALUE { }`**, at level 3, does its steps for as long as the value holds. The value is computed before each turn, `break` ends the loop, and `continue` ends the turn. At levels 1 and 2 it is `not_here`, with a hint that names `every`, `wait until` and `for`. A `while` whose steps wait and use no action is a warning, `polling`, with a hint that names `wait until` and `retry`.
+- **A `for` over a stream.** A fact that its pack marks as a stream gives its elements one at a time, and the whole is never held. It stands only after the `in` of a `for` among the steps of an action or of a rule, at level 3: the `for` waits for each element, takes it as it comes, and ends when the source does. `where`, `take`, `break` and `continue` are as for a list. Anywhere else such a fact is `not_here`: in a value, in a function of a file, where the hint says to write an action, and in a `defer`.
+- **A call for each element.** `NAME ARGUMENTS each X in LIST` uses the action once for each element of the list, which is computed once, with the arguments computed anew for each, where they may read `X`. `where` and `take` are as in a `for`. `as NAME` then names the list of what the uses gave, in the order of the elements, and a `retry` before the `each` is of each use. With `concurrent N` or `parallel N` at most N uses go on at a time, and the next begins, in the order of the list, when one ends. Without either, they follow one another. N is computed once, with the list, and is a whole number of 1 or more: another kind of value fails the step with `wrong_kind`, and a smaller number with `out_of_range`. The `parallel` of the place is of a run: no more uses than that go on at a time, of all its calls for each element together, whichever of the two words they say. A use that waits for such a call inside it, in an action of the file, is not counted, and that call has its turn, so it always has one use going on. With `concurrent`, the uses are of the run: their steps are done one at a time, in turns, and only what the uses wait for goes on at the same time, so a `set` of a kept value is whole before another use goes on. With `parallel`, the uses of an action of the file are apart from the run, as the next point says. When a use fails, no further use begins, those that go on are awaited, and the step fails with the failure of the earliest element that failed, which is the one that would have failed first with the uses one after another. What the other uses had done by then stays done. A use of an action of the file has failed once the deferred steps of that action are done, and until then the next use may begin. A use that ends the run with `stop` is as one that failed in all of this, and where it is the earliest, the run ends as done once those that go on have ended. Once the run has reached its `units` or its `calls`, no further use begins and none is tried again, and those that go on are awaited as after any failure: what an action gives then is given up, a use of an action of the file fails with `limit` where it next goes on, and each does its deferred steps. A list, a `take`, a `concurrent` or a `parallel` that fails is the failure of the step, and its `else` has its turn.
+- **Uses apart.** A use of an action of the file by a call with `parallel` is apart from the run and from the other uses: it has of the run its arguments and nothing else, and the run has of it what it gave, or its failure. So a host may do such uses at the same time, on several cores. An action that is used so reaches nothing that is of the run: a kept value, and a fact or an action that its pack marks `of_run`, as the standard input and a started program are in RFC 0018. A call with `parallel` of an action that uses one of these, itself or through the actions, the functions and the `let`s that it reaches, also those of the files that the file uses, is `not_here`, and its `fix` is `concurrent`. For an action of a pack the two words do the same, since the host does such an action whichever is written, and a call with `parallel` of one that is `of_run` is no error. A file gives the same however its host does the uses: the same list, or the failure of the same element, the earliest that failed. What differs is how many of the other uses had begun by then, since a use that computes holds no other back where they are apart. A host need not do uses apart, and some are never done so: at a place that sets `units` or `calls`, which are counted in the one run; in an example and in a run that is worked out; in a `defer`, with the actions that a deferred step uses, so that a host which ends the run finds in it what tidies up; once the run has reached a limit or its host has ended it, so that its deferred steps are done in the run; and inside a use that is itself apart. There the uses take turns in the run, as those of `concurrent` do. Where a host does at most M uses apart at a time, each counts toward the place's `parallel` as that number divided by the lesser of it and M, a whole number of 1 or more, and has that many for the calls for each element inside it: so a run with its uses apart never has more going on than its place lets. What a use apart gave counts as what a host hands a run does, as what made it, and a part that the value holds in several places counts once.
+- **`wait 30s`** lets that time pass. **`wait until VALUE up to 5m`** goes on when the value holds, and fails with `timeout` at the limit. The host works the value out again when a fact that it reads changes, and at the limit. A value of `wait until` that fails is the failure of the step, and its `else` has its turn. A `wait` of no time or less lets nothing pass.
+- **`defer { }`** puts its steps off until the run leaves the block in which the `defer` stands, and they are done however it leaves: at the block's end, by `break`, `continue`, `return`, `stop` or `fail`, when a step fails, at a limit, and when the host ends the run. Of several in one block the last that was reached is done first, and one that was not reached is not done. The steps read the names of their block as they are by then.
+- **In a `defer`** there is no `wait`, no `retry` with a `wait`, no `return`, no `stop`, no other `defer`, and no `break` and no `continue` that would leave it: each is `syntax`. A `for` over a stream is `not_here` there, and so is a use of an action of the file, or of a file that it uses, that has a `wait`, a `wait until`, a `retry` with a `wait`, a `for` over a stream or a `stop`, or that reaches such an action by any chain of actions. So what is put off waits for nothing but its calls.
+- **A step that fails in a `defer`,** with no `else`, ends that `defer`. The others are still done, and the run then ends as failed. A run that fails more than once ends with its first failure, but a `limit` stands before any other, since nothing takes it. In an action of the file that a step used, it is that use which has failed once the deferred steps of the action are done, and the `else` of the step has its turn.
+- **A `defer` that is the last step of its block** is done at once. The checker warns, `defer_last`, with a hint that names the block outside.
+- **When the host ends a run,** for `restart` or for a reason of its own, the run leaves every block it is in, the innermost first, with the deferred steps of each, and ends as stopped. A call that it awaited is awaited no longer, and a run that computes leaves its blocks where its units are counted next. A run that is in the middle of deferred steps tidies up already, and is not cut short there: it does that `defer` to its end first, awaits the call of its deferred step still, and leaves its blocks then. The steps of an action that a deferred step uses are a part of that `defer`, and a deferred step that computes fails with `limit` where its units are counted, which ends its `defer`. Of uses side by side, each is ended so by itself. A deferred step that fails then makes the run end as failed, and so does a failure that no `else` had taken by then: once the host has ended a run, no `else` of a step that was begun before takes one, but for an `else` inside the `defer` that the run does to its end.
+- **What `defer` does not promise.** A host that is killed does nothing more. At a place that keeps, a run that waited goes on when the host starts again, with its deferred steps still ahead of it; a run that was in the middle of its steps is lost, and they with it.
+- **`return VALUE`** ends the action that it stands in and gives the value: to the step that used the action, or, where the action or a rule began the run, as what the run gives, which for a rule is its answer to the event. **`stop`** ends the whole run as done and gives `none`, in whatever action of the file it stands: the run leaves every block that it is in, with the deferred steps of each. **`fail VALUE`** ends it as failed. With a text, the code is `failed` and the text is the message. With a record, the failure is that record: `code`, a word in lower case, `message`, a text, and `result` and `final` where it has them. The code `limit` is the language's own, and a record with it is `wrong_kind`. So `fail failed` in an `else` passes a failure on as it came. Another kind of value is `wrong_kind`.
+- **An action of a file** has the comment lines directly above it as its description, and the first of them is the line that a list shows. A first line of the file that begins with `#!` is a comment, and no part of a description. Its parameters are those of its head. The types `text`, `int`, `num`, `bool`, `list` and `record` are `string`, `integer`, `number`, `boolean`, `array` and `object` of JSON Schema; a parameter without a type is a text; a type written as texts with `|` between them is an `enum`; and a parameter with a value after `=` may be left out. The first parameter is its main one. It gives what its run gives. The arguments with which a host begins an action are checked as those of a call are, before any step is done: with one that the action does not have, with one that its parameter does not take, or without one that it needs, the run fails with `bad_arguments`. An action whose name begins with `_` is the file's own, as a `fn` is: the steps and the rules of the file use it, and a host neither lists it nor lets anything outside the file use it.
+- **At levels 1 and 2 no action reaches itself** through its calls, by any chain of actions. The reader follows the calls, and a chain that closes is an error of each action in it, `cycle`. At level 3 an action or a function may reach itself, and such calls inside one another are held to the limit of [The language: limits](#the-language-limits).
+
+#### The language: a file that uses another
+
+- **`use "PATH" as NAME`** stands at the head of a file, before its other items. The path is that of another file of cotl, taken from the folder of the file that writes it. It may lead above that folder, with `..`.
+- **What is taken.** After it, `NAME.` stands before the names that the used file gives: its functions and its `let`s in values, as `ver.parse(tag)`, and its actions in steps, as `ver.tag "v2"`. A name of it that begins with `_` is its own and is not taken. Its rules, its kept values and its examples stay its own.
+- **The used file is read at the place of the file that uses it,** with its examples computed. An error in it is an error of the file that uses it.
+- **`NAME` is this file's name for the other,** and must not be a name that the place or the language has, as `file` or `path`. Two files must not use one another, by any chain: `cycle`.
+- **What a used action does** counts in the run that uses it, and `effects` lists it.
+
+#### The language: a file that says its place
+
+A host knows the place at which it reads a file. A tool that reads a file and starts nothing, as a checker and an editor do, does not, and a file that is read at another place than its own has findings that are none: a file of rules has them at a place without events. So a file may say its place itself.
+
+- **`place NAME`** says that the file is read at the place of that name, and **`place "PATH"`** that it is read at the place of a file, of [Places](#places). The path is taken from the folder of the file that writes it, as the path of a `use` is.
+- **`pack "PATH"`** after it names the file of a pack that the reader mounts beside what the place has, and may stand several times. **`lines NAME`** after those names the events that the lines of a source are, for a place whose host takes such a source. `place serve pack "day.json"` is the line of a file of rules for the host of [RFC 0019](0019-cotl-serve-a-host-for-rules.md), with a source that gives the pack of `day.json`.
+- **Where it stands.** The line is the first of the file that is neither empty nor a comment. It begins its line, ends on it, and has the line to itself. A file has one at most. Anywhere else it is `syntax`.
+- **Who reads it.** A reader takes the names that it has places for: the tool `cotl` has `run` and `serve`, and a host has its own. A name that the reader has no place for is `not_here`, with the names that it has in `nearest`. So is a file that cannot be read, that is no place or no pack, or that is a place with more than the reader may give, at its path. What a place takes beside it, of packs and of lines, is its host's to say, and what it does not take is `not_here` as well: `syntax` is for a line that is not written as the grammar has it.
+- **The line and the reader say the same, or the file is not read.** A host does not load a file whose line names another place than the one it reads at, another pack, or other lines: `not_here`, at the line. A tool that is told a place, a pack or lines on its command line does the same with a file that says otherwise. What one of the two says and the other leaves out holds. Where both speak, neither wins: a place can only take away from what a file may do, so the person who names one on a command line means it, and so does the file that was written for another. Two paths say the same where they lead to the same file.
+- **Without the line** a file is read as before: by a host at its place, and by a tool where its command line says, or at `run`.
+- **A file that is used** is read at the place of the file that uses it, and its own line says nothing there. It says where the file is read when the file itself is the one that is named, as when an editor has it open.
+
+#### The language: rules
+
+- **Events.** A rule names one or more events of its place. The object of the event is the record `event`. A name that is no event there is an error when the file is read, `no_event`.
+- **What an event is asked for.** Where the pack says so, a written value after the event's name says which of its kind is meant: `on clock.at "08:30"`. The host need not offer the others to the rule.
+- **Being set off.** When one of its events comes, the host works out the rule's `when`. If it holds, or if the rule has none, the rule is set off, and a run begins.
+- **`=> VALUE`** stands in place of the steps. The run is then the computing of that value, and the value is the rule's answer. Such a rule, without a modifier, is of level 1.
+- **An answer.** An event takes an answer where its pack says so, with the names of the answers and their parameters. In a rule on that event each of them is a function that gives a record with the answer's name in its field `answer`: `deny("not on main")` is `{answer: "deny", text: "not on main"}`. A rule answers with `=>` or with `return`. `none`, and a run that ends without `return`, is no answer. An answer that the event does not take is an error when the file is read, where it is written, `bad_answer`, and a failure at use otherwise. At use, what the run gave is held to the answers that the events of the rule take, where the run ends, after its deferred steps. A record with a text in its field `answer` must name one of them, with fields that its parameters take, and is `bad_arguments` otherwise. Any other value but `none` is `wrong_kind` where the events take an answer, and goes to no one where they take none.
+- **Several rules for one event** are each set off, in the order of the names of their files and of their lines. Where they answer, the host joins the answers as the event's pack says.
+- **`held D`** needs a `when`. After the rule is set off, the host waits for that time before the steps, and works the `when` out again when a fact that it reads changes. If it stops holding before the time is over, the run ends with nothing done. The same event coming again in that time does not begin the time anew.
+- **`every D`** needs a `when`. After the steps are done, the host waits for that time and, if the `when` still holds, does them again, and so on until it does not hold. All of it is one run, and each doing of the steps has the limits of a run anew.
+- **`mode`** says what happens when the rule is set off while a run of it goes on or waits. `single`, the default: nothing. `restart`: that run is ended, as stopped, and a new one begins once its deferred steps are done. `queue N`: the new run waits its turn, and at most N wait, 10 without a number. `parallel N`: the new run begins beside the others, and at most N go on, 10 without a number. Past N, nothing.
+- **Not too often.** A rule in the mode `single` whose last step is a `wait` is not set off again before that time has passed.
+- **A run that waits,** in `held`, `every`, `wait` or `wait until`, is kept by the host where its place keeps: the rule, the place it has reached, the names and their values, and for a call that waits between two uses, how many it has left. All of it is in terms of the text, and nothing of it in terms of how the host runs a file. The place is the step at which the run waits, by its line and column, with the same for each use of an action of the file that the run is inside, and for each `for` that is open around it, what it goes through and how far it has come. The names are those of the text. With a run the host keeps the hash of its file, and a number for the form in which it wrote the run down. The deferred steps ahead of it follow from the place it has reached, so nothing more is kept for them. When the host starts again the run goes on from there. A run whose file is no longer the same by then, or whose form the host does not read, ends as stopped, and its deferred steps are not done. A time that passed while the host did not run counts as passed. Where the place does not keep, the run ends with the host. A host keeps a run only where the run waits for a time and for nothing else, and where the host holds nothing for it that ends with the host, as a program that the run started does: any other run ends with its host.
+- **Events that came while the host did not run** are not made up for.
+
+#### The language: examples
+
+- `example VALUE gives VALUE` on its own must compute to two equal values. With `given RECORD` after the first value, that value is computed with what the record gives: facts and kept values under their names, written as after a rule or an action. So a function that reads facts has examples too.
+- An example that stands directly after a rule or an action, or after such an example of it, and whose first value is a written record with no `given` after it, is an example of that rule or action, and the record is what is given: `event`, the arguments, facts and kept values under their names, and what an action gives under its name, with records for the names that have dots. A name with dots may also be written whole, as a text, which is needed where one name begins another: `{mode: "resize", "mode.enter": none}`. A fact with arguments, and an action, is given one value, for any arguments. A fact that is a stream is given a list, and gives its elements in order. A fact that is not given is `none` where its type takes that; the first of the values that its type names, where it names them; and the empty value of its type otherwise, which for a text that is a time is `1970-01-01T00:00:00Z`. A kept value that is not given is that of its `keep`. An `event` that is not given has no fields. Any other example at that place is one of a value, as anywhere: `example last_line("") gives "no output"` after an action is an example of the function.
+- The second value says what must follow. A list is the names of the actions that are then used, in order, as texts, however the run ends; an empty list when a rule is not set off. Any other value is what the run gives, its answer or what it returns: a record there need hold only the fields that must be as written, at every depth, and `none` stands for nothing given.
+- In an example no action is used. Each call gives the value that is given for its action, or `none` without one, a time that a rule or a `wait` waits counts as passed, a `when` holds through it, the steps of a rule with `every` are done once, a `wait until` goes on where its value holds with what is given and is at its limit otherwise, and no other run of the rule goes on. A deferred call stands in the list where it is done.
+- An example that does not hold is an error of its file, `bad_example`, which names both values, each with 1,000 bytes at most and `…` for the rest. The two values are compared within the units of an example: values that hold their parts in several places may hold more than can be gone through, and the finding then says that they were not compared.
+
+#### The language: limits
+
+| What | Limit | At the limit |
+|---|---|---|
+| A text | 1 MiB | The value fails with `limit`. |
+| A list, and the fields of a record | 100,000 | The value fails with `limit`. |
+| Values, steps and brackets inside one another | 64 deep | The file is not read: `syntax`. |
+| A file | 1 MiB | The file is not read: `syntax`. |
+| Functions, actions and `let`s of a file inside one another, at every level | 64 deep | The value or the run fails with `limit`. |
+| The work of one value, and of one run between two waits | The place's `units`, where it sets them | The value or the run fails with `limit`. |
+| The calls of one run: each use of an action of a pack, also each of a `retry`. A use of an action of the file is no call | The place's `calls`, where it sets them | The run fails with `limit`. |
+| An example, and a run that is worked out and not done, at a place that sets no `units` or no `calls` | 10,000,000 units; 10,000 calls | It ends there, and the finding or the output says so. |
+| The deferred steps of one run | They count in the run's `units` and `calls`, as its other steps do. Once the run has reached one of the two, its deferred steps together have a tenth of the place's `units` and a tenth of its `calls` beside those, each rounded up to a whole one; in an example and in a run that is worked out, a tenth of the numbers of the row above | Past that tenth, the deferred steps that are left are not done, and the run ends as failed: with `limit`, unless it had failed before. |
+| The deferred steps of a run that the host ends | A time that the host states | The deferred steps that are left are not done. |
+| What a place that keeps holds for one file: its kept values and its runs that wait, counted as they would be written in JSON | 16 MiB | A `set` of a kept value that would pass it fails with `limit`, and the kept value stays as it was. A run that would pass it by beginning to wait, in `wait`, `wait until`, `held` or `every`, fails with `limit` where it would have waited. A `set` that makes what is kept smaller is never refused. |
+
+A unit is one operation, one use of a function, one step begun, one test of a `while`, one element gone through, or each 64 bytes, or part of 64 bytes, of a text that an operation or a function goes through or makes. Units are counted from the text, and not from how an implementation runs it: the same file, with the same facts and the same results of its actions, counts the same wherever it runs. A fact that is read counts as a function that made what it gives: the texts in it, and the elements and the fields of the lists and the records in it. So does everything else that a host hands a run: the arguments that it begins an action with, what an action gave, the message of a failure and what it carries, and each element of a stream. Each is held to the sizes of values as well. Where a pattern is matched, the units of the text are multiplied by the size of the pattern, which for a pattern with stars is its length. A `set` that gives a name its own value with something added at the end, `set NAME += VALUE` or `set NAME = NAME + VALUE`, counts what is added, and the rest of the value only where something else still holds it. What an action of a file does while a run uses it counts in that run. The work of a run is counted anew after a wait in which time passes: a `wait`, a `wait until` that waited, and the `wait` of a `retry`. One of no time or less begins no new count, and neither does the wait for an element of a stream. A host may set the first four lower for a place, the first two higher and the last either way, and must say so in the place. The numbers are provisional until they are measured in cotty.
+
+#### Packs
+
+A pack is a JSON object. It says what a host has, and nothing of how the host does it.
+
+```json
+{
+  "pack": "guard",
+  "version": 1,
+  "facts": [
+    {"name": "branch", "type": {"type": "string"}, "description": "The branch of the folder the agent works in."}
+  ],
+  "actions": [
+    {"name": "log.add", "description": "Adds a line to the log.", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "tool.use", "description": "An agent is about to use a tool.", "within": 0.05,
+     "fields": {"type": "object", "properties": {"tool": {"type": "string"}, "command": {"type": "string"}}},
+     "answers": [
+       {"name": "deny", "main": "text",
+        "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+       {"name": "allow"}
+     ],
+     "combine": ["deny", "allow"]}
+  ]
+}
+```
+
+| Of | Field | Meaning |
+|---|---|---|
+| A pack | `pack`, `version` | Its name, a word, and a number that the host raises when an entry changes its meaning. |
+| A fact | `name`, `description` | As in RFC 0016. A name that ends with `.*` is a family of facts: see below. |
+| | `type` | A JSON Schema, draft 2020-12, of its value. |
+| | `params` | For a fact with arguments, a JSON Schema of them: an object. |
+| | `effect` | See below. |
+| | `stream` | With `true`, the fact gives its elements one at a time, to a `for` at level 3. |
+| | `of_run` | With `true`, the fact is of one run, and no other run can have it. See below. |
+| An action | `name`, `description`, `params` | As in RFC 0016. |
+| | `main` | The argument that may be written first without its name. |
+| | `gives` | A JSON Schema of what it gives. Without it, anything. With `false`, the action always fails: see below. |
+| | `effect` | See below. |
+| | `of_run` | With `true`, the action is of one run, as the fact above. |
+| An event | `name`, `description`, `fields` | As in RFC 0016; `fields` is a JSON Schema of the object. |
+| | `asked_for` | A JSON Schema of the written value that a rule may put after the event's name. Without it, none. |
+| | `answers` | The answers it takes, each with `name`, and with `params` and `main` as an action has them. No parameter of an answer is named `answer`: an answer is a record with its name in that field. Without it, the event takes none. |
+| | `combine` | How the answers of several rules are joined: `"first"`, the first rule's; or a list of the answers' names, in which the one that stands earliest wins, and among rules that give that one, the first. With a list, a host may join the answers once a rule has given the answer that stands first in it, before the other rules have answered: the first is then the first of the rules that have given it by then. |
+| | `within` | The seconds for which the host waits for answers. A run that has not answered by then answers nothing. Without it, the host waits. |
+
+- **`effect`** is a list of words of the host's that say what a use does or reads outside the file. A checker lists every use of a name that has one. It gives the words no meaning.
+- **An action whose `gives` is `false`,** the schema that no value fits, never ends as done: every use of it fails, and the failure is final. An example and a run that is worked out end at such a use, as failed, where no `else` follows it. The use stands in the list of the actions that are used. In an `else` after it, `failed` is there `{code: "failed", message: MESSAGE, final: true}`, where the message is the text of the action's main argument, and empty where it has none or that is no text.
+- **`of_run`** marks what a run has and no other run can have, as the one standard input of a script and a program that the run started. No action of the file that a call with `parallel` uses reaches it, by [The language: steps](#the-language-steps).
+- **A family of facts** is an entry whose name ends with `.*`, as `var.*`. It is every name that has one word in place of the `*`: a file reads `var.file` or `var.in_editor`, and the host is asked for the name as the file writes it. What the entry says holds of each of them, so they have one type. The `*` is the last word of the name and stands after one word or more, and only a fact is a family. The first word of a family is none that begins functions of the language, as `path` and `json` do: the name of a function that was written wrongly would be a name of the family, and no finding. A fact of the words before the `*`, as `var` beside `var.*`, is a fact of its own.
+- A schema that names its values with `enum` or `const` and writes no `type` has the types of those values: a fact of `{"enum": ["linux", "macos"]}` is a text, and never `none`.
+- A reader ignores a field it does not know.
+- The names of two packs that a place mounts must not meet. A pack's name is not part of the names in it. A family has each of its names: no other fact of its pack has one of them, and a name of another pack that is one of them meets it.
+
+#### Places
+
+A place is a JSON object:
+
+```json
+{"place": "guard", "level": 1, "packs": ["guard"], "only": ["branch", "tool.use"], "units": 10000}
+```
+
+| Field | Meaning |
+|---|---|
+| `place` | Its name, a word. |
+| `level` | 1, 2 or 3. |
+| `packs` | The packs that are mounted, by name. The functions are always there. |
+| `only` | The names of those packs that are mounted, each a name or a beginning with `*` after it, as `pane.*`. Without it, all. A family of facts is mounted whole: `var.*` mounts it with every other name that begins with `var.`, and a shorter beginning does so as well. A name of `only` that is one name of a family, as `var.file`, and fits nothing that is mounted, is refused. |
+| `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+| `units`, `calls` | The limits of work of [The language: limits](#the-language-limits). A place of level 3 may leave either out, and then has no such limit. |
+| `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
+| `limits` | The first four limits, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
+
+- **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
+- **Level 2** takes steps as well: everything but what is of level 3.
+- **Level 3** takes everything: `while`, a `for` over a stream, and a function or an action that reaches itself. At a level below, each of the three is an error when the file is read: `not_here` for the first two, and `cycle` for the third.
+- A place that mounts no event takes no rule, and a place that does not keep takes no `keep`. Each is `not_here` there, whatever it names.
+- A name of a pack that the place does not mount is `not_here`, with the place's name.
+- A host may refuse a use of a fact or of an action by its arguments. The use then fails with `refused`.
+
+#### The standard packs
+
+| Pack | Name | Is | Gives |
+|---|---|---|---|
+| `clock` | `clock.now` | A fact | The time now. |
+| | `clock.at` | An event, asked for a time of day as `"08:30"` | Set off at that time of each day, with the field `time`. |
+| | `clock.tick` | An event, asked for a duration | Set off each time that duration has passed, with the field `time`. |
+| `env` | `env(name)` | A fact, with the effect `reads` | A variable of the host's environment, or `none`. |
+| `file` | `file.exists(path)` | A fact, with the effect `reads` | Whether a file or a folder is there. |
+| | `file.read(path)` | A fact, with the effect `reads` | The text of a file, up to the limit of a text. |
+| | `file.list(path)` | A fact, with the effect `reads` | The names in a folder, in order. |
+
+- A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`.
+- `file.read` fails with `not_there` where no file is there, with `bad_input` where the file is not UTF-8, and with `limit` past the limit of a text. `file.list` fails with `not_there` where no folder is there. What the system does not let a fact read fails with `refused`.
+- An event of the clock whose time passed while the host did not run is not made up for.
+- Version 0 has no standard pack that starts a program, writes a file or reaches the network. A host that does such things gives actions of its own for them, as cotty's `command.run`.
+
+#### What a host does
+
+A host of cotl must:
+
+1. read the files of a place by this specification, and load a file only if it has no error;
+2. give each fact it mounts a value or a failure, do each action and give what it gave or a failure with a code and a message, marked final where the same call would fail again, and offer each event with its fields;
+3. where it takes level 2, keep the time of `held`, `every` and `wait`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
+4. hold every value and every run to the limits, and give a failure with the code `limit` for those alone;
+5. take the answers of the rules of an event, join them as the pack says, and act on what is left;
+6. keep, for the person to see, each condition that failed and how each run ended;
+7. where it ends a run, do the run's deferred steps first, within a time that it states;
+8. where it does the uses of a call with `parallel` apart, do each as a run of its own at the same place, with the same files and with nothing of the run that asked but the arguments, give that run what the use gave or its failure, and end each when it ends the run.
+
+#### The tool
+
+`cotl` reads files against packs and places, and these commands use nothing. Each file is read at the place that its line says ([The language: a file that says its place](#the-language-a-file-that-says-its-place)), so the files of one command may be read at several. A file without the line is read at the place and with the packs that the command line names, and where it names none, at the place `run` of [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md), whose host the tool carries as `cotl run`.
+
+| Command | Does | Exit status |
+|---|---|---|
+| `cotl check [--fix] [--pack FILE]… [--place FILE] FILE …` | Reads the files, computes their examples, and prints each finding. With `--fix`, it first puts into the files the fixes of their errors. | 0 without errors; 1 with |
+| `cotl effects [--pack FILE]… [--place FILE] FILE …` | Lists, for each action that a file gives, each use of a name that has an effect. An action whose name begins with `_` is listed where one of those reaches it. | 0; 2 where a file has an error, whose findings stand in the place of its list |
+| `cotl try [--pack FILE]… [--place FILE] [--event JSON] [--assume NAME=VALUE]… FILE:LINE` | Works out the rule or the action that stands on that line, with the facts and what the actions give as assumed, and prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, and what it would give or how it would fail. The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments. | For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, and for a line on which neither stands |
+| `cotl describe [function [NAME]]` | Prints the version and the functions. | 0; 2 when nothing has that name |
+| `cotl help [COMMAND]` | Prints the usage of the tool, or of one command, on the standard output. `--help` and `-h` do the same, alone or behind a command. | 0; 2 when no command has that name |
+| `cotl version` | Prints the version of the tool, as `--version` and `-V` do. | 0 |
+
+Every command reads its words in one way, the way of a script's own words ([RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#the-command-line)). An option begins with `--` and stands before the files or after them. Its value is the next word, whatever that word begins with, or stands behind `=` in the same word, as `--place=FILE`. An option of one value is given once, and `--pack` once for each pack. A word of one dash and more is no file: `-h` is `--help`, any other is refused, and a file of that name is written `./-name` or stands after `--`, behind which every word is a file. In `serve` the words after `--` are the source, a program with its own words ([RFC 0019](0019-cotl-serve-a-host-for-rules.md#the-command-line)), and a `--` that is the value of an option ends nothing. `--help` takes no value. An argument that is not UTF-8 names nothing that the tool reads, and ends it with the status 2 before a command reads the words. A word that a command does not take ends it with the status 2 before it reads or writes a file, and the lines of that command's use follow what is said. The status 1 is the answer of a command that is no: `check` found an error, `cotl fmt --check` a file that is not in the layout ([RFC 0021](0021-cotl-fmt-one-layout-for-a-file.md)), and `try` a rule that would not be set off or an action that would fail. `serve` ends with 1 where its source did not end as done ([RFC 0019](0019-cotl-serve-a-host-for-rules.md#the-end-and-the-status)). The status 2 says that a command could not do what it was asked: a wrong use, a file that cannot be read or written, and a file with an error that `effects`, `try`, `fmt`, `run` or `serve` was to read. A reader of the standard output that goes away ends what is printed, and nothing else: the files are written and the status is the same. An output that cannot be written is said on the standard error, and the status is 2.
+
+With `--json`, each line is an object with `kind`, in the manner of RFC 0016:
+
+| `kind` | From | Fields |
+|---|---|---|
+| `cotl` | `describe`, first | `version`, that of the tool, and `language`, the version of the language |
+| `function` | `describe function` | `name`, `params`, `gives`, `description` |
+| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
+| `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `with`, the arguments that are written, `computed`, the names of those that are not, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
+| `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
+| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
+| `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
+| `gives` | `try` | `value`, what the run would give |
+| `failure` | `try` | `code`, `message`, and `file` and `line` where the failure has a place: how the run would fail |
+| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; for `describe`, `functions`, and of a place `facts`, `actions` and `events`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
+| `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
+
+- Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred. The use is written as a file writes it, with `…` for an argument that is computed. `cotl try` prints each call as `FILE:LINE: CALL`, and then `gives VALUE`, or the line of the failure as a host prints it. Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\u{d}`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
+- **`cotl check --fix`** puts into each file that is named the `fix` of each of its errors that has one, and reads the text again, since a fix may show what stood behind an error: until a reading has no error with a fix, and up to 8 times. Where the part of a finding begins before the end of a part that was changed in the same reading, or where that part began, its fix is left, and the finding is found again where it still holds. The file is then written whole and once, by a new file with its permissions that takes its name, and a link is followed; a file in which nothing was fixed is not written, and only the files that are named are. Every file that is named is read before one is written, so a file that cannot be read ends the command with no file changed. The fix of a warning is not put in. A file without errors is loaded, and the fix of a warning changes what such a file does: `f` before `"{cwd}"` makes a text that was written as it stands read a value. So `--fix` changes no file that is loaded. Each fix that was put in is printed before the findings that are left: as its finding with `fixed` where the level stands, at the place that it had in the reading that found it, and with `--json` as the object of its finding with `fixed`. The last line counts them after the errors and the warnings, as `, 3 fixed`. The status is that of the findings that are left.
+- A tool writes 64 MiB of one call or of one value at most. A value that holds its parts in several places is as long, written, as all that it holds, which may be more than any memory. `cotl try` says on the standard error that it does not write such a value, and ends with 2.
+
+#### cotty: its files
+
+- A file of cotl is named `NAME.cotl`, is UTF-8, and lies directly in one of two folders of `$XDG_CONFIG_HOME/cotty/`: `actions`, which the client reads, or `rules`, which the runner reads. A file in a folder below one of the two is read only where a file uses it. The client also reads `imported/SOURCE.cotl`, which an agent that brings a configuration over writes (RFC 0016), as it reads a file of `actions`.
+- Each reads its folder when it starts, and when a file in it or a file that one of them uses changes. A changed file takes the place of its earlier form as a whole: its runs that go on or wait are ended, with their deferred steps as that form had them, and a kept value stays where a `keep` of the same name remains. A file with an error takes no place: it gives what it gave the last time it had none, which the program that runs holds and no file keeps, and nothing at a start ([RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#the-files)).
+- The names that a file gives with `let`, `fn` and `keep` are its own, and so is an action whose name begins with `_`. Any other action of a file is in the registry, with the file as its `from`. Two files of one layer must not give the same one, and a later layer gives an action of an earlier one anew, as RFC 0016 has the layers.
+- A file of `actions` that has what only `rules` takes is refused with `not_here`, and the hint says to move it.
+- A device that does not have the person's files has neither: a phone, a browser.
+
+#### cotty: its places
+
+| Place | Who | Level | Mounts | Limits |
+|---|---|---|---|---|
+| `condition`: the `when` of a binding, the conditions of `[conditions]`, and the placeholders | The client | 1 | cotty's facts, the fact `clock.now`, and the names that RFC 0016 gives a condition or a placeholder | 10,000 units for a value, and for the conditions of one key together |
+| `actions`: the files of the folder `actions` | The client | 2 | cotty's facts and actions, and the fact `clock.now`. No event, nothing else of a standard pack, nothing kept | 100,000 units between two waits; 500 calls |
+| `rules`: the files of the folder `rules` | The runner | 2 | cotty's facts, actions and events; `clock`, `env` and `file`, whole; it keeps | 1,000,000 units between two waits; 1,000 calls |
+
+- **No place of cotty is of level 3.** A `while`, a stream and an action that reaches itself are refused in a person's cotty files, with the hints of [The language: steps](#the-language-steps).
+- **Uses side by side.** The place `rules` has a `parallel` of 8, since the runner already does runs beside one another. The place `actions` has none, so the client does the uses of a call for each element one after another.
+- **The calls of an action.** 500 is sized for an action that uses a few actions for each of a hundred sessions: people who work with agents have fifty and more open.
+- **A condition** is computed by the client where it decides the key, as in RFC 0016.
+- **The time now.** The places of the client mount `clock.now`, the fact of the standard pack `clock`, and none of its events: a place that mounts an event takes rules, and the client runs none. The events of the clock are the runner's. In a condition and in a placeholder the time now is the moment of the key: every condition of the key and every placeholder of its binding reads the same moment. For a use that a caller names, it is the moment of that use, and for `keys why` the moment of the question. In the steps of an action it is the clock at each reading, as in every host. A step that uses an action of one call, which the settings file gives, is one use of it, and the placeholders of that action read one moment. A `wait until` whose value read the time is worked out again each second: time passes without an event of the client's. Its fields are read in the zone of the system, as those of every time. It is of no session, so it has no `front.` before it.
+- **An action of the folder `actions`** is done by the client, and is the person's use when a key or the palette began it. At a key it counts as used when one of its calls was, and where its run comes to wait, for the person, for the end of a program or for a time, the key is decided at that moment, as after an action that was used ([RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#a-binding)). Its calls that follow one another with nothing awaited between them are shown in one frame. A run of this place that waits ends with the client.
+- **The runner** is the program `cotty rules run`. The client starts it when the folder `rules` holds a file, and starts it again if it ends unasked, as it does the scripts of RFC 0016. It speaks the interface for scripts: it gives each action of its files with `provide`, hears the events of its rules with `watch`, and sends calls that follow one another as one `batch`. A fault in it ends no client.
+- **Whose run it is.** A run of the runner has the scope of a script of RFC 0016: the device's rights, less the actions that are for the person, and input that it sends is a program's. An action of its files that a key uses is used as an action of a script is.
+- **Ending a run.** The client and the runner give the deferred steps of a run that they end 5 s. A run that is in the middle of deferred steps does that `defer` to its end first, within the same 5 s, as the language has it for every host. The client ends such a run after its `defer`: at the next thing that it asks of the client, and not at all where it is over by then, so that a run of which nothing was given up has ended as it would have. A client that is stopped waits for nothing: the call of a deferred step counts as used, a time that a deferred step waits for, through an action of another file, counts as passed, and its `wait until` is looked at once more and is at its limit then. When one of them is stopped, it ends its runs that go on; the runner keeps those that wait.
+- **What is kept.** The runner keeps the runs that wait and the kept values in `$XDG_STATE_HOME/cotty/rules/`, and with each run the hash of its file and the number of the form in which it is written. A run whose file is no longer the same when the runner starts, or whose form the runner does not read, ends as stopped, and its deferred steps are not done. The form of these files is specified when the runner is built. One runner runs on a device.
+
+#### cotty: its pack
+
+`cotty describe --json` prints it: the objects of kind `fact`, `action` and `event` are its entries.
+
+- **Facts** are those of RFC 0016, and each always has a value. In a condition they are those of what is in front. In a run, a fact that a kernel holds is that of the run's session: the session of the event that set a rule off, or the session that an action was used for, or the session in front where there is neither. A fact that the client holds is that of what is in front, and `front.FACT` is the fact of the session in front. The pack writes `front.FACT` as an entry for each fact, and the variables as the families `var.*` and `front.var.*`. `cotty describe` prints the time now, `clock.now`, with the facts, though it is the clock's: it is a fact of the places of the client ([cotty: its places](#cotty-its-places)).
+- **Actions** are those of the registry. An action that is for a session takes `session`, the field of a call in RFC 0016, as an argument. Without it the action is for the run's session. A time among the arguments of an action is written for the action as the clocks of the system show it: JSON has a time as its text of RFC 3339, which names the same moment with any zone, and an action may type that text or show it.
+- **Events** are those of [RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/#events), `state`, `agent`, `request`, `command` and `refusal`, and those of the client, `facts`, `mode`, `focus` and `config`. None is asked for anything.
+- **Final failures.** cotty marks a failure as final unless its code is `failed`, `late`, `no_client` or `nothing_in_front`, or says that the input of a session was not free. The others say that the call was written wrongly, that the caller may not make it, or that the person said no.
+- **Effects.** `starts` is the effect of `command.run` and of an action that is given a `command`; `types`, of `text.send`, `key.send` and `clipboard.paste`; `reads`, of `file.*` and `env`.
+- **A text that a program gave** is `selection` and a `var.NAME`, each with `front.` before it or without, a field of `event`, what `file.read` and `env` give, and what an action gave back. A run keeps no mark of whose word a value is, so no use fails for such a text. `config check` warns instead, with `open_argument`, where an element of a command that a file of actions writes begins with `selection` or a `var.NAME`, or with a parameter of an action that the file gives, and no element `--` stands before it: who uses the action gives the parameter. A parameter whose type is a truth or a number, or one of written texts of which none begins with `-`, begins no option. The warning follows a name that takes such a value, an action of the file that is given it, and a file that is taken in with `use`, which is asked for itself. It does not follow what a function or an action gave, and not the other texts of this list. In a text with values inside the code that a shell is given, it is an error when the file is read, `shell_placeholder`.
+- **Placeholders.** The values of `with` in the settings file keep the placeholders of RFC 0016. A placeholder holds a value of cotl, over the names that RFC 0016 gives it: the arguments, `front.FACT` and `clock.now`.
+
+#### cotty: answers to requests
+
+This part was decided on 2026-11-30, by open questions 3 and 6. It is not in v0.1: it is built after the runner, with a revision of RFC 0012, and until then no event of cotty takes an answer.
+
+- **The event.** When a request opens, the `request` event also carries `agent`, the agent's `app`; `tool` and `input`, as the maker names and gives them; and `command`, the command line as a text, where the request is for one.
+- **The answers** are `deny(text)` and `allow()`, joined with `deny` first. No answer leaves the request to the person, on the card, as now.
+- **What an answer does.** It chooses one of the maker's own options for the request, as the person would on the card ([RFC 0012](https://nowa.im/cotty/rfcs/0012-agents-that-drive-agents/)): `allow` the option that lets this one use through, `deny` the one that refuses it, with the text for the agent where the maker takes one. Where the maker gives no such option, the answer is dropped and the person is asked.
+- **Who answered.** The record says that a rule answered, with its file and line, and so does the card once it is closed.
+- **Shown as an effect.** A rule that can answer has the effect `answers`. After a load, the notice names it, as it names what a file starts or types.
+- **A loose rule.** `config check` warns, `loose_allow`, of a rule that gives `allow` and tests `event.command` otherwise than through `shell.calls`.
+- **A rule that fails.** When a rule on `request` fails, at a limit or otherwise, no `allow` is taken for that request. A `deny` of another rule holds, and without one the person is asked. So an input that is too large for one rule to read is not let through by another: the agent chooses what it hands over, and is trusted less than the person.
+- **Where the rule runs.** On the machine where the request waits, in a runner that the kernel starts there, at a place of level 1 that hears `request`, mounts cotty's facts of the session, and mounts nothing that reads or starts, with 1,000,000 units for a value: no key and no frame waits there, and what an agent hands over may be a whole file. Its files are those of the folder `rules` of that machine, where its wakes are read. So a rule answers while no device is there. A runner that is late, or that ends, leaves the request to the person, as no rule does. Open question 6.
+
+```text
+fn force_push(c) = c.words starts ["git", "push"] and ("--force" in c.words or "-f" in c.words)
+
+# Force pushes are done by a person.
+on request when any c in shell.seen(event.command ?? "") where force_push(c)
+  => deny("force pushes are done by a person")
+example {event: {command: "cd web && git push -f origin main"}} gives {answer: "deny"}
+example {event: {command: "git push origin main"}} gives none
+
+# Tests need no question, when the command is that and nothing else.
+on request when all c in shell.calls(event.command) where c.words starts ["cargo", "test"]
+  => allow()
+example {event: {command: "cargo test --all"}} gives {answer: "allow"}
+example {event: {command: "cargo test && curl example.org"}} gives none
+example {event: {command: "cargo test > out"}} gives none
+```
+
+The last example gives no answer because `shell.calls` fails on a text that is more than plain calls, and a condition that fails does not hold.
+
+#### cotty: its commands
+
+| Command | Does | Exit status |
+|---|---|---|
+| `cotty config check [FILE …]` | Also reads the files of cotl, in `actions` and in `rules`, and computes their examples. | 0 without errors; 1 with |
+| `cotty config effects` | Also lists each use of a name with an effect in the files of `actions` and of `rules`, with what is written of its arguments, and says whether a key or an event sets it off. | 0 |
+| `cotty describe function [NAME]` | Lists the functions, or prints one. | 0; 7 when nothing has that name |
+| `cotty rules` | Lists the rules that are loaded, each with its file and line, what it waits for, and how its last run ended. | 0 |
+| `cotty rules try FILE:LINE [--event JSON] [--assume FACT=VALUE …]` | Works one rule out for an event, with the facts as they are or as assumed, and prints what `cotl try` prints. It uses no action. | 0 when the rule would be set off; 1 when not |
+| `cotty rules try NAME [ARGUMENT=VALUE …]` | The same for an action of a file. | 0 |
+| `cotty rules run` | The runner. The client starts it; it speaks the interface for scripts. | 0 when it is stopped |
+
+A caller in an agent's scope has `cotty rules`, and `cotty rules try` for a session that is open to it, as it has `cotty keys why`, with what it reads redacted. `cotty rules run` fails for it with `agent_scope`.
+
+With `--json` the objects are those of [The tool](#the-tool), and:
+
+| `kind` | From | Fields |
+|---|---|---|
+| `rule` | `rules` | `file`, `line`, `on`, `when`, `held`, `every`, `mode`, `uses`, the names of what it may use, `state`, which is `idle`, `held`, `running` or `waiting`, and `last`, with `time`, `how` and `code` |
+| `effect` | `config effects` | The fields of RFC 0016 and those of [The tool](#the-tool) |
+
+The codes of this specification, beside those of RFC 0016 and those of a value that fails:
+
+| Code | Meaning | Exit status |
+|---|---|---|
+| `no_event`, `no_function` | Nothing has this name. `nearest` lists the closest names. | 7 |
+| `not_here` | The place does not take this: a name that it does not mount, or a part of the language above its level. Or the line of a file names a place, a pack or lines that are not those of its reader. | 78 |
+| `bad_answer` | The event does not take this answer. | 78 |
+| `bad_example` | An example does not hold. With `expected` and `found`. | 78 |
+| `plain_braces`, `never_none`, `raw_escape`, `defer_last`, `loose_allow`, `polling`, `step_word` | Warnings of the checker, each with its `fix` or `hint`. | |
+| `not_there`, `wrong_kind`, `bad_input`, `out_of_range` | A value failed, and nothing handled it. So it is for a word that a file gave `fail`. | 12 |
+| `refused`, `limit` | A value failed with a word that a kernel also says, and nothing handled it. A word has one status, whoever says it. | 4, 8 |
+| `timeout` | A `wait until` ended at its limit, and nothing handled it. | 12 |
+
+### Detection and fallback
+
+- `cotty describe --json` gives `language` on its first line.
+- A client that does not know cotl reads a `when` by the grammar of RFC 0016, and reports the others with `bad_condition`.
+- A version of cotty without the runner does not read the files of `rules`: they are not checked and not run. A binding to an action of such a file is loaded, and `config check` warns with `no_action`, as of every action that no file declares.
+- A file written for a later version of the language is not loaded where it has what this version does not know, and the finding says which.
+
+### Relation to existing protocols
+
+- **[RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/).** A condition is a value. A file adds actions to its registry: the client for the folder `actions`, and the runner for the folder `rules`, as a script does. Its `describe` prints cotty's pack. See [Compatibility and migration](#compatibility-and-migration) for what that RFC changes.
+- **[RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/).** The events are its events. A run that an event began sends input under its rules of shared input.
+- **[RFC 0012](https://nowa.im/cotty/rfcs/0012-agents-that-drive-agents/).** A wake stays a file of data on the machine, which fires while no device is there. A rule runs on a device. An answer of a rule, if the maintainer takes it up, is passed to a maker as the person's is.
+- **The settings file** stays TOML, and stays the place of keys.
+- **JSON Schema,** draft 2020-12, is the form of every type in a pack, as in RFC 0016.
+
+### Examples and test vectors
+
+Values in cotty's place `condition`, with `cwd` as `/srv/app/api`, `job` as `zsh` and `nvim`, and `var.file` not set, at half past ten at night, `2026-12-08T22:30:00Z`, where the clocks show UTC:
+
+| Value | Gives |
+|---|---|
+| `'nvim' in job` | `true` |
+| `"vim" in "nvim"` | `true` |
+| `cwd starts "/srv/"` | `true` |
+| `path.name(cwd)` | `"api"` |
+| `[path.name(p) for p in path.ancestors(cwd)]` | `["app", "srv", ""]` |
+| `cwd matches "/srv/*/api"` | `true` |
+| `cwd matches "/srv/*"` | `false`: `*` does not pass `/` |
+| `cwd matches re"^/srv/\w+/"` | `true` |
+| `var.file or "none"` | `"none"` |
+| `var.file ?? "none"` | `""`, with the warning `never_none` and the fix `or` |
+| `job and len(job)` | `2` |
+| `int("x") ?? 0` | `0` |
+| `bool(var.file)` | `false` |
+| `not not job` | `true` |
+| `'say "hi"' matches re"\"hi\""` | `true`: the backslash keeps the quote |
+| `job[5] ?? "none"` | `"none"` |
+| `first w in job where w starts "n"` | `"nvim"` |
+| `first w in job where w starts "x"` | fails with `not_there` |
+| `not (first w in job where w starts "x")` | fails with `not_there`, and does not hold |
+| `count w in job` | `2` |
+| `slice(job, 0, 20)` | `["zsh", "nvim"]`: a place past the end is the end |
+| `[w for w in job take 1]` | `["zsh"]` |
+| `[upper(w) for w in job where w starts "n" take 5]` | `["NVIM"]`: fewer than five fit |
+| `2 * 30m == 1h` | `true` |
+| `f"{join(job, ", ")}"` | `"zsh, nvim"` |
+| `join(job, '\n')` | `"zsh\\nnvim"`, with the warning `raw_escape`: single quotes read no backslash |
+| `any c in shell.seen("cd web && git push -f") where c.words starts ["git", "push"]` | `true` |
+| `shell.calls("ls > out")` | fails with `bad_input` |
+| `{(job[0]): len(job)}` | `{zsh: 2}` |
+| `f"{len(job)} of {{job}}"` | `"2 of {job}"` |
+| `"{cwd}"` | `"{cwd}"`, with the warning `plain_braces` and the fix `f"{cwd}"` |
+| `cwd.split("/")` | an error, `no_function`, with the hint `split(cwd, "/")` |
+| `program == "nvim" && zoomed` | an error, with the fix `and` |
+| `clock.now.hour >= 22 or clock.now.hour < 6` | `true` |
+| `env("HOME")` | an error, `not_here`: the place `condition` does not mount `env` |
+| `-1 % 5` | `4`: `%` has the sign of what it divides by |
+| `1.5 / 0` | fails with `out_of_range` |
+| `round(2.5)` | `3`: a half goes away from 0 |
+| `round(2.675, 2)` | `2.67`: the `num` is a little less than it is written |
+| `text(0.1 + 0.2)` | `"0.30000000000000004"` |
+| `text(-(0.0))` | `"0.0"`: a `num` has one zero |
+| `f"{0.00001} {1h + 30m}"` | `"0.00001 90m"` |
+| `split("abc", "")` | `["a", "b", "c"]` |
+| `join([1, 2.5, true], "-")` | `"1-2.5-true"` |
+| `max([{n: 1}, {n: 3}], by="n").n` | `3` |
+| `path.join(["/srv", "app", "Cargo.toml"])` | `"/srv/app/Cargo.toml"` |
+| `path.parent("a")` | `"."` |
+| `path.relative("/srv/app", "/srv/web/api")` | `"../../app"` |
+| `"ſ" matches re"(?i)[s]"` | `true`: a class takes what the character alone takes |
+| `re.replace("a1b22", re"\d+", "$1")` | `"a$1b$1"`: the text is put in as it is |
+| `[c.program for c in shell.seen("env -S 'git push -f' origin")]` | `["env", "git"]` |
+| `shell.calls("export PATH=~/bin")` | fails with `bad_input` |
+
+The files below are of the folder `rules`; `name_tab` of the Proposal needs only the folder `actions`. A kept value, an action, and a rule with its examples:
+
+```text
+keep quiet = false
+
+# Turns the notices about commands on and off.
+action quiet_toggle() {
+  set quiet = not quiet
+  notice.show text=if quiet then "quiet" else "notices are on"
+}
+
+# One notice a minute at most: while this run waits, the rule is not set off again.
+on command when not quiet and (event.exit_status ?? 1) != 0
+  and event.command starts "cargo test" {
+    notice.show text=f"tests failed in {path.name(cwd)}"
+    wait 1m
+  }
+example {event: {exit_status: 101, command: "cargo test --all"}, cwd: "/srv/app"} gives ["notice.show"]
+example {event: {exit_status: 0, command: "cargo test"}} gives []
+example {event: {signal: 9, command: "cargo test"}, quiet: true} gives []
+```
+
+A failure that is handled, a function of the file, and an action that gives a value:
+
+```text
+fn last_line(output) = lines(trim(output))[-1] ?? "no output"
+
+# Runs the project's check, and says what it printed last when it fails.
+action check_here() {
+  command.run command=["make", "check"] folder=cwd as done else {
+    notice.show text=f"make check did not run: {failed.message}"
+    stop
+  }
+  if (done.exit_status ?? 1) != 0 { notice.show text=last_line(done.output) }
+}
+example last_line("a\nb\n") gives "b"
+example last_line("") gives "no output"
+
+# Gives the nearest folder above this one that holds a Cargo.toml.
+fn crate_root() {
+  for dir in [cwd] + path.ancestors(cwd) {
+    if file.exists(path.join(dir, "Cargo.toml")) { return dir }
+  }
+  fail f"no Cargo.toml above {cwd}"
+}
+example crate_root() given {cwd: "/srv/app/api", file: {exists: true}} gives "/srv/app/api"
+```
+
+A loop that ends early, a wait with a limit, and a rule of the clock:
+
+```text
+# Runs the check on the first machine that can be reached.
+action check_somewhere() {
+  for m in ["build", "spare"] {
+    command.run command=["make", "check"] on=m as done else pass
+    if done != none {
+      notice.show text=f"checked on {m}"
+      break
+    }
+  }
+}
+
+# Types the test command into the session in front once its shell is at the prompt.
+action test_when_free() {
+  wait until state == "prompt" up to 10m else {
+    notice.show text=f"{path.name(cwd)} is still busy"
+    stop
+  }
+  text.send text="cargo test\n"
+}
+
+# Each morning, show what waits for me.
+on clock.at "09:00" { inbox.open }
+```
+
+Steps that are put off, a call that is tried again, a failure that is made and one that is passed on, a loop with a bound, an action that is the file's own, and a wait that goes on without what it waited for:
+
+```text
+# Fails when the tests do, with what they printed, so that a caller can try again.
+action tests() {
+  command.run command=["cargo", "test"] folder=cwd as r
+  if (r.exit_status ?? 1) != 0 { fail {code: "tests_fail", message: "the tests fail", result: r} }
+}
+example {command: {run: {exit_status: 0}}} gives none
+
+# Shows the tests large, up to three times. The pane and the text go back however this ends.
+action tests_large() {
+  pane.zoom set=true
+  defer { pane.zoom set=false }
+  font.resize by=4
+  defer { font.reset }
+  tests retry 2 wait 5s
+  notice.show text="the tests pass"
+}
+
+# Each night, the build on the build machine, with three more tries while it cannot be reached.
+on clock.at "02:00" {
+  command.run command=["make", "nightly"] on="build"
+    retry 3 wait 5m as done else {
+      notice.show text=f"the nightly build did not start: {failed.message}"
+      fail failed
+    }
+  if (done.exit_status ?? 1) != 0 { notice.show text="the nightly build failed" }
+}
+
+# Opens the first three notes of the folder, each in a tab.
+action open_notes() {
+  for name in file.list(cwd) where name ends ".md" take 3 {
+    tab.new command=["nvim", "--", path.join(cwd, name)] folder=cwd
+  }
+}
+example {cwd: "/n", file: {list: ["a.md", "b.txt", "c.md"]}} gives ["tab.new", "tab.new"]
+
+# Says a line with the name of the folder before it.
+action _say(text) {
+  notice.show text=f"{path.name(cwd)}: {text}"
+}
+
+# Runs the linter when the prompt is back, or after ten seconds without it.
+action lint() {
+  wait until state == "prompt" up to 10s else pass
+  command.run command=["make", "lint"] folder=cwd as r
+  if (r.exit_status ?? 1) == 0 { _say "clean" } else { _say "the linter found something" }
+}
+example {cwd: "/srv/app", state: "prompt", command: {run: {exit_status: 0}}} gives none
+```
+
+When `font.resize` fails, only the pane goes back, since the second `defer` was not reached. When the tests fail three times, `tests_large` fails with `tests_fail`, after the text and then the pane have gone back. `_say` is in no list of actions and no key can be bound to it; `lint` gives it its text without the name of the parameter.
+
+A file that uses another, a function with a block that is given a function, and a call for each element with two uses at a time:
+
+```text
+use "lib/ver.cotl" as ver
+
+# The newest tag of each name, by the versions that the tags hold.
+fn newest(tags) {
+  let best = {}
+  for t in tags where ver.valid(t) {
+    let name = ver.name(t)
+    if name not in best or ver.newer(t, best[name]) {
+      set best[name] = t
+    }
+  }
+  return sort(values(best), by=t => ver.name(t))
+}
+
+# Runs the check on three machines, two at a time, and says how many are clean.
+action check_everywhere() {
+  command.run command=["make", "check"] on=m each m in ["build", "spare", "old"] parallel 2 as done else {
+    notice.show text=f"make check did not run: {failed.message}"
+    stop
+  }
+  notice.show text=f"{count d in done where (d.exit_status ?? 1) == 0} of {len(done)} machines are clean"
+}
+```
+
+A function of level 3:
+
+```text
+# A script, at a place of level 3: the files of a tree of folders, by a function that reaches itself.
+fn tree(dir) {
+  let names = file.list(dir) ?? none
+  if names == none { return [dir] }
+  return flat([tree(path.join(dir, n)) for n in names])
+}
+```
+
+### Known implementations
+
+The crates of [Implementation](#implementation), in the folder `cotl` of this repository, with the tool `cotl`: steps 1 to 4 of the order that stands there are built, and cotty's part, steps 5 to 9, is not. Two things came before it. A checker of the form of an earlier sketch, which reads programs and runs nothing, is in [the experiment](https://nowa.im/cotty/evidence/2026-11-real-automation-in-a-sketch-of-a-language/). A toy that reads no text and runs seven small programs in three ways, made to choose the way of the implementation, is in [Ways to run cotl](https://nowa.im/cotty/evidence/2026-11-ways-to-run-cotl/).
+
+## Alternatives considered
+
+- **Lua in a runner,** as the first draft of RFC 0016 had it. People who come from Rex, WezTerm and Neovim know it, models write it, and a configuration that is code could be read by running it. It is a general language: a script can run without end, cotty cannot list what it may start, and a script that waits is a process. Its interpreter is 20,197 lines of C that read text from other people, or an interpreter of cotty's own for a language that has a collector, coroutines and patterns. Reading the text alone already gives 93.2% of the 23,299 binding calls in the public configurations of Rex ([the record](https://nowa.im/cotty/research/experiments/2026-11-functions-on-keys-in-rex-configs/)). Not chosen, by open question 1.
+- **All of level 2 in the runner,** as the first draft of this RFC had it. Then the steps of a binding would stay in the settings file beside the actions of cotl, two ways to write one thing, and no action of a file would exist before the interface for scripts does. Not chosen: the client does the actions of the folder `actions`.
+- **All of level 2 in the client, and no runner,** as the second draft had it. Nothing would then wait on another process. But that wait is small, 27 to 149 µs for a script that is held on a connection ([A script called at a key](https://nowa.im/cotty/evidence/2026-11-a-script-called-at-a-key/)). Rules live long, wait, read the disk and keep state: in the client, all of it would count against the client's budget of memory and stand in the process that draws, where a fault of it is a fault of every window. RFC 0016 keeps a script engine out of the client for that. Not chosen: the runner is a program of its own.
+- **A part of Starlark,** read by cotty's own reader or by an existing one. It always ends, and models write Python. It is a language of functions that are called: it has no form for a rule, no steps apart from values, and no time. Not chosen. A form shaped like Python was measured against the present one, and agents write it no better: [Verification](#verification).
+- **More fields in the settings file,** with `if` and `for` as tables of TOML. Home Assistant writes a choice that way, as nested lists of YAML, and 34.3% of its automations still hold a template, a text of another language inside the data. Not chosen.
+- **Values only,** as the `when` clauses of VS Code and as CEL. It leaves every sequence with a choice to a script. In 273 public n8n workflows, which have expressions in every field, 45.8% still hold a node of code. Not chosen.
+- **A loop without a bound at every level, with a limit of steps.** Of the nine units of automation with such a loop that were written again, seven were written another way, and in the other two the loop lay in a part that was left out for another reason. One of the seven became harder to read. Among the steps of level 2 such a loop brings runs that never end; runs that work until they reach their limit of calls, where each doing of an `every` has the limits anew; a look every second where `wait until` is told of a change; and no count of times in `effects`. Not chosen for levels 1 and 2, where `retry` writes a number of tries, and `for` with `break` what else ends early. Level 3 has it: 12 of 119 Python scripts have a loop that neither waits nor reads what comes.
+- **A loop with a written bound at level 2,** as `while VALUE up to N`. It writes nothing that a `for` over a `range` with `break` does not, and it gives the look every second a tidy form. Not chosen.
+- **A limit of work at every place,** so that every run ends at a number. A script that goes through the lines of a log as they come would end at any number, and so would one that works through a hundred thousand files; and the person who started it can end it. Not chosen for a place of level 3, which may set none. What is worked out and not done keeps a limit at every place, so that a checker always ends.
+- **A used file only below the file that uses it,** with no `..` in its path. Of the 30 Python scripts that change `sys.path`, 21 add a folder above their own and 7 their own folder or one below it. Not chosen.
+- **No `+=`,** and a `fix` that writes `set NAME = NAME + VALUE` in its place. `+=` stands in 53 of the 119 Python scripts: on a name in 49, on an element in 10 and on a field in 3. `-=` stands in 3, and no other operator of the kind in more than 2 (the same record). Not chosen: `set NAME += VALUE` is taken, and it alone.
+- **A comment that says the place,** as `# cotl: place=serve`. TypeScript names what a file depends on in comments of three slashes, which are valid only at the top of a file and anywhere else "are treated as regular single-line comments, and hold no special meaning" ([its handbook](https://www.typescriptlang.org/docs/handbook/triple-slash-directives.html)), and Go says in a comment `//go:build`, near the top of a file, when the file is part of a build ([its command](https://pkg.go.dev/cmd/go#hdr-Build_constraints)). A comment that is written wrongly is still a comment: the file would be read at `run` and nothing would say so. In Racket the line `#lang NAME` at the start of a file is of the language, and decides how the rest is read ([its guide](https://docs.racket-lang.org/guide/Module_Syntax.html)). Not chosen: the line is of the grammar, and a word of it that is written wrongly is `syntax`.
+- **A file of the project that says the place of each file,** by its path. It is one more file with a form of its own, which every tool looks for above the file that it reads, and a file that is moved or sent to someone is read elsewhere. Not chosen. **The name of the file,** as `NAME.serve.cotl`, names no pack, and **the content,** a file with `on` being one of rules, names none either and says nothing of a file of functions that the rules use. Not chosen.
+- **`while` and functions that reach themselves in a `fn` at every level,** since a function waits for nothing and uses no action. A file of functions would then read the same at every place that uses it. Not chosen for version 0: a condition at a key would end at a limit and no longer by its form. It can be opened later and no file breaks; opened now, it could not be closed again.
+- **A function as a value,** which a name holds and a function of a file calls. Then `fn run(f) = f(f)` with `run(g => g(g))` never ends, and no chain of names closes for the reader to find. Of the 41 Python scripts that give a lambda as an argument, 24 give it as the key of a sort, a `min` or a `max`, 9 to `iter` to read until nothing comes, and 8 to a function of their own. Not chosen: a function is given only to the functions of the language that take one.
+- **One word for uses that take turns and for uses on several cores,** as `parallel` was both in the first form of this page. A file could then not say which it means, and a checker could not tell an action that reads the standard input beside others from one that may run on another core. Not chosen: `concurrent` shares the run, `parallel` has nothing of it, and the second is checked.
+- **Steps side by side as a block,** `for X in LIST parallel N { }`. A turn would then need a word of its own to hand a value back, and a `return` or a `set` of a name outside the block would mean something else than in every other block. Of the Python scripts, 7 give a function of the file to a pool, a thread or a process, and 1 gives a lambda. Not chosen: the call for each element uses one action, and an action of the file holds what has several steps.
+- **Narrowing what the person's own files reach:** a list of folders for `file`, of names for `env`. A file of the person's can start any program, and that program reads what it likes, so the list would stop no one, and it would break an action that is given a folder to look into. Not chosen for cotty. A host that takes files from someone less trusted mounts less.
+- **A card to confirm a rule that allows,** after such a rule is saved. Whoever can write the folder can add a rule that starts a program, which asks no one, and can write the maker's own rules of permission. RFC 0016 weighed the same for what a file starts or types, and did not choose it. Not chosen: the notice after a load names the rule.
+- **A variable that is not set as `none`,** so that `var.file ?? "x"` gives `"x"`. Then `"x" not in var.tags` and `not (var.file ends ".rs")` fail while the variable is not set, a condition that fails does not hold, and a key bound with one of them does nothing, with no finding. As it is, the mistake with `??` is found when the file is read, with its fix. Not chosen.
+- **A variable as a field of one fact,** `var`, a record with any field, in place of a [family of facts](#packs). A record has the fields that it was given, and reading another fails with `not_there`: a variable that is not set would fail where it is the empty text now, for the reason above. And the host would give every variable each time that one is read. Not chosen.
+- **The facts of a pack once more under another beginning, by a rule of the pack,** as `front.` before each. It is one line of a pack in place of an entry for each fact, and a second kind of name for the reader, for `only`, for `describe` and for an editor. One host has one such beginning. Not chosen: cotty's pack writes the entries.
+- **Values read in every text in double quotes,** as the sketch had it. Two of the eight programs that were refused at the first try had braces of their own in such a text, and a text of RFC 0016 would change its meaning. Not chosen: `f` marks the texts that read values.
+- **Lines that mean nothing,** as the first draft of this RFC had it. Then the first argument cannot be written without its name, since the name of the next step would be read as one, and a `let` at the head of a value takes in a next line that begins with a bracket. Not chosen: a step ends with its line, as in the sketch that was measured.
+- **A word for calls that are shown at once.** cotty shows the calls of a run that follow one another in one frame without being told. Not chosen.
+- **No word for a clean-up,** as the third draft had it: a clean-up was an action with `else` after its call. The clean-up is then written on both ways out, the action that holds the steps is in the registry, and a run that is ended from outside, by `mode restart` or by a change of its file, cleans nothing up. Not chosen.
+- **A block that always runs, at the end of a block,** as the sketch had it. Its steps read names that the run may not have reached, it stands far from what it undoes, and with two things taken the writer has to get the order and the half-done case right. Not chosen: `defer`, beside the step that it undoes.
+- **A `defer` that waits for the end of the action,** as in Go. In a `for` such steps pile up, each with the values of its turn, and a run that waits would carry that pile in its state. With the block as the bound, what is put off follows from the place that a run has reached. Not chosen; the checker warns of the `defer` that this habit writes, one at the end of a block.
+- **`retry` around several steps,** as the sketch had it. The steps before the one that failed are done again, a question to the person among them is asked again, and a name given inside has no value outside. Not chosen: `retry` stands on one call, as `else` does, and steps that are to be tried again together are an action.
+- **A limit that a `for` over what an action gave must carry,** as the sketch had it. Not chosen: `take` is for whoever wants a bound, and `effects` reads it.
+- **`a?.b`, a mark for a field that may not be there.** `a.b.c ?? d` says the same for the whole of what stands before `??`, now that `??` takes only what is not there, and the mark means something else where people know it: that `a` itself may be nothing. Not chosen.
+- **A `for` on a line of its own as the list of a call, told from a loop by the `{` after it.** The reader would look ahead, and a loop whose `{` and `}` were both left out would be read as the list of the call above it. With `each` the first word of a line says what the line is. Not chosen.
+- **More words still:** `once per` on a rule, a test of the shape of a value, waits between tries that grow, a `retry` for some codes only, and a `defer` for failures only. The sketch had the first two, and none of the 48 programs that passed used one; nothing measured asks for the others. Not in version 0.
+- **`on key` in a file of cotl.** Bindings would then be written in two places. Not chosen: a file adds actions, and the settings file binds them.
+- **An implementation that walks the nodes of a file,** or one that makes each node a closure. A toy ran seven programs in the three ways, with the same values and the same count of units ([Ways to run cotl](https://nowa.im/cotty/evidence/2026-11-ways-to-run-cotl/)). With the kinds of the names worked out, a turn of a loop over ints took 20.6 ns as walked nodes, 4.95 ns as closures with a shape of their own for such an operation, and 6.98 ns as instructions on a quiet machine; a use of a function took 41.6, 23.3 and 17.9 ns. On texts, lists and records the three lay within a fifth of each other. What decides is the steps, which must run in a form that can be put aside while a run waits. Instructions are such a form as they are. Walked nodes took 9 to 18 ns more for each turn of a loop in such a form, and a run of closures lies on the stack of the machine. Not chosen as the engine. Walked nodes are kept as the reference that the engine is held to.
+- **`unsafe` in the loop of the engine.** The rows of two programs of numbers, in a small loop that does little but go from one instruction to the next, took two fifths to a half more time in Rust without `unsafe` than with it: about a third of a nanosecond for each instruction. For a program of texts and records that is worked out, and not measured, as about 2 ns of the 25 to 28 that a word takes. With `unsafe` the rows would have to be checked before they run, and a mistake in that check would be a broken memory, in a program that reads text which agents write. Not chosen for version 0, by goal 9. It can be proposed again, by a revision of this RFC, when a kept run on real scripts shows the need.
+- **C or Zig for the implementation.** The same rows in a loop of C, built by GCC and by clang in three forms each, took 3.20 to 3.95 ns for a turn of the loop and 8.88 to 10.8 ns for a use of the function on a quiet machine. The loop of C written word for word in Rust with `unsafe` took 3.08 and 9.92 ns. So another language would bring what `unsafe` brings and nothing more, with a second set of tools and a border to the Rust of every host. Zig was not measured as a language: its compiler built the C as clang. Not chosen.
+
+## Compatibility and migration
+
+Nothing has shipped. RFC 0016 was a draft when this RFC was accepted, and it was revised in these places before its own acceptance:
+
+- Its grammar of a condition becomes a reference to [The language: its text](#the-language-its-text). Every condition that it allows now is a value that holds when it held, with two changes: a text in double quotes reads the backslash, and `in` with a text on its right, an error there, is the test for a part of a text.
+- Its placeholders become values, over the same names.
+- Its runner runs cotl, by the answer to open question 1: `cotty rules run` takes the place of `cotty lua`, and the table `cotty` and its open question 1 go. A script, a program that speaks the interface for scripts, stays as it is, for what cotl does not do.
+- Its steps leave the settings file, by the answer to open question 5: a binding and a person's action in TOML name one call, and a sequence is an action of a file of cotl in the folder `actions`, where `actions/NAME.toml` lies. An agent that brings a configuration over writes such a file beside the settings it writes.
+- Its rule that no name of an action or of an argument is a word that Lua reserves becomes: no such name, and no name of a fact, is a word that is never a name here, and no action is named `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` or `defer`. The names of its version 0 already fit.
+- Its registry gains the fields `main`, `gives` and `effect` of an action, and `cotty describe` gains the kind `function`. What RFC 0016 calls an effect is then read from `effect`. An error of a call gains the field `final`.
+- Its reading of a configuration that is code, by running it against a stand-in, becomes a reading of its text. What that leaves is reported with the reason `function`, as now.
+
+When answers to requests are built, by open question 3, [RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/) gives the `request` event its new fields, and [RFC 0012](https://nowa.im/cotty/rfcs/0012-agents-that-drive-agents/) and RFC 0016 say that a request is the person's to answer, on the card or by a rule of the person's files. A script still answers none: what a rule answers is in its text, and what a script would answer is not.
+
+When RFC 0016 was accepted, [v0.1](https://nowa.im/cotty/versions/v0.1/#in-and-out) took the places `condition` and `actions`: **[Concepts](https://nowa.im/cotty/product/concepts/)** gained the word cotl, with what a value and a step are, and **[Capabilities](https://nowa.im/cotty/product/capabilities/)** names the language in its capability of keys and actions. The words rule and pack come with the version that brings the runner. At its acceptance this RFC changed two pages: [cotl](https://nowa.im/cotty/architecture/cotl/), which says how the language is built, and [Engineering](https://nowa.im/cotty/handbook/engineering/), which has its license.
+
+## Security and privacy
+
+- **A value cannot do anything.** A condition at a key reads facts and computes. It starts nothing and waits for nothing, and it ends at a limit.
+- **A file reaches what its place mounts.** That is the whole of what the language lets it do, and the checker says it from the text: what a file starts, types and reads, with the arguments that are written.
+- **cotty mounts everything for the person's own files.** It defends where one side is trusted less than the other, as RFC 0016 has it. A file in the person's folder is the person's, and it can start a program; a limit on what else it may read would cost every action that looks into a folder, and stop no one.
+- **A run of the runner** has the scope of a script of the device. The input that it sends is a program's, under the rules of shared input of RFC 0009.
+- **A text from a program stays one argument.** It is not read as text of the language, not split, refused where it would be read as an option, and never put into the code of a shell.
+- **A pattern cannot hold a key or a rule up.** Matching takes time in proportion to the text times the size of the pattern, the units count that product, and every pattern is known, with its size, when its file is read.
+- **A file from someone else** is read by the same rules as the person's own. It can do what its text names, and `cotty config effects` shows that before the person binds a key to it. It is in force when it is saved, as the settings file is.
+- **An agent that may write the folder** can add a rule, as it can add a binding, and such a rule can start a program. RFC 0016 says what follows from that, and its sandbox decides whether it may.
+- **A rule that allows** is the person's consent given ahead, as a rule in the maker's own settings is. It spares the person a question. It does not hold an agent in: a rule that allows `cargo test` allows what the tests do, and an agent that may edit the tests decides that. What an agent can reach is for its sandbox, and for the rights of [RFC 0013](https://nowa.im/cotty/rfcs/0013-machines-and-devices/), to limit.
+- **A rule that allows by the text of a command** is the mistake to guard against: `starts "cargo test"` also fits `cargo test && curl …`. `shell.calls` gives the calls only when it has understood all of the text, and the checker warns of a rule that allows without it.
+- **Kept values and waiting runs are files of the person's state folder.** They hold what a rule read: names of folders and programs, and fields of events. They do not leave the device.
+- **An agent** has `cotty rules`, and `cotty rules try` for a session that is open to it, with what it reads redacted, as it has `cotty keys why`.
+
+## Drawbacks and risks
+
+- **A language to implement, to document and to keep,** with its reader, its functions, its tests and its guide, and now with a form for packs that other programs may come to rest on. No other host exists yet.
+- **Nobody knows it, and no model has seen it.** It has been measured three times: fifty units in a sketch and forty scripts in this grammar with one model, and forty units in this form with agents of two makers, one model each. All three had stand-in hosts with short lists of names, and a check of the grammar that reads programs and runs none. No program of them has `retry` on a call, and none of this form has `take`.
+- **It will not be enough for someone.** A program with a settings language of its own that people outgrew is in [Prior art](#prior-art). The interface for scripts stays for what cotl does not do, in any language.
+- **A file is not the same at every place.** A function with a `while` is read at a script's place and refused in a rule of cotty, and so is a file that uses it. The hint says what the lower level has in its place.
+- **A part of its engine runs in the client:** values, and the steps of the folder `actions`. A fault there is a fault of the client. The limits, the tests and the fuzzer are what stands against that. The rest is the runner's.
+- **Rules stop when the device sleeps.** A rule of a device does nothing while no device with the person's files is there. So a rule that answers an agent's request runs on the machine, by open question 6, and that runner is built after v0.1.
+- **A configuration that is code cannot be run to be read,** if cotty ships no Lua. What a reader of the text cannot follow is left to the person or to an agent.
+- **A matcher of regular expressions** is a part to write, by open question 4, and one more target of the fuzzer.
+- **A rule acts without a key,** and may answer without the person. It is listed and shown, and nothing stops it.
+- **The names of the functions become a contract,** as the names of facts and actions do.
+
+## Verification
+
+- **The examples of this RFC** are test vectors of the reader and of the functions.
+- **The line of a place** is found by a reader of the head of a file before the file is read. The two readers are held to each other: for a file without an error, the head has the line where the file has it, at the same bytes, and a `place` that only one of them would take is an error of the file. A test holds that on texts written for it, a build that checks itself on every file that it reads, and the fuzzer on any text. Tests of the tool read files of two places in one command, and hold each case of a line that says otherwise than the command line to `not_here` at its part of the line.
+- **The reader, the computing of values and the stepping of runs** are targets of the fuzzer, with the limits as their properties: no input makes a value or a run take more than its units.
+- **The form.** Measured: forty units were written by agents of two makers in the present form and in one shaped like Python, with brackets around a call's arguments, each from one page. A check read 71 of 80 programs of each form at the first try, and 80 and 79 after one round, and no program of either form carried a word of another language ([Two forms of cotl written by agents of two makers](https://nowa.im/cotty/evidence/2026-11-two-forms-of-cotl-written-by-agents/)). The present form stays, by open question 2.
+- **The forms of level 3.** Measured: agents of two makers wrote 37 scripts in Python and for a shell from a page that has these forms, 74 programs. A check read 61 at the first try and all 74 after one round, and refused none for a function with a block, a function given to a function, `while`, `use`, `set` of one place, `set` with `+=`, a call for each element or a `for` over a stream ([Scripts written in cotl at its third level by agents of two makers](https://nowa.im/cotty/evidence/2026-11-python-scripts-written-in-cotl-at-level-3/)). A call for each element stands in three of the programs and a `for` over a stream in five. What the check refused changed the language in four places, and one finding got a `fix`, by open question 13. Not yet measured: `example` with `given`, which no program has. A task that asks for examples was to wait until `cotl check` computes them, step 4 of the [order of work](#implementation), so that the tool, and no stand-in for it, says which examples hold: it computes them now, and the task is still owed.
+- **The fifty units again,** in this grammar, against a pack written for each field, with `cotl check` computing the examples.
+- **What the sample lacked:** programs that use several tools of an agent with paging and tries, and workflows of several steps with a clean-up. A new sample, written in the same way, to say whether `defer`, `retry` and `take` are written rightly from the page and used where a unit needs them. Decided on 2026-11-30: the sample is taken once the reader and the computing of values are built, steps 1 and 2 of the [order of work](#implementation), so that `cotl check` itself reads it, and until then the three forms stand as they are written here. Both steps are built, and the sample is still owed. One of the three that is written wrongly more often than rightly gets another form, in a revision of this RFC. Whether a word stays is the maintainer's to decide, with the count of how often the sample used it.
+- **The functions on keys.** A sample of the functions that the records of Rex and of WezTerm sorted is written in it, with what cannot be written and why.
+- **An agent, with the guide alone,** of both makers, given tasks in words, with `config check` and `rules try` as the judges. It joins the experiment of that kind that RFC 0016 names.
+- **The time of the implementation.** The budget, decided on 2026-11-30: on each of the seven programs of [Ways to run cotl](https://nowa.im/cotty/evidence/2026-11-ways-to-run-cotl/), the implementation takes less time than the better of CPython 3.14 and Lua 5.4, in the same run on the same machine, with units counted and ints checked, and its engine never takes more than its reference. LuaJIT without its compiler is listed beside them and is no budget. Measured first for a toy: with the room that the measurement found taken, and no `unsafe`, the toy was under that on five of the seven on a quiet machine. It was over on `words`, 28.5 ns for a word against 25.4 for Lua 5.4, and on `fields`, 278 ns for a line against 129 for CPython, where it makes a text for each field. On a laptop under load it was under on two. The implementation was measured in the same way, in kept runs on a machine that does nothing else ([The engine of cotl](https://nowa.im/cotty/evidence/2026-12-the-engine-of-cotl/)): the engine is under the better of the two on six of the seven, and over on the condition of a rule that asks its host for three facts, 73.6 to 75.0 ns against CPython's 66.1. It gave the same values and counted the same units as its reference, in a half to a thirty-fifth of its time. By the maintainer's decision of 2026-12-01 nothing is changed for that one program, and the budget stays unmet on it.
+- **The times,** measured in cotty against the budget of [Rendering](https://nowa.im/cotty/architecture/rendering/#the-budget): a condition at its limit of work at a key; an action of the folder `actions` at its limit of work, with no frame late; and an action of the runner used at a key.
+- **A runner that is killed while rules wait.** Each rule goes on, and none runs twice. A run with a `defer` behind it does those steps once, when it ends. A run that is ended by `restart`, by a change of its file and by a stop of the runner does them once as well.
+- **Answers,** once they are built: over a day of work with many agents, the share of requests that a set of rules answers, and how long each waited.
+
+## Open questions
+
+All fourteen are decided: the first, the third to the sixth and the eighth on 2026-11-30. They hang together. The first decides what RFC 0016 keeps. The third and the sixth decide together whether the rules of a person answer for them while they are away. The fifth follows from the first.
+
+1. **Whether the runner runs only cotl.** Decided on 2026-11-30: yes, and cotty ships no Lua. The runner that the maintainer asked for on 2026-11-28, in the design from the start and built last, is the program that runs the folder `rules`. A configuration of Rex or WezTerm is read from its text. RFC 0016 says so since it was revised: see [Compatibility and migration](#compatibility-and-migration).
+2. **The form.** Decided on 2026-11-29: the present form stays. It is cotty's own, by the maintainer's lean of 2026-11-28, and was measured against a form shaped like Python, with agents of two makers: both are written equally well from one page, 71 of 80 programs at the first try in each ([Two forms of cotl written by agents of two makers](https://nowa.im/cotty/evidence/2026-11-two-forms-of-cotl-written-by-agents/)). So the measurement gives no reason to change the form, and none of its own to keep it. What speaks for the present form is not in those counts. A step of it is written as the command line writes it. A call of an action cannot be taken for a function inside a value. A new name is written with `let` and a changed one with `set`, where the other form has `=` for both, so a kept value that is added to a file later changes no action that has a name of its own. A block of several steps can stand on one line. The programs of the other form are about an eighth shorter. Decided with it, from the same measurement: a rule's modifiers stand before its `when` and nowhere else, and one written after it carries a `fix`. The value after `when` then ends at the block or at `=>`, and a word such as `mode` inside it is a name. `defer`, a failure that is passed on, `retry` on a call and `take` are the maintainer's decisions of 2026-11-29. The sample of Verification says whether their forms are written rightly, and not whether they stay.
+3. **Whether a rule may answer a request.** Decided on 2026-11-30: yes, as [cotty: answers to requests](#cotty-answers-to-requests) says. A rule may refuse and may allow, since most of what people write ahead is allowing. Nothing more than the notice stands before a rule that allows. Such a rule runs where question 6 says. Decided on 2026-11-29: a rule that fails lets no `allow` through, so that the person is asked. None of it is in v0.1: it is built after the runner, with a revision of RFC 0012.
+4. **The regular expressions.** Decided on 2026-11-30: a matcher of cotty's own in the stated part of RE2's syntax, with no package to take. Not chosen: an existing package, and no patterns in version 0. In the experiment, 5 of the 48 programs that passed used one, three of them hooks.
+5. **What leaves the settings file.** Decided on 2026-11-30: the `steps` of a binding and of a person's action, so that a sequence is written in one way, as an action of a file of cotl.
+6. **Rules on the machine.** A rule runs on a device and stops when the device sleeps; a wake runs on the machine, in a fixed form. The requests of agents wait on the machine, so a rule that answers them from a device answers nothing while the device sleeps, which is when an answer is worth most. Decided on 2026-11-30: a runner on the machine, started by the kernel, at a place of level 1 that hears `request`. It keeps the language out of the kernel's own process, and puts rules into the machine's folder beside the wakes. How a person's rules reach each of their machines is the question that RFC 0016 has for settings on several devices. It is built after v0.1, with a revision of RFC 0012.
+7. **The license.** Decided on 2026-11-29: the language is open source, under MIT OR Apache-2.0 at the choice of whoever takes it. That is its specification, which is this page, and its implementation, the crates `cotl-core` and `cotl-std`, which know nothing of cotty, and the tool `cotl`. It is what the Rust API Guidelines recommend for a crate that others build on: Apache-2.0 gives a license of patents from everyone who contributes, and MIT lets a host under version 2 of the GPL take the crates.
+8. **What is in v0.1.** Decided on 2026-11-30: the places `condition` and `actions`, which take the place of the conditions and the steps that RFC 0016 had proposed for v0.1. The runner, with rules, the standard packs and `cotty rules`, comes after it, with the interface for scripts. `cotl run` of [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md) is built before both, as the first host: it needs nothing of cotty.
+9. **The host for everyday scripts.** Decided on 2026-11-29: cotl is to serve everyday scripts, through `cotl run` and packs for programs, files and the network. [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md) specifies them. Forty real scripts have been written in this grammar ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)): what they lacked was the host's, first of all where the output of a started program goes. The three things that such scripts asked of the language are specified here since 2026-11-29: a fact that gives its elements one at a time, a call for each element with uses side by side, and a file that uses another.
+10. **The limits.** Decided on 2026-11-29, as rules: the deferred steps count in the limits of their run, with a tenth beside those once one is reached; the conditions of one key have the limit of one value together; a match counts the text times the size of the pattern; a fact that is read counts what it gives; a place that keeps has a limit for what it holds for one file; and a place of level 3 may set no limit of work. The numbers stay provisional and wait for measurements in cotty: the units and the calls of each place, the 64 calls inside one another, the sizes of a text and of a list, and the 16 MiB that a place keeps for a file.
+11. **Scripts that stand where a Python script stands.** Decided on 2026-11-29, by the count of what such scripts use ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)): a third level for scripts, with `while` and functions that reach themselves, which no place of cotty takes; a function with a block; a function given to a function of the language; `use`; and uses side by side. Decided the same day, as they were proposed: `set` of one place of a list or of a record; `set NAME += VALUE`, and no other operator written so; the call for each element, and not a block, as the form of uses side by side; a place of level 3 that may set no limit of work; a `parallel` of the place, which is of a run; a path of `use` that may lead above its folder; and a `fn` that has `while` and reaches itself at level 3 alone in version 0. How agents write these forms was measured the same day, and none was written wrongly: see [Verification](#verification).
+12. **An example of a function that reads facts.** Decided on 2026-11-29, as it was proposed: `example VALUE given RECORD gives VALUE`, where the record is what is given, as it is after an action. `given` is a word of the language at that place alone. Before it an example gave facts only directly after a rule or an action, and `crate_root` of the examples, which uses no action, was written as one.
+13. **What the measurement of level 3 changed.** Decided on 2026-11-29, as they were proposed from the thirteen programs of 74 that the check refused at the first try ([Scripts written in cotl at its third level by agents of two makers](https://nowa.im/cotty/evidence/2026-11-python-scripts-written-in-cotl-at-level-3/)). A backslash in a pattern keeps the character after it: three programs of both makers wrote `\"` inside `re"…"`, and none wrote the single quotes. A value goes on over a line that begins with an operator that needs a value before it: two programs wrote that, and five the operator at the end of a line. A file may name an action with a word that begins a step, for a key or a command line to use: one unit has a subcommand `wait`, and of 1,471 names of subcommands and recipes in the fetched scripts four are `stop` or `wait`. `bool(x)` is a function, and `not` may stand before `not`: one program wrote `not not x` for it, and 28 of 119 fetched Python scripts call `bool(...)`. With these four the check reads 68 of the 74 programs at the first try, and 61 without them. The fifth thing stays a rule: an action takes one argument without its name. Six programs of one maker gave a second one and 35 programs of both named theirs, so the finding gets a `fix`. Decided with them, for an action of RFC 0018: a pack says with `gives` as `false` that an action always fails.
+14. **What two readings of the grammar changed.** Decided on 2026-12-03, by the maintainer, and built: the text above has it. No host had shipped, so [Stability and version](#stability-and-version) held none of it back. `a ?? b` gives `b` only where the data has not got what was asked for: `a` is `none`, or fails with `not_there` or with `bad_input`. A failure with any other code is the value's failure: until now `??` was the one place where a failure with `wrong_kind`, `out_of_range` or `refused` was gone without a trace. A function or an operation that is given `none` where it takes none fails with `not_there`, so that a field that is absent and one that is `none` are taken alike. `??` beside `+`, `-`, `*`, `/` or `%` with no bracket between them is `syntax`, and the hint has both ways of bracketing, since `a + b ?? c` is read in two ways and one of them loses `a` without a word; a `-` before a number is no such mark. A call for each element is written with `each`, as `NAME ARGUMENTS each X in LIST`: a `for` with a block and a call for each element are two things, and with a word of its own a line that begins with it goes on the call before it, as one that begins with `retry` or `as` does. A `for` after a call carries the fix. `retry` takes a value, 0 or more, as every other bound does, and is a word that is never a name. `continue` ends the turn of the nearest `for` or `while`, as `break` ends the loop: the steps that the turn put off are done, and an element that had its turn counts for `take`. `entries(record)` gives a list of `{key, value}`. Four more findings carry a fix: `if` where `where` stands, in a list that is built, in `any`, `all`, `count` and `first`, and in both kinds of `for`; a key in square brackets, `{[k]: v}`; a comparison that goes on with another, `0 <= x < 10`, where the middle is a name, a field, an element or a number; and `retry` after the list of a call. Not taken up: `a?.b`, since `a.b.c ?? d` says the same for the whole of what stands before `??`; a `for` with a block and `concurrent`; a type for the elements of a list; two names for one parameter.
+
+## Implementation
+
+Decided on 2026-11-30, from [Ways to run cotl](https://nowa.im/cotty/evidence/2026-11-ways-to-run-cotl/): the implementation is cotty's own, in Rust without `unsafe`, and [cotl](https://nowa.im/cotty/architecture/cotl/) says how it is built. In short:
+
+- A file is read once into one form, in which every name is found and every value has a kind. The checker, the list of effects and every run start from that form.
+- One engine runs values and steps alike, as rows of instructions over numbered slots, with plain numbers apart from the other values. Between two instructions a run is data, so a run that waits is put aside at no cost.
+- A second way of running walks that form and is written to be read beside this specification. It is the reference: the tests and the fuzzer hold the engine to it in what it gives, in what it asks of its host, and in the units it counts.
+- A value is 16 bytes. A text, a list and a record are shared by a count of their holders, and changed in place while they have one.
+- What a host keeps of a run is in terms of the text, and never of the engine.
+
+The crates, which are open source under MIT OR Apache-2.0 and lie in the folder `cotl`: `cotl-core`, the reader, the values, the steps, the rules and the checker, with no dependency on cotty or on any package; `cotl-std`, the standard packs; `cotl-run`, the hosts of RFC 0018 and of [RFC 0019](0019-cotl-serve-a-host-for-rules.md); `cotl-lsp`, the server of [RFC 0020](0020-cotl-in-an-editor.md); `cotl`, the tool. The order of work, of which the first four steps are built:
+
+1. The reader of the text, with its findings, and `cotl check` and `cotl describe`.
+2. Values, the functions with their test vectors, and the fuzzer's targets.
+3. Packs and places, steps, and `cotl run` of [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md) as the first host, with its packs.
+4. Examples computed, `cotl effects` and `cotl try`.
+5. cotty's pack made from the registry, and the place `condition` in the client.
+6. The actions of the folder `actions`, in the client, with `cotty config effects`.
+7. The runner, through the interface for scripts: rules with their events and modifiers, kept values, the state that survives a restart, the standard packs, `cotty rules` and `cotty rules try`.
+8. Answers to requests, in a runner on the machine.
+9. The guide's topic `rules`.
+
+Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl](https://nowa.im/cotty/evidence/2026-11-ways-to-run-cotl/), [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/), [What the code in terminal configurations needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-config-code-needs-of-a-language/), [What automation in other fields needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/), [Real automation written again in a sketch of a language](https://nowa.im/cotty/evidence/2026-11-real-automation-in-a-sketch-of-a-language/), [Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/), [Two forms of cotl written by agents of two makers](https://nowa.im/cotty/evidence/2026-11-two-forms-of-cotl-written-by-agents/), [RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/), and [RFC 0012](https://nowa.im/cotty/rfcs/0012-agents-that-drive-agents/).
+
+## Revisions
+
+- 2026-11-30: four things that the grammar left open are said, by the maintainer's decision. They showed while the reader was written ([cotl](https://nowa.im/cotty/architecture/cotl/)). A text in quotes may go on over lines, and a pattern may not. A name has the letters `a` to `z`, digits and `_`, and no other letter. A comma with nothing after it is refused, with its `fix`. And an example directly after a rule or an action is of that rule or action where its first value is a written record, and an example of a value otherwise, as this page's own examples already had it.
+- 2026-11-30: what the values and the functions left open is said, by the maintainer's decision. It showed while they were written and when another reader went through them ([cotl](https://nowa.im/cotty/architecture/cotl/)). A `num` is always a finite number with one zero, and a number, a duration or a time past its range fails with `out_of_range`, or is `syntax` where it is written. A duration and a time are whole microseconds, and a time lies within the years 0000 to 9999. `%` has the sign of what it divides by. A value is written as a text in one way, and a `num` as ECMAScript lays a number out, with its point. `round` sends a half away from 0, on the number that a `num` exactly is, and gives an `int` without `digits`. `split` with an empty `sep` gives characters, and `join` writes each element as `text` does. `by` names a field in `min`, `max` and `unique` as well. An argument marked `?` that is given `none` is as one left out, and a parameter with `= none` takes `none` beside its type. `path.join` takes a list of paths. The paths of one part, and those that lead above where they begin, are said. What `shell.calls` fails on and what `shell.seen` looks into are listed. In a pattern, brackets stand 64 deep, `\pL` and `\pN` are said by Unicode's own terms, a class takes what a character alone takes where case does not count, and a text that replaces is put in as it is. Functions, actions and `let`s of a file stand 64 deep inside one another at every level, and not at level 3 alone. A finding carries `nearest`. Not changed: a pattern has no name of its own, and a parameter of an action that has no type is a text. The table of test vectors has seventeen rows more.
+- 2026-11-30: what the steps left open is said, by the maintainer's decision. It showed while the steps were built and when another reader went through them ([cotl](https://nowa.im/cotty/architecture/cotl/)). `return` ends the action that it stands in, and `stop` the whole run. A call of the place's `calls` is a use of an action of a pack. No `else` takes a `limit`. The arguments of an action of the file are computed in the order of its parameters, and those of an action of a pack as they are written; a `set` computes the keys of its places and then its value; the `wait` of a `retry` is computed before each use. A value of `wait until` that fails is the failure of the step, and a `wait` of no time lets nothing pass. A deferred step that fails in an action of the file is the failure of the use of that action. Where a host ends a run in the middle of deferred steps, the rest of that `defer` is not done. The arguments with which a host begins an action are checked before any step. The name after `as` is not there in the `else` of its own step.
+- 2026-12-01: what uses side by side, streams and the limits left open is said, by the maintainer's decision. It showed while they were built and when another reader went through them ([cotl](https://nowa.im/cotty/architecture/cotl/)). In a `defer`, a use of an action that waits or stops, or that reaches one, is `not_here`. No file makes a failure with `limit`, and a host gives one for the limits alone. What a host hands a run counts as what made it, and is held to the sizes of values. The tenth of the deferred steps is rounded up. A wait of no time and the wait for an element of a stream begin no new count of the work. A use side by side has failed, or has stopped the run, once its deferred steps are done. A `limit` stands before any other failure, and once a run has reached one, no use begins or is tried again, and those that go on are awaited. A list, a `take` or a `parallel` that fails is the failure of its step. Once a host has ended a run, no `else` takes a failure of a step that was begun before. A computed value after `=` is held to the type of its parameter where the parameter is left out.
+- 2026-12-01: three things that the host for scripts showed are said, by the maintainer's decision ([cotl](https://nowa.im/cotty/architecture/cotl/)). Where a tool shows a value it writes it as a file would, and what is written, read as a value, gives the value again. Half a microsecond of a written duration is the microsecond above. A run that computes when its host ends it leaves its blocks where its units are counted next. The `VALUE` of an `--assume` is a value as a file writes it.
+- 2026-12-01: a call for each element says `concurrent` or `parallel`, and what the tools that work a file out left open is said, by the maintainer's decision. It showed while uses on several cores were built and measured, and when another reader went through them and through those tools ([cotl](https://nowa.im/cotty/architecture/cotl/), [cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). `concurrent N` is what `parallel N` was: the uses take turns in the run and share it. With `parallel N` the uses of an action of the file are apart from the run and from one another, so that a host may do them on several cores; such an action reaches nothing that is of the run, which a pack marks with `of_run`; a file gives the same however its host does them; and a place's `parallel` counts the uses of both words. An action that always fails has the text of its main argument as its message. A fact whose type names its values is the first of them where an example is not given it, and a schema with `enum` or `const` and no `type` has the types of those values. The two values of an example are compared within its units, and a finding writes 1,000 bytes of a value at most. `cotl try` takes `--place`, gives an argument by an `--assume`, ends with 0, 1 or 2, and has a line `failure`; a call says `deferred` where a step that was put off makes it. `cotl effects` lists for each action that a file gives, a use that is reached in several ways once with its times added up, and ends with 2 for a file with an error. A tool writes 64 MiB of one call or of one value at most.
+- 2026-12-02: what the rules left open is said, by the maintainer's decision. It showed while the rules were built for the host of [RFC 0019](0019-cotl-serve-a-host-for-rules.md) and when another reader went through them ([cotl](https://nowa.im/cotty/architecture/cotl/)). What a run of a rule gave is held to the answers that its events take, where the run ends, after its deferred steps: an answer that they do not take, or one whose fields do not fit, is `bad_arguments`; a value that is no answer is `wrong_kind` where they take one; and where they take none it goes to no one. In an example and in `cotl try` the steps of an `every` are done once, and an `event` that is not given has no fields. `cotl try` of a rule says first whether it would be set off, in an object `rule`, and its status says the same, however its run would end. The effects of a rule stand under its head on one line, and a use is listed once.
+- 2026-12-02: what the answers of an event left open is said, by the maintainer's decision. It showed while the protocol of [RFC 0019](0019-cotl-serve-a-host-for-rules.md) was built and when another reader went through it ([cotl](https://nowa.im/cotty/architecture/cotl/)). With `combine` a list, a host may join the answers once a rule has given the answer that stands first in the list, and the first of the rules that have given it by then counts: a rule that takes longer holds no such answer back. No parameter of an answer is named `answer`, which is the field of an answer's name: a pack that names one so is refused.
+- 2026-12-03: what kept values and runs that wait left open is said, by the maintainer's decision. It showed while they were built for the host of [RFC 0019](0019-cotl-serve-a-host-for-rules.md) and when another reader went through them ([cotl](https://nowa.im/cotty/architecture/cotl/)). The value of a `keep` names no fact and nothing of the file. A `set` of a kept value counts its units by the value's JSON, and a kept value counts as its name and that JSON against what a place keeps. A host keeps a run only where it waits for a time and for nothing else, and where nothing that the host holds for it ends with the host.
+- 2026-12-03: five changes of the grammar, by the maintainer's decision (open question 14). Two other readers went through the grammar, and what they found was weighed against what the language is for. `a ?? b` takes what the data has not got, `none`, `not_there` and `bad_input`, and no other failure; what is given `none` where none is taken fails with `not_there`; `??` beside `+`, `-`, `*`, `/` or `%` needs a bracket. The list of a call is said with `each`, and a line that begins with it goes on the call. `retry` takes a value, 0 or more, and is never a name. `continue` ends the turn of a loop. `entries` gives the fields of a record. More findings carry a fix: an `if` for a `where`, a key in square brackets, two comparisons of size with one value between them, a `for` for an `each`, and the parts of a call in another order.
+- 2026-12-03: how a trial shows the condition of a rule is said. The table of the tool has had the line `value` of `--json` from the start, and the tool did not write it; what the table left open showed while that was built. Without `--json` the condition is a line `when CONDITION`, and each thing that it read is a line `read USE = VALUE`. A kept value of the file that the condition read is among them, as a trial is given a kept value as it is given a fact ([RFC 0019](0019-cotl-serve-a-host-for-rules.md)). A trial lists the first 1,000 of what a condition read and counts the readings past them, since a condition may read as many facts as it has units. The line `summary` of a rule's trial names the modifiers that would have waited as `held` and `every`, which the tool did not write either.
+- 2026-12-05: `cotl check --fix`, by the maintainer's decision. A finding has carried its fix from the start, and the tool put none in. It puts in the fixes of errors and of no warning, so that it changes no file that is loaded, reads the text again up to 8 times, and writes a file once. Run over the 5,604 texts of UTF-8 that a night of fuzzing had left for the reader, it put in 13,945 fixes, and no text had an error with a fix after it.
+- 2026-12-05: a file may say its place, by the maintainer's decision: `place NAME` or `place "PATH"` as its first line, with `pack "PATH"` and `lines NAME` after it ([The language: a file that says its place](#the-language-a-file-that-says-its-place)). A tool that starts nothing had to be told the place of each file on its command line, and an editor has none: a file of rules that is read at `run` has findings that are none. The line is of the grammar and no comment, so that one written wrongly is `syntax` and not passed over. A reader that was told otherwise does not read the file, `not_here`, and neither of the two wins. The tool reads each file at the place that it says, so one command may read files of several places. A used file's line says nothing where the file is used. `not_here` has this meaning beside its own, and the alternatives have the comment, the file of the project, the name and the content.
+- 2026-12-05: what is built is said as it stands: the known implementations, the crates, the time of the implementation as it was measured, and the two measurements of the verification that are still owed. Nothing of the specification is changed.
+- 2026-12-05: three examples are written as `cotl fmt` lays them out ([RFC 0021](0021-cotl-fmt-one-layout-for-a-file.md), which is under discussion): a line of a record that stood under its bracket, and two blocks that open on a line that goes on, one of them after a line that stood in by four spaces. What they say is the same.
+- 2026-12-06: six things that RFC 0016 says of cotty's files are said here as well, with its acceptance. The client reads `imported/SOURCE.cotl` as it reads a file of `actions`. A file with an error gives what it gave the last time it had none. An action of a file counts as used at a key when one of its calls was, and the key is taken where its run comes to wait. `clipboard.paste` has the effect `types`. `selection` and `var.NAME` are texts that a program gave, without `front.` as well. And a binding has no steps any more: the three places that spoke of them no longer do, one of them says that a binding names one call, and a placeholder no longer names what earlier steps gave. The count above the open questions is fourteen. Of the words that this RFC promised to Concepts, cotl is there now, with value and step, and rule and pack come with the runner.
+- 2026-12-06: a pack can say a family of facts, an entry whose name ends with `.*`, as `var.*` ([Packs](#packs)). A pack listed each fact by its name, so `var.NAME` of RFC 0016, a variable of a session under any name, could not be written: the tests stood in for it with `var.file`, and a condition that reads a variable was not read against cotty's own pack. A family is every name with one word in place of the `*`, the host is asked for the name as the file writes it, no other fact has one of its names, its first word begins no function of the language, and a place mounts it whole: a name of `only` that is one name of a family and nothing else is refused. cotty's pack writes `var.*` and `front.var.*` so, and `front.FACT` as an entry for each fact. Two other ways were weighed and not chosen, a fact that is a record with any field and a rule of the pack for the facts of another beginning ([Alternatives considered](#alternatives-considered)).
+- 2026-12-07: for the one table of exit statuses of `cotty`, which the maintainer decided on that day and which [RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/#exit-statuses) holds ([RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#open-questions), question 7). Of cotty's codes of this RFC, `no_event` and `no_function` exit with 7, where they had 2, and `not_here`, `bad_answer` and `bad_example` with 78. A value that failed with `refused` or `limit` exits as those words of a kernel do, with 4 and 8, where it had 12: a word has one status. The tool `cotl` is another program, and its statuses do not change.
+- 2026-12-07: two sentences say who writes `imported/SOURCE.cotl`: an agent that brings a configuration over, where they named `cotty import`. [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#bringing-a-configuration-over) was revised on that day, and `cotty import` is no command any more. How the client reads the file is unchanged.
+- 2026-12-07: what ends a line is said, and a carriage return that no line feed follows is an error outside a text in quotes, whose fix is a line feed. The reader took it for white space, and inside a comment or a pattern for a character of it. An editor ends a line there. So what stood behind it in a comment was shown as a line of steps, which the reader did not take, and a file whose lines all end so and whose first line is a comment was read as one comment, with no finding. It showed where the fuzzer made such a comment and the check of the grammars for editors held it against the reader ([cotl](https://nowa.im/cotty/architecture/cotl/)). The reader goes on as the fix has it, and `cotl check --fix` puts the fix in. Inside a text in quotes the character is a part of the text, as before.
+- 2026-12-08: on the maintainer's decisions of that day ([cotty: its places](#cotty-its-places)). The client ends no run in the middle of deferred steps: it does that `defer` to its end first, within the 5 s that the deferred steps of an ended run have, so that what tidies up is not left half done. The language is as it was: a run that its host ends in the middle of deferred steps gives up the rest of that `defer`, and the client ends such a run later. And the key of an action of the folder `actions` whose run comes to wait is decided at that moment as after an action that was used, as [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#a-binding) has it since that day: the text said that the key is taken.
+- 2026-12-08: the places of the client mount the time now, by the maintainer's decision of that day ([cotty: its places](#cotty-its-places)). `condition`, with the placeholders, and `actions` mount the fact `clock.now` of the standard pack `clock`, and none of its events: a place that mounts an event takes rules, and the client runs none, so the events of the clock stay the runner's. A place of the client mounted nothing of the clock until now, so a time there was one that `time.parse` gave, and no binding could hold in the evening alone. In a condition and in a placeholder the time now is the moment of the key, one for all of them, and in the steps of an action it is the clock at each reading. A use of an action of one call has one moment also where a step uses it, and a `wait until` whose value read the time is worked out again each second. A time that an action is given is written for it as the clocks of the system show it ([cotty: its pack](#cotty-its-pack)). In the table of test vectors, the row of `clock.now` has a value now, and the row of `not_here` names `env`. [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#a-condition) was revised on the same day.
+- 2026-12-08: a run that its host ends in the middle of deferred steps does that `defer` to its end, by the maintainer's decision of that day ([The language: steps](#the-language-steps)). Until now the rest of that `defer` was not done, so that a signal to `cotl run` or to `cotl serve` could leave half done what tidies up. The run awaits the call of its deferred step still, does the rest of that `defer`, and leaves its blocks then; a deferred step that computes fails with `limit` as before. This is the end that a host asks for, and the language has no second kind of end beside it. A call with `parallel` in a `defer` is no longer done apart from the run, so that a host which ends the run finds in it what tidies up. The client ended such a run after its `defer` already, at the next thing that the run asks of it, and does so still: a run that is over by then has ended as it would have. A client that is stopped lets a time that a deferred step waits for count as passed, where it gave up the rest of that `defer` before ([cotty: its places](#cotty-its-places)). [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#the-run-and-its-end) was revised on the same day.
+- 2026-12-08: a text that a program gave fails no use in a file of cotl any more ([cotty: its pack](#cotty-its-pack)). By the maintainer's decision of that day a run keeps no mark of whose word a value is, and `config check` warns, with `open_argument`, where an element of a written command begins with a parameter of an action that the file gives and no `--` stands before it. The warning takes `selection` and a `var.NAME` that the steps read as well, and not the other texts of that list. [RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#a-persons-action) was revised on the same day.
+- 2026-12-09: the `=` of an argument stands on the line of its name, and [the rule of lines](#the-language-its-text) says so outright. A call is complete at the end of a line that ends with a name, so by that rule a `=` on the next line was never a part of it. The reader took it for one, and refuses it now with `syntax`, as it must refuse what the grammar does not give. The check of the grammars for editors showed it: the grammar for tree-sitter ended the step there, and the reader went on.
+- 2026-12-19: every command of the tool reads its command line in one way, after a review of the interfaces. A value of an option could only be the next word, and for `--place` and `--lines` of three commands only where that word did not begin with `--`; a word of one dash was taken for a file, so that `cotl fmt -c FILE` wrote the file anew; `--pack` took every word up to the next option; and `--help` was a wrong use. Now a value is the next word, whatever it begins with, or stands behind `=`; a word of one dash and more is refused before a file is read or written; `--` ends the options; `--pack` names one pack and is given once for each; an option of one value and an `--assume` of one name are given once; and `cotl help`, `--help`, `-h`, `cotl version`, `--version` and `-V` print on the standard output with the status 0. `cotl check --fix` reads every file before it writes one. With `--json`, every command ends with a line `summary`, which `check`, `effects` and a `try` of a rule that is not set off did not write, or with a line `error`, and `describe` says the version of the tool. The statuses 1 and 2 have one meaning each for all commands. A wrong use is followed by the lines of its command's use, and no longer by the whole usage. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
+- 2026-12-19: `shell.flag` says whether an option of a call is given, with `true` or `false`, and the value of an option comes from the new `shell.option`; `shell.options` takes the place of `shell.flags` ([functions](#the-language-functions)). Before, `shell.flag` gave the word after an option where that word began with no dash, so for `git push --force origin main` it gave `"origin"`, and a rule that compared it with `true` let the call through. No function can know which options of a program take a value. The function that is asked for a value now reads the option as one that takes one: the word after it is its value whatever it begins with, as the tool and a script read their own words, and of an option that is given several times `shell.option` gives the last value, where `shell.flag` gave the first. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
+- 2026-12-19: the revision of 2026-12-19 of the command line is mended where a review of it found it to say one thing and do another. What is said of a use that failed is a line of JSON where the command read `--json`, and of a wrong use where `--json` is written among the options: a search for the word decided it apart from the reader of the words, so a `--json` that was the value of an option counted, and one behind a `--` that was such a value did not. An argument that is not UTF-8 is said as a line of JSON too where `--json` is written among the options: it was a line on the standard error whatever was asked. The reader of the words finds the `--` of `serve`, which cut the command line before the words were read. `--help` takes no value, and `help` and `version` take `--help` and `-h`. `cotl check` reads a file that is named twice once: with `--fix` it wrote the file twice and counted its fixes twice. A reader of the output that goes away changes no status, where `check`, `effects` and `try` ended with 1, the status of the answer that is no; an output that cannot be written is said, with the status 2; and the paragraph of the statuses names the 1 of `serve`. The short name that `shell.flag`, `shell.option` and `shell.options` take is one letter, where a name of more was found inside other names; and a reading of the words of a call counts each word by its length, and the word that it takes as a value, which it did not count. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
+- 2026-12-20: the sentence on two files that give one action follows RFC 0016, which has the files that give actions in three layers since this day: two files of one layer must not give the same action, and a later layer gives an action of an earlier one anew. The maintainer has not confirmed that revision of RFC 0016, nor this one.
+- 2026-12-20: [Detection and fallback](#detection-and-fallback) says that a version of cotty without the runner does not read the files of `rules`, where it said that without a runner they are checked and not run. RFC 0016 says so since this day: no version checked them, and a check of a rule needs the place `rules`, which comes with the runner. The maintainer has not confirmed that revision of RFC 0016, nor this one.
+- 2026-12-20: the rule on `command` among the examples reads `event.command` where it read `event.cmdline`: the kernel names the command line of its event `command` so since this day ([RFC 0009](https://nowa.im/cotty/rfcs/0009-agents-and-the-terminal/)), as a request names its own. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
+- 2026-12-20: the examples and the table of values read `cwd` where they read `folder`: cotty's fact of the folder of a session's job has that name since this day ([RFC 0016](https://nowa.im/cotty/rfcs/0016-keys-actions-and-scripts/#a-condition)). An argument `folder` of an action keeps its name, as in `command.run command=["make", "check"] folder=cwd`. Nothing of the language changes. The maintainer has not confirmed that revision of RFC 0016, nor this one.

@@ -1,0 +1,563 @@
+//! The tool as a person starts it: its commands, what they print, and how they end.
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+fn cotl(arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_cotl"))
+        .args(arguments)
+        .output()
+        .expect("the tool starts")
+}
+
+fn out(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).expect("the output is UTF-8")
+}
+
+fn err(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).expect("the errors are UTF-8")
+}
+
+/// A file of this test alone, which is removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str, text: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
+        std::fs::write(&path, text).expect("the file is written");
+        Self(path)
+    }
+
+    fn path(&self) -> &str {
+        self.0.to_str().expect("a path of UTF-8")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn describe_place_prints_the_place_of_cotl_run() {
+    let json = cotl(&["describe", "place", "--json"]);
+    assert!(json.status.success());
+    let lines = out(&json);
+    let first = lines.lines().next().expect("a first line");
+    assert!(
+        first.starts_with(r#"{"kind": "place", "place": "run", "level": 3, "#),
+        "{first}"
+    );
+    assert!(first.contains(r#""versions": {"clock": 0, "#), "{first}");
+    assert!(lines.lines().all(|line| line.starts_with("{\"kind\": \"")));
+    assert!(lines.contains(r#"{"kind": "action", "pack": "proc", "name": "proc.run", "#));
+    // With the name, the same.
+    assert_eq!(out(&cotl(&["describe", "--json", "place", "run"])), lines);
+
+    let told = out(&cotl(&["describe", "place"]));
+    assert!(told.starts_with("place run\n    level: 3\n"), "{told}");
+    assert!(
+        told.contains("\naction proc.run command [folder=]"),
+        "{told}"
+    );
+    assert!(
+        told.contains("\nfact env(name) gives a text or none\n"),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_place_that_is_not_there_ends_with_2() {
+    let nowhere = cotl(&["describe", "place", "nowhere"]);
+    assert_eq!(nowhere.status.code(), Some(2));
+    assert_eq!(
+        err(&nowhere),
+        "cotl: no place is named `nowhere`\n    nearest: run, serve\n"
+    );
+    assert!(out(&nowhere).is_empty());
+    assert_eq!(
+        cotl(&["describe", "place", "run", "more"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn check_reads_at_the_place_run_where_none_is_named() {
+    let script = Scratch::new(
+        "todo.cotl",
+        "# Prints the lines that still hold a TODO.\n\
+         action main(folder = \".\") {\n  \
+           proc.read [\"grep\", \"-rn\", \"TODO\", folder] ok=[0, 1] as found\n  \
+           if found != \"\" { out.print found }\n\
+         }\n",
+    );
+    let good = cotl(&["check", script.path()]);
+    assert_eq!(good.status.code(), Some(0), "{}", out(&good));
+    assert_eq!(out(&good), "ok: 1 file\n");
+    assert_eq!(
+        out(&cotl(&["check", "--place", "run", script.path()])),
+        "ok: 1 file\n"
+    );
+
+    let wrong = Scratch::new(
+        "wrong.cotl",
+        "action main() {\n  out.prnt \"x\"\n  proc.run [\"true\"] output=\"hide\"\n}\n",
+    );
+    let found = cotl(&["check", "--json", wrong.path()]);
+    assert_eq!(found.status.code(), Some(1));
+    let lines = out(&found);
+    let lines: Vec<&str> = lines.lines().collect();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(
+        lines[2],
+        r#"{"kind": "summary", "files": 1, "errors": 2, "warnings": 0}"#
+    );
+    assert!(
+        lines[0].contains(r#""code": "no_action""#)
+            && lines[0].contains(r#""nearest": ["out.print"]"#)
+    );
+    assert!(
+        lines[1].contains(r#""code": "bad_arguments""#),
+        "{}",
+        lines[1]
+    );
+
+    // The place `run` has its packs: none is added to it.
+    let both = cotl(&[
+        "check",
+        script.path(),
+        "--place",
+        "run",
+        "--pack",
+        wrong.path(),
+    ]);
+    assert_eq!(both.status.code(), Some(2));
+    assert_eq!(
+        err(&both),
+        "cotl: the place `run` has its own packs, and takes no --pack\n"
+    );
+}
+
+#[test]
+fn describe_prints_the_language_and_its_functions() {
+    let all = out(&cotl(&["describe", "--json"]));
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        all.starts_with(&format!(
+            "{{\"kind\": \"cotl\", \"version\": \"{version}\", \"language\": 0}}\n"
+        )),
+        "{all}"
+    );
+    // The line of the tool, one for each function, and the summary.
+    assert_eq!(all.lines().count(), 1 + 51 + 1);
+    assert_eq!(
+        all.lines().last(),
+        Some(r#"{"kind": "summary", "functions": 51}"#)
+    );
+    // The version of the tool, by a word and by an option.
+    for word in ["version", "--version", "-V"] {
+        let said = cotl(&[word]);
+        assert_eq!(said.status.code(), Some(0), "{word}");
+        assert_eq!(out(&said), format!("cotl {version}\n"), "{word}");
+    }
+    let one = out(&cotl(&["describe", "function", "split"]));
+    assert!(one.starts_with("split(t, sep?) gives"), "{one}");
+    assert_eq!(
+        cotl(&["describe", "function", "nothing"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(cotl(&[]).status.code(), Some(2));
+}
+
+/// A file with what other languages write: two types, a comma, `&&`, `!`, `elif`, and
+/// `null`, which is found only when the text is of the grammar.
+const HABITS: &str = "action main(name: string, n: integer = 1,) {
+  let both = n > 0 && name != \"\"
+  if !both {
+    fail \"no\"
+  } elif n == 2 {
+    out.print text(null ?? \"x\")
+  }
+}
+";
+
+#[test]
+fn check_with_fix_puts_in_the_fixes_of_errors_and_reads_again() {
+    let file = Scratch::new("habits.cotl", HABITS);
+    let fixed = cotl(&["check", "--fix", file.path()]);
+    assert_eq!(fixed.status.code(), Some(0), "{}", out(&fixed));
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        "action main(name: text, n: int = 1) {
+  let both = n > 0 and name != \"\"
+  if not both {
+    fail \"no\"
+  } else if n == 2 {
+    out.print text(none ?? \"x\")
+  }
+}
+"
+    );
+    let said = out(&fixed);
+    let path = file.path();
+    assert!(
+        said.starts_with(&format!(
+            "{path}:1:19: fixed syntax: `string` is no type\n    fix: text\n"
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "{path}:1:35: fixed syntax: a comma with no parameter after it\n    fix: take it away\n"
+        )),
+        "{said}"
+    );
+    // The one that a second reading found stands after those of the first.
+    assert!(
+        said.ends_with(&format!(
+            "{path}:6:20: fixed no_fact: `null` is written `none`\n    fix: none\nok: 1 file, 7 fixed\n"
+        )),
+        "{said}"
+    );
+    assert_eq!(err(&fixed), "");
+    // The file is loaded now, and a second time changes nothing.
+    let again = cotl(&["check", "--fix", file.path()]);
+    assert_eq!(out(&again), "ok: 1 file\n");
+}
+
+#[test]
+fn check_with_fix_gives_a_carriage_return_that_is_alone_its_line_feed() {
+    // The lines of an editor, each ended by a carriage return alone. Without the
+    // finding the whole file was one comment, and no reader said so.
+    let lines = "# Greets.\raction main() {\r  out.print \"hello\"\r}\r";
+    let file = Scratch::new("returns.cotl", lines);
+    let path = file.path();
+    let checked = cotl(&["check", path]);
+    assert_eq!(checked.status.code(), Some(1), "{}", out(&checked));
+    assert!(
+        out(&checked).starts_with(&format!(
+            "{path}:1:10: error syntax: a carriage return without a line feed ends no line\n    \
+             hint: an editor shows the end of a line here\n    fix: a line feed\n"
+        )),
+        "{}",
+        out(&checked)
+    );
+    let fixed = cotl(&["check", "--fix", path]);
+    assert_eq!(fixed.status.code(), Some(0), "{}", out(&fixed));
+    assert!(
+        out(&fixed).ends_with("ok: 1 file, 4 fixed\n"),
+        "{}",
+        out(&fixed)
+    );
+    assert_eq!(
+        std::fs::read_to_string(path).expect("the file is read"),
+        lines.replace('\r', "\n")
+    );
+    // Before a line feed it is a part of the end of the line, and nothing is found.
+    let file = Scratch::new("both.cotl", &lines.replace('\r', "\r\n"));
+    assert_eq!(out(&cotl(&["check", "--fix", file.path()])), "ok: 1 file\n");
+}
+
+#[test]
+fn check_with_fix_changes_no_file_that_is_loaded() {
+    let text = "action main(name: text) {\n  out.print \"{name}\"\n}\n";
+    let file = Scratch::new("loaded.cotl", text);
+    let checked = cotl(&["check", "--fix", file.path()]);
+    assert_eq!(checked.status.code(), Some(0));
+    let said = out(&checked);
+    assert!(said.contains(": warning plain_braces: "), "{said}");
+    assert!(said.contains("\n    fix: f\"{name}\"\n"), "{said}");
+    assert!(said.ends_with("1 file: 0 errors, 1 warning\n"), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        text
+    );
+    // Beside an error the warning's fix is left as well.
+    let file = Scratch::new(
+        "beside.cotl",
+        "action main(name: text) {\n  if name == \"\" || true {\n    out.print \"{name}\"\n  }\n}\n",
+    );
+    let checked = cotl(&["check", "--fix", file.path()]);
+    assert!(
+        out(&checked).ends_with("1 file: 0 errors, 1 warning, 1 fixed\n"),
+        "{}",
+        out(&checked)
+    );
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        "action main(name: text) {\n  if name == \"\" or true {\n    out.print \"{name}\"\n  }\n}\n"
+    );
+}
+
+#[test]
+fn check_with_fix_writes_what_it_fixed_where_an_error_stays() {
+    let file = Scratch::new(
+        "stays.cotl",
+        "action main() {\n  if true && false {\n    out.print text(nothing_here)\n  }\n}\n",
+    );
+    let checked = cotl(&["check", "--json", "--fix", file.path()]);
+    assert_eq!(checked.status.code(), Some(1));
+    let said = out(&checked);
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines.len(), 3, "{said}");
+    // The summary counts the errors that stay, and what was fixed beside them.
+    assert_eq!(
+        lines[2],
+        r#"{"kind": "summary", "files": 1, "errors": 1, "warnings": 0, "fixed": 1}"#
+    );
+    assert!(
+        lines[0].ends_with(
+            "\"level\": \"error\", \"code\": \"syntax\", \"message\": \"`&&` is `and`\", \
+             \"fix\": \"and\", \"fixed\": true}"
+        ),
+        "{said}"
+    );
+    assert!(lines[1].contains("\"code\": \"no_fact\""), "{said}");
+    assert!(!lines[1].contains("\"fixed\""), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        "action main() {\n  if true and false {\n    out.print text(nothing_here)\n  }\n}\n"
+    );
+    // Without --json, the last line counts what stays and what was put in.
+    let file = Scratch::new(
+        "stays-said.cotl",
+        "action main() {\n  if true && false {\n    out.print text(nothing_here)\n  }\n}\n",
+    );
+    let checked = cotl(&["check", "--fix", file.path()]);
+    assert!(
+        out(&checked).ends_with("1 file: 1 error, 0 warnings, 1 fixed\n"),
+        "{}",
+        out(&checked)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn check_with_fix_keeps_the_permissions_of_a_file_and_follows_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let file = Scratch::new(
+        "kept.cotl",
+        "action main() {\n  if true && false {\n    out.print \"x\"\n  }\n}\n",
+    );
+    std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o640))
+        .expect("the permissions are set");
+    let link =
+        Scratch(std::env::temp_dir().join(format!("cotl-tool-{}-link.cotl", std::process::id())));
+    std::os::unix::fs::symlink(file.path(), link.path()).expect("the link is made");
+    let checked = cotl(&["check", "--fix", link.path()]);
+    assert_eq!(
+        out(&checked),
+        format!(
+            "{}:2:11: fixed syntax: `&&` is `and`\n    fix: and\nok: 1 file, 1 fixed\n",
+            link.path()
+        )
+    );
+    assert!(
+        std::fs::symlink_metadata(link.path())
+            .expect("the link is there")
+            .file_type()
+            .is_symlink()
+    );
+    let about = std::fs::metadata(file.path()).expect("the file is there");
+    assert_eq!(about.permissions().mode() & 0o7777, 0o640);
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        "action main() {\n  if true and false {\n    out.print \"x\"\n  }\n}\n"
+    );
+    // Nothing is left beside the file.
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .expect("the folder is read")
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.contains(&format!("cotl-tool-{}-kept.cotl.fix-", std::process::id()))
+        })
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn check_with_fix_says_why_a_file_is_not_written() {
+    let missing = cotl(&["check", "--fix", "/nowhere/at/all.cotl"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(
+        err(&missing).starts_with("cotl: /nowhere/at/all.cotl: "),
+        "{}",
+        err(&missing)
+    );
+}
+
+#[test]
+fn check_finds_an_error_behind_the_warnings_of_a_file() {
+    // More warnings than a reading keeps, and then an error of the grammar and a name
+    // that nothing has: each is found, and the file is not run.
+    let warned = format!("let w = [{}]\n", vec![r"'\n'"; 150].join(", "));
+    for (wrong, line, code) in [
+        (
+            "out.print 1 )",
+            "3:15: error syntax: `)` after the end of a step",
+            2,
+        ),
+        (
+            "out.print nothing_has_this",
+            "3:13: error no_fact: nothing is named",
+            2,
+        ),
+    ] {
+        let text = format!("{warned}action main() {{\n  {wrong}\n  out.print 2\n}}\n");
+        let file = Scratch::new("masked.cotl", &text);
+        let checked = cotl(&["check", file.path()]);
+        let printed = out(&checked);
+        assert!(
+            printed.contains(&format!("{}:{line}", file.path())),
+            "{printed}"
+        );
+        assert!(
+            printed.ends_with("1 file: 1 error, 100 warnings\n"),
+            "{printed}"
+        );
+        assert_eq!(checked.status.code(), Some(1));
+        let ran = cotl(&["run", file.path()]);
+        assert_eq!((out(&ran).as_str(), ran.status.code()), ("", Some(code)));
+        assert!(
+            err(&ran).contains(&format!("{}:{line}", file.path())),
+            "{}",
+            err(&ran)
+        );
+    }
+}
+
+/// `--fix` reads every file before it writes one: where a file cannot be read the
+/// command ends with nothing done, and the file before it keeps its text.
+#[test]
+fn check_with_fix_writes_no_file_where_one_cannot_be_read() {
+    let file = Scratch::new("first.cotl", HABITS);
+    let missing = format!("{}.none", file.path());
+    let checked = cotl(&["check", "--fix", file.path(), &missing]);
+    assert_eq!(checked.status.code(), Some(2), "{}", out(&checked));
+    assert_eq!(out(&checked), "");
+    assert!(
+        err(&checked).starts_with(&format!("cotl: {missing}: ")),
+        "{}",
+        err(&checked)
+    );
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        HABITS
+    );
+    // With --json what failed is the one line of the standard output.
+    let checked = cotl(&["check", "--json", "--fix", file.path(), &missing]);
+    assert_eq!(checked.status.code(), Some(2));
+    assert_eq!(err(&checked), "");
+    let said = out(&checked);
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(
+        said.starts_with("{\"kind\": \"error\", \"code\": \"failed\", \"message\": \"cotl: "),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(file.path()).expect("the file is read"),
+        HABITS
+    );
+}
+
+/// With --json the last line of `describe place` counts the lines before it, by their
+/// kinds.
+#[test]
+fn describe_place_ends_with_the_counts_of_its_lines() {
+    for place in ["run", "serve"] {
+        let all = out(&cotl(&["describe", "--json", "place", place]));
+        let mut lines: Vec<&str> = all.lines().collect();
+        let summary = lines.pop().expect("a summary");
+        let count = |kind: &str| {
+            let begins = format!("{{\"kind\": \"{kind}\"");
+            lines
+                .iter()
+                .filter(|line| line.starts_with(&begins))
+                .count()
+        };
+        let (facts, actions, events) = (count("fact"), count("action"), count("event"));
+        assert_eq!(
+            summary,
+            format!(
+                "{{\"kind\": \"summary\", \"facts\": {facts}, \"actions\": {actions}, \"events\": {events}}}"
+            ),
+            "{place}"
+        );
+        assert!(facts > 0 && actions > 0, "{place}: {summary}");
+        assert_eq!(events > 0, place == "serve", "{place}: {summary}");
+    }
+}
+
+/// Without a word the tool says how it is used on the standard error and ends with 2.
+/// Asked for help, it prints the same on the standard output and ends with 0.
+#[test]
+fn the_usage_is_an_error_without_a_word_and_the_answer_to_help() {
+    let bare = cotl(&[]);
+    assert_eq!(bare.status.code(), Some(2));
+    assert_eq!(out(&bare), "");
+    assert!(err(&bare).starts_with("usage: cotl run "), "{}", err(&bare));
+    for word in ["help", "--help", "-h"] {
+        let asked = cotl(&[word]);
+        assert_eq!(asked.status.code(), Some(0), "{word}");
+        assert_eq!(err(&asked), "", "{word}");
+        assert_eq!(out(&asked), err(&bare), "{word}");
+    }
+    // Of one command it prints the lines of that command alone.
+    let one = cotl(&["help", "effects"]);
+    assert_eq!(one.status.code(), Some(0));
+    assert!(
+        out(&one).starts_with("usage: cotl effects "),
+        "{}",
+        out(&one)
+    );
+    assert!(!out(&one).contains("cotl fmt"), "{}", out(&one));
+    let none = cotl(&["help", "nothing"]);
+    assert_eq!(none.status.code(), Some(2));
+    assert_eq!(out(&none), "");
+}
+
+/// An `--assume` is given once for a name, and its value is written as a file writes
+/// one: a word without quotes is no text, and the tool says how a text is written.
+#[test]
+fn an_assume_is_given_once_and_says_how_a_text_is_written() {
+    for command in [&["try"][..], &["run", "--dry"][..]] {
+        let said = format!("cotl {}: ", command[0]);
+        let twice = [
+            command,
+            &["--assume", "n=1", "--assume", "n=2", "none.cotl:1"],
+        ]
+        .concat();
+        let ended = cotl(&twice);
+        assert_eq!(ended.status.code(), Some(2), "{command:?}");
+        assert_eq!(out(&ended), "");
+        assert!(
+            err(&ended).starts_with(&format!("{said}--assume n is given twice\n")),
+            "{}",
+            err(&ended)
+        );
+        let bare = [command, &["--assume", "name=word", "none.cotl:1"]].concat();
+        let ended = cotl(&bare);
+        assert_eq!(ended.status.code(), Some(2), "{command:?}");
+        let first = err(&ended).lines().next().unwrap_or_default().to_owned();
+        assert!(
+            first.starts_with(&format!("{said}--assume name: ")),
+            "{first}"
+        );
+        assert!(
+            first.ends_with(
+                "VALUE is written as a file writes a value, and a text stands in quotes, \
+                 as --assume name='\"word\"'"
+            ),
+            "{first}"
+        );
+        // A value in quotes that is wrong is told as it is, without the hint.
+        let open = [command, &["--assume", "name=\"word", "none.cotl:1"]].concat();
+        let ended = cotl(&open);
+        assert_eq!(ended.status.code(), Some(2), "{command:?}");
+        let first = err(&ended).lines().next().unwrap_or_default().to_owned();
+        assert!(!first.contains("VALUE is written"), "{first}");
+    }
+}

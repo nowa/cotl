@@ -1,0 +1,266 @@
+==================
+A text in double quotes reads its escapes
+==================
+
+let a = "plain"
+let b = "a \"quote\", a \\, a line\n, a tab\t and \u{1F600}"
+let c = ""
+let d = "  # no comment, and 'single' quotes  "
+
+---
+
+(file
+  (let
+    (word)
+    (text))
+  (let
+    (word)
+    (text
+      (escape)
+      (escape)
+      (escape)
+      (escape)
+      (escape)
+      (escape)))
+  (let
+    (word)
+    (text))
+  (let
+    (word)
+    (text)))
+
+==================
+A text in single quotes is taken as it is
+==================
+
+let a = 'C:\path\n'
+let b = ''
+let c = 'a "double" quote and a # mark'
+
+---
+
+(file
+  (let
+    (word)
+    (text))
+  (let
+    (word)
+    (text))
+  (let
+    (word)
+    (text)))
+
+==================
+A text goes on over lines
+==================
+
+let a = "one
+  two
+three"
+let b = 'one
+two'
+
+---
+
+(file
+  (let
+    (word)
+    (text))
+  (let
+    (word)
+    (text)))
+
+==================
+A text with values
+==================
+
+let a = f"plain"
+let b = f"{name} is {n + 1} of {len(xs)}"
+let c = f"{{braces}} and \"quotes\"\n"
+let d = f"{ {a: 1}.a } and {f"inside {x}"} and {"text"}"
+let e = f"# no comment {x} # here"
+
+---
+
+(file
+  (let
+    (word)
+    (text_with_values))
+  (let
+    (word)
+    (text_with_values
+      (value_in_text
+        (name
+          (word)))
+      (value_in_text
+        (sum
+          (name
+            (word))
+          (number)))
+      (value_in_text
+        (function_call
+          (name
+            (word))
+          (name
+            (word))))))
+  (let
+    (word)
+    (text_with_values
+      (escape)
+      (escape)
+      (escape)
+      (escape)
+      (escape)))
+  (let
+    (word)
+    (text_with_values
+      (value_in_text
+        (field_access
+          (record
+            (field
+              (word)
+              (number)))
+          (word)))
+      (value_in_text
+        (text_with_values
+          (value_in_text
+            (name
+              (word)))))
+      (value_in_text
+        (text))))
+  (let
+    (word)
+    (text_with_values
+      (value_in_text
+        (name
+          (word))))))
+
+==================
+A text with values goes on over lines
+==================
+
+let a = f"one {x}
+two {
+  y
+}"
+
+---
+
+(file
+  (let
+    (word)
+    (text_with_values
+      (value_in_text
+        (name
+          (word)))
+      (value_in_text
+        (name
+          (word))))))
+
+==================
+A pattern
+==================
+
+let a = re"^[a-z]+\.png$"
+let b = re'\d+ "quoted" \' # no comment'
+let c = re"a \" quote"
+let d = name matches re""
+
+---
+
+(file
+  (let
+    (word)
+    (pattern
+      (pattern_text)))
+  (let
+    (word)
+    (pattern
+      (pattern_text)))
+  (let
+    (word)
+    (pattern
+      (pattern_text)))
+  (let
+    (word)
+    (test
+      (name
+        (word))
+      (pattern))))
+
+==================
+The words f and re are names
+==================
+
+let f = 1
+let re = f + 1
+let g = [f, re]
+
+---
+
+(file
+  (let
+    (word)
+    (number))
+  (let
+    (word)
+    (sum
+      (name
+        (word))
+      (number)))
+  (let
+    (word)
+    (list
+      (name
+        (word))
+      (name
+        (word)))))
+
+==================
+Numbers and durations
+==================
+
+let a = [0, 12, 3.5, 200ms, 30s, 10m, 2h, 1d, 1.5s]
+let b = -1 - -2
+
+---
+
+(file
+  (let
+    (word)
+    (list
+      (number)
+      (number)
+      (number)
+      (duration)
+      (duration)
+      (duration)
+      (duration)
+      (duration)
+      (duration)))
+  (let
+    (word)
+    (sum
+      (negative
+        (number))
+      (negative
+        (number)))))
+
+==================
+Comments
+==================
+
+#!/usr/bin/env cotl
+# A comment.
+let a = 1 # after a value
+# The last line.
+---
+
+(file
+  (comment)
+  (comment)
+  (let
+    (word)
+    (number))
+  (comment)
+  (comment))

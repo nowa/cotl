@@ -1,0 +1,66 @@
+{
+  "pack": "script",
+  "version": 0,
+  "facts": [
+    {
+      "name": "script.path",
+      "description": "The path of the script's file.",
+      "type": {"type": "string"}
+    },
+    {
+      "name": "script.dir",
+      "description": "The folder that the script's file lies in.",
+      "type": {"type": "string"}
+    },
+    {
+      "name": "script.cwd",
+      "description": "The folder that the script was started in. A path that does not begin with `/` is taken from it.",
+      "type": {"type": "string"}
+    },
+    {
+      "name": "script.os",
+      "description": "The system that the script runs on.",
+      "type": {"enum": ["linux", "macos"]}
+    },
+    {
+      "name": "script.arch",
+      "description": "The processor that the script runs on.",
+      "type": {"enum": ["x86_64", "aarch64"]}
+    },
+    {
+      "name": "script.terminal",
+      "description": "Whether the standard output is a terminal.",
+      "type": {"type": "boolean"}
+    },
+    {
+      "name": "script.input",
+      "of_run": true,
+      "description": "The text of the standard input, to its end. It is read at the first use and kept, so every use gives the same text; lines that script.lines took before are not in it. It fails with bad_input where the input is not UTF-8, and with limit past the limit of a text.",
+      "type": {"type": "string"},
+      "effect": ["reads"]
+    },
+    {
+      "name": "script.lines",
+      "of_run": true,
+      "description": "The lines of the standard input that have not been read, one at a time as they come, each without its line end. After a use of script.input there are none.",
+      "type": {"type": "string"},
+      "effect": ["reads"],
+      "stream": true
+    }
+  ],
+  "actions": [
+    {
+      "name": "script.fail",
+      "description": "Ends the script with a status of its choice, where no step takes the failure. It always fails: with the code failed, the message, and {exit_status} as the failure's result. The failure is final, so a retry does not use it again.",
+      "main": "message",
+      "params": {
+        "type": "object",
+        "properties": {
+          "message": {"type": "string", "description": "The line for the standard error. Without it, nothing is written."},
+          "status": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The status that the script ends with. Without it, 1."}
+        }
+      },
+      "gives": false
+    }
+  ]
+}

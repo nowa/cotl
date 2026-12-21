@@ -1,0 +1,46 @@
+{
+  "pack": "serve",
+  "version": 1,
+  "facts": [
+    {"name": "clock.now", "description": "The time now."},
+    {"name": "env", "description": "A variable of the environment, or none.", "effect": ["reads"],
+     "params": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}
+  ],
+  "actions": [
+    {"name": "proc.run", "description": "Runs a program.", "main": "command", "effect": ["starts"],
+     "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}},
+    {"name": "out.print", "description": "Writes a line.", "main": "text",
+     "params": {"type": "object", "properties": {"text": {}}}},
+    {"name": "http.send", "description": "Sends a text to the client of the run's request.", "main": "text",
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "journal", "description": "A line of a plain source.", "fields": {"type": "object"}},
+    {"name": "build", "description": "A line of a plain source.", "fields": {"type": "object"}},
+    {"name": "clock.tick", "description": "A duration has passed.", "asked_for": {},
+     "fields": {"type": "object", "properties": {"time": {}}}},
+    {"name": "http.get", "description": "A GET request came.", "within": 10,
+     "asked_for": {"type": "string"},
+     "fields": {"type": "object", "properties": {
+       "path": {"type": "string"}, "query": {"type": "object"}, "headers": {"type": "object"}}},
+     "answers": [
+       {"name": "respond", "main": "status",
+        "params": {"type": "object", "properties": {
+          "status": {"type": "integer"}, "text": {"type": "string"}, "json": {}},
+          "required": ["status"]}}
+     ],
+     "combine": "first"},
+    {"name": "http.post", "description": "A POST request came.", "within": 60,
+     "asked_for": {"type": "string"},
+     "fields": {"type": "object", "properties": {
+       "path": {"type": "string"}, "query": {"type": "object"}, "headers": {"type": "object"},
+       "text": {"type": "string"}, "json": {}}},
+     "answers": [
+       {"name": "respond", "main": "status",
+        "params": {"type": "object", "properties": {
+          "status": {"type": "integer"}, "text": {"type": "string"}, "json": {}},
+          "required": ["status"]}}
+     ],
+     "combine": "first"}
+  ]
+}

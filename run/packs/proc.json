@@ -1,0 +1,163 @@
+{
+  "pack": "proc",
+  "version": 0,
+  "facts": [
+    {
+      "name": "proc.which",
+      "description": "The path of the program that a command with that name would start, or none.",
+      "type": {"type": ["string", "null"]},
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "description": "The name of a program, as \"git\"."}
+        },
+        "required": ["name"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "proc.lines",
+      "of_run": true,
+      "description": "The lines that a started program writes to its standard output, one at a time as they come, each without its line end. The program was started with output=\"read\"; for another it fails with not_there. A `for` over it ends when the program has closed its output, and a second `for` goes on with the lines that the first left.",
+      "type": {"type": "string"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."}
+        },
+        "required": ["program"]
+      },
+      "effect": ["reads"],
+      "stream": true
+    }
+  ],
+  "actions": [
+    {
+      "name": "proc.run",
+      "description": "Runs a program and waits for its end. It fails with exit where the status is not in `ok`, with signal where a signal ended the program, with late past `within`, and with no_program where the program cannot be started: for one that is not there, the failure's result has the exit_status 127.",
+      "main": "command",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it. A program without a `/` in its name is looked for in the PATH that the program gets."},
+          "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or one that a program of the step makes. Without it, the script's."},
+          "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "input": {"type": "string", "description": "Its standard input. Without it, the script's, and none in a script that names script.input or script.lines."},
+          "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What the step shows or writes to a file is of the last."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds. Past it the programs are ended, and the step fails with late."},
+          "output": {"enum": ["show", "drop"], "description": "Where the standard output goes: to the script's, or nowhere. Without it, \"show\"."},
+          "to": {"type": "string", "description": "A file for the standard output, in place of `output`."},
+          "append": {"type": "boolean", "description": "With true, the file of `to` is added to, and not made anew."},
+          "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or with the standard output in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."}
+        },
+        "required": ["command"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "exit_status": {"type": "integer", "description": "The status that the program ended with."}
+        }
+      },
+      "effect": ["starts"]
+    },
+    {
+      "name": "proc.read",
+      "description": "Runs a program and gives the text that it wrote to its standard output, without the line ends at its end. It fails as proc.run does, and then the failure's result also has `output`, the text up to there. A text that is not UTF-8 fails with not_text, and one over the limit of a text ends the program and fails with limit.",
+      "main": "command",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it."},
+          "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
+          "mask": {"type": "string", "description": "The mask of the program for the files that it makes, in octal digits, as \"077\": the bits of a mode that a new file of it does not get. Without it, the script's."},
+          "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. The text is what the last wrote."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds. Past it the programs are ended, and the step fails with late."},
+          "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or into the text in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
+          "raw": {"type": "boolean", "description": "With true, the text is given as it was written, with its line ends."}
+        },
+        "required": ["command"]
+      },
+      "gives": {"type": "string"},
+      "effect": ["starts"]
+    },
+    {
+      "name": "proc.start",
+      "of_run": true,
+      "description": "Starts a program that runs beside the run, in a process group of its own, and gives it as a record with `pid`. It is ended when the run ends, unless stay is true.",
+      "main": "command",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it."},
+          "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or one that a program of the step makes. Without it, the script's."},
+          "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What is shown, read or written to a file is of the last."},
+          "output": {"enum": ["show", "drop", "read"], "description": "Where the standard output goes: to the script's, nowhere, or to the run, which takes it with proc.lines. Without it, \"show\"."},
+          "to": {"type": "string", "description": "A file for the standard output, in place of `output`."},
+          "append": {"type": "boolean", "description": "With true, the file of `to` is added to, and not made anew."},
+          "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or with the standard output in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
+          "stay": {"type": "boolean", "description": "With true, the program is not ended with the run."}
+        },
+        "required": ["command"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "pid": {"type": "integer", "description": "The number of its process."}
+        }
+      },
+      "effect": ["starts"]
+    },
+    {
+      "name": "proc.wait",
+      "of_run": true,
+      "description": "Waits for the end of a started program, and gives its status. It fails with exit where the status is not in `ok`, with signal where a signal ended the program, and with late past `within`, after which the program runs on.",
+      "main": "program",
+      "params": {
+        "type": "object",
+        "properties": {
+          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds."}
+        },
+        "required": ["program"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "exit_status": {"type": "integer", "description": "The status that the program ended with."}
+        }
+      }
+    },
+    {
+      "name": "proc.stop",
+      "of_run": true,
+      "description": "Ends a started program: sends a signal to its process group, waits for its end, and sends KILL to what still runs. It gives what the program ended with, and does not fail for a program that had ended. Where the system does not let the host signal the program, it fails with refused at once, and the program runs on.",
+      "main": "program",
+      "params": {
+        "type": "object",
+        "properties": {
+          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
+          "within": {"type": "number", "description": "How long the end is waited for before KILL: a duration, as 2s, or its seconds. Without it, 5 s."},
+          "signal": {"type": "string", "description": "The signal to send first, as \"INT\". Without it, \"TERM\"."}
+        },
+        "required": ["program"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "exit_status": {"type": "integer", "description": "The status that the program ended with."},
+          "signal": {"type": "string", "description": "The name of the signal that ended it, where one did."}
+        }
+      },
+      "effect": ["signals"]
+    }
+  ]
+}

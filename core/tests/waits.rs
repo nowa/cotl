@@ -1,0 +1,1347 @@
+//! A run that waits, written down and made again (RFC 0017, "The language: rules"):
+//! at every wait a host of the test writes the run down, lets it go, and makes it
+//! again from what was written, as a host that starts again does. Such a run does what
+//! the run that was never written down does.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use cotl_core::{
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
+    Reply, Run, Sent, Used, Value, Waiting, load,
+};
+
+const DESK: &str = r#"{
+  "pack": "desk",
+  "version": 1,
+  "facts": [{"name": "ticks", "type": {"type": "integer"}}],
+  "actions": [
+    {"name": "note", "main": "text",
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "flaky", "main": "text",
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [{"name": "tick"}]
+}"#;
+
+struct NoFiles;
+
+impl Files for NoFiles {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+        Err(format!("no file `{path}`"))
+    }
+}
+
+fn host(calls: u32) -> Host {
+    host_with(100_000, calls)
+}
+
+fn host_with(units: u64, calls: u32) -> Host {
+    let place = format!(
+        "{{\"place\": \"rules\", \"level\": 3, \"packs\": [\"desk\"], \"keeps\": true, \"units\": {units}, \"calls\": {calls}}}"
+    );
+    let packs = vec![Pack::from_json(DESK).expect("the pack")];
+    Host::new(Place::from_json(&place).expect("the place"), packs).expect("the host")
+}
+
+fn loaded_at(source: &str, calls: u32) -> Loaded {
+    load("rules.cotl", source, &host(calls), &mut NoFiles)
+        .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"))
+}
+
+fn loaded(source: &str) -> Loaded {
+    loaded_at(source, 100)
+}
+
+/// The desk: a number that moves each time a time passes, and what was kept.
+struct Desk {
+    ticks: i64,
+    kept: Vec<(String, Value)>,
+}
+
+impl Facts for Desk {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        match name {
+            "ticks" => Ok(Value::Int(self.ticks)),
+            _ => Err(Failure::new(
+                FailureCode::NotThere,
+                format!("no fact `{name}`"),
+            )),
+        }
+    }
+
+    fn kept(&mut self, _: &str, name: &str) -> Option<Value> {
+        let found = self.kept.iter().find(|(of, _)| of == name);
+        found.map(|(_, value)| value.clone())
+    }
+
+    fn keep(&mut self, _: &str, name: &str, value: Value, _: u64) -> Fallible<()> {
+        self.kept.retain(|(of, _)| of != name);
+        self.kept.push((name.to_owned(), value));
+        Ok(())
+    }
+}
+
+fn written(value: &Value) -> String {
+    let mut out = String::new();
+    cotl_core::ops::write(value, &mut out);
+    out
+}
+
+/// What was written down, as a host writes it to a file and reads it again.
+fn through_a_file(record: &Record) -> Record {
+    let mut bytes = Vec::new();
+    Sent::of(&Value::Record(record.clone())).write(&mut bytes);
+    let mut rest = &bytes[..];
+    match Sent::read(&mut rest).map(Sent::value) {
+        Some(Value::Record(read)) if rest.is_empty() => read,
+        other => panic!("what was written is read as {other:?}"),
+    }
+}
+
+/// Sets the first rule of a file off and plays it to its end. Each call is a line of
+/// what is given back, each wait as well, and the last line is how the run ended.
+/// `flaky` fails as many times as its text says before it gives, and a `wait until`
+/// is told so many times that a fact changed before it is told that its limit has
+/// passed. With `again`, the run is written down and made again at every wait: how
+/// often that was done is given back too.
+fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut lines = Vec::new();
+    let mut made_again = 0;
+    let mut tried: Vec<(String, i64)> = Vec::new();
+    let mut told = 0;
+    let mut run: Run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut answer = None;
+    loop {
+        let needs = run.go(answer.take(), &mut desk, &Ahead(0));
+        // A run that awaits an action is not written down.
+        if matches!(needs, Needs::Call { .. }) {
+            assert!(
+                run.written().is_none(),
+                "a run that awaits an action was written"
+            );
+        }
+        let (id, reply) = match needs {
+            Needs::Call {
+                id, action, args, ..
+            } => {
+                let text = match args.get_str("text") {
+                    Some(Value::Text(text)) => text.as_str().to_owned(),
+                    _ => String::new(),
+                };
+                lines.push(format!("{action} {text}"));
+                let reply = if action == "flaky" {
+                    // `2 name` fails twice, and then gives.
+                    let fails: i64 = text
+                        .split(' ')
+                        .next()
+                        .and_then(|n| n.parse().ok())
+                        .unwrap_or(0);
+                    let at = match tried.iter().position(|(of, _)| *of == text) {
+                        Some(at) => at,
+                        None => {
+                            tried.push((text.clone(), 0));
+                            tried.len() - 1
+                        }
+                    };
+                    tried[at].1 += 1;
+                    if tried[at].1 <= fails {
+                        Reply::Failed(Failure::new(FailureCode::Failed, format!("no {text}")))
+                    } else {
+                        Reply::Gave(Value::text(format!("gave {text}")))
+                    }
+                } else {
+                    Reply::Gave(Value::None)
+                };
+                (id, reply)
+            }
+            Needs::Wait {
+                id,
+                time,
+                again: every,
+            } => {
+                lines.push(format!(
+                    "wait {}{}",
+                    time.0,
+                    if every { " every" } else { "" }
+                ));
+                desk.ticks += 1;
+                (id, Reply::Go)
+            }
+            Needs::Until { id, limit, .. } => {
+                lines.push(format!("until {}", limit.0));
+                desk.ticks += 1;
+                told += 1;
+                let reply = if told > changes {
+                    Reply::AtLimit
+                } else {
+                    Reply::Go
+                };
+                (id, reply)
+            }
+            Needs::Done(value) => {
+                lines.push(format!("done {}", written(&value)));
+                return (lines, made_again);
+            }
+            Needs::Failed(failure) => {
+                lines.push(format!(
+                    "failed {}: {}",
+                    failure.code.as_str(),
+                    failure.message
+                ));
+                return (lines, made_again);
+            }
+            Needs::Stopped => {
+                lines.push("stopped".to_owned());
+                return (lines, made_again);
+            }
+            other => panic!("the run asked for {other:?}"),
+        };
+        let mut id = id;
+        if again && !matches!(reply, Reply::Gave(_) | Reply::Failed(_)) {
+            // The run waits for a time: it is written down, let go, and made again.
+            let record = run
+                .written()
+                .expect("a run that waits for a time is written down");
+            let record = through_a_file(&record);
+            let made = loaded
+                .resume(&record)
+                .unwrap_or_else(|why| panic!("{why}\n{}", written(&Value::Record(record.clone()))));
+            // What is made again is written down as what it was made of.
+            let anew = made.written().expect("the run that was made again waits");
+            assert_eq!(
+                written(&Value::Record(anew)),
+                written(&Value::Record(record)),
+                "a run that was made again is written as another"
+            );
+            id = match made.waits().expect("it waits") {
+                Waiting::Time { id, .. } | Waiting::Until { id, .. } => id,
+            };
+            run = made;
+            made_again += 1;
+        }
+        answer = Some((id, reply));
+    }
+}
+
+/// The run that is written down at every wait does what the other does, and was
+/// written down so many times.
+fn the_same(source: &str, changes: u32, times: u32) -> Vec<String> {
+    let loaded = loaded(source);
+    let (plain, none) = played(&loaded, false, changes);
+    let (again, made) = played(&loaded, true, changes);
+    assert_eq!(none, 0);
+    assert_eq!(plain, again, "{source}");
+    assert_eq!(made, times, "{plain:#?}");
+    plain
+}
+
+#[test]
+fn a_wait_among_blocks_and_loops() {
+    let lines = the_same(
+        r#"on tick {
+  let total = 0
+  note "begin"
+  for x in [1, 2, 3, 4] where x != 2 take 2 {
+    let twice = x * 2
+    if x > 0 {
+      wait 1s
+      set total += twice
+    }
+    note f"x {x} total {total}"
+  }
+  let left = 2
+  while left > 0 {
+    wait 2s
+    set left = left - 1
+  }
+  note f"end {total} {ticks}"
+}
+"#,
+        0,
+        4,
+    );
+    assert_eq!(
+        lines,
+        [
+            "note begin",
+            "wait 1000000",
+            "note x 1 total 2",
+            "wait 1000000",
+            "note x 3 total 8",
+            "wait 2000000",
+            "wait 2000000",
+            "note end 8 4",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn a_wait_inside_the_actions_that_a_rule_uses() {
+    let lines = the_same(
+        r#"action slow(n: int, by: int = 2) {
+  let before = n
+  wait 1s
+  note f"slow {before}"
+  return n * by
+}
+
+action twice(n: int) {
+  slow n as once
+  slow once by=3 as more
+  return [once, more]
+}
+
+on tick {
+  twice 2 as both
+  note f"{both[0]} {both[1]}"
+  slow 5 each x in [1, 2] as all
+  note json.text(all)
+}
+"#,
+        0,
+        4,
+    );
+    assert_eq!(
+        lines,
+        [
+            "wait 1000000",
+            "note slow 2",
+            "wait 1000000",
+            "note slow 4",
+            "note 4 12",
+            "wait 1000000",
+            "note slow 5",
+            "wait 1000000",
+            "note slow 5",
+            "note [10, 10]",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn a_wait_after_an_else_reads_what_failed() {
+    let lines = the_same(
+        r#"on tick {
+  flaky "9 once" else {
+    wait 1s
+    note f"after {failed.code}: {failed.message}"
+  }
+  flaky f"9 each {x}" each x in [1, 2] as all else {
+    wait 2s
+    note f"each {failed.message}"
+  }
+  note json.text(all)
+}
+"#,
+        0,
+        2,
+    );
+    assert_eq!(
+        lines,
+        [
+            "flaky 9 once",
+            "wait 1000000",
+            "note after failed: no 9 once",
+            "flaky 9 each 1",
+            "wait 2000000",
+            "note each no 9 each 1",
+            "note null",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn the_time_between_two_tries_of_a_call() {
+    let lines = the_same(
+        r#"on tick {
+  flaky "2 thing" retry 3 wait 1s as gave
+  note gave
+  flaky f"1 of {x}" retry 1 wait 2s each x in ["a", "b"] as all
+  note json.text(all)
+  flaky "5 never" retry 2 wait 1s else {
+    note f"gave up: {failed.message}"
+  }
+}
+"#,
+        0,
+        6,
+    );
+    assert_eq!(
+        lines,
+        [
+            "flaky 2 thing",
+            "wait 1000000",
+            "flaky 2 thing",
+            "wait 1000000",
+            "flaky 2 thing",
+            "note gave 2 thing",
+            "flaky 1 of a",
+            "wait 2000000",
+            "flaky 1 of a",
+            "flaky 1 of b",
+            "wait 2000000",
+            "flaky 1 of b",
+            "note [\"gave 1 of a\", \"gave 1 of b\"]",
+            "flaky 5 never",
+            "wait 1000000",
+            "flaky 5 never",
+            "wait 1000000",
+            "flaky 5 never",
+            "note gave up: no 5 never",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn what_was_put_off_is_done_once_after_the_wait() {
+    let lines = the_same(
+        r#"on tick {
+  defer { note "tidy outer" }
+  note "begin"
+  if true {
+    defer { note "tidy inner" }
+    wait 1s
+    defer { note "tidy late" }
+    note "inside"
+  }
+  wait 1s
+  note "end"
+}
+"#,
+        0,
+        2,
+    );
+    assert_eq!(
+        lines,
+        [
+            "note begin",
+            "wait 1000000",
+            "note inside",
+            "note tidy late",
+            "note tidy inner",
+            "wait 1000000",
+            "note end",
+            "note tidy outer",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn a_wait_until_and_the_block_after_its_else() {
+    let source = r#"on tick {
+  wait until ticks >= 3 up to 10s else {
+    note f"gave up at {ticks}: {failed.code}"
+    wait 1s
+    note "after"
+  }
+  note f"on {ticks}"
+}
+"#;
+    // The value holds at the third look, and the limit is never told.
+    let lines = the_same(source, 9, 3);
+    assert_eq!(
+        lines,
+        [
+            "until 10000000",
+            "until 10000000",
+            "until 10000000",
+            "note on 3",
+            "done none"
+        ]
+    );
+    // The limit is told at the second look.
+    let lines = the_same(source, 1, 3);
+    assert_eq!(
+        lines,
+        [
+            "until 10000000",
+            "until 10000000",
+            "note gave up at 2: timeout",
+            "wait 1000000",
+            "note after",
+            "note on 3",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn the_waits_of_held_and_of_every() {
+    // The condition holds until three times have passed.
+    let lines = the_same(
+        r#"on tick held 5s every 2s when ticks < 4 {
+  note f"again at {ticks}"
+  wait 1s
+}
+"#,
+        0,
+        5,
+    );
+    assert_eq!(
+        lines,
+        [
+            "until 5000000",
+            "note again at 1",
+            "wait 1000000",
+            "wait 2000000 every",
+            "note again at 3",
+            "wait 1000000",
+            "wait 2000000 every",
+            "done none"
+        ]
+    );
+}
+
+#[test]
+fn the_calls_of_the_place_are_counted_on() {
+    let source = "on tick {\n  note \"one\"\n  note \"two\"\n  wait 1s\n  note \"three\"\n  note \"four\"\n}\n";
+    let loaded = loaded_at(source, 3);
+    let (plain, _) = played(&loaded, false, 0);
+    let (again, made) = played(&loaded, true, 0);
+    assert_eq!(made, 1);
+    assert_eq!(plain, again);
+    assert_eq!(
+        plain.last().map(String::as_str),
+        Some("failed limit: the run passed the limit of 3 calls")
+    );
+}
+
+#[test]
+fn a_text_that_is_no_longer_the_same_has_no_such_step() {
+    let source =
+        "on tick {\n  let n = 1\n  for x in [1, 2] {\n    wait 1s\n    note f\"{n} {x}\"\n  }\n}\n";
+    let first = loaded(source);
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut run = first.set_off(0, Record::default()).expect("the rule");
+    assert!(matches!(
+        run.go(None, &mut desk, &Ahead(0)),
+        Needs::Wait { .. }
+    ));
+    let record = run.written().expect("written");
+    // The same text takes it, and so does one whose lines after the step changed.
+    assert!(first.resume(&record).is_ok());
+    let after = loaded(&source.replace("note f\"{n} {x}\"", "note \"changed\""));
+    assert!(after.resume(&record).is_ok());
+    let refused = |changed: &str| {
+        let other = loaded(changed);
+        other
+            .resume(&record)
+            .err()
+            .unwrap_or_else(|| panic!("{changed}"))
+    };
+    // The step stands on another line, or is another step.
+    assert_eq!(
+        refused(&source.replace("  let n = 1\n", "  let n = 1\n\n")),
+        "the text has no `wait` at line 4, column 5 any more"
+    );
+    assert_eq!(
+        refused(&source.replace("    wait 1s\n", "    note \"x\"\n")),
+        "the text has no `wait` at line 4, column 5 any more"
+    );
+    // The rule stands elsewhere.
+    assert_eq!(
+        refused(&format!("let before = 1\n{source}")),
+        "the text has no rule at line 1, column 1 any more"
+    );
+    // A name of the run is given no more.
+    assert_eq!(
+        refused(
+            &source
+                .replace("let n = 1", "let m = 1")
+                .replace("{n}", "{m}")
+        ),
+        "the text gives no name `n` at line 2, column 7 any more"
+    );
+    // The `for` around the step is one no more.
+    assert_eq!(
+        refused(&source.replace("  for x in [1, 2] {", "  if true { let x = 1")),
+        "more is open in a use than stands around its step"
+    );
+}
+
+#[test]
+fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
+    let source = "on tick {\n  for x in [1, 2, 3] {\n    flaky \"1 a\" retry 2 wait 1s\n  }\n}\n";
+    let loaded = loaded(source);
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+        panic!("a call");
+    };
+    let failed = Reply::Failed(Failure::new(FailureCode::Failed, "no"));
+    assert!(matches!(
+        run.go(Some((id, failed)), &mut desk, &Ahead(0)),
+        Needs::Wait { .. }
+    ));
+    let record = run.written().expect("written");
+    assert!(loaded.resume(&record).is_ok());
+    // Each field of the record, and of each record in it, is given other values in
+    // turn: what comes of it is a run, or a few words, and never a panic.
+    let others = [
+        Value::None,
+        Value::Int(-1),
+        Value::Int(i64::MAX),
+        Value::text("for"),
+        Value::list(vec![Value::Int(1)]),
+        Value::list(Vec::new()),
+        Value::Record(Record::default()),
+    ];
+    let mut tried = 0;
+    let mut paths: Vec<Vec<String>> = vec![Vec::new()];
+    while let Some(path) = paths.pop() {
+        // The value at the path, and the paths of what it holds.
+        fn at<'v>(value: &'v Value, path: &[String]) -> &'v Value {
+            match (value, path.split_first()) {
+                (_, None) => value,
+                (Value::Record(record), Some((name, rest))) => {
+                    at(record.get_str(name).expect("a field"), rest)
+                }
+                (Value::List(_), Some(_)) => panic!("a list is gone into by its first element"),
+                _ => panic!("no such path"),
+            }
+        }
+        fn put(value: &mut Value, path: &[String], new: &Value) {
+            match (value, path.split_first()) {
+                (value, None) => *value = new.clone(),
+                (Value::Record(record), Some((name, rest))) => {
+                    put(
+                        record.change(&name.as_str().into()).expect("a field"),
+                        rest,
+                        new,
+                    );
+                }
+                _ => panic!("no such path"),
+            }
+        }
+        let whole = Value::Record(record.clone());
+        if let Value::Record(inner) = at(&whole, &path) {
+            for (name, value) in inner.iter() {
+                let mut deeper = path.clone();
+                deeper.push(name.as_str().to_owned());
+                // A list of records is tried as a whole, and its first record inside.
+                if matches!(value, Value::Record(_)) {
+                    paths.push(deeper.clone());
+                }
+                for other in &others {
+                    let mut changed = whole.clone();
+                    put(&mut changed, &deeper, other);
+                    let Value::Record(changed) = changed else {
+                        continue;
+                    };
+                    if let Ok(mut made) = loaded.resume(&changed) {
+                        // What is taken goes on to an end.
+                        if let Some(Waiting::Time { id, .. } | Waiting::Until { id, .. }) =
+                            made.waits()
+                        {
+                            let _ = made.go(Some((id, Reply::Go)), &mut desk, &Ahead(0));
+                        }
+                    }
+                    tried += 1;
+                }
+            }
+        }
+    }
+    assert!(tried > 30, "{tried}");
+    // The uses, and what is open in the first of them, are changed too.
+    let Some(Value::List(uses)) = record.get_str("uses") else {
+        panic!("the uses");
+    };
+    let Some(Value::Record(first)) = uses.get(0) else {
+        panic!("a use");
+    };
+    for name in ["file", "action", "names", "open"] {
+        for other in &others {
+            let mut of = first.clone();
+            of.set(name.into(), other.clone());
+            let mut changed = record.clone();
+            changed.set("uses".into(), Value::list(vec![Value::Record(of)]));
+            let _ = loaded.resume(&changed);
+        }
+    }
+    let Some(Value::List(open)) = first.get_str("open") else {
+        panic!("what is open");
+    };
+    for at in 0..open.len() {
+        let Some(Value::Record(entry)) = open.get(at) else {
+            panic!("an entry");
+        };
+        let names: Vec<String> = entry
+            .iter()
+            .map(|(name, _)| name.as_str().to_owned())
+            .collect();
+        for name in &names {
+            for other in &others {
+                let mut entry = entry.clone();
+                entry.set(name.as_str().into(), other.clone());
+                let mut entries: Vec<Value> =
+                    (0..open.len()).filter_map(|at| open.get(at)).collect();
+                entries[at] = Value::Record(entry);
+                let mut of = first.clone();
+                of.set("open".into(), Value::list(entries));
+                let mut changed = record.clone();
+                changed.set("uses".into(), Value::list(vec![Value::Record(of)]));
+                if let Ok(mut made) = loaded.resume(&changed)
+                    && let Some(Waiting::Time { id, .. } | Waiting::Until { id, .. }) = made.waits()
+                {
+                    let _ = made.go(Some((id, Reply::Go)), &mut desk, &Ahead(0));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_host_that_cannot_keep_a_run_fails_its_wait() {
+    let source = "on tick {\n  defer { note \"tidy\" }\n  wait 1s\n  note \"after\"\n}\n";
+    let loaded = loaded(source);
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let Needs::Wait { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+        panic!("a wait");
+    };
+    let limit = Failure::new(FailureCode::Limit, "the place keeps no more for this file");
+    let Needs::Call { id, action, .. } =
+        run.go(Some((id, Reply::Failed(limit))), &mut desk, &Ahead(0))
+    else {
+        panic!("the deferred step");
+    };
+    assert_eq!(action, "note");
+    let Needs::Failed(failure) = run.go(Some((id, Reply::Gave(Value::None))), &mut desk, &Ahead(0))
+    else {
+        panic!("a failure");
+    };
+    assert_eq!(
+        format!("{}: {}", failure.code.as_str(), failure.message),
+        "limit: the place keeps no more for this file"
+    );
+}
+
+/// A run holds the files that it is a run of. It goes on after the file that began
+/// it was let go, as where a host has read another text in its place, and does the
+/// steps of the text that it was begun with.
+#[test]
+fn a_run_goes_on_after_its_file_is_let_go() {
+    let source = "on tick {\n  note \"one\"\n  wait 1s\n  note f\"two {ticks}\"\n}\n";
+    let (kept, _) = played(&loaded(source), false, 0);
+    let first = loaded(source);
+    let mut run = first.set_off(0, Record::default()).expect("the rule");
+    drop(first);
+    let _other = loaded("on tick {\n  note \"other\"\n}\n");
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut lines = Vec::new();
+    let mut answer = None;
+    loop {
+        let (id, reply) = match run.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call {
+                id, action, args, ..
+            } => {
+                let text = match args.get_str("text") {
+                    Some(Value::Text(text)) => text.as_str().to_owned(),
+                    _ => String::new(),
+                };
+                lines.push(format!("{action} {text}"));
+                (id, Reply::Gave(Value::None))
+            }
+            Needs::Wait { id, time, .. } => {
+                // What is written down of it names the rule by where it stands.
+                assert_eq!(run.rule(), Some(0));
+                assert!(run.written().is_some(), "a run that waits is written");
+                lines.push(format!("wait {}", time.0));
+                desk.ticks += 1;
+                (id, Reply::Go)
+            }
+            Needs::Done(value) => {
+                lines.push(format!("done {}", written(&value)));
+                break;
+            }
+            other => panic!("the run asked for {other:?}"),
+        };
+        answer = Some((id, reply));
+    }
+    assert_eq!(lines, kept);
+    assert_eq!(lines[0], "note one");
+    assert_eq!(lines[2], "note two 1");
+}
+
+/// Plays a run to its end with a host that gives nothing: its calls, each as the
+/// text of its `note`, and how it ended. At a call whose text begins with `use `,
+/// `inside` is asked for what the call gives, with the run that waits for it.
+fn calls_of(
+    run: &mut Run,
+    inside: &mut dyn FnMut(&str, &mut Run) -> Reply,
+) -> (Vec<String>, String) {
+    let mut desk = Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    };
+    let mut lines = Vec::new();
+    let mut answer = None;
+    loop {
+        let (id, reply) = match run.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call { id, args, .. } => {
+                let text = match args.get_str("text") {
+                    Some(Value::Text(text)) => text.as_str().to_owned(),
+                    _ => String::new(),
+                };
+                let reply = match text.starts_with("use ") {
+                    true => inside(&text, run),
+                    false => Reply::Gave(Value::None),
+                };
+                lines.push(text);
+                (id, reply)
+            }
+            Needs::Wait { id, .. } => (id, Reply::Go),
+            Needs::Done(_) => return (lines, "done".to_owned()),
+            Needs::Failed(failure) => {
+                let ended = format!("{}: {}", failure.code.as_str(), failure.message);
+                return (lines, ended);
+            }
+            other => panic!("the run asked for {other:?}"),
+        };
+        answer = Some((id, reply));
+    }
+}
+
+/// A host that does a call of a run as a run of its own, of another rule here: the
+/// run inside counts on from what the run that asked had counted, and that one
+/// from what the run inside counted. `handed` says whether the host does so.
+fn nested(source: &str, calls: u32, handed: bool) -> (Vec<String>, String, Vec<String>, String) {
+    let loaded = loaded_at(source, calls);
+    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut within = (Vec::new(), String::new());
+    let mut inside = |_: &str, asked: &mut Run| {
+        let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+        if handed {
+            inner.counts_on(asked.counted());
+        }
+        within = calls_of(&mut inner, &mut |_, _| Reply::Gave(Value::None));
+        if handed {
+            asked.counts_on(inner.counted());
+        }
+        // A host that hands the counts on gives the limit with them, and no failure.
+        match within.1.split_once(": ") {
+            Some(("limit", message)) if !handed => {
+                Reply::Failed(Failure::new(FailureCode::Limit, message))
+            }
+            _ => Reply::Gave(Value::None),
+        }
+    };
+    let (lines, ended) = calls_of(&mut outer, &mut inside);
+    (lines, ended, within.0, within.1)
+}
+
+/// The runs of one use have the calls of the place together.
+#[test]
+fn a_run_counts_on_from_the_calls_of_another() {
+    let source = "on tick {\n  note \"use it\"\n  note \"a\"\n  note \"b\"\n  note \"c\"\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
+    // Each run by itself has the five calls of the place.
+    let (lines, ended, inner, inner_ended) = nested(source, 5, false);
+    assert_eq!(lines, ["use it", "a", "b", "c"]);
+    assert_eq!((ended.as_str(), inner_ended.as_str()), ("done", "done"));
+    assert_eq!(inner, ["x", "y", "z"]);
+    // Together, the one that asked has one call left after the three of the other.
+    let (lines, ended, inner, inner_ended) = nested(source, 5, true);
+    assert_eq!(inner, ["x", "y", "z"]);
+    assert_eq!(inner_ended, "done");
+    assert_eq!(lines, ["use it", "a"]);
+    assert_eq!(ended, "limit: the run passed the limit of 5 calls");
+}
+
+/// A run that counts on from one that reached a limit fails with it, whatever it
+/// is answered, and its deferred steps have what is left of the tenth.
+#[test]
+fn a_limit_of_one_run_is_the_limit_of_the_run_that_asked() {
+    let source = "on tick {\n  defer { note \"tidy\" }\n  note \"use it\"\n  note \"never\"\n}\n\
+        on tick {\n  defer { note \"inner tidy\" }\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
+    let (lines, ended, inner, inner_ended) = nested(source, 3, true);
+    // The run inside has two calls after the call that began it, and its deferred
+    // step one: the tenth of three calls.
+    assert_eq!(inner, ["x", "y", "inner tidy"]);
+    assert_eq!(inner_ended, "limit: the run passed the limit of 3 calls");
+    // That one was the tenth, so the deferred step of the run that asked has none.
+    assert_eq!(lines, ["use it"]);
+    assert!(ended.starts_with("limit: "), "{ended}");
+}
+
+/// A run that begins after a limit does deferred steps: it does not fail where it
+/// begins, and has the tenth.
+#[test]
+fn a_run_that_begins_after_a_limit_has_the_tenth() {
+    // Twenty calls, so the tenth is two.
+    let source = "on tick {\n  defer { note \"use it\" }\n  for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] {\n    note \"n\"\n  }\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
+    let (lines, ended, inner, inner_ended) = nested(source, 20, true);
+    assert_eq!(lines.len(), 21, "{lines:?}");
+    assert_eq!(lines[20], "use it");
+    assert_eq!(ended, "limit: the run passed the limit of 20 calls");
+    // The deferred step took one of the two, and the run inside has the other.
+    assert_eq!(inner, ["x"]);
+    assert_eq!(inner_ended, "limit: the run passed the limit of 20 calls");
+}
+
+/// The runs of one use have the units of the place together, and have them anew
+/// once one of them has waited.
+#[test]
+fn a_run_counts_on_from_the_units_of_another() {
+    let spin = "  for x in range(15) {\n    let a = [y for y in range(2000)]\n  }\n";
+    let source = |waits: &str| {
+        format!(
+            "on tick {{\n  note \"use it\"\n{spin}  note \"after\"\n}}\non tick {{\n{spin}{waits}}}\n"
+        )
+    };
+    // Each run by itself is within the units of the place.
+    let (lines, ended, _, inner_ended) = nested(&source(""), 100, false);
+    assert_eq!(lines, ["use it", "after"]);
+    assert_eq!((ended.as_str(), inner_ended.as_str()), ("done", "done"));
+    // Together they are not.
+    let (lines, ended, _, inner_ended) = nested(&source(""), 100, true);
+    assert_eq!(inner_ended, "done");
+    assert_eq!(lines, ["use it"]);
+    assert_eq!(ended, "limit: the work passed the limit of 100000 units");
+    // The run inside waits when it has computed: the units are anew for both.
+    let (lines, ended, _, inner_ended) = nested(&source("  wait 1s\n"), 100, true);
+    assert_eq!(lines, ["use it", "after"]);
+    assert_eq!((ended.as_str(), inner_ended.as_str()), ("done", "done"));
+}
+
+fn desk() -> Desk {
+    Desk {
+        ticks: 0,
+        kept: Vec::new(),
+    }
+}
+
+/// The text of a call of `note`.
+fn text_of(args: &Record) -> String {
+    match args.get_str("text") {
+        Some(Value::Text(text)) => text.as_str().to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// A run that begins after a limit has the tenth of the units as well, and does
+/// not have it anew after a wait.
+#[test]
+fn a_run_that_begins_after_a_limit_has_the_tenth_of_the_units() {
+    let spin = |turns: u32| {
+        format!("  for x in range({turns}) {{\n    let a = [y for y in range(2000)]\n  }}\n")
+    };
+    let source = |inside: &str| {
+        format!(
+            "on tick {{\n  defer {{ note \"use it\" }}\n{}}}\non tick {{\n{inside}  note \"x\"\n}}\n",
+            spin(30)
+        )
+    };
+    // One turn of the spin is some 4,000 units: within the tenth, which is 10,000.
+    let (lines, ended, inner, inner_ended) = nested(&source(&spin(1)), 100, true);
+    assert_eq!(lines, ["use it"]);
+    assert_eq!(ended, "limit: the work passed the limit of 100000 units");
+    assert_eq!(inner, ["x"]);
+    assert_eq!(inner_ended, "done");
+    // Three turns are not.
+    let (.., inner, inner_ended) = nested(&source(&spin(3)), 100, true);
+    assert!(inner.is_empty(), "{inner:?}");
+    assert_eq!(
+        inner_ended,
+        "limit: the work passed the limit of 10000 units"
+    );
+    // Nor are three with a wait among them.
+    let waits = format!("{}  wait 1s\n{}{}", spin(1), spin(1), spin(1));
+    let (.., inner, inner_ended) = nested(&source(&waits), 100, true);
+    assert!(inner.is_empty(), "{inner:?}");
+    assert_eq!(
+        inner_ended,
+        "limit: the work passed the limit of 10000 units"
+    );
+}
+
+/// Once the deferred steps of a use have spent their tenth, in whichever run, those
+/// that are left are not done: also one that only computes.
+#[test]
+fn the_deferred_steps_that_are_left_are_not_done_in_any_run() {
+    // Twenty calls, so the tenth is two: the deferred call takes one, and the run
+    // inside has the other.
+    let source = "keep seen = 0\non tick {\n  defer { set seen = 1 }\n  defer { note \"use it\" }\n  for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] {\n    note \"n\"\n  }\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n}\n";
+    let plays = |handed: bool| {
+        let loaded = loaded_at(source, 20);
+        let mut desk = desk();
+        let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+        let mut answer = None;
+        loop {
+            match outer.go(answer.take(), &mut desk, &Ahead(0)) {
+                Needs::Call { id, args, .. } => {
+                    if text_of(&args) == "use it" {
+                        let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+                        if handed {
+                            inner.counts_on(outer.counted());
+                        }
+                        let (lines, _) = calls_of(&mut inner, &mut |_, _| Reply::Gave(Value::None));
+                        assert_eq!(lines.len(), if handed { 1 } else { 2 }, "{lines:?}");
+                        if handed {
+                            outer.counts_on(inner.counted());
+                        }
+                    }
+                    answer = Some((id, Reply::Gave(Value::None)));
+                }
+                Needs::Failed(failure) => {
+                    assert_eq!(failure.message, "the run passed the limit of 20 calls");
+                    break;
+                }
+                other => panic!("the run asked for {other:?}"),
+            }
+        }
+        let kept = desk.kept.iter();
+        kept.map(|(name, value)| format!("{name} = {}", written(value)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(plays(false), ["seen = 1"]);
+    assert!(plays(true).is_empty());
+}
+
+/// A limit that was reached stays reached: a run that is past one takes no counts
+/// from before it.
+#[test]
+fn a_limit_that_was_reached_is_not_taken_back() {
+    // Twenty calls, so the tenth is two.
+    let source = "on tick {\n  defer {\n    for n in [1, 2, 3, 4, 5] {\n      note \"use tidy\"\n    }\n  }\n  for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] {\n    note \"n\"\n  }\n}\n\
+        on tick {\n  note \"x\"\n}\n";
+    let loaded = loaded_at(source, 20);
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let fresh = loaded.set_off(1, Record::default()).expect("the rule");
+    // At each deferred call a host tells the run of a run that has counted nothing.
+    let (lines, ended) = calls_of(&mut run, &mut |_, asked| {
+        asked.counts_on(fresh.counted());
+        Reply::Gave(Value::None)
+    });
+    assert_eq!(lines.len(), 22, "{lines:?}");
+    assert_eq!(lines[21], "use tidy");
+    assert_eq!(ended, "limit: the run passed the limit of 20 calls");
+}
+
+/// A run that is told of a limit, and answered with the failure of the run that
+/// reached it, fails with that failure: it says where the limit was reached.
+#[test]
+fn a_run_fails_with_the_limit_that_it_is_answered_with() {
+    let source = "on tick {\n  defer { note \"tidy\" }\n  note \"use it\" else { note \"never\" }\n  note \"never\"\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
+    let loaded = loaded_at(source, 3);
+    let mut desk = desk();
+    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
+        panic!("the run asks for its call");
+    };
+    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    inner.counts_on(outer.counted());
+    let mut answer = None;
+    let failure = loop {
+        match inner.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call { id, .. } => answer = Some((id, Reply::Gave(Value::None))),
+            Needs::Failed(failure) => break failure,
+            other => panic!("the run asked for {other:?}"),
+        }
+    };
+    assert_eq!(failure.at.as_ref().map(|at| at.line), Some(9));
+    outer.counts_on(inner.counted());
+    // The deferred step of the run that asked has the tenth, which is one call.
+    let answer = Some((id, Reply::Failed(failure)));
+    let Needs::Call { id, args, .. } = outer.go(answer, &mut desk, &Ahead(0)) else {
+        panic!("the run asks for its deferred call");
+    };
+    assert_eq!(text_of(&args), "tidy");
+    let answer = Some((id, Reply::Gave(Value::None)));
+    let Needs::Failed(failure) = outer.go(answer, &mut desk, &Ahead(0)) else {
+        panic!("the run fails");
+    };
+    assert_eq!(failure.message, "the run passed the limit of 3 calls");
+    assert_eq!(failure.at.as_ref().map(|at| at.line), Some(9));
+    // Another failure that it is answered with is given up, as any answer is.
+    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
+        panic!("the run asks for its call");
+    };
+    outer.counts_on(inner.counted());
+    let other = Failure::new(FailureCode::Failed, "it broke");
+    let needs = outer.go(Some((id, Reply::Failed(other))), &mut desk, &Ahead(0));
+    let lines = played_on(&mut outer, &mut desk, needs);
+    assert_eq!(
+        lines,
+        ["tidy", "limit: the run has reached a limit of its place"]
+    );
+}
+
+/// A run that is told of the limit of another and answered with another failure
+/// fails with the limit all the same, at its step: the answer is given up, as
+/// any is. Its deferred steps are done whole, within the tenth.
+#[test]
+fn a_run_that_is_told_of_a_limit_fails_where_it_stands() {
+    let source = "on tick {\n  defer {\n    note \"tidy\"\n    note \"tidy more\"\n  }\n  note \"use it\"\n  note \"never\"\n}\n\
+        on tick {\n  for x in range(30) {\n    note \"x\"\n  }\n}\n";
+    let loaded = loaded_at(source, 20);
+    let mut desk = desk();
+    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
+        panic!("the run asks for its call");
+    };
+    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    inner.counts_on(outer.counted());
+    let (_, ended) = calls_of(&mut inner, &mut |_, _| Reply::Gave(Value::None));
+    assert_eq!(ended, "limit: the run passed the limit of 20 calls");
+    outer.counts_on(inner.counted());
+    let other = Failure::new(FailureCode::Failed, "it broke");
+    let mut needs = outer.go(Some((id, Reply::Failed(other))), &mut desk, &Ahead(0));
+    let mut lines = Vec::new();
+    let failure = loop {
+        needs = match needs {
+            Needs::Call { id, args, .. } => {
+                lines.push(text_of(&args));
+                outer.go(Some((id, Reply::Gave(Value::None))), &mut desk, &Ahead(0))
+            }
+            Needs::Failed(failure) => break failure,
+            other => panic!("the run asked for {other:?}"),
+        };
+    };
+    assert_eq!(lines, ["tidy", "tidy more"]);
+    assert_eq!(failure.code, FailureCode::Limit);
+    assert_eq!(failure.message, "the run has reached a limit of its place");
+    assert_eq!(failure.at.as_ref().map(|at| at.line), Some(6));
+}
+
+/// A place at which the uses of a call go on side by side.
+fn side_by_side(source: &str, calls: u32) -> Loaded {
+    let place = format!(
+        "{{\"place\": \"rules\", \"level\": 3, \"packs\": [\"desk\"], \"keeps\": true, \"units\": 100000, \"calls\": {calls}, \"parallel\": 4}}"
+    );
+    let packs = vec![Pack::from_json(DESK).expect("the pack")];
+    let host = Host::new(Place::from_json(&place).expect("the place"), packs).expect("the host");
+    load("rules.cotl", source, &host, &mut NoFiles)
+        .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"))
+}
+
+/// Goes on with a run whose uses go on side by side until each of them waits: the
+/// calls that are out, by their numbers and their texts.
+fn calls_out(run: &mut Run, desk: &mut Desk) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    loop {
+        match run.go(None, desk, &Ahead(0)) {
+            Needs::Call { id, args, .. } => out.push((id, text_of(&args))),
+            Needs::Answers => return out,
+            other => panic!("the run asked for {other:?}"),
+        }
+    }
+}
+
+/// Plays a run on from what it needs, with every call answered at once: its calls,
+/// and how it ended.
+fn played_on(run: &mut Run, desk: &mut Desk, mut needs: Needs) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        needs = match needs {
+            Needs::Call { id, args, .. } => {
+                lines.push(text_of(&args));
+                run.go(Some((id, Reply::Gave(Value::None))), desk, &Ahead(0))
+            }
+            Needs::Failed(failure) => {
+                lines.push(format!("{}: {}", failure.code.as_str(), failure.message));
+                return lines;
+            }
+            other => panic!("the run asked for {other:?}"),
+        };
+    }
+}
+
+/// A host ends a run whose uses go on side by side with the failure of what one of
+/// them awaited: it is the failure of that use, and of the call.
+#[test]
+fn a_run_with_uses_side_by_side_is_ended_with_a_failure() {
+    let broke = || Failure::new(FailureCode::Failed, "the second broke");
+    // The uses ask the host themselves.
+    let asked = "on tick {\n  defer { note \"tidy\" }\n  note f\"use {x}\" each x in [1, 2] concurrent 2 else { note \"never\" }\n  note \"never\"\n}\n";
+    let loaded = side_by_side(asked, 100);
+    let mut desk = desk();
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let out = calls_out(&mut run, &mut desk);
+    assert_eq!(out.len(), 2, "{out:?}");
+    let needs = run.end_failed(out[1].0, broke(), &mut desk, &Ahead(0));
+    let lines = played_on(&mut run, &mut desk, needs);
+    assert_eq!(lines, ["tidy", "failed: the second broke"]);
+    // So it is with a number that no use awaited.
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let out = calls_out(&mut run, &mut desk);
+    let needs = run.end_failed(out[1].0 + 7, broke(), &mut desk, &Ahead(0));
+    let lines = played_on(&mut run, &mut desk, needs);
+    assert_eq!(lines, ["tidy", "failed: the second broke"]);
+    // Each use is an action of the file, with deferred steps of its own.
+    let strands = "action _helps(x: int) {\n  defer { note f\"tidy {x}\" }\n  note f\"use {x}\" else { note \"never\" }\n  note \"never\"\n}\n\
+        on tick {\n  _helps x each x in [1, 2] concurrent 2\n  note \"never\"\n}\n";
+    let loaded = side_by_side(strands, 100);
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let out = calls_out(&mut run, &mut desk);
+    assert_eq!(out.len(), 2, "{out:?}");
+    let needs = run.end_failed(out[1].0, broke(), &mut desk, &Ahead(0));
+    let mut lines = played_on(&mut run, &mut desk, needs);
+    let ended = lines.pop();
+    lines.sort();
+    assert_eq!(lines, ["tidy 1", "tidy 2"]);
+    assert_eq!(ended.as_deref(), Some("failed: the second broke"));
+    // The failure is that of the use that awaited the call, the first here: a
+    // deferred step of a later use that fails does not stand before it.
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let out = calls_out(&mut run, &mut desk);
+    let mut needs = run.end_failed(out[0].0, broke(), &mut desk, &Ahead(0));
+    let failure = loop {
+        needs = match needs {
+            Needs::Call { id, args, .. } => {
+                let reply = match text_of(&args).as_str() {
+                    "tidy 2" => {
+                        Reply::Failed(Failure::new(FailureCode::Failed, "the tidying broke"))
+                    }
+                    _ => Reply::Gave(Value::None),
+                };
+                run.go(Some((id, reply)), &mut desk, &Ahead(0))
+            }
+            Needs::Failed(failure) => break failure,
+            other => panic!("the run asked for {other:?}"),
+        };
+    };
+    assert_eq!(failure.message, "the second broke");
+}
+
+/// A use that goes on beside others and is answered with the limit that another
+/// run reached fails with that limit, which stands before the failure of the
+/// uses that only met it.
+#[test]
+fn a_use_beside_others_fails_with_the_limit_that_it_is_answered_with() {
+    let source = "action _helps(x: int) {\n  note f\"use {x}\"\n}\n\
+        on tick {\n  _helps x each x in [1, 2] concurrent 2\n  note \"never\"\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n}\n";
+    // Three calls: the two of the uses, and one of the run that does the first.
+    let loaded = side_by_side(source, 3);
+    let mut desk = desk();
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let out = calls_out(&mut run, &mut desk);
+    assert_eq!(out.len(), 2, "{out:?}");
+    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    inner.counts_on(run.counted());
+    let mut answer = None;
+    let limit = loop {
+        match inner.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call { id, .. } => answer = Some((id, Reply::Gave(Value::None))),
+            Needs::Failed(failure) => break failure,
+            other => panic!("the run asked for {other:?}"),
+        }
+    };
+    assert_eq!(limit.at.as_ref().map(|at| at.line), Some(10));
+    run.counts_on(inner.counted());
+    let mut needs = run.go(Some((out[0].0, Reply::Failed(limit))), &mut desk, &Ahead(0));
+    if matches!(needs, Needs::Answers) {
+        let answer = Some((out[1].0, Reply::Gave(Value::None)));
+        needs = run.go(answer, &mut desk, &Ahead(0));
+    }
+    let Needs::Failed(failure) = needs else {
+        panic!("the run asked for {needs:?}");
+    };
+    assert_eq!(failure.message, "the run passed the limit of 3 calls");
+    assert_eq!(failure.at.as_ref().map(|at| at.line), Some(10));
+}
+
+/// A host ends a run with the failure of what the run awaited: the run leaves its
+/// blocks as failed with it, and no `else` takes it. A run that had failed before
+/// ends with its own failure, the first, but a `limit` stands before any other.
+#[test]
+fn a_run_is_ended_with_the_failure_of_what_it_awaited() {
+    let ended_with = |source: &str, code: FailureCode, message: &str| {
+        let loaded = loaded(source);
+        let mut desk = desk();
+        let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+        let mut lines = Vec::new();
+        let mut needs = run.go(None, &mut desk, &Ahead(0));
+        loop {
+            needs = match needs {
+                Needs::Call { id, args, .. } => {
+                    let text = text_of(&args);
+                    let awaited = text == "use it";
+                    lines.push(text);
+                    if awaited {
+                        let failure = Failure::new(code.clone(), message);
+                        run.end_failed(id, failure, &mut desk, &Ahead(0))
+                    } else {
+                        let answer = Some((id, Reply::Gave(Value::None)));
+                        run.go(answer, &mut desk, &Ahead(0))
+                    }
+                }
+                Needs::Failed(failure) => {
+                    lines.push(format!("{}: {}", failure.code.as_str(), failure.message));
+                    return lines;
+                }
+                other => panic!("the run asked for {other:?}"),
+            };
+        }
+    };
+    let awaits = "on tick {\n  defer { note \"tidy\" }\n  note \"use it\" else { note \"never\" }\n  note \"never\"\n}\n";
+    assert_eq!(
+        ended_with(awaits, FailureCode::Failed, "it broke"),
+        ["use it", "tidy", "failed: it broke"]
+    );
+    // The run had failed, and the call is one of its deferred steps: the rest of
+    // that `defer` is not done, and the others are.
+    let had_failed = "on tick {\n  defer { note \"last\" }\n  defer {\n    note \"use it\"\n    note \"never\"\n  }\n  fail \"first\"\n}\n";
+    assert_eq!(
+        ended_with(had_failed, FailureCode::Failed, "second"),
+        ["use it", "last", "failed: first"]
+    );
+    assert_eq!(
+        ended_with(had_failed, FailureCode::Limit, "the limit of another run"),
+        ["use it", "last", "limit: the limit of another run"]
+    );
+}
+
+/// A run that counts on from another looks at the word of its host as before.
+#[test]
+fn a_run_that_counts_on_looks_at_the_word_of_its_host() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = "on tick {\n  note \"use it\"\n  let n = 0\n  while n < 3000000 { set n += 1 }\n  note \"never\"\n}\n\
+        on tick {\n  note \"x\"\n}\n";
+    // More units than a look is apart from the next, several times over.
+    let host = host_with(100_000_000, 100);
+    let loaded = load("rules.cotl", source, &host, &mut NoFiles).expect("the file");
+    let mut desk = desk();
+    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    run.stop_at(&WORD);
+    let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+        panic!("the run asks for its call");
+    };
+    let inner = loaded.set_off(1, Record::default()).expect("the rule");
+    run.counts_on(inner.counted());
+    WORD.store(true, Ordering::Relaxed);
+    let answer = Some((id, Reply::Gave(Value::None)));
+    let Needs::Failed(failure) = run.go(answer, &mut desk, &Ahead(0)) else {
+        panic!("the run fails");
+    };
+    // The word ended it, and neither the units of the place nor the end of its steps.
+    assert_eq!(failure.message, "the host ended the run");
+    assert!(run.is_stopped());
+    assert!(run.units() < 3_000_000, "{}", run.units());
+}

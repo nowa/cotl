@@ -1,0 +1,1474 @@
+//! What a host declares in data: packs and places (RFC 0017, "Packs" and "Places").
+//!
+//! A pack says what a host has, a place where it takes cotl and what it mounts there.
+//! Both are JSON. What is wrong in them is the host's mistake and not a file's, so it is
+//! told with the path to it in the data, for the person who writes the host.
+
+use crate::tables::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::fmt;
+
+use crate::functions::is_function_head;
+use crate::json::Json;
+use crate::parse::NEVER;
+
+/// A list of facts, actions and events that a host declares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pack {
+    pub(crate) name: String,
+    pub(crate) version: i64,
+    pub(crate) facts: Vec<Fact>,
+    pub(crate) actions: Vec<Action>,
+    pub(crate) events: Vec<Event>,
+    /// The JSON that it was read from: its entries are printed as they were written,
+    /// with every field that this reader passes over.
+    pub(crate) source: Written,
+}
+
+/// The JSON that a pack was read from.
+#[derive(Clone, Debug)]
+pub(crate) enum Written {
+    /// The object, as the reader took it.
+    Read(Json),
+    /// The text, for a pack that a program holds ready ([`crate::ready`]). No start
+    /// reads it: it is read where the entries of the pack are printed.
+    Kept(&'static str),
+}
+
+impl Written {
+    /// The object.
+    pub(crate) fn json(&self) -> Cow<'_, Json> {
+        match self {
+            Self::Read(json) => Cow::Borrowed(json),
+            Self::Kept(text) => Cow::Owned(
+                Json::read(text).expect("a pack that is held ready was read from this text"),
+            ),
+        }
+    }
+}
+
+/// The two are the same where they are the same object, however each is held.
+impl PartialEq for Written {
+    fn eq(&self, other: &Self) -> bool {
+        self.json() == other.json()
+    }
+}
+
+/// Something that a file may read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fact {
+    /// Its name, or that of a family: `var.*`, which is every name with one word in
+    /// place of the `*`.
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// What its value is.
+    pub(crate) kind: Schema,
+    /// For a fact with arguments, what they are: an object.
+    pub(crate) params: Option<Schema>,
+    pub(crate) effect: Vec<String>,
+    /// Whether it gives its elements one at a time, to a `for` at level 3.
+    pub(crate) stream: bool,
+    /// Whether it reads something that the run holds, as its input: no use of a call
+    /// with `parallel` reaches it.
+    pub(crate) of_run: bool,
+}
+
+/// Something that a file may use in a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) params: Schema,
+    /// The argument that may be written first, without its name.
+    pub(crate) main: Option<String>,
+    /// What it gives. With the schema that no value fits, the action always fails.
+    pub(crate) gives: Schema,
+    pub(crate) effect: Vec<String>,
+    /// Whether it works on something that the run holds, as a program that the run
+    /// started: no action of the file that a call with `parallel` uses reaches it.
+    pub(crate) of_run: bool,
+}
+
+/// Something that a rule may hear.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// What the record `event` holds.
+    pub(crate) fields: Schema,
+    /// The written value that a rule may put after the event's name.
+    pub(crate) asked_for: Option<Schema>,
+    pub(crate) answers: Vec<Answer>,
+    pub(crate) combine: Combine,
+    /// The seconds for which the host waits for answers.
+    pub(crate) within: Option<f64>,
+}
+
+/// An answer that an event takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub(crate) name: String,
+    pub(crate) params: Schema,
+    pub(crate) main: Option<String>,
+}
+
+/// How the answers of several rules to one event are joined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Combine {
+    /// The first rule's answer.
+    First,
+    /// The answer that stands earliest in this list wins, and among the rules that give
+    /// it, the first.
+    Order(Vec<String>),
+}
+
+/// Where a host takes cotl, with the level and the packs that it mounts there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub(crate) name: String,
+    pub(crate) level: u8,
+    pub(crate) packs: Vec<String>,
+    /// The names of those packs that are mounted, each a name or a beginning with `*`
+    /// after it. Without it, all.
+    pub(crate) only: Option<Vec<String>>,
+    pub(crate) keeps: bool,
+    pub(crate) units: Option<u64>,
+    pub(crate) calls: Option<u64>,
+    pub(crate) parallel: u32,
+    pub(crate) limits: Limits,
+    /// Those of its packs that are sources: the events and the actions of each are
+    /// mounted, and none of its facts. No place that is read names one.
+    pub(crate) sources: Vec<String>,
+}
+
+/// The limits of a place, in bytes and in counts (RFC 0017, "The language: limits").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The bytes of a text.
+    pub text: u64,
+    /// The bytes of a file of cotl.
+    pub file: u64,
+    /// The elements of a list, and the fields of a record.
+    pub list: u64,
+    /// How deep the functions and the actions of a file stand inside one another.
+    pub depth: u32,
+    /// The bytes that a place that keeps holds for one file.
+    pub kept: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            text: 1 << 20,
+            file: 1 << 20,
+            list: 100_000,
+            depth: 64,
+            kept: 16 << 20,
+        }
+    }
+}
+
+/// The types of JSON that a value may have by a schema, as a set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kinds(u8);
+
+impl Kinds {
+    /// `null`
+    pub const NULL: Self = Self(1);
+    /// `boolean`
+    pub const BOOLEAN: Self = Self(1 << 1);
+    /// `integer`
+    pub const INTEGER: Self = Self(1 << 2);
+    /// `number`, which an integer also is.
+    pub const NUMBER: Self = Self(1 << 3 | 1 << 2);
+    /// `string`
+    pub const STRING: Self = Self(1 << 4);
+    /// `array`
+    pub const ARRAY: Self = Self(1 << 5);
+    /// `object`
+    pub const OBJECT: Self = Self(1 << 6);
+    /// Every type.
+    pub const ANY: Self = Self(0x7f);
+    /// No type.
+    pub const NONE: Self = Self(0);
+
+    /// Whether every type of `other` is in this set.
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// A number with a part after its point, which no `integer` is.
+    pub(crate) const FRACTION: Self = Self(1 << 3);
+
+    /// Whether the two sets share a type.
+    pub(crate) const fn meets(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    pub(crate) const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// The byte that holds the set: how [`crate::ready`] writes a set down.
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// The set that a byte of [`Self::bits`] holds.
+    pub(crate) const fn of_bits(bits: u8) -> Self {
+        Self(bits)
+    }
+
+    /// The type of a value of JSON.
+    fn of(value: &Json) -> Self {
+        match value {
+            Json::Null => Self::NULL,
+            Json::Bool(_) => Self::BOOLEAN,
+            Json::Int(_) => Self::INTEGER,
+            Json::Num(_) => Self::FRACTION,
+            Json::Text(_) => Self::STRING,
+            Json::List(_) => Self::ARRAY,
+            Json::Object(_) => Self::OBJECT,
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "null" => Self::NULL,
+            "boolean" => Self::BOOLEAN,
+            "integer" => Self::INTEGER,
+            "number" => Self::NUMBER,
+            "string" => Self::STRING,
+            "array" => Self::ARRAY,
+            "object" => Self::OBJECT,
+            _ => return None,
+        })
+    }
+}
+
+/// The part of JSON Schema, draft 2020-12, that the checker reads. A keyword that it
+/// does not know is passed over, so a value that it cannot judge is checked at use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Schema {
+    pub(crate) kinds: Kinds,
+    /// The members that an object may have, in the order of the schema.
+    pub(crate) properties: Vec<(String, Schema)>,
+    /// Where each of them stands, by its name, once there are more than a few: an
+    /// action of a host may take thousands of arguments, and a use that gives many
+    /// asks for each by its name.
+    pub(crate) places: Option<HashMap<String, u32>>,
+    pub(crate) required: Vec<String>,
+    /// Whether an object has no members but those of `properties`.
+    pub(crate) closed: bool,
+    /// What each element of an array is.
+    pub(crate) items: Option<Box<Schema>>,
+    /// The values that it may be, by `enum` or `const`.
+    pub(crate) one_of: Option<Vec<Json>>,
+    pub(crate) description: Option<String>,
+    /// Its `format`, as `date-time` for a text that is a time.
+    pub(crate) format: Option<Box<str>>,
+}
+
+impl Schema {
+    /// The schema that every value fits.
+    pub(crate) const fn any() -> Self {
+        Self {
+            kinds: Kinds::ANY,
+            properties: Vec::new(),
+            places: None,
+            required: Vec::new(),
+            closed: false,
+            items: None,
+            one_of: None,
+            description: None,
+            format: None,
+        }
+    }
+
+    /// The schema of an object without members, as the arguments of an action that takes none.
+    fn nothing() -> Self {
+        Self {
+            kinds: Kinds::OBJECT,
+            closed: true,
+            ..Self::any()
+        }
+    }
+
+    /// Whether no value fits it, as `false` and `{"enum": []}`.
+    pub(crate) fn fits_nothing(&self) -> bool {
+        self.kinds == Kinds::NONE || self.one_of.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    /// The schema of a member, where the schema names it.
+    pub fn property(&self, name: &str) -> Option<&Self> {
+        let at = match &self.places {
+            Some(places) => *places.get(name)? as usize,
+            None => {
+                let mut members = self.properties.iter();
+                members.position(|(property, _)| property == name)?
+            }
+        };
+        Some(&self.properties[at].1)
+    }
+
+    /// A schema with these members: they are found by their names from here on.
+    pub(crate) fn with_properties(mut self, properties: Vec<(String, Self)>) -> Self {
+        /// How many members a schema has before their names are also kept in a
+        /// table: fewer are found sooner by going through them.
+        const FEW: usize = 16;
+        self.places = (properties.len() > FEW).then(|| {
+            let places = properties.iter().zip(0u32..);
+            places.map(|((name, _), at)| (name.clone(), at)).collect()
+        });
+        self.properties = properties;
+        self
+    }
+
+    /// The types of JSON that a value may have by it. Of alternatives that it writes
+    /// with `anyOf` or `oneOf`, these are their types together, and no more of them
+    /// is read.
+    pub const fn kinds(&self) -> Kinds {
+        self.kinds
+    }
+
+    /// The members that it names, in its order: of the arguments of an action, their
+    /// names.
+    pub fn properties(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.properties.iter().map(|(name, _)| name.as_str())
+    }
+
+    /// The members that an object must have.
+    pub fn required(&self) -> &[String] {
+        &self.required
+    }
+
+    /// Whether an object has no members but those that it names.
+    pub const fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Why a value does not fit it, in a sentence, or nothing where it fits as far as
+    /// the language reads schemas: the judgment that a use in a file is held to, for
+    /// a host that takes the arguments of an action from elsewhere, as from a command
+    /// line. `what` names what takes the value, as "`to`".
+    pub fn refuses(&self, value: &crate::value::Value, what: &str) -> Option<String> {
+        crate::fits::refuses(self, value, what)
+    }
+
+    /// The value of a fact of this type that has no value now: the empty value of the
+    /// type, `none` where the type takes that, and the first of the values of a type
+    /// that names its values. It is what an example reads of a fact that it is not
+    /// given, and what a host gives where it has nothing to read the fact from.
+    #[must_use]
+    pub fn empty(&self) -> crate::value::Value {
+        crate::examples::empty(self)
+    }
+
+    /// Whether a value of this type is a time: a text with the `format`
+    /// `date-time`, which a host gives as a moment.
+    #[must_use]
+    pub fn is_time(&self) -> bool {
+        self.kinds.has(Kinds::STRING) && self.format.as_deref() == Some("date-time")
+    }
+}
+
+/// What is wrong in a pack or in a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataError {
+    /// Where in the data, as `actions[0].params.properties.text`, or nothing for the whole.
+    pub at: String,
+    /// What is wrong there.
+    pub message: String,
+}
+
+impl fmt::Display for DataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.at.is_empty() {
+            write!(f, "{}", self.message)
+        } else {
+            write!(f, "{}: {}", self.at, self.message)
+        }
+    }
+}
+
+impl std::error::Error for DataError {}
+
+type Read<T> = Result<T, DataError>;
+
+impl Pack {
+    /// Reads a pack from its JSON.
+    pub fn from_json(text: &str) -> Result<Self, DataError> {
+        let json = Json::read(text).map_err(|error| DataError {
+            at: String::new(),
+            message: error.to_string(),
+        })?;
+        let node = Node {
+            value: &json,
+            from: None,
+        };
+        node.object()?;
+        let name = node.need("pack")?.word()?.to_owned();
+        let version = match node.get("version") {
+            Some(version) => version.count()? as i64,
+            None => 0,
+        };
+        let facts = node.each("facts", Fact::read)?;
+        // A family has every name with one word in place of its `*`: no other fact
+        // of the pack has one of them.
+        for (at, fact) in facts.iter().enumerate() {
+            let Some((beginning, _)) = fact.name.rsplit_once('.') else {
+                continue;
+            };
+            let family = facts.iter().find(|other| other.family() == Some(beginning));
+            if let Some(family) = family
+                && fact.family().is_none()
+            {
+                return Err(DataError {
+                    at: format!("facts[{at}]"),
+                    message: format!(
+                        "`{}` is a name of the family `{}`, which stands in `facts` as well",
+                        fact.name, family.name
+                    ),
+                });
+            }
+        }
+        let actions = node.each("actions", Action::read)?;
+        let events = node.each("events", Event::read)?;
+        Ok(Self {
+            name,
+            version,
+            facts,
+            actions,
+            events,
+            source: Written::Read(json),
+        })
+    }
+
+    /// Its name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The number that the host raises when an entry changes its meaning.
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+}
+
+impl Fact {
+    /// Of a family, the words before its `*`: `var` of `var.*`.
+    pub(crate) fn family(&self) -> Option<&str> {
+        self.name.strip_suffix(".*")
+    }
+
+    fn read(node: &Node<'_, '_>) -> Read<Self> {
+        let params = node
+            .get("params")
+            .map(|params| object_schema(&params))
+            .transpose()?;
+        Ok(Self {
+            name: node.need("name")?.fact_name()?.to_owned(),
+            description: node.description()?,
+            kind: node
+                .get("type")
+                .map_or(Ok(Schema::any()), |kind| Schema::read(&kind))?,
+            params,
+            effect: node.texts("effect")?,
+            stream: node
+                .get("stream")
+                .map_or(Ok(false), |stream| stream.bool())?,
+            of_run: node
+                .get("of_run")
+                .map_or(Ok(false), |of_run| of_run.bool())?,
+        })
+    }
+}
+
+impl Action {
+    fn read(node: &Node<'_, '_>) -> Read<Self> {
+        let params = node
+            .get("params")
+            .map_or(Ok(Schema::nothing()), |params| object_schema(&params))?;
+        let main = main_of(node, &params)?;
+        Ok(Self {
+            name: node.need("name")?.name(true)?.to_owned(),
+            description: node.description()?,
+            params,
+            main,
+            gives: node
+                .get("gives")
+                .map_or(Ok(Schema::any()), |gives| Schema::read(&gives))?,
+            effect: node.texts("effect")?,
+            of_run: node
+                .get("of_run")
+                .map_or(Ok(false), |of_run| of_run.bool())?,
+        })
+    }
+}
+
+impl Event {
+    fn read(node: &Node<'_, '_>) -> Read<Self> {
+        let answers = node.each("answers", |answer| {
+            let params = answer
+                .get("params")
+                .map_or(Ok(Schema::nothing()), |params| object_schema(&params))?;
+            // An answer is a record with its name in the field `answer`.
+            if params.property("answer").is_some() {
+                return answer.fail(
+                    "no parameter of an answer is named `answer`: an answer is a record with its name in that field",
+                );
+            }
+            let main = main_of(answer, &params)?;
+            Ok(Answer {
+                name: answer.need("name")?.word()?.to_owned(),
+                params,
+                main,
+            })
+        })?;
+        let combine = match node.get("combine") {
+            None => Combine::First,
+            Some(combine) => match combine.value {
+                Json::Text(first) if first == "first" => Combine::First,
+                Json::List(_) => {
+                    let mut order = Vec::new();
+                    for name in combine.list()? {
+                        let text = name.text()?;
+                        if !answers.iter().any(|answer| answer.name == text) {
+                            return name.fail(format!("`{text}` is no answer of this event"));
+                        }
+                        order.push(text.to_owned());
+                    }
+                    Combine::Order(order)
+                }
+                _ => {
+                    return combine
+                        .fail("`combine` is \"first\", or a list of the names of the answers");
+                }
+            },
+        };
+        Ok(Self {
+            name: node.need("name")?.name(false)?.to_owned(),
+            description: node.description()?,
+            fields: node
+                .get("fields")
+                .map_or(Ok(Schema::any()), |fields| object_schema(&fields))?,
+            asked_for: node
+                .get("asked_for")
+                .map(|asked| Schema::read(&asked))
+                .transpose()?,
+            answers,
+            combine,
+            within: node
+                .get("within")
+                .map(|within| within.number())
+                .transpose()?,
+        })
+    }
+}
+
+/// A schema that must be one of an object, as the arguments of an action are.
+fn object_schema(node: &Node<'_, '_>) -> Read<Schema> {
+    let schema = Schema::read(node)?;
+    if schema.kinds != Kinds::OBJECT {
+        return node.fail(
+            "a JSON Schema of an object was expected: {\"type\": \"object\", \"properties\": {…}}",
+        );
+    }
+    Ok(schema)
+}
+
+/// The argument that may be written first, which must be one of the parameters.
+fn main_of(node: &Node<'_, '_>, params: &Schema) -> Read<Option<String>> {
+    let Some(main) = node.get("main") else {
+        return Ok(None);
+    };
+    let name = main.text()?;
+    if params.property(name).is_none() {
+        return main.fail(format!("`{name}` is none of the `properties` of `params`"));
+    }
+    Ok(Some(name.to_owned()))
+}
+
+impl Schema {
+    fn read(node: &Node<'_, '_>) -> Read<Self> {
+        match node.value {
+            Json::Bool(true) => return Ok(Self::any()),
+            Json::Bool(false) => {
+                return Ok(Self {
+                    kinds: Kinds::NONE,
+                    ..Self::any()
+                });
+            }
+            Json::Object(_) => {}
+            other => {
+                return node.fail(format!(
+                    "a JSON Schema is an object, `true` or `false`, and this is {}",
+                    other.kind()
+                ));
+            }
+        }
+        let mut schema = Self::any();
+        if let Some(kind) = node.get("type") {
+            schema.kinds = match kind.value {
+                Json::Text(_) => kind.kind()?,
+                Json::List(_) => {
+                    let mut kinds = Kinds::NONE;
+                    for kind in kind.list()? {
+                        kinds = kinds.with(kind.kind()?);
+                    }
+                    kinds
+                }
+                _ => return kind.fail("`type` is the name of a type, or a list of such names"),
+            };
+        } else if let Some(alternatives) = node.get("anyOf").or_else(|| node.get("oneOf")) {
+            // Of alternatives only their types are read.
+            let mut kinds = Kinds::NONE;
+            for alternative in alternatives.list()? {
+                kinds = kinds.with(Self::read(&alternative)?.kinds);
+            }
+            schema.kinds = kinds;
+        }
+        if let Some(properties) = node.get("properties") {
+            properties.object()?;
+            // Each member as it comes: it is not looked for by its name again.
+            let mut read = Vec::new();
+            for (name, value) in properties.members() {
+                let property = Node {
+                    value,
+                    from: Some((&properties, Step::Member(name))),
+                };
+                read.push((name.to_owned(), Self::read(&property)?));
+            }
+            schema = schema.with_properties(read);
+            if node.get("type").is_none() {
+                schema.kinds = Kinds::OBJECT;
+            }
+        }
+        if let Some(required) = node.get("required") {
+            for name in required.list()? {
+                let text = name.text()?;
+                if schema.property(text).is_none() {
+                    return name.fail(format!(
+                        "`{text}` is required and is none of the `properties`"
+                    ));
+                }
+                schema.required.push(text.to_owned());
+            }
+        }
+        // The arguments of an action are those that its schema names, unless it says
+        // that it takes others.
+        schema.closed = match node.get("additionalProperties") {
+            None => {
+                !schema.properties.is_empty()
+                    || schema.kinds == Kinds::OBJECT && node.get("type").is_some()
+            }
+            Some(more) => matches!(more.value, Json::Bool(false)),
+        };
+        if let Some(items) = node.get("items") {
+            schema.items = Some(Box::new(Self::read(&items)?));
+        }
+        if let Some(values) = node.get("enum") {
+            schema.one_of = Some(
+                values
+                    .list()?
+                    .iter()
+                    .map(|value| value.value.clone())
+                    .collect(),
+            );
+        } else if let Some(value) = node.get("const") {
+            schema.one_of = Some(vec![value.value.clone()]);
+        }
+        // A schema that names its values and no type has the types of those values:
+        // `{"enum": ["linux", "macos"]}` is a text, and never none.
+        if let Some(values) = &schema.one_of
+            && schema.kinds == Kinds::ANY
+            && ["type", "anyOf", "oneOf"]
+                .iter()
+                .all(|keyword| node.get(keyword).is_none())
+        {
+            schema.kinds = values
+                .iter()
+                .fold(Kinds::NONE, |kinds, value| kinds.with(Kinds::of(value)));
+        }
+        if let Some(description) = node.get("description") {
+            schema.description = Some(description.text()?.to_owned());
+        }
+        if let Some(format) = node.get("format") {
+            schema.format = Some(format.text()?.into());
+        }
+        Ok(schema)
+    }
+}
+
+impl Place {
+    /// Reads a place from its JSON.
+    pub fn from_json(text: &str) -> Result<Self, DataError> {
+        let json = Json::read(text).map_err(|error| DataError {
+            at: String::new(),
+            message: error.to_string(),
+        })?;
+        let node = Node {
+            value: &json,
+            from: None,
+        };
+        node.object()?;
+        let level = node.need("level")?;
+        let level = match level.value {
+            Json::Int(level @ 1..=3) => *level as u8,
+            _ => return level.fail("`level` is 1, 2 or 3"),
+        };
+        let mut limits = Limits::default();
+        if let Some(given) = node.get("limits") {
+            given.object()?;
+            for (name, _) in given.members() {
+                let limit = given.get(name).expect("a member that was just listed");
+                match name {
+                    "text" => limits.text = limit.count()?,
+                    "file" => limits.file = limit.count()?,
+                    "list" => limits.list = limit.count()?,
+                    "kept" => limits.kept = limit.count()?,
+                    "depth" => limits.depth = limit.count()?.min(u64::from(u32::MAX)) as u32,
+                    _ => {}
+                }
+            }
+        }
+        let place = Self {
+            name: node.need("place")?.word()?.to_owned(),
+            level,
+            packs: node.texts("packs")?,
+            only: node
+                .get("only")
+                .map(|only| only.list()?.iter().map(|name| name.pattern()).collect())
+                .transpose()?,
+            keeps: node.get("keeps").map_or(Ok(false), |keeps| keeps.bool())?,
+            units: node.get("units").map(|units| units.count()).transpose()?,
+            calls: node.get("calls").map(|calls| calls.count()).transpose()?,
+            parallel: match node.get("parallel") {
+                Some(parallel) => match parallel.count()? {
+                    most @ 1..=4_294_967_295 => most as u32,
+                    _ => return parallel.fail("`parallel` is a whole number, 1 or more"),
+                },
+                None => 1,
+            },
+            limits,
+            sources: Vec::new(),
+        };
+        // Only a place for scripts may leave its work without a limit.
+        if place.level < 3 && place.units.is_none() {
+            return node.fail(format!(
+                "a place of level {level} sets `units`: only a place of level 3 may leave it out"
+            ));
+        }
+        if place.level == 2 && place.calls.is_none() {
+            return node
+                .fail("a place of level 2 sets `calls`: only a place of level 3 may leave it out");
+        }
+        Ok(place)
+    }
+
+    /// Its name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// How much of the language it takes: 1, 2 or 3.
+    pub fn level(&self) -> u8 {
+        self.level
+    }
+
+    /// The names of the packs that it mounts.
+    pub fn packs(&self) -> &[String] {
+        &self.packs
+    }
+
+    /// The limits of a text, a file, a list and the like at this place.
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// The place as one that keeps: a file may have `keep` there, and its host keeps
+    /// the runs that wait. A host that is given where to keep says so of its place
+    /// (RFC 0019, "State that stays").
+    #[must_use]
+    pub fn keeping(mut self) -> Self {
+        self.keeps = true;
+        self
+    }
+
+    /// The place with the pack of a source beside its own: the events and the
+    /// actions of that pack are mounted, and none of its facts. A host of rules
+    /// takes the pack of what gives it events so (RFC 0019, "The place").
+    #[must_use]
+    pub fn with_source(mut self, pack: &Pack) -> Self {
+        self.packs.push(pack.name.clone());
+        if let Some(only) = &mut self.only {
+            only.extend(pack.events.iter().map(|event| event.name.clone()));
+            only.extend(pack.actions.iter().map(|action| action.name.clone()));
+        }
+        // The facts are left out by the pack, and not by their names: a name of
+        // the place may fit a fact of the source, and a place may name none.
+        self.sources.push(pack.name.clone());
+        self
+    }
+
+    /// Whether a fact of one of its packs is mounted here: by its name, and none
+    /// of a pack that is a source.
+    pub(crate) fn mounts_fact(&self, pack: &str, name: &str) -> bool {
+        !self.sources.iter().any(|source| source == pack) && self.mounts(name)
+    }
+
+    /// Whether a name of one of its packs is mounted here.
+    pub fn mounts(&self, name: &str) -> bool {
+        let Some(only) = &self.only else { return true };
+        only.iter().any(|pattern| fits(pattern, name))
+    }
+}
+
+/// Whether a name of `only` fits a name of a pack: the name itself, or a beginning
+/// of it with `*` after it.
+pub(crate) fn fits(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(beginning) => name.starts_with(beginning),
+        None => pattern == name,
+    }
+}
+
+/// A value of the data, with the way to it: the node that it was reached from, and
+/// the step from there. The path is written out where something is wrong, and nowhere
+/// else: a pack that is read is nearly always right.
+struct Node<'a, 'p> {
+    value: &'a Json,
+    from: Option<(&'p Node<'a, 'p>, Step<'p>)>,
+}
+
+/// A step from a value to one inside it.
+#[derive(Clone, Copy)]
+enum Step<'p> {
+    /// To the member of an object.
+    Member(&'p str),
+    /// To the entry of a list.
+    Entry(usize),
+}
+
+impl<'a, 'p> Node<'a, 'p> {
+    /// The path from the top of the data to this value, as `actions[2].params`.
+    fn path(&self) -> String {
+        let mut steps = Vec::new();
+        let mut node = self;
+        while let Some((above, step)) = node.from {
+            steps.push(step);
+            node = above;
+        }
+        let mut path = String::new();
+        for step in steps.iter().rev() {
+            match step {
+                Step::Member(name) => {
+                    if !path.is_empty() {
+                        path.push('.');
+                    }
+                    path.push_str(name);
+                }
+                Step::Entry(at) => path.push_str(&format!("[{at}]")),
+            }
+        }
+        path
+    }
+
+    fn fail<T>(&self, message: impl Into<String>) -> Read<T> {
+        Err(DataError {
+            at: self.path(),
+            message: message.into(),
+        })
+    }
+
+    fn expected<T>(&self, what: &str) -> Read<T> {
+        self.fail(format!(
+            "{what} was expected, and this is {}",
+            self.value.kind()
+        ))
+    }
+
+    fn object(&self) -> Read<()> {
+        if matches!(self.value, Json::Object(_)) {
+            Ok(())
+        } else {
+            self.expected("an object")
+        }
+    }
+
+    fn members(&self) -> impl Iterator<Item = (&'a str, &'a Json)> {
+        let fields: &[(String, Json)] = match self.value {
+            Json::Object(fields) => fields,
+            _ => &[],
+        };
+        fields.iter().map(|(name, value)| (name.as_str(), value))
+    }
+
+    fn get<'s>(&'s self, name: &'s str) -> Option<Node<'a, 's>> {
+        let value = self.value.get(name)?;
+        Some(Node {
+            value,
+            from: Some((self, Step::Member(name))),
+        })
+    }
+
+    fn need<'s>(&'s self, name: &'s str) -> Read<Node<'a, 's>> {
+        match self.get(name) {
+            Some(node) => Ok(node),
+            None => self.fail(format!("`{name}` is missing")),
+        }
+    }
+
+    fn list(&self) -> Read<Vec<Node<'a, '_>>> {
+        let Json::List(values) = self.value else {
+            return self.expected("an array");
+        };
+        Ok(values
+            .iter()
+            .enumerate()
+            .map(|(at, value)| Node {
+                value,
+                from: Some((self, Step::Entry(at))),
+            })
+            .collect())
+    }
+
+    /// The entries of a list of objects, each read, with no name twice.
+    fn each<T>(&self, name: &str, read: impl Fn(&Node<'a, '_>) -> Read<T>) -> Read<Vec<T>> {
+        let Some(list) = self.get(name) else {
+            return Ok(Vec::new());
+        };
+        let mut all = Vec::new();
+        // In a table: a host may make a pack of thousands of entries, and each name
+        // is held against those before it.
+        let mut names: HashSet<&str> = HashSet::default();
+        for entry in list.list()? {
+            entry.object()?;
+            if let Some(Json::Text(name)) = entry.value.get("name")
+                && !names.insert(name)
+            {
+                return entry.fail(format!(
+                    "the name `{name}` stands twice in `{}`",
+                    list.path()
+                ));
+            }
+            all.push(read(&entry)?);
+        }
+        Ok(all)
+    }
+
+    fn text(&self) -> Read<&'a str> {
+        match self.value {
+            Json::Text(text) => Ok(text),
+            _ => self.expected("a string"),
+        }
+    }
+
+    fn texts(&self, name: &str) -> Read<Vec<String>> {
+        let Some(list) = self.get(name) else {
+            return Ok(Vec::new());
+        };
+        list.list()?
+            .iter()
+            .map(|text| Ok(text.text()?.to_owned()))
+            .collect()
+    }
+
+    fn description(&self) -> Read<String> {
+        self.get("description")
+            .map_or(Ok(String::new()), |description| {
+                Ok(description.text()?.to_owned())
+            })
+    }
+
+    fn bool(&self) -> Read<bool> {
+        match self.value {
+            Json::Bool(value) => Ok(*value),
+            _ => self.expected("`true` or `false`"),
+        }
+    }
+
+    fn number(&self) -> Read<f64> {
+        match self.value {
+            Json::Int(value) => Ok(*value as f64),
+            Json::Num(value) => Ok(*value),
+            _ => self.expected("a number"),
+        }
+    }
+
+    /// A whole number that is not below 0.
+    fn count(&self) -> Read<u64> {
+        match self.value {
+            Json::Int(value) if *value >= 0 => Ok(*value as u64),
+            _ => self.fail("a whole number, 0 or more, was expected"),
+        }
+    }
+
+    fn kind(&self) -> Read<Kinds> {
+        let name = self.text()?;
+        match Kinds::named(name) {
+            Some(kinds) => Ok(kinds),
+            None => self.fail(format!(
+                "`{name}` is no type of JSON Schema: null, boolean, integer, number, string, array, object"
+            )),
+        }
+    }
+
+    /// One word of the language's shape: the name of a pack, of a place or of an answer.
+    fn word(&self) -> Read<&'a str> {
+        let text = self.text()?;
+        if !is_word(text) {
+            return self.fail(format!(
+                "`{text}` is no word: a letter or `_`, then letters, digits and `_`"
+            ));
+        }
+        if NEVER.contains(&text) {
+            return self.fail(format!(
+                "`{text}` is a word of the language, and cannot be a name"
+            ));
+        }
+        Ok(text)
+    }
+
+    /// The name of a fact: a name, or that of a family, which has `*` as its last word.
+    fn fact_name(&self) -> Read<&'a str> {
+        let text = self.text()?;
+        let Some(beginning) = text.strip_suffix(".*") else {
+            return self.name(false);
+        };
+        if !beginning.split('.').all(is_word) {
+            return self.fail(format!(
+                "`{text}` is no name of a family: words of letters, digits and `_`, with dots between them, and `.*` after them"
+            ));
+        }
+        let first = beginning.split('.').next().unwrap_or("");
+        if NEVER.contains(&first) {
+            return self.fail(format!(
+                "`{first}` is a word of the language, and cannot begin a name"
+            ));
+        }
+        // A fact beside the functions has one name, and a family every name: one of
+        // a function that was written wrongly would be a fact of it, and no finding.
+        if is_function_head(first) {
+            return self.fail(format!(
+                "`{first}` begins functions of the language, and cannot begin a family: the name of a function that was written wrongly would be a name of it"
+            ));
+        }
+        Ok(text)
+    }
+
+    /// A name with dots: that of a fact, an action or an event. One that a file could
+    /// never write is refused here, where the host's author sees it.
+    fn name(&self, action: bool) -> Read<&'a str> {
+        let text = self.text()?;
+        let mut words = text.split('.');
+        let first = words.next().unwrap_or("");
+        if !is_word(first) || !words.clone().all(is_word) {
+            return self.fail(format!(
+                "`{text}` is no name: words of letters, digits and `_`, with dots between them"
+            ));
+        }
+        if NEVER.contains(&first) {
+            return self.fail(format!(
+                "`{first}` is a word of the language, and cannot begin a name"
+            ));
+        }
+        let begins_step = [
+            "let", "set", "if", "for", "while", "wait", "defer", "return", "stop", "break",
+            "continue", "fail", "retry",
+        ];
+        if action && words.next().is_none() && begins_step.contains(&first) {
+            return self.fail(format!(
+                "a step that begins with `{first}` is the language's, so no step could use an action of that name"
+            ));
+        }
+        Ok(text)
+    }
+
+    /// A name of `only`: a name, or a beginning with `*` after it.
+    fn pattern(&self) -> Read<String> {
+        let text = self.text()?;
+        let name = text.strip_suffix('*').unwrap_or(text);
+        let name = name.strip_suffix('.').unwrap_or(name);
+        if name.split('.').all(is_word) || (name.is_empty() && text == "*") {
+            Ok(text.to_owned())
+        } else {
+            self.fail(format!(
+                "`{text}` is no name, and no beginning of names with `*` after it, as `pane.*`"
+            ))
+        }
+    }
+}
+
+/// Whether a text is a word of the grammar: `( letter | "_" ) { letter | digit | "_" }`.
+pub(crate) fn is_word(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pack of RFC 0017, "Packs".
+    const GUARD: &str = r#"{
+      "pack": "guard",
+      "version": 1,
+      "facts": [
+        {"name": "branch", "type": {"type": "string"}, "description": "The branch of the folder the agent works in."}
+      ],
+      "actions": [
+        {"name": "log.add", "description": "Adds a line to the log.", "main": "text", "effect": ["writes"],
+         "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+      ],
+      "events": [
+        {"name": "tool.use", "description": "An agent is about to use a tool.", "within": 0.05,
+         "fields": {"type": "object", "properties": {"tool": {"type": "string"}, "command": {"type": "string"}}},
+         "answers": [
+           {"name": "deny", "main": "text",
+            "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+           {"name": "allow"}
+         ],
+         "combine": ["deny", "allow"]}
+      ]
+    }"#;
+
+    fn pack_error(text: &str) -> String {
+        Pack::from_json(text).expect_err(text).to_string()
+    }
+
+    #[test]
+    fn the_pack_of_the_rfc_is_read() {
+        let pack = Pack::from_json(GUARD).unwrap();
+        assert_eq!((pack.name(), pack.version()), ("guard", 1));
+        assert_eq!(pack.facts[0].name, "branch");
+        assert_eq!(pack.facts[0].kind.kinds, Kinds::STRING);
+        assert!(!pack.facts[0].stream);
+        let action = &pack.actions[0];
+        assert_eq!(
+            (action.name.as_str(), action.main.as_deref()),
+            ("log.add", Some("text"))
+        );
+        assert_eq!(action.effect, ["writes"]);
+        assert_eq!(action.params.required, ["text"]);
+        assert!(action.params.closed);
+        assert!(
+            action
+                .params
+                .property("text")
+                .is_some_and(|text| text.kinds == Kinds::STRING)
+        );
+        assert!(!action.gives.fits_nothing());
+        let event = &pack.events[0];
+        assert_eq!(event.within, Some(0.05));
+        assert_eq!(event.answers.len(), 2);
+        assert!(event.answers[1].params.properties.is_empty() && event.answers[1].params.closed);
+        assert_eq!(
+            event.combine,
+            Combine::Order(vec!["deny".to_owned(), "allow".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_schema_that_names_its_values_and_no_type_has_their_types() {
+        let pack = Pack::from_json(
+            r#"{"pack": "p", "facts": [
+                {"name": "os", "type": {"enum": ["linux", "macos"]}},
+                {"name": "mixed", "type": {"enum": ["a", 1, 2.5, null]}},
+                {"name": "one", "type": {"const": true}},
+                {"name": "typed", "type": {"type": ["string", "null"], "enum": ["a"]}},
+                {"name": "either", "type": {"anyOf": [{"type": "integer"}], "enum": ["a"]}},
+                {"name": "nothing", "type": {"enum": []}}]}"#,
+        )
+        .unwrap();
+        let kinds = |name: &str| {
+            let fact = pack.facts.iter().find(|fact| &*fact.name == name).unwrap();
+            fact.kind.kinds
+        };
+        assert_eq!(kinds("os"), Kinds::STRING);
+        assert_eq!(
+            kinds("mixed"),
+            Kinds::STRING
+                .with(Kinds::INTEGER)
+                .with(Kinds::FRACTION)
+                .with(Kinds::NULL)
+        );
+        assert_eq!(kinds("one"), Kinds::BOOLEAN);
+        // A type that is written stands, and so do the types of alternatives.
+        assert_eq!(kinds("typed"), Kinds::STRING.with(Kinds::NULL));
+        assert_eq!(kinds("either"), Kinds::INTEGER);
+        assert_eq!(kinds("nothing"), Kinds::NONE);
+    }
+
+    #[test]
+    fn a_member_of_a_schema_is_found_by_its_name_among_few_and_among_many() {
+        // A schema of many members keeps their places in a table. Each member is
+        // found, in a schema of few and of many, one that is none is not, and a
+        // member that is needed is one of them wherever it stands.
+        for count in [1usize, 16, 17, 400] {
+            let members: Vec<String> = (0..count)
+                .map(|at| format!(r#""m{at}": {{"type": "integer", "description": "{at}"}}"#))
+                .collect();
+            let text = format!(
+                r#"{{"pack": "p", "actions": [{{"name": "a", "params": {{"type": "object",
+                    "properties": {{{}}}, "required": ["m0", "m{}"]}}}}]}}"#,
+                members.join(", "),
+                count - 1
+            );
+            let pack = Pack::from_json(&text).unwrap();
+            let params = &pack.actions[0].params;
+            let names: Vec<String> = (0..count).map(|at| format!("m{at}")).collect();
+            assert_eq!(params.properties().collect::<Vec<_>>(), names, "{count}");
+            for (at, name) in names.iter().enumerate() {
+                let member = params.property(name).unwrap();
+                assert_eq!(
+                    member.description.as_deref(),
+                    Some(&*at.to_string()),
+                    "{count}"
+                );
+            }
+            for none in ["m", "m400", "M0", ""] {
+                assert!(params.property(none).is_none(), "{count} {none}");
+            }
+            // A member that is needed and is none of them is told, among many too.
+            let wrong = text.replace(r#""required": ["m0""#, r#""required": ["m""#);
+            let error = Pack::from_json(&wrong).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "actions[0].params.required[0]: `m` is required and is none of the `properties`",
+                "{count}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_schema_is_read_as_far_as_the_checker_reads_it() {
+        let pack = Pack::from_json(
+            r#"{"pack": "p", "actions": [
+                {"name": "script.fail", "gives": false, "params": {"type": "object", "properties": {
+                    "message": {"type": ["string", "null"], "description": "What to say."},
+                    "status": {"type": "integer", "minimum": 1},
+                    "how": {"enum": ["soft", "hard"]},
+                    "words": {"type": "array", "items": {"type": "string"}},
+                    "either": {"anyOf": [{"type": "number"}, {"type": "boolean"}]}},
+                    "additionalProperties": true}}]}"#,
+        )
+        .unwrap();
+        let action = &pack.actions[0];
+        assert!(action.gives.fits_nothing());
+        assert!(!action.params.closed);
+        let property = |name| action.params.property(name).unwrap();
+        assert!(
+            property("message").kinds.has(Kinds::NULL)
+                && property("message").kinds.has(Kinds::STRING)
+        );
+        assert_eq!(
+            property("message").description.as_deref(),
+            Some("What to say.")
+        );
+        assert_eq!(property("status").kinds, Kinds::INTEGER);
+        assert_eq!(property("how").one_of.as_ref().map(Vec::len), Some(2));
+        assert_eq!(
+            property("words").items.as_ref().map(|items| items.kinds),
+            Some(Kinds::STRING)
+        );
+        assert!(
+            property("either").kinds.has(Kinds::INTEGER)
+                && property("either").kinds.has(Kinds::BOOLEAN)
+        );
+        assert!(!property("either").kinds.has(Kinds::STRING));
+    }
+
+    #[test]
+    fn what_is_wrong_in_a_pack_is_told_with_its_path() {
+        assert_eq!(
+            pack_error("[]"),
+            "an object was expected, and this is an array"
+        );
+        assert_eq!(pack_error("{}"), "`pack` is missing");
+        assert_eq!(
+            pack_error(r#"{"pack": "a b"}"#),
+            "pack: `a b` is no word: a letter or `_`, then letters, digits and `_`"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "in"}]}"#),
+            "facts[0].name: `in` is a word of the language, and cannot begin a name"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "actions": [{"name": "wait"}]}"#),
+            "actions[0].name: a step that begins with `wait` is the language's, so no step could use an action of that name"
+        );
+        assert!(
+            Pack::from_json(
+                r#"{"pack": "p", "actions": [{"name": "wait.long"}], "facts": [{"name": "wait"}]}"#
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "actions": [{"name": "a"}, {"name": "a"}]}"#),
+            "actions[1]: the name `a` stands twice in `actions`"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "actions": [{"name": "a", "main": "text"}]}"#),
+            "actions[0].main: `text` is none of the `properties` of `params`"
+        );
+        assert_eq!(
+            pack_error(
+                r#"{"pack": "p", "actions": [{"name": "a", "params": {"type": "string"}}]}"#
+            ),
+            "actions[0].params: a JSON Schema of an object was expected: {\"type\": \"object\", \"properties\": {…}}"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "a", "type": {"type": "text"}}]}"#),
+            "facts[0].type.type: `text` is no type of JSON Schema: null, boolean, integer, number, string, array, object"
+        );
+        assert_eq!(
+            pack_error(
+                r#"{"pack": "p", "events": [{"name": "e", "answers": [{"name": "deny"}], "combine": ["allow"]}]}"#
+            ),
+            "events[0].combine[0]: `allow` is no answer of this event"
+        );
+        assert_eq!(
+            pack_error(
+                r#"{"pack": "p", "events": [{"name": "e", "answers": [{"name": "reply",
+                    "params": {"type": "object", "properties": {"answer": {"type": "string"}}}}]}]}"#
+            ),
+            "events[0].answers[0]: no parameter of an answer is named `answer`: an answer is a record with its name in that field"
+        );
+        assert!(pack_error(r#"{"pack": "p",}"#).contains("at byte 13"));
+    }
+
+    #[test]
+    fn a_family_of_facts_is_named_with_a_star_as_its_last_word() {
+        let pack = Pack::from_json(
+            r#"{"pack": "p", "facts": [
+                {"name": "var.*", "type": {"type": "string"}},
+                {"name": "front.var.*"},
+                {"name": "var"},
+                {"name": "front.folder"}],
+              "actions": [{"name": "var.set"}]}"#,
+        )
+        .unwrap();
+        let families: Vec<Option<&str>> = pack.facts.iter().map(Fact::family).collect();
+        assert_eq!(families, [Some("var"), Some("front.var"), None, None]);
+        // The star stands for one word, the last, and after words.
+        for name in ["*", ".*", "var.*.x", "var.**", "var*", "a b.*", "var..*"] {
+            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{name}"}}]}}"#);
+            let error = pack_error(&text);
+            assert!(
+                error.starts_with(&format!("facts[0].name: `{name}` is no name")),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "a b.*"}]}"#),
+            "facts[0].name: `a b.*` is no name of a family: words of letters, digits and `_`, with dots between them, and `.*` after them"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "in.*"}]}"#),
+            "facts[0].name: `in` is a word of the language, and cannot begin a name"
+        );
+        // A function of the language that was written wrongly would be a name of a
+        // family that begins as it does. A fact of one name beside them is none.
+        for head in ["path", "json", "re", "shell", "time"] {
+            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{head}.*"}}]}}"#);
+            assert_eq!(
+                pack_error(&text),
+                format!(
+                    "facts[0].name: `{head}` begins functions of the language, and cannot begin a family: the name of a function that was written wrongly would be a name of it"
+                )
+            );
+            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{head}.sep"}}]}}"#);
+            assert!(Pack::from_json(&text).is_ok(), "{head}");
+        }
+        assert!(Pack::from_json(r#"{"pack": "p", "facts": [{"name": "a.path.*"}]}"#).is_ok());
+        // Only a fact is a family.
+        for list in ["actions", "events"] {
+            let text = format!(r#"{{"pack": "p", "{list}": [{{"name": "var.*"}}]}}"#);
+            assert_eq!(
+                pack_error(&text),
+                format!(
+                    "{list}[0].name: `var.*` is no name: words of letters, digits and `_`, with dots between them"
+                )
+            );
+        }
+        // A family has each of its names, so no other fact of the pack has one, on
+        // whichever side of it that fact stands.
+        assert_eq!(
+            pack_error(
+                r#"{"pack": "p", "facts": [{"name": "var.*"}, {"name": "x"}, {"name": "var.file"}]}"#
+            ),
+            "facts[2]: `var.file` is a name of the family `var.*`, which stands in `facts` as well"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "a.var.file"}, {"name": "a.var.*"}]}"#),
+            "facts[0]: `a.var.file` is a name of the family `a.var.*`, which stands in `facts` as well"
+        );
+        assert_eq!(
+            pack_error(r#"{"pack": "p", "facts": [{"name": "var.*"}, {"name": "var.*"}]}"#),
+            "facts[1]: the name `var.*` stands twice in `facts`"
+        );
+        // A name with more words than the family has is none of its names.
+        assert!(
+            Pack::from_json(
+                r#"{"pack": "p", "facts": [{"name": "var.*"}, {"name": "var.a.b"}, {"name": "var.b.*"}]}"#
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_place_is_read() {
+        let place = Place::from_json(
+            r#"{"place": "guard", "level": 1, "packs": ["guard"], "only": ["branch", "tool.*"], "units": 10000}"#,
+        )
+        .unwrap();
+        assert_eq!((place.name(), place.level()), ("guard", 1));
+        assert_eq!(place.packs, ["guard"]);
+        assert!(place.mounts("branch") && place.mounts("tool.use") && !place.mounts("log.add"));
+        assert_eq!(
+            (place.units, place.calls, place.parallel, place.keeps),
+            (Some(10_000), None, 1, false)
+        );
+        assert_eq!(place.limits(), Limits::default());
+        let run = Place::from_json(
+            r#"{"place": "run", "level": 3, "packs": ["proc", "files"], "parallel": 64,
+                "limits": {"text": 67108864, "list": 1000000}}"#,
+        )
+        .unwrap();
+        assert!(run.mounts("anything"));
+        assert_eq!((run.units, run.calls, run.parallel), (None, None, 64));
+        assert_eq!(
+            (run.limits().text, run.limits().list, run.limits().depth),
+            (64 << 20, 1_000_000, 64)
+        );
+    }
+
+    #[test]
+    fn what_is_wrong_in_a_place_is_told() {
+        let error = |text: &str| Place::from_json(text).expect_err(text).to_string();
+        assert_eq!(
+            error(r#"{"place": "p", "level": 4}"#),
+            "level: `level` is 1, 2 or 3"
+        );
+        assert_eq!(
+            error(r#"{"place": "p", "level": 1}"#),
+            "a place of level 1 sets `units`: only a place of level 3 may leave it out"
+        );
+        assert_eq!(
+            error(r#"{"place": "p", "level": 2, "units": 5}"#),
+            "a place of level 2 sets `calls`: only a place of level 3 may leave it out"
+        );
+        assert_eq!(
+            error(r#"{"place": "p", "level": 3, "parallel": 0}"#),
+            "parallel: `parallel` is a whole number, 1 or more"
+        );
+        assert_eq!(
+            error(r#"{"place": "p", "level": 3, "only": ["a b"]}"#),
+            "only[0]: `a b` is no name, and no beginning of names with `*` after it, as `pane.*`"
+        );
+    }
+}

@@ -1,0 +1,745 @@
+---
+title: cotl run, a host for everyday scripts
+rfc: 18
+status: accepted
+created: 2026-11-29
+affects:
+  - architecture/cotl.md
+  - handbook/engineering.md
+---
+
+## Summary
+
+`cotl run` runs a file of cotl as a script: a person starts it from a shell, it starts programs and reads and writes files, and it ends with a status. It is the second host of cotl, the language of [RFC 0017](0017-a-language-for-rules-and-steps.md), and it adds nothing to the language. Its place is of level 3 of that language, so a script may loop until its work is done, take the lines of a file or of a program as they come, do one thing for several at a time, and use other files of its project. A script is an action, and the words of the command line are its arguments. A program that a script starts writes to the terminal while it runs; a script that wants what a program says asks with another action, which gives the text. A program that ends with a status other than 0 fails its step, and a failure that no step takes is the status of the script. The programs that a run started and the temporary files that it made end with the run. Since the file is cotl, all of it is read before its first step is done, a tool lists the programs it may start and the files it may write, and a dry run works it out with nothing started. What the packs hold is set by a measurement of forty everyday scripts written again in cotl. Version 0 has no rules and no pack for the network, and runs on Linux and macOS.
+
+## Motivation
+
+A script that a person keeps beside their work is the logic that RFC 0017 is about: a few programs started in order, a choice, another try, a clean-up. It is written in a shell, which reads a whole language at each line and finds a misspelt word when it reaches it, or in a general language, which says nothing ahead of what it will start. cotl was measured on such scripts before this RFC was written.
+
+- **Scripts can be written in cotl, and what they lack is the host's.** Forty scripts were written again in cotl by agents that had one page of the language and one page of a stand-in host: thirty public shell scripts, Python scripts and justfiles, and ten of this repository. All forty programs were read by a checker of the grammar after one round. By the agents' notes 17 do all that their unit does and 23 a part ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)).
+- **The first thing left out is the terminal.** The stand-in host collected what a started program wrote and gave it at the end. Fourteen units lost the output that is seen while a program runs, and four the order of its two streams. 28 of the 40 programs print a program's output in a step after it, and 17 wrote an action of their own for that.
+- **Then come the edges of a command.** Eight units end with a status other than 0 and 1. Six take options that the stand-in could not say. Six start a program and need its end. Six make a temporary folder whose name or place they choose.
+- **A few names carry nearly all of it.** Of the names of the stand-in host, `proc.run` stands in 37 of the 40 programs, `out.print` in 33 and `file.write` in 22. No program used its actions for the network or its events of the clock, and two asked the person a question.
+- **Most scripts take few words.** Of the 139 actions that a person starts in those programs, 89 take no parameter, 31 take one and 19 two or more. Seven have two or more parameters without a default.
+- **Clean-up is asked for.** Ten of the forty programs use `defer`, for a temporary folder, a started program or a login.
+- **A script that stands where a Python script stands asks for more than the forty showed.** Of 119 public Python scripts that parse arguments and start programs, 37 have a `while`: in 15 the loops only wait or try again, in 10 more they also read what comes, a line, a message or the end of a program, and 12 have a loop that does neither. 14 do things at the same time. 30 change `sys.path` to reach other files of their project, 21 of them with a folder above their own. 38 import `hashlib`: 31 call `sha256`, and 22 read a file as bytes (the same record).
+
+**If nothing is done,** goal 10 of RFC 0017 has no host, and a person who writes rules for cotty in cotl writes the script beside them in another language, which an agent must also learn, and which nothing checks ahead.
+
+This serves a person who keeps scripts for their own work, and an agent that writes them: the agent's script is read, listed for what it starts, and tried dry before it is run.
+
+## Goals and non-goals
+
+Goals:
+
+1. A file of cotl is a command: it takes words from the command line, starts programs, and ends with a status that a shell, a build or another script can read.
+2. What a started program writes is seen as it is written. A script asks for a program's output only where it uses it.
+3. A failure is never passed over in silence: a program's status other than 0 fails its step, and an unhandled failure ends the script with a status that is not 0.
+4. Nothing that a run started outlasts it unless the script says so: started programs, temporary files.
+5. Before a script runs, a person or an agent can know what it may start and write, and can try it with nothing started.
+6. The host adds no word to the language. What it has is in packs, as data, and a second program can mount the same packs.
+7. An agent writes a script from two pages, the language's and this host's, and moves a shell script, a justfile or a small Python script over with the guide.
+8. The packs are small: what the measured scripts used, with the rest one program away.
+9. A script that stands where a small Python script stands can be written: with a loop that goes on until its work is done, with lines taken as they come, with one thing done for several at a time, and with the files of its project that it shares code with.
+
+Non-goals:
+
+- **A shell.** No text is handed to a shell by the host, and nothing is split, quoted or expanded. A command is a list of words.
+- **A build system.** There are no targets, no dependencies between actions and no test for what is out of date.
+- **A sandbox.** A program that a script starts can do what the person can. What is offered is knowing ahead, not prevention.
+- **Rules.** In version 0 a script runs one action and ends. Events, `every` and kept values need a host that stays; see [Open questions](#open-questions).
+- **A translator.** No program turns a shell script into cotl. An agent does, with the guide, and says what it left.
+- **A package of scripts.** A script uses other files by their paths. Nothing is fetched, nothing is found by a name alone, and there is no list of what others have published.
+
+## Prior art
+
+- **A POSIX shell** lets a command write to the terminal. Command substitution, `$( )`, takes what the command writes and removes the line ends at its end. A command that fails is passed over unless `set -e` is on, and a clean-up is a `trap` on `EXIT` (POSIX.1-2024, Shell Command Language).
+- **bash has `pipefail`,** without which a pipeline has the status of its last command alone. GitHub Actions runs a step's text with `bash -e`, and with `-o pipefail` as well where the step names `bash` (its documentation, Workflow syntax). In a sample of 1,175 such texts, 81.4% run straight through ([What automation in other fields needs of a language](https://nowa.im/cotty/research/experiments/2026-11-what-automation-in-other-fields-needs/)).
+- **Rust and Go split the two uses of a program.** `Command::status` in Rust lets the program have the standard streams of its parent and gives its status; `Command::output` takes what it writes and gives it back. Go has `Cmd.Run` and `Cmd.Output` (their standard libraries' documentation).
+- **just** runs recipes of a `justfile`. A recipe takes its parameters by their order, with defaults and with one that takes the words that are left. A recipe whose name begins with `_` is left out of `just --list`. Each line of a recipe is handed to `sh` (its manual).
+- **Typer** makes a command line from the head of a Python function: a parameter without a default is a word by its order, and one with a default is an option by its name (its documentation).
+- **Deno** starts a script with no right to read, write, reach the network or start a program, and gives each by a flag. Its manual says that a program which a script starts is outside these rights.
+- **make, xargs and GNU parallel** run commands side by side. With `make -j` and `xargs -P` the commands write as they run, so their lines may stand mixed; `make --output-sync` and GNU parallel hold what each command wrote and write it whole when it has ended. When a command fails, `make` without `-k` starts no further one and waits for those that run (their manuals).
+
+## Proposal
+
+### A script is an action
+
+```text
+#!/usr/bin/env -S cotl run
+# Builds the site and puts it on a server.
+action main(server, dry: bool = false) {
+  proc.read ["git", "status", "--porcelain"] as changes
+  if changes != "" { fail "commit the changes first" }
+  proc.run ["make", "build"]
+  proc.run ["rsync", "-a", "--delete"] + (if dry then ["--dry-run"] else []) + ["public/", f"{server}:/srv/site/"]
+    retry 2 wait 10s
+  out.print f"the site is on {server}"
+}
+```
+
+The file's action `main` is what runs. Its parameters are the command line: `./deploy.cotl web1 --dry`. A first line that begins with `#!` is a comment, so a file can be started by its name.
+
+A file without `main` is a set of commands, as a justfile is: each of its actions whose name does not begin with `_` is one, and the first word of the command line names it.
+
+### Run a program, or read from it
+
+- **`proc.run`** starts a program and waits for it. The program has the script's terminal: what it writes is seen as it writes it, and it can ask the person. The step gives the program's status.
+- **`proc.read`** starts a program and takes what it writes to its standard output. The step gives that text, without the line ends at its end, as `$( )` does.
+
+Both fail when the program ends with a status other than 0, so a step after them runs only when the program did what it was asked. `ok=[0, 1]` names other statuses that are not a failure, for a program like `grep` or `diff`.
+
+A command is a list of words. No shell reads it, so a value is always one word, whatever it holds.
+
+### Loops, lines as they come, and several at a time
+
+The place of a script is of level 3 of the language, which no place of cotty is.
+
+- **`while`** does its steps until its value no longer holds: for pages that are asked for until none comes, or for work that makes more work.
+- **A `for` over lines** takes them one at a time, as they come, and never holds the whole: `file.lines(path)`, `script.lines` for the standard input, and `proc.lines(program)` for a program that was started with `output="read"`.
+- **A call for each element** does one thing for each element of a list, and for N of them at a time with `concurrent N` or `parallel N`. With `concurrent` the uses take turns in the run, which suits uses that wait, each for a program or for a time. With `parallel` the uses of an action of the file are done apart from the run, on the cores of the machine.
+- **`use "lib/git.cotl" as git`** takes the functions and the actions of another file.
+
+```text
+#!/usr/bin/env -S cotl run
+use "lib/pictures.cotl" as pictures
+
+# Makes a small copy of each picture that has none yet, four at a time.
+action main(folder = ".", width: int = 800) {
+  let todo = [p for p in file.glob(path.join(folder, "*.jpg")) where not file.exists(pictures.small(p))]
+  proc.run ["convert", p, "-resize", text(width), pictures.small(p)] each p in todo parallel 4
+  out.print f"{len(todo)} pictures made smaller"
+}
+```
+
+The four programs write to the terminal as they run, so their lines may stand mixed. When one of them fails, no further one is started, those that run are awaited, and the script ends with the status of the first in the list that failed.
+
+`concurrent 4` would do the same there: the host does an action of a pack whichever word is written, and four programs are four processes. The two words differ for an action of the file that computes:
+
+```text
+# Counts the words of each file of a folder, on every core.
+action main(folder = ".") {
+  _words p each p in file.glob(path.join(folder, "*.txt")) parallel 8 as counts
+  out.print f"{sum(counts)} words"
+}
+
+action _words(p: text) {
+  let n = 0
+  for line in file.lines(p) {
+    set n += len(split(line, " "))
+  }
+  return n
+}
+```
+
+Each use of `_words` is a run of its own on a thread of the host. It has its argument and nothing else of the script's run, so it cannot read the standard input or wait for a program that another step started: `cotl check` says so, and names `concurrent` for such a call.
+
+### What ends with the run
+
+A run ends as done, as failed, or as stopped by a signal. In each case, after the deferred steps of the language:
+
+- a program that the run started with `proc.start`, and that still runs, is ended;
+- a file or a folder that the run made with `file.temp` is removed.
+
+A script says `stay=true` or `keep=true` where it wants otherwise. So `defer` is left for what only the script knows how to undo.
+
+### The status
+
+- A run that ends as done gives 0.
+- A run that fails gives the `exit_status` of its failure, where the failure has one, 128 and a signal's number where a signal ended a program, and 1 otherwise. A failed `proc.run` has the program's status, so a script that wraps a program ends as the program did, with nothing written for it.
+- A script chooses its status with `script.fail`: `script.fail "usage: deploy SERVER" status=2`.
+- 2 means that nothing was done: the file has an error, or the command line does not fit.
+
+### Known before it runs
+
+- **All of the file is read first.** A misspelt name in its last line stops the script before its first step, with the line and a fix.
+- **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given.
+- **`cotl run --dry`** works the run out for a command line and starts nothing: it prints each call that the run would make.
+
+### What a host for scripts leaves out
+
+The packs hold what at least three of the forty measured programs used, and what those need. Anything else is a program away: a script that wants an archive starts `tar`, and one that wants a page starts `curl`. The facts of the script and of its machine are the exception. The count could not tell them from the names that a program gives, and they are what a script cannot learn without starting a program. The hash of a file and the lines that come one at a time are here by another count, that of the 119 Python scripts: two of the forty programs asked for a hash, and 38 of those 119 import `hashlib`.
+
+## Specification
+
+This specifies the host `cotl run`: how it takes a file and a command line, how a run ends, its place, its packs, its failures, and what it adds to the tool `cotl`. The language, packs, places and the tool are those of [RFC 0017](0017-a-language-for-rules-and-steps.md#specification). It is for people who write scripts, authors of agents, authors of other hosts that mount these packs, and tests. The requirements use must, should and may.
+
+### Stability and version
+
+Version 0. `cotl describe` reports the version of each pack. Until `cotl` ships it, nothing here carries a promise of compatibility. Within a version, what RFC 0017 says of a pack holds, and:
+
+- an option of `cotl run` keeps its meaning;
+- the way from a command line to arguments does not change for a head that stays the same;
+- a status keeps its meaning.
+
+### Quick start
+
+The file `deploy.cotl` of [A script is an action](#a-script-is-an-action), made executable:
+
+```text
+$ ./deploy.cotl
+usage: deploy.cotl SERVER [--dry]
+  Builds the site and puts it on a server.
+  SERVER  text
+  --dry   bool, false without it
+$ echo $?
+2
+$ cotl effects deploy.cotl --json
+{"kind": "effect", "file": "deploy.cotl", "line": 4, "in": "main", "name": "proc.read", "effect": ["starts"], "with": {"command": ["git", "status", "--porcelain"]}, "computed": [], "times": 1}
+{"kind": "effect", "file": "deploy.cotl", "line": 6, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {"command": ["make", "build"]}, "computed": [], "times": 1}
+{"kind": "effect", "file": "deploy.cotl", "line": 7, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {}, "computed": ["command"], "times": 3}
+{"kind": "effect", "file": "deploy.cotl", "line": 9, "in": "main", "name": "out.print", "effect": ["prints"], "with": {}, "computed": ["text"], "times": 1}
+{"kind": "summary", "files": 1, "effects": 4, "errors": 0}
+$ ./deploy.cotl web1
+```
+
+The last line runs it: `make` and `rsync` write to the terminal as they work, and the script ends with 0, or with the status of the program that failed.
+
+### Terms and invariants
+
+| Term | Meaning |
+|---|---|
+| Script | A file of cotl that `cotl run` takes. |
+| Entry | The action of a script that a command line starts: `main`, or the one that the command line names. |
+| Command | A list of texts: a program, and then its arguments. |
+| Started program | A program that `proc.start` began, which runs beside the run. |
+| Status | The number with which a program ends, 0 to 255. |
+| Lines | A stream of RFC 0017 whose elements are the lines of a file, of the standard input or of what a program writes, each without its line end. |
+
+Invariants, beside those of RFC 0017:
+
+1. The host hands no text to a shell. An element of a command reaches the program as one argument, as it is.
+2. A script whose file has an error does nothing: no step of it is done.
+3. A program's status that the step does not name in `ok` is a failure of the step.
+4. When a run has ended, however it ended while the host ran, no program that `proc.start` began without `stay` runs, nor anything that stayed in such a program's process group, and no file that the run made with `file.temp` without `keep` is there.
+5. A run that failed never ends with status 0.
+6. `cotl run --dry`, `cotl effects` and `cotl check` use no action.
+7. A run does one step at a time. The uses of a call for each element with `concurrent` take turns at their steps, and what they wait for goes on side by side. The uses of an action of the file by a call with `parallel` are runs of their own, which a worker of the host does apart, and a script gives the same whether they are done so or take turns.
+
+### Format and semantics
+
+#### The file
+
+- A script is a file, UTF-8, of the language of RFC 0017, read at the place `run`, together with the files that it uses.
+- The script may say its place in its first line, as RFC 0017 has it for [a file that says its place](0017-a-language-for-rules-and-steps.md#the-language-a-file-that-says-its-place). `place run` says what this host does without the line. `place "FILE"` names the file of a place by a path from the folder of the script, and the host takes that file as `--place FILE` gives one, by the same rule. Where the line and `--place` both speak, they lead to the same file. A line that says otherwise than `--place`, that names `serve` or a place that this host does not have, that names a pack or the lines of a source, or that names a file which cannot be taken as a place, is `not_here` at that part of the line: the host prints the finding on the standard error and ends with status 2, and nothing is done.
+- The host reads all of them and computes their examples before anything is done. With an error, or with an example that does not hold, it prints the findings on the standard error and ends with status 2.
+- A first line that begins with `#!` is a comment, as every line that begins with `#`, and is no part of the description of an action below it.
+- A rule, and `keep`, are `not_here` at this place, as RFC 0017 has it for a place that mounts no event and does not keep.
+- The entry is `main` where the file has that action. Otherwise it is the action that the first word after the file names, among the actions whose names do not begin with `_`. Such an action may have the name of a word that begins a step, as `stop` or `wait`: the command line uses it, and a step cannot, by RFC 0017. A word that names none of them, and no word, print the list of those actions, each with the first line of its comment, on the standard error, and end with status 2. A first word `--help` prints that list on the standard output, and ends with status 0. An action of a file that the script uses is no entry.
+
+#### The command line
+
+`cotl run [--dry [--assume NAME=VALUE …]] [--trace] [--place FILE] [--parallel WAY] FILE [WORD …]`
+
+| Option | Does |
+|---|---|
+| `--dry` | Works the run out and uses no action: prints each call that it would make on the standard output, as `cotl try` does for the entry with these arguments, each as a line of `--trace` is. Each action gives `none`, or what an `--assume NAME=VALUE` before `FILE` says for it, where `VALUE` is a value as a file writes it and `NAME` an action or a fact of the place; a use of `script.fail` ends the run there, as failed, where no `else` follows it. A fact is read as in a run, or is what an `--assume` says for it, for any arguments; a stream is given a list, and gives its elements. No time is waited, as in an example of RFC 0017. The standard input is read where it is no terminal; at a terminal, `script.input` is empty and `script.lines` has no line. A `for` over the lines of a program has no line, since no program is started. The run is held to the limits that RFC 0017 gives a run that is worked out and not done, and the output says where it stopped: the line of a failure and the status are those of a run. No use is done apart, and a call that takes more than 64 MiB to write fails with `limit`. |
+| `--trace` | Prints each call on the standard error before it is done, with its file and line. A line is `FILE:LINE: ` and the call as a file writes it: the main argument without its name, the others as `NAME=VALUE`, and each value as RFC 0017 has a file write a value. A call that takes more than 64 MiB to write has `…` for its arguments. |
+| `--place FILE` | Takes the place from a file, with the packs of this host. The place may have less than `run` and nothing more: one that mounts a name that `run` does not, that keeps, or that has a higher level, more uses side by side or a larger limit is refused, and the message says each thing that is more. The first line of the script may name the file in place of the option. |
+| `--parallel WAY` | Says how the uses of an action of the file by a call with `parallel` are done. `threads`, which is taken without the option: by threads of the host, as many at a time as the call says. `processes`: by processes of the tool, as many, so that a use which ends by a fault fails with `lost` and the run goes on. `turns`: in the run, as the uses of `concurrent`. |
+
+The options of the tool stand before `FILE`, and are read as every command of the tool reads its words ([RFC 0017](0017-a-language-for-rules-and-steps.md#the-tool)): a value is the next word or stands behind `=`, an option of one value is given once and an `--assume` once for a name, `--` ends the options, and `--help` or `-h` prints what `cotl run` takes. A word before `FILE` that begins with `-` and is none of these is refused, with the lines of the command's use. Every word after `FILE` is the script's. The words become the arguments of the entry:
+
+1. The words are read from left to right. Before a word `--`, every word that begins with `-` is an option, but for the word `-` alone and for a number with a `-` before it, as `-4` and `-0.5`: no name begins with a digit. After `--`, no word is an option. A word that is an option is never taken as a word of 5: one that names no parameter is an error, by 8.
+2. The option `--NAME` gives the parameter `NAME`, where a `-` in the word stands for a `_` in the name. The option of a parameter whose name is one letter is `-N`. Letters are not joined: `-fv` is not `-f` and `-v`, and names no parameter. Nor is a value joined to a letter: `-j8` names no parameter.
+3. An option takes its value from the next word, whatever that word begins with, or from what follows `=`, as in `--NAME=VALUE` and `-N=VALUE`. A word that was taken as a value is nothing else: it is no option, no `--` and no `--help`. A parameter of type `bool` takes no value: `--NAME` is true and `--no-NAME` is false, and for a name of one letter `-N` and `--no-N`. Where the head also has a parameter `no_NAME`, the option `--no-NAME` is that parameter's.
+4. A parameter of type `list` gets one element each time its option is given. The option of any other parameter may be given once.
+5. The options are taken first, wherever they stand. Then each word that is not an option goes to the first parameter that has no value yet, in the order of the head, passing over those of type `bool`. A parameter of type `list` takes every such word that is left.
+6. A word is the text of a parameter of type `text`, is read as a number for `int` and `num`, with or without a `-` before it, must be one of the texts of an `enum`, and is read as JSON for `record`.
+7. `--help` among the options prints the usage on the standard output and ends with status 0, unless the entry has a parameter `help`. What is read first decides: after an error of 8, a `--help` further on is not reached.
+8. An option that names no parameter, an option without its value or given once too often, a word that no parameter is left for, a value that cannot be read, and a parameter without a default that got no value, print the usage on the standard error and end with status 2. Nothing is done.
+
+The usage is one line with the name of the script and the parameters as the command line takes them, then the comment lines above the action, then each parameter with its type and its default.
+
+#### The run and its end
+
+- The host does the steps of the entry in order, as RFC 0017 says for a run.
+- `wait until` computes its value again every 100 ms, since this host is not told when a file or a variable changes.
+- **Uses side by side.** A call for each element with `concurrent N` or `parallel N` has up to N uses going on at a time, and a run never more than the place's `parallel` in all, as RFC 0017 counts them. A program that is started for one of these uses, by the call itself or by an action of the file that it uses, writes to the script's output as it runs, so the lines of several may stand mixed; `proc.read`, or `to` with a file for each, keeps them apart. Such a program has no standard input unless `input` gives it one. A `within` is of each use. When a use fails, RFC 0017 says what follows: no further use begins, and those that go on are awaited. At a signal, each program that the uses wait for is sent it.
+- **Uses apart.** The uses of an action of the file by a call with `parallel` are done by workers: threads of the host, or processes of the tool with `--parallel processes`. A worker is started when a use comes and none is free, so there are as many as uses go on at a time, which the calls say and the place lets, whatever the machine has of cores. It stays until the run of the script has ended, so the next use finds it with the script loaded. It loads the script from the texts that the host read at the start, so no file is read twice. A worker is a host of its own for its use: it starts and awaits the programs of the use, reads its files and its lines, and prints what it prints. What a use made with `file.temp` is the run's once the use has ended, and goes with the run. A use is given its arguments written out, and gives back what it gave or its failure in the same way: a value is never shared between two threads. Of the actions of a pack that a call with `parallel` uses itself, the workers do `file.write`, `file.copy`, `file.move` and `file.remove`, which may take long on one core; any other is done in the run, as with `concurrent`.
+- **The room of a use apart.** The `parallel` of the place is of the whole run, with its uses apart. A use apart counts as one of it where its action has no call with `concurrent` or `parallel` in its steps, itself or through the actions that it uses. Where it has, the use counts as the place's `parallel` divided by the number that its call says, a whole number of 1 or more, and the calls inside it have that many uses at a time: at the 64 of this place, each use of a call with `parallel 8` has room for 8.
+- **What is of the run** is marked `of_run` in the packs of this host: `script.input`, `script.lines`, `proc.start`, `proc.wait`, `proc.stop` and `proc.lines`. There is one standard input, and a started program is known to the run that started it, which ends it. An action of the file that a call with `parallel` uses reaches none of them, by RFC 0017: a script hands such a use what it needs as an argument, or says `concurrent`.
+- **Uses apart at the end of a run.** At a signal each worker ends its use as the run is ended: the programs of the use are sent the signal and have their 5 s, its deferred steps are done, and all of it is within the 15 s of the run's deferred steps. A second signal ends them at once. A worker process whose host is gone ends its use, with its deferred steps, and then itself. Worker processes write to the standard output themselves: to a pipe a line of up to 4,096 bytes is whole, and a longer one may be cut by a line of another worker.
+- **When the run ends,** as done or as failed, the host ends each started program that still runs and was not started with `stay`, the latest first, and then removes what `file.temp` made without `keep`. This comes after the deferred steps.
+- **A started program has a process group of its own.** A signal from the terminal does not reach it, and what it starts is in its group unless it leaves. The `pid` of a started program is that of its first program, which leads the group, also with `pipe`. The host holds a started program that has ended until `proc.stop` or the end of the run, so that its number names no other process meanwhile; past 64 of them it lets the oldest go, and a `proc.stop` of that one sends no signal. A program of `proc.run` or of `proc.read` is in the script's group: the terminal's signals reach it, and it can read the terminal.
+- **Ending a program** is the signal TERM, and KILL after 5 s to what still runs. For a started program both go to its process group. For the program of a step that is ended at its `within`, they go to that program alone.
+- **A program that the host cannot end.** The system may refuse the host's signal to a program: to one that runs as another user by now, as what `sudo` started does, and under a filter of the system that lets the host signal nothing. No signal of the host ends such a program, so the host does not wait for its end. A `proc.stop` of it fails with `refused`: at once where the first signal is refused, and otherwise when KILL is. A step whose program is to be ended, at its `within` or with the run, waits its 5 s after TERM, and ends when KILL was refused: at its `within` it fails with `late`, as it would have. At the end of the run the host waits for no such program. For each program that it was to end and that runs on, it then says a line on the standard error, `FILE: refused: NAME, process NUMBER runs on: the system does not let this host signal it`, and a run that would have ended with 0 ends with 1: something that it started is still there, which a status of 0 would hide. A program that has ended by itself is no such failure, and a process that is no more is ended. Under a filter that lets the host signal nothing, the host cannot ask the system whether a group has a member left: there a started program whose own programs have ended counts as ended.
+- **A signal.** At INT, TERM or HUP the host ends the run, as RFC 0017 says for a host that ends a run. The program that a step waits for is sent the same signal, where the system has not already sent it, and has 5 s to end by it: what still runs then is sent KILL, and a second such signal sends KILL at once. A run that computes and asks the host for nothing is ended where its units are counted, and long work of the host itself, as the hash of a file, the walk of a pattern and the copy of a folder, between its parts. A run that is in the middle of deferred steps does that `defer` to its end first, as RFC 0017 has it: what a deferred step waits for is waited for still, and its program is not sent a signal that a process sent to the host alone. A signal that the system sends to that program itself reaches it without the host: that of ctrl+c at a terminal, which goes to every program of the run, and that of a service manager which signals every process of its unit. Where the program ends by it, its step has failed, which ends that `defer` unless an `else` takes the failure. Only a call is waited for so: a deferred step that computes when the signal comes fails with `limit`, and so does one for which the host does such long work then. The deferred steps have 15 s, which is longer than the 5 s that a `proc.stop` waits. A program that one of them still waits for at that time is ended as one is at its `within`, and a second such signal ends the deferred steps at once, with the programs that they wait for. Then the run's end is as above.
+- **An output that nobody reads.** When what read the script's standard output or its standard error has gone, a write of `out.print` or `out.error` ends the run as the signal PIPE would, and the host is not ended by that signal itself: the deferred steps have 15 s, and the run's end is as above. What a deferred step writes to an output that nobody reads is let go, and the step is done: the rest of its `defer` is done still.
+- **A host that does not return from the system,** as one that opens a pipe with a name that nobody writes to, takes no signal there. A second signal that comes 2 s or more after the first ends the host at once, with 128 and the signal's number, and nothing of the run's end is done.
+- **Times** are shown in UTC: this host reads no table of zones.
+- **A host that is killed** does none of this.
+
+| The run | Status | On the standard error |
+|---|---|---|
+| Ended as done | 0 | Nothing. |
+| Ended as done, and a program that the host was to end runs on, since the system refused the signal | 1 | A line for each such program. Such a line follows the run's own in every other row as well, and changes no other status. |
+| Ended as failed, and the failure's `result` is a record whose `exit_status` is a whole number from 1 to 255 | That number | One line, `FILE:LINE: CODE: MESSAGE`: the file, the line of the step that failed, the failure's code and its message. Nothing when the message is empty. |
+| Ended as failed with `signal`, and the `result` names a signal | 128 and the signal's number | That line, and nothing where the signal is PIPE. |
+| Ended as failed otherwise | 1 | That line. |
+| Did not start: an error of the file, or of the command line | 2 | The findings, or the usage. |
+| Ended at a signal | 128 and the signal's number | Nothing. |
+
+What `main` returns is not used.
+
+#### The place
+
+```json
+{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+ "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"],
+ "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
+```
+
+- `clock`, `env` and `file` are the standard packs of RFC 0017. No event is mounted.
+- The place is of level 3, and sets no `units` and no `calls`: a run ends with its steps, with a failure, or when the person ends it. The examples of a file, and a dry run, have the limits that RFC 0017 gives what is worked out and not done.
+- A path that does not begin with `/` is taken from `script.cwd`. The words of a command are no such paths: they are the program's, which reads them where it starts.
+- The numbers of `parallel` and `limits` are provisional. A text may hold 64 MiB and a list a million elements, where RFC 0017 has 1 MiB and 100,000, since what a program wrote is a text here: the `git log` of this repository's 173 commits is 0.2 MiB. With `-p` it is 73 MB, which is over that limit, and such an output is taken line by line. Both are counts that are not kept runs.
+
+#### The pack proc
+
+| Name | Is | Gives |
+|---|---|---|
+| `proc.run` | An action; `command` is its main argument | `{exit_status}` |
+| `proc.read` | An action; `command` is its main argument | The text that the program wrote to its standard output |
+| `proc.start` | An action; `command` is its main argument | A started program: a record with `pid` |
+| `proc.wait` | An action; `program` is its main argument | `{exit_status}`, when the started program has ended |
+| `proc.stop` | An action; `program` is its main argument | `{exit_status}`, or `{signal}` when a signal ended it |
+| `proc.which(name)` | A fact | The path of the program that a command with that name would start, or `none` |
+| `proc.lines(program)` | A fact, a stream | The lines that a started program writes to its standard output, one at a time as they come, each without its line end |
+
+The effect of the first three is `starts`, of `proc.stop` it is `signals`, and of `proc.which` and `proc.lines` it is `reads`.
+
+| Parameter | Of | Type | Meaning |
+|---|---|---|---|
+| `command` | `run`, `read`, `start` | A list of texts, not empty | The program and its arguments. A program without a `/` in its name is looked for in the `PATH` that the program gets. One whose name has a `/` and does not begin with one is taken from the folder that the program starts in, as a shell takes `./build.sh` after a `cd`: the host makes that path whole before the start. A program that the system runs itself is handed its name as it is written; a file that is started through its first line, as a script with `#!/bin/sh`, is handed its whole path, as it is when it is found in `PATH`. |
+| `folder` | `run`, `read`, `start` | A text | Where the program starts. Without it, `script.cwd`. |
+| `env` | `run`, `read`, `start` | A record | Variables beside those of the script's environment. A value that is `none` takes the variable away. |
+| `mask` | `run`, `read`, `start` | A text | The mask of the step for the files that are made, in octal digits up to `"777"`, as `"077"`: the bits of a mode that a new file does not get, be it the file of `to` or one that a program of the step, or what it starts, makes. A file of `to` that was there keeps its mode. Without it, the script's. |
+| `input` | `run`, `read`, `start` | A text | Its standard input. Without it, the script's for `run`, and none for `read` and `start`, nor for `run` in a script that names `script.input` or `script.lines`. |
+| `pipe` | `run`, `read`, `start` | A list of commands | Programs that follow: each reads what the one before it wrote. What the step shows, takes or writes to a file is of the last. |
+| `ok` | `run`, `read`, `wait` | A list of whole numbers | The statuses that are not a failure. Without it, `[0]`. |
+| `within` | `run`, `read`, `wait`, `stop` | A duration | The longest that the step waits. See below. |
+| `output` | `run`, `start` | `"show"` or `"drop"`, and for `start` also `"read"` | Where the standard output goes: to the script's, nowhere, or to the run, which takes it with `proc.lines`. Without it, `"show"`. |
+| `to`, `append` | `run`, `start` | A text, a bool | A file for the standard output, in place of `output`. It is made anew, or added to with `append=true`. |
+| `errors` | `run`, `read`, `start` | `"show"`, `"drop"`, `"output"` or `"pipe"` | Where the standard error goes. `"output"` puts it with the standard output, in the order of writing. `"pipe"` is of a step with `pipe`, and puts that of each program before the last into the program after it. Without it, `"show"`. |
+| `raw` | `read` | A bool | With `true`, the text is given as it was written, with its line ends. |
+| `stay` | `start` | A bool | With `true`, the program is not ended with the run. |
+| `program` | `wait`, `stop` | A started program | What `proc.start` gave in this run. Another record is `bad_arguments`. |
+| `signal` | `stop` | A text | The signal to send first, as `"INT"`. Without it, `"TERM"`. |
+
+- **`proc.run`** fails with `exit` when the status is not in `ok`, with `{exit_status}` as the failure's `result`.
+- **`proc.read`** fails in the same way, and the `result` also has `output`, the text up to there. The text must be UTF-8, or the step fails with `not_text`. A text over the limit of a text ends the program, and the step fails with `limit`.
+- **With `pipe`,** `input` is the first program's, and `folder`, `env`, `mask` and `errors` are those of each: with `errors="output"`, what any of them writes to its standard error goes where the step's output goes. With `errors="pipe"`, what a program before the last writes to its standard error goes into the program after it, with its output and in the order of writing, as a shell's `a 2>&1 | b` has it; that of the last program is shown, as without `errors`. A step without `pipe` that says `errors="pipe"` fails with `bad_arguments`. `within` is the time of all together. The step fails when any of the programs ends with a status that is not in `ok`, and the `exit_status` is that of the last one that did. A program before the last that the signal PIPE ended is no failure: the one after it had read enough, as `head` has after its lines.
+- **`within`.** A `run` or a `read` that takes longer ends its programs and fails with `late`. A `wait` that takes longer fails with `late`, and the program runs on. `proc.stop` sends its signal to the program's process group, waits for the end of its programs and of every process that is left in the group, up to `within`, 5 s without it, and then sends KILL to the group.
+- **`proc.stop`** of a program that has ended gives what it ended with, and does not fail. Where the system refuses its signal, it fails with `refused` and the program runs on, as [The run and its end](#the-run-and-its-end) says of a program that the host cannot end.
+- **`proc.lines`** gives the lines of a program that was started with `output="read"`, and fails with `not_there` for another. A `for` over it takes each line when the program has written it, and ends when the program has closed its output; a second `for` goes on with the lines that the first left. With `errors="output"` the lines of both are given, in the order of writing, and with `pipe` those of the last program. A line that is not UTF-8 fails the `for` with `bad_input`, and one over the limit of a text with `limit`. The status of the program is `proc.wait`'s to give, and a `for` that ends early leaves the program running until `proc.stop`, or until the end of the run. What the program writes while no `for` takes it waits for the next `for`, and the program waits at its write once the system holds no more for it. So a program that is to run on after its first lines were read writes to a file, with `to`. `proc.wait` and `proc.stop` drop what was not taken, so that neither waits for a reader, and a `for` after them has no line.
+- **A program that a signal ended** fails its step with `signal`, and the `result` is `{signal}`, the signal's name.
+- **A program that is not found,** or that the system does not let start, fails the step with `no_program`. For a program that is not there, the failure's `result` is `{exit_status: 127}`, the status that a shell ends with there, so a script that does not take the failure ends with 127. A start that fails otherwise, as in a folder that is not there, has no `result`, and such a script ends with 1.
+
+#### The pack files
+
+| Name | Is | Gives |
+|---|---|---|
+| `file.is_dir(path)` | A fact | Whether a folder is there. |
+| `file.stat(path)` | A fact | `{kind, size, modified, mode}`, or `none` when nothing is there. `kind` is `"file"`, `"dir"` or `"link"`, `modified` a time, `mode` a text as `"644"`. |
+| `file.glob(pattern)` | A fact | The paths that fit, in order. `*` and `?` stay within one name, `**` goes through folders, and a name that begins with a dot fits only a pattern part that does. `**` follows no link and goes into no folder whose name begins with a dot, and at the end of a pattern it is every name below, as `**/*` is. |
+| `file.lines(path)` | A fact, a stream | The lines of a file, one at a time, each without its line end. It fails as `file.read` does, but that the limit of a text is of each line. |
+| `file.sha256(path)` | A fact | The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. It fails with `not_there` where no file is there. |
+| `file.write` | An action; `path` is its main argument; also `text`, `append`, `mode` | Nothing. The file holds the text. Without `append`, it is written beside the file and put in its place, so no reader sees half of it. With `mode`, the file has that mode afterwards, and has it before it holds the text: a new file is made for the person alone and given its mode, and then written. Without `mode`, a file that was there keeps its mode, and a new one has the system's. Where the path is a link, the file that it leads to is the one written. |
+| `file.copy`, `file.move` | Actions; `from` is their main argument; also `to` | Nothing. `to` is the path of the copy, or of the thing after its move, and never a folder to put it in. A file at `to` is replaced where both are files; anything else at `to` is a failure, `io`. A folder is copied with what it holds. |
+| `file.remove` | An action; `path` is its main argument; also `recursive` | Nothing. What is not there is no failure. A folder that holds something needs `recursive=true`. |
+| `file.mkdir` | An action; `path` is its main argument; also `mode` | Nothing. The folders above it are made too, and one that is there is no failure. With `mode`, a text as `"700"`, a folder that is made here has that mode, and is made with no more than it. A folder above it that is made here has no more than the mode either, and is the person's to write and to enter. A folder that was there keeps its mode, with `mode` and without it: it holds what is not this step's, where a file that `file.write` writes is made anew. Without `mode`, a new folder has the system's. |
+| `file.temp` | An action; `dir`, `prefix`, `under`, `keep` | The path of a new file, or of a new folder with `dir=true`. Its name begins with `prefix`, and it lies in the folder `under`, or in the system's folder for such files. It is removed when the run ends, unless `keep=true`. |
+
+The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the other actions it is `writes`.
+
+#### The packs out and script
+
+| Name | Is | Gives |
+|---|---|---|
+| `out.print` | An action; `text` is its main argument; also `end` | Nothing. The text is written to the standard output, and then `end`, which is a line end without it. |
+| `out.error` | An action, with the same parameters | The same, to the standard error. |
+| `script.fail` | An action; `message` is its main argument; also `status` | Nothing: it always fails, and its `gives` is `false`. The failure has the code `failed`, the message, which is empty without one, and `{exit_status}` as its `result`: `status`, a whole number from 1 to 255, or 1 without it. It is final, so a `retry` does not use the action again. So the script ends with that status where no step takes the failure. Another `status` is `bad_arguments`. |
+| `script.path`, `script.dir` | Facts | The path of the script's file, and the folder it lies in. |
+| `script.cwd` | A fact | The folder that the script was started in. |
+| `script.os`, `script.arch` | Facts | `"linux"` or `"macos"`; `"x86_64"` or `"aarch64"`. |
+| `script.terminal` | A fact | Whether the standard output is a terminal. |
+| `script.input` | A fact | The text of the standard input, to its end. The host reads it at the first use and keeps it, so every use gives the same text. Lines that `script.lines` took before that use are not in it. In a script that names `script.input` or `script.lines`, a program that is started without `input` has no standard input, before that use as after it. |
+| `script.lines` | A fact, a stream | The lines of the standard input that have not been read, one at a time as they come, each without its line end. After a use of `script.input` there are none. |
+
+- `out.print` and `out.error` take any value that a text with values takes, and write it as such a text does.
+- The effect of `out.print` and `out.error` is `prints`, and of `script.input` and `script.lines` it is `reads`. `script.fail` has none.
+- A fact of this host that cannot be read fails with a code of a value, as RFC 0017 has it for `file.read`: `script.input` fails with `bad_input` where the input is not UTF-8, and with `limit` past the limit of a text. `script.lines` fails so at a line that is not UTF-8 or is over that limit.
+
+#### Failures of this host
+
+| Code | When | Final |
+|---|---|---|
+| `exit` | A program ended with a status that is not in `ok`. | No |
+| `signal` | A signal ended a program. | No |
+| `late` | A step took longer than its `within`. | No |
+| `no_program` | A program was not found, or could not be started. | Yes |
+| `not_text` | What `proc.read` took is not UTF-8. | Yes |
+| `no_file` | A file or a folder that an action needs is not there. | Yes |
+| `io` | The system refused something else. The message is the system's. | No |
+| `lost` | With `--parallel processes`, the process that did a use ended by a fault, or wrote what the host could not read. | Yes |
+
+- The message of `exit`, `signal` and `late` names the program, and none of its arguments.
+- `bad_arguments`, `refused` and `limit` are those of RFC 0017.
+- **A text for a shell with a value inside it.** A written command, in `command` or in `pipe`, whose program is `sh`, `bash`, `zsh`, `dash` or `fish`, with `-c` and then a text with values, is an error when the file is read, `shell_placeholder`, as in cotty. Its `hint` shows the value handed over as an argument of its own: `["sh", "-c", "grep \"$1\" notes", "sh", word]`.
+
+#### The tool
+
+`cotl` gains what a host needs, beside the commands of RFC 0017:
+
+| Command | Does | Exit status |
+|---|---|---|
+| `cotl run …` | As above. | As above |
+| `cotl check FILE …`, `cotl effects FILE …`, `cotl try FILE:LINE …` | Without `--pack` and `--place`, they read each file at the place that its first line says, and a file without that line at the place `run`. `--place run` says the same of a file without the line, and a file whose line says another place is then not read, as RFC 0017 has it. With `--place FILE` and no `--pack`, the packs are those of this host. | As in RFC 0017 |
+| `cotl describe place [NAME] [--json]` | Prints a place and the entries of its packs: objects of kind `place`, `fact`, `action` and `event`. Without a name, `run`. | 0; 2 when no place has that name |
+| `cotl guide [TOPIC]` | Prints the guide, in Markdown: `language`, `run`, `moving`, or all. | 0; 2 for a topic that is not known |
+
+- **The guide** comes with the program, so it fits the version. `language` is the language on one page, with the list of the words that are never names: the pages of the form's measurement lacked it, and three programs gave a thing such a word as its name. `run` is this host on one page: its packs, the command line, the status. `moving` says how a shell script, a justfile and a small Python script are written again, with what cannot be carried over and how to say so. Each example in it is one that `cotl check` accepts, and the tests check each.
+- **`moving`** has at least these, for a shell script and for a Python script:
+
+| In a shell | Here |
+|---|---|
+| `x=$(cmd)` | `proc.read ["cmd"] as x` |
+| `cmd \|\| true` | `proc.run ["cmd"] else pass` |
+| `cmd1 \| cmd2` | `proc.run ["cmd1"] pipe=[["cmd2"]]`, or the functions of the language on what `proc.read` gave |
+| `cmd > file`, `cmd > /dev/null 2>&1` | `to=file`; `output="drop" errors="drop"` |
+| `cmd1 2>&1 \| cmd2` | `proc.run ["cmd1"] pipe=[["cmd2"]] errors="pipe"` |
+| `umask 077` | `mask="077"` on the steps whose programs make files or that write one with `to`, and a mode where the script makes one itself, as `file.mkdir dir mode="700"` |
+| `mkdir -m 700 dir` | `file.mkdir dir mode="700"` |
+| `trap 'rm -rf "$tmp"' EXIT`, `mktemp -d` | `file.temp dir=true`, which is removed with the run; `defer { }` for the rest |
+| `cmd &`, `wait`, `kill` | `proc.start`, `proc.wait`, `proc.stop` |
+| A loop that tries again with `sleep` | `retry N wait D` on the call |
+| `set -x` | `cotl run --trace` |
+| `$1`, `getopts` | The parameters of `main` |
+| `for f in *.md` | `for f in file.glob("*.md")` |
+| `export NAME=value` | A record with a name, given as `env=` to the calls that need it |
+| `cd folder` | `folder=` on the calls that need it |
+| `cp a dir/`, `mv a dir/` | `file.copy "a" to=path.join(dir, "a")`: `to` is the path itself, and no folder to put it in |
+| `while read -r line; do …; done < file` | `for line in file.lines(file) { }`, and `script.lines` for the standard input |
+| `cmd \| while read -r line` | `proc.start ["cmd"] output="read" as p`, then `for line in proc.lines(p) { }` |
+| `while [ … ]`, `until` | `while VALUE { }`; `retry` and `wait until` where the loop only tries again or waits |
+| `xargs -P 4`, or `cmd &` in a loop and `wait` | `proc.run ["cmd", f] each f in files parallel 4` |
+| `source lib.sh`, `. lib.sh` | `use "lib.cotl" as lib` |
+| `sha256sum file` | `file.sha256(file)` |
+| `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
+
+| In Python | Here |
+|---|---|
+| `subprocess.run([…], check=True)`, `subprocess.check_output([…])` | `proc.run […]`, `proc.read […] as text` |
+| `argparse` | The parameters of `main` |
+| `try:` with `except:`, and `finally:` | `else { }` after the step, where `failed` is the failure; `defer { }` |
+| `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
+| `d[k] = v`, `xs.append(x)`, `n += 1` | `set d[k] = v`, `set xs += [x]`, `set n += 1` |
+| `for line in f:`, `for line in sys.stdin:` | `for line in file.lines(path) { }`, `for line in script.lines { }` |
+| `pool.map(work, xs)` | `work x each x in xs parallel 4 as results` |
+| `ThreadPoolExecutor(8).map(fetch, urls)`, `asyncio.gather(…)` | `fetch u each u in urls concurrent 8 as pages` |
+| `sys.path.insert(…)` and `import lib` | `use "../lib/lib.cotl" as lib` |
+| `hashlib.sha256(…)` of the bytes of a file | `file.sha256(path)` |
+| `class`, and a function that a name holds | Not here: a record, and a function of the file |
+| `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
+| `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |
+
+### Detection and fallback
+
+- `cotl describe place run --json` says what this host has, with the version of each pack. A script that needs a newer pack is refused when it is read, by the name that is not there.
+- A script whose first line names `cotl run` fails to start where `cotl` is not installed, with the shell's own message.
+- Where `env` has no `-S`, the first line names the path of a small file that starts `cotl run "$@"`.
+
+### Relation to existing protocols
+
+- **RFC 0017.** This is a host by its specification: it adds a place, four packs, and commands of the tool. See [Compatibility and migration](#compatibility-and-migration) for what that RFC says differently from now on.
+- **cotty.** `cotl run` knows nothing of cotty and needs none of it. An action of a person's cotty files that wants a script starts it with `command.run`. The words `else`, `retry` and `defer`, the failure's record and `shell_placeholder` mean the same in both.
+- **The shell.** A script is started as any program is, takes words, reads its standard input, and ends with a status. It can start a shell script, and a shell script can start it.
+
+### Examples and test vectors
+
+A test with a server of its own. The server is ended and the log is removed however the run ends:
+
+```text
+# Runs the end-to-end tests against a server of their own.
+action main(port: int = 8080) {
+  file.temp prefix="e2e-" as log
+  proc.start ["./server", "--port", text(port)] to=log errors="output"
+  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
+    retry 20 wait 250ms else {
+      out.error file.read(log)
+      fail "the server did not come up"
+    }
+  proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
+}
+```
+
+A justfile written again. `cotl run tasks.cotl` lists `check`, `test` and `clean`; `cotl run tasks.cotl test parse` runs the tests whose names hold `parse`:
+
+```text
+# Formats, lints and tests: what a change must pass.
+action check() {
+  _cargo ["fmt", "--check"]
+  _cargo ["clippy", "--", "-D", "warnings"]
+  test
+}
+
+# Runs the tests whose names hold the filter.
+action test(filter = "") {
+  _cargo ["test"] + (if filter != "" then [filter] else [])
+}
+
+# Removes what the build made.
+action clean() {
+  file.remove "target" recursive=true
+}
+
+action _cargo(words: list) {
+  proc.run ["cargo"] + words env={CARGO_TERM_COLOR: "always"}
+}
+```
+
+A status that is not a failure, a status that the script chooses, and a script that fails without a line of its own:
+
+```text
+# Prints the lines that still hold a TODO. Its status is 1 when there are some,
+# and 2 when it was given no folder.
+action main(folder = ".") {
+  if not file.is_dir(folder) { script.fail f"{folder} is no folder" status=2 }
+  proc.read ["grep", "-rn", "TODO", folder] ok=[0, 1] as found
+  if found != "" {
+    out.print found
+    fail {code: "todo", message: ""}
+  }
+}
+```
+
+A loop whose end is not written: pages are asked for until one comes empty.
+
+```text
+# Lists the open issues of a repository, by all the pages that the API gives.
+action main(repo) {
+  let page = 1
+  while true {
+    proc.read ["gh", "api", f"repos/{repo}/issues?page={page}"] as body
+    let issues = json.parse(body)
+    if issues == [] { break }
+    for i in issues { out.print f"{i.number} {i.title}" }
+    set page += 1
+  }
+}
+```
+
+The lines of a program as it writes them. The build is ended with the run if the script fails first:
+
+```text
+# Runs the build, and prints the lines that tell of an error as the build writes them.
+action main() {
+  proc.start ["make", "-k"] output="read" errors="output" as build
+  let errors = 0
+  for line in proc.lines(build) where line matches re"error:" {
+    set errors += 1
+    out.print line
+  }
+  proc.wait build ok=[0, 2]
+  if errors > 0 { fail f"{errors} lines with an error" }
+}
+```
+
+The lines of the standard input, and the hash of a file:
+
+```text
+# Reads lines of a hash and a path, as sha256sum writes them, and says which files differ.
+action main() {
+  let wrong = 0
+  for line in script.lines where line != "" {
+    let parts = split(line, "  ")
+    if file.sha256(parts[1]) != parts[0] {
+      set wrong += 1
+      out.print f"{parts[1]} differs"
+    }
+  }
+  if wrong > 0 { fail {code: "differs", message: ""} }
+}
+```
+
+The command line, for the head `action main(source, dest = "out", jobs: int = 4, force: bool = false, tag: list = [])`:
+
+| Words | Arguments, or what happens |
+|---|---|
+| `a.txt` | `source="a.txt"` |
+| `a.txt b` | `source="a.txt" dest="b"` |
+| `a.txt --jobs 8 --force` | `source="a.txt" jobs=8 force=true` |
+| `--dest=b a.txt` | `source="a.txt" dest="b"` |
+| `a.txt --tag x --tag y` | `source="a.txt" tag=["x", "y"]` |
+| `a.txt b 2 x y` | `source="a.txt" dest="b" jobs=2 tag=["x", "y"]` |
+| `-- --odd` | `source="--odd"` |
+| `--no-force a.txt` | `source="a.txt" force=false` |
+| `b --source a.txt` | `source="a.txt" dest="b"` |
+| `a.txt --jobs -1` | `source="a.txt" jobs=-1` |
+| `a.txt b -1` | `source="a.txt" dest="b" jobs=-1` |
+| `-1` | `source="-1"` |
+| `a.txt --dest --` | `source="a.txt" dest="--"` |
+| `a.txt --dest --help` | `source="a.txt" dest="--help"` |
+| No word | The usage, status 2 |
+| `a.txt --jobs many` | The usage, status 2 |
+| `a.txt --speed 3` | The usage, status 2 |
+| `-n a.txt` | The usage, status 2 |
+| `a.txt --jobs 2 --jobs 3` | The usage, status 2 |
+| `--help` | The usage, status 0 |
+| `a.txt --help --speed 3` | The usage, status 0 |
+| `a.txt --speed 3 --help` | The usage, status 2 |
+
+For the head `action main(f: bool = true, n: int = 1)`, the words `--no-f -n=5` give `f=false n=5`, and `-n5` is the usage with status 2.
+
+How a run ends:
+
+| The entry's steps | Status |
+|---|---|
+| `proc.run ["true"]` | 0 |
+| `proc.run ["false"]` | 1, with a line that names `false` |
+| `proc.run ["sh", "-c", "exit 7"]` | 7 |
+| `proc.run ["sh", "-c", "exit 7"] else pass` | 0 |
+| `proc.run ["sh", "-c", "exit 7"] ok=[0, 7]` | 0 |
+| `proc.run ["no-such-program"]` | 127, `no_program` |
+| `proc.run ["true"] folder="no/such/folder"` | 1, `no_program` |
+| `proc.run ["no-such-program"] else { script.fail failed.code status=failed.result.exit_status }` | 127, with the line `no_program` |
+| `proc.run ["sh", "-c", "echo out; echo err >&2"] pipe=[["tr", "a-z", "A-Z"]] errors="pipe"` | 0, and it prints `OUT` and `ERR` |
+| `proc.run ["true"] errors="pipe"` | 1, `bad_arguments` |
+| `proc.run ["true"] mask="1077"` | 1, `bad_arguments`: a mask has no more than `"777"` |
+| `fail "no"` | 1, with the line `no` |
+| `fail {code: "usage", message: "two files are needed", result: {exit_status: 2}}` | 2 |
+| `proc.start ["sleep", "100"]`, then the end of the steps | 0, and `sleep` no longer runs |
+| `proc.start ["sh", "-c", "sleep 100 & wait"]`, then the end of the steps | 0, and neither `sh` nor `sleep` runs |
+| `file.temp dir=true as d`, then `fail "no"` | 1, and the folder is not there |
+| `wait 10s`, and INT after 1 s | 130 |
+| `proc.run ["yes"] pipe=[["head", "-n", "1"]]` | 0, though the signal PIPE ended `yes` |
+| `proc.run ["sh", "-c", "kill -TERM $$"]` | 143, with a line that names `sh` |
+| `for n in range(50000) { out.print n }`, with `head -n 1` reading its output | 141, and nothing on the standard error |
+| `proc.run ["sh", "-c", "exit $1", "sh", text(n)] each n in [0, 3, 5] parallel 3` | 3: the failure of the earliest element that failed |
+| `proc.run ["sleep", "100"] each n in [1, 2] parallel 2`, and INT after 1 s | 130, and no `sleep` runs |
+| `proc.start ["yes"] output="read" as y`, then `for line in proc.lines(y) take 2 { out.print line }` | 0, with two lines `y`, and `yes` no longer runs |
+| `for line in script.lines { out.print line }`, with an input of the two lines `a` and `b` | 0, with those two lines |
+| `while true { }`, and INT after 1 s | 130 |
+| `defer { proc.run ["sh", "-c", "sleep 1; echo cleaned"] }`, then `out.print "body"`, and TERM to the host alone while that `sleep` runs | 143, with the lines `body` and `cleaned` |
+
+### Known implementations
+
+The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, `guide` and `describe place`.
+
+## Alternatives considered
+
+- **One action that always takes the output,** as the stand-in host of the measurement had. Not chosen: fourteen of forty units lost the output that is seen while a program runs, and 28 programs printed it in a step of their own.
+- **One action with a parameter that says whether the output is taken.** Not chosen: the two commonest uses would differ by a parameter and by what the step gives, a record in one case and a text in the other.
+- **A query to a program as a fact,** so that it stands inside a value. Not chosen: starting a program is an effect, and invariant 1 of RFC 0017 says that computing a value starts nothing.
+- **A text for a shell,** as each line of a justfile is. Not chosen: a value inside it is read again by the shell, which goal 7 of RFC 0017 rules out, and a tool cannot list what such a text starts. A script that wants a shell names it as its program.
+- **Started programs that outlast the script,** as in a shell. Not chosen as the default: a script that fails half way leaves them, which is what a `trap` is written against. `stay=true` says it where it is wanted.
+- **An action that sets a variable, or the folder, for the calls after it.** Five of the forty programs used such an action of the stand-in. Not chosen: what a call does would no longer stand at the call, and `cotl effects` would list less than the truth.
+- **An action that puts a program in the script's place,** as `exec` does. Five programs used it, to end as the program ends. Not chosen: the status passes through without it, and the run's end would have no process to happen in.
+- **The command line as a call of the language:** the first parameter by its place, every other by its name. Not chosen: six of the forty programs have an entry with two or more parameters without a default, and a recipe of a justfile takes its words by their order.
+- **Typer's rule:** a parameter without a default by its order, one with a default by its name only. Not chosen: a recipe of a justfile gives its parameters with defaults by their order too.
+- **A step or an action that ends the script with a status and is no failure,** an exit, with 0 among its statuses. Not chosen: it would be a second way to end a run. A script that is done ends with `stop` or `return`, and one that ends with another status fails, through `script.fail`, so an `else` and a `defer` meet it as they meet every failure. An argument of the language's `fail` for the status was not chosen either: it would put a word of this host into the language.
+- **A pack for the network in version 0.** Not chosen: none of the forty programs used the stand-in's actions for it, and it brings a library for TLS, which is a dependency to decide on its own.
+- **Rules in a script,** for a file that changes or a time of day. Not chosen for version 0: one program in forty wrote a rule, and it needs a host that stays and keeps its state.
+- **Names below the bar:** a link, a change of mode, a walk through a folder, a question to the person, the hash of a text. Each stood in one or two of the forty programs, or in none, and 5 of the 119 Python scripts make a text into bytes inside the argument of a hash. Left to programs, and to a later version by its own count.
+- **The lines of a program as a fact that starts it,** so that one `for` does both. Not chosen: starting a program is an effect, and stays an action. What the started program wrote is then read as a fact, and the `for` of RFC 0017 takes a stream as it takes a list.
+- **Memory that the uses of `parallel` share,** as the threads of one program do. A value has a count of its holders that is not safe between threads, and what a `set` counts turns on that count. Made safe, every read of a value would pay for it, also in a script that never says `parallel`. Not chosen: the uses are runs of their own, and what goes between them is written out.
+- **Processes alone for the uses of `parallel`,** as the pools of Python. A use took 1.2 µs to hand to a thread and 3.2 µs to a process, and eight workers held 2.2 MiB as threads and 5.0 MiB as processes, with the same time for the work itself ([cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). Not chosen as what is done without an option: threads take less of both, and with them a fault in a use ends the host. `--parallel processes` is there for a script that would rather lose one use.
+- **The output of uses side by side held back,** and written whole when each has ended, as GNU parallel does. Not chosen as the default: goal 2 has a program's output seen as it is written, and a program whose output is held is no longer at a terminal. `proc.read` and `to` do it where it is wanted.
+- **A limit of work for a run,** as the places of cotty have. Not chosen: a script that reads the lines of a log as they come would end at any number, and the person who started it can end it. RFC 0017 keeps a limit for what is worked out and not done.
+
+## Compatibility and migration
+
+- **RFC 0017** changed in three places when this was accepted, in the same change set. The tool `cotl` was said to have no host; it has one, in `cotl run`. Its commands read at the place `run` where no pack and no place is named. Its open question 9 is answered here; the three things that it asked of the language are in its own specification since 2026-11-29.
+- **The stand-in host of the measurement** differs from this one. `proc.run` no longer takes the output, and `proc.read` does. `proc.pipe` is the parameter `pipe`. `seconds` is `within`. `proc.signal` is `proc.stop`. The facts of one word are under `script`, or read with `env`. `proc.replace`, `env.set`, `http.*`, `ask.*`, `file.link`, `file.chmod`, `file.walk` and the events are not here. `file.sha256` is here as it was. A started program ends with the run.
+- **A shell script, a justfile and a Python script** are written again by an agent or a person, with `cotl guide moving`. Nothing reads them by machine. What cannot be carried over is left as a comment with its reason and the source line, and the script that was moved starts the old one for that part where it can.
+- **Short options.** A script that had `-v` beside `--verbose` keeps one of them: the head has no way to give a parameter two names. See [Open questions](#open-questions).
+
+## Security and privacy
+
+- **A script can do what the person can.** It starts any program, and a program is outside anything that the host could refuse. So the host prevents nothing here, and says so.
+- **What is offered is knowing ahead.** The whole file is read before a step is done. `cotl effects` lists what it may start, write and remove, and marks each argument that is computed. `cotl run --dry` shows the calls for one command line. An agent that wrote a script, and a person who took one from elsewhere, can read these first.
+- **A value is one argument.** No text reaches a shell through the host, and a text with values for a shell that the script names itself is an error when the file is read.
+- **A value that begins with `-`** is still an argument that a program may read as an option. cotty refuses such a text where a program gave it; here the words of the command line are the person's own, and passing options on is what a wrapping script is for. A text that a file or a program gave is not held to that rule in version 0, by open question 7: the one who writes the script writes `"--"` before it.
+- **The environment** of the script reaches the programs it starts, as in a shell, with what it holds.
+- **`--trace` prints commands whole,** with their arguments, and only when it is asked for. The line for a failure names the program alone.
+- **A temporary file** is made with a mode that only the person can read.
+- **A file with a mode is never open to more than the mode says.** What `file.write` and `file.mkdir` make with `mode` has the mode before it holds anything, and the folders that `file.mkdir` makes above such a folder have no more than it. A text that a step gives a program as its `input` is held in a file without a name, which only the person could open while it had one. `mask` gives a step the mask for the file of its `to` and for what its programs make themselves, so a script that writes what others must not read says so where it writes it. The host has no mask of its own to set: one that stayed would be a state between steps, as a folder that stays would be, and each step says where its programs start and with which mask.
+
+## Drawbacks and risks
+
+- **One more runner** beside `sh`, `make` and `just`, and one more thing to install where a script is used.
+- **Two actions to tell apart.** A person who writes `proc.run` and wants the text gets a record with a status. The checker can say so where the result's `output` is read.
+- **Ending what was started surprises** a script that meant to leave a program behind. The guide says `stay=true` in its first lines on `proc.start`.
+- **Not everything that was started is ended.** A program that leaves its process group runs on, and so does what the program of a `proc.run` began when the step's `within` ends that program alone.
+- **A script may not end.** At this place nothing but its steps, a failure or the person ends a loop, and `cotl effects` gives no number of times for what stands in one.
+- **Lines side by side stand mixed.** A person who runs four programs at a time and wants to read what they wrote takes it with `proc.read`, or gives each a file.
+- **A program whose lines are no longer taken comes to a stop.** After a `for` that ended early it waits at its write once the system holds no more for it, and nothing says so. The guide says to give such a program a file.
+- **No questions to the person,** no network, no short option beside a long one, no rules. Each is a program away or an open question, and each will be asked for.
+- **Text only.** What `proc.read` and `file.read` give is UTF-8 up to the limit of a text. Bytes go from program to program through `pipe` and files.
+- **A script is slower to start than a shell's,** by the reading of the host's packs, of the whole file and of its examples. The time is measured, and stands in the verification.
+- **Numbers from one sample.** The bar for the packs is three of forty programs, written by one model against one page.
+
+## Verification
+
+- **The forty units again,** by the method of the measurement, with this host's page in place of the stand-in's. What is counted: the programs that read at the first try, the units that are whole, and what is left out. The output that is seen while a program runs, the status, and the end of a started program should leave the table of what is left out. Measured on 2026-12-04, with agents of two makers and three pages of the guide ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)): of 80 programs `cotl check` read 73 at the first try and all after one round of its lines. By the agents' notes 22 do all that their unit does, 57 a part and one nothing, and the two makers count differently: 19 and 3 of forty are whole. The output and the status are gone from what is left out. The end of a started program was left in three units, for the end of its whole group and for a question whether it still runs: the host has both, and its page had neither, which it has now. Nothing was run, so that a program does what its unit does is the agent's word.
+- **The form.** Measured with this host's page beside two others: twenty scripts and twenty units of automation, in two forms, by agents of two makers ([Two forms of cotl written by agents of two makers](https://nowa.im/cotty/evidence/2026-11-two-forms-of-cotl-written-by-agents/)). The page of that day gave `file.temp` an argument named `in`, which is a word that is never a name; it is `under` now.
+- **Agents with the guide alone,** of two makers, move twenty shell scripts and justfiles that were not in the sample. `cotl check` and a run of each script beside the one it came from judge them. Measured ([Twenty scripts moved and run](https://nowa.im/cotty/evidence/2026-12-twenty-scripts-moved-and-run/)): `cotl check` read all 40 programs at the first try, with no finding. Each program was run beside its script in a sandbox, in 229 scenarios with 240 command lines. On 208 of them the program of each maker did what the script did: the same status, standard output, programs started and files left. Of the 32 lines that differ for a maker, 10 and 9 come of a rule of this host: a word that begins with `-`, `--help`, the status 2 of the usage, a run without a word, the status 1 for a program that is not there. 15 and 18 come of a thing the host has not got: a mask for new files, a file that a shell reads as its own text, a question to the person, a file of values for the environment, the standard error of one program into a pipe. 6 and 4 come of a thing the script does on this machine that its writer hardly meant, and 1 each of the agent. The notes that the agents wrote with their programs name 25 of the 32. With the host of 2026-12-05 the same 40 programs do what the script does on 209 of the 240 lines for each maker: the line of a program that is not there ends with 127 now. No program of the round says a mask, which the host had not got; with it said by hand on three steps of one maker's program for the script that sets `umask 077`, and on one step of the other's, 13 and 12 of that script's 13 lines are the same, where 1 and 4 were.
+- **Each row of the vectors** is a test. For the endings, a test looks for the programs and the files that must be gone, among them a program that a started program began, also after INT and TERM, and after a failure inside a `defer`. A test sends TERM to the host alone in the middle of deferred steps: that `defer` is done to its end where its step waits for a program, where it waits for the end of a started program, and where its steps are each answered at once; a second TERM ends it with its program; and with no second one the program is ended after the 15 s. Other tests hold that a signal to the whole group ends that program, with an `else` after its step and without one; that a run with uses side by side, of which one computes at the signal, ends that program with the rest at once; and that what a deferred step writes to an output that nobody reads is let go: where a step of the run wrote to nobody first, where the deferred step is the first that does, and where another use is in the middle of deferred steps then.
+- **Level 3 at this host.** Tests for the lines of a program that writes slowly, that writes a line over the limit, and that writes bytes which are no text; for uses side by side, the failure of the earliest element, the await of the others, and a signal; for uses apart, each script started three ways, with threads, with processes and in turns, which must give the same; and for a dry run of a loop that would not end. The scripts that agents wrote again for RFC 0017's verification were written against this host's page: 74 programs for 37 scripts, of which a check read 61 at the first try and all after one round ([Scripts written in cotl at its third level by agents of two makers](https://nowa.im/cotty/evidence/2026-11-python-scripts-written-in-cotl-at-level-3/)). The notes of 20 of them say that the script cannot end with a status that it chooses; `script.fail` is for that, by open question 11.
+- **Nothing is started** by `--dry`, `effects` and `check`: they are tested in a build of the host that has no action.
+- **The way from words to arguments** is a target of [the fuzzer](https://nowa.im/cotty/architecture/fuzzing/), with the usage as its only other outcome.
+- **The time to start,** for a script of ten steps, beside `sh`, `python3`, `dash` and `just` on the same steps. Measured ([What a script takes to start](https://nowa.im/cotty/evidence/2026-12-what-a-script-takes-to-start/)): with ten steps that each start a program, `cotl run` took 1.90 ms, `sh`, which was bash, 2.26 ms and `python3` 13.49 ms; with no step that starts one, 0.46 ms, 0.38 ms and 5.50 ms. In a later run with `dash` and `just`, the same two scripts took 1.95 ms and 0.42 ms under `cotl run`, 1.64 ms and 0.25 ms under `dash`, and 5.81 ms and 0.58 ms under `just`. Since 2026-12-05 the host holds its packs in the program and parses none at a start: in run 3 of [Packs made at build time](https://nowa.im/cotty/evidence/2026-12-packs-made-at-build-time/), the script of ten steps that start programs took 2.04 ms under `cotl run`, 2.60 ms under bash and 1.74 ms under `dash`, and the script of no step 0.43 ms, 0.48 ms and 0.29 ms. The budget: `cotl run` takes less time than bash, `python3` and `just` on the same steps, in the same run on the same machine, whether the steps start programs or not. Outside the budget, and said here: `dash` ends before it on every script, in the four runs of that record by 0.22 to 0.31 ms where ten steps start programs and by 0.11 to 0.18 ms where none does.
+
+## Open questions
+
+They stand together. The second asks something of the language, and so of RFC 0017; the third and the fourth did, and are answered there. The fifth, sixth and seventh turn on who is trusted less than the person. Four things were decided by the maintainer on 2026-11-29, as they were proposed: a started program ends with its run unless it has `stay`; the words of a command line go to the parameters in their order, and options by name; version 0 has no pack for the network; and a parameter of one letter is its short option, with no second name for a parameter. The second, the sixth, the eighth and the ninth were decided on 2026-11-30, and the seventh was put off the same day, with its reason, and decided on 2026-12-04, after its count. Whether the budget of the tenth holds beside `dash` was decided on 2026-12-05. The thirteenth was decided the same day and is asked again, with a count that came after the decision.
+
+1. **Two names for one parameter.** Decided on 2026-11-29 for version 0: a parameter of one letter is a short option, and no parameter has two names. Six of the forty units took options that the stand-in could not say, short ones among them, so this is looked at again with what people ask for. With this host, on 2026-12-04, the agents of both makers named a short name beside a long one as left out in three of the forty units, and a command line that is handed on whole in five and six of the ten shell scripts of a folder `bin`: such a script hands every word to a program, and here the person writes `--` before the words that begin with `-` ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)).
+2. **Rules in a script:** `on file.changed`, `every`, `keep`. They need a host that stays and a folder for its state. Decided on 2026-11-30: a later version, as `cotl run --stay`, after the forty units are written again.
+3. **A file that uses another.** Decided on 2026-11-29, in RFC 0017: `use`. Four of the ten Python units took functions from other files of their project, and 30 of the 119 fetched Python scripts change `sys.path` for it.
+4. **Steps side by side, and a program's output piece by piece.** Decided on 2026-11-29 that both are specified; RFC 0017 has the call for each element and the stream. Decided the same day for this host, as they were proposed: the lines of programs side by side stand mixed, and such a program has no standard input; a program whose lines are read is started with `output="read"` and read with `proc.lines`; `file.sha256` is here, and no hash of a text; and this place sets no limit of work.
+5. **A pack for the network.** Decided on 2026-11-29: version 0 has none, and a script starts `curl`. A later version needs TLS, and so a decision on a dependency by the [engineering](https://nowa.im/cotty/handbook/engineering/) rules.
+6. **Narrowing by arguments:** only these programs, only this folder. A place can already mount less. Whether the host should refuse by arguments depends on whom that stops, since a started program is outside it. Decided on 2026-11-30: not in version 0.
+7. **A text that begins with `-`.** cotty refuses a text that a program gave as an element of a command, when it begins with `-` and no `--` stands before it. Here such a text comes from a file, from what a program wrote or from `file.glob`, and is trusted less than the person; the words of the command line are the person's own. Against the rule, a script that reads options from a file hands them on in just this way. Put off on 2026-11-30, until `cotl effects` lists the commands of a script: with it, it is counted in the forty programs how many hand such a text to a command, and how many of those mean an option. Until then this host refuses no such text. Counted on 2026-12-04 in the 80 programs that agents of two makers wrote for the forty units ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)): 24 programs hand such a text on, in 78 elements of their commands, and none of the 78 means an option; they are paths under a folder that a program named, names from a listing, the paths of a glob, and a version or a number that a program wrote. The programs that hand options on take them from the command line or from the default of a parameter. The elements were sorted by the text of the programs and then read, by one reader. Decided on 2026-12-04, with the same question of [RFC 0019](0019-cotl-serve-a-host-for-rules.md): this host refuses no such text in version 0. A value does not say where it came from, so the host cannot tell a text that a file gave from a word of the person's, which a script that hands its words on must be free to give; a value that said it would be a change of the values of the language, for every host. The one who writes the script writes `"--"` before such an element, as the guide has it, and `cotl effects` lists each command with the elements that are computed. What the count says is the cost of such a rule, should values come to say where they are from: it would refuse nothing that these programs mean.
+8. **A question to the person.** Two of the forty programs asked for a yes. Decided on 2026-11-30: `ask.confirm` and `ask.text`, with cotty's names and parameters, in the version after 0.
+9. **Windows.** A command as a list of words carries over; signals, modes and the first line do not. Decided on 2026-11-30: not in version 0.
+10. **The numbers:** `parallel`, `limits`, the 64 calls inside one another, the 5 s and the 15 s, the 100 ms, and a budget for the time to start. Decided on 2026-11-29, as rules: a run has no limit of work, and none of memory beyond those of a text and of a list; after a signal the deferred steps have longer than a `proc.stop` waits, and a second signal ends them; a dry run waits for nothing and reads no terminal. The budget for the time to start was written on 2026-12-04, after its measurement, and stands in the verification. It names bash, `python3` and `just`. Decided on 2026-12-05: it does not hold beside `dash`, and this RFC says so where it states the budget. `dash` is ahead on every script, by 0.18 to 0.19 ms where no step starts a program. Of the 1,860,758 instructions of a start, 1,433,594 read the packs, and the change that took 2,460,883 instructions out of that reading took 0.16 ms: by that measure, packs that were held ready would save about 0.09 ms, and leave `dash` ahead. A prototype measured it on 2026-12-05 ([Packs made at build time](https://nowa.im/cotty/evidence/2026-12-packs-made-at-build-time/)): they save 0.12 ms, which puts `cotl run` ahead of bash where no step starts a program, and leaves `dash` ahead there by 0.11 to 0.15 ms. Decided by the maintainer on the same day: the tool takes the change. Since then the host holds its packs in the program, the tool as built starts 0.13 to 0.14 ms sooner, and the budget names bash on every script. The rest is the tool itself and the reading of the whole file before a step is done, which is what the time is spent for.
+11. **A status to end with.** Decided on 2026-11-29, as it was proposed: the action `script.fail`. Before it, a script chose its status only through a failure whose `result` has an `exit_status`, written as a record after `fail`. In the measurement of level 3, two of 74 programs wrote that, and the notes of 20 say that there is no way ([Scripts written in cotl at its third level by agents of two makers](https://nowa.im/cotty/evidence/2026-11-python-scripts-written-in-cotl-at-level-3/)): the host's page had the rule in a paragraph, and the agents looked for it in the list of actions. Not chosen: a line of the guide alone, and an argument of `fail`, which would put a word of this host into the language. The pack says with `gives` as `false` that the action always fails, by RFC 0017, so that a run that is worked out ends where it stands. That an entry may be named `stop` or `wait` was decided the same day, in open question 13 of RFC 0017.
+12. **Several cores.** Decided on 2026-12-01: a call for each element says `concurrent` or `parallel`, as RFC 0017 has them, and this host does the uses of `parallel` on threads, or in processes with `--parallel processes`. Measured on eight cores of a quiet machine, eight pieces that only compute took the time of one, a use took 1.2 µs to hand to a thread, and a call whose uses do less than a few microseconds of work each is faster with `concurrent` ([cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). Left for later: several uses in one hand-over, for uses that do next to nothing; and workers on macOS, which were not run.
+13. **A run without a word.** A file of several actions that is started with no word prints the list of its actions and ends with status 2, where a justfile does its first recipe. For the one justfile of the twenty whose first recipe does work, the agents of both makers wrote an action `default`, which the host does not run without its name. Decided on 2026-12-05: nothing is changed, and a run without a word lists. That was decided with the count of the ten justfiles of the twenty scripts, nine of which list their recipes when they are started so. Counted the same day in the 120 justfiles of the sample ([Twenty scripts moved and run](https://nowa.im/cotty/evidence/2026-12-twenty-scripts-moved-and-run/)): the first recipe of 71 lists the recipes, and 44 do work without a word, 38 by the lines of their first recipe, 5 through the recipes that it names and 1 by starting `just` again. So it is asked again, with that count: whether a file may say which of its actions a run without a word does. Until it is answered, the rule stands, and such a file is written with one action `main` whose first parameter names the work and has a default. For a way to say it: more than a third of the justfiles work so, and the person who starts such a file with no word means that work. Against it: a run that lists does nothing that must be undone, where a run that works unasked may; and which action a command line starts is then read from the file and no longer from the command line alone.
+
+## Implementation
+
+A crate `cotl-run`, open source under MIT OR Apache-2.0 as the other crates of cotl: the host and its four packs. It depends on `libc`, for the groups of processes and their signals, and on no other package from outside. Its calls of the system are in one module, the only one of cotl's crates that has `unsafe`. The tool `cotl` gains `run`, `guide` and `describe place`. How the host stands on the engine is in [cotl](https://nowa.im/cotty/architecture/cotl/). This host is the first that is built: its work is step 3 of RFC 0017's order, after the reader and the values, and before anything of cotty's. Its own order:
+
+1. The place and the packs as data, and `cotl describe place`.
+2. The way from a command line to arguments, the usage, and its target in the fuzzer.
+3. `proc.run` and `proc.read`, the statuses, and the line for a failure.
+4. The packs `files`, `out` and `script`.
+5. `proc.start`, `proc.wait` and `proc.stop`, the end of a run, and signals.
+6. The lines of a file, of the input and of a program, and uses side by side.
+7. `--dry` and `--trace`.
+8. The guide, and the forty units again.
+
+Beside this order, by the maintainer's decision of 2026-12-01: the uses of `parallel` on threads and in processes, before the guide.
+
+Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://nowa.im/cotty/architecture/cotl/), and [Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/).
+
+## Revisions
+
+- 2026-12-01: what the host left open is said, by the maintainer's decision. It showed while the host was built and when another reader went through it ([cotl](https://nowa.im/cotty/architecture/cotl/)). A program that a step waits for has 5 s to end at a signal, and a second signal sends KILL at once. A run that computes is ended where its units are counted, and long work of the host between its parts. A host that does not return from the system ends at a second signal that comes 2 s or more after the first. The `pid` of a started program is that of its first program, a started program that has ended is held until `proc.stop` or the end of the run, up to 64 of them, and `proc.stop` waits for every process of the group. The line of a failure is `FILE:LINE: CODE: MESSAGE`, and a line of `--trace` is the call as a file writes it. A place of `--place` has less than `run` and nothing more, and `cotl check --place FILE` with no pack reads with the packs of this host. `**` at the end of a pattern is every name below, follows no link and goes into no folder whose name begins with a dot. Times are shown in UTC. The calls of the system are in one module, the only one with `unsafe`. What `--dry` prints is the lines of `--trace` on the standard output, with the line of a failure and the status of a run; the `VALUE` of an `--assume` is a value as a file writes it, and what is assumed for a fact holds for any arguments.
+- 2026-12-01: the uses of `parallel` are done on several cores, and what a run that is worked out writes has a most, by the maintainer's decision ([cotl](https://nowa.im/cotty/architecture/cotl/), [cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). A call for each element says `concurrent`, whose uses take turns in the run as those of `parallel` did, or `parallel`, whose uses of an action of the file are done apart by workers: threads of the host, or processes of the tool with the new option `--parallel`. The packs mark what is of the run, which such a use does not reach. A worker ends its use at a signal as the run is ended, and stays no longer than the run. The code `lost` is the failure of a use whose process ended by a fault. `--dry` does no use apart and fails a call that takes more than 64 MiB to write, and `--trace` writes `…` for the arguments of such a call. A host that is given what a run assumes without `--dry` runs nothing.
+- 2026-12-02: as many uses apart go on at a time as the call says, by the maintainer's decision ([cotl](https://nowa.im/cotty/architecture/cotl/), [cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). The workers were as many as the system gives the tool cores, so a call with `parallel 64` whose uses wait did them a few at a time. A use apart counts as one of the place's `parallel`, or as its share of it where its action has uses of its own side by side.
+- 2026-12-04: the time to start is measured and has its budget ([What a script takes to start](https://nowa.im/cotty/evidence/2026-12-what-a-script-takes-to-start/)). `dash` is named beside `sh`, `python3` and `just`: the `sh` of the measurement is bash, and `dash` is the shell that is made to start fast. The budget is written as the project's other budgets are, less time than the others on the same measure, in the same run on the same machine, and it says beside which of them it holds: beside bash, `python3` and `just` where the steps of a script start programs, and beside `python3` and `just` where none does. `dash` ends before `cotl run` on every script, and bash on a script that starts no program; both are said and are outside the budget. Whether the budget is to hold beside `dash` is the tenth open question's.
+- 2026-12-04: twenty scripts outside the sample were moved by agents of two makers and each was run beside the script it came from, and the verification has what was found ([Twenty scripts moved and run](https://nowa.im/cotty/evidence/2026-12-twenty-scripts-moved-and-run/)). The guide's page of this host now says where `errors="output"` puts the standard error when a step has `pipe`. Five things that the scripts do and a program cannot, or does otherwise, are put to the maintainer, and nothing is changed for them here: a mask for new files, an action for a run without a word, the status 127 for a program that is not there, the standard error of one program into a pipe, and the host's own line on the standard error where a started program ends a script.
+- 2026-12-04: the forty units were written again with the guide, and the verification has what was found ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)). The first open question has what the agents now name as left out of a command line, and the seventh has its count. The guide says what it lacked.
+- 2026-12-04: from where a program's own path is taken is said, and the seventh open question is decided, by the maintainer's decision ([cotl](https://nowa.im/cotty/architecture/cotl/)). The RFC said where a program starts, and not from where the path of the program is taken when it is not whole, as `./build.sh`: the host handed the path and the folder to the system, which on Linux takes the path from the folder, and the library that the host starts programs with says that systems differ in it. It is the folder that the program starts in, as a shell does after a `cd` and as the agents of both makers wrote it in the one unit of the forty that does so ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)). The host makes the path whole before the start. A program that the system runs itself is still handed its name as it is written; a script that is started through its first line is handed its whole path, where a shell after a `cd` hands it the path as it was written. A text that begins with `-` is not refused in version 0, as [RFC 0019](0019-cotl-serve-a-host-for-rules.md) has it for its host.
+- 2026-12-05: the five things of the twenty scripts are decided by the maintainer, with a program that the host cannot end, and what is decided is built ([Twenty scripts moved and run](https://nowa.im/cotty/evidence/2026-12-twenty-scripts-moved-and-run/), [cotl](https://nowa.im/cotty/architecture/cotl/)). A mask: the host sets none that stays. `proc.run`, `proc.read` and `proc.start` take `mask`, the mask of the step for the file of its `to` and for what its programs make, and `file.mkdir` takes `mode`. A folder that was there keeps its mode, and the folders that are made above a folder with a `mode` have no more than it: both rules, and the mask for the file of `to`, came of the script that sets `umask 077`, run beside its programs. `file.write` gives a file its mode before the file holds the text, and the file that holds a step's `input` is made for the person alone. A program that is not there fails with `no_program` and the `exit_status` 127, so a script that does not take the failure ends as a shell does there; a start that fails otherwise ends with 1, as before. `errors="pipe"` sends the standard error of each program before the last into the program after it. A run without a word lists, as before; it is the thirteenth open question since its count. The host's own line on the standard error, where a started program ends a script, stays. A program that the host cannot end, since the system refuses the signal, is named in a line and left: `proc.stop` of it fails with `refused`, the end of the run does not wait for it, and a run that would have ended with 0 ends with 1. The budget for the time to start does not hold beside `dash`, by the tenth open question, and a script that is started through its first line is still handed its whole path. The counts behind the decisions: a mask is set in 2 of the 120 files for a shell and in 2 of the 120 in Python; the standard error goes into a pipe in 6 of the 120 files for a shell and in 1 of the 120 justfiles; and 4 of the 360 files give the status 127, each for a program that is not there or cannot be started.
+- 2026-12-05: a script may say its place in its first line, with the revision of RFC 0017 of the same day ([cotl](https://nowa.im/cotty/architecture/cotl/)). `place run` says what the host does without the line, and `place "FILE"` is taken as `--place FILE` is. A line that says otherwise than the command line, or that names what this host does not take, which is the place `serve`, a pack and the lines of a source, is `not_here`, and the script is not run. [The file](#the-file), the row of `--place` and the row of the commands that start nothing say it: those three commands read each file at the place that its line says.
+- 2026-12-05: what packs made at build time save is measured ([Packs made at build time](https://nowa.im/cotty/evidence/2026-12-packs-made-at-build-time/)). The tenth open question estimated 0.09 ms of a start, and a prototype saves 0.12 ms on every script. With it `cotl run` ends before bash on a script that starts no program as well, and `dash` stays ahead. The prototype is not merged, so the budget is as it was: whether the tool takes it is the maintainer's decision.
+- 2026-12-05: by the maintainer's decision the host holds its packs in the program, made when the tool is built. A start parses no JSON for them and takes 0.13 to 0.14 ms less ([Packs made at build time](https://nowa.im/cotty/evidence/2026-12-packs-made-at-build-time/), runs 3 and 4). The budget for the time to start names bash on every script, where it named bash only on a script whose steps start programs; `dash` stays outside it. Nothing else that a script, or a person at the command line, sees is changed.
+- 2026-12-05: the known implementation has the guide as well.
+- 2026-12-05: the example that waits for a server is written as `cotl fmt` lays it out ([RFC 0021](0021-cotl-fmt-one-layout-for-a-file.md), which is under discussion): the block of its `else` opens on a line that goes on, and its steps stand one level in from that line. What it says is the same.
+- 2026-12-08: a signal in the middle of deferred steps lets that `defer` end ([The run and its end](#the-run-and-its-end)), by the maintainer's decision of that day and with the revision of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-steps) of the same day. Until now the program that a deferred step waited for was sent the signal, and the rest of that `defer` was not done. What a deferred step waits for is waited for still, within the 15 s of the deferred steps, and its program is sent no signal that a process sent to the host alone. A second signal ends the deferred steps with their programs at once, as before. What a deferred step writes to an output that nobody reads is let go and the step is done, where the rest of its `defer` was given up before. The vectors have a row for the signal.
+- 2026-12-19: the options of `cotl run` are read as every command of the tool reads its words, with the revision of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-tool) of the same day. A value may stand behind `=`. A word of one dash before `FILE` is refused, where it was taken for the file. `--` before `FILE` ends the options. An `--assume` is given once for a name, where two of one name were both kept. `--help` before `FILE` prints what the command takes. The example of `cotl effects --json` has the member `computed` in each line, as the tool writes it, and the summary with its three counts. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.

@@ -1,0 +1,15 @@
+{{ define "main" }}
+<main id="main" class="home-shell" style="max-width:42rem;padding-top:4.236rem">
+  <div class="surface-panel card-pad">
+    <div class="card-kicker is-rose">error · not_there (404)</div>
+    <h1 style="margin:0.25rem 0 0.75rem;color:var(--ink);font-size:1.5rem">
+      {{ if eq site.Language.Lang "zh" }}未找到该路径对应的页面{{ else }}No page stands at this path{{ end }}
+    </h1>
+    <pre style="margin:0.75rem 0;padding:0.7rem 0.9rem;border-radius:6px;background:var(--wash);font-family:var(--mono);font-size:0.82rem">$ cotl check &lt;url&gt;
+1:1: error[not_there]: page does not exist at this route</pre>
+    <a class="btn-secondary" href="{{ site.Home.RelPermalink }}" style="margin-top:0.5rem">
+      {{ if eq site.Language.Lang "zh" }}返回 cotl.dev 首页{{ else }}Return to cotl.dev{{ end }}
+    </a>
+  </div>
+</main>
+{{ end }}

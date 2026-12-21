@@ -1,0 +1,506 @@
+==================
+Calls
+==================
+
+action a() {
+  out.print
+  out.print "one"
+  out.print "one" end="" to=err
+  proc.run ["ls", "-l"] as listed
+  file.write path text=f"{n}\n" else pass
+  file.read path else { return none }
+  out.print -1
+  out.print [1][0]
+  out.print {a: 1}.a
+  out.print (1 + 2) * 3
+  out.print len(xs) - 1
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (text))
+      (call
+        (name
+          (word)
+          (word))
+        (text)
+        (argument
+          (word)
+          (text))
+        (argument
+          (word)
+          (name
+            (word))))
+      (call
+        (name
+          (word)
+          (word))
+        (list
+          (text)
+          (text))
+        (as
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (argument
+          (word)
+          (text_with_values
+            (value_in_text
+              (name
+                (word)))
+            (escape)))
+        (else))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (else
+          (block
+            (return
+              (none)))))
+      (call
+        (name
+          (word)
+          (word))
+        (negative
+          (number)))
+      (call
+        (name
+          (word)
+          (word))
+        (index
+          (list
+            (number))
+          (number)))
+      (call
+        (name
+          (word)
+          (word))
+        (field_access
+          (record
+            (field
+              (word)
+              (number)))
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (product
+          (round
+            (sum
+              (number)
+              (number)))
+          (number)))
+      (call
+        (name
+          (word)
+          (word))
+        (sum
+          (function_call
+            (name
+              (word))
+            (name
+              (word)))
+          (number))))))
+
+==================
+Calls that are used again
+==================
+
+action a() {
+  net.get url retry 3
+  net.get url retry n + 1 wait 200ms as page
+  proc.run f"convert {f}" each f in files
+  proc.run f"convert {f}" each f in files where f ends ".png" take 10 parallel 4 as out else pass
+  net.get url retry 2 each url in urls concurrent 2
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (retry
+          (number)))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (retry
+          (sum
+            (name
+              (word))
+            (number))
+          (duration))
+        (as
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (text_with_values
+          (value_in_text
+            (name
+              (word))))
+        (each
+          (word)
+          (name
+            (word))))
+      (call
+        (name
+          (word)
+          (word))
+        (text_with_values
+          (value_in_text
+            (name
+              (word))))
+        (each
+          (word)
+          (name
+            (word))
+          (where
+            (test
+              (name
+                (word))
+              (text)))
+          (take
+            (number))
+          (at_once
+            (number)))
+        (as
+          (word))
+        (else))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (retry
+          (number))
+        (each
+          (word)
+          (name
+            (word))
+          (at_once
+            (number)))))))
+
+==================
+Names are given values
+==================
+
+action a() {
+  let x = 1
+  set x = x + 1
+  set x += 1
+  set config.items[0].name = "x"
+  set counts[key] += 1
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (let
+        (word)
+        (number))
+      (set
+        (word)
+        (sum
+          (name
+            (word))
+          (number)))
+      (set
+        (word)
+        (number))
+      (set
+        (word)
+        (word)
+        (number)
+        (word)
+        (text))
+      (set
+        (word)
+        (name
+          (word))
+        (number)))))
+
+==================
+Conditions and loops
+==================
+
+action a() {
+  if x { one }
+  if x { one } else { two }
+  if x { one } else if y { two } else if z { three } else { four }
+  for x in xs { one x }
+  for x in xs where x > 1 take 3 { one x }
+  while n > 0 { set n = n - 1; if n == 5 { break }; continue }
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (if
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word)))))
+      (if
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word))))
+        (block
+          (call
+            (name
+              (word)))))
+      (if
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word))))
+        (if
+          (name
+            (word))
+          (block
+            (call
+              (name
+                (word))))
+          (if
+            (name
+              (word))
+            (block
+              (call
+                (name
+                  (word))))
+            (block
+              (call
+                (name
+                  (word)))))))
+      (for
+        (word)
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word))
+            (name
+              (word)))))
+      (for
+        (word)
+        (name
+          (word))
+        (where
+          (test
+            (name
+              (word))
+            (number)))
+        (take
+          (number))
+        (block
+          (call
+            (name
+              (word))
+            (name
+              (word)))))
+      (while
+        (test
+          (name
+            (word))
+          (number))
+        (block
+          (set
+            (word)
+            (sum
+              (name
+                (word))
+              (number)))
+          (if
+            (test
+              (name
+                (word))
+              (number))
+            (block
+              (break)))
+          (continue))))))
+
+==================
+Waits
+==================
+
+action a() {
+  wait 5s
+  wait pause * 2
+  wait until file.exists(path) up to 1m
+  wait until done up to limit else pass
+  wait until done up to limit else { fail "late" }
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (wait
+        (duration))
+      (wait
+        (product
+          (name
+            (word))
+          (number)))
+      (wait
+        (function_call
+          (name
+            (word)
+            (word))
+          (name
+            (word)))
+        (duration))
+      (wait
+        (name
+          (word))
+        (name
+          (word))
+        (else))
+      (wait
+        (name
+          (word))
+        (name
+          (word))
+        (else
+          (block
+            (fail
+              (text))))))))
+
+==================
+The ends of a run
+==================
+
+action a() {
+  defer { file.remove path }
+  for x in xs { break; continue }
+  return 1
+  fail "no"
+  fail failed
+  stop
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (defer
+        (block
+          (call
+            (name
+              (word)
+              (word))
+            (name
+              (word)))))
+      (for
+        (word)
+        (name
+          (word))
+        (block
+          (break)
+          (continue)))
+      (return
+        (number))
+      (fail
+        (text))
+      (fail
+        (name
+          (word)))
+      (stop))))
+
+==================
+Blocks in blocks
+==================
+
+action a() {
+  if x {
+    for y in ys {
+      if y { proc.run y else { stop } }
+    }
+  }
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (if
+        (name
+          (word))
+        (block
+          (for
+            (word)
+            (name
+              (word))
+            (block
+              (if
+                (name
+                  (word))
+                (block
+                  (call
+                    (name
+                      (word)
+                      (word))
+                    (name
+                      (word))
+                    (else
+                      (block
+                        (stop)))))))))))))

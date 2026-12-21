@@ -1,0 +1,1693 @@
+//! Each function with what it is given and what it gives, written as JSON.
+
+use super::*;
+use crate::json::Json;
+use crate::pack::Limits;
+use crate::time::Ahead;
+use crate::value::{Duration, Kind, Time};
+
+fn free() -> Work {
+    Work::new(None, Limits::default())
+}
+
+/// A value, written as JSON.
+fn value(json: &str) -> Value {
+    Value::from_json(&Json::read(json).expect(json), &mut free()).expect(json)
+}
+
+/// A value as JSON, on one line.
+fn written(value: &Value) -> String {
+    let mut out = String::new();
+    data::write_json(value, None, &Ahead(0), &mut out, &mut free()).unwrap();
+    out
+}
+
+fn call(name: &str, args: &[Value]) -> Fallible<Value> {
+    function_named(name)
+        .expect(name)
+        .call(args, None, &Ahead(0), &mut free())
+}
+
+/// What a function gives for arguments that are written as JSON, as JSON, or the code
+/// of its failure.
+fn gives(name: &str, args: &[&str]) -> String {
+    let args: Vec<Value> = args.iter().map(|arg| value(arg)).collect();
+    match call(name, &args) {
+        Ok(given) => written(&given),
+        Err(failure) => failure.code.as_str().to_owned(),
+    }
+}
+
+/// What a function gives where a function was written for `by`: with the keys that it
+/// gave for the elements.
+fn gives_by(name: &str, args: &[&str], keys: &str) -> String {
+    let args: Vec<Value> = args.iter().map(|arg| value(arg)).collect();
+    let Value::List(keys) = value(keys) else {
+        panic!("{keys}")
+    };
+    match function_named(name)
+        .expect(name)
+        .call(&args, Some(&keys), &Ahead(0), &mut free())
+    {
+        Ok(given) => written(&given),
+        Err(failure) => failure.code.as_str().to_owned(),
+    }
+}
+
+#[test]
+fn the_functions_of_texts() {
+    assert_eq!(gives("len", &[r#""naïve""#]), "5");
+    assert_eq!(gives("len", &["[1, 2, 3]"]), "3");
+    assert_eq!(gives("len", &[r#"{"a": 1}"#]), "1");
+    assert_eq!(gives("len", &["12"]), "wrong_kind");
+    assert_eq!(gives("len", &["null"]), "not_there");
+    for (json, kind) in [
+        ("null", "none"),
+        ("true", "bool"),
+        ("1", "int"),
+        ("1.5", "num"),
+        (r#""a""#, "text"),
+        ("[]", "list"),
+        ("{}", "record"),
+    ] {
+        assert_eq!(gives("kind", &[json]), format!("\"{kind}\""));
+    }
+    assert_eq!(
+        written(&call("kind", &[Value::Duration(Duration(1))]).unwrap()),
+        r#""duration""#
+    );
+    assert_eq!(
+        written(&call("kind", &[Value::Time(Time(0))]).unwrap()),
+        r#""time""#
+    );
+    assert_eq!(gives("lower", &[r#""Straße ÄB""#]), r#""straße äb""#);
+    assert_eq!(gives("upper", &[r#""straße äb""#]), r#""STRASSE ÄB""#);
+    assert_eq!(gives("upper", &["1"]), "wrong_kind");
+    assert_eq!(gives("trim", &[r#""  a b\n""#]), r#""a b""#);
+    assert_eq!(gives("trim", &[r#""a""#]), r#""a""#);
+    assert_eq!(
+        gives("split", &[r#""a,b,,c""#, r#"",""#]),
+        r#"["a", "b", "", "c"]"#
+    );
+    assert_eq!(gives("split", &[r#""  a b\tc\n""#]), r#"["a", "b", "c"]"#);
+    assert_eq!(gives("split", &[r#""""#]), "[]");
+    assert_eq!(gives("split", &[r#""""#, r#"",""#]), r#"[""]"#);
+    assert_eq!(gives("split", &[r#""añb""#, r#""""#]), r#"["a", "ñ", "b"]"#);
+    assert_eq!(gives("split", &[r#""a::b""#, r#""::""#]), r#"["a", "b"]"#);
+    assert_eq!(gives("split", &[r#""a""#, "1"]), "wrong_kind");
+    assert_eq!(
+        gives("join", &[r#"["zsh", "nvim"]"#, r#"", ""#]),
+        r#""zsh, nvim""#
+    );
+    assert_eq!(gives("join", &[r#"["a", "b"]"#]), r#""ab""#);
+    assert_eq!(
+        gives("join", &[r#"["a", 1, 2.5, true]"#, r#""-""#]),
+        r#""a-1-2.5-true""#
+    );
+    assert_eq!(gives("join", &["[]", r#"",""#]), r#""""#);
+    assert_eq!(gives("join", &[r#"["a", null]"#]), "not_there");
+    assert_eq!(gives("join", &[r#""ab""#]), "wrong_kind");
+    assert_eq!(
+        gives("lines", &[r#""a\nb\r\n\nc\n""#]),
+        r#"["a", "b", "", "c"]"#
+    );
+    assert_eq!(gives("lines", &[r#""""#]), "[]");
+    assert_eq!(
+        gives("replace", &[r#""a-b-c""#, r#""-""#, r#""+""#]),
+        r#""a+b+c""#
+    );
+    assert_eq!(
+        gives("replace", &[r#""aaa""#, r#""aa""#, r#""b""#]),
+        r#""ba""#
+    );
+    assert_eq!(
+        gives("replace", &[r#""abc""#, r#""x""#, r#""y""#]),
+        r#""abc""#
+    );
+    assert_eq!(
+        gives("replace", &[r#""abc""#, r#""""#, r#""y""#]),
+        "bad_input"
+    );
+    assert_eq!(gives("text", &["12"]), r#""12""#);
+    assert_eq!(gives("text", &["0.5"]), r#""0.5""#);
+    assert_eq!(gives("text", &["2.0"]), r#""2.0""#);
+    assert_eq!(gives("text", &["true"]), r#""true""#);
+    assert_eq!(gives("text", &[r#""a""#]), r#""a""#);
+    assert_eq!(gives("text", &["null"]), "not_there");
+    assert_eq!(gives("text", &["[1]"]), "wrong_kind");
+    assert_eq!(
+        written(&call("text", &[Value::Duration(Duration(90 * Duration::MINUTE))]).unwrap()),
+        r#""90m""#
+    );
+}
+
+#[test]
+fn a_part_of_a_text_and_of_a_list() {
+    let job = r#"["zsh", "nvim"]"#;
+    assert_eq!(gives("slice", &[job, "0", "20"]), job);
+    assert_eq!(gives("slice", &[job, "1"]), r#"["nvim"]"#);
+    assert_eq!(gives("slice", &[job, "-1"]), r#"["nvim"]"#);
+    assert_eq!(gives("slice", &[job, "0", "-1"]), r#"["zsh"]"#);
+    assert_eq!(gives("slice", &[job, "5"]), "[]");
+    assert_eq!(gives("slice", &[job, "1", "0"]), "[]");
+    assert_eq!(gives("slice", &[job, "-9", "9"]), job);
+    assert_eq!(gives("slice", &[r#""naïve""#, "1", "3"]), r#""aï""#);
+    assert_eq!(gives("slice", &[r#""naïve""#, "-2"]), r#""ve""#);
+    assert_eq!(gives("slice", &[r#""naïve""#, "0", "99"]), r#""naïve""#);
+    assert_eq!(gives("slice", &[r#""abc""#, "1", "2"]), r#""b""#);
+    assert_eq!(gives("slice", &[r#""abc""#, "3"]), r#""""#);
+    assert_eq!(gives("slice", &["12", "0"]), "wrong_kind");
+    assert_eq!(gives("slice", &[job, "null"]), "not_there");
+    assert_eq!(gives("slice", &[job, "0", r#""2""#]), "wrong_kind");
+}
+
+#[test]
+fn the_functions_of_numbers() {
+    assert_eq!(gives("int", &["3.9"]), "3");
+    assert_eq!(gives("int", &["-3.9"]), "-3");
+    assert_eq!(gives("int", &[r#"" 42\n""#]), "42");
+    assert_eq!(gives("int", &[r#""-007""#]), "-7");
+    assert_eq!(gives("int", &[r#""3.7""#]), "3");
+    assert_eq!(gives("int", &[r#""1e3""#]), "1000");
+    assert_eq!(gives("int", &[r#""x""#]), "bad_input");
+    assert_eq!(gives("int", &[r#""""#]), "bad_input");
+    assert_eq!(gives("int", &[r#""12a""#]), "bad_input");
+    assert_eq!(gives("int", &[r#""0x10""#]), "bad_input");
+    assert_eq!(gives("int", &[r#""1_000""#]), "bad_input");
+    assert_eq!(gives("int", &["1e30"]), "out_of_range");
+    assert_eq!(gives("int", &[r#""99999999999999999999""#]), "bad_input");
+    assert_eq!(gives("int", &["true"]), "wrong_kind");
+    assert_eq!(gives("num", &["3"]), "3.0");
+    assert_eq!(gives("num", &[r#""2.50""#]), "2.5");
+    assert_eq!(gives("num", &[r#""+1e-3""#]), "0.001");
+    assert_eq!(gives("num", &[r#"".5""#]), "bad_input");
+    assert_eq!(gives("num", &[r#""5.""#]), "bad_input");
+    assert_eq!(gives("num", &[r#""inf""#]), "bad_input");
+    assert_eq!(gives("num", &[r#""nan""#]), "bad_input");
+    assert_eq!(gives("num", &[r#""1e999""#]), "bad_input");
+    assert_eq!(gives("num", &["null"]), "not_there");
+    assert_eq!(gives("bool", &[r#""""#]), "false");
+    assert_eq!(gives("bool", &["[0]"]), "true");
+    assert_eq!(gives("abs", &["-3"]), "3");
+    assert_eq!(gives("abs", &["-0.5"]), "0.5");
+    assert_eq!(gives("abs", &["-9223372036854775808"]), "out_of_range");
+    assert_eq!(gives("abs", &[r#""-1""#]), "wrong_kind");
+}
+
+#[test]
+fn a_number_rounded() {
+    // Without `digits`, the nearest whole number as an int, a half away from 0.
+    for (num, rounded) in [
+        ("2.5", "3"),
+        ("-2.5", "-3"),
+        ("0.5", "1"),
+        ("2.4", "2"),
+        ("-0.4", "0"),
+        ("7", "7"),
+    ] {
+        assert_eq!(gives("round", &[num]), rounded, "{num}");
+    }
+    assert_eq!(gives("round", &["1e30"]), "out_of_range");
+    // With `digits`, a num stays a num. It is rounded by the digits that it has: 2.675
+    // and 1.005 are a little less than they are written, and 0.125 is what it is.
+    for (num, digits, rounded) in [
+        ("2.675", "2", "2.67"),
+        ("1.005", "2", "1.0"),
+        ("0.125", "2", "0.13"),
+        ("-0.125", "2", "-0.13"),
+        ("2.5", "0", "3.0"),
+        ("1.45", "1", "1.4"),
+        ("0.25", "1", "0.3"),
+        ("3.14159", "3", "3.142"),
+        ("9.99", "1", "10.0"),
+        ("0.04", "1", "0.0"),
+        ("1234.5", "-2", "1200.0"),
+        ("1250.0", "-2", "1300.0"),
+        ("49.0", "-2", "0.0"),
+        ("50.0", "-2", "100.0"),
+        ("1.5", "5", "1.5"),
+        ("1e300", "2", "1e+300"),
+        ("1e-10", "3", "0.0"),
+        ("5e-324", "400", "5e-324"),
+    ] {
+        assert_eq!(gives("round", &[num, digits]), rounded, "{num} at {digits}");
+    }
+    for (int, digits, rounded) in [
+        ("1234", "2", "1234"),
+        ("1250", "-2", "1300"),
+        ("-1250", "-2", "-1300"),
+        ("1249", "-2", "1200"),
+        ("5", "-1", "10"),
+        ("4", "-1", "0"),
+        ("7", "-30", "0"),
+    ] {
+        assert_eq!(gives("round", &[int, digits]), rounded, "{int} at {digits}");
+    }
+    assert_eq!(
+        gives("round", &["9223372036854775807", "-1"]),
+        "out_of_range"
+    );
+    assert_eq!(gives("round", &["1.7e308", "-308"]), "out_of_range");
+    assert_eq!(gives("round", &[r#""2.5""#]), "wrong_kind");
+    assert_eq!(gives("round", &["2.5", "1.0"]), "wrong_kind");
+}
+
+#[test]
+fn the_least_the_greatest_and_the_sum() {
+    assert_eq!(gives("min", &["[3, 1.5, 2]"]), "1.5");
+    assert_eq!(gives("max", &["[3, 1.5, 2]"]), "3");
+    assert_eq!(gives("min", &[r#"["b", "a", "c"]"#]), r#""a""#);
+    assert_eq!(gives("max", &[r#"["b", "a", "c"]"#]), r#""c""#);
+    assert_eq!(gives("min", &["[]"]), "not_there");
+    assert_eq!(gives("max", &[r#"[1, "a"]"#]), "wrong_kind");
+    assert_eq!(gives("min", &["[[1], [2]]"]), "wrong_kind");
+    assert_eq!(gives("min", &["[null]"]), "wrong_kind");
+    assert_eq!(gives("min", &["3"]), "wrong_kind");
+    let files = r#"[{"name": "a", "size": 3}, {"name": "b", "size": 1}, {"name": "c", "size": 3}]"#;
+    assert_eq!(
+        gives("min", &[files, r#""size""#]),
+        r#"{"name": "b", "size": 1}"#
+    );
+    // Of several that are the greatest, the first.
+    assert_eq!(
+        gives("max", &[files, r#""size""#]),
+        r#"{"name": "a", "size": 3}"#
+    );
+    assert_eq!(
+        gives_by("max", &[files], "[1, 5, 2]"),
+        r#"{"name": "b", "size": 1}"#
+    );
+    assert_eq!(gives_by("max", &[files], "[1, 5]"), "wrong_kind");
+    assert_eq!(gives("min", &[files, r#""age""#]), "not_there");
+    assert_eq!(gives("sum", &["[1, 2, 3]"]), "6");
+    assert_eq!(gives("sum", &["[1, 2.5]"]), "3.5");
+    assert_eq!(gives("sum", &["[]"]), "0");
+    assert_eq!(gives("sum", &[r#"[1, "2"]"#]), "wrong_kind");
+    assert_eq!(gives("sum", &["[9223372036854775807, 1]"]), "out_of_range");
+}
+
+#[test]
+fn a_list_in_order() {
+    assert_eq!(gives("sort", &["[3, 1.5, 2, 1]"]), "[1, 1.5, 2, 3]");
+    assert_eq!(gives("sort", &[r#"["b", "B", "a"]"#]), r#"["B", "a", "b"]"#);
+    assert_eq!(gives("sort", &["[3, 1, 2]", "null", "true"]), "[3, 2, 1]");
+    assert_eq!(gives("sort", &["[]"]), "[]");
+    assert_eq!(gives("sort", &[r#"[1, "a"]"#]), "wrong_kind");
+    assert_eq!(gives("sort", &["[1, null]"]), "wrong_kind");
+    let users = r#"[{"user": {"id": 2}, "n": "a"}, {"user": {"id": 1}, "n": "b"}, {"user": {"id": 2}, "n": "c"}]"#;
+    // Elements whose keys are equal keep their order, up and down.
+    assert_eq!(
+        gives("sort", &[users, r#""user.id""#]),
+        r#"[{"user": {"id": 1}, "n": "b"}, {"user": {"id": 2}, "n": "a"}, {"user": {"id": 2}, "n": "c"}]"#
+    );
+    assert_eq!(
+        gives("sort", &[users, r#""user.id""#, "true"]),
+        r#"[{"user": {"id": 2}, "n": "a"}, {"user": {"id": 2}, "n": "c"}, {"user": {"id": 1}, "n": "b"}]"#
+    );
+    assert_eq!(gives("sort", &[users, r#""user.name""#]), "not_there");
+    assert_eq!(gives("sort", &[users, "1"]), "wrong_kind");
+    assert_eq!(
+        gives_by("sort", &[r#"["bb", "a", "ccc"]"#], "[2, 1, 3]"),
+        r#"["a", "bb", "ccc"]"#
+    );
+    assert_eq!(
+        gives_by(
+            "sort",
+            &[r#"["bb", "a", "ccc"]"#, "null", "true"],
+            "[2, 1, 3]"
+        ),
+        r#"["ccc", "bb", "a"]"#
+    );
+    assert_eq!(gives("reverse", &["[1, 2, 3]"]), "[3, 2, 1]");
+    assert_eq!(gives("reverse", &[r#""abc""#]), "wrong_kind");
+    // What a sort counts: each element and the bytes of its text, as many times as the
+    // count of the elements has binary digits.
+    let mut work = free();
+    let list = value(r#"["a", "b", "c", "d", "e"]"#);
+    function_named("sort")
+        .unwrap()
+        .call(&[list], None, &Ahead(0), &mut work)
+        .unwrap();
+    assert_eq!(work.units(), 5 * 2 * 3);
+}
+
+#[test]
+fn lists_without_repeats_opened_and_grouped() {
+    assert_eq!(
+        gives(
+            "unique",
+            &[r#"[1, "a", 1.0, "a", 2, [1], [1], {"a": 1, "b": 2}, {"b": 2, "a": 1}]"#]
+        ),
+        r#"[1, "a", 2, [1], {"a": 1, "b": 2}]"#
+    );
+    assert_eq!(gives("unique", &["[]"]), "[]");
+    let files = r#"[{"dir": "a", "n": 1}, {"dir": "b", "n": 2}, {"dir": "a", "n": 3}]"#;
+    assert_eq!(
+        gives("unique", &[files, r#""dir""#]),
+        r#"[{"dir": "a", "n": 1}, {"dir": "b", "n": 2}]"#
+    );
+    assert_eq!(
+        gives_by("unique", &["[1, 2, 3, 4]"], "[1, 0, 1, 0]"),
+        "[1, 2]"
+    );
+    assert_eq!(
+        gives("group", &[files, r#""dir""#]),
+        r#"[{"key": "a", "items": [{"dir": "a", "n": 1}, {"dir": "a", "n": 3}]}, {"key": "b", "items": [{"dir": "b", "n": 2}]}]"#
+    );
+    assert_eq!(
+        gives_by("group", &["[1, 2, 3, 4]"], "[true, false, true, false]"),
+        r#"[{"key": true, "items": [1, 3]}, {"key": false, "items": [2, 4]}]"#
+    );
+    assert_eq!(gives("group", &[files]), "not_there");
+    assert_eq!(gives("group", &[files, r#""size""#]), "not_there");
+    assert_eq!(
+        gives("flat", &[r#"[1, [2, [3]], [], "a", [4]]"#]),
+        r#"[1, 2, [3], "a", 4]"#
+    );
+    assert_eq!(gives("flat", &["1"]), "wrong_kind");
+    assert_eq!(gives("range", &["3"]), "[0, 1, 2]");
+    assert_eq!(gives("range", &["2", "5"]), "[2, 3, 4]");
+    assert_eq!(gives("range", &["0", "10", "3"]), "[0, 3, 6, 9]");
+    assert_eq!(gives("range", &["5", "0", "-2"]), "[5, 3, 1]");
+    assert_eq!(gives("range", &["5", "0"]), "[]");
+    assert_eq!(gives("range", &["0"]), "[]");
+    assert_eq!(gives("range", &["-2"]), "[]");
+    assert_eq!(gives("range", &["0", "5", "0"]), "out_of_range");
+    assert_eq!(gives("range", &["0", "9223372036854775807"]), "limit");
+    assert_eq!(
+        gives(
+            "range",
+            &[
+                "-9223372036854775808",
+                "9223372036854775807",
+                "9223372036854775807"
+            ]
+        ),
+        "[-9223372036854775808, -1, 9223372036854775806]"
+    );
+    assert_eq!(gives("range", &["1.5"]), "wrong_kind");
+    assert_eq!(gives("keys", &[r#"{"b": 1, "a": 2}"#]), r#"["b", "a"]"#);
+    assert_eq!(
+        gives("entries", &[r#"{"b": 1, "a": [2]}"#]),
+        r#"[{"key": "b", "value": 1}, {"key": "a", "value": [2]}]"#
+    );
+    assert_eq!(gives("entries", &["{}"]), "[]");
+    assert_eq!(gives("entries", &["[1]"]), "wrong_kind");
+    assert_eq!(gives("values", &[r#"{"b": 1, "a": [2]}"#]), "[1, [2]]");
+    assert_eq!(gives("keys", &["[]"]), "wrong_kind");
+    assert_eq!(
+        gives("merge", &[r#"{"a": 1, "b": 2}"#, r#"{"b": 3, "c": 4}"#]),
+        r#"{"a": 1, "b": 3, "c": 4}"#
+    );
+    assert_eq!(gives("merge", &[r#"{"a": 1}"#, "[]"]), "wrong_kind");
+    // A function that takes no `by` is not given keys.
+    assert_eq!(gives_by("reverse", &["[1]"], "[1]"), "wrong_kind");
+}
+
+#[test]
+fn the_functions_of_paths() {
+    assert_eq!(gives("path.name", &[r#""/srv/app/api""#]), r#""api""#);
+    assert_eq!(gives("path.stem", &[r#""src/main.rs""#]), r#""main""#);
+    assert_eq!(gives("path.ext", &[r#""src/main.rs""#]), r#""rs""#);
+    assert_eq!(
+        gives("path.parent", &[r#""/srv/app/api""#]),
+        r#""/srv/app""#
+    );
+    assert_eq!(gives("path.name", &["1"]), "wrong_kind");
+    assert_eq!(
+        gives("path.join", &[r#""/srv/app""#, r#""Cargo.toml""#]),
+        r#""/srv/app/Cargo.toml""#
+    );
+    assert_eq!(
+        gives("path.join", &[r#""/srv/app/""#, r#""a/b""#]),
+        r#""/srv/app/a/b""#
+    );
+    assert_eq!(
+        gives("path.join", &[r#""/srv/app""#, r#""/etc""#]),
+        r#""/etc""#
+    );
+    assert_eq!(gives("path.join", &[r#""""#, r#""a""#]), r#""a""#);
+    assert_eq!(gives("path.join", &[r#""a""#, r#""""#]), r#""a""#);
+    assert_eq!(gives("path.join", &[r#""/""#, r#""a""#]), r#""/a""#);
+    // The paths of a list, and one more after them.
+    assert_eq!(
+        gives("path.join", &[r#"["/srv", "app/", "", "src", "main.rs"]"#]),
+        r#""/srv/app/src/main.rs""#
+    );
+    assert_eq!(
+        gives("path.join", &[r#"["a", "/b", "c"]"#, r#""d""#]),
+        r#""/b/c/d""#
+    );
+    assert_eq!(gives("path.join", &[r#"["a", "b"]"#, r#""/c""#]), r#""/c""#);
+    assert_eq!(gives("path.join", &["[]"]), "\"\"");
+    assert_eq!(gives("path.join", &[r#"["a"]"#]), r#""a""#);
+    assert_eq!(gives("path.join", &[r#""a""#]), r#""a""#);
+    assert_eq!(gives("path.join", &[r#"["a", 1]"#]), "wrong_kind");
+    assert_eq!(gives("path.join", &["1", r#""a""#]), "wrong_kind");
+    assert_eq!(
+        gives("path.normal", &[r#""/srv/./app/../api/""#]),
+        r#""/srv/api""#
+    );
+    assert_eq!(
+        gives("path.ancestors", &[r#""/srv/app/api""#]),
+        r#"["/srv/app", "/srv", "/"]"#
+    );
+    assert_eq!(gives("path.ancestors", &[r#""a/b""#]), r#"["a", "."]"#);
+    assert_eq!(gives("path.ancestors", &[r#""/""#]), "[]");
+    assert_eq!(gives("path.ancestors", &[r#"".""#]), "[]");
+    assert_eq!(gives("path.ancestors", &[r#""""#]), "[]");
+    for (path, root, within) in [
+        ("/srv/app/api", "/srv/app", true),
+        ("/srv/app", "/srv/app", true),
+        ("/srv/app/../etc", "/srv/app", false),
+        ("/srv/application", "/srv/app", false),
+        ("/srv/app", "/", true),
+        ("src/main.rs", "src", true),
+        ("src/main.rs", ".", true),
+        ("../x", ".", false),
+        ("src", "/src", false),
+        ("../a/b", "../a", false),
+    ] {
+        assert_eq!(
+            gives(
+                "path.within",
+                &[&format!("\"{path}\""), &format!("\"{root}\"")]
+            ),
+            within.to_string(),
+            "{path} in {root}"
+        );
+    }
+    for (path, root, relative) in [
+        ("/srv/app/api/x.rs", "/srv/app", "\"api/x.rs\""),
+        ("/srv/app", "/srv/app/", "\".\""),
+        ("/srv/etc", "/srv/app/api", "\"../../etc\""),
+        ("a/b", "a", "\"b\""),
+        ("a", "b/c", "\"../../a\""),
+        ("/a", "b", "bad_input"),
+        ("a", "../b", "bad_input"),
+        ("../b/c", "../b", "\"c\""),
+    ] {
+        assert_eq!(
+            gives(
+                "path.relative",
+                &[&format!("\"{path}\""), &format!("\"{root}\"")]
+            ),
+            relative,
+            "{path} from {root}"
+        );
+    }
+}
+
+#[test]
+fn the_words_of_a_command_line() {
+    assert_eq!(
+        gives(
+            "shell.words",
+            &[r#""git  commit -m 'a b' \"c \\\"d\\\"\" e\\ f""#]
+        ),
+        r#"["git", "commit", "-m", "a b", "c \"d\"", "e f"]"#
+    );
+    assert_eq!(gives("shell.words", &[r#""""#]), "[]");
+    assert_eq!(gives("shell.words", &[r#""a '' b""#]), r#"["a", "", "b"]"#);
+    assert_eq!(
+        gives("shell.words", &[r#""a && b > c""#]),
+        r#"["a", "&&", "b", ">", "c"]"#
+    );
+    assert_eq!(
+        gives("shell.words", &[r#""echo \"$HOME\\n\"""#]),
+        r#"["echo", "$HOME\\n"]"#
+    );
+    assert_eq!(gives("shell.words", &[r#""echo 'a""#]), "bad_input");
+    assert_eq!(gives("shell.words", &[r#""echo \"a""#]), "bad_input");
+    assert_eq!(gives("shell.words", &[r#""echo a\\""#]), "bad_input");
+    assert_eq!(gives("shell.words", &["1"]), "wrong_kind");
+}
+
+/// The calls of a text as `program words…`, one for each call, with `|` between them.
+fn calls(name: &str, text: &str) -> String {
+    let text = Value::text(text);
+    match call(name, &[text]) {
+        Ok(Value::List(calls)) => {
+            let words = calls.iter().map(|call| {
+                let Value::Record(call) = call else { panic!() };
+                let Some(Value::List(words)) = call.get_str("words") else {
+                    panic!()
+                };
+                let words: Vec<&str> = words
+                    .iter()
+                    .map(|word| {
+                        if let Value::Text(word) = word {
+                            word.as_str()
+                        } else {
+                            "?"
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    call.get_str("program").map(written),
+                    Some(written(&Value::text(words[0])))
+                );
+                words.join(" ")
+            });
+            words.collect::<Vec<_>>().join(" | ")
+        }
+        Ok(other) => panic!("{other:?}"),
+        Err(failure) => failure.code.as_str().to_owned(),
+    }
+}
+
+#[test]
+fn the_plain_calls_of_a_command_line() {
+    assert_eq!(calls("shell.calls", "cargo test --all"), "cargo test --all");
+    assert_eq!(
+        calls("shell.calls", "cd web && git push -f origin main"),
+        "cd web | git push -f origin main"
+    );
+    assert_eq!(
+        calls("shell.calls", "a | b || c; d\ne;"),
+        "a | b | c | d | e"
+    );
+    assert_eq!(
+        calls("shell.calls", "make &&\n  make install"),
+        "make | make install"
+    );
+    assert_eq!(
+        calls("shell.calls", "git commit -m 'a && b; $(c)' \"d > e\""),
+        "git commit -m a && b; $(c) d > e"
+    );
+    assert_eq!(calls("shell.calls", "echo a\\ b \\$HOME"), "echo a b $HOME");
+    assert_eq!(
+        calls("shell.calls", "/usr/bin/env python3 x.py"),
+        "/usr/bin/env python3 x.py"
+    );
+    // What is more than plain calls.
+    for more in [
+        "",
+        "   ",
+        "ls > out",
+        "cargo test > out",
+        "ls 2>&1",
+        "cat < in",
+        "ls &",
+        "a &",
+        "(cd x && ls)",
+        "{ ls; }",
+        "echo $HOME",
+        "echo \"$HOME\"",
+        "echo ${HOME}",
+        "echo $(date)",
+        "echo `date`",
+        "echo \"`date`\"",
+        "rm *",
+        "ls a?",
+        "ls [ab]",
+        "ls {a,b}",
+        "cd ~/src",
+        // A `~` that a shell reads as a home: after `=` and after `:`.
+        "export PATH=~/bin",
+        "export PATH=/usr/bin:~/bin",
+        "ls --dir=~/x",
+        "scp a host:~/b",
+        "FOO=1 make",
+        "PATH=. ls",
+        "! true",
+        "time ls",
+        "coproc ls",
+        "if true; then ls; fi",
+        "for f in a b; do ls; done",
+        "ls # all",
+        "a && && b",
+        "&& a",
+        "a &&",
+        "a |",
+        "a |& b",
+        "a ;; b",
+        "echo 'a",
+        "echo \"a",
+        "ls\\",
+        "cat <<EOF\nx\nEOF",
+        "diff <(ls a) <(ls b)",
+        "tee >(wc -l)",
+        "cat a<(ls)",
+    ] {
+        assert_eq!(calls("shell.calls", more), "bad_input", "{more}");
+    }
+    // A `~` anywhere else in a word stands for itself.
+    assert_eq!(
+        calls("shell.calls", "git reset HEAD~1 a~b"),
+        "git reset HEAD~1 a~b"
+    );
+    assert_eq!(calls("shell.calls", "ls '~' \\~ a=\"~\""), "ls ~ ~ a=~");
+    // The text of a call is as it is written.
+    let Value::List(list) = call("shell.calls", &[Value::text("cd  'my web' && ls")]).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        written(&list.as_slice()[0]),
+        r#"{"program": "cd", "words": ["cd", "my web"], "text": "cd  'my web'"}"#
+    );
+}
+
+#[test]
+fn every_call_that_is_written_in_a_text() {
+    assert_eq!(
+        calls("shell.seen", "cd web && git push -f"),
+        "cd web | git push -f"
+    );
+    assert_eq!(calls("shell.seen", ""), "");
+    assert_eq!(calls("shell.seen", "ls > out 2>&1; cat < in"), "ls | cat");
+    assert_eq!(calls("shell.seen", "FOO=1 BAR=2 make all &"), "make all");
+    assert_eq!(
+        calls("shell.seen", "(cd x && ls) | wc -l"),
+        "cd x | ls | wc -l"
+    );
+    assert_eq!(calls("shell.seen", "{ a; b; }"), "a | b");
+    assert_eq!(
+        calls(
+            "shell.seen",
+            "if test -f x; then git push -f; else echo no; fi"
+        ),
+        "test -f x | git push -f | echo no"
+    );
+    assert_eq!(calls("shell.seen", "for f in a b; do rm $f; done"), "rm $f");
+    assert_eq!(
+        calls("shell.seen", "while ! ping -c1 h; do sleep 1; done"),
+        "ping -c1 h | sleep 1"
+    );
+    assert_eq!(calls("shell.seen", "ls # git push -f"), "ls");
+    // What the shell would run inside a word is seen before the call of the word.
+    assert_eq!(
+        calls("shell.seen", "echo $(git push -f) \"`rm x`\""),
+        "git push -f | rm x | echo $(git push -f) `rm x`"
+    );
+    assert_eq!(
+        calls("shell.seen", "echo \"a $(b $(c d))\""),
+        "c d | b $(c d) | echo a $(b $(c d))"
+    );
+    // `<(…)` and `>(…)` are parts of the word that they stand in, and the call that
+    // holds them stays one call.
+    assert_eq!(
+        calls("shell.seen", "diff <(ls a) <(ls b)"),
+        "ls a | ls b | diff <(ls a) <(ls b)"
+    );
+    assert_eq!(
+        calls("shell.seen", "cp <(cat a) /etc/passwd"),
+        "cat a | cp <(cat a) /etc/passwd"
+    );
+    assert_eq!(
+        calls("shell.seen", "tee >(grep x) a<(ls) 2>(wc)"),
+        "grep x | ls | wc | tee >(grep x) a<(ls) 2>(wc)"
+    );
+    assert_eq!(calls("shell.seen", "ls > $(mktemp)"), "mktemp | ls");
+    // A comment inside `$(…)` opens no quote and closes no bracket.
+    assert_eq!(
+        calls("shell.seen", "echo \"$(ls # it's\n)\"; git push -f"),
+        "ls | echo $(ls # it's\n) | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "echo $(ls # :)\n); git push -f"),
+        "ls | echo $(ls # :)\n) | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "echo $(\n# don't touch\ngit push -f\n) a#b"),
+        "git push -f | echo $(\n# don't touch\ngit push -f\n) a#b"
+    );
+    // And quotes inside `$(…)` hold brackets that close nothing.
+    assert_eq!(
+        calls(
+            "shell.seen",
+            "echo \"$(echo \")\" '(' \\) `a )`)\"; git push"
+        ),
+        "a | echo ) ( ) `a )` | echo $(echo \")\" '(' \\) `a )`) | git push"
+    );
+    assert_eq!(
+        calls("shell.seen", "echo \"$(a \"$(b \"$(c)\")\")\" d"),
+        "c | b $(c) | a $(b \"$(c)\") | echo $(a \"$(b \"$(c)\")\") d"
+    );
+    // A program that runs a command.
+    assert_eq!(
+        calls("shell.seen", "bash -c 'cd web && git push -f'"),
+        "bash -c cd web && git push -f | cd web | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "/bin/sh -lc \"git push -f\""),
+        "/bin/sh -lc git push -f | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "eval git push '-f'"),
+        "eval git push -f | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "sudo -u root git push -f"),
+        "sudo -u root git push -f | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "sudo -- env A=1 nice -n 5 git push"),
+        "sudo -- env A=1 nice -n 5 git push | env A=1 nice -n 5 git push | nice -n 5 git push | git push"
+    );
+    assert_eq!(
+        calls("shell.seen", "timeout -k 5 10 git push"),
+        "timeout -k 5 10 git push | git push"
+    );
+    // The options of such a program are read as `getopt` reads them: a value in the
+    // word of its option or in the next, letters one after another, a word cut short.
+    for (text, inner) in [
+        ("env --unset=FOO git push", "git push"),
+        ("env --unset FOO git push", "git push"),
+        ("env --uns FOO git push", "git push"),
+        ("env -uFOO -C /tmp A=1 git push", "git push"),
+        ("env -uSOME git push", "git push"),
+        ("env - A=1 git push", "git push"),
+        ("sudo --user root --login git push", "git push"),
+        ("sudo -iu root git push", "git push"),
+        ("sudo -u", ""),
+        ("nice --adjustment 5 git push", "git push"),
+        ("nice -5 git push", "git push"),
+        (
+            "timeout --signal KILL --kill-after=5 10 git push",
+            "git push",
+        ),
+        ("xargs --max-args 1 -P4 git push", "git push"),
+        ("time -p git push", "git push"),
+        ("/usr/bin/time -f %e -o out git push", "git push"),
+        ("watch -n 5 -x git push", "git push"),
+        ("watch --exec git push", "git push"),
+    ] {
+        let wanted = if inner.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text} | {inner}")
+        };
+        assert_eq!(calls("shell.seen", text), wanted);
+    }
+    // `env -S` holds options and words of `env` once more, before the words after it.
+    assert_eq!(
+        calls("shell.seen", "env -S 'git push -f' origin"),
+        "env -S git push -f origin | git push -f origin"
+    );
+    assert_eq!(
+        calls(
+            "shell.seen",
+            "env -iS '-u B A=1 git push' -f && env --split-string='nice -n 5 make' all"
+        ),
+        "env -iS -u B A=1 git push -f | git push -f | env --split-string=nice -n 5 make all | nice -n 5 make all | make all"
+    );
+    assert_eq!(calls("shell.seen", "env -S"), "env -S");
+    // `watch` hands its words to a shell as one text.
+    assert_eq!(
+        calls("shell.seen", "watch -n 5 'cd web && git push -f'"),
+        "watch -n 5 cd web && git push -f | cd web | git push -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "watch git push '&&' ls"),
+        "watch git push && ls | git push | ls"
+    );
+    // What `find` runs for each file.
+    assert_eq!(
+        calls(
+            "shell.seen",
+            "find . -name x -exec rm -rf {} + -o -execdir sh -c 'git push' \\; -print"
+        ),
+        "find . -name x -exec rm -rf {} + -o -execdir sh -c git push ; -print | rm -rf {} | sh -c git push | git push"
+    );
+    assert_eq!(calls("shell.seen", "find . -exec"), "find . -exec");
+    // A word of the shell before a command.
+    assert_eq!(calls("shell.seen", "coproc git push -f"), "git push -f");
+    assert_eq!(
+        calls("shell.seen", "find . -name x | xargs -n 1 rm -f"),
+        "find . -name x | xargs -n 1 rm -f | rm -f"
+    );
+    assert_eq!(
+        calls("shell.seen", "ssh -p 22 build 'cd /srv && git push -f'"),
+        "ssh -p 22 build cd /srv && git push -f | cd /srv | git push -f"
+    );
+    assert_eq!(calls("shell.seen", "ssh build"), "ssh build");
+    assert_eq!(calls("shell.seen", "sudo"), "sudo");
+    // A text that is no command line of any shell still gives what is found.
+    assert_eq!(calls("shell.seen", "echo 'a"), "echo a");
+    assert_eq!(calls("shell.seen", "a && && b |"), "a | b");
+    assert_eq!(
+        calls("shell.seen", "echo $(git push"),
+        "git push | echo $(git push"
+    );
+    // A text that runs texts inside one another is looked into eight deep.
+    let mut nested = "git push".to_owned();
+    for _ in 0..12 {
+        nested = format!(
+            "sh -c {}",
+            written(&Value::text(nested.as_str())).replace('$', "\\$")
+        );
+    }
+    let found = calls("shell.seen", &nested);
+    assert_eq!(found.matches(" | ").count(), 8);
+    let mut nested = "git push".to_owned();
+    for _ in 0..12 {
+        nested = format!("env -S {}", written(&Value::text(nested.as_str())));
+    }
+    let found = calls("shell.seen", &nested);
+    assert!(!found.ends_with("| git push") && found.matches(" | ").count() <= 9);
+    // Brackets and quotes may be open as deep as the text is long.
+    let deep = format!("echo {}", "\"$(".repeat(100_000));
+    assert!(calls("shell.seen", &deep).contains(" | echo $("));
+    assert_eq!(calls("shell.calls", &deep), "bad_input");
+}
+
+#[test]
+fn the_options_of_a_call() {
+    let pr = r#"{"program": "gh", "words": ["gh", "pr", "create", "--base", "main", "--draft", "-l", "bug", "-lcss", "--label=ui", "-xvf", "--", "--base", "x"]}"#;
+    // Whether an option is given: with a value or without one, by either name.
+    assert_eq!(gives("shell.flag", &[pr, r#""base""#]), "true");
+    assert_eq!(gives("shell.flag", &[pr, r#""--base""#]), "true");
+    assert_eq!(gives("shell.flag", &[pr, r#""draft""#]), "true");
+    assert_eq!(gives("shell.flag", &[pr, r#""title""#]), "false");
+    assert_eq!(gives("shell.flag", &[pr, r#""label""#, r#""l""#]), "true");
+    // A letter among others counts as given, whatever the others are: which options
+    // take a value is known to the program alone.
+    assert_eq!(gives("shell.flag", &[pr, r#""colour""#, r#""c""#]), "true");
+    assert_eq!(gives("shell.flag", &[pr, r#""force""#, r#""f""#]), "true");
+    assert_eq!(
+        gives("shell.flag", &[pr, r#""verbose""#, r#""-v""#]),
+        "true"
+    );
+    // The value of an option, and every value of one that is given several times.
+    assert_eq!(gives("shell.option", &[pr, r#""base""#]), r#""main""#);
+    assert_eq!(gives("shell.option", &[pr, r#""--base""#]), r#""main""#);
+    assert_eq!(gives("shell.option", &[pr, r#""title""#]), "null");
+    assert_eq!(
+        gives("shell.option", &[pr, r#""label""#, r#""l""#]),
+        r#""ui""#
+    );
+    assert_eq!(
+        gives("shell.options", &[pr, r#""label""#, r#""l""#]),
+        r#"["bug", "css", "ui"]"#
+    );
+    assert_eq!(gives("shell.options", &[pr, r#""base""#]), r#"["main"]"#);
+    assert_eq!(
+        gives("shell.option", &[pr, r#""extract""#, r#""x""#]),
+        r#""vf""#
+    );
+    assert_eq!(gives("shell.options", &[pr, r#""none""#]), "[]");
+    // A list of words is a call as well, with its program first.
+    let push = r#"["git", "push", "--force", "origin", "main"]"#;
+    // A word after an option says nothing of whether the option is given.
+    assert_eq!(gives("shell.flag", &[push, r#""force""#]), "true");
+    assert_eq!(
+        gives(
+            "shell.flag",
+            &[r#"["git", "push", "--force=now"]"#, r#""force""#]
+        ),
+        "true"
+    );
+    assert_eq!(
+        gives("shell.flag", &[r#"["git", "push", "-f"]"#, r#""force""#]),
+        "false"
+    );
+    assert_eq!(
+        gives(
+            "shell.flag",
+            &[r#"["git", "push", "-f"]"#, r#""force""#, r#""f""#]
+        ),
+        "true"
+    );
+    // Another option that begins alike is another option, and a shortened name is
+    // not seen.
+    let lease = r#"["git", "push", "--force-with-lease", "--forc"]"#;
+    assert_eq!(gives("shell.flag", &[lease, r#""force""#]), "false");
+    assert_eq!(
+        gives("shell.flag", &[lease, r#""force-with-lease""#]),
+        "true"
+    );
+    // The words after `--` are no options.
+    assert_eq!(
+        gives("shell.flag", &[r#"["rm", "--", "--force"]"#, r#""force""#]),
+        "false"
+    );
+    // The one that asks for a value says that the option takes one: the word after it
+    // is its value whatever it begins with, and no option itself.
+    let title = r#"["gh", "pr", "create", "--title", "--draft"]"#;
+    assert_eq!(
+        gives("shell.option", &[title, r#""title""#]),
+        r#""--draft""#
+    );
+    assert_eq!(gives("shell.flag", &[title, r#""draft""#]), "true");
+    assert_eq!(
+        gives(
+            "shell.options",
+            &[r#"["gh", "--base", "--base", "main"]"#, r#""base""#]
+        ),
+        r#"["--base"]"#
+    );
+    assert_eq!(
+        gives(
+            "shell.options",
+            &[
+                r#"["tar", "-xvf", "--", "-f", "b.tar"]"#,
+                r#""file""#,
+                r#""f""#
+            ]
+        ),
+        r#"["--", "b.tar"]"#
+    );
+    assert_eq!(
+        gives(
+            "shell.option",
+            &[r#"["tar", "-xvf", "a.tar"]"#, r#""file""#, r#""f""#]
+        ),
+        r#""a.tar""#
+    );
+    // An option that stands last is given, and has no value.
+    let last = r#"["gh", "pr", "create", "--base=dev", "--base"]"#;
+    assert_eq!(gives("shell.flag", &[last, r#""base""#]), "true");
+    assert_eq!(gives("shell.option", &[last, r#""base""#]), r#""dev""#);
+    assert_eq!(gives("shell.options", &[last, r#""base""#]), r#"["dev"]"#);
+    assert_eq!(
+        gives("shell.option", &[r#"["gh", "--base"]"#, r#""base""#]),
+        "null"
+    );
+    // The program is no option, and a dash alone is none.
+    assert_eq!(
+        gives(
+            "shell.flag",
+            &[r#"["--force", "-"]"#, r#""force""#, r#""f""#]
+        ),
+        "false"
+    );
+    for function in ["shell.flag", "shell.option", "shell.options"] {
+        assert_eq!(
+            gives(function, &[r#""git push""#, r#""force""#]),
+            "wrong_kind"
+        );
+        assert_eq!(
+            gives(function, &[r#"{"program": "git"}"#, r#""force""#]),
+            "wrong_kind"
+        );
+        assert_eq!(gives(function, &[pr, "1"]), "wrong_kind");
+    }
+}
+
+/// The short name of an option is one letter, and a reading of the words of a call
+/// counts what it goes through.
+#[test]
+fn an_option_has_one_letter_and_a_reading_counts_its_words() {
+    let find = r#"["find", ".", "-iname", "x"]"#;
+    for function in ["shell.flag", "shell.option", "shell.options"] {
+        // A name of several letters would be found inside another name.
+        assert_eq!(
+            gives(function, &[find, r#""name""#, r#""name""#]),
+            "bad_input"
+        );
+        assert_eq!(
+            gives(function, &[find, r#""name""#, r#""-na""#]),
+            "bad_input"
+        );
+    }
+    // A letter of any script is one letter.
+    assert_eq!(
+        gives("shell.flag", &[r#"["p", "-é"]"#, r#""e""#, r#""é""#]),
+        "true"
+    );
+    // Without a long name the letter alone is looked for, and no word of two dashes
+    // is the option.
+    assert_eq!(
+        gives("shell.flag", &[r#"["rm", "-rf"]"#, r#""""#, r#""f""#]),
+        "true"
+    );
+    assert_eq!(
+        gives("shell.flag", &[r#"["rm", "--=", "--x"]"#, r#""""#]),
+        "false"
+    );
+    // A letter after `--` is no option.
+    assert_eq!(
+        gives(
+            "shell.flag",
+            &[r#"["rm", "-r", "--", "-f"]"#, r#""force""#, r#""f""#]
+        ),
+        "false"
+    );
+    // What stands behind the letter in its word is its value: an equals sign too,
+    // and the letters behind a letter in the middle.
+    assert_eq!(
+        gives(
+            "shell.option",
+            &[r#"["gh", "-b=main"]"#, r#""base""#, r#""b""#]
+        ),
+        r#""=main""#
+    );
+    assert_eq!(
+        gives(
+            "shell.option",
+            &[r#"["rm", "-rfv"]"#, r#""force""#, r#""f""#]
+        ),
+        r#""v""#
+    );
+    // A word is gone through for the name, so it counts by its length: a unit, and one
+    // for each 64 bytes. The word that is taken as a value counts as a word.
+    let units = |words: Value| {
+        let mut work = Work::new(None, Limits::default());
+        function_named("shell.flag")
+            .unwrap()
+            .call(
+                &[words, Value::text("force"), Value::text("f")],
+                None,
+                &Ahead(0),
+                &mut work,
+            )
+            .unwrap();
+        work.units()
+    };
+    let long = format!("-{}", "x".repeat(6399));
+    let long = Value::list(vec![Value::text("p"), Value::text(long.as_str())]);
+    assert_eq!(units(long) - units(value(r#"["p", "-x"]"#)), 99);
+    assert_eq!(
+        units(value(r#"["p", "--force", "now"]"#)) - units(value(r#"["p", "--force"]"#)),
+        1
+    );
+}
+
+#[test]
+fn between_a_value_and_json() {
+    let text = r#"{"a": [1, 2.5, "x\ny", null, true], "b": {"c": {}, "d": []}}"#;
+    assert_eq!(gives("json.parse", &[&written(&Value::text(text))]), text);
+    assert_eq!(gives("json.parse", &[r#""[1, 2""#]), "bad_input");
+    assert_eq!(gives("json.parse", &[r#""""#]), "bad_input");
+    assert_eq!(gives("json.parse", &["1"]), "wrong_kind");
+    assert_eq!(gives("json.text", &[text]), written(&Value::text(text)));
+    let indented = call("json.text", &[value(text), Value::Int(2)]).unwrap();
+    let Value::Text(indented) = indented else {
+        panic!()
+    };
+    assert_eq!(
+        indented.as_str(),
+        "{\n  \"a\": [\n    1,\n    2.5,\n    \"x\\ny\",\n    null,\n    true\n  ],\n  \"b\": {\n    \"c\": {},\n    \"d\": []\n  }\n}"
+    );
+    assert_eq!(gives("json.text", &["[1]", "0"]), r#""[\n1\n]""#);
+    assert_eq!(gives("json.text", &["[1]", "17"]), "out_of_range");
+    assert_eq!(gives("json.text", &["[1]", "-1"]), "out_of_range");
+    // A duration is its seconds as a number, and a time its text of RFC 3339.
+    let times = Value::list(vec![
+        Value::Duration(Duration(90 * Duration::SECOND)),
+        Value::Duration(Duration(1_500_000)),
+        Value::Time(Time(0)),
+    ]);
+    assert_eq!(
+        written(&call("json.text", &[times]).unwrap()),
+        r#""[90, 1.5, \"1970-01-01T00:00:00Z\"]""#
+    );
+    // A value that is too long as JSON fails before all of it is written.
+    let mut small = Work::new(
+        None,
+        Limits {
+            text: 16,
+            ..Limits::default()
+        },
+    );
+    let failed = function_named("json.text").unwrap().call(
+        &[value("[1, 2, 3, 4, 5, 6, 7]")],
+        None,
+        &Ahead(0),
+        &mut small,
+    );
+    assert_eq!(failed.unwrap_err().code.as_str(), "limit");
+}
+
+#[test]
+fn a_time_and_its_text() {
+    let moment = call("time.parse", &[Value::text(" 2026-11-30T09:05:00+08:00\n")]).unwrap();
+    assert!(moment.equals(&Value::Time(Time(1_796_000_700 * Duration::SECOND))));
+    assert_eq!(
+        written(&call("time.text", &[moment]).unwrap()),
+        r#""2026-11-30T01:05:00Z""#
+    );
+    assert_eq!(gives("time.parse", &[r#""yesterday""#]), "bad_input");
+    assert_eq!(gives("time.parse", &["0"]), "wrong_kind");
+    assert_eq!(
+        gives("time.text", &[r#""2026-11-30T09:05:00Z""#]),
+        "wrong_kind"
+    );
+}
+
+/// A value of each kind, such that a function that takes the kind does not fail on
+/// what is inside it.
+fn sample(kind: Kind) -> Value {
+    match kind {
+        Kind::None => Value::None,
+        Kind::Bool => Value::bool(true),
+        Kind::Int => Value::Int(1),
+        Kind::Num => Value::num(1.5).unwrap(),
+        Kind::Duration => Value::Duration(Duration(Duration::SECOND)),
+        Kind::Time => Value::Time(Time(0)),
+        Kind::Text => Value::text("a"),
+        Kind::List => Value::list(Vec::new()),
+        Kind::Record => value(r#"{"words": []}"#),
+    }
+}
+
+#[test]
+fn each_function_takes_the_kinds_that_the_table_says() {
+    for function in FUNCTIONS {
+        if matches!(function.run(), Run::Pattern) {
+            continue;
+        }
+        // Arguments that the function takes: of the first kind of each parameter, and
+        // nothing for one that may be left out.
+        let fine: Vec<Value> = function
+            .params
+            .iter()
+            .map(|param| {
+                if param.optional {
+                    Value::None
+                } else {
+                    sample(param.kinds.kinds().next().unwrap_or(Kind::None))
+                }
+            })
+            .collect();
+        // The code of a failure. What is given `none` where none is taken fails as
+        // what is not there, which is told from another `not_there` by its message.
+        let code = |args: &[Value]| {
+            function
+                .call(args, None, &Ahead(0), &mut free())
+                .err()
+                .map(|failure| match failure.code.as_str() {
+                    "not_there" if failure.message.contains("`none`") => "wrong_kind".to_owned(),
+                    code => code.to_owned(),
+                })
+        };
+        assert_ne!(
+            code(&fine).as_deref(),
+            Some("wrong_kind"),
+            "{}",
+            function.signature()
+        );
+        for (at, param) in function.params.iter().enumerate() {
+            for kind in Kind::ALL {
+                let mut args = fine.clone();
+                args[at] = sample(kind);
+                let taken = param.kinds.has(kind) || (param.optional && kind == Kind::None);
+                let refused = code(&args).as_deref() == Some("wrong_kind");
+                assert_eq!(
+                    refused,
+                    !taken,
+                    "`{}` of {} with {}",
+                    param.name,
+                    function.signature(),
+                    kind.with_article()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_done_with_a_pattern() {
+    use crate::pattern::Pattern;
+    let pattern = |text: &str| Pattern::new(text).unwrap();
+    let shown = |given: Fallible<Value>| match given {
+        Ok(given) => written(&given),
+        Err(failure) => failure.code.as_str().to_owned(),
+    };
+    let folder = Value::text("/srv/app/api");
+    assert!(patterns::matches(&folder, &pattern(r"^/srv/\w+/"), &mut free()).unwrap());
+    assert!(!patterns::matches(&folder, &pattern(r"^/home/"), &mut free()).unwrap());
+    assert!(
+        patterns::matches(
+            &Value::text(r#"say "hi""#),
+            &pattern(r#"\"hi\""#),
+            &mut free()
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        patterns::matches(&Value::Int(1), &pattern("1"), &mut free())
+            .unwrap_err()
+            .code
+            .as_str(),
+        "wrong_kind"
+    );
+    let tag = Value::text("v1.20.3 and v2.0");
+    let version = pattern(r"v(\d+)\.(\d+)(?:\.(\d+))?");
+    assert_eq!(
+        shown(patterns::find(&tag, &version, &mut free())),
+        r#"{"text": "v1.20.3", "groups": ["1", "20", "3"]}"#
+    );
+    assert_eq!(
+        shown(patterns::find(&Value::text("none"), &version, &mut free())),
+        "not_there"
+    );
+    assert_eq!(
+        shown(patterns::find(&Value::None, &version, &mut free())),
+        "not_there"
+    );
+    assert_eq!(
+        shown(patterns::all(&tag, &version, &mut free())),
+        r#"[{"text": "v1.20.3", "groups": ["1", "20", "3"]}, {"text": "v2.0", "groups": ["2", "0", null]}]"#
+    );
+    assert_eq!(
+        shown(patterns::all(&Value::text("none"), &version, &mut free())),
+        "[]"
+    );
+    // A text that replaces is put in as it is.
+    let spaces = pattern(r"\s+");
+    assert_eq!(
+        shown(patterns::replace(
+            &Value::text("a  b \n c"),
+            &spaces,
+            &Value::text("$1"),
+            &mut free()
+        )),
+        r#""a$1b$1c""#
+    );
+    assert_eq!(
+        shown(patterns::replace(
+            &Value::text("abc"),
+            &spaces,
+            &Value::text("-"),
+            &mut free()
+        )),
+        r#""abc""#
+    );
+    assert_eq!(
+        shown(patterns::replace(
+            &Value::text("ab"),
+            &pattern(""),
+            &Value::text("-"),
+            &mut free()
+        )),
+        r#""-a-b-""#
+    );
+    assert_eq!(
+        shown(patterns::replace(
+            &Value::text("abc"),
+            &spaces,
+            &Value::Int(1),
+            &mut free()
+        )),
+        "wrong_kind"
+    );
+    // What a function gave for each match, in their order.
+    let Value::List(new) = value(r#"["one", 2]"#) else {
+        panic!()
+    };
+    let digits = pattern(r"\d");
+    let replaced = |text: &str, of: &str| {
+        let matches = patterns::Matches::of(&Value::text(of), &digits, &mut free()).unwrap();
+        shown(patterns::replace_each(
+            &Value::text(text),
+            &matches,
+            &new,
+            &Ahead(0),
+            &mut free(),
+        ))
+    };
+    assert_eq!(replaced("a1b2", "a1b2"), r#""aoneb2""#);
+    // One text for each match, and the matches of the text itself.
+    assert_eq!(replaced("a1b2c3", "a1b2c3"), "wrong_kind");
+    assert_eq!(replaced("a", "a1b2"), "wrong_kind");
+    assert_eq!(replaced("éé1", "a1b2"), "wrong_kind");
+    // The text is gone through once: what the function costs is the values of the
+    // matches and no second search.
+    let long = Value::text("a1".repeat(640));
+    let units = |run: &dyn Fn(&mut Work) -> Fallible<Value>| {
+        let mut work = free();
+        run(&mut work).unwrap();
+        work.units()
+    };
+    let with_text = units(&|work| patterns::replace(&long, &digits, &Value::text("2"), work));
+    let found = units(&|work| patterns::all(&long, &digits, work));
+    let Value::List(twos) = Value::list(vec![Value::Int(2); 640]) else {
+        panic!()
+    };
+    let with_function = units(&|work| {
+        let matches = patterns::Matches::of(&long, &digits, work)?;
+        matches.values(&long, &digits, work)?;
+        patterns::replace_each(&long, &matches, &twos, &Ahead(0), work)
+    });
+    let made = 1280_u64.div_ceil(64);
+    assert_eq!(with_text, 1280 / 64 * digits.size() + 640 + made);
+    assert_eq!(with_function, found + made);
+    // A text that grows past the limit of the place.
+    let mut small = Work::new(
+        None,
+        Limits {
+            text: 8,
+            ..Limits::default()
+        },
+    );
+    assert_eq!(
+        shown(patterns::replace(
+            &Value::text("a b c"),
+            &spaces,
+            &Value::text("----"),
+            &mut small
+        )),
+        "limit"
+    );
+}
+
+#[test]
+fn a_function_that_makes_much_fails_at_the_limit_of_the_place() {
+    let limited = |name: &str, args: &[Value], limits: Limits| {
+        let mut work = Work::new(None, limits);
+        function_named(name)
+            .expect(name)
+            .call(args, None, &Ahead(0), &mut work)
+            .map(|given| written(&given))
+            .map_err(|failure| failure.code.as_str().to_owned())
+    };
+    let small = Limits {
+        text: 8,
+        list: 3,
+        ..Limits::default()
+    };
+    assert_eq!(
+        limited("split", &[value(r#""a b c""#)], small).unwrap(),
+        r#"["a", "b", "c"]"#
+    );
+    assert_eq!(
+        limited("split", &[value(r#""a b c d""#)], small).unwrap_err(),
+        "limit"
+    );
+    assert_eq!(
+        limited(
+            "replace",
+            &[value(r#""aaaa""#), value(r#""a""#), value(r#""bbb""#)],
+            small
+        )
+        .unwrap_err(),
+        "limit"
+    );
+    assert_eq!(
+        limited(
+            "join",
+            &[value(r#"["aaaa", "bbbb"]"#), value(r#""-""#)],
+            small
+        )
+        .unwrap_err(),
+        "limit"
+    );
+    assert_eq!(limited("range", &[value("4")], small).unwrap_err(), "limit");
+    assert_eq!(
+        limited("flat", &[value("[[1, 2], [3, 4]]")], small).unwrap_err(),
+        "limit"
+    );
+    assert_eq!(
+        limited(
+            "merge",
+            &[value(r#"{"a": 1, "b": 2}"#), value(r#"{"c": 3, "d": 4}"#)],
+            small
+        )
+        .unwrap_err(),
+        "limit"
+    );
+    // Three letters of two bytes that are three letters each in upper case.
+    assert_eq!(
+        limited(
+            "upper",
+            &[value(r#""ΐΐΐ""#)],
+            Limits {
+                text: 12,
+                ..Limits::default()
+            }
+        )
+        .unwrap_err(),
+        "limit"
+    );
+    assert_eq!(
+        limited("path.ancestors", &[value(r#""/a/b/c/d/e""#)], small).unwrap_err(),
+        "limit"
+    );
+    assert_eq!(
+        limited("lines", &[value(r#""a\nb\nc\nd""#)], small).unwrap_err(),
+        "limit"
+    );
+    // And at the units of the place.
+    let mut work = Work::new(Some(10), Limits::default());
+    let failed =
+        function_named("range")
+            .unwrap()
+            .call(&[Value::Int(11)], None, &Ahead(0), &mut work);
+    assert_eq!(failed.unwrap_err().code.as_str(), "limit");
+}
+
+/// What an operation gave, as JSON or as the code of its failure, with what it counted.
+fn outcome(gave: Fallible<Value>, work: &Work) -> (String, u64) {
+    let gave = match gave {
+        Ok(gave) => written(&gave),
+        Err(failure) => failure.code.as_str().to_owned(),
+    };
+    (gave, work.units())
+}
+
+/// Something that is done with a list: what it gave, and what it counted.
+type Done<'a> = Box<dyn Fn(Value) -> (String, u64) + 'a>;
+
+/// A list that `split` or `lines` gave holds the text and the places of its parts, and
+/// no text for a part before the part is read. Whatever is done with it, it gives what
+/// a list of the same texts gives, and counts the same: also where an element is read
+/// and then added to, which counts by whether something else holds the element.
+#[test]
+fn the_parts_of_a_text_are_a_list_as_any_other() {
+    let zone = Ahead(0);
+    let (long, longer) = ("x".repeat(200), "y".repeat(70));
+    let made: [(&str, Vec<String>); 11] = [
+        ("split", vec![r#""a,b,,c""#.into(), r#"",""#.into()]),
+        ("split", vec![r#""  a b\tc\n""#.into()]),
+        ("split", vec![r#""añb""#.into(), r#""""#.into()]),
+        ("split", vec![r#""""#.into(), r#"",""#.into()]),
+        ("split", vec![r#""""#.into()]),
+        ("split", vec![r#""one::two::""#.into(), r#""::""#.into()]),
+        (
+            "split",
+            vec![format!(r#""{long},b,{longer}""#), r#"",""#.into()],
+        ),
+        ("split", vec![format!(r#""{long} b  {longer}""#)]),
+        ("lines", vec![r#""a\nb\r\n\nc\n""#.into()]),
+        ("lines", vec![r#""""#.into()]),
+        ("lines", vec![format!(r#""{long}\r\nb\n{longer}""#)]),
+    ];
+    let more = Value::text("y");
+    let read =
+        |list: &Value, at: i64| crate::ops::index(list, &Value::Int(at), &Ahead(0), &mut free());
+    for (function, args) in &made {
+        let args: Vec<Value> = args.iter().map(|arg| value(arg)).collect();
+        let parts = || call(function, &args).unwrap();
+        // The same texts as a list of values, which never held the text.
+        let plain = || value(&written(&parts()));
+        let Value::List(list) = parts() else {
+            panic!("{function} gives a list")
+        };
+        let count = list.len() as i64;
+        // What is done with a list, each time with a list that nothing was done with.
+        let mut done: Vec<Done<'_>> = vec![
+            Box::new(|list| outcome(Ok(list), &free())),
+            Box::new(|list| {
+                let mut work = free();
+                let equal = crate::ops::equal(&list, &plain(), &mut work);
+                outcome(equal.map(Value::bool), &work)
+            }),
+            Box::new(|list| {
+                let mut work = free();
+                outcome(crate::ops::add(&list, &list, &mut work), &work)
+            }),
+            Box::new(|list| {
+                // A list with one holder is added to in place, and one with two is not.
+                let (mut alone, mut work) = (list, free());
+                let one = Value::list(vec![Value::Int(1)]);
+                crate::ops::add_to(&mut alone, &one, &mut work).unwrap();
+                let (kept, mut held) = (alone.clone(), alone);
+                crate::ops::add_to(&mut held, &one, &mut work).unwrap();
+                outcome(Ok(Value::list(vec![kept, held])), &work)
+            }),
+            Box::new(|list| {
+                let (kept, mut changed, mut work) = (list.clone(), list, free());
+                let set = crate::ops::put(
+                    &mut changed,
+                    &[Value::Int(0)],
+                    &Value::text("z"),
+                    false,
+                    &mut work,
+                );
+                outcome(set.map(|()| Value::list(vec![kept, changed])), &work)
+            }),
+        ];
+        for name in ["len", "join", "sort", "unique"] {
+            done.push(Box::new(move |list| {
+                let mut work = free();
+                let function = function_named(name).expect(name);
+                outcome(function.call(&[list], None, &Ahead(0), &mut work), &work)
+            }));
+        }
+        for at in -count - 1..=count {
+            done.push(Box::new(move |list| {
+                let mut work = free();
+                outcome(
+                    crate::ops::index(&list, &Value::Int(at), &Ahead(0), &mut work),
+                    &work,
+                )
+            }));
+        }
+        // An element that is read is held by the list and by what read it. So what is
+        // added to it counts the whole of it, until the list is let go.
+        let (read, more) = (&read, &more);
+        for at in 0..count {
+            // Read, and added to while the list holds it.
+            done.push(Box::new(move |list| {
+                let (mut element, mut work) = (read(&list, at).unwrap(), free());
+                let added = crate::ops::add_to(&mut element, more, &mut work);
+                outcome(added.map(|()| Value::list(vec![element, list])), &work)
+            }));
+            // Read twice: one text, with three holders.
+            done.push(Box::new(move |list| {
+                let (first, mut second) = (read(&list, at).unwrap(), read(&list, at).unwrap());
+                drop(list);
+                let mut work = free();
+                let added = crate::ops::add_to(&mut second, more, &mut work);
+                outcome(added.map(|()| Value::list(vec![first, second])), &work)
+            }));
+            // Read, and added to once the list is let go: in place.
+            done.push(Box::new(move |list| {
+                let mut element = read(&list, at).unwrap();
+                drop(list);
+                let mut work = free();
+                let added = crate::ops::add_to(&mut element, more, &mut work);
+                outcome(added.map(|()| element), &work)
+            }));
+            // Read, then every element asked for, then added to; and the other way.
+            done.push(Box::new(move |list| {
+                let mut element = read(&list, at).unwrap();
+                let joined = call("join", std::slice::from_ref(&list)).unwrap();
+                let mut work = free();
+                let added = crate::ops::add_to(&mut element, more, &mut work);
+                outcome(
+                    added.map(|()| Value::list(vec![element, joined, list])),
+                    &work,
+                )
+            }));
+            done.push(Box::new(move |list| {
+                let joined = call("join", std::slice::from_ref(&list)).unwrap();
+                let mut element = read(&list, at).unwrap();
+                let mut work = free();
+                let added = crate::ops::add_to(&mut element, more, &mut work);
+                outcome(
+                    added.map(|()| Value::list(vec![element, joined, list])),
+                    &work,
+                )
+            }));
+            // The element of the list itself added to: with the list held once, held
+            // twice, and with the element read before.
+            done.push(Box::new(move |list| {
+                let (mut list, mut work) = (list, free());
+                let place = [Value::Int(at)];
+                let added = crate::ops::put(&mut list, &place, more, true, &mut work);
+                outcome(added.map(|()| list), &work)
+            }));
+            done.push(Box::new(move |list| {
+                let (kept, mut list, mut work) = (list.clone(), list, free());
+                let place = [Value::Int(at)];
+                let added = crate::ops::put(&mut list, &place, more, true, &mut work);
+                outcome(added.map(|()| Value::list(vec![kept, list])), &work)
+            }));
+            done.push(Box::new(move |list| {
+                let (element, mut list, mut work) = (read(&list, at).unwrap(), list, free());
+                let place = [Value::Int(at)];
+                let added = crate::ops::put(&mut list, &place, more, true, &mut work);
+                outcome(added.map(|()| Value::list(vec![element, list])), &work)
+            }));
+        }
+        for (number, done) in done.iter().enumerate() {
+            let plain = value(&written(&parts()));
+            assert_eq!(done(parts()), done(plain), "{function} {args:?}: {number}");
+        }
+        // One element that is read makes no other, and the list is the same after it.
+        let list = parts();
+        for at in 0..count {
+            let read = crate::ops::index(&list, &Value::Int(at), &zone, &mut free()).unwrap();
+            let Value::List(same) = value(&written(&list)) else {
+                panic!("a list")
+            };
+            assert_eq!(written(&read), written(&same.as_slice()[at as usize]));
+        }
+    }
+    // The counts above are not all the same number: a part of 200 bytes that the list
+    // still holds counts 4 units when a byte is added to it, and 1 once it is alone.
+    let args = [Value::text(format!("{long},b")), Value::text(",")];
+    let list = call("split", &args).unwrap();
+    let mut element = read(&list, 0).unwrap();
+    let mut work = free();
+    crate::ops::add_to(&mut element, &more, &mut work).unwrap();
+    assert_eq!(work.units(), 4);
+    drop(list);
+    let mut work = free();
+    crate::ops::add_to(&mut element, &more, &mut work).unwrap();
+    assert_eq!(work.units(), 1);
+}
+
+/// A list of the parts of a text holds the text, and a file cannot see that it does. So
+/// a text that such a list holds is changed as one that nothing else holds: what is
+/// added is counted, and not the whole.
+#[test]
+fn a_text_that_a_list_of_its_parts_holds_counts_as_one_that_nothing_else_holds() {
+    let long = "x ".repeat(100);
+    let more = Value::text("y");
+    let added = |text: &mut Value| {
+        let mut work = free();
+        crate::ops::add_to(text, &more, &mut work).unwrap();
+        work.units()
+    };
+    // Nothing else holds the text: one unit for the byte that is added.
+    let mut alone = Value::text(long.as_str());
+    assert_eq!(added(&mut alone), 1);
+    // Another value holds it: the whole is counted, 202 bytes.
+    let mut held = Value::text(long.as_str());
+    let other = held.clone();
+    assert_eq!(added(&mut held), 4);
+    assert_eq!(written(&other), written(&Value::text(long.as_str())));
+
+    // A list of its parts holds it: counted as alone, and the list has the text as it was.
+    let mut line = Value::text(long.as_str());
+    let parts = {
+        let args = [line.clone(), Value::text(" ")];
+        call("split", &args).unwrap()
+    };
+    assert_eq!(added(&mut line), 1);
+    let Value::List(list) = &parts else {
+        panic!("a list")
+    };
+    assert_eq!(list.len(), 101);
+    assert_eq!(written(&list.get(99).unwrap()), r#""x""#);
+    assert_eq!(written(&list.get(100).unwrap()), r#""""#);
+    // The text is now one of its own, and is added to in place.
+    assert_eq!(added(&mut line), 1);
+
+    // A list of parts and another value: the whole.
+    let mut line = Value::text(long.as_str());
+    let parts = {
+        let args = [line.clone(), Value::text(" ")];
+        call("split", &args).unwrap()
+    };
+    let other = line.clone();
+    assert_eq!(added(&mut line), 4);
+    drop((parts, other));
+
+    // The list is let go, or is changed and so holds the text no longer: alone again,
+    // also where a copy of the list was made before.
+    let mut line = Value::text(long.as_str());
+    let (first, second) = {
+        let args = [line.clone(), Value::text(" ")];
+        let first = call("split", &args).unwrap();
+        (first.clone(), first)
+    };
+    let (mut first, mut second) = (first, second);
+    let one = Value::list(vec![Value::Int(1)]);
+    crate::ops::add_to(&mut first, &one, &mut free()).unwrap();
+    crate::ops::add_to(&mut second, &one, &mut free()).unwrap();
+    let (Value::List(first), Value::List(second)) = (&first, &second) else {
+        panic!("two lists")
+    };
+    assert_eq!((first.len(), second.len()), (102, 102));
+    let Value::Text(text) = &line else {
+        panic!("a text")
+    };
+    assert!(text.is_alone());
+    assert_eq!(added(&mut line), 1);
+}

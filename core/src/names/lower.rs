@@ -1,0 +1,1456 @@
+//! Makes the form that is run from the tree of a file that has no error.
+//!
+//! It goes through the file with the same names open and the same order of looking as
+//! the part that finds what is wrong, so that a name is read here as it was there. A
+//! name of a value or of the steps becomes the number of its slot.
+
+use crate::tables::HashMap;
+use std::borrow::Cow;
+
+use super::arguments::Slot;
+use super::{Finder, Local, Lookup, Used};
+use crate::effects;
+use crate::form::{
+    Action, At, Block, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Form, Function, Given,
+    Node, Order, PackAction, Param, Part, PatternUse, Retry, Row, Rule, Step, Trigger,
+};
+use crate::functions::{self, FUNCTIONS, Run, Takes, function_named};
+use crate::head::{ActionHead, HeadParam, ParamType};
+use crate::host::{Host, Mounted};
+use crate::ops::{self, Stars};
+use crate::pattern::Pattern;
+use crate::span::Span;
+use crate::tree::{
+    self, Argument, Compare, File, FunctionBody, ItemKind, Key, ModifierKind, Name, Place,
+    StepKind, TextPart, Then, ValueKind,
+};
+use crate::value::{Text, Value};
+
+/// Makes the form of a file whose names were found, with no error. `own` is its
+/// number among the files that are loaded together: those that it uses have theirs.
+pub(crate) fn lower<'a>(
+    file: &'a File,
+    source: &'a str,
+    host: &'a Host,
+    used: &'a [Used<'a>],
+    own: u32,
+) -> Form {
+    let mut finder = Finder::new(source, host, used, Vec::new());
+    finder.collect(file);
+    let mut lower = Lower {
+        finder,
+        own,
+        form: Form::default(),
+        let_at: HashMap::default(),
+        keep_at: HashMap::default(),
+        lets: 0,
+        function_at: HashMap::default(),
+        action_at: HashMap::default(),
+        fact_at: HashMap::default(),
+        pack_action_at: HashMap::default(),
+        failed: Vec::new(),
+    };
+    // The `let`s, the functions and the actions have their numbers before any of them
+    // is read: one may be used above the line that writes it.
+    for item in &file.items {
+        match &item.kind {
+            ItemKind::Let { name, .. } => {
+                let at = lower.let_at.len() as u32;
+                lower.let_at.entry(&name.text).or_insert(at);
+                lower.lets += 1;
+            }
+            ItemKind::Keep { name, .. } => {
+                let at = lower.keep_at.len() as u32;
+                lower.keep_at.entry(&name.text).or_insert(at);
+            }
+            ItemKind::Function(function) => {
+                let at = lower.function_at.len() as u32;
+                lower.function_at.entry(&function.name.text).or_insert(at);
+            }
+            ItemKind::Action(action) => {
+                let at = lower.action_at.len() as u32;
+                lower.action_at.entry(&action.name.text).or_insert(at);
+            }
+            _ => {}
+        }
+    }
+    for item in &file.items {
+        match &item.kind {
+            ItemKind::Let { name, value } => {
+                let row = lower.row(value);
+                lower.form.lets.push((name.text.clone(), row));
+            }
+            ItemKind::Function(function) => lower.function(function, item.span),
+            ItemKind::Action(action) => lower.action(action, &item.comment),
+            _ => {}
+        }
+    }
+    // The value of each `keep` is a row after the `let`s, under a name with a space,
+    // which no text writes: it is computed as a `let` is, where the kept value is
+    // read and nothing was set.
+    for item in &file.items {
+        if let ItemKind::Keep { name, value } = &item.kind {
+            let row = lower.row(value);
+            let number = lower.form.lets.len() as u32;
+            lower
+                .form
+                .lets
+                .push((format!("keep {}", name.text).into(), row));
+            let read = Node::FileLet {
+                form: lower.own,
+                number,
+            };
+            let begins = lower.form.node(read, name.span);
+            lower.form.keeps.push(crate::form::Keep {
+                name: name.text.clone(),
+                begins,
+            });
+        }
+    }
+    // The actions of the rules stand after those of the text, which keep their numbers.
+    for item in &file.items {
+        if let ItemKind::Rule(rule) = &item.kind {
+            lower.rule(rule, item.span);
+        }
+    }
+    // The values of the examples are rows after the `let`s, under names with a space,
+    // which no text writes: they are computed as a `let` is.
+    let lines = crate::span::Lines::new(source);
+    let after = super::stood_after(file);
+    // The rules of the form stand in the order of the text: the number of a rule is
+    // that of the rules before it.
+    let mut rules = 0;
+    let mut number_of_rule = vec![0; file.items.len()];
+    for (at, item) in file.items.iter().enumerate() {
+        number_of_rule[at] = rules;
+        rules += usize::from(matches!(item.kind, ItemKind::Rule(_)));
+    }
+    for (item, after) in file.items.iter().zip(after) {
+        let ItemKind::Example(example) = &item.kind else {
+            continue;
+        };
+        let number = lower.form.examples.len() + lower.form.action_examples.len();
+        let put = |lower: &mut Lower<'a>, what: &str, value: &'a tree::Value| {
+            let row = lower.row(value);
+            lower
+                .form
+                .lets
+                .push((format!("example {number} {what}").into(), row));
+            lower.form.lets.len() as u32 - 1
+        };
+        if super::of_steps(file, after, example) {
+            // The example of the action or of the rule that it stands after.
+            let of = match after.map(|after| &file.items[after].kind) {
+                Some(ItemKind::Action(action)) => lower
+                    .action_at
+                    .get(&*action.name.text)
+                    .map(|action| (*action, None)),
+                Some(ItemKind::Rule(_)) => {
+                    let number = number_of_rule[after.unwrap_or(0)];
+                    lower
+                        .form
+                        .rules
+                        .get(number)
+                        .map(|rule| (rule.then, Some(number as u32)))
+                }
+                _ => None,
+            };
+            if let Some((action, rule)) = of {
+                let given = put(&mut lower, "given", &example.value);
+                let gives = put(&mut lower, "gives", &example.gives);
+                lower.form.action_examples.push(crate::form::ActionExample {
+                    span: item.span,
+                    at: lines.position(item.span.start),
+                    action,
+                    rule,
+                    given,
+                    gives,
+                });
+            }
+            continue;
+        }
+        let value = put(&mut lower, "value", &example.value);
+        let given = example
+            .given
+            .as_ref()
+            .map(|given| put(&mut lower, "given", given));
+        let gives = put(&mut lower, "gives", &example.gives);
+        lower.form.examples.push(crate::form::Example {
+            span: item.span,
+            at: lines.position(item.span.start),
+            value,
+            given,
+            gives,
+        });
+    }
+    lower.form
+}
+
+/// The name under which a used file gives something: the words after the file's.
+fn given_name(name: &Name) -> String {
+    let words: Vec<&str> = name.words[1..].iter().map(|word| &*word.text).collect();
+    words.join(".")
+}
+
+/// Whether a sum is the name with one value added: `NAME + VALUE`.
+fn is_added_to(
+    name: &tree::Word,
+    first: &tree::Value,
+    rest: &[(tree::Operator, tree::Value)],
+) -> bool {
+    let is_name = matches!(
+        &first.kind,
+        ValueKind::Name(first) if first.words.len() == 1 && first.words[0].text == name.text
+    );
+    is_name && matches!(rest, [(tree::Operator::Add, _)])
+}
+
+struct Lower<'a> {
+    finder: Finder<'a>,
+    /// The number of the file among those that are loaded together.
+    own: u32,
+    form: Form,
+    let_at: HashMap<&'a str, u32>,
+    /// The kept values by their names, and how many `let`s the text has: the value
+    /// of each `keep` is a row after those.
+    keep_at: HashMap<&'a str, u32>,
+    lets: u32,
+    function_at: HashMap<&'a str, u32>,
+    action_at: HashMap<&'a str, u32>,
+    fact_at: HashMap<String, u32>,
+    pack_action_at: HashMap<String, u32>,
+    /// The slots of `failed` in the blocks after `else` that are open, the innermost
+    /// last.
+    failed: Vec<u32>,
+}
+
+/// The arguments of a use, each at the place of the parameter that takes it: those
+/// without a name in order, and the others by their names.
+fn placed<'v>(names: &[&str], arguments: &'v [Argument]) -> Vec<Option<&'v Argument>> {
+    let mut placed = vec![None; names.len()];
+    let mut next = 0;
+    for argument in arguments {
+        let at = match &argument.name {
+            Some(name) => names.iter().position(|param| *param == &*name.text),
+            None => {
+                next += 1;
+                Some(next - 1)
+            }
+        };
+        if let Some(slot) = at.and_then(|at| placed.get_mut(at)) {
+            *slot = Some(argument);
+        }
+    }
+    placed
+}
+
+/// The head of an action as its file writes it: the comment lines above it, and
+/// each parameter with its type and the text of the value after its `=`. It is read
+/// from the tree alone, so a host has it of a text that it has not read at a place.
+pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> ActionHead {
+    let description = comment
+        .iter()
+        .map(|line| {
+            let line = line.of(source);
+            line.strip_prefix(' ').unwrap_or(line).trim_end().to_owned()
+        })
+        .collect();
+    let params = action
+        .params
+        .iter()
+        .map(|param| HeadParam {
+            name: param.name.text.to_string(),
+            kind: match param.kind.as_ref().map(|(kind, _)| kind) {
+                None | Some(tree::Type::Text) => ParamType::Text,
+                Some(tree::Type::Int) => ParamType::Int,
+                Some(tree::Type::Num) => ParamType::Num,
+                Some(tree::Type::Bool) => ParamType::Bool,
+                Some(tree::Type::List) => ParamType::List,
+                Some(tree::Type::Record) => ParamType::Record,
+                Some(tree::Type::OneOf(texts)) => {
+                    ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
+                }
+            },
+            default: param
+                .default
+                .as_ref()
+                .map(|value| value.span.of(source).to_owned()),
+            or_none: matches!(
+                param.default.as_ref().map(|value| &value.kind),
+                Some(ValueKind::None)
+            ),
+        })
+        .collect();
+    ActionHead {
+        name: action.name.text.to_string(),
+        description,
+        params,
+    }
+}
+
+impl<'a> Lower<'a> {
+    fn none(&mut self, span: Span) -> At {
+        self.form.node(Node::Constant(Value::None), span)
+    }
+
+    /// A value that is computed in slots of its own.
+    fn row(&mut self, value: &'a tree::Value) -> Row {
+        self.finder.slots = 0;
+        self.finder.open();
+        let value = self.value(value);
+        self.finder.close();
+        Row {
+            value,
+            slots: self.finder.slots,
+            kinds: Vec::new(),
+        }
+    }
+
+    /// The parameters of a head. The value after `=` of one reads the names of the
+    /// file, and not the other parameters.
+    fn params(&mut self, params: &'a [tree::Param], of_action: bool) -> Vec<Param> {
+        params
+            .iter()
+            .map(|param| Param {
+                name: Text::new(&*param.name.text),
+                default: param.default.as_ref().map(|value| self.row(value)),
+                schema: Slot::of_param(param, of_action).schema.map(Cow::into_owned),
+            })
+            .collect()
+    }
+
+    fn function(&mut self, function: &'a tree::Function, span: Span) {
+        let params = self.params(&function.params, false);
+        self.finder.slots = 0;
+        self.finder.open_params(&function.params);
+        let body = match &function.body {
+            FunctionBody::Value(body) => Body::Value(self.body(body, span)),
+            FunctionBody::Steps(block) => Body::Steps(self.block(block)),
+        };
+        self.finder.close();
+        self.form.functions.push(Function {
+            name: function.name.text.clone(),
+            params,
+            body,
+            slots: self.finder.slots,
+            kinds: Vec::new(),
+            gives: crate::kinds::Known::Any,
+        });
+    }
+
+    fn action(&mut self, action: &'a tree::Action, comment: &[Span]) {
+        let head = head_of(self.finder.source, action, comment);
+        let params = self.params(&action.params, true);
+        self.finder.slots = 0;
+        self.finder.named.clear();
+        self.finder.open_params(&action.params);
+        let block = self.block(&action.block);
+        self.finder.close();
+        let names = self.names(None);
+        self.form.actions.push(Action {
+            name: action.name.text.clone(),
+            span: action.name.span.to(action.block.span),
+            params,
+            head,
+            block,
+            slots: self.finder.slots,
+            names,
+            kinds: Vec::new(),
+            side_by_side: false,
+        });
+    }
+
+    /// A rule: its condition, and what follows when it is set off, each as an action
+    /// that no text can name, since its name has a space. The event is the one
+    /// argument of both, in the first slot.
+    ///
+    /// `held D` and `every D` are steps around what follows, which the text could not
+    /// write at this level:
+    ///
+    /// ```text
+    /// wait until not (WHEN ?? false) up to D else {      # held
+    ///   while true {                                     # every
+    ///     STEPS
+    ///     wait D, and the calls are anew
+    ///     if not (WHEN ?? false) { break }
+    ///   }
+    /// }
+    /// stop
+    /// ```
+    ///
+    /// A `when` that stops holding in the time of `held` ends the wait, and the run
+    /// with nothing done. One that fails does not hold, by the `?? false`.
+    fn rule(&mut self, rule: &'a tree::Rule, span: Span) {
+        let host: &'a Host = self.finder.host;
+        let number = self.form.rules.len();
+        let mut answers: Option<Vec<&'a crate::pack::Answer>> = None;
+        let mut triggers = Vec::with_capacity(rule.triggers.len());
+        for trigger in &rule.triggers {
+            let name = trigger.name.text();
+            if let Mounted::Here(event) = host.event(&name) {
+                // A rule on several events gives the answers that all of them take.
+                answers = Some(match answers {
+                    None => event.answers.iter().collect(),
+                    Some(so_far) => {
+                        let also = |answer: &&crate::pack::Answer| {
+                            event.answers.iter().any(|other| other.name == answer.name)
+                        };
+                        so_far.into_iter().filter(also).collect()
+                    }
+                });
+            }
+            // What an event is asked for is a value that is written.
+            let asked = trigger.asked.as_ref().and_then(|asked| {
+                let row = self.row(asked);
+                effects::written(&self.form, row.value)
+            });
+            triggers.push(Trigger {
+                event: name.into(),
+                asked,
+            });
+        }
+        let last = rule.triggers.last().map_or(span, |trigger| {
+            let name = trigger.name.span();
+            trigger
+                .asked
+                .as_ref()
+                .map_or(name, |asked| name.to(asked.span))
+        });
+        let head = Span {
+            start: span.start,
+            end: last.end,
+        };
+        // The head on one line, whatever lines and comments the text has in it.
+        let mut said = String::from("on");
+        for (at, trigger) in triggers.iter().enumerate() {
+            said.push_str(if at == 0 { " " } else { ", " });
+            said.push_str(&trigger.event);
+            if let Some(asked) = &trigger.asked {
+                said.push(' ');
+                ops::write(asked, &mut said);
+            }
+        }
+        let said: Box<str> = said.into();
+        let mut mode = tree::Mode::Single;
+        let (mut held, mut every) = (None, None);
+        for modifier in &rule.modifiers {
+            match &modifier.kind {
+                ModifierKind::Held(time) => held = Some((time, modifier.span)),
+                ModifierKind::Every(time) => every = Some((time, modifier.span)),
+                ModifierKind::Mode(said) => mode = *said,
+            }
+        }
+        self.finder.rule = Some(rule);
+        self.finder.answers = answers.unwrap_or_default();
+
+        // The condition: an action that gives its value.
+        let when = rule.when.as_ref().map(|when| {
+            self.finder.slots = 1;
+            self.finder.open();
+            let value = self.value(when);
+            self.finder.close();
+            let block = self.steps(vec![(Step::Return(value), when.span)]);
+            self.of_rule(format!("_when {number}"), span, block)
+        });
+
+        // What follows.
+        self.finder.slots = 1;
+        self.finder.named.clear();
+        self.finder.open();
+        let mut block = match &rule.then {
+            Then::Steps(block) => self.block(block),
+            Then::Value(value) => {
+                let at = self.value(value);
+                self.steps(vec![(Step::Return(at), value.span)])
+            }
+        };
+        let mut wrapped = false;
+        if let (Some((time, at)), Some(when)) = (every, &rule.when) {
+            let time = self.value(time);
+            let leaves = self.steps(vec![(Step::Break, at)]);
+            let stays = self.form.node(Node::Constant(Value::bool(true)), at);
+            let again = self.form.node(Node::Constant(Value::bool(true)), at);
+            let gone = self.holds_no_more(when, at);
+            let turn = self.steps(vec![
+                (
+                    Step::If {
+                        arms: vec![(stays, block)],
+                        otherwise: None,
+                    },
+                    at,
+                ),
+                (Step::Every(time), at),
+                (
+                    Step::If {
+                        arms: vec![(gone, leaves)],
+                        otherwise: None,
+                    },
+                    at,
+                ),
+            ]);
+            block = self.steps(vec![(
+                Step::While {
+                    test: again,
+                    block: turn,
+                },
+                at,
+            )]);
+            wrapped = true;
+        }
+        if let (Some((time, at)), Some(when)) = (held, &rule.when) {
+            let limit = self.value(time);
+            let test = self.holds_no_more(when, at);
+            let failed = self.slot();
+            block = self.steps(vec![(
+                Step::WaitUntil {
+                    test,
+                    limit,
+                    otherwise: Some(Else::Steps { block, failed }),
+                },
+                at,
+            )]);
+            wrapped = true;
+        }
+        if wrapped {
+            // Steps that came to their end inside the waits end the run.
+            let inside = self.form.node(Node::Constant(Value::bool(true)), head);
+            block = self.steps(vec![
+                (
+                    Step::If {
+                        arms: vec![(inside, block)],
+                        otherwise: None,
+                    },
+                    head,
+                ),
+                (Step::Stop, head),
+            ]);
+        }
+        self.finder.close();
+        let then = self.of_rule(format!("_rule {number}"), span, block);
+        self.finder.rule = None;
+        let answers = self.finder.answers.drain(..).cloned().collect();
+        self.form.rules.push(Rule {
+            span,
+            said,
+            triggers,
+            answers,
+            mode,
+            held: held.is_some(),
+            every: every.is_some(),
+            when,
+            condition: rule.when.as_ref().map(|when| when.span),
+            then,
+        });
+    }
+
+    /// `not (WHEN ?? false)`: whether the condition of a rule holds no more. One that
+    /// fails does not hold.
+    fn holds_no_more(&mut self, when: &'a tree::Value, at: Span) -> At {
+        let first = self.value(when);
+        let second = self.form.node(Node::Constant(Value::bool(false)), at);
+        let holds = self.form.node(
+            Node::Default {
+                first,
+                second,
+                all: true,
+            },
+            at,
+        );
+        self.form.node(
+            Node::Not {
+                value: holds,
+                times: 1,
+            },
+            at,
+        )
+    }
+
+    /// A block of steps that the text does not write as one.
+    fn steps(&mut self, steps: Vec<(Step, Span)>) -> BlockAt {
+        let mut made = Block::default();
+        for (step, span) in steps {
+            made.steps.push(step);
+            made.spans.push(span);
+        }
+        self.form.blocks.push(made);
+        self.form.blocks.len() as BlockAt - 1
+    }
+
+    /// An action of a rule, with the event as its one argument. The slots are those
+    /// that the part that finds names has counted since the rule's began.
+    fn of_rule(&mut self, name: String, span: Span, block: BlockAt) -> u32 {
+        // An event that is not given, as in an example of a rule on the clock, is one
+        // without fields.
+        let slots = self.finder.slots;
+        // The event is the name of the first slot, given where the rule begins.
+        let names = self.names(Some(span));
+        let without = self.form.node(Node::Record(Vec::new()), span);
+        self.form.actions.push(Action {
+            name: name.clone().into(),
+            span,
+            params: vec![Param {
+                name: Text::new("event"),
+                default: Some(Row {
+                    value: without,
+                    slots: 0,
+                    kinds: Vec::new(),
+                }),
+                schema: None,
+            }],
+            head: ActionHead {
+                name,
+                description: Vec::new(),
+                params: vec![HeadParam {
+                    name: "event".to_owned(),
+                    kind: ParamType::Record,
+                    default: Some("{}".to_owned()),
+                    or_none: false,
+                }],
+            },
+            block,
+            slots,
+            names,
+            kinds: Vec::new(),
+            side_by_side: false,
+        });
+        self.form.actions.len() as u32 - 1
+    }
+
+    /// The names of the slots that were given since the names were last taken, by
+    /// their slots. With `event`, the first slot is the event of a rule, given where
+    /// the rule begins.
+    fn names(&mut self, event: Option<Span>) -> Vec<Option<(Box<str>, Span)>> {
+        let mut names = vec![None; self.finder.slots as usize];
+        for (slot, name, at) in std::mem::take(&mut self.finder.named) {
+            if let Some(of) = names.get_mut(slot as usize) {
+                *of = Some((name.into(), at));
+            }
+        }
+        if let (Some(at), Some(first)) = (event, names.first_mut()) {
+            *first = Some(("event".into(), at));
+        }
+        names
+    }
+
+    /// A slot that no name of the text has.
+    fn slot(&mut self) -> u32 {
+        self.finder.slots += 1;
+        self.finder.slots - 1
+    }
+
+    fn block(&mut self, block: &'a tree::Block) -> BlockAt {
+        self.finder.open();
+        let mut made = Block::default();
+        for step in &block.steps {
+            let lowered = self.step(step);
+            made.steps.push(lowered);
+            made.spans.push(step.span);
+        }
+        self.finder.close();
+        self.form.blocks.push(made);
+        self.form.blocks.len() as BlockAt - 1
+    }
+
+    fn step(&mut self, step: &'a tree::Step) -> Step {
+        match &step.kind {
+            StepKind::Call(call) => self.call_step(call),
+            StepKind::Let { name, value } => {
+                let value = self.value(value);
+                Step::Let {
+                    slot: self.finder.declare(name, Local::Let),
+                    value,
+                }
+            }
+            StepKind::Set {
+                name,
+                places,
+                add,
+                value,
+            } => {
+                let places: Vec<At> = places
+                    .iter()
+                    .map(|place| match place {
+                        Place::Field(name) => self
+                            .form
+                            .node(Node::Constant(Value::text(&*name.text)), name.span),
+                        Place::At(key) => self.value(key),
+                    })
+                    .collect();
+                // `set NAME = NAME + VALUE` is `set NAME += VALUE`: the value is put
+                // at the end of what the name has.
+                let (add, value) = match &value.kind {
+                    ValueKind::Chain { first, rest }
+                        if !*add && places.is_empty() && is_added_to(name, first, rest) =>
+                    {
+                        (true, &rest[0].1)
+                    }
+                    _ => (*add, value),
+                };
+                let value = self.value(value);
+                match self.finder.slot_of(&name.text) {
+                    Some(slot) => Step::Set {
+                        slot,
+                        places,
+                        add,
+                        value,
+                    },
+                    None => match self.keep_at.get(&*name.text) {
+                        Some(keep) => Step::Keep {
+                            keep: *keep,
+                            places,
+                            add,
+                            value,
+                        },
+                        None => Step::Unbuilt("a `set` of a name that nothing gave"),
+                    },
+                }
+            }
+            StepKind::If { arms, otherwise } => Step::If {
+                arms: arms
+                    .iter()
+                    .map(|(test, block)| (self.value(test), self.block(block)))
+                    .collect(),
+                otherwise: otherwise.as_ref().map(|block| self.block(block)),
+            },
+            StepKind::For {
+                name,
+                list,
+                filter,
+                take,
+                block,
+            } => {
+                // The list and the number of `take` are computed once, before any element.
+                let stream = self.is_stream(list);
+                let list = self.value(list);
+                let take = take.as_ref().map(|take| self.value(take));
+                self.finder.open();
+                let slot = self.finder.declare(name, Local::Element);
+                let filter = filter.as_ref().map(|filter| self.value(filter));
+                let block = self.block(block);
+                self.finder.close();
+                if stream {
+                    // What stands after `in` was read as a fact with its arguments.
+                    return match &self.form.nodes[list as usize] {
+                        Node::Fact { fact, args } => Step::ForStream {
+                            slot,
+                            fact: *fact,
+                            args: args.clone(),
+                            filter,
+                            take,
+                            block,
+                        },
+                        _ => Step::Unbuilt("a `for` over a stream that is no fact"),
+                    };
+                }
+                Step::For {
+                    slot,
+                    list,
+                    filter,
+                    take,
+                    block,
+                }
+            }
+            StepKind::While { test, block } => Step::While {
+                test: self.value(test),
+                block: self.block(block),
+            },
+            StepKind::Wait(value) => Step::Wait(self.value(value)),
+            StepKind::WaitUntil {
+                test,
+                limit,
+                otherwise,
+            } => Step::WaitUntil {
+                test: self.value(test),
+                limit: self.value(limit),
+                otherwise: self.otherwise(otherwise.as_ref()),
+            },
+            StepKind::Defer(block) => Step::Defer(self.block(block)),
+            StepKind::Return(value) => Step::Return(self.value(value)),
+            StepKind::Stop => Step::Stop,
+            StepKind::Break => Step::Break,
+            StepKind::Continue => Step::Continue,
+            StepKind::Fail(value) => Step::Fail(self.value(value)),
+        }
+    }
+
+    /// Whether the value after the `in` of a `for` is a fact that gives its elements one
+    /// at a time.
+    fn is_stream(&self, value: &tree::Value) -> bool {
+        let host: &Host = self.finder.host;
+        let name = match &value.kind {
+            ValueKind::Name(name) | ValueKind::Call { name, .. } => name,
+            _ => return false,
+        };
+        self.finder.local(&name.words[0].text).is_none()
+            && matches!(host.fact(&name.text()), Mounted::Here(fact) if fact.stream)
+    }
+
+    /// The block after `else`, in which `failed` is there.
+    fn otherwise(&mut self, otherwise: Option<&'a tree::Else>) -> Option<Else> {
+        match otherwise? {
+            tree::Else::Pass(_) => Some(Else::Pass),
+            tree::Else::Steps(block) => {
+                let failed = self.slot();
+                // `failed` is the name of that slot, given where the block begins.
+                self.finder.named.push((failed, "failed", block.span));
+                self.failed.push(failed);
+                let outside = std::mem::replace(&mut self.finder.failed, true);
+                let block = self.block(block);
+                self.finder.failed = outside;
+                self.failed.pop();
+                Some(Else::Steps { block, failed })
+            }
+        }
+    }
+
+    /// One use of an action. The list of a call for each element is computed once,
+    /// before any use, and the arguments anew for each element, which they may read.
+    fn call_step(&mut self, call: &'a tree::Call) -> Step {
+        let each = call.each.as_ref().map(|each| {
+            let list = self.value(&each.list);
+            let take = each.take.as_ref().map(|take| self.value(take));
+            let most = each.most.as_ref().map(|most| self.value(most));
+            self.finder.open();
+            let slot = self.finder.declare(&each.name, Local::Element);
+            let filter = each.filter.as_ref().map(|filter| self.value(filter));
+            Each {
+                slot,
+                list,
+                filter,
+                take,
+                most,
+                apart: each.apart.is_some(),
+            }
+        });
+        let action = self.callee(call);
+        let retry = call.retry.as_ref().map(|retry| Retry {
+            times: match &retry.times.kind {
+                ValueKind::Int(times) if u32::try_from(*times).is_ok() => {
+                    crate::form::Tries::Written(*times as u32)
+                }
+                _ => crate::form::Tries::Value(self.value(&retry.times)),
+            },
+            wait: retry.wait.as_ref().map(|wait| self.value(wait)),
+        });
+        if call.each.is_some() {
+            self.finder.close();
+        }
+        let otherwise = self.otherwise(call.otherwise.as_ref());
+        let result = call
+            .result
+            .as_ref()
+            .map(|result| self.finder.declare(result, Local::As));
+        match action {
+            Ok(action) => Step::Call(Box::new(Call {
+                action,
+                retry,
+                each,
+                result,
+                otherwise,
+            })),
+            Err(what) => Step::Unbuilt(what),
+        }
+    }
+
+    /// The action that a call uses, with its arguments: an action of the file, or one of
+    /// a pack that the place mounts.
+    fn callee(&mut self, call: &'a tree::Call) -> Result<Callee, &'static str> {
+        let text = call.name.text();
+        let first = &*call.name.words[0].text;
+        let single = call.name.words.len() == 1;
+        if single && let Some(action) = self.finder.actions.get(first).copied() {
+            // The argument that is written first is that of the first parameter.
+            let mut args = vec![None; action.params.len()];
+            if let (Some(main), Some(slot)) = (&call.main, args.first_mut()) {
+                *slot = Some(self.value(main));
+            }
+            for (name, value) in &call.arguments {
+                let value = self.value(value);
+                let params = action.params.iter();
+                let at = params
+                    .into_iter()
+                    .position(|param| param.name.text == name.text);
+                if let Some(slot) = at.and_then(|at| args.get_mut(at)) {
+                    *slot = Some(value);
+                }
+            }
+            let action = self.action_at.get(first).copied().unwrap_or(0);
+            return Ok(Callee::OfFile {
+                form: self.own,
+                action,
+                args,
+            });
+        }
+        if !single && self.finder.uses.contains(first) {
+            // An action that a used file gives: `ver.tag "v2"`.
+            let given = given_name(&call.name);
+            let exports = self.finder.given_by(first);
+            let found = exports.and_then(|exports| {
+                let action = *exports.action_at.get(&given)?;
+                Some((exports.form?, action, exports.actions.get(&given)?))
+            });
+            let Some((form, action, heads)) = found else {
+                return Err("an action of a file that was not read");
+            };
+            let mut args = vec![None; heads.len()];
+            if let (Some(main), Some(slot)) = (&call.main, args.first_mut()) {
+                *slot = Some(self.value(main));
+            }
+            for (name, value) in &call.arguments {
+                let value = self.value(value);
+                let at = heads.iter().position(|head| head.name == *name.text);
+                if let Some(slot) = at.and_then(|at| args.get_mut(at)) {
+                    *slot = Some(value);
+                }
+            }
+            return Ok(Callee::OfFile { form, action, args });
+        }
+        let host: &'a Host = self.finder.host;
+        let Mounted::Here(action) = host.action(&text) else {
+            return Err("an action that the place does not have");
+        };
+        let mut args = Vec::with_capacity(call.arguments.len() + 1);
+        if let (Some(main), Some(name)) = (&call.main, &action.main) {
+            args.push((Text::new(name.as_str()), self.value(main)));
+        }
+        for (name, value) in &call.arguments {
+            args.push((Text::new(&*name.text), self.value(value)));
+        }
+        let at = match self.pack_action_at.get(&text) {
+            Some(at) => *at,
+            None => {
+                let at = self.form.pack_actions.len() as u32;
+                self.form.pack_actions.push(PackAction {
+                    name: text.as_str().into(),
+                    params: action.params.clone(),
+                });
+                self.pack_action_at.insert(text, at);
+                at
+            }
+        };
+        Ok(Callee::OfPack { action: at, args })
+    }
+
+    fn fact(&mut self, name: &str) -> u32 {
+        if let Some(at) = self.fact_at.get(name) {
+            return *at;
+        }
+        let at = self.form.facts.len() as u32;
+        self.form.facts.push(name.into());
+        self.fact_at.insert(name.to_owned(), at);
+        at
+    }
+
+    fn pattern(&mut self, text: &str) -> u32 {
+        // The pattern was read with the names: one that is none never comes here.
+        let pattern = Pattern::new(text)
+            .or_else(|_| Pattern::new(""))
+            .expect("the empty pattern is one");
+        self.form.patterns.push(pattern);
+        self.form.patterns.len() as u32 - 1
+    }
+
+    fn body(&mut self, body: &'a tree::Body, span: Span) -> At {
+        self.finder.open();
+        let mut lets = Vec::with_capacity(body.lets.len());
+        for (name, value) in &body.lets {
+            let value = self.value(value);
+            lets.push((self.finder.declare(name, Local::Element), value));
+        }
+        let mut at = self.value(&body.value);
+        self.finder.close();
+        for (slot, value) in lets.into_iter().rev() {
+            at = self.form.node(
+                Node::Let {
+                    slot,
+                    value,
+                    then: at,
+                },
+                span,
+            );
+        }
+        at
+    }
+
+    /// A function that is written where it is given.
+    fn given(&mut self, name: &'a tree::Word, value: &'a tree::Value) -> Given {
+        self.finder.open();
+        let slot = self.finder.declare(name, Local::Element);
+        let value = self.value(value);
+        self.finder.close();
+        Given { slot, value }
+    }
+
+    fn value(&mut self, value: &'a tree::Value) -> At {
+        let span = value.span;
+        let node = match &value.kind {
+            ValueKind::None => Node::Constant(Value::None),
+            ValueKind::Bool(truth) => Node::Constant(Value::bool(*truth)),
+            ValueKind::Int(int) => Node::Constant(Value::Int(*int)),
+            ValueKind::Num(num) => Node::Constant(Value::Num(*num)),
+            ValueKind::Duration(duration) => Node::Constant(Value::Duration(*duration)),
+            ValueKind::Text { text, .. } => Node::Constant(Value::text(&**text)),
+            ValueKind::TextWith(parts) => {
+                let parts = parts.iter().map(|part| match part {
+                    TextPart::Text(text) => Part::Text(Text::new(&**text)),
+                    TextPart::Value(value) => Part::Value(self.value(value)),
+                });
+                Node::TextWith(parts.collect())
+            }
+            // A pattern stands where it is used, and those places read it themselves.
+            ValueKind::Pattern(_) => Node::Unbuilt("a pattern that stands as a value"),
+            ValueKind::Name(name) => return self.name(name),
+            ValueKind::Call { name, arguments } => return self.call(name, arguments, span),
+            ValueKind::List(values) => {
+                Node::List(values.iter().map(|value| self.value(value)).collect())
+            }
+            ValueKind::Build(build) => {
+                let list = self.value(&build.list);
+                let take = build.take.as_ref().map(|take| self.value(take));
+                self.finder.open();
+                let slot = self.finder.declare(&build.name, Local::Element);
+                let filter = build.filter.as_ref().map(|filter| self.value(filter));
+                let value = self.value(&build.value);
+                self.finder.close();
+                Node::Build {
+                    value,
+                    slot,
+                    list,
+                    filter,
+                    take,
+                }
+            }
+            ValueKind::Record(fields) => {
+                let fields = fields.iter().map(|field| {
+                    let key = match &field.key {
+                        Key::Word(name) | Key::Text(name) => FieldKey::Name(Text::new(&*name.text)),
+                        Key::Computed(key) => FieldKey::Computed(self.value(key)),
+                    };
+                    (key, self.value(&field.value))
+                });
+                Node::Record(fields.collect())
+            }
+            ValueKind::Search(search) => {
+                let list = self.value(&search.list);
+                self.finder.open();
+                let slot = self.finder.declare(&search.name, Local::Element);
+                let filter = search.filter.as_ref().map(|filter| self.value(filter));
+                self.finder.close();
+                Node::Search {
+                    quantity: search.quantity,
+                    slot,
+                    list,
+                    filter,
+                }
+            }
+            ValueKind::Body(body) => return self.body(body, span),
+            ValueKind::Piece { base, places } => {
+                let mut at = self.value(base);
+                for (number, place) in places.iter().enumerate() {
+                    let (key, end) = match place {
+                        Place::Field(name) => (
+                            self.form
+                                .node(Node::Constant(Value::text(&*name.text)), name.span),
+                            name.span,
+                        ),
+                        Place::At(key) => (self.value(key), key.span),
+                    };
+                    // The last place ends where the value does, which holds the `]`
+                    // after a key: a place before it ends with its key.
+                    let whole = if number + 1 == places.len() {
+                        span
+                    } else {
+                        base.span.to(end)
+                    };
+                    at = self.form.node(Node::Index { base: at, key }, whole);
+                }
+                return at;
+            }
+            ValueKind::Negative(inside) => Node::Negative(self.value(inside)),
+            ValueKind::Not { times, value } => Node::Not {
+                value: self.value(value),
+                times: *times,
+            },
+            ValueKind::Chain { first, rest } => {
+                let mut at = self.value(first);
+                for (operator, right) in rest {
+                    let right_at = self.value(right);
+                    at = self.form.node(
+                        Node::Arithmetic {
+                            operator: *operator,
+                            left: at,
+                            right: right_at,
+                        },
+                        first.span.to(right.span),
+                    );
+                }
+                return at;
+            }
+            ValueKind::Default(values) | ValueKind::And(values) | ValueKind::Or(values) => {
+                let Some((first, rest)) = values.split_first() else {
+                    return self.none(span);
+                };
+                let mut at = self.value(first);
+                for second in rest {
+                    let second_at = self.value(second);
+                    let node = match &value.kind {
+                        ValueKind::Default(_) => Node::Default {
+                            first: at,
+                            second: second_at,
+                            all: false,
+                        },
+                        ValueKind::And(_) => Node::And {
+                            first: at,
+                            second: second_at,
+                        },
+                        _ => Node::Or {
+                            first: at,
+                            second: second_at,
+                        },
+                    };
+                    at = self.form.node(node, first.span.to(second.span));
+                }
+                return at;
+            }
+            ValueKind::Test {
+                left,
+                compare,
+                right,
+            } => {
+                let left = self.value(left);
+                match (compare, &right.kind) {
+                    (Compare::Matches, ValueKind::Pattern(text)) => Node::Matches {
+                        left,
+                        pattern: self.pattern(text),
+                    },
+                    (Compare::Matches, ValueKind::Text { text, .. }) => {
+                        self.form.stars.push(Stars::new(text));
+                        Node::Stars {
+                            left,
+                            stars: self.form.stars.len() as u32 - 1,
+                        }
+                    }
+                    (compare, _) => {
+                        let right = self.value(right);
+                        match compare {
+                            Compare::Matches => Node::StarsOf { left, right },
+                            Compare::Equal => Node::Equal {
+                                left,
+                                right,
+                                negated: false,
+                            },
+                            Compare::NotEqual => Node::Equal {
+                                left,
+                                right,
+                                negated: true,
+                            },
+                            Compare::Less => Node::Order {
+                                left,
+                                right,
+                                order: Order::Less,
+                            },
+                            Compare::LessEqual => Node::Order {
+                                left,
+                                right,
+                                order: Order::LessEqual,
+                            },
+                            Compare::Greater => Node::Order {
+                                left,
+                                right,
+                                order: Order::Greater,
+                            },
+                            Compare::GreaterEqual => Node::Order {
+                                left,
+                                right,
+                                order: Order::GreaterEqual,
+                            },
+                            Compare::In => Node::In {
+                                left,
+                                right,
+                                negated: false,
+                            },
+                            Compare::NotIn => Node::In {
+                                left,
+                                right,
+                                negated: true,
+                            },
+                            Compare::Starts => Node::Starts {
+                                left,
+                                right,
+                                at_end: false,
+                            },
+                            Compare::Ends => Node::Starts {
+                                left,
+                                right,
+                                at_end: true,
+                            },
+                        }
+                    }
+                }
+            }
+            ValueKind::If { arms, otherwise } => {
+                let mut at = self.value(otherwise);
+                for (number, (test, then)) in arms.iter().enumerate().rev() {
+                    let (test_at, then_at) = (self.value(test), self.value(then));
+                    // The first `if` stands where the value does, from its word: one
+                    // after an `else` begins with its condition.
+                    let whole = if number == 0 {
+                        span
+                    } else {
+                        test.span.to(otherwise.span)
+                    };
+                    at = self.form.node(
+                        Node::If {
+                            test: test_at,
+                            then: then_at,
+                            otherwise: at,
+                        },
+                        whole,
+                    );
+                }
+                return at;
+            }
+        };
+        self.form.node(node, span)
+    }
+
+    /// A name: what it is, and the words after that as fields of its value.
+    fn name(&mut self, name: &'a Name) -> At {
+        let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        let (node, taken) = match self.finder.lookup(&words) {
+            Lookup::Local => (Node::Slot(self.finder.slot_of(words[0]).unwrap_or(0)), 1),
+            Lookup::Let(target) => (
+                Node::FileLet {
+                    form: self.own,
+                    number: self.let_at.get(target).copied().unwrap_or(0),
+                },
+                1,
+            ),
+            Lookup::Fact {
+                name, words: count, ..
+            } => (
+                Node::Fact {
+                    fact: self.fact(&name),
+                    args: Vec::new(),
+                },
+                count,
+            ),
+            Lookup::Keep => {
+                // Where nothing was set, the value of its `keep`: the row of that
+                // value stands after the `let`s of the text.
+                let keep = self.keep_at.get(words[0]).copied().unwrap_or(0);
+                let read = Node::FileLet {
+                    form: self.own,
+                    number: self.lets + keep,
+                };
+                let begins = self.form.node(read, name.words[0].span);
+                (Node::Kept { keep, begins }, 1)
+            }
+            // A `let` that a used file gives: `ver.limit`.
+            Lookup::Used => {
+                let exports = self.finder.given_by(words[0]);
+                let found = exports.and_then(|exports| {
+                    let number = *exports.let_at.get(*words.get(1)?)?;
+                    Some(Node::FileLet {
+                        form: exports.form?,
+                        number,
+                    })
+                });
+                let unread = Node::Unbuilt("a name of a file that was not read");
+                (found.unwrap_or(unread), 2.min(words.len()))
+            }
+            Lookup::Event => (Node::Slot(0), 1),
+            Lookup::Failed => match self.failed.last() {
+                Some(slot) => (Node::Slot(*slot), 1),
+                None => (Node::Unbuilt("`failed`"), 1),
+            },
+            Lookup::NotMounted(_) | Lookup::Nothing => {
+                (Node::Unbuilt("a name that nothing has"), words.len())
+            }
+        };
+        let first = name.words[0].span;
+        let mut at = self
+            .form
+            .node(node, first.to(name.words[taken.max(1) - 1].span));
+        for word in &name.words[taken.max(1)..] {
+            let key = self
+                .form
+                .node(Node::Constant(Value::text(&*word.text)), word.span);
+            at = self
+                .form
+                .node(Node::Index { base: at, key }, first.to(word.span));
+        }
+        at
+    }
+
+    /// One argument as a value.
+    fn argument(&mut self, argument: Option<&'a Argument>, span: Span) -> At {
+        match argument.map(|argument| &argument.value) {
+            Some(tree::Given::Value(value)) => self.value(value),
+            Some(tree::Given::Function { .. }) => self.form.node(
+                Node::Unbuilt("a function that is given where none is taken"),
+                span,
+            ),
+            None => self.none(span),
+        }
+    }
+
+    /// A name with brackets after it, read in the order of the part that finds names:
+    /// a function of the file, of a used file, of the language, and a fact.
+    fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span) -> At {
+        let text = name.text();
+        let first = &*name.words[0].text;
+        if let [word] = name.words.as_slice()
+            && let Some(function) = self.finder.functions.get(&*word.text).copied()
+        {
+            let names: Vec<&str> = function
+                .params
+                .iter()
+                .map(|param| &*param.name.text)
+                .collect();
+            let args = placed(&names, arguments)
+                .into_iter()
+                .map(|argument| argument.map(|argument| self.argument(Some(argument), span)))
+                .collect();
+            let function = self.function_at.get(&*word.text).copied().unwrap_or(0);
+            let form = self.own;
+            return self.form.node(
+                Node::CallFile {
+                    form,
+                    function,
+                    args,
+                },
+                span,
+            );
+        }
+        if name.words.len() > 1
+            && self.finder.uses.contains(first)
+            && self.finder.local(first).is_none()
+        {
+            // A function that a used file gives: `ver.parse(tag)`.
+            let given = given_name(name);
+            let exports = self.finder.given_by(first);
+            let found = exports.and_then(|exports| {
+                let function = *exports.function_at.get(&given)?;
+                Some((exports.form?, function, exports.functions.get(&given)?))
+            });
+            let Some((form, function, heads)) = found else {
+                let unread = Node::Unbuilt("a function of a file that was not read");
+                return self.form.node(unread, span);
+            };
+            let names: Vec<&str> = heads.iter().map(|head| head.name.as_str()).collect();
+            let args = placed(&names, arguments)
+                .into_iter()
+                .map(|argument| argument.map(|argument| self.argument(Some(argument), span)))
+                .collect();
+            return self.form.node(
+                Node::CallFile {
+                    form,
+                    function,
+                    args,
+                },
+                span,
+            );
+        }
+        if let Some(function) = function_named(&text) {
+            return self.language(function, arguments, span);
+        }
+        let host: &'a Host = self.finder.host;
+        if let Mounted::Here(fact) = host.fact(&text) {
+            let names: Vec<&str> = fact
+                .params
+                .iter()
+                .flat_map(|params| params.properties.iter().map(|(name, _)| name.as_str()))
+                .collect();
+            let args = placed(&names, arguments)
+                .into_iter()
+                .map(|argument| self.argument(argument, span))
+                .collect();
+            let fact = self.fact(&text);
+            return self.form.node(Node::Fact { fact, args }, span);
+        }
+        self.answer(&text, arguments, span)
+    }
+
+    /// An answer of the rule's events: a record with the answer's name in its field
+    /// `answer`, and each argument under the name of its parameter.
+    fn answer(&mut self, name: &str, arguments: &'a [Argument], span: Span) -> At {
+        let Some(answer) = self
+            .finder
+            .answers
+            .iter()
+            .copied()
+            .find(|answer| answer.name == name)
+        else {
+            return self.form.node(Node::Unbuilt("an answer of an event"), span);
+        };
+        let said = self.form.node(Node::Constant(Value::text(name)), span);
+        let mut fields = vec![(FieldKey::Name(Text::new("answer")), said)];
+        for argument in arguments {
+            let key = match (&argument.name, &answer.main) {
+                (Some(name), _) => Text::new(&*name.text),
+                (None, Some(main)) => Text::new(main.as_str()),
+                (None, None) => continue,
+            };
+            let value = self.argument(Some(argument), span);
+            fields.push((FieldKey::Name(key), value));
+        }
+        self.form.node(Node::Record(fields), span)
+    }
+
+    /// A use of a function of the language.
+    fn language(
+        &mut self,
+        function: &'static functions::Function,
+        arguments: &'a [Argument],
+        span: Span,
+    ) -> At {
+        let names: Vec<&str> = function.params.iter().map(|param| param.name).collect();
+        let (mut args, mut by, mut pattern) = (Vec::with_capacity(names.len()), None, 0);
+        for (param, argument) in function.params.iter().zip(placed(&names, arguments)) {
+            let at = match (param.takes, argument.map(|argument| &argument.value)) {
+                (
+                    Takes::Pattern,
+                    Some(tree::Given::Value(tree::Value {
+                        kind: ValueKind::Pattern(text),
+                        ..
+                    })),
+                ) => {
+                    pattern = self.pattern(text);
+                    self.none(span)
+                }
+                (Takes::ValueOrFunction, Some(tree::Given::Function { name, value })) => {
+                    by = Some(self.given(name, value));
+                    self.none(span)
+                }
+                _ => self.argument(argument, span),
+            };
+            args.push(at);
+        }
+        let node = match function.run() {
+            Run::Pattern => {
+                let which = match function.name {
+                    "re.find" => PatternUse::Find,
+                    "re.all" => PatternUse::All,
+                    _ => PatternUse::Replace,
+                };
+                let new = (which == PatternUse::Replace && by.is_none()).then(|| args[2]);
+                Node::Pattern {
+                    which,
+                    text: args[0],
+                    pattern,
+                    new,
+                    each: by,
+                }
+            }
+            _ => {
+                let function = FUNCTIONS
+                    .iter()
+                    .position(|listed| listed.name == function.name)
+                    .unwrap_or(0) as u32;
+                Node::Call { function, args, by }
+            }
+        };
+        self.form.node(node, span)
+    }
+}

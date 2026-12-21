@@ -1,0 +1,10 @@
+{{- $items := slice -}}
+{{- range .Site.Pages -}}
+  {{- if and (not .IsHome) .Title -}}
+    {{- $sec := "" -}}
+    {{- with .CurrentSection -}}{{- $sec = .LinkTitle -}}{{- end -}}
+    {{- $desc := .Description | default (.Plain | truncate 200) -}}
+    {{- $items = $items | append (dict "title" .Title "section" $sec "url" .RelPermalink "summary" $desc "body" (.Plain | truncate 1600)) -}}
+  {{- end -}}
+{{- end -}}
+{{- $items | jsonify -}}

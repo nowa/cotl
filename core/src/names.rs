@@ -1,0 +1,1147 @@
+//! The part of the reader that finds names (RFC 0017, "The language: values", "steps",
+//! "rules" and "Places").
+//!
+//! It goes through the tree once with the place and the packs of the host, and says of
+//! every name what it is: a name of the steps, a name of the file, a fact, an action, an
+//! event, a function. What is none of them is a finding, and so is what the place does
+//! not take: a name that it does not mount, or a part of the language above its level.
+//! The arguments that are written are checked against what takes them, and the calls
+//! among the functions and the actions of the file are followed for a chain that closes.
+
+mod arguments;
+pub(crate) mod lower;
+mod steps;
+#[cfg(test)]
+mod tests;
+mod values;
+
+use crate::tables::{HashMap, HashSet};
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+pub(crate) use values::taken;
+
+use crate::finding::{Code, Found, Kept};
+use crate::functions::is_function_head;
+use crate::host::{Host, Mounted, nearest, nearest_within};
+use crate::pack::{Answer, Fact, Schema};
+use crate::span::Span;
+use crate::tree::{
+    Action, Example, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Rule, Then,
+    Value, ValueKind, Word,
+};
+
+/// The work that one reading of a text spends on the nearest names to names that
+/// are nothing, among the names that the text gives: pairs of characters held
+/// against each other. A text can give thousands of names and tell a hundred
+/// findings, and each finding would hold its name against each of them. Past this
+/// a finding has no nearest names.
+pub(crate) const NEAR_WORK: u64 = 1 << 24;
+
+/// The hint of an action that a `defer` must not use.
+const PUT_OFF: &str = "the steps of a `defer` use actions that neither wait nor end the run";
+
+/// What a file gives to a file that uses it: its `let`s, its functions and its actions,
+/// but those whose names begin with `_`, which are its own.
+#[derive(Debug, Default)]
+pub(crate) struct Exports {
+    lets: HashSet<String>,
+    functions: HashMap<String, Vec<Head>>,
+    actions: HashMap<String, Vec<Head>>,
+    /// The number of each of them in the form of the file.
+    let_at: HashMap<String, u32>,
+    function_at: HashMap<String, u32>,
+    action_at: HashMap<String, u32>,
+    /// The number of that form among those that were loaded together, where it was
+    /// made.
+    pub(crate) form: Option<u32>,
+    /// The actions of the file that wait or end the run, by any chain, each with the
+    /// step that does.
+    pub(crate) held: Held,
+    /// What of the file uses something that is of the run, by any chain.
+    pub(crate) of_run: OfRun,
+}
+
+/// What of a file uses something that is of the run, by any chain: its `let`s and its
+/// functions, and its actions, each with what it uses, as a message names it.
+#[derive(Debug, Default)]
+pub(crate) struct OfRun {
+    pub(crate) values: HashMap<String, String>,
+    pub(crate) actions: HashMap<String, String>,
+}
+
+/// What is said to a call with `parallel` that reaches something of the run.
+const APART: &str =
+    "`concurrent N` does the uses in turns inside the run, where they have what is of the run";
+/// What such a call is told after what it reaches.
+const OF_RUN: &str = "of the run: the uses of a call with `parallel` are apart from the run";
+
+/// The actions of a file that wait or end the run, each with the step that does, as a
+/// message names it.
+pub(crate) type Held = HashMap<String, &'static str>;
+
+/// A parameter of a head of a used file.
+#[derive(Debug)]
+pub(crate) struct Head {
+    name: String,
+    needed: bool,
+    schema: Option<Schema>,
+    untyped: bool,
+}
+
+/// A file's name for a file that it uses, with what that file gives, or nothing where
+/// it was not read.
+pub(crate) type Used<'a> = (&'a str, Option<Rc<Exports>>);
+
+/// What a file gives to one that uses it.
+pub(crate) fn exports(file: &File) -> Exports {
+    let heads = |params: &[crate::tree::Param], of_action: bool| -> Vec<Head> {
+        params
+            .iter()
+            .map(|param| {
+                let slot = arguments::Slot::of_param(param, of_action);
+                Head {
+                    name: slot.name.to_owned(),
+                    needed: slot.needed,
+                    schema: slot.schema.map(std::borrow::Cow::into_owned),
+                    untyped: slot.untyped,
+                }
+            })
+            .collect()
+    };
+    let mut exports = Exports::default();
+    // The number of each in the form of the file counts its own names as well.
+    let (mut lets, mut functions, mut actions) = (0, 0, 0);
+    for item in &file.items {
+        match &item.kind {
+            ItemKind::Let { name, .. } => {
+                if !name.text.starts_with('_') {
+                    exports.lets.insert(name.text.to_string());
+                    exports.let_at.entry(name.text.to_string()).or_insert(lets);
+                }
+                lets += 1;
+            }
+            // Where a file gives a name twice, which is its error, the first is the name.
+            ItemKind::Function(function) => {
+                if !function.name.text.starts_with('_') {
+                    let name = function.name.text.to_string();
+                    exports.function_at.entry(name.clone()).or_insert(functions);
+                    let given = exports.functions.entry(name);
+                    given.or_insert_with(|| heads(&function.params, false));
+                }
+                functions += 1;
+            }
+            ItemKind::Action(action) => {
+                if !action.name.text.starts_with('_') {
+                    let name = action.name.text.to_string();
+                    exports.action_at.entry(name.clone()).or_insert(actions);
+                    let given = exports.actions.entry(name);
+                    given.or_insert_with(|| heads(&action.params, true));
+                }
+                actions += 1;
+            }
+            _ => {}
+        }
+    }
+    exports
+}
+
+/// Finds the names of a file at a place, and adds what is wrong to the findings. With
+/// them it gives the actions of the file that wait or end the run, and what of the
+/// file uses something that is of the run.
+pub(crate) fn find<'a>(
+    file: &'a File,
+    source: &'a str,
+    host: &'a Host,
+    used: &'a [Used<'a>],
+    found: Vec<Found>,
+    near: Option<&mut u64>,
+) -> (Vec<Found>, Held, OfRun) {
+    let mut finder = Finder::new(source, host, used, found);
+    // The work for the nearest names is that of the text, or what is left of the
+    // work that a host has for several texts.
+    if let Some(left) = &near {
+        finder.near = **left;
+    }
+    finder.collect(file);
+    let after = stood_after(file);
+    for (item, after) in file.items.iter().zip(after) {
+        if finder.full() {
+            break;
+        }
+        finder.item(file, after, item);
+    }
+    finder.cycles();
+    let held = finder.put_off();
+    let of_run = finder.put_apart();
+    if let Some(left) = near {
+        *left = finder.near;
+    }
+    (finder.found.in_order(), held, of_run)
+}
+
+/// How a name of the steps or of a value was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Local {
+    /// By `let` among the steps: `set` may change it.
+    Let,
+    /// By `as` after a call: `set` may change it.
+    As,
+    /// A parameter of the head.
+    Param,
+    /// The element of a `for`, of a search, of a list that is built or of a function
+    /// that is given, and a `let` at the head of a value.
+    Element,
+}
+
+/// What calls are followed among: a function or an action of the file, or a `let` of
+/// the file, which is computed where it is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Unit<'a> {
+    Let(&'a str),
+    Function(&'a str),
+    Action(&'a str),
+}
+
+/// What a name in a value is.
+#[derive(Clone, Debug)]
+enum Lookup<'a> {
+    Local,
+    /// A `let` of the file.
+    Let(&'a str),
+    Keep,
+    /// A name of a file that this one uses.
+    Used,
+    Event,
+    Failed,
+    /// A fact of the place: so many of the name's words are its name, and the others
+    /// are fields of its value. Of a family, the name is the one that was written,
+    /// `var.file` for `var.*`.
+    Fact {
+        fact: &'a Fact,
+        name: String,
+        words: usize,
+    },
+    /// A pack of the host has the name, and the place does not mount it.
+    NotMounted(String),
+    Nothing,
+}
+
+struct Finder<'a> {
+    source: &'a str,
+    host: &'a Host,
+    level: u8,
+    found: Kept,
+    /// The work that is left for the nearest names: see [`NEAR_WORK`].
+    near: u64,
+    lets: HashSet<&'a str>,
+    keeps: HashSet<&'a str>,
+    functions: HashMap<&'a str, &'a Function>,
+    actions: HashMap<&'a str, &'a Action>,
+    /// This file's names for the files that it uses.
+    uses: HashSet<&'a str>,
+    /// What those files give, where they were read.
+    used: &'a [Used<'a>],
+    /// The names of the values and of the steps that are open, each with how it was
+    /// given: the innermost last, where one name was given inside another of its kind.
+    locals: HashMap<&'a str, Vec<(Local, u32)>>,
+    /// How many names were given in the function, the action, the rule or the value
+    /// that is being read. Each has the next number, which is that of its slot.
+    slots: u32,
+    /// The slots that a name of the text has, each with that name: those that were
+    /// given since this was last taken.
+    named: Vec<(u32, &'a str, Span)>,
+    /// The names that each open block gave, to take them back when it ends.
+    scopes: Vec<Vec<&'a str>>,
+    /// What takes arguments, read once for all its uses.
+    callees: HashMap<arguments::CalleeKey, Rc<arguments::Callee<'a>>>,
+    /// The rule whose condition or steps are read: `event` is there.
+    rule: Option<&'a Rule>,
+    /// Whether `failed` is there: in the block after `else`.
+    failed: bool,
+    /// The answers that every event of the rule takes.
+    answers: Vec<&'a Answer>,
+    in_function: bool,
+    /// Whether the value of a `keep` is being read: it names no fact and nothing of
+    /// the file.
+    in_keep: bool,
+    in_defer: bool,
+    /// Whether a fact that gives its elements one at a time may be the value that is
+    /// read next: directly after the `in` of a `for` among the steps.
+    stream_here: bool,
+    unit: Option<Unit<'a>>,
+    /// Who reaches whom.
+    edges: Vec<(Unit<'a>, Unit<'a>)>,
+    /// The functions, the actions and the `let`s of the file in the order of the text,
+    /// each with where its name stands.
+    units: Vec<(Unit<'a>, Span)>,
+    /// The actions of the file that wait or end the run, each with the first step of
+    /// it that does, as a message names it.
+    held: HashMap<&'a str, &'static str>,
+    /// The uses of actions of the file inside a `defer`.
+    deferred: Vec<(Span, &'a str)>,
+    /// The `let`s, the functions and the actions of the file that themselves use
+    /// something of the run, each with the first such thing, as a message names it,
+    /// and with the name of a used file that brought it, where one did.
+    bound: HashMap<Unit<'a>, (String, Option<String>)>,
+    /// The calls with `parallel` that use an action of the file, each with where the
+    /// word stands.
+    apart: Vec<(Span, &'a str)>,
+}
+
+impl<'a> Finder<'a> {
+    fn new(source: &'a str, host: &'a Host, used: &'a [Used<'a>], found: Vec<Found>) -> Self {
+        Self {
+            source,
+            host,
+            used,
+            level: host.place().level,
+            found: Kept::of(found),
+            near: NEAR_WORK,
+            lets: HashSet::default(),
+            keeps: HashSet::default(),
+            functions: HashMap::default(),
+            actions: HashMap::default(),
+            uses: HashSet::default(),
+            locals: HashMap::default(),
+            slots: 0,
+            named: Vec::new(),
+            scopes: Vec::new(),
+            callees: HashMap::default(),
+            rule: None,
+            failed: false,
+            answers: Vec::new(),
+            in_function: false,
+            in_keep: false,
+            in_defer: false,
+            stream_here: false,
+            unit: None,
+            edges: Vec::new(),
+            units: Vec::new(),
+            held: HashMap::default(),
+            deferred: Vec::new(),
+            bound: HashMap::default(),
+            apart: Vec::new(),
+        }
+    }
+
+    /// The function, the action or the `let` that is being read uses something that
+    /// is of the run.
+    fn binds(&mut self, what: impl FnOnce() -> String) {
+        if let Some(unit) = self.unit {
+            self.bound.entry(unit).or_insert_with(|| (what(), None));
+        }
+    }
+
+    /// The same, where a name of a used file brings what is of the run.
+    fn binds_by(&mut self, what: &str, by: String) {
+        if let Some(unit) = self.unit {
+            let brought = || (what.to_owned(), Some(by));
+            self.bound.entry(unit).or_insert_with(brought);
+        }
+    }
+
+    /// Whether a name may stand where it stands, by what it is: the value of a
+    /// `keep` is what the kept value is before anything is set, so it is one value,
+    /// which the text says alone, and names no fact and nothing of the file.
+    fn written_out(&mut self, span: Span, text: &str, what: &str) -> bool {
+        if !self.in_keep {
+            return true;
+        }
+        let message = format!(
+            "`{text}` is {what}, and the value of a `keep` names no fact and nothing of the file: it is what the kept value is before anything is set"
+        );
+        let hint = "a rule or an action gives the kept value another value: `set NAME = VALUE`";
+        self.report(Found::error(Code::NotHere, span, message).hint(hint));
+        false
+    }
+
+    /// A call with `parallel` uses an action that uses something of the run.
+    fn not_apart(&mut self, word: Span, message: String) {
+        self.report(
+            Found::error(Code::NotHere, word, message)
+                .hint(APART)
+                .fix("concurrent"),
+        );
+    }
+
+    /// The action that is being read waits, or ends the run, with this step.
+    fn holds(&mut self, step: &'static str) {
+        if let Some(Unit::Action(name)) = self.unit {
+            self.held.entry(name).or_insert(step);
+        }
+    }
+
+    fn report(&mut self, found: Found) {
+        self.found.keep(found);
+    }
+
+    fn place(&self) -> &'a str {
+        let host = self.host;
+        host.place().name()
+    }
+
+    /// What is used by the function, the action or the `let` that is being read.
+    fn reach(&mut self, to: Unit<'a>) {
+        if let Some(from) = self.unit {
+            self.edges.push((from, to));
+        }
+    }
+
+    /// What the file under one of this file's names gives, where it was read.
+    fn given_by(&self, name: &str) -> Option<&'a Exports> {
+        let used = self.used;
+        used.iter()
+            .find(|(used, _)| *used == name)
+            .and_then(|(_, exports)| exports.as_deref())
+    }
+
+    /// Whether the file has its hundred errors: nothing more is looked for then. The
+    /// warnings of a file, however many, do not end the search for its errors.
+    fn full(&self) -> bool {
+        self.found.full()
+    }
+
+    fn local(&self, word: &str) -> Option<Local> {
+        let given = self.locals.get(word)?;
+        given.last().map(|(how, _)| *how)
+    }
+
+    /// The slot of a name of the values and of the steps that are open.
+    fn slot_of(&self, word: &str) -> Option<u32> {
+        let given = self.locals.get(word)?;
+        given.last().map(|(_, slot)| *slot)
+    }
+
+    /// The names of the values and of the steps that are open.
+    fn locals(&self) -> impl Iterator<Item = (&'a str, Local)> + '_ {
+        let open = self.locals.iter();
+        open.filter_map(|(name, given)| given.last().map(|(how, _)| (*name, *how)))
+    }
+
+    /// Opens a block of names.
+    fn open(&mut self) {
+        self.scopes.push(Vec::new());
+    }
+
+    /// Opens a block of names with one name in it.
+    fn open_with(&mut self, name: &'a Word, how: Local) {
+        self.open();
+        self.declare(name, how);
+    }
+
+    /// Opens a block of names with the parameters of a head in it.
+    fn open_params(&mut self, params: &'a [crate::tree::Param]) {
+        self.open();
+        for param in params {
+            self.declare(&param.name, Local::Param);
+        }
+    }
+
+    /// Ends a block of names: what it gave is given no longer.
+    fn close(&mut self) {
+        for name in self.scopes.pop().unwrap_or_default() {
+            if let Some(given) = self.locals.get_mut(name) {
+                given.pop();
+            }
+        }
+    }
+
+    /// Gives a name to what follows, to the end of its block, and says its slot.
+    fn declare(&mut self, name: &'a Word, how: Local) -> u32 {
+        let slot = self.slots;
+        self.slots += 1;
+        self.named.push((slot, &name.text, name.span));
+        self.locals.entry(&name.text).or_default().push((how, slot));
+        match self.scopes.last_mut() {
+            Some(scope) => scope.push(&name.text),
+            None => self.scopes.push(vec![&name.text]),
+        }
+        slot
+    }
+
+    /// What a name is, in the order in which it is looked for: a name of the value or
+    /// of the steps, a name of the file, `event` and `failed` where they are, and the
+    /// longest beginning that is a fact of the place.
+    fn lookup(&self, words: &[&str]) -> Lookup<'a> {
+        let Some(&first) = words.first() else {
+            return Lookup::Nothing;
+        };
+        if self.local(first).is_some() {
+            return Lookup::Local;
+        }
+        if let Some(name) = self.lets.get(first) {
+            return Lookup::Let(name);
+        }
+        if self.keeps.contains(&first) {
+            return Lookup::Keep;
+        }
+        if words.len() > 1 && self.uses.contains(&first) {
+            return Lookup::Used;
+        }
+        if first == "event" && self.rule.is_some() {
+            return Lookup::Event;
+        }
+        if first == "failed" && self.failed {
+            return Lookup::Failed;
+        }
+        let host = self.host;
+        let mut elsewhere = None;
+        // No beginning that is longer than the longest name of a fact is one.
+        for count in (1..=words.len().min(host.longest_fact())).rev() {
+            let head = words[..count].join(".");
+            match host.fact(&head) {
+                Mounted::Here(fact) => {
+                    return Lookup::Fact {
+                        fact,
+                        name: head,
+                        words: count,
+                    };
+                }
+                Mounted::NotHere if elsewhere.is_none() => elsewhere = Some(head),
+                Mounted::NotHere | Mounted::Nothing => {}
+            }
+        }
+        elsewhere.map_or(Lookup::Nothing, Lookup::NotMounted)
+    }
+
+    /// Whether a name is an action, of the file or of a pack of the host.
+    fn is_action(&self, name: &str) -> bool {
+        self.actions.contains_key(name) || !matches!(self.host.action(name), Mounted::Nothing)
+    }
+
+    /// The names that the file gives, before anything is looked for: a function may be
+    /// used above the line that writes it.
+    fn collect(&mut self, file: &'a File) {
+        let mut values: HashSet<&'a str> = HashSet::default();
+        for item in &file.items {
+            let name = match &item.kind {
+                ItemKind::Use {
+                    name,
+                    path,
+                    path_span,
+                } => {
+                    if !path.ends_with(".cotl") {
+                        let message = "`use` takes a file of cotl, whose name ends with `.cotl`";
+                        self.report(Found::syntax(*path_span, message));
+                    }
+                    if is_function_head(&name.text) || self.host.begins_a_name(&name.text) {
+                        let message = format!(
+                            "`{}` begins names of the language or of the place `{}`, and cannot be this file's name for another",
+                            name.text,
+                            self.place()
+                        );
+                        self.report(Found::syntax(name.span, message));
+                    }
+                    self.uses.insert(&name.text);
+                    name
+                }
+                ItemKind::Let { name, .. } => {
+                    self.lets.insert(&name.text);
+                    self.units.push((Unit::Let(&name.text), name.span));
+                    name
+                }
+                ItemKind::Keep { name, .. } => {
+                    self.keeps.insert(&name.text);
+                    name
+                }
+                ItemKind::Function(function) => {
+                    self.functions
+                        .entry(&function.name.text)
+                        .or_insert(function);
+                    self.units
+                        .push((Unit::Function(&function.name.text), function.name.span));
+                    &function.name
+                }
+                // The actions have names of their own: a step names an action, and a
+                // value never does.
+                ItemKind::Action(action) => {
+                    if self.actions.contains_key(&*action.name.text) {
+                        self.twice(&action.name);
+                    } else {
+                        self.actions.insert(&action.name.text, action);
+                        self.units
+                            .push((Unit::Action(&action.name.text), action.name.span));
+                    }
+                    continue;
+                }
+                ItemKind::Rule(_) | ItemKind::Example(_) | ItemKind::Place(_) => continue,
+            };
+            if !values.insert(&name.text) {
+                self.twice(name);
+            }
+        }
+    }
+
+    fn twice(&mut self, name: &Word) {
+        let message = format!("the name `{}` is given twice in this file", name.text);
+        self.report(Found::syntax(name.span, message));
+    }
+
+    /// What a place of level 1 does not take.
+    fn level_one(&mut self, span: Span, what: &str, hint: &str) {
+        if self.level > 1 {
+            return;
+        }
+        let message = format!(
+            "the place `{}` is of level 1 and takes values alone: no {what}",
+            self.place()
+        );
+        self.report(Found::error(Code::NotHere, span, message).hint(hint));
+    }
+
+    fn item(&mut self, file: &'a File, after: Option<usize>, item: &'a Item) {
+        match &item.kind {
+            // The line of a place names nothing of the file: who reads the file
+            // holds it against where the file is read.
+            ItemKind::Place(_) => {}
+            ItemKind::Use { name, .. } => {
+                let hint = "at level 1 a file has `let`, `fn`, `example`, and rules that give a value with `=>`";
+                self.level_one(item.span.to(name.span), "`use`", hint);
+            }
+            ItemKind::Let { name, value } => {
+                self.unit = Some(Unit::Let(&name.text));
+                self.value(value);
+                self.unit = None;
+            }
+            ItemKind::Keep { name, value } => {
+                let span = item.span.to(name.span);
+                if self.level == 1 {
+                    self.level_one(
+                        span,
+                        "`keep`",
+                        "a `let` gives a name that is computed where it is read",
+                    );
+                } else if !self.host.place().keeps {
+                    let message = format!(
+                        "the place `{}` does not keep, and takes no `keep`",
+                        self.place()
+                    );
+                    let hint = "a `let` gives a name that is computed where it is read";
+                    self.report(Found::error(Code::NotHere, span, message).hint(hint));
+                }
+                self.in_keep = true;
+                self.value(value);
+                self.in_keep = false;
+            }
+            ItemKind::Function(function) => self.function(function),
+            ItemKind::Action(action) => self.action(item, action),
+            ItemKind::Rule(rule) => self.rule(item, rule),
+            ItemKind::Example(example) => self.example(file, after, example),
+        }
+    }
+
+    fn function(&mut self, function: &'a Function) {
+        let what = format!("`{}`", function.name.text);
+        self.unit = Some(Unit::Function(&function.name.text));
+        self.defaults(&what, &function.params, false);
+        self.open_params(&function.params);
+        match &function.body {
+            FunctionBody::Value(body) => self.body(body),
+            FunctionBody::Steps(block) => {
+                self.in_function = true;
+                self.block(block);
+                self.in_function = false;
+            }
+        }
+        self.close();
+        self.unit = None;
+    }
+
+    fn action(&mut self, item: &Item, action: &'a Action) {
+        let hint = "what only computes is a function: `fn NAME(…) = VALUE`";
+        self.level_one(item.span.to(action.name.span), "action", hint);
+        let what = format!("`{}`", action.name.text);
+        self.unit = Some(Unit::Action(&action.name.text));
+        self.defaults(&what, &action.params, true);
+        self.open_params(&action.params);
+        self.block(&action.block);
+        self.close();
+        self.unit = None;
+    }
+
+    fn rule(&mut self, item: &Item, rule: &'a Rule) {
+        let host = self.host;
+        let head = item.span.to(rule
+            .triggers
+            .last()
+            .map_or(item.span, |trigger| trigger.name.span()));
+        let hears = host.events().next().is_some();
+        if !hears {
+            let message = format!(
+                "the place `{}` mounts no event, and takes no rule",
+                self.place()
+            );
+            self.report(Found::error(Code::NotHere, head, message));
+        }
+        let mut answers: Option<Vec<&'a Answer>> = None;
+        for trigger in &rule.triggers {
+            let name = trigger.name.text();
+            let span = trigger.name.span();
+            if let Some(asked) = &trigger.asked {
+                self.value(asked);
+            }
+            match host.event(&name) {
+                Mounted::Here(event) => {
+                    // A rule on several events gives the answers that all of them take.
+                    answers = Some(match answers {
+                        None => event.answers.iter().collect(),
+                        Some(so_far) => {
+                            let also = |answer: &&Answer| {
+                                event.answers.iter().any(|other| other.name == answer.name)
+                            };
+                            so_far.into_iter().filter(also).collect()
+                        }
+                    });
+                    match (&trigger.asked, &event.asked_for) {
+                        (Some(asked), None) => {
+                            let message = format!("the event `{name}` is asked for nothing");
+                            self.report(Found::error(Code::BadArguments, asked.span, message));
+                        }
+                        (Some(asked), Some(schema)) => {
+                            self.fits(
+                                asked,
+                                schema,
+                                &format!("what the event `{name}` is asked for"),
+                            );
+                        }
+                        (None, _) => {}
+                    }
+                }
+                Mounted::NotHere if hears => {
+                    let message = format!(
+                        "the place `{}` does not mount the event `{name}`",
+                        self.place()
+                    );
+                    self.report(Found::error(Code::NotHere, span, message));
+                }
+                Mounted::Nothing if hears => {
+                    let near = nearest(&name, host.events().map(|event| event.name.as_str()));
+                    let message = format!("no event is named `{name}`");
+                    self.report(Found::error(Code::NoEvent, span, message).nearest(near));
+                }
+                Mounted::NotHere | Mounted::Nothing => {}
+            }
+        }
+        let steps = matches!(rule.then, Then::Steps(_));
+        if steps || !rule.modifiers.is_empty() {
+            let what = if steps {
+                "rule with steps"
+            } else {
+                "rule with a modifier"
+            };
+            let hint =
+                "at level 1 a rule gives its answer as a value: `on EVENT when CONDITION => VALUE`";
+            self.level_one(head, what, hint);
+        }
+        for modifier in &rule.modifiers {
+            if let ModifierKind::Held(value) | ModifierKind::Every(value) = &modifier.kind {
+                self.value(value);
+            }
+        }
+        self.rule = Some(rule);
+        self.answers = answers.unwrap_or_default();
+        if let Some(when) = &rule.when {
+            self.value(when);
+        }
+        match &rule.then {
+            Then::Value(value) => {
+                self.value(value);
+                self.answer(value);
+            }
+            Then::Steps(block) => self.block(block),
+        }
+        self.rule = None;
+        self.answers.clear();
+    }
+
+    /// The events of the rule that is read, as the head of a sentence: "the event `x` does".
+    fn heard(&self) -> String {
+        let names: Vec<String> = self
+            .rule
+            .iter()
+            .flat_map(|rule| &rule.triggers)
+            .map(|trigger| format!("`{}`", trigger.name.text()))
+            .collect();
+        match names.as_slice() {
+            [one] => format!("the event {one} does"),
+            _ => format!("the events {} do", listed(&names, "and")),
+        }
+    }
+
+    /// An answer that is written as a record, where the events of the rule do not take it.
+    fn answer(&mut self, value: &'a Value) {
+        let ValueKind::Record(fields) = &value.kind else {
+            return;
+        };
+        for field in fields {
+            let named =
+                matches!(&field.key, Key::Word(word) | Key::Text(word) if &*word.text == "answer");
+            let ValueKind::Text { text, .. } = &field.value.kind else {
+                continue;
+            };
+            if named && !self.answers.iter().any(|answer| answer.name == **text) {
+                self.bad_answer(text, field.value.span);
+            }
+        }
+    }
+
+    fn bad_answer(&mut self, name: &str, span: Span) {
+        let taken: Vec<String> = self
+            .answers
+            .iter()
+            .map(|answer| format!("`{}`", answer.name))
+            .collect();
+        let message = format!("{} not take the answer `{name}`", self.heard());
+        let hint = if taken.is_empty() {
+            "it takes no answer".to_owned()
+        } else {
+            format!("it takes {}", listed(&taken, "and"))
+        };
+        let answers = self.answers.iter().map(|answer| answer.name.as_str());
+        let near = nearest_within(name, answers, &mut self.near);
+        self.report(
+            Found::error(Code::BadAnswer, span, message)
+                .hint(hint)
+                .nearest(near),
+        );
+    }
+
+    /// An example: one of the rule or the action that it stands after, where its first
+    /// value is a written record with no `given`, and one of a value otherwise. The
+    /// names of what is given are looked at when the example is computed.
+    fn example(&mut self, file: &'a File, after: Option<usize>, example: &'a Example) {
+        if of_steps(file, after, example) {
+            self.given(&example.value);
+        } else {
+            self.value(&example.value);
+        }
+        if let Some(given) = &example.given {
+            self.given(given);
+        }
+        self.value(&example.gives);
+    }
+
+    /// What an example is given: a written record. The values in it are read, and its
+    /// names are those of facts, kept values and actions.
+    fn given(&mut self, value: &'a Value) {
+        let ValueKind::Record(fields) = &value.kind else {
+            let message = "what an example is given is a written record: `given {NAME: VALUE}`";
+            self.report(Found::syntax(value.span, message));
+            return;
+        };
+        for field in fields {
+            if let Key::Computed(key) = &field.key {
+                self.value(key);
+            }
+            self.value(&field.value);
+        }
+    }
+
+    /// What is put off waits for nothing but its calls, and does not end the run. So
+    /// it uses no action of the file that waits or stops, by any chain of actions.
+    /// Those actions are given, each with the step that waits or stops, for a file
+    /// that uses this one.
+    fn put_off(&mut self) -> Held {
+        if self.held.is_empty() {
+            return Held::default();
+        }
+        // The actions that use each action. The uses were put in order when the chains
+        // that close were looked for.
+        let mut users: HashMap<&str, Vec<&str>> = HashMap::default();
+        for (from, to) in &self.edges {
+            if let (Unit::Action(from), Unit::Action(to)) = (from, to) {
+                users.entry(to).or_default().push(from);
+            }
+        }
+        // Each action that reaches one with such a step, with the one that it reaches.
+        let mut holders: Vec<&str> = self.held.keys().copied().collect();
+        holders.sort_unstable();
+        let mut reaches: HashMap<&str, &str> = holders.iter().map(|name| (*name, *name)).collect();
+        let mut pending: VecDeque<&str> = holders.into();
+        while let Some(name) = pending.pop_front() {
+            let holder = reaches[name];
+            for user in users.get(name).into_iter().flatten() {
+                if !reaches.contains_key(user) {
+                    reaches.insert(user, holder);
+                    pending.push_back(user);
+                }
+            }
+        }
+        for (span, name) in std::mem::take(&mut self.deferred) {
+            let Some(holder) = reaches.get(name) else {
+                continue;
+            };
+            let step = self.held[holder];
+            let message = if *holder == name {
+                format!(
+                    "the action `{name}` has {step}, and what is put off does its calls and nothing else"
+                )
+            } else {
+                format!(
+                    "the action `{name}` reaches `{holder}`, which has {step}, and what is put off does its calls and nothing else"
+                )
+            };
+            self.report(Found::error(Code::NotHere, span, message).hint(PUT_OFF));
+        }
+        let held = reaches.iter();
+        held.map(|(name, holder)| ((*name).to_owned(), self.held[holder]))
+            .collect()
+    }
+
+    /// The uses of a call with `parallel` are apart from the run. So such a call uses
+    /// no action of the file that uses something of the run, by any chain of actions,
+    /// functions and `let`s. What does is given, for a file that uses this one.
+    fn put_apart(&mut self) -> OfRun {
+        if self.bound.is_empty() {
+            return OfRun::default();
+        }
+        // What uses each function, action or `let`. The uses were put in order when
+        // the chains that close were looked for.
+        let mut users: HashMap<Unit<'a>, Vec<Unit<'a>>> = HashMap::default();
+        for (from, to) in &self.edges {
+            users.entry(*to).or_default().push(*from);
+        }
+        // Each one that reaches a use of something of the run, with the one that has it.
+        let mut holders: Vec<Unit<'a>> = self.bound.keys().copied().collect();
+        holders.sort_unstable();
+        let mut reaches: HashMap<Unit<'a>, Unit<'a>> =
+            holders.iter().map(|unit| (*unit, *unit)).collect();
+        let mut pending: VecDeque<Unit<'a>> = holders.into();
+        while let Some(unit) = pending.pop_front() {
+            let holder = reaches[&unit];
+            for user in users.get(&unit).into_iter().flatten() {
+                if !reaches.contains_key(user) {
+                    reaches.insert(*user, holder);
+                    pending.push_back(*user);
+                }
+            }
+        }
+        for (word, name) in std::mem::take(&mut self.apart) {
+            let Some(holder) = reaches.get(&Unit::Action(name)) else {
+                continue;
+            };
+            let what = match &self.bound[holder] {
+                (what, None) => what.clone(),
+                (what, Some(by)) => format!("{what} by `{by}`"),
+            };
+            let message = match holder {
+                Unit::Action(holder) if *holder == name => {
+                    format!("the action `{name}` uses {what}, which is {OF_RUN}")
+                }
+                Unit::Action(holder) => format!(
+                    "the action `{name}` reaches the action `{holder}`, which uses {what}, and that is {OF_RUN}"
+                ),
+                Unit::Function(holder) => format!(
+                    "the action `{name}` reaches the function `{holder}`, which uses {what}, and that is {OF_RUN}"
+                ),
+                Unit::Let(holder) => format!(
+                    "the action `{name}` reaches the `let` `{holder}`, which uses {what}, and that is {OF_RUN}"
+                ),
+            };
+            self.not_apart(word, message);
+        }
+        let mut of_run = OfRun::default();
+        for (unit, holder) in &reaches {
+            let what = self.bound[holder].0.clone();
+            match unit {
+                Unit::Action(name) => of_run.actions.insert((*name).to_owned(), what),
+                Unit::Let(name) | Unit::Function(name) => {
+                    of_run.values.insert((*name).to_owned(), what)
+                }
+            };
+        }
+        of_run
+    }
+
+    /// The chains of calls that close. At levels 1 and 2 none may; at level 3 only
+    /// the `let`s of a file may not be computed from one another.
+    fn cycles(&mut self) {
+        let index: HashMap<Unit<'a>, usize> = self
+            .units
+            .iter()
+            .enumerate()
+            .map(|(at, (unit, _))| (*unit, at))
+            .collect();
+        self.edges.sort_unstable();
+        self.edges.dedup();
+        let mut next: Vec<Vec<usize>> = vec![Vec::new(); self.units.len()];
+        for (from, to) in &self.edges {
+            if let (Some(&from), Some(&to)) = (index.get(from), index.get(to)) {
+                next[from].push(to);
+            }
+        }
+        let mut closed = Vec::new();
+        for mut component in components(&next) {
+            let alone = component.len() == 1;
+            if alone && !next[component[0]].contains(&component[0]) {
+                continue;
+            }
+            let lets_alone = component
+                .iter()
+                .all(|&at| matches!(self.units[at].0, Unit::Let(_)));
+            if self.level >= 3 && !lets_alone {
+                continue;
+            }
+            component.sort_unstable();
+            closed.push((chain(&next, &component), component, lets_alone));
+        }
+        for (chain, component, lets_alone) in closed {
+            let by: Vec<&str> = chain.iter().map(|&at| name_of(self.units[at].0)).collect();
+            let by = if by.len() > 8 {
+                format!("{} → …", by[..8].join(" → "))
+            } else {
+                by.join(" → ")
+            };
+            for at in component {
+                let (unit, span) = self.units[at];
+                let message = match unit {
+                    Unit::Let(name) => format!("the `let` `{name}` is computed from itself: {by}"),
+                    Unit::Function(name) => format!("the function `{name}` reaches itself: {by}"),
+                    Unit::Action(name) => format!("the action `{name}` reaches itself: {by}"),
+                };
+                let mut found = Found::error(Code::Cycle, span, message);
+                // What may reach itself at level 3 is a function or an action. A `let`
+                // on such a chain is told that it is, and no more: it reaches itself at
+                // no level by its own doing.
+                if !lets_alone && !matches!(unit, Unit::Let(_)) {
+                    found = found.hint(format!(
+                        "a function or an action that reaches itself is of level 3, and the place `{}` is of level {}",
+                        self.place(),
+                        self.level
+                    ));
+                }
+                self.report(found);
+            }
+        }
+    }
+}
+
+/// For each item of a file, the number of the item that it stands after: the last
+/// one before it that is no example. They are found in one pass. A look back from
+/// each example would take the square of the examples that stand in a row.
+pub(crate) fn stood_after(file: &File) -> Vec<Option<usize>> {
+    let mut last = None;
+    let after = file.items.iter().enumerate().map(|(at, item)| {
+        let after = last;
+        if !matches!(item.kind, ItemKind::Example(_)) {
+            last = Some(at);
+        }
+        after
+    });
+    after.collect()
+}
+
+/// Whether an example is one of the rule or the action that it stands after: its
+/// first value is a written record with no `given` after it, and the item that it
+/// stands after is a rule or an action.
+pub(crate) fn of_steps(file: &File, after: Option<usize>, example: &Example) -> bool {
+    let after = after.map(|after| &file.items[after].kind);
+    example.given.is_none()
+        && matches!(example.value.kind, ValueKind::Record(_))
+        && matches!(after, Some(ItemKind::Rule(_) | ItemKind::Action(_)))
+}
+
+fn name_of(unit: Unit<'_>) -> &str {
+    match unit {
+        Unit::Let(name) | Unit::Function(name) | Unit::Action(name) => name,
+    }
+}
+
+/// The parts of a graph in which each node reaches every other, by Tarjan's way, with
+/// its own stack in place of calls inside one another: a file may chain thousands of
+/// functions.
+fn components(next: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    const NEW: usize = usize::MAX;
+    let mut number = vec![NEW; next.len()];
+    let mut low = vec![0; next.len()];
+    let mut waits = vec![false; next.len()];
+    let mut waiting = Vec::new();
+    let mut count = 0;
+    let mut found = Vec::new();
+    for root in 0..next.len() {
+        if number[root] != NEW {
+            continue;
+        }
+        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
+        while let Some(&(node, at)) = work.last() {
+            if at == 0 && number[node] == NEW {
+                number[node] = count;
+                low[node] = count;
+                count += 1;
+                waiting.push(node);
+                waits[node] = true;
+            }
+            if let Some(&to) = next[node].get(at) {
+                if let Some(top) = work.last_mut() {
+                    top.1 += 1;
+                }
+                if number[to] == NEW {
+                    work.push((to, 0));
+                } else if waits[to] {
+                    low[node] = low[node].min(number[to]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[node]);
+            }
+            if low[node] == number[node] {
+                let mut component = Vec::new();
+                while let Some(top) = waiting.pop() {
+                    waits[top] = false;
+                    component.push(top);
+                    if top == node {
+                        break;
+                    }
+                }
+                found.push(component);
+            }
+        }
+    }
+    found
+}
+
+/// A shortest chain inside a component from its first node back to it, the node named
+/// at both ends.
+fn chain(next: &[Vec<usize>], component: &[usize]) -> Vec<usize> {
+    let Some(&start) = component.first() else {
+        return Vec::new();
+    };
+    let mut from: HashMap<usize, usize> = HashMap::default();
+    let mut turn = vec![start];
+    while !turn.is_empty() {
+        let mut after = Vec::new();
+        for &node in &turn {
+            for &to in &next[node] {
+                if to == start {
+                    let mut back = vec![start, node];
+                    let mut at = node;
+                    while at != start {
+                        let Some(&before) = from.get(&at) else { break };
+                        back.push(before);
+                        at = before;
+                    }
+                    back.reverse();
+                    return back;
+                }
+                if component.binary_search(&to).is_ok() && !from.contains_key(&to) {
+                    from.insert(to, node);
+                    after.push(to);
+                }
+            }
+        }
+        turn = after;
+    }
+    vec![start, start]
+}
+
+/// Words with commas between them, and `and` or `or` before the last.
+pub(crate) fn listed(words: &[String], last: &str) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., end] => format!("{} {last} {end}", most.join(", ")),
+    }
+}

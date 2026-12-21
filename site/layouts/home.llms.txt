@@ -1,0 +1,20 @@
+# cotl — {{ site.Params.tagline }}
+
+> {{ site.Params.description }}
+
+- Homepage: {{ site.BaseURL }}
+- Complete single-file corpus for LLMs: {{ (site.Home.OutputFormats.Get "LLMSFull").Permalink }}
+- Repository: {{ site.Params.repoURL }}
+- Born in cotty: {{ site.Params.cottyURL }}
+
+## Pages
+{{- range site.Params.sections }}
+{{- with site.GetPage . }}
+
+### {{ .Title }}
+- [{{ .Title }}]({{ (.OutputFormats.Get "markdown").Permalink }})
+{{- range .RegularPages.ByWeight }}
+- [{{ .Title }}]({{ (.OutputFormats.Get "markdown").Permalink }}){{ with .Description }}: {{ . }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,9 @@
+/target/
+/site/public/
+/site/resources/
+/site/.hugo_build.lock
+editors/tree-sitter-cotl/node_modules/
+editors/vscode/node_modules/
+editors/vscode/*.vsix
+__pycache__/
+*.py[cod]

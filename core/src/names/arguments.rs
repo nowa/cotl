@@ -1,0 +1,802 @@
+//! What is given to a function, a fact, an answer or an action, against what it takes:
+//! the count, the names, and the kind of a value where the text shows it (RFC 0017,
+//! "The language: functions" and "steps").
+//!
+//! What takes arguments is read once, as a [`Callee`], and a use of it then costs what
+//! the use writes: a file with one long head and many uses of it is read in time in
+//! proportion to its text.
+
+use crate::tables::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use super::values::taken;
+use super::{Finder, Head, Local, listed};
+use crate::finding::{Code, Found};
+use crate::functions::{self, Takes};
+use crate::host::nearest;
+use crate::json::Json;
+use crate::pack::{Kinds, Schema};
+use crate::span::Span;
+use crate::tree::{Argument, Given, Key, Param, Quantity, Type, Value, ValueKind, Word};
+use crate::value::Kind;
+
+/// A parameter, whatever declares it: the table of the language, a pack, or a head of
+/// the file.
+pub(super) struct Slot<'s> {
+    pub(super) name: &'s str,
+    /// Whether it must be given.
+    pub(super) needed: bool,
+    pub(super) takes: Takes,
+    /// What a value for it must fit, where that is declared.
+    pub(super) schema: Option<Cow<'s, Schema>>,
+    /// Whether it is a parameter of an action of the file that names no type, and so
+    /// is a text.
+    pub(super) untyped: bool,
+    /// The kinds of value that a function of the language takes for it.
+    pub(super) kinds: Option<functions::KindSet>,
+}
+
+impl<'s> Slot<'s> {
+    pub(super) fn of_function(param: &'s functions::Param) -> Self {
+        Self {
+            name: param.name,
+            needed: !param.optional,
+            takes: param.takes,
+            schema: None,
+            untyped: false,
+            kinds: Some(param.kinds),
+        }
+    }
+
+    /// A parameter of a head of the file. One of an action that has no type is a text,
+    /// and one of a function takes any value. Where the value after `=` is `none`, the
+    /// parameter takes `none` beside its type: that is how a head says "not given".
+    pub(super) fn of_param(param: &'s Param, of_action: bool) -> Self {
+        let mut schema = match &param.kind {
+            Some((kind, _)) => Some(schema_of(kind)),
+            None if of_action => Some(only(Kinds::STRING)),
+            None => None,
+        };
+        if let (Some(schema), Some(ValueKind::None)) =
+            (&mut schema, param.default.as_ref().map(|value| &value.kind))
+        {
+            schema.kinds = schema.kinds.with(Kinds::NULL);
+            if let Some(values) = &mut schema.one_of {
+                values.push(Json::Null);
+            }
+        }
+        Self {
+            name: &param.name.text,
+            needed: param.default.is_none(),
+            takes: Takes::Value,
+            schema: schema.map(Cow::Owned),
+            untyped: of_action && param.kind.is_none(),
+            kinds: None,
+        }
+    }
+
+    /// A parameter of a head of a file that this one uses.
+    pub(super) fn of_head(head: &'s Head) -> Self {
+        Self {
+            name: &head.name,
+            needed: head.needed,
+            takes: Takes::Value,
+            schema: head.schema.as_ref().map(Cow::Borrowed),
+            untyped: head.untyped,
+            kinds: None,
+        }
+    }
+
+    /// The parameters that a pack gives as the schema of an object, in its order.
+    pub(super) fn of_schema(schema: &'s Schema) -> Vec<Self> {
+        let slot = |(name, property): &'s (String, Schema)| Self {
+            name,
+            needed: schema.required.contains(name),
+            takes: Takes::Value,
+            schema: Some(Cow::Borrowed(property)),
+            untyped: false,
+            kinds: None,
+        };
+        schema.properties.iter().map(slot).collect()
+    }
+}
+
+fn only(kinds: Kinds) -> Schema {
+    Schema {
+        kinds,
+        ..Schema::any()
+    }
+}
+
+/// The type of a parameter as the schema that a pack would give it.
+fn schema_of(kind: &Type) -> Schema {
+    match kind {
+        Type::Text => only(Kinds::STRING),
+        Type::Int => only(Kinds::INTEGER),
+        Type::Num => only(Kinds::NUMBER),
+        Type::Bool => only(Kinds::BOOLEAN),
+        Type::List => only(Kinds::ARRAY),
+        Type::Record => only(Kinds::OBJECT),
+        Type::OneOf(texts) => Schema {
+            one_of: Some(
+                texts
+                    .iter()
+                    .map(|text| Json::Text(text.to_string()))
+                    .collect(),
+            ),
+            ..only(Kinds::STRING)
+        },
+    }
+}
+
+/// How something is used, as a hint shows it: `split(t, sep?)`.
+pub(super) fn signature(name: &str, slots: &[Slot<'_>]) -> String {
+    let params: Vec<String> = slots
+        .iter()
+        .map(|slot| {
+            if slot.needed {
+                slot.name.to_owned()
+            } else {
+                format!("{}?", slot.name)
+            }
+        })
+        .collect();
+    format!("{name}({})", params.join(", "))
+}
+
+/// What is used with arguments, read once: its parameters in their order, each found
+/// by its name, and how many of them must be given.
+pub(super) struct Callee<'s> {
+    pub(super) slots: Vec<Slot<'s>>,
+    position: HashMap<&'s str, usize>,
+    needed: usize,
+}
+
+impl<'s> Callee<'s> {
+    pub(super) fn new(slots: Vec<Slot<'s>>) -> Self {
+        let position = slots
+            .iter()
+            .enumerate()
+            .map(|(at, slot)| (slot.name, at))
+            .collect();
+        let needed = slots.iter().filter(|slot| slot.needed).count();
+        Self {
+            slots,
+            position,
+            needed,
+        }
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.position.get(name).copied()
+    }
+}
+
+/// Which declaration a [`Callee`] was read from: the kind of thing, and where it lies
+/// in memory, which is one place for as long as a file is read.
+pub(super) type CalleeKey = (u8, usize);
+
+/// The kinds of thing that take arguments, for a [`CalleeKey`].
+pub(super) mod kind {
+    pub(crate) const FUNCTION: u8 = 0;
+    pub(crate) const ACTION: u8 = 1;
+    pub(crate) const OF_LANGUAGE: u8 = 2;
+    pub(crate) const OF_PACK: u8 = 3;
+    pub(crate) const OF_USED: u8 = 4;
+}
+
+/// The parameters that one use has given.
+#[derive(Default)]
+struct Taken {
+    slots: HashSet<usize>,
+    /// How many of them must be given.
+    needed: usize,
+}
+
+impl Taken {
+    /// Marks a parameter as given, and says whether it was not given before.
+    fn give(&mut self, callee: &Callee<'_>, slot: usize) -> bool {
+        let new = self.slots.insert(slot);
+        if new && callee.slots[slot].needed {
+            self.needed += 1;
+        }
+        new
+    }
+
+    /// The parameters that must be given and were not, as a message lists them.
+    fn missing(&self, callee: &Callee<'_>) -> Vec<String> {
+        if self.needed >= callee.needed {
+            return Vec::new();
+        }
+        let slots = callee.slots.iter().enumerate();
+        slots
+            .filter(|(at, slot)| slot.needed && !self.slots.contains(at))
+            .map(|(_, slot)| format!("`{}`", slot.name))
+            .collect()
+    }
+}
+
+/// What takes arguments by their names: an action or an answer.
+pub(super) struct Taker<'s> {
+    /// How a message names it: `` `notify` ``.
+    pub(super) what: &'s str,
+    /// Its name alone.
+    pub(super) name: &'s str,
+    pub(super) callee: &'s Callee<'s>,
+    /// Whether it takes no argument but those of its parameters.
+    pub(super) closed: bool,
+    /// The parameter that may be written first, without its name.
+    pub(super) main: Option<&'s str>,
+    /// Whether it is an action of the file, whose parameters have the order of its head.
+    pub(super) of_file: bool,
+}
+
+impl Taker<'_> {
+    /// How it is used, as a hint shows it: `notify TEXT title?=…`.
+    fn shown(&self) -> String {
+        let named = |slot: &Slot<'_>| {
+            if slot.needed {
+                format!("{}=…", slot.name)
+            } else {
+                format!("{}?=…", slot.name)
+            }
+        };
+        let slots = self.callee.slots.iter();
+        let mut parts = vec![self.name.to_owned()];
+        parts.extend(self.main.map(str::to_uppercase));
+        parts.extend(slots.filter(|slot| Some(slot.name) != self.main).map(named));
+        format!("`{}`", parts.join(" "))
+    }
+}
+
+/// What a call writes.
+pub(super) struct Written<'a, 'b> {
+    pub(super) main: Option<&'a Value>,
+    /// The values after the first that stand without a name.
+    pub(super) unnamed: &'b [&'a Value],
+    pub(super) named: &'b [(&'a Word, &'a Value)],
+    /// Where the name of what is used stands.
+    pub(super) at: Span,
+    /// Whether this is a step: the grammar then has a finding for the unnamed values,
+    /// and this part gives it its fix.
+    pub(super) step: bool,
+}
+
+impl<'a> Finder<'a> {
+    /// What a declaration takes, read at its first use and kept for the others.
+    pub(super) fn callee<T>(
+        &mut self,
+        kind: u8,
+        of: &'a T,
+        slots: impl FnOnce() -> Vec<Slot<'a>>,
+    ) -> Rc<Callee<'a>> {
+        let key: CalleeKey = (kind, std::ptr::from_ref(of).addr());
+        let read = self
+            .callees
+            .entry(key)
+            .or_insert_with(|| Rc::new(Callee::new(slots())));
+        Rc::clone(read)
+    }
+
+    /// The values after `=` in a head, each against the type of its parameter.
+    pub(super) fn defaults(&mut self, what: &str, params: &'a [Param], of_action: bool) {
+        for param in params {
+            let Some(default) = &param.default else {
+                continue;
+            };
+            self.value(default);
+            if let Some(schema) = Slot::of_param(param, of_action).schema {
+                self.fits(
+                    default,
+                    &schema,
+                    &format!("`{}` of {what}", param.name.text),
+                );
+            }
+        }
+    }
+
+    /// Arguments that are taken in order, and by name where they may be left out: those
+    /// of a function and of a fact.
+    pub(super) fn in_order(
+        &mut self,
+        what: &str,
+        callee: &Callee<'_>,
+        arguments: &'a [Argument],
+        span: Span,
+    ) {
+        let slots = &callee.slots;
+        let shown = || format!("`{}`", signature(what.trim_matches('`'), slots));
+        let mut given = Taken::default();
+        let mut placed = 0;
+        let mut named: Option<&Word> = None;
+        let mut extra: Option<Span> = None;
+        for argument in arguments {
+            let start = match &argument.value {
+                Given::Value(value) => value.span,
+                Given::Function { name, value } => name.span.to(value.span),
+            };
+            let slot = match &argument.name {
+                None => {
+                    if let Some(before) = named {
+                        let message = format!(
+                            "an argument without its name after `{}=`: those that are taken in order stand first",
+                            before.text
+                        );
+                        self.report(Found::error(Code::BadArguments, start, message).hint(shown()));
+                    }
+                    placed += 1;
+                    if placed > slots.len() {
+                        extra = Some(extra.map_or(start, |extra| extra.to(start)));
+                        self.unchecked(std::slice::from_ref(argument));
+                        continue;
+                    }
+                    placed - 1
+                }
+                Some(name) => match callee.position(&name.text) {
+                    None => {
+                        let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
+                        let message = format!("{what} has no parameter `{}`", name.text);
+                        let found = Found::error(Code::BadArguments, name.span, message);
+                        self.report(found.hint(shown()).nearest(near));
+                        self.unchecked(std::slice::from_ref(argument));
+                        continue;
+                    }
+                    // One that must be given is given by its place. Where its name
+                    // stands at that very place, the name alone is too much.
+                    Some(slot) if slots[slot].needed => {
+                        let message = format!(
+                            "`{}` of {what} is given by its place, without its name",
+                            name.text
+                        );
+                        let mut found =
+                            Found::error(Code::BadArguments, name.span, message).hint(shown());
+                        if named.is_none() && slot == placed {
+                            placed += 1;
+                            found.span = Span {
+                                start: name.span.start,
+                                end: start.start,
+                            };
+                            found = found.fix("");
+                        } else {
+                            named = Some(name);
+                        }
+                        self.report(found);
+                        slot
+                    }
+                    Some(slot) => {
+                        named = Some(name);
+                        slot
+                    }
+                },
+            };
+            if !given.give(callee, slot) {
+                let message = format!("`{}` of {what} is given twice", slots[slot].name);
+                self.report(Found::error(Code::BadArguments, start, message));
+                self.unchecked(std::slice::from_ref(argument));
+                continue;
+            }
+            self.given_to(what, &slots[slot], argument);
+        }
+        if let Some(extra) = extra {
+            let message = format!(
+                "{what} takes {}, and {placed} are written",
+                counted(slots.len())
+            );
+            self.report(Found::error(Code::BadArguments, extra, message).hint(shown()));
+        }
+        let missing = given.missing(callee);
+        if !missing.is_empty() {
+            let message = format!("{what} needs {}", listed(&missing, "and"));
+            self.report(Found::error(Code::BadArguments, span, message).hint(shown()));
+        }
+    }
+
+    /// One argument of a function, against the parameter that takes it.
+    fn given_to(&mut self, what: &str, slot: &Slot<'_>, argument: &'a Argument) {
+        match (&argument.value, slot.takes) {
+            (Given::Function { name, value }, takes) => {
+                if takes != Takes::ValueOrFunction {
+                    let of = format!("`{}` of {what}", slot.name);
+                    self.function_given(name.span.to(value.span), Some(&of));
+                }
+                self.open_with(name, Local::Element);
+                self.value(value);
+                self.close();
+            }
+            (Given::Value(value), Takes::Pattern) => match &value.kind {
+                ValueKind::Pattern(text) => self.pattern(text, value.span),
+                ValueKind::Text { text, .. } => {
+                    let message = format!(
+                        "`{}` of {what} is a pattern, which is written with `re` before its quotes",
+                        slot.name
+                    );
+                    let mut found = Found::error(Code::BadArguments, value.span, message);
+                    // A pattern keeps its backslashes, and a text in double quotes reads them.
+                    if !text.contains('\\') && !value.span.of(self.source).contains('\\') {
+                        found = found.fix(format!("re{}", value.span.of(self.source)));
+                    }
+                    self.report(found);
+                }
+                _ => {
+                    self.value(value);
+                    let message = format!(
+                        "`{}` of {what} is a pattern, and a pattern is written where it is used: `re\"…\"`",
+                        slot.name
+                    );
+                    let hint = "every pattern of a file is known when the file is read, so none is computed";
+                    self.report(Found::error(Code::BadArguments, value.span, message).hint(hint));
+                }
+            },
+            (Given::Value(value), takes) => {
+                self.value(value);
+                if let Some(schema) = &slot.schema {
+                    self.fits(value, schema, &format!("`{}` of {what}", slot.name));
+                }
+                // A function of the language: the kind of a value that is written
+                // shows in the text. One that may be left out takes `none` as well.
+                if let (Some(kinds), Some(kind)) = (slot.kinds, written_kind(value))
+                    && !kinds.has(kind)
+                    && (slot.needed || kind != Kind::None)
+                {
+                    let taken = match takes {
+                        Takes::ValueOrFunction if slot.name == "by" => {
+                            "the name of a field, as a text, or a function".to_owned()
+                        }
+                        Takes::ValueOrFunction => format!("{} or a function", kinds.described()),
+                        _ => kinds.described(),
+                    };
+                    let message = format!(
+                        "`{}` of {what} takes {taken}, and this is {}",
+                        slot.name,
+                        kind.with_article()
+                    );
+                    self.report(Found::error(Code::BadArguments, value.span, message));
+                }
+            }
+        }
+    }
+
+    /// Arguments that are taken by their names, with one that may stand first without
+    /// its name: those of an action and of an answer.
+    pub(super) fn by_name(&mut self, taker: &Taker<'_>, written: &Written<'a, '_>) {
+        let (what, callee) = (taker.what, taker.callee);
+        let slots = &callee.slots;
+        let mut given = Taken::default();
+        // What is given by its name is known before the value that stands first is
+        // looked at: that value may be meant for the one parameter that is still needed.
+        let mut twice: HashSet<usize> = HashSet::default();
+        let mut others: HashSet<&str> = HashSet::default();
+        for (name, _) in written.named {
+            let new = match callee.position(&name.text) {
+                Some(slot) => given.give(callee, slot),
+                None => others.insert(&name.text),
+            };
+            if !new {
+                twice.insert(std::ptr::from_ref(*name).addr());
+            }
+        }
+        if let Some(value) = written.main {
+            self.value(value);
+            match taker.main.and_then(|main| callee.position(main)) {
+                Some(slot) if !given.give(callee, slot) => {
+                    let message = format!(
+                        "`{}` of {what} is given twice: first without its name, and by its name",
+                        slots[slot].name
+                    );
+                    self.report(
+                        Found::error(Code::BadArguments, value.span, message).hint(taker.shown()),
+                    );
+                }
+                Some(slot) => self.fits_slot(value, &slots[slot], taker),
+                None => {
+                    let message = if slots.is_empty() && taker.closed {
+                        format!("{what} takes no argument")
+                    } else {
+                        format!("{what} takes its arguments by their names, and none without one")
+                    };
+                    let mut found =
+                        Found::error(Code::BadArguments, value.span, message).hint(taker.shown());
+                    // Where one parameter alone is still needed, the value is meant for it.
+                    let free = (0..slots.len()).filter(|slot| !given.slots.contains(slot));
+                    let needed: Vec<usize> = free.filter(|&slot| slots[slot].needed).collect();
+                    if let [slot] = needed.as_slice() {
+                        given.give(callee, *slot);
+                        let name = slots[*slot].name;
+                        found = found.fix(format!("{name}={}", value.span.of(self.source)));
+                    }
+                    self.report(found);
+                }
+            }
+        }
+        for (name, value) in written.named {
+            self.value(value);
+            if twice.contains(&std::ptr::from_ref(*name).addr()) {
+                let message = format!("`{}` of {what} is given twice", name.text);
+                self.report(Found::error(Code::BadArguments, name.span, message));
+                continue;
+            }
+            match callee.position(&name.text) {
+                Some(slot) => self.fits_slot(value, &slots[slot], taker),
+                None if taker.closed => {
+                    let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
+                    let message = format!("{what} has no parameter `{}`", name.text);
+                    let found = Found::error(Code::BadArguments, name.span, message);
+                    self.report(found.hint(taker.shown()).nearest(near));
+                }
+                None => {}
+            }
+        }
+        self.unnamed(taker, written, &mut given);
+        let missing = given.missing(callee);
+        if !missing.is_empty() {
+            let message = format!("{what} needs {}", listed(&missing, "and"));
+            self.report(Found::error(Code::BadArguments, written.at, message).hint(taker.shown()));
+        }
+    }
+
+    /// A written value against the parameter of an action or of an answer. Where the
+    /// parameter is one of an action of the file that names no type, the finding says
+    /// how the head names one.
+    fn fits_slot(&mut self, value: &'a Value, slot: &Slot<'_>, taker: &Taker<'_>) {
+        let Some(schema) = &slot.schema else { return };
+        let before = self.found.len();
+        self.fits(value, schema, &format!("`{}` of {}", slot.name, taker.what));
+        if !slot.untyped || self.found.len() == before {
+            return;
+        }
+        let (kind, written) = match written(value) {
+            Some((_, written @ "a list")) => ("list", written),
+            Some((_, written @ "a record")) => ("record", written),
+            Some((_, written @ "an int")) => ("int", written),
+            Some((_, written @ ("a num" | "a duration"))) => ("num", written),
+            Some((_, written @ "a bool")) => ("bool", written),
+            _ => return,
+        };
+        let hint = format!(
+            "a parameter of an action that names no type is a text: `{}: {kind}` in the head of `{}` takes {written}",
+            slot.name, taker.name
+        );
+        if let Some(last) = self.found.last_mut() {
+            last.hint = Some(hint);
+        }
+    }
+
+    /// The values that stand after the first without a name. The grammar has none, and
+    /// the finding carries the fix where what is used tells which parameters are meant:
+    /// the next ones of an action of the file, or those that a pack's action still needs.
+    fn unnamed(&mut self, taker: &Taker<'_>, written: &Written<'a, '_>, given: &mut Taken) {
+        let (Some(first), Some(last)) = (written.unnamed.first(), written.unnamed.last()) else {
+            return;
+        };
+        for value in written.unnamed {
+            self.value(value);
+        }
+        let span = first.span.to(last.span);
+        let callee = taker.callee;
+        let slots = &callee.slots;
+        let count = written.unnamed.len();
+        let mut meant: Vec<usize> = (0..slots.len())
+            .filter(|slot| !given.slots.contains(slot))
+            .collect();
+        let meant = if taker.of_file {
+            // The parameters of a head have an order, and the values follow it.
+            (meant.len() >= count).then(|| meant[..count].to_vec())
+        } else {
+            meant.retain(|&slot| slots[slot].needed);
+            (meant.len() == count).then_some(meant)
+        };
+        // In a step the arguments stand beside one another, and in brackets with commas.
+        let between = if written.step { " " } else { ", " };
+        let fix = meant.map(|meant| {
+            let parts: Vec<String> = meant
+                .iter()
+                .zip(written.unnamed)
+                .map(|(&slot, value)| {
+                    given.give(callee, slot);
+                    format!("{}={}", slots[slot].name, value.span.of(self.source))
+                })
+                .collect();
+            parts.join(between)
+        });
+        if written.step {
+            // The finding of the grammar stands at these values.
+            let found = self
+                .found
+                .iter_mut()
+                .find(|found| found.span == span && found.code == Code::Syntax);
+            if let (Some(found), Some(fix)) = (found, fix) {
+                found.fix = Some(fix);
+                found.hint = Some(taker.shown());
+            }
+            return;
+        }
+        let message = format!(
+            "{} takes one argument without its name, first, and the others as NAME=VALUE",
+            taker.what
+        );
+        let mut found = Found::error(Code::BadArguments, span, message).hint(taker.shown());
+        if let Some(fix) = fix {
+            found = found.fix(fix);
+        }
+        self.report(found);
+    }
+
+    /// Whether a value that is written fits what takes it. A value that is computed
+    /// is checked at use.
+    pub(super) fn fits(&mut self, value: &'a Value, schema: &Schema, what: &str) {
+        if schema.fits_nothing() {
+            return;
+        }
+        let Some((kinds, written)) = written(value) else {
+            return;
+        };
+        if !schema.kinds.meets(kinds) {
+            let message = format!(
+                "{what} takes {}, and this is {written}",
+                taken(schema.kinds)
+            );
+            self.report(Found::error(Code::BadArguments, value.span, message));
+            return;
+        }
+        if let Some(values) = &schema.one_of
+            && let Some(json) = as_json(value)
+            && !values.contains(&json)
+        {
+            let shown: Vec<String> = values.iter().map(shown_value).collect();
+            let message = format!(
+                "{what} is {}, and this is {}",
+                listed(&shown, "or"),
+                shown_value(&json)
+            );
+            let texts = values.iter().filter_map(|value| match value {
+                Json::Text(text) => Some(text.as_str()),
+                _ => None,
+            });
+            let near = match &json {
+                Json::Text(text) => nearest(text, texts),
+                _ => Vec::new(),
+            };
+            self.report(Found::error(Code::BadArguments, value.span, message).nearest(near));
+            return;
+        }
+        match &value.kind {
+            ValueKind::List(elements) => {
+                if let Some(items) = &schema.items {
+                    let what = format!("an element of {what}");
+                    for element in elements {
+                        self.fits(element, items, &what);
+                    }
+                }
+            }
+            ValueKind::Record(fields) if !schema.properties.is_empty() => {
+                let mut whole = true;
+                let mut names: HashSet<&str> = HashSet::default();
+                for field in fields {
+                    let (Key::Word(name) | Key::Text(name)) = &field.key else {
+                        whole = false;
+                        continue;
+                    };
+                    names.insert(&name.text);
+                    match schema.property(&name.text) {
+                        Some(property) => self.fits(
+                            &field.value,
+                            property,
+                            &format!("`{}` of {what}", name.text),
+                        ),
+                        None if schema.closed => {
+                            let known = schema.properties.iter().map(|(name, _)| name.as_str());
+                            let near = nearest(&name.text, known);
+                            let message = format!("{what} has no field `{}`", name.text);
+                            self.report(
+                                Found::error(Code::BadArguments, name.span, message).nearest(near),
+                            );
+                        }
+                        None => {}
+                    }
+                }
+                // A key that is computed may be any of them.
+                let missing: Vec<String> = schema
+                    .required
+                    .iter()
+                    .filter(|name| whole && !names.contains(name.as_str()))
+                    .map(|name| format!("`{name}`"))
+                    .collect();
+                if !missing.is_empty() {
+                    let message = format!("{what} needs the field {}", listed(&missing, "and"));
+                    self.report(Found::error(Code::BadArguments, value.span, message));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// So many arguments, as a message counts them.
+fn counted(count: usize) -> String {
+    match count {
+        0 => "no argument".to_owned(),
+        1 => "1 argument".to_owned(),
+        _ => format!("{count} arguments"),
+    }
+}
+
+/// The kind of a value that shows in the text, as a schema of JSON has it, and how a
+/// message names it.
+fn written(value: &Value) -> Option<(Kinds, &'static str)> {
+    Some(match &value.kind {
+        ValueKind::None => (Kinds::NULL, "none"),
+        ValueKind::Bool(_) | ValueKind::Not { .. } | ValueKind::Test { .. } => {
+            (Kinds::BOOLEAN, "a bool")
+        }
+        ValueKind::Int(_) => (Kinds::INTEGER, "an int"),
+        ValueKind::Num(_) => (Kinds::FRACTION, "a num"),
+        // Between a value and JSON a duration is its seconds, as a number: no int
+        // takes it, as none takes a num.
+        ValueKind::Duration(..) => (Kinds::FRACTION, "a duration"),
+        ValueKind::Text { .. } | ValueKind::TextWith(_) => (Kinds::STRING, "a text"),
+        ValueKind::List(_) | ValueKind::Build(_) => (Kinds::ARRAY, "a list"),
+        ValueKind::Record(_) => (Kinds::OBJECT, "a record"),
+        ValueKind::Negative(inside) => match inside.kind {
+            ValueKind::Int(_) => (Kinds::INTEGER, "an int"),
+            ValueKind::Num(_) => (Kinds::FRACTION, "a num"),
+            ValueKind::Duration(..) => (Kinds::FRACTION, "a duration"),
+            _ => return None,
+        },
+        ValueKind::Search(search) => match search.quantity {
+            Quantity::Any | Quantity::All => (Kinds::BOOLEAN, "a bool"),
+            Quantity::Count => (Kinds::INTEGER, "an int"),
+            Quantity::First => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The kind of a value, where it shows in the text.
+fn written_kind(value: &Value) -> Option<Kind> {
+    Some(match &value.kind {
+        ValueKind::None => Kind::None,
+        ValueKind::Bool(_) | ValueKind::Not { .. } | ValueKind::Test { .. } => Kind::Bool,
+        ValueKind::Int(_) => Kind::Int,
+        ValueKind::Num(_) => Kind::Num,
+        ValueKind::Duration(..) => Kind::Duration,
+        ValueKind::Text { .. } | ValueKind::TextWith(_) => Kind::Text,
+        ValueKind::List(_) | ValueKind::Build(_) => Kind::List,
+        ValueKind::Record(_) => Kind::Record,
+        ValueKind::Negative(inside) => match inside.kind {
+            ValueKind::Int(_) => Kind::Int,
+            ValueKind::Num(_) => Kind::Num,
+            ValueKind::Duration(..) => Kind::Duration,
+            _ => return None,
+        },
+        ValueKind::Search(search) => match search.quantity {
+            Quantity::Any | Quantity::All => Kind::Bool,
+            Quantity::Count => Kind::Int,
+            Quantity::First => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// A written value as JSON, where it is one that an `enum` of a schema may list.
+fn as_json(value: &Value) -> Option<Json> {
+    Some(match &value.kind {
+        ValueKind::None => Json::Null,
+        ValueKind::Bool(value) => Json::Bool(*value),
+        ValueKind::Int(value) => Json::Int(*value),
+        ValueKind::Text { text, .. } => Json::Text(text.to_string()),
+        _ => return None,
+    })
+}
+
+/// A value of a schema as the language writes it.
+fn shown_value(value: &Json) -> String {
+    match value {
+        Json::Null => "none".to_owned(),
+        other => {
+            let mut out = String::new();
+            other.write(&mut out);
+            out
+        }
+    }
+}

@@ -1,0 +1,66 @@
+{{- $zh := eq site.Language.Lang "zh" -}}
+<div class="surface-panel lattice-card">
+  <svg viewBox="0 0 460 252" role="img" aria-labelledby="lattice-title lattice-desc">
+    <title id="lattice-title">{{ if $zh }}cotl 三级子图灵分层格与值/步骤正交分解{{ else }}The cotl Stratified Sub-Turing Lattice and Value/Step Orthogonality{{ end }}</title>
+    <desc id="lattice-desc">{{ if $zh }}自内向外依次为 L1 纯值层（零副作用、有界终止）、L2 有界步骤与规则层（梅耶-里奇有界循环、跨重启持久化状态）与 L3 日常工程脚本层（流与无界循环，同时保持全量副作用静态可列）。{{ else }}Concentric golden-ratio strata from L1 Pure Values (zero effects, guaranteed termination), to L2 Bounded Steps and Durable Rules (Meyer-Ritchie loop termination, persisted waits), to L3 Everyday Scripts (while and streams, while preserving complete static effect enumeration).{{ end }}</desc>
+
+    <!-- L3 Outer Golden Frame: Everyday Scripts -->
+    <rect x="8" y="10" width="444" height="232" rx="10" fill="none" stroke="var(--rule-strong)" stroke-dasharray="4 3" stroke-width="1"/>
+    <text x="20" y="28" fill="var(--ink-3)" font-family="var(--mono)" font-size="10.5" font-weight="600">
+      {{ if $zh }}L3 · 日常脚本层 (cotl run · while · 流 · parallel N){{ else }}L3 · EVERYDAY SCRIPTS (cotl run · while · streams · parallel N){{ end }}
+    </text>
+    <text x="440" y="28" text-anchor="end" fill="var(--rose)" font-family="var(--mono)" font-size="10">
+      {{ if $zh }}副作用集 E(P) 静态可列{{ else }}E(P) statically enumerable{{ end }}
+    </text>
+
+    <!-- L2 Middle Frame: Bounded Steps & Durable Rules -->
+    <rect x="30" y="46" width="400" height="176" rx="8" fill="var(--wash)" stroke="var(--rose)" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="44" y="65" fill="var(--rose)" font-family="var(--mono)" font-size="10.5" font-weight="650">
+      {{ if $zh }}L2 · 有界步骤与常驻规则 (cotl serve · cotty · +keeps){{ else }}L2 · BOUNDED STEPS &amp; RULES (cotl serve · cotty · +keeps){{ end }}
+    </text>
+    <text x="416" y="65" text-anchor="end" fill="var(--ink-2)" font-family="var(--mono)" font-size="10">
+      {{ if $zh }}∀P, P↓ 结构性必停{{ else }}∀P, P↓ halts by form{{ end }}
+    </text>
+
+    <!-- L1 Inner Core: Pure Values -->
+    <rect x="56" y="84" width="174" height="116" rx="7" fill="var(--surface)" stroke="var(--blue)" stroke-width="1.4"/>
+    <circle cx="72" cy="102" r="4" fill="var(--blue)"/>
+    <text x="83" y="106" fill="var(--blue)" font-family="var(--mono)" font-size="10.5" font-weight="700">
+      {{ if $zh }}L1 · 纯值层 (Values){{ else }}L1 · PURE VALUES{{ end }}
+    </text>
+    <text x="70" y="128" fill="var(--ink)" font-family="var(--mono)" font-size="10">fn · let · when · example</text>
+    <text x="70" y="148" fill="var(--ink-2)" font-family="var(--sans)" font-size="10.5">
+      {{ if $zh }}零副作用 · 亚微秒求值{{ else }}Zero effects · sub-µs eval{{ end }}
+    </text>
+    <text x="70" y="166" fill="var(--ink-3)" font-family="var(--mono)" font-size="9.8">E(e) = ∅  ∧  e↓</text>
+    <text x="70" y="185" fill="var(--blue)" font-family="var(--mono)" font-size="9.5">cotty key · policy · view</text>
+
+    <!-- Orthogonal Partition Symbol: Value ∩ Step = ∅ -->
+    <line x1="244" y1="88" x2="244" y2="196" stroke="var(--rule-strong)" stroke-width="1"/>
+    <text x="244" y="80" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="9.5">V ∩ S = ∅</text>
+
+    <!-- Step Box (Named Host Actions) -->
+    <rect x="258" y="84" width="152" height="116" rx="7" fill="var(--surface)" stroke="var(--rose)" stroke-width="1.2"/>
+    <rect x="270" y="98" width="7.5" height="7.5" rx="1.5" fill="var(--rose-signal)"/>
+    <text x="284" y="106" fill="var(--rose)" font-family="var(--mono)" font-size="10.5" font-weight="700">
+      {{ if $zh }}具名步骤 (Steps){{ else }}NAMED STEPS{{ end }}
+    </text>
+    <text x="270" y="128" fill="var(--ink)" font-family="var(--mono)" font-size="10">action · on · retry · defer</text>
+    <text x="270" y="148" fill="var(--ink-2)" font-family="var(--sans)" font-size="10.5">
+      {{ if $zh }}动作名字面写死 · 不可计算{{ else }}Action names never computed{{ end }}
+    </text>
+    <text x="270" y="166" fill="var(--ink-3)" font-family="var(--mono)" font-size="9.8">keeps: (line, col, env)</text>
+    <text x="270" y="185" fill="var(--rose)" font-family="var(--mono)" font-size="9.5">starts · writes · reads</text>
+  </svg>
+
+  <div class="judgment-row" aria-label="{{ if $zh }}形式化语义公理{{ else }}Formal semantic judgments{{ end }}">
+    <div class="gentzen">
+      <div class="gentzen-top">Γ ⊢ <span class="sym-v">e : Value</span></div>
+      <div class="gentzen-bot">E(e) = ∅  ∧  e↓  <span style="color:var(--ink-3);font-weight:400">(L1)</span></div>
+    </div>
+    <div class="gentzen">
+      <div class="gentzen-top">Γ ⊢ <span class="sym-s">s : Step</span><sub>L2</sub></div>
+      <div class="gentzen-bot">|E(s)| &lt; ∞  ∧  s↓  <span style="color:var(--ink-3);font-weight:400">(Meyer–Ritchie)</span></div>
+    </div>
+  </div>
+</div>

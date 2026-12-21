@@ -1,0 +1,47 @@
+<header class="site-header">
+  <div class="site-header-inner">
+    <div class="brand-group">
+      <a class="wordmark" href="{{ site.Home.RelPermalink }}" aria-label="cotl">
+        <span class="wordmark-cot">cot</span><span class="wordmark-l">l</span><span class="cursor" aria-hidden="true"></span>
+      </a>
+      <span class="version-pill">v0</span>
+    </div>
+
+    <nav class="top-nav" aria-label="Primary">
+      {{- range site.Params.sections }}
+        {{- with site.GetPage . }}
+          <a href="{{ .RelPermalink }}"{{ if or (eq $.RelPermalink .RelPermalink) (eq $.Section .Section) }} aria-current="section"{{ end }}>{{ .LinkTitle }}</a>
+        {{- end }}
+      {{- end }}
+    </nav>
+
+    <div class="header-tools">
+      <button type="button" class="search-trigger" id="search-open" aria-label="{{ T "search_placeholder" }}">
+        <span>{{ T "search_placeholder" }}</span>
+        <kbd>{{ T "search_shortcut" }}</kbd>
+      </button>
+
+      <a class="cotty-bridge" href="{{ site.Params.cottyURL }}" target="_blank" rel="noopener">
+        <span>{{ if eq site.Language.Lang "zh" }}源自{{ else }}Born in{{ end }}</span>
+        <span><span class="co">co</span><span class="tty">tty</span> ↗</span>
+      </a>
+
+      <div class="lang-switch" aria-label="Language">
+        {{- range $.AllTranslations }}
+          {{- if eq .Language.Lang $.Language.Lang }}
+            <span class="active-lang">{{ if eq .Language.Lang "zh" }}中文{{ else }}EN{{ end }}</span>
+          {{- else }}
+            <a href="{{ .RelPermalink }}" hreflang="{{ .Language.Locale }}">{{ if eq .Language.Lang "zh" }}中文{{ else }}EN{{ end }}</a>
+          {{- end }}
+        {{- end }}
+      </div>
+
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="{{ T "theme_toggle" }}" data-label-light="{{ T "theme_light" }}" data-label-dark="{{ T "theme_dark" }}" data-label-system="{{ T "theme_system" }}">
+        <span id="theme-icon" aria-hidden="true">◐</span>
+        <span id="theme-text">{{ T "theme_system" }}</span>
+      </button>
+
+      <a class="repo-link" href="{{ site.Params.repoURL }}" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </div>
+</header>

@@ -1,0 +1,29 @@
+{{- /*
+  Resolves relative .md links to pretty site URLs while keeping repository
+  Markdown files directly navigable on GitHub. Fails the Hugo build if any
+  internal .md link does not resolve to an existing page.
+*/ -}}
+{{- $href := .Destination -}}
+{{- $url := urls.Parse .Destination -}}
+{{- $local := and (not $url.IsAbs) (not $url.Host) $url.Path -}}
+{{- $external := or $url.IsAbs (ne $url.Host "") -}}
+{{- if and $local (strings.HasSuffix $url.Path ".md") -}}
+  {{- $dir := "" -}}
+  {{- with .PageInner.File }}{{ $dir = .Dir }}{{ end -}}
+  {{- $target := path.Join "/" $dir (strings.TrimSuffix ".md" $url.Path) -}}
+  {{- if eq (path.Base $target) "_index" -}}
+    {{- $target = path.Dir $target -}}
+  {{- end -}}
+  {{- with site.GetPage $target -}}
+    {{- $href = .RelPermalink -}}
+    {{- with $url.Fragment -}}
+      {{- $href = printf "%s#%s" $href . -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $from := .PageInner.RelPermalink -}}
+    {{- with .PageInner.File }}{{ $from = .Path }}{{ end -}}
+    {{- errorf "%s: link %q does not resolve to a page (tried %q)" $from .Destination $target -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $href }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if $external }} rel="noopener"{{ end }}>{{ .Text }}</a>
+{{- /* Keep trailing newline suppressed so adjacent punctuation never gains stray whitespace. */ -}}

@@ -1,0 +1,520 @@
+//! A failure: what a value or a step gives when it cannot be computed or done (RFC 0017,
+//! "The language: values" and "steps"), and the work that a value or a run may do before
+//! it fails with `limit` ("The language: limits").
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::pack::Limits;
+use crate::span::Origin;
+use crate::value::{Record, Text, Value};
+
+/// The code of a failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FailureCode {
+    /// A field, a place or an element that was asked for is not there, or a part of
+    /// `none` was asked for.
+    NotThere,
+    /// An operation or a function got a kind of value that it does not take.
+    WrongKind,
+    /// A function could not read its text.
+    BadInput,
+    /// A division by 0, an `int` past its range, or a `concurrent` or a `parallel`
+    /// of less than 1.
+    OutOfRange,
+    /// The host refused this use.
+    Refused,
+    /// A limit was reached.
+    Limit,
+    /// What was given to an action does not fit what it takes.
+    BadArguments,
+    /// A `fail` with a text.
+    Failed,
+    /// A `wait until` ended at its limit.
+    Timeout,
+    /// A code of a host, or of a `fail` with a record: a word in lower case.
+    Other(Rc<str>),
+}
+
+/// The failure of an operation or a function that was given a kind of value that it
+/// does not take. Where one of the values that it was given is `none`, the failure is
+/// that the value is not there, which `??` takes: a field that is absent and one that
+/// is `none` are taken alike (RFC 0017, "The language: values").
+#[cold]
+pub(crate) fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
+    let code = if given.iter().any(|value| matches!(value, Value::None)) {
+        FailureCode::NotThere
+    } else {
+        FailureCode::WrongKind
+    };
+    Failure::new(code, message)
+}
+
+impl FailureCode {
+    /// Whether a failure with this code is one that `??` takes: the data has not got
+    /// what was asked for. Every other failure is the value's own.
+    pub(crate) fn is_absence(&self) -> bool {
+        matches!(self, Self::NotThere | Self::BadInput)
+    }
+
+    /// The code as it is written.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::NotThere => "not_there",
+            Self::WrongKind => "wrong_kind",
+            Self::BadInput => "bad_input",
+            Self::OutOfRange => "out_of_range",
+            Self::Refused => "refused",
+            Self::Limit => "limit",
+            Self::BadArguments => "bad_arguments",
+            Self::Failed => "failed",
+            Self::Timeout => "timeout",
+            Self::Other(code) => code,
+        }
+    }
+
+    /// The code that a word names.
+    pub fn named(code: &str) -> Self {
+        match code {
+            "not_there" => Self::NotThere,
+            "wrong_kind" => Self::WrongKind,
+            "bad_input" => Self::BadInput,
+            "out_of_range" => Self::OutOfRange,
+            "refused" => Self::Refused,
+            "limit" => Self::Limit,
+            "bad_arguments" => Self::BadArguments,
+            "failed" => Self::Failed,
+            "timeout" => Self::Timeout,
+            other => Self::Other(other.into()),
+        }
+    }
+}
+
+/// The message of the failure that a run ends with where its host answers what the
+/// run did not ask. A host that checks itself looks for it.
+pub const NOT_ASKED: &str = "the host answered what the run did not ask";
+
+/// A failure.
+#[derive(Clone, Debug)]
+pub struct Failure {
+    /// Its code.
+    pub code: FailureCode,
+    /// What went wrong, for a person.
+    pub message: String,
+    /// What the action gave, if it gave anything.
+    pub result: Value,
+    /// Whether the same call would fail again, so that a `retry` does not try it.
+    pub is_final: bool,
+    /// The step of a run that failed with it, once nothing took the failure: the
+    /// innermost such step. A failure that a host or a value makes has none yet.
+    pub at: Option<Origin>,
+}
+
+/// A value, or the failure in its place. The failure lies behind a pointer, so that
+/// what is handed back is as small as a value.
+pub type Fallible<T> = Result<T, Box<Failure>>;
+
+impl Failure {
+    /// A failure with a code and a message. `bad_arguments`, `refused` and `limit` are
+    /// final: the same call would meet them again.
+    pub fn new(code: FailureCode, message: impl Into<String>) -> Box<Self> {
+        let is_final = matches!(
+            code,
+            FailureCode::BadArguments | FailureCode::Refused | FailureCode::Limit
+        );
+        Box::new(Self {
+            code,
+            message: message.into(),
+            result: Value::None,
+            is_final,
+            at: None,
+        })
+    }
+
+    /// The failure as the record `failed` of the block after `else`: `code`, `message`,
+    /// `result` where the action gave something, and `final`.
+    pub fn to_value(&self) -> Value {
+        let mut record = Record::default();
+        record.set("code".into(), Value::text(self.code.as_str()));
+        record.set("message".into(), Value::text(self.message.as_str()));
+        if !matches!(self.result, Value::None) {
+            record.set("result".into(), self.result.clone());
+        }
+        record.set("final".into(), Value::bool(self.is_final));
+        Value::Record(record)
+    }
+
+    /// The failure that `fail VALUE` makes. With a text, the code is `failed` and the
+    /// text is the message. With a record, the failure is that record: `code`, a word
+    /// in lower case, `message`, a text, and `result` and `final` where it has them.
+    /// Another kind of value is `wrong_kind`.
+    pub fn from_value(value: &Value) -> Box<Self> {
+        let wrong = |what: &str| {
+            Self::new(
+                FailureCode::WrongKind,
+                format!("`fail` takes a text, or a record with `code` and `message`: {what}"),
+            )
+        };
+        match value {
+            Value::Text(text) => Self::new(FailureCode::Failed, text.as_str()),
+            Value::Record(record) => {
+                let code = match record.get_str("code") {
+                    // No `else` takes a limit, so no file makes one.
+                    Some(Value::Text(code)) if code.as_str() == "limit" => {
+                        return wrong("`limit` is the code of a limit of the language alone");
+                    }
+                    Some(Value::Text(code)) if is_code(code) => FailureCode::named(code.as_str()),
+                    Some(_) => return wrong("its `code` is no word in lower case"),
+                    None => return wrong("the record has no `code`"),
+                };
+                let message = match record.get_str("message") {
+                    Some(Value::Text(message)) => message.as_str().to_owned(),
+                    None | Some(Value::None) => String::new(),
+                    Some(_) => return wrong("its `message` is no text"),
+                };
+                let mut failure = Self::new(code, message);
+                if let Some(result) = record.get_str("result") {
+                    failure.result = result.clone();
+                }
+                match record.get_str("final") {
+                    Some(Value::Bool(_)) | None => {}
+                    Some(_) => return wrong("its `final` is no bool"),
+                }
+                if let Some(is_final) = record.get_str("final") {
+                    failure.is_final = is_final.holds();
+                }
+                failure
+            }
+            other => wrong(&format!("this is a {}", other.kind().as_str())),
+        }
+    }
+}
+
+/// Whether a text is a code: a word in lower case, as `no_program`.
+fn is_code(code: &Text) -> bool {
+    let mut bytes = code.as_str().bytes();
+    bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// The work of one value, or of one run between two waits: the units that it has
+/// counted, against the limit of its place, and the sizes that its values may have.
+///
+/// A host may give the work of a run a word to look at, by which it ends a run that
+/// computes and asks it for nothing. The word is looked at every 1,048,576 units,
+/// where a count passes `bound`, which is then the nearer of the limit and the next
+/// look. So a count compares with one number, as it does without a word.
+///
+/// What a count does past `bound` is a function of its own, which the count ends
+/// with. Two shapes of it were counted by their instructions on the seven programs of
+/// the engine's measurement, and this one took fewer on the loops.
+#[derive(Clone, Debug)]
+pub struct Work {
+    units: u64,
+    /// What a count is held against: the limit of the place, or the next look at the
+    /// word of the host where that comes first.
+    bound: u64,
+    /// The most units, where the place sets them.
+    most: u64,
+    limits: Limits,
+    /// The word of the host, where it gave one.
+    stop: Option<&'static AtomicBool>,
+}
+
+/// How many units are counted between two looks at the word of a host.
+const SLICE: u64 = 1 << 20;
+
+impl Work {
+    /// Work with the limits of a place: its units, where it sets them, and the sizes of
+    /// its values.
+    pub fn new(units: Option<u64>, limits: Limits) -> Self {
+        let most = units.unwrap_or(u64::MAX);
+        Self {
+            units: 0,
+            bound: most,
+            most,
+            limits,
+            stop: None,
+        }
+    }
+
+    /// The same work, which looks at a word of the host from here on where there is
+    /// one: once the word is set, the next look fails the work with `limit`, as work
+    /// that has passed its units fails. The word stays set until the run takes it,
+    /// with [`Work::take_stopped`].
+    pub(crate) fn watching(mut self, stop: Option<&'static AtomicBool>) -> Self {
+        self.stop = stop;
+        self.bound = match stop {
+            Some(_) => self.most.min(self.units.saturating_add(SLICE)),
+            None => self.most,
+        };
+        self
+    }
+
+    /// Whether the word of the host is set, which is put back with this. A run asks
+    /// when a failure of a limit has come: with the word set, the host has ended the
+    /// run, whether a look of this work found the word or the host gave the failure
+    /// itself, as from a fact that waited.
+    pub(crate) fn take_stopped(&mut self) -> bool {
+        self.stop
+            .is_some_and(|stop| stop.swap(false, Ordering::Relaxed))
+    }
+
+    /// The units that were counted.
+    pub fn units(&self) -> u64 {
+        self.units
+    }
+
+    /// The same work with so many units counted: what a run counts on from, where
+    /// another run of its use counted them. It is said before [`Work::watching`],
+    /// which says where the next look at the word of a host is.
+    pub(crate) fn counted(mut self, units: u64) -> Self {
+        self.units = units;
+        self
+    }
+
+    /// Counts units, and fails with `limit` past the limit of the place.
+    #[inline]
+    pub fn count(&mut self, units: u64) -> Fallible<()> {
+        self.units = self.units.saturating_add(units);
+        if self.units > self.bound {
+            return self.at_bound();
+        }
+        Ok(())
+    }
+
+    /// A count has passed what it is held against: the limit of the place, or only
+    /// the place of the next look at the word of the host.
+    #[cold]
+    #[inline(never)]
+    fn at_bound(&mut self) -> Fallible<()> {
+        if self.units > self.most {
+            return Err(self.spent());
+        }
+        self.look()
+    }
+
+    /// Looks at the word of the host. With the word set, the work fails with `limit`,
+    /// and the word stays set for the run to take. Without, the next look is a slice
+    /// further on.
+    #[cold]
+    #[inline(never)]
+    fn look(&mut self) -> Fallible<()> {
+        if let Some(stop) = self.stop
+            && stop.load(Ordering::Relaxed)
+        {
+            return Err(self.limit("the host ended the run".to_owned()));
+        }
+        self.bound = self.most.min(self.units.saturating_add(SLICE));
+        Ok(())
+    }
+
+    #[cold]
+    fn limit(&self, message: String) -> Box<Failure> {
+        Failure::new(FailureCode::Limit, message)
+    }
+
+    /// The failure of work that passed the limit of its units. Like the other failures
+    /// of a limit, it is made outside what counts and checks, which every step does.
+    #[cold]
+    #[inline(never)]
+    fn spent(&self) -> Box<Failure> {
+        self.limit(format!("the work passed the limit of {} units", self.most))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn too_long(&self, bytes: usize) -> Box<Failure> {
+        self.limit(format!(
+            "a text of {bytes} bytes is over the limit of {}",
+            self.limits.text
+        ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn too_many(&self, elements: usize) -> Box<Failure> {
+        self.limit(format!(
+            "{elements} elements are over the limit of {}",
+            self.limits.list
+        ))
+    }
+
+    /// Counts units that the text counts one at a time, all at once: those of the
+    /// nodes that were entered since the last count. Past the limit of the place it
+    /// fails as [`Work::count`] does at the first of them that passes it, and the
+    /// units are those that were counted there.
+    #[inline]
+    pub(crate) fn count_entered(&mut self, units: u64) -> Fallible<()> {
+        let before = self.units;
+        self.units = before.saturating_add(units);
+        if self.units > self.bound {
+            return self.entered_at_bound(before);
+        }
+        Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn entered_at_bound(&mut self, before: u64) -> Fallible<()> {
+        if self.units > self.most {
+            return Err(self.passed(before));
+        }
+        self.look()
+    }
+
+    /// Counts units where that stays within the limit of the place, and says whether
+    /// it did: nothing is counted where it does not.
+    #[inline]
+    pub(crate) fn count_within(&mut self, units: u64) -> bool {
+        // Past the next look at the word of the host as past the limit: what counts
+        // so has a slower way beside it, which counts with a look.
+        match self.units.checked_add(units) {
+            Some(counted) if counted <= self.bound => {
+                self.units = counted;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn passed(&mut self, before: u64) -> Box<Failure> {
+        self.units = before.max(self.most).saturating_add(1);
+        self.spent()
+    }
+
+    /// Counts a text that an operation or a function goes through: a unit for each 64
+    /// bytes, or part of 64 bytes.
+    #[inline]
+    pub fn through_text(&mut self, bytes: usize) -> Fallible<()> {
+        self.count((bytes as u64).div_ceil(64))
+    }
+
+    /// Fails with `limit` where a text of so many bytes is longer than a text may be.
+    #[inline]
+    pub fn text_fits(&self, bytes: usize) -> Fallible<()> {
+        if bytes as u64 > self.limits.text {
+            return Err(self.too_long(bytes));
+        }
+        Ok(())
+    }
+
+    /// Fails with `limit` where a list of so many elements, or a record of so many
+    /// fields, has more than it may have.
+    #[inline]
+    pub fn list_fits(&self, elements: usize) -> Fallible<()> {
+        if elements as u64 > self.limits.list {
+            return Err(self.too_many(elements));
+        }
+        Ok(())
+    }
+
+    /// Counts a text that is made, which must not be longer than the limit of a text.
+    #[inline]
+    pub fn make_text(&mut self, bytes: usize) -> Fallible<()> {
+        self.text_fits(bytes)?;
+        self.through_text(bytes)
+    }
+
+    /// Counts the elements of a list or the fields of a record that is made, which must
+    /// not be more than the limit of a list.
+    #[inline]
+    pub fn make_list(&mut self, elements: usize) -> Fallible<()> {
+        self.list_fits(elements)?;
+        self.count(elements as u64)
+    }
+
+    /// The limits of the place.
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Whether the units that were counted are past the limit of the place.
+    pub(crate) fn is_spent(&self) -> bool {
+        self.units > self.most
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_as_small_as_a_value_to_hand_back() {
+        assert_eq!(size_of::<Fallible<Value>>(), 16);
+        assert_eq!(size_of::<Fallible<()>>(), 8);
+    }
+
+    #[test]
+    fn the_record_of_a_failure_and_the_failure_of_a_record() {
+        let failure = Failure::new(FailureCode::NotThere, "no field `a`");
+        let Value::Record(record) = failure.to_value() else {
+            panic!()
+        };
+        let names: Vec<&str> = record.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["code", "message", "final"]);
+        // `fail failed` passes a failure on as it came.
+        let again = Failure::from_value(&failure.to_value());
+        assert_eq!(
+            (again.code.clone(), again.message.as_str(), again.is_final),
+            (FailureCode::NotThere, "no field `a`", false)
+        );
+        assert!(Failure::new(FailureCode::Limit, "").is_final);
+        let failed = Failure::from_value(&Value::text("no"));
+        assert_eq!(
+            (failed.code.as_str(), failed.message.as_str()),
+            ("failed", "no")
+        );
+        let mut own = Record::default();
+        own.set("code".into(), Value::text("no_program"));
+        own.set("result".into(), Value::Int(7));
+        own.set("final".into(), Value::bool(true));
+        let own = Failure::from_value(&Value::Record(own));
+        assert_eq!(
+            (own.code.as_str(), own.message.as_str(), own.is_final),
+            ("no_program", "", true)
+        );
+        assert!(own.result.equals(&Value::Int(7)));
+        // Another kind of value, and a record that is no failure, are `wrong_kind`.
+        assert_eq!(
+            Failure::from_value(&Value::Int(1)).code,
+            FailureCode::WrongKind
+        );
+        let mut bad = Record::default();
+        bad.set("code".into(), Value::text("Not A Word"));
+        assert_eq!(
+            Failure::from_value(&Value::Record(bad)).code,
+            FailureCode::WrongKind
+        );
+        assert_eq!(
+            Failure::from_value(&Value::Record(Record::default())).code,
+            FailureCode::WrongKind
+        );
+    }
+
+    #[test]
+    fn work_is_counted_against_the_limits_of_its_place() {
+        let mut work = Work::new(Some(10), Limits::default());
+        assert!(work.count(4).is_ok() && work.through_text(65).is_ok());
+        assert_eq!(work.units(), 6);
+        assert!(work.count(4).is_ok());
+        let over = work.count(1).unwrap_err();
+        assert_eq!(
+            (over.code.clone(), over.is_final),
+            (FailureCode::Limit, true)
+        );
+        let mut free = Work::new(None, Limits::default());
+        assert!(free.count(u64::MAX).is_ok() && free.count(u64::MAX).is_ok());
+        assert_eq!(
+            free.make_text((1 << 20) + 1).unwrap_err().code,
+            FailureCode::Limit
+        );
+        assert!(free.make_text(1 << 20).is_ok());
+        assert_eq!(
+            free.make_list(100_001).unwrap_err().code,
+            FailureCode::Limit
+        );
+    }
+}

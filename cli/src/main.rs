@@ -1,0 +1,1721 @@
+//! `cotl`, the tool of the language (RFC 0017, "The tool"; RFC 0018, "The tool").
+//!
+//! It has the two hosts, `cotl run` and `cotl serve`; `cotl check`, `cotl effects` and
+//! `cotl try`, which read files at a place and print what they find, what the files
+//! may do, and what one action or rule would do; `cotl describe`, which prints the
+//! version and the functions, or a place with what it mounts; and `cotl guide`, which
+//! prints the pages of the guide; and `cotl lsp`, the tool as a server for an editor
+//! (RFC 0020). Where no pack and no place is named, the place is `run`, that of the
+//! host for scripts which the tool carries.
+
+mod args;
+mod lsp;
+
+use std::cell::Cell;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use args::{Failed, Word, Words};
+
+use cotl_core::{
+    Ahead, Code, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, Limits, NotLaidOut,
+    Pack, Place, Record, Value, Work,
+};
+use cotl_run::{Disk, Named, Options, Parallel, Serve, Told, shown};
+
+/// The commands of the tool, in the order in which the usage names them: each by its
+/// name, with the lines of its use and with what it does.
+const COMMANDS: [(&str, &str, &str); 11] = [
+    (
+        "run",
+        "cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+         [--parallel threads|processes|turns] FILE [WORD …]",
+        "run runs a script: the words after the file are the arguments of its action main, or
+name another of its actions. The options stand before the file, and every word after
+it is the script's. With --trace, each call is printed before it is done. With
+--place, the script is read and run at the place of a file, which may have less than
+the place of `cotl run` and nothing more; the first line of the script may name that
+file in place of the option, as `place \"FILE\"`. With --dry, the run is worked out
+and nothing is done: each call is printed, and gives none or the value of an --assume
+for its action; a fact is read, or is the value of an --assume, which is given once
+for a name. A value is written as a file writes one, a text in quotes:
+--assume proc.read='\" M a.md\"' --assume file.exists=true
+The uses of an action of the file by a call with `parallel` are done by threads, as
+many at a time as the call says; with --parallel processes by processes of the tool,
+and with --parallel turns they take turns in the run, as those of a call with
+`concurrent` do.",
+    ),
+    (
+        "serve",
+        "cotl serve [--dry] [--trace] [--json] [--place FILE] [--state FOLDER]
+           [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]",
+        "serve stays and sets off the rules of the files: by the events of the clock, and by
+the lines that the program after -- writes, each an event of the name of --lines, with
+the fields of the line where it is an object of JSON and with the field line
+otherwise. With --pack, the program gives the pack of the file and speaks the
+protocol: lines of JSON on its output and on its input, by which it says its events,
+is told what the rules answered, and is asked for the actions of its pack. It ends
+when the output of the program has ended, and at a signal, with each run ended. With
+--trace, each rule is printed when a run of it begins, and each call before it is
+done. With --place, the files are read and run at the place of a file, which may have
+less than the place of `cotl serve`, and the level 3. What the first line of a file
+says needs no option: `place serve lines NAME`, `place serve pack \"FILE\"`, or `place
+\"FILE\"` with either after it, each path from the folder of the file. The files of
+one host are read at one place, and a line that says otherwise than an option or than
+the line of another file is an error: nothing is started. With --state, the place
+keeps: a file may have `keep`, and what its rules set of such a value is written in
+the folder, for this host and for the one that is started next. A run that waits for a
+time is written there too: it is not ended with the host, and the host that is started
+next goes on with it. One host uses a folder at a time. With --dry, every run is
+worked out and nothing is done: each call is printed on the standard output and gives
+none, no time is waited, the answer to an event is printed as the line that the
+program would be told, and the program is told that nothing was answered. A folder of
+--state is read then, and not written. With --json, what the host says on the standard
+error is lines of JSON, each an object with kind: finding, host, rule, call or run.",
+    ),
+    (
+        "check",
+        "cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
+        "check reads each file at the place that its first line says, as `place serve lines
+NAME`, so the files of one command may be read at several places. A file whose line
+says otherwise than --place, --pack or --lines is not read: the finding not_here. A
+file without the line is read at the place of --place, with the packs of --pack, which
+names one pack and is given once for each. With packs and no place, it reads at a
+place of level 3 that mounts all of them and keeps. With a place and no pack, the
+packs are those of `cotl run`. With neither, and with --place run, it reads at the
+place of `cotl run`. With --place serve, it reads at the place of `cotl serve` as
+--state makes it, which keeps, with the event of --lines or the one pack of --pack
+beside it; with --lines and the file of a place, at that place as `cotl serve --place`
+takes it, and so with one --pack and the file of a place that mounts other packs than
+that one. With --fix, the fix of each error that has one is put into the file, the
+file is read again, up to eight times, and each fix that was put in is printed with
+`fixed` for its level. The fix of a warning is not put in: a file without errors is
+loaded, and --fix changes no file that is loaded. Every file is read before one is
+written, so a file that cannot be read leaves the others as they are.",
+    ),
+    (
+        "effects",
+        "cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
+        "effects lists, for each action that a file gives and for each of its rules, each use
+of an action or a fact that has an effect: what it may start, write, remove and read,
+with the arguments that are written, and the most times of the use where the text says
+it.",
+    ),
+    (
+        "try",
+        "cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME] [--event JSON]
+         [--assume NAME=VALUE]… FILE:LINE",
+        "try works out the rule or the action that stands on a line of a file and does nothing:
+it prints each call that would be made, and what the run would give. An
+--assume gives an argument, a fact, or what an action gives, by its name, as a value
+that is written as a file writes one, a text in quotes; it is given once for a name.
+Of a rule it says first whether the rule would be set off, with the event of --event,
+an object of JSON, and then the condition of the rule and each fact and kept value
+that the condition read. Its status is 0 where the action would end as done, and where
+the rule would be set off.",
+    ),
+    (
+        "describe",
+        "cotl describe [--json] [function [NAME]]
+cotl describe [--json] place [NAME]",
+        "describe prints the version of the language and its functions, or one of them;
+describe place prints a place and what it mounts. The places are run and serve.",
+    ),
+    (
+        "guide",
+        "cotl guide [language | run | serve | moving]",
+        "guide prints the guide, in Markdown: the language on one page, each of the two hosts
+on one, and how a shell script, a justfile and a small Python script are moved; all
+four without a topic. Each example of it is one that check accepts.",
+    ),
+    (
+        "fmt",
+        "cotl fmt [--check] FILE … | -",
+        "fmt writes each file anew in the one layout of the language: how far each line stands
+in, the spaces between its tokens, and the empty lines. The lines stay those of the
+file, and so does what stands in quotes and in a comment. A file that is in the layout
+is not written. A file with an error of the grammar is left as it is, and its errors
+are printed; a file that cannot be read or written is said, and the files after it are
+still laid out. With --check no file is written, each file that is not in the layout
+is named, and the status is 1 where there is one. With - for the files, the standard
+input is written anew on the standard output.",
+    ),
+    (
+        "lsp",
+        "cotl lsp [--stdio]",
+        "lsp is the tool as a server for an editor: it speaks the Language Server Protocol on
+its standard input and output, which --stdio says too. For each document that the
+editor has open it says what check finds, read at the place that the first line of the
+document says and at the place of `cotl run` where it says none; it offers the fix of
+a finding; it says what each word is, as semantic tokens; and it answers hover and
+completion.",
+    ),
+    (
+        "help",
+        "cotl help [COMMAND]",
+        "help prints the usage of the tool, or of one command. So do --help and -h, alone or
+behind a command, help and version among them.",
+    ),
+    (
+        "version",
+        "cotl version",
+        "version prints the version of the tool, and so do --version and -V. describe prints
+the version of the language.",
+    ),
+];
+
+/// What holds for every command, at the end of the usage.
+const FOR_ALL: &str = "\
+An option stands before the files or after them, and in run before the file. Its
+value is the next word, whatever that begins with, or stands behind = in the same
+word, as --place=FILE. An option of one value is given once. A word of one dash and
+more is no file: a file of that name is written ./-name, and in check, effects, try
+and fmt every word after -- is a file. In serve the words after -- are the source, a
+program with its own words. A word that a command does not take ends the command
+before it reads or writes a file.
+
+With --json, check, effects, try and describe print lines of JSON, each an object with
+kind. The last line is a summary with the counts of the lines before it, or an error
+with code and message where the command could not do what it was asked, and nothing is
+said on the standard error then. A wrong use is such a line where --json is written
+among the options.
+
+The status is 0, and 1 where the answer of a command is no: check found an error, fmt
+--check a file that is not in the layout, and try a rule that would not be set off or
+an action that would fail. serve ends with 1 where its source did not end as done. It
+is 2 where a command could not do what it was asked: a wrong use, a file that cannot
+be read or written, and a file with an error that effects, try, fmt, run or serve was
+to read. A script that run starts ends with its own status. A reader of the output
+that goes away ends what is printed and nothing else: the files are written and the
+status is the same.";
+
+/// The lines of the use of commands, as the usage has them: `usage: ` before the
+/// first, and each other line as far in.
+fn used<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let lines: Vec<&str> = lines.flat_map(str::lines).collect();
+    format!("usage: {}", lines.join("\n       "))
+}
+
+/// The whole usage: the lines of every command, what each does, and what holds for
+/// all of them.
+fn usage() -> String {
+    let does: Vec<&str> = COMMANDS.iter().map(|(_, _, does)| *does).collect();
+    format!(
+        "{}\n\n{}\n\n{FOR_ALL}",
+        used(COMMANDS.iter().map(|(_, lines, _)| *lines)),
+        does.join("\n\n")
+    )
+}
+
+/// `cotl help [COMMAND]`, and the `--help` of a command: the usage on the standard
+/// output, whole or of the one command.
+fn help(command: Option<&str>) -> Result<ExitCode, Failed> {
+    let Some(name) = command else {
+        return printed(vec![usage()]);
+    };
+    match COMMANDS.iter().find(|(command, ..)| *command == name) {
+        Some((_, lines, does)) => {
+            printed(vec![format!("{}\n\n{does}", used(std::iter::once(*lines)))])
+        }
+        None => Err(Failed::wrong(
+            "help",
+            format!("no command is named `{name}`"),
+        )),
+    }
+}
+
+/// What the tool says of a use that failed, on the standard error: the sentence, and
+/// under a wrong use of a command the lines of that command's use.
+fn said_of(failed: &Failed) -> String {
+    let sentence = failed.sentence();
+    match failed {
+        Failed::Use(name, _) => match COMMANDS.iter().find(|(command, ..)| command == name) {
+            Some((_, lines, _)) => format!(
+                "{sentence}\n{}\n`cotl help {name}` says what the command does.",
+                used(std::iter::once(*lines))
+            ),
+            None => format!(
+                "{sentence}\n{}\n`cotl help` says what each command does.",
+                used(COMMANDS.iter().map(|(_, lines, _)| *lines))
+            ),
+        },
+        Failed::Other(_) => sentence,
+    }
+}
+
+/// The pages of the guide, in the order in which `cotl guide` prints them: the
+/// language, the two hosts, and how a script of another language is moved. They are
+/// part of the program, so a page says what this version takes, and the tests of the
+/// tool hold each example of a page, and each name that it lists, against the tool.
+const GUIDE: [(&str, &str); 4] = [
+    ("language", include_str!("../guide/language.md")),
+    ("run", include_str!("../guide/run.md")),
+    ("serve", include_str!("../guide/serve.md")),
+    ("moving", include_str!("../guide/moving.md")),
+];
+
+/// The names of the places that the tool carries: that of `cotl run`, and that of
+/// `cotl serve`.
+const RUN: &str = "run";
+const SERVE: &str = "serve";
+
+/// The exit status for a wrong use of the tool, and for a file that cannot be read.
+const USE: u8 = 2;
+
+/// The version of the tool.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The commands that print lines of JSON on the standard output with `--json`: what
+/// such a command says of a use that failed is a line too, the last.
+const LINES_OF_JSON: [&str; 4] = ["check", "effects", "try", "describe"];
+
+fn main() -> ExitCode {
+    // The words as they were written. One that is no UTF-8 names nothing that the
+    // tool reads, and is read here only to tell which command was meant.
+    let written: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let whole = written.iter().all(|word| word.to_str().is_some());
+    let arguments: Vec<String> = written
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let Some((command, rest)) = arguments.split_first() else {
+        // No word at all is the usage alone.
+        eprintln!("{}", usage());
+        return ExitCode::from(USE);
+    };
+    // Whether the command read `--json` among its words.
+    let asked = Cell::new(false);
+    let done = match command.as_str() {
+        _ if !whole => Err(Failed::Other("cotl: an argument is not UTF-8".to_owned())),
+        "run" => run(rest),
+        "serve" => serve(rest),
+        "check" => check(rest, &asked),
+        "effects" => effects(rest, &asked),
+        "try" => tried(rest, &asked),
+        "describe" => describe(rest, &asked),
+        "guide" => guide(rest),
+        "fmt" => fmt(rest),
+        "lsp" => lsp::lsp(rest),
+        "help" | "--help" | "-h" => match rest {
+            [] => help(None),
+            [word] if word == "--help" || word == "-h" => help(Some("help")),
+            [command] => help(Some(command.as_str())),
+            _ => Err(Failed::wrong("help", "one command at a time")),
+        },
+        "version" | "--version" | "-V" => match rest {
+            [] => printed(vec![format!("cotl {VERSION}")]),
+            [word] if word == "--help" || word == "-h" => help(Some("version")),
+            _ => Err(Failed::wrong("version", "takes no word")),
+        },
+        other => Err(Failed::wrong("", format!("no command is named `{other}`"))),
+    };
+    let failed = match done {
+        Ok(status) => return status,
+        Err(failed) => failed,
+    };
+    // What a command says of a use that failed is a line of JSON where it read
+    // `--json`. A command that ends at a word that it does not take has not read the
+    // words behind that word, so of a wrong use a `--json` that is written among the
+    // options counts too, and so it does where a word is no UTF-8 and no command read
+    // the words.
+    let written = || {
+        rest.iter()
+            .take_while(|word| *word != "--")
+            .any(|word| word == "--json" || word.starts_with("--json="))
+    };
+    let json = asked.get()
+        || ((!whole || matches!(failed, Failed::Use(..)))
+            && LINES_OF_JSON.contains(&command.as_str())
+            && written());
+    if json {
+        let text = |text: &str| as_json(&Value::text(text));
+        let _ = writeln!(
+            std::io::stdout(),
+            "{{\"kind\": \"error\", \"code\": {}, \"message\": {}}}",
+            text(failed.code()),
+            text(&failed.sentence())
+        );
+    } else {
+        eprintln!("{}", said_of(&failed));
+    }
+    ExitCode::from(USE)
+}
+
+/// The text of a file, or why it cannot be had.
+fn text_of(path: &str) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("cotl: {path}: {error}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("cotl: {path}: the file is not UTF-8"))
+}
+
+/// The place that is named with its packs, or the place `run` where neither is named
+/// or the place is named so. The place `serve` has the pack of a source beside its
+/// own: the event of a plain source, by its name, or the one pack that is named.
+fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result<Host, String> {
+    // The host of rules: its place by its name, or the file of a place with the
+    // name of the lines of a source, as `cotl serve --place FILE --lines NAME` has it.
+    if place == Some(SERVE) || (lines.is_some() && place != Some(RUN)) {
+        let source = match (lines, packs) {
+            (None, []) => None,
+            (Some(name), []) => Some(
+                cotl_run::lines_pack(name).map_err(|why| format!("cotl: --lines {name}: {why}"))?,
+            ),
+            (None, [path]) => Some(
+                Pack::from_json(&text_of(path)?)
+                    .map_err(|error| format!("cotl: {path}: {error}"))?,
+            ),
+            _ => {
+                return Err(format!(
+                    "cotl: the place `{SERVE}` takes one source: the event of --lines, or the one pack of --pack"
+                ));
+            }
+        };
+        let (written, of) = match place {
+            Some(path) if path != SERVE => (Some(text_of(path)?), path.to_owned()),
+            _ => (None, format!("the place `{SERVE}`")),
+        };
+        // A file is read as `cotl serve --state` reads it: whether the host is given
+        // a folder to keep in is a matter of its start, and none of the file.
+        return cotl_run::host_of_rules(written.as_deref(), source.as_ref(), true)
+            .map_err(|why| format!("cotl: {of}: {why}"));
+    }
+    if lines.is_some() {
+        return Err(format!(
+            "cotl: --lines names the events of a source of `cotl serve`, and the place `{RUN}` takes none"
+        ));
+    }
+    if place.is_none_or(|place| place == RUN) {
+        if packs.is_empty() {
+            return Ok(cotl_run::host());
+        }
+        if place.is_some() {
+            return Err(format!(
+                "cotl: the place `{RUN}` has its own packs, and takes no --pack"
+            ));
+        }
+    }
+    let mut read = Vec::new();
+    for path in packs {
+        let pack =
+            Pack::from_json(&text_of(path)?).map_err(|error| format!("cotl: {path}: {error}"))?;
+        read.push(pack);
+    }
+    // A place with no pack named beside it is a place of this tool, as `cotl run
+    // --place` takes one: its packs are those of `cotl run`.
+    if packs.is_empty() {
+        read = cotl_run::packs();
+    }
+    let place = match place {
+        Some(path) => {
+            let text = text_of(path)?;
+            let place =
+                Place::from_json(&text).map_err(|error| format!("cotl: {path}: {error}"))?;
+            // The file of a place that mounts more than the one pack that is named
+            // is a place of `cotl serve`, and the pack is that of its source: as
+            // `cotl serve --place FILE --pack FILE` takes the two.
+            if let [source] = read.as_slice()
+                && !packs.is_empty()
+                && place.packs().iter().any(|name| name != source.name())
+            {
+                return cotl_run::host_of_rules(Some(&text), Some(source), true)
+                    .map_err(|why| format!("cotl: {path}: {why}"));
+            }
+            place
+        }
+        None => {
+            // A place that takes everything, so that what is found is of the packs alone.
+            let names: Vec<String> = read
+                .iter()
+                .map(|pack| format!("\"{}\"", pack.name()))
+                .collect();
+            let place = format!(
+                "{{\"place\": \"check\", \"level\": 3, \"packs\": [{}], \"keeps\": true}}",
+                names.join(", ")
+            );
+            Place::from_json(&place).map_err(|error| format!("cotl: {error}"))?
+        }
+    };
+    Host::new(place, read).map_err(|error| format!("cotl: {error}"))
+}
+
+/// What a command line says of where the files are read: a place by the name of one
+/// that this tool has, or by its file, the packs, and the name of the lines of a source.
+fn told_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Told {
+    let named = |place: &str| {
+        if place == RUN || place == SERVE {
+            Named::Name(place.to_owned())
+        } else {
+            Named::File(place.to_owned())
+        }
+    };
+    Told {
+        place: place.map(named),
+        packs: packs.to_vec(),
+        lines: lines.map(str::to_owned),
+    }
+}
+
+/// The host of a file that says its place in its first line (RFC 0017, "The language:
+/// a file that says its place"): the place of that line, with what the command line
+/// says beside it. A file without the line has none of its own, and is read where the
+/// command line says. A line that says otherwise than the command line, or that names
+/// what this tool cannot take, is a finding of the file, and the file is not read.
+fn host_said(file: &str, source: &str, told: &Told) -> Result<Option<Host>, Box<Finding>> {
+    host_said_by(file, source, told, host_of)
+}
+
+/// [`host_said`], with the host built by `build` from the packs, the place and the
+/// lines that are named: [`host_of`], or what stands for it where a host is kept.
+fn host_said_by<H>(
+    file: &str,
+    source: &str,
+    told: &Told,
+    build: impl FnOnce(&[String], Option<&str>, Option<&str>) -> Result<H, String>,
+) -> Result<Option<H>, Box<Finding>> {
+    let Some(said) = cotl_core::said(source) else {
+        return Ok(None);
+    };
+    let both = cotl_run::agreed(Path::new(file), &said, told)?;
+    let place = match &both.place {
+        Some(Named::Name(name)) if name == RUN || name == SERVE => Some(name.clone()),
+        Some(Named::Name(_)) => {
+            let finding = cotl_run::no_such_place(&said, "this tool", &[RUN, SERVE]);
+            return Err(Box::new(finding));
+        }
+        // A file that is named as one of the two places are is still a file.
+        Some(Named::File(path)) if path == RUN || path == SERVE => Some(format!("./{path}")),
+        Some(Named::File(path)) => Some(path.clone()),
+        None => None,
+    };
+    let beside = said.packs.first().or(said.lines.as_ref());
+    let source_of = both.packs.len() + usize::from(both.lines.is_some());
+    if place.as_deref() == Some(RUN) && source_of > 0 {
+        let message = "a script is read at the place `run`, which has its own packs and no source";
+        let part = beside.unwrap_or(&said.line);
+        return Err(Box::new(part.error(Code::NotHere, message)));
+    }
+    if place.as_deref() == Some(SERVE) && source_of > 1 {
+        let message = "a host of rules takes one source: the lines of a program, or the one pack that it gives";
+        let part = said.lines.as_ref().or(said.packs.last());
+        return Err(Box::new(
+            part.unwrap_or(&said.line).error(Code::NotHere, message),
+        ));
+    }
+    match build(&both.packs, place.as_deref(), both.lines.as_deref()) {
+        Ok(host) => Ok(Some(host)),
+        // What the line names cannot be taken. The message is the one of a command
+        // line that names the same, without the name of the tool and the usage, and
+        // it stands at the pack that it is about, or at the place.
+        Err(message) => {
+            let message = message.lines().next().unwrap_or_default();
+            let message = ["cotl check: ", "cotl: "]
+                .iter()
+                .find_map(|head| message.strip_prefix(head))
+                .unwrap_or(message);
+            let of_pack = said
+                .packs
+                .iter()
+                .zip(&both.packs)
+                .find(|(_, path)| message.starts_with(&format!("{path}: ")));
+            let of_place = match (&said.place, &place) {
+                (cotl_core::SaidPlace::File(part), Some(path)) => message
+                    .strip_prefix(&format!("{path}: "))
+                    .map(|why| (part, why)),
+                _ => None,
+            };
+            let finding = match (of_pack, of_place) {
+                (Some((part, path)), _) => part.error(
+                    Code::NotHere,
+                    format!(
+                        "the file `{}` cannot be taken as a pack: {}",
+                        part.text,
+                        &message[path.len() + 2..]
+                    ),
+                ),
+                (None, Some((part, why))) => part.error(
+                    Code::NotHere,
+                    format!("the file `{}` cannot be taken as a place: {why}", part.text),
+                ),
+                (None, None) => said.place.part().error(Code::NotHere, message),
+            };
+            Err(Box::new(finding))
+        }
+    }
+}
+
+/// What `--assume NAME=VALUE` gives: the name, and the value as a file writes one. A
+/// word that is no such value is refused, and is not taken for a text: `True` for
+/// `true` would be assumed without a word otherwise. What is said of a word without
+/// quotes shows how a text is written inside the quotes of a shell.
+fn assumed<'a>(words: &mut Words<'a>, behind: Option<&'a str>) -> Result<(&'a str, Value), Failed> {
+    let word = words.value("--assume", behind, "NAME=VALUE")?;
+    let Some((name, written)) = word.split_once('=').filter(|(name, _)| !name.is_empty()) else {
+        return Err(words.wrong("--assume takes NAME=VALUE"));
+    };
+    match cotl_core::read_value(written) {
+        Ok(value) => Ok((name, value)),
+        Err(error) if written.contains(['"', '\'']) => {
+            Err(words.wrong(format!("--assume {name}: {error}")))
+        }
+        Err(error) => Err(words.wrong(format!(
+            "--assume {name}: {error}: VALUE is written as a file writes a value, and a text \
+             stands in quotes, as --assume {name}='\"{written}\"'"
+        ))),
+    }
+}
+
+/// `cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+/// [--parallel threads|processes|turns] FILE [WORD …]`: the options stand before the
+/// file, and every word after it is the script's. `cotl run --serve` is what the tool
+/// starts for `--parallel processes`, and is no command for a person.
+fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
+    let mut options = Options::default();
+    let mut words = Words::new("run", arguments);
+    let file = loop {
+        match words.word()? {
+            Some(Word::Option("--help", _)) => return help(Some("run")),
+            Some(Word::Option("--trace", behind)) => {
+                words.alone("--trace", behind)?;
+                options.trace = true;
+            }
+            Some(Word::Option("--dry", behind)) => {
+                words.alone("--dry", behind)?;
+                options.dry = true;
+            }
+            Some(Word::Option("--assume", behind)) => {
+                let (name, value) = assumed(&mut words, behind)?;
+                if options.assume.iter().any(|(given, _)| given == name) {
+                    return Err(words.wrong(format!("--assume {name} is given twice")));
+                }
+                options.assume.push((name.to_owned(), value));
+            }
+            Some(Word::Option("--serve", None)) => {
+                return Ok(ExitCode::from(cotl_run::serve_process()));
+            }
+            Some(Word::Option("--parallel", behind)) => {
+                let takes = "threads, processes or turns";
+                let named = words.once("--parallel", behind, takes)?;
+                let Some(parallel) = Parallel::named(named) else {
+                    return Err(words.wrong(format!("--parallel takes {takes}")));
+                };
+                options.parallel = parallel;
+            }
+            Some(Word::Option("--place", behind)) => {
+                let path = words.once("--place", behind, "the file of a place")?;
+                options.place = Some(path.to_owned());
+            }
+            Some(Word::Option(name, _)) => {
+                return Err(words.wrong(format!(
+                    "no option {name} stands before the file: a word for the script \
+                     stands after the file"
+                )));
+            }
+            Some(Word::Input) => return Err(words.no_input()),
+            Some(Word::Plain(file)) => break file,
+            None => return Err(words.wrong("no file is named")),
+        }
+    };
+    if !options.dry && !options.assume.is_empty() {
+        return Err(words.wrong("--assume says what a run with --dry assumes"));
+    }
+    let script: Vec<String> = words.rest().cloned().collect();
+    Ok(ExitCode::from(cotl_run::run(options, file, &script)))
+}
+
+/// `cotl serve [--trace] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [--
+/// PROGRAM [ARGUMENT …]]`: an option stands before the files or after them, and
+/// before `--`; what follows `--` is the source, a program with its arguments. The
+/// reader of the words finds that `--`, so a `--` that is the value of an option is
+/// none.
+fn serve(arguments: &[String]) -> Result<ExitCode, Failed> {
+    let mut options = Serve::default();
+    let mut files = Vec::new();
+    // The source: the program that stands after `--`, with its arguments.
+    let mut source: &[String] = &[];
+    let mut words = Words::new("serve", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            // The first word after `--` is the program, and every word behind it is
+            // the program's own.
+            _ if words.ended() => {
+                source = &arguments[arguments.len() - words.left().len() - 1..];
+                break;
+            }
+            Word::Option("--help", _) => return help(Some("serve")),
+            Word::Option("--trace", behind) => {
+                words.alone("--trace", behind)?;
+                options.trace = true;
+            }
+            Word::Option("--dry", behind) => {
+                words.alone("--dry", behind)?;
+                options.dry = true;
+            }
+            Word::Option("--json", behind) => {
+                words.alone("--json", behind)?;
+                options.json = true;
+            }
+            Word::Option("--lines", behind) => {
+                let takes = "the name of the events of the source";
+                options.lines = Some(words.once("--lines", behind, takes)?.to_owned());
+            }
+            Word::Option("--place", behind) => {
+                let path = words.once("--place", behind, "the file of a place")?;
+                options.place = Some(path.to_owned());
+            }
+            Word::Option("--pack", behind) => {
+                let takes = "the file of the pack of the source";
+                options.pack = Some(words.once("--pack", behind, takes)?.to_owned());
+            }
+            Word::Option("--state", behind) => {
+                let takes = "the folder in which the host keeps";
+                options.state = Some(words.once("--state", behind, takes)?.to_owned());
+            }
+            Word::Option(name, _) => return Err(words.no_option(name)),
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(file) => files.push(file.to_owned()),
+        }
+    }
+    if words.ended() && source.is_empty() {
+        return Err(words.wrong("a program stands after `--`"));
+    }
+    if files.is_empty() {
+        return Err(words.wrong("no file is named"));
+    }
+    Ok(ExitCode::from(cotl_run::serve(&options, &files, source)))
+}
+
+/// What `check`, `effects` and `try` take alike: where the files are read, and
+/// whether what is printed is lines of JSON.
+struct Reading<'j> {
+    /// Whether what is printed is lines of JSON. The caller of the command holds it,
+    /// for what is said of a use that failed.
+    json: &'j Cell<bool>,
+    packs: Vec<String>,
+    place: Option<String>,
+    lines: Option<String>,
+}
+
+impl<'j> Reading<'j> {
+    fn new(json: &'j Cell<bool>) -> Self {
+        Self {
+            json,
+            packs: Vec::new(),
+            place: None,
+            lines: None,
+        }
+    }
+
+    /// Takes an option that the three commands have alike. `false` for another.
+    fn takes<'a>(
+        &mut self,
+        words: &mut Words<'a>,
+        name: &'a str,
+        behind: Option<&'a str>,
+    ) -> Result<bool, Failed> {
+        match name {
+            "--json" => {
+                words.alone(name, behind)?;
+                self.json.set(true);
+            }
+            "--lines" => {
+                let takes = "the name of the events of a source";
+                self.lines = Some(words.once(name, behind, takes)?.to_owned());
+            }
+            // One pack for each time that the option is given.
+            "--pack" => {
+                let path = words.value(name, behind, "the file of a pack")?;
+                self.packs.push(path.to_owned());
+            }
+            "--place" => {
+                let takes = "the file of a place, or `run` or `serve`";
+                self.place = Some(words.once(name, behind, takes)?.to_owned());
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The host that the options name.
+    fn host(&self) -> Result<Host, Failed> {
+        let host = host_of(&self.packs, self.place.as_deref(), self.lines.as_deref())?;
+        Ok(host)
+    }
+
+    /// What the options say of where the files are read.
+    fn told(&self) -> Told {
+        told_of(&self.packs, self.place.as_deref(), self.lines.as_deref())
+    }
+}
+
+/// The text of each file, in their order: every file is read before a line is
+/// printed and before a file is written, so one that cannot be read ends the command
+/// with nothing done.
+fn sources_of(files: &[&str]) -> Result<Vec<String>, Failed> {
+    let sources = files.iter().map(|file| text_of(file));
+    Ok(sources.collect::<Result<Vec<String>, String>>()?)
+}
+
+/// How many times `cotl check --fix` reads a file again after it put fixes in. A fix
+/// may show what stood behind an error, so one reading is not enough; and a fix that
+/// brought its own finding back would otherwise go on without end.
+const FIX_ROUNDS: usize = 8;
+
+/// Writes a file whole: a new file beside it, with the same permissions, which then
+/// takes its name, so that no reader finds half a file. A link is followed. What is no
+/// plain file is not written: a pipe or a device has no file beside it to take its name.
+fn rewrite(path: &str, text: &str) -> std::io::Result<()> {
+    let target = std::fs::canonicalize(path)?;
+    let about = std::fs::metadata(&target)?;
+    if !about.is_file() {
+        return Err(std::io::Error::other(
+            "it is no plain file, and is not written",
+        ));
+    }
+    let tail = format!(".fix-{}", std::process::id());
+    // The name of a file has 255 bytes at the most, and this one is the file's with
+    // more around it.
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let mut kept = name.len().min(254usize.saturating_sub(tail.len()));
+    while !name.is_char_boundary(kept) {
+        kept -= 1;
+    }
+    let beside = target.with_file_name(format!(".{}{tail}", &name[..kept]));
+    // A file of that name that is there already is somebody else's, and stays.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&beside)?;
+    let written = (|| {
+        file.set_permissions(about.permissions())?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&beside, &target)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
+/// What `cotl fmt` says of a text that could not be laid out for a fault of the tool.
+fn fault(file: &str) -> String {
+    format!(
+        "cotl fmt: {file}: what was written anew did not read as the file reads: this is a \
+         fault of cotl, and the file is left as it is"
+    )
+}
+
+/// What `cotl fmt` prints of a text that is left as it is for what it is: the errors
+/// of the grammar, as `check` shows them, or that its layout is over the limit of a
+/// file. A fault of the tool is no such thing, and is what the tool says of itself.
+fn left_as_it_is(file: &str, why: NotLaidOut) -> Result<Vec<String>, String> {
+    match why {
+        NotLaidOut::Refused(errors) => {
+            let lines = errors.iter().map(|finding| shown(file, finding));
+            Ok(lines.collect())
+        }
+        NotLaidOut::TooLong => Ok(vec![format!(
+            "{file}: error: the layout of the file is over the limit of {FILE_LIMIT} bytes: \
+             its lines stand many levels in"
+        )]),
+        NotLaidOut::Fault => Err(fault(file)),
+    }
+}
+
+/// What `cotl fmt` did with one file.
+enum Laid {
+    /// The file is in the layout.
+    Same,
+    /// It was written anew; with `--check`, it would be.
+    Changed,
+    /// It is left as it is, with what is printed of it.
+    Left(Vec<String>),
+}
+
+fn fmt_file(file: &str, check: bool) -> Result<Laid, String> {
+    let source = text_of(file)?;
+    match cotl_core::laid_out(&source) {
+        Ok(anew) if anew == source => Ok(Laid::Same),
+        Ok(_) if check => Ok(Laid::Changed),
+        Ok(anew) => {
+            rewrite(file, &anew).map_err(|error| format!("cotl: {file}: {error}"))?;
+            Ok(Laid::Changed)
+        }
+        Err(why) => left_as_it_is(file, why).map(Laid::Left),
+    }
+}
+
+/// The standard output of a command, which goes on when nobody reads what it prints:
+/// a reader that has gone away ends what is printed, and nothing else. The files are
+/// written all the same, and the status is the one that the command would end with.
+struct Printed {
+    /// The command, for what is said of an output that cannot be written.
+    command: &'static str,
+    out: std::io::StdoutLock<'static>,
+    /// Why nothing more is printed.
+    ended: Option<std::io::ErrorKind>,
+}
+
+impl Printed {
+    fn new(command: &'static str) -> Self {
+        Self {
+            command,
+            out: std::io::stdout().lock(),
+            ended: None,
+        }
+    }
+
+    fn line(&mut self, line: &str) {
+        if self.ended.is_some() {
+            return;
+        }
+        if let Err(error) = writeln!(self.out, "{line}") {
+            // A reader that has gone away ends the output, and nothing is wrong with
+            // that. Anything else is said, on the standard error also where the lines
+            // are JSON: the standard output is what cannot be written.
+            if error.kind() != std::io::ErrorKind::BrokenPipe {
+                let tool = if self.command.is_empty() { "" } else { " " };
+                eprintln!("cotl{tool}{}: the standard output: {error}", self.command);
+            }
+            self.ended = Some(error.kind());
+        }
+    }
+
+    /// The status of a run that ended with `status` otherwise: the same where a reader
+    /// went away, and 2 where the output could not be written.
+    fn status(&self, status: u8) -> u8 {
+        match self.ended {
+            None | Some(std::io::ErrorKind::BrokenPipe) => status,
+            Some(_) => USE,
+        }
+    }
+}
+
+/// `cotl fmt [--check] FILE … | -`: each file in the one layout of the language
+/// (RFC 0021).
+fn fmt(arguments: &[String]) -> Result<ExitCode, Failed> {
+    let (mut check, mut input) = (false, false);
+    let mut files = Vec::new();
+    let mut words = Words::new("fmt", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("fmt")),
+            Word::Option("--check", behind) => {
+                words.alone("--check", behind)?;
+                check = true;
+            }
+            Word::Option(name, _) => return Err(words.no_option(name)),
+            Word::Input => input = true,
+            Word::Plain(file) => files.push(file),
+        }
+    }
+    if input {
+        if !files.is_empty() {
+            return Err(words.wrong("`-` is the standard input, and stands for all the files"));
+        }
+        return Ok(fmt_input(check)?);
+    }
+    if files.is_empty() {
+        return Err(words.wrong("no file is named"));
+    }
+    let (mut changed, mut left, mut failed) = (0usize, 0usize, 0usize);
+    let mut printed = Printed::new("fmt");
+    // A file that cannot be read or written, or that shows a fault of the tool, is said
+    // at once, and the files after it are still laid out.
+    for file in &files {
+        match fmt_file(file, check) {
+            Ok(Laid::Same) => {}
+            Ok(Laid::Changed) if check => {
+                changed += 1;
+                printed.line(&format!("{file}: not in the layout"));
+            }
+            Ok(Laid::Changed) => {
+                changed += 1;
+                printed.line(&format!("{file}: laid out"));
+            }
+            Ok(Laid::Left(lines)) => {
+                left += 1;
+                for line in lines {
+                    printed.line(&line);
+                }
+            }
+            Err(why) => {
+                failed += 1;
+                eprintln!("{why}");
+            }
+        }
+    }
+    let count = if files.len() == 1 {
+        "1 file".to_owned()
+    } else {
+        format!("{} files", files.len())
+    };
+    let what = if check {
+        "not in the layout"
+    } else {
+        "laid out"
+    };
+    let parts = [(changed, what), (left, "with errors"), (failed, "failed")];
+    let parts: Vec<String> = parts
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    if parts.is_empty() {
+        printed.line(&format!("ok: {count}"));
+    } else {
+        printed.line(&format!("{count}: {}", parts.join(", ")));
+    }
+    // A file that is left for its errors was not laid out: the command could not do
+    // what it was asked, as with a file that it cannot read.
+    let status = if failed > 0 || left > 0 {
+        USE
+    } else {
+        u8::from(check && changed > 0)
+    };
+    Ok(ExitCode::from(printed.status(status)))
+}
+
+/// `cotl fmt -`: the standard input in the layout, on the standard output. What is
+/// said of it goes to the standard error, so that the output is the text or nothing.
+fn fmt_input(check: bool) -> Result<ExitCode, String> {
+    let mut source = String::new();
+    std::io::stdin()
+        .read_to_string(&mut source)
+        .map_err(|error| format!("cotl fmt: the standard input: {error}"))?;
+    match cotl_core::laid_out(&source) {
+        Ok(anew) if check => {
+            if anew == source {
+                return Ok(ExitCode::SUCCESS);
+            }
+            eprintln!("-: not in the layout");
+            Ok(ExitCode::from(1))
+        }
+        Ok(anew) => {
+            let mut out = std::io::stdout().lock();
+            match out.write_all(anew.as_bytes()).and_then(|()| out.flush()) {
+                Ok(()) => Ok(ExitCode::SUCCESS),
+                // A reader that has gone away has what it wanted.
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(error) => Err(format!("cotl fmt: the standard output: {error}")),
+            }
+        }
+        Err(why) => {
+            for line in left_as_it_is("-", why)? {
+                eprintln!("{line}");
+            }
+            Ok(ExitCode::from(USE))
+        }
+    }
+}
+
+/// The line of a finding whose fix `cotl check --fix` put in: as the finding is
+/// shown, with `fixed` where its level stands.
+fn shown_fixed(file: &str, finding: &Finding) -> String {
+    let line = shown(file, finding);
+    let head = format!("{file}:{}:{}: ", finding.start.line, finding.start.column);
+    let rest = line
+        .get(head.len() + finding.level.as_str().len()..)
+        .unwrap_or_default();
+    format!("{head}fixed{rest}")
+}
+
+/// `cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`
+fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
+    let mut reading = Reading::new(asked);
+    let mut fix = false;
+    let mut files = Vec::new();
+    let mut words = Words::new("check", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("check")),
+            Word::Option("--fix", behind) => {
+                words.alone("--fix", behind)?;
+                fix = true;
+            }
+            Word::Option(name, behind) => {
+                if !reading.takes(&mut words, name, behind)? {
+                    return Err(words.no_option(name));
+                }
+            }
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(file) => files.push(file),
+        }
+    }
+    if files.is_empty() {
+        return Err(words.wrong("no file is named"));
+    }
+    // A file that is named twice is one file: every file is read before one is
+    // written, so the second reading would be of the text before its fixes.
+    let mut named = std::collections::HashSet::new();
+    files.retain(|file| named.insert(std::fs::canonicalize(file).unwrap_or_else(|_| file.into())));
+    let json = reading.json.get();
+    let host = reading.host()?;
+    let told = reading.told();
+    let sources = sources_of(&files)?;
+    let (mut errors, mut warnings, mut fixed) = (0usize, 0usize, 0usize);
+    let mut out = Printed::new("check");
+    for (file, mut source) in files.iter().copied().zip(sources) {
+        let known = Disk::known_as(Path::new(file));
+        // A file is read at the place that its first line says, and where it says
+        // none, at that of the command line.
+        let read = |source: &str| match host_said(file, source, &told) {
+            Ok(Some(own)) => cotl_core::check_file(&known, source, &own, &mut Disk),
+            Ok(None) => cotl_core::check_file(&known, source, &host, &mut Disk),
+            Err(finding) => vec![*finding],
+        };
+        let mut found = read(&source);
+        // With --fix, the fixes of the errors are put in and the text is read again,
+        // until a reading has no error with a fix; the file is written once, after.
+        let mut put_in = Vec::new();
+        for _ in 0..if fix { FIX_ROUNDS } else { 0 } {
+            let with_fix: Vec<&Finding> = found.iter().filter(|one| one.is_error()).collect();
+            let (text, done) = Finding::fixed_all(&source, &with_fix);
+            if done.is_empty() {
+                break;
+            }
+            put_in.extend(done.into_iter().cloned());
+            source = text;
+            found = read(&source);
+        }
+        if !put_in.is_empty() {
+            rewrite(file, &source).map_err(|error| format!("cotl: {file}: {error}"))?;
+        }
+        fixed += put_in.len();
+        for finding in &put_in {
+            let line = if json {
+                let line = finding.to_json(file);
+                format!("{}, \"fixed\": true}}", line.trim_end_matches('}'))
+            } else {
+                shown_fixed(file, finding)
+            };
+            out.line(&line);
+        }
+        for finding in found {
+            if finding.is_error() {
+                errors += 1;
+            } else {
+                warnings += 1;
+            }
+            let line = if json {
+                finding.to_json(file)
+            } else {
+                shown(file, &finding)
+            };
+            out.line(&line);
+        }
+    }
+    if json {
+        // The last line counts the lines before it, and `fixed` where fixes were asked for.
+        let put_in = if fix {
+            format!(", \"fixed\": {fixed}")
+        } else {
+            String::new()
+        };
+        out.line(&format!(
+            "{{\"kind\": \"summary\", \"files\": {}, \"errors\": {errors}, \"warnings\": {warnings}{put_in}}}",
+            files.len()
+        ));
+    } else {
+        let files = if files.len() == 1 {
+            "1 file".to_owned()
+        } else {
+            format!("{} files", files.len())
+        };
+        let put_in = if fixed == 0 {
+            String::new()
+        } else {
+            format!(", {fixed} fixed")
+        };
+        if errors == 0 && warnings == 0 {
+            out.line(&format!("ok: {files}{put_in}"));
+        } else {
+            let count =
+                |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+            out.line(&format!(
+                "{files}: {}, {}{put_in}",
+                count(errors, "error"),
+                count(warnings, "warning")
+            ));
+        }
+    }
+    Ok(ExitCode::from(out.status(u8::from(errors > 0))))
+}
+
+/// `cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`: lists
+/// each use of a name that has an effect, and uses nothing.
+fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
+    let mut reading = Reading::new(asked);
+    let mut files = Vec::new();
+    let mut words = Words::new("effects", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("effects")),
+            Word::Option(name, behind) => {
+                if !reading.takes(&mut words, name, behind)? {
+                    return Err(words.no_option(name));
+                }
+            }
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(file) => files.push(file),
+        }
+    }
+    if files.is_empty() {
+        return Err(words.wrong("no file is named"));
+    }
+    let json = reading.json.get();
+    let of_told = reading.host()?;
+    let told = reading.told();
+    let sources = sources_of(&files)?;
+    let mut out = Printed::new("effects");
+    let text = |text: &str| as_json(&Value::text(text));
+    // What the last line of JSON counts: the uses that are listed, and the errors of
+    // the files that have no list.
+    let (mut listed, mut errors) = (0usize, 0usize);
+    let mut status = 0;
+    for (file, source) in files.iter().copied().zip(&sources) {
+        let known = Disk::known_as(Path::new(file));
+        // The file's own place, where its first line says one.
+        let own = host_said(file, source, &told).map_err(|finding| vec![*finding]);
+        let loaded = own.and_then(|own| {
+            let host = own.unwrap_or_else(|| of_told.clone());
+            let loaded = cotl_core::load(&known, source, &host, &mut Disk)?;
+            Ok((loaded, host))
+        });
+        let (loaded, host) = match loaded {
+            Ok(loaded) => loaded,
+            Err(findings) => {
+                // A file with an error has no list: its findings stand in its place.
+                for finding in findings.iter().filter(|finding| finding.is_error()) {
+                    errors += 1;
+                    let line = if json {
+                        finding.to_json(file)
+                    } else {
+                        shown(file, finding)
+                    };
+                    out.line(&line);
+                }
+                status = USE;
+                continue;
+            }
+        };
+        for effect in loaded.effects(&host) {
+            listed += 1;
+            let told = if *effect.file == *known {
+                file
+            } else {
+                &*effect.file
+            };
+            let line = if json {
+                let texts = |texts: &[String]| {
+                    let texts: Vec<Value> = texts
+                        .iter()
+                        .map(|text| Value::text(text.as_str()))
+                        .collect();
+                    as_json(&Value::list(texts))
+                };
+                format!(
+                    "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}, \"with\": {}, \"computed\": {}{}{}}}",
+                    text(told),
+                    effect.line,
+                    text(&effect.within),
+                    text(&effect.name),
+                    texts(&effect.effect),
+                    as_json(&Value::Record(effect.with.clone())),
+                    texts(&effect.computed),
+                    if effect.deferred {
+                        ", \"deferred\": true"
+                    } else {
+                        ""
+                    },
+                    effect
+                        .times
+                        .map_or(String::new(), |times| format!(", \"times\": {times}"))
+                )
+            } else {
+                format!(
+                    "{told}:{}: {}: {}; in {}{}{}",
+                    effect.line,
+                    effect.effect.join(", "),
+                    host.written_use(&effect.name, &effect.with, &effect.computed),
+                    effect.within,
+                    effect
+                        .times
+                        .map_or(String::new(), |times| format!("; at most {times}")),
+                    if effect.deferred { "; deferred" } else { "" }
+                )
+            };
+            out.line(&line);
+        }
+    }
+    if json {
+        out.line(&format!(
+            "{{\"kind\": \"summary\", \"files\": {}, \"effects\": {listed}, \"errors\": {errors}}}",
+            files.len()
+        ));
+    }
+    Ok(ExitCode::from(out.status(status)))
+}
+
+/// A value as JSON writes it, on one line: nothing where that takes more than the
+/// tool writes of one value.
+fn json_most(value: &Value) -> Option<String> {
+    let json = cotl_core::function_named("json.text").expect("a function of the language");
+    // The line is the tool's, and no text of a file: it may be as long as the tool
+    // writes, and the writing ends there.
+    let limits = Limits {
+        text: cotl_run::WRITTEN as u64,
+        ..Limits::default()
+    };
+    let mut work = Work::new(None, limits);
+    match json.call(std::slice::from_ref(value), None, &Ahead(0), &mut work) {
+        Ok(Value::Text(text)) => Some(text.as_str().to_owned()),
+        _ => None,
+    }
+}
+
+/// A value that the text of a file wrote, as JSON writes it.
+fn as_json(value: &Value) -> String {
+    json_most(value).unwrap_or_else(|| "null".to_owned())
+}
+
+/// What `cotl try` says of a value that it does not write.
+fn too_long() -> String {
+    format!(
+        "cotl try: a value that takes more than {} MiB to write is not written",
+        cotl_run::WRITTEN >> 20
+    )
+}
+
+/// `cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME] [--event JSON]
+/// [--assume NAME=VALUE]… FILE:LINE`: works the rule or the action on that line out
+/// with what is assumed, and uses nothing.
+fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
+    let mut reading = Reading::new(asked);
+    let mut target = None;
+    let mut given = Record::default();
+    // The names that were given a value: each once.
+    let mut named: Vec<&str> = Vec::new();
+    let mut words = Words::new("try", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("try")),
+            Word::Option("--assume", behind) => {
+                let (name, value) = assumed(&mut words, behind)?;
+                if named.contains(&name) {
+                    return Err(words.wrong(format!("--assume {name} is given twice")));
+                }
+                named.push(name);
+                given.set(name.into(), value);
+            }
+            Word::Option("--event", behind) => {
+                let written = words.once("--event", behind, "the event, an object of JSON")?;
+                if named.contains(&"event") {
+                    return Err(words.wrong("the event is given by --event and by --assume"));
+                }
+                named.push("event");
+                given.set("event".into(), Value::Record(event_of(written)?));
+            }
+            Word::Option(name, behind) => {
+                if !reading.takes(&mut words, name, behind)? {
+                    return Err(words.no_option(name));
+                }
+            }
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(word) if target.is_none() => target = Some(word),
+            Word::Plain(_) => return Err(words.wrong("one FILE:LINE at a time")),
+        }
+    }
+    let line_of = |target: &str| {
+        let (file, line) = target.rsplit_once(':')?;
+        Some((file.to_owned(), line.parse::<u32>().ok()?))
+    };
+    let Some((file, line)) = target.and_then(line_of) else {
+        return Err(words.wrong("takes FILE:LINE, the line of a rule or of an action"));
+    };
+    let json = reading.json.get();
+    let of_told = reading.host()?;
+    let told = reading.told();
+    let source = text_of(&file)?;
+    let known = Disk::known_as(Path::new(&file));
+    let mut out = Printed::new("try");
+    // The file's own place, where its first line says one. What is worked out has a
+    // limit of units and of calls at every place.
+    let own = host_said(&file, &source, &told).map_err(|finding| vec![*finding]);
+    let loaded = own.and_then(|own| {
+        let host = own.unwrap_or(of_told).worked_out();
+        let loaded = cotl_core::load(&known, &source, &host, &mut Disk)?;
+        Ok((loaded, host))
+    });
+    let (loaded, host) = match loaded {
+        Ok(loaded) => loaded,
+        Err(findings) => {
+            for finding in findings.iter().filter(|finding| finding.is_error()) {
+                let line = if json {
+                    finding.to_json(&file)
+                } else {
+                    shown(&file, finding)
+                };
+                out.line(&line);
+            }
+            if json {
+                let errors = findings.iter().filter(|finding| finding.is_error());
+                out.line(&format!(
+                    "{{\"kind\": \"summary\", \"errors\": {}}}",
+                    errors.count()
+                ));
+            }
+            return Ok(ExitCode::from(out.status(USE)));
+        }
+    };
+    let Some(tried) = loaded.try_action(line, &given, &source, &host, &Ahead(0)) else {
+        return Err(Failed::Other(format!(
+            "cotl try: no rule and no action stands on line {line} of {file}"
+        )));
+    };
+    // The script by the name that the person wrote, and a file that it uses by its
+    // whole path.
+    let told = |name: &str| {
+        if name == known {
+            file.clone()
+        } else {
+            name.to_owned()
+        }
+    };
+    let text = |text: &str| as_json(&Value::text(text));
+    // Of a rule, whether it would be set off: a condition that fails does not hold.
+    if let Some(set_off) = &tried.set_off {
+        let line = match (set_off, json) {
+            (Ok(holds), true) => format!(
+                "{{\"kind\": \"rule\", \"rule\": {}, \"set_off\": {holds}}}",
+                text(&tried.action)
+            ),
+            (Err(failure), true) => format!(
+                "{{\"kind\": \"rule\", \"rule\": {}, \"set_off\": false, \"code\": {}, \"message\": {}}}",
+                text(&tried.action),
+                text(failure.code.as_str()),
+                text(&failure.message)
+            ),
+            (Ok(true), false) => format!("{}: set off", tried.action),
+            (Ok(false), false) => format!("{}: not set off", tried.action),
+            (Err(failure), false) => format!(
+                "{}: not set off: its condition fails with {}: {}",
+                tried.action,
+                failure.code.as_str(),
+                failure.message
+            ),
+        };
+        out.line(&line);
+        // Its condition, and what that read: what decided it.
+        if let Some(condition) = &tried.condition {
+            for line in condition_said(condition, matches!(set_off, Ok(true)), json)? {
+                out.line(&line);
+            }
+        }
+        if !matches!(set_off, Ok(true)) {
+            // A rule that is not set off makes no call.
+            if json {
+                out.line(&format!(
+                    "{{\"kind\": \"summary\", \"rule\": {}, \"calls\": 0}}",
+                    text(&tried.action)
+                ));
+            }
+            return Ok(ExitCode::from(out.status(1)));
+        }
+    }
+    for call in &tried.calls {
+        let line = if json {
+            let with = json_most(&Value::Record(call.args.clone())).ok_or_else(too_long)?;
+            format!(
+                "{{\"kind\": \"call\", \"do\": {}, \"with\": {with}, \"file\": {}, \"line\": {}{}}}",
+                text(&call.action),
+                text(&told(&call.at.file)),
+                call.at.line,
+                if call.deferred {
+                    ", \"deferred\": true"
+                } else {
+                    ""
+                }
+            )
+        } else {
+            let written = host.written_most(&call.action, &call.args, cotl_run::WRITTEN);
+            format!(
+                "{}:{}: {}",
+                told(&call.at.file),
+                call.at.line,
+                written.ok_or_else(too_long)?
+            )
+        };
+        out.line(&line);
+    }
+    // What the run would keep: each kept value of the file that it set, as it then is.
+    for (name, value) in &tried.kept {
+        let line = if json {
+            let value = json_most(value).ok_or_else(too_long)?;
+            format!(
+                "{{\"kind\": \"keeps\", \"name\": {}, \"value\": {value}}}",
+                text(name)
+            )
+        } else {
+            let mut written = format!("keeps {name} = ");
+            if !cotl_core::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+                return Err(too_long().into());
+            }
+            written
+        };
+        out.line(&line);
+    }
+    let (last, status) = match &tried.ended {
+        Ok(value) if json => {
+            let value = json_most(value).ok_or_else(too_long)?;
+            (format!("{{\"kind\": \"gives\", \"value\": {value}}}"), 0)
+        }
+        Ok(value) => {
+            let mut written = "gives ".to_owned();
+            if !cotl_core::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+                return Err(too_long().into());
+            }
+            (written, 0)
+        }
+        Err(failure) => {
+            let at = failure.at.as_ref().map(|at| (told(&at.file), at.line));
+            let line = if json {
+                let at = at.map_or(String::new(), |(file, line)| {
+                    format!(", \"file\": {}, \"line\": {line}", text(&file))
+                });
+                format!(
+                    "{{\"kind\": \"failure\", \"code\": {}, \"message\": {}{at}}}",
+                    text(failure.code.as_str()),
+                    text(&failure.message)
+                )
+            } else {
+                let at = at.map_or(String::new(), |(file, line)| format!("{file}:{line}: "));
+                format!("{at}{}: {}", failure.code.as_str(), failure.message)
+            };
+            (line, 1)
+        }
+    };
+    out.line(&last);
+    if json {
+        // What was tried, under the name of what it is.
+        let what = match tried.set_off {
+            Some(_) => "rule",
+            None => "action",
+        };
+        // Of a rule, the modifiers that would have waited, each with its time as a
+        // file writes it.
+        let mut waits = String::new();
+        for (name, time) in [("held", tried.held), ("every", tried.every)] {
+            if let Some(time) = time {
+                let mut written = String::new();
+                cotl_core::ops::write(&Value::Duration(time), &mut written);
+                waits.push_str(&format!(", \"{name}\": {}", text(&written)));
+            }
+        }
+        out.line(&format!(
+            "{{\"kind\": \"summary\", \"{what}\": {}, \"calls\": {}{waits}}}",
+            text(&tried.action),
+            tried.calls.len()
+        ));
+    }
+    // The status of a rule says whether it would be set off, however its run ends.
+    let status = if tried.set_off.is_some() { 0 } else { status };
+    Ok(ExitCode::from(out.status(status)))
+}
+
+/// The lines of a rule's condition in a trial: the condition as its file writes it,
+/// and each fact and each kept value that it read, with what that was.
+fn condition_said(
+    condition: &cotl_core::Condition,
+    holds: bool,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let text = |text: &str| as_json(&Value::text(text));
+    if json {
+        let mut line = format!(
+            "{{\"kind\": \"value\", \"when\": {}, \"holds\": {holds}, \"read\": {{",
+            text(&condition.said)
+        );
+        for (at, (name, value)) in condition.read.iter().enumerate() {
+            let value = json_most(value).ok_or_else(too_long)?;
+            let comma = if at == 0 { "" } else { ", " };
+            line.push_str(&format!("{comma}{}: {value}", text(name)));
+        }
+        line.push('}');
+        if condition.more > 0 {
+            line.push_str(&format!(", \"more\": {}", condition.more));
+        }
+        line.push('}');
+        return Ok(vec![line]);
+    }
+    let mut lines = vec![format!("when {}", condition.said)];
+    for (name, value) in &condition.read {
+        let mut written = format!("read {name} = ");
+        if !cotl_core::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+            return Err(too_long());
+        }
+        lines.push(written);
+    }
+    if condition.more > 0 {
+        lines.push(format!("read {} more", condition.more));
+    }
+    Ok(lines)
+}
+
+/// The event of `--event`: an object of JSON, as the record `event` of a rule.
+fn event_of(written: &str) -> Result<Record, Failed> {
+    let json = cotl_core::function_named("json.parse").expect("a function of the language");
+    let mut work = Work::new(None, Limits::default());
+    match json.call(&[Value::text(written)], None, &Ahead(0), &mut work) {
+        Ok(Value::Record(event)) => Ok(event),
+        Ok(_) => Err(Failed::wrong("try", "--event takes an object of JSON")),
+        Err(failure) => Err(Failed::wrong(
+            "try",
+            format!("--event: {}", failure.message),
+        )),
+    }
+}
+
+/// `cotl describe [--json] [function [NAME]]`, and `cotl describe [--json] place [NAME]`
+fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
+    let mut json = false;
+    let mut named = Vec::new();
+    let mut words = Words::new("describe", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("describe")),
+            Word::Option("--json", behind) => {
+                words.alone("--json", behind)?;
+                json = true;
+                asked.set(true);
+            }
+            Word::Option(name, _) => return Err(words.no_option(name)),
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(word) => named.push(word),
+        }
+    }
+    if let ["place", name @ ..] = named.as_slice() {
+        return match name {
+            [] | [RUN] | [SERVE] => {
+                let host = match name {
+                    [SERVE] => cotl_run::host_of_rules(None, None, false)
+                        .map_err(|why| format!("cotl: the place `{SERVE}`: {why}"))?,
+                    _ => cotl_run::host(),
+                };
+                if !json {
+                    return printed(host.described());
+                }
+                // The last line counts what the place mounts, by what it is.
+                let mut lines = host.described_json();
+                let count = |kind: &str| {
+                    let head = format!("{{\"kind\": \"{kind}\"");
+                    lines.iter().filter(|line| line.starts_with(&head)).count()
+                };
+                let summary = format!(
+                    "{{\"kind\": \"summary\", \"facts\": {}, \"actions\": {}, \"events\": {}}}",
+                    count("fact"),
+                    count("action"),
+                    count("event")
+                );
+                lines.push(summary);
+                printed(lines)
+            }
+            [name] => Err(Failed::Other(format!(
+                "cotl: no place is named `{name}`\n    nearest: {RUN}, {SERVE}"
+            ))),
+            _ => Err(words.wrong("one place at a time")),
+        };
+    }
+    let (version, functions): (bool, Vec<&Function>) = match named.as_slice() {
+        [] => (true, FUNCTIONS.iter().collect()),
+        ["function"] => (false, FUNCTIONS.iter().collect()),
+        ["function", name] => match cotl_core::function_named(name) {
+            Some(function) => (false, vec![function]),
+            None => {
+                let near = cotl_core::functions_near(name);
+                let nearest = if near.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n    nearest: {}", near.join(", "))
+                };
+                return Err(Failed::Other(format!(
+                    "cotl: no function is named `{name}`{nearest}"
+                )));
+            }
+        },
+        ["function", ..] => return Err(words.wrong("one function at a time")),
+        [other, ..] => {
+            return Err(words.wrong(format!(
+                "describes the language, `function` or `place`, and `{other}` is neither"
+            )));
+        }
+    };
+    let mut lines = Vec::new();
+    if version && json {
+        lines.push(format!(
+            "{{\"kind\": \"cotl\", \"version\": \"{VERSION}\", \"language\": {LANGUAGE}}}"
+        ));
+    } else if version {
+        lines.push(format!("cotl, version {LANGUAGE} of the language\n"));
+    }
+    let count = functions.len();
+    for function in functions {
+        lines.push(if json {
+            function.to_json()
+        } else {
+            function.described()
+        });
+    }
+    if json {
+        lines.push(format!("{{\"kind\": \"summary\", \"functions\": {count}}}"));
+    }
+    printed(lines)
+}
+
+/// `cotl guide [TOPIC]`: one page of the guide, or all of them with an empty line
+/// between two.
+fn guide(arguments: &[String]) -> Result<ExitCode, Failed> {
+    let mut topics = Vec::new();
+    let mut words = Words::new("guide", arguments);
+    while let Some(word) = words.word()? {
+        match word {
+            Word::Option("--help", _) => return help(Some("guide")),
+            Word::Option(name, _) => return Err(words.no_option(name)),
+            Word::Input => return Err(words.no_input()),
+            Word::Plain(topic) => topics.push(topic),
+        }
+    }
+    let pages: Vec<&str> = match topics.as_slice() {
+        [] => GUIDE.iter().map(|(_, page)| *page).collect(),
+        [topic] => match GUIDE.iter().find(|(name, _)| name == topic) {
+            Some((_, page)) => vec![*page],
+            None => {
+                let names: Vec<&str> = GUIDE.iter().map(|(name, _)| *name).collect();
+                return Err(Failed::Other(format!(
+                    "cotl guide: no topic is named `{topic}`\n    the topics: {}",
+                    names.join(", ")
+                )));
+            }
+        },
+        _ => return Err(words.wrong("one topic at a time")),
+    };
+    printed(vec![
+        pages
+            .iter()
+            .map(|page| page.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    ])
+}
+
+/// Prints lines on the standard output. A reader that has gone away ends the output,
+/// and nothing is wrong with that; an output that cannot be written is said.
+fn printed(lines: Vec<String>) -> Result<ExitCode, Failed> {
+    let mut out = Printed::new("");
+    for line in lines {
+        out.line(&line);
+    }
+    Ok(ExitCode::from(out.status(0)))
+}

@@ -1,0 +1,45 @@
+{
+  "pack": "file",
+  "version": 0,
+  "facts": [
+    {
+      "name": "file.exists",
+      "description": "Whether a file or a folder is there.",
+      "type": {"type": "boolean"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path to look at."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.read",
+      "description": "The text of a file. It fails with not_there where no file is there, with bad_input where the file is not UTF-8, and with limit where the file is longer than a text may be.",
+      "type": {"type": "string"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the file."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.list",
+      "description": "The names in a folder, in order. It fails with not_there where no folder is there.",
+      "type": {"type": "array", "items": {"type": "string"}},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the folder."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    }
+  ]
+}

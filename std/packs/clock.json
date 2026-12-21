@@ -1,0 +1,35 @@
+{
+  "pack": "clock",
+  "version": 0,
+  "facts": [
+    {
+      "name": "clock.now",
+      "description": "The time now.",
+      "type": {"type": "string", "format": "date-time"}
+    }
+  ],
+  "events": [
+    {
+      "name": "clock.at",
+      "description": "Set off at a time of each day. A time that passed while the host did not run is not made up for.",
+      "asked_for": {"type": "string", "description": "A time of day, as \"08:30\"."},
+      "fields": {
+        "type": "object",
+        "properties": {
+          "time": {"type": "string", "format": "date-time", "description": "The time at which it was set off."}
+        }
+      }
+    },
+    {
+      "name": "clock.tick",
+      "description": "Set off each time a duration has passed. A time that passed while the host did not run is not made up for.",
+      "asked_for": {"type": "number", "description": "A duration, as 5m."},
+      "fields": {
+        "type": "object",
+        "properties": {
+          "time": {"type": "string", "format": "date-time", "description": "The time at which it was set off."}
+        }
+      }
+    }
+  ]
+}

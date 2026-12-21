@@ -1,0 +1,530 @@
+==================
+How the operators bind
+==================
+
+let a = 1 + 2 * 3 - 4 / 5 % 6
+let b = a or b and not c == d
+let c = a ?? b ?? c
+let d = -a.b[0] * (1 + 2)
+let e = not not a
+
+---
+
+(file
+  (let
+    (word)
+    (sum
+      (sum
+        (number)
+        (product
+          (number)
+          (number)))
+      (product
+        (product
+          (number)
+          (number))
+        (number))))
+  (let
+    (word)
+    (or
+      (name
+        (word))
+      (and
+        (name
+          (word))
+        (not
+          (test
+            (name
+              (word))
+            (name
+              (word)))))))
+  (let
+    (word)
+    (default
+      (default
+        (name
+          (word))
+        (name
+          (word)))
+      (name
+        (word))))
+  (let
+    (word)
+    (product
+      (negative
+        (index
+          (name
+            (word)
+            (word))
+          (number)))
+      (round
+        (sum
+          (number)
+          (number)))))
+  (let
+    (word)
+    (not
+      (not
+        (name
+          (word))))))
+
+==================
+Comparisons
+==================
+
+let a = [x == 1, x != 1, x < 1, x <= 1, x > 1, x >= 1]
+let b = [x in xs, x not in xs, s starts "a", s ends "b", s matches re"c"]
+
+---
+
+(file
+  (let
+    (word)
+    (list
+      (test
+        (name
+          (word))
+        (number))
+      (test
+        (name
+          (word))
+        (number))
+      (test
+        (name
+          (word))
+        (number))
+      (test
+        (name
+          (word))
+        (number))
+      (test
+        (name
+          (word))
+        (number))
+      (test
+        (name
+          (word))
+        (number))))
+  (let
+    (word)
+    (list
+      (test
+        (name
+          (word))
+        (name
+          (word)))
+      (test
+        (name
+          (word))
+        (name
+          (word)))
+      (test
+        (name
+          (word))
+        (text))
+      (test
+        (name
+          (word))
+        (text))
+      (test
+        (name
+          (word))
+        (pattern
+          (pattern_text))))))
+
+==================
+An if that is a value
+==================
+
+let a = if x then 1 else 2
+let b = if x then 1 else if y then 2 else 3
+let c = if if a then b else c then if d then e else f else g
+let d = [if x then 1 else 2, 3]
+
+---
+
+(file
+  (let
+    (word)
+    (conditional
+      (name
+        (word))
+      (number)
+      (number)))
+  (let
+    (word)
+    (conditional
+      (name
+        (word))
+      (number)
+      (conditional
+        (name
+          (word))
+        (number)
+        (number))))
+  (let
+    (word)
+    (conditional
+      (conditional
+        (name
+          (word))
+        (name
+          (word))
+        (name
+          (word)))
+      (conditional
+        (name
+          (word))
+        (name
+          (word))
+        (name
+          (word)))
+      (name
+        (word))))
+  (let
+    (word)
+    (list
+      (conditional
+        (name
+          (word))
+        (number)
+        (number))
+      (number))))
+
+==================
+Pieces of values
+==================
+
+let a = event.text
+let b = xs[0]
+let c = xs[0].name[1].first
+let d = lib.items[n + 1]
+let e = "text".size
+let f = [1, 2][0]
+let g = {a: 1}.a
+let h = f(x).y[0]
+let i = (a).b
+
+---
+
+(file
+  (let
+    (word)
+    (name
+      (word)
+      (word)))
+  (let
+    (word)
+    (index
+      (name
+        (word))
+      (number)))
+  (let
+    (word)
+    (field_access
+      (index
+        (field_access
+          (index
+            (name
+              (word))
+            (number))
+          (word))
+        (number))
+      (word)))
+  (let
+    (word)
+    (index
+      (name
+        (word)
+        (word))
+      (sum
+        (name
+          (word))
+        (number))))
+  (let
+    (word)
+    (field_access
+      (text)
+      (word)))
+  (let
+    (word)
+    (index
+      (list
+        (number)
+        (number))
+      (number)))
+  (let
+    (word)
+    (field_access
+      (record
+        (field
+          (word)
+          (number)))
+      (word)))
+  (let
+    (word)
+    (index
+      (field_access
+        (function_call
+          (name
+            (word))
+          (name
+            (word)))
+        (word))
+      (number)))
+  (let
+    (word)
+    (field_access
+      (round
+        (name
+          (word)))
+      (word))))
+
+==================
+Functions that are used
+==================
+
+let a = len(xs)
+let b = lib.double(2)
+let c = join(xs, sep=", ")
+let d = sort(xs, by=x => x.size)
+let e = filter(xs, x => x > 1)
+let f = now()
+let g = f(g(h(1)), i())
+
+---
+
+(file
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (name
+        (word))))
+  (let
+    (word)
+    (function_call
+      (name
+        (word)
+        (word))
+      (number)))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (name
+        (word))
+      (argument
+        (word)
+        (text))))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (name
+        (word))
+      (argument
+        (word)
+        (function_given
+          (word)
+          (name
+            (word)
+            (word))))))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (name
+        (word))
+      (function_given
+        (word)
+        (test
+          (name
+            (word))
+          (number)))))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))))
+  (let
+    (word)
+    (function_call
+      (name
+        (word))
+      (function_call
+        (name
+          (word))
+        (function_call
+          (name
+            (word))
+          (number)))
+      (function_call
+        (name
+          (word))))))
+
+==================
+Lists
+==================
+
+let a = []
+let b = [1, "two", [3]]
+let c = [x * 2 for x in xs]
+let d = [x for x in xs where x > 1 take 3]
+let e = [[y for y in x] for x in xs]
+
+---
+
+(file
+  (let
+    (word)
+    (list))
+  (let
+    (word)
+    (list
+      (number)
+      (text)
+      (list
+        (number))))
+  (let
+    (word)
+    (built_list
+      (product
+        (name
+          (word))
+        (number))
+      (word)
+      (name
+        (word))))
+  (let
+    (word)
+    (built_list
+      (name
+        (word))
+      (word)
+      (name
+        (word))
+      (where
+        (test
+          (name
+            (word))
+          (number)))
+      (take
+        (number))))
+  (let
+    (word)
+    (built_list
+      (built_list
+        (name
+          (word))
+        (word)
+        (name
+          (word)))
+      (word)
+      (name
+        (word)))))
+
+==================
+Records
+==================
+
+let a = {}
+let b = {name: "x", "a key": 1, (key): 2, if: 3}
+let c = {inner: {list: [1], more: {}}}
+
+---
+
+(file
+  (let
+    (word)
+    (record))
+  (let
+    (word)
+    (record
+      (field
+        (word)
+        (text))
+      (field
+        (text)
+        (number))
+      (field
+        (name
+          (word))
+        (number))
+      (field
+        (word)
+        (number))))
+  (let
+    (word)
+    (record
+      (field
+        (word)
+        (record
+          (field
+            (word)
+            (list
+              (number)))
+          (field
+            (word)
+            (record)))))))
+
+==================
+Round brackets
+==================
+
+let a = (1)
+let b = (1 + 2) * 3
+let c = (let x = 1; x + 1)
+let d = ((x))
+
+---
+
+(file
+  (let
+    (word)
+    (round
+      (number)))
+  (let
+    (word)
+    (product
+      (round
+        (sum
+          (number)
+          (number)))
+      (number)))
+  (let
+    (word)
+    (round
+      (let
+        (word)
+        (number))
+      (sum
+        (name
+          (word))
+        (number))))
+  (let
+    (word)
+    (round
+      (round
+        (name
+          (word))))))
+
+==================
+Values that are written
+==================
+
+let a = [true, false, none]
+
+---
+
+(file
+  (let
+    (word)
+    (list
+      (true)
+      (false)
+      (none))))

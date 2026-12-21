@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)">
+<title>{{ if .IsHome }}cotl · {{ site.Params.tagline }}{{ else }}{{ .Title }} · cotl{{ end }}</title>
+<meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
+<meta property="og:title" content="{{ if .IsHome }}cotl · {{ site.Params.tagline }}{{ else }}{{ .Title }} · cotl{{ end }}">
+<meta property="og:description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
+<meta property="og:type" content="{{ if .IsPage }}article{{ else }}website{{ end }}">
+<link rel="canonical" href="{{ .Permalink }}">
+<link rel="icon" href="{{ "favicon.svg" | relURL }}" type="image/svg+xml">
+{{- range .AlternativeOutputFormats }}
+<link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .RelPermalink }}" title="{{ $.Title }}">
+{{- end }}
+<script>
+(() => {
+  try {
+    const saved = localStorage.getItem("cotl-theme");
+    if (saved === "light" || saved === "dark") {
+      document.documentElement.dataset.theme = saved;
+    }
+  } catch (_) {}
+})();
+</script>
+{{- $css := slice (resources.Get "css/site.css") (resources.Get "css/syntax.css") | resources.Concat "css/cotl.css" | fingerprint }}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+</head>
+<body data-search-index="{{ (site.Home.OutputFormats.Get "SearchIndex").RelPermalink }}" data-wasm-url="{{ "wasm/cotl_wasm.wasm" | relURL }}" data-lang="{{ site.Language.Lang }}">
+<a class="skip" href="#main">{{ T "skip" }}</a>
+{{ partial "header.html" . }}
+{{ block "main" . }}{{ end }}
+{{ partial "footer.html" . }}
+
+<dialog class="search-dialog" id="search-dialog" aria-label="{{ T "search_placeholder" }}">
+  <div class="search-box-top">
+    <span aria-hidden="true" style="color:var(--ink-3);font-family:var(--mono)">/</span>
+    <input type="search" id="search-input" placeholder="{{ T "search_placeholder" }}" autocomplete="off" spellcheck="false">
+    <button type="button" class="pg-mini-btn" id="search-close">esc</button>
+  </div>
+  <div class="search-hits" id="search-hits" data-empty="{{ T "search_empty" }}"></div>
+</dialog>
+
+{{- $siteJS := resources.Get "js/site.js" | fingerprint }}
+<script src="{{ $siteJS.RelPermalink }}" integrity="{{ $siteJS.Data.Integrity }}" defer></script>
+{{- if .IsHome }}
+{{- $pgJS := resources.Get "js/playground.js" | fingerprint }}
+<script src="{{ $pgJS.RelPermalink }}" integrity="{{ $pgJS.Data.Integrity }}" defer></script>
+{{- end }}
+</body>
+</html>

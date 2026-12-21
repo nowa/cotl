@@ -1,0 +1,849 @@
+//! What a host of rules and a source that gives a pack say to one another (RFC 0019,
+//! "The protocol"): lines of JSON, each one object with a field `kind`.
+//!
+//! The source says `hello`, each event that came, and what became of each call. The
+//! host says the watches, what the rules answered to an event, and each call of an
+//! action of the pack. A line is read as `json.parse` reads a text, within the
+//! limits of the place, and written as `json.text` writes a value: `none` as `null`,
+//! a duration as its seconds, and a time as its text, in UTC, so that a line is the
+//! same on every machine.
+//!
+//! What the host says is written without a wait. A source that does not read leaves
+//! it in the pipe, and past that here, up to what a text of the place may be.
+
+use std::collections::VecDeque;
+use std::io::{self, Write};
+use std::os::fd::{AsFd, BorrowedFd};
+
+use cotl_core::{
+    Ahead, Failure, FailureCode, Fallible, Limits, Record, Value, Work, function_named,
+};
+
+use crate::sys;
+
+/// The number of the protocol that this host speaks.
+pub(crate) const PROTOCOL: i64 = 0;
+
+/// A line that a source wrote, as the host takes it.
+#[derive(Debug)]
+pub(crate) enum Said {
+    /// The first line: the number of the protocol, and the name and the version of
+    /// the pack, each as it was written.
+    Hello {
+        protocol: Value,
+        pack: Value,
+        version: Value,
+    },
+    Event(Event),
+    /// A call was done, and gives this.
+    Done {
+        call: i64,
+        gives: Value,
+    },
+    /// A call failed.
+    Failed {
+        call: i64,
+        failure: Box<Failure>,
+    },
+}
+
+/// An event that came at the source.
+#[derive(Debug)]
+pub(crate) struct Event {
+    /// What the source calls it, a text or a whole number: the answer carries it.
+    pub(crate) id: Option<Value>,
+    pub(crate) name: String,
+    /// The watches that it is for, by their numbers. Without them it is for every
+    /// watch of its name.
+    pub(crate) watches: Option<Vec<i64>>,
+    pub(crate) fields: Record,
+}
+
+/// A line that the host passes over, and why.
+#[derive(Debug)]
+pub(crate) struct Passed {
+    /// What kind of thing was wrong, for what is said once in a while.
+    pub(crate) of: &'static str,
+    pub(crate) why: String,
+    /// Of a line that says `event` and could be read so far: what the source calls
+    /// the event, which an answer carries, and its name where it has one.
+    pub(crate) event: Option<(Value, Option<String>)>,
+}
+
+fn passed(of: &'static str, why: impl Into<String>) -> Passed {
+    Passed {
+        of,
+        why: why.into(),
+        event: None,
+    }
+}
+
+/// Reads a line of a source.
+pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
+    let json = function_named("json.parse").expect("a function of the language");
+    let mut work = Work::new(None, limits);
+    let object = match json.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
+        Ok(Value::Record(object)) => object,
+        Ok(_) => return Err(passed("line", "the line is no object of JSON")),
+        // Something in the line is more than a value of the place may be. Where
+        // the line is an event, it is refused with what the source calls it.
+        Err(failure) if failure.code == FailureCode::Limit => {
+            return Err(Passed {
+                of: "limit",
+                why: format!("the line passes a limit of the place: {}", failure.message),
+                event: glimpse(line, limits),
+            });
+        }
+        Err(failure) => {
+            return Err(passed(
+                "line",
+                format!("the line is no object of JSON: {}", failure.message),
+            ));
+        }
+    };
+    let kind = match object.get_str("kind") {
+        Some(Value::Text(kind)) => kind.as_str().to_owned(),
+        _ => return Err(passed("line", "the object has no `kind` that is a text")),
+    };
+    let field = |name: &str| object.get_str(name).cloned().unwrap_or(Value::None);
+    let call = |of: &'static str| match object.get_str("call") {
+        Some(Value::Int(call)) => Ok(*call),
+        _ => Err(passed(
+            of,
+            format!("`{of}` has no `call` that is a whole number"),
+        )),
+    };
+    match kind.as_str() {
+        "hello" => Ok(Said::Hello {
+            protocol: field("protocol"),
+            pack: field("pack"),
+            version: field("version"),
+        }),
+        "event" => {
+            // The event is refused with what it is called, where that could be read:
+            // a source that waits for an answer is then answered.
+            let id = match object.get_str("event") {
+                None | Some(Value::None) => None,
+                Some(id @ (Value::Text(_) | Value::Int(_))) => Some(id.clone()),
+                Some(_) => {
+                    return Err(passed(
+                        "event",
+                        "the `event` of an event is a text or a whole number",
+                    ));
+                }
+            };
+            let refused = |why: String, name: Option<String>| Passed {
+                of: "event",
+                why,
+                event: id.clone().map(|id| (id, name)),
+            };
+            let name = match object.get_str("name") {
+                Some(Value::Text(name)) => name.as_str().to_owned(),
+                _ => {
+                    return Err(refused(
+                        "the event has no `name` that is a text".into(),
+                        None,
+                    ));
+                }
+            };
+            let watches = match object.get_str("watches") {
+                None | Some(Value::None) => None,
+                Some(Value::List(list)) => {
+                    let mut numbers = Vec::with_capacity(list.len());
+                    for watch in list.iter() {
+                        match watch {
+                            Value::Int(number) => numbers.push(*number),
+                            _ => {
+                                return Err(refused(
+                                    format!(
+                                        "the `watches` of the event `{name}` are no whole numbers"
+                                    ),
+                                    Some(name),
+                                ));
+                            }
+                        }
+                    }
+                    Some(numbers)
+                }
+                Some(_) => {
+                    return Err(refused(
+                        format!("the `watches` of the event `{name}` are no list"),
+                        Some(name),
+                    ));
+                }
+            };
+            let fields = match object.get_str("fields") {
+                None | Some(Value::None) => Record::default(),
+                Some(Value::Record(fields)) => fields.clone(),
+                Some(_) => {
+                    return Err(refused(
+                        format!("the `fields` of the event `{name}` are no object"),
+                        Some(name),
+                    ));
+                }
+            };
+            Ok(Said::Event(Event {
+                id,
+                name,
+                watches,
+                fields,
+            }))
+        }
+        "done" => Ok(Said::Done {
+            call: call("done")?,
+            gives: field("gives"),
+        }),
+        "failed" => {
+            let call = call("failed")?;
+            // The failure is one that a `fail` with a record makes: a code that is a
+            // word, a message, and whether the same call would fail again.
+            let mut failed = Record::default();
+            let code = match object.get_str("code") {
+                None | Some(Value::None) => Value::text("failed"),
+                Some(code) => code.clone(),
+            };
+            failed.set("code".into(), code);
+            let message = match object.get_str("message") {
+                None | Some(Value::None) => Value::text(""),
+                Some(message) => message.clone(),
+            };
+            failed.set("message".into(), message);
+            if let Some(last) = object.get_str("final") {
+                failed.set("final".into(), last.clone());
+            }
+            Ok(Said::Failed {
+                call,
+                failure: Failure::from_value(&Value::Record(failed)),
+            })
+        }
+        other => Err(passed(
+            "kind",
+            format!(
+                "a line of the kind `{}` is none that the host takes",
+                one_word(other)
+            ),
+        )),
+    }
+}
+
+/// What a line that could not be read as a whole says of itself, where it is an
+/// object of the kind `event`: what the source calls the event, and the name of the
+/// event where it has one. The line is gone through at its first level alone. A
+/// list or an object in it is passed over by its brackets, and nothing of it is
+/// made, so no limit of the place stands in the way. What the fields `kind`,
+/// `event` and `name` hold is read as a line is, where it is a text or a number.
+fn glimpse(line: &str, limits: Limits) -> Option<(Value, Option<String>)> {
+    let bytes = line.as_bytes();
+    let json = function_named("json.parse").expect("a function of the language");
+    let read = |written: &str| {
+        let mut work = Work::new(None, limits);
+        json.call(&[Value::text(written)], None, &Ahead(0), &mut work)
+            .ok()
+    };
+    let (mut kind, mut id, mut name) = (None, None, None);
+    let mut at = spaces(bytes, 0);
+    if bytes.get(at) != Some(&b'{') {
+        return None;
+    }
+    at += 1;
+    // What cannot be followed ends the walk, with what was found until there.
+    loop {
+        at = spaces(bytes, at);
+        if bytes.get(at) != Some(&b'"') {
+            break;
+        }
+        let Some(after) = text_end(bytes, at) else {
+            break;
+        };
+        // The ends that the walk finds stand after bytes of ASCII, so a text is cut
+        // at a character.
+        let field = &line[at..after];
+        at = spaces(bytes, after);
+        if bytes.get(at) != Some(&b':') {
+            break;
+        }
+        at = spaces(bytes, at + 1);
+        let Some(after) = value_end(bytes, at) else {
+            break;
+        };
+        let nested = matches!(bytes[at], b'{' | b'[');
+        let slot = match field {
+            "\"kind\"" => Some(&mut kind),
+            "\"event\"" => Some(&mut id),
+            "\"name\"" => Some(&mut name),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            // A name that stands twice in one object makes the line no JSON, as the
+            // reader of a whole line has it: nothing is found in such a line.
+            if slot.is_some() {
+                return None;
+            }
+            *slot = Some(if nested {
+                Value::None
+            } else {
+                read(&line[at..after]).unwrap_or(Value::None)
+            });
+        }
+        at = spaces(bytes, after);
+        if bytes.get(at) != Some(&b',') {
+            break;
+        }
+        at += 1;
+    }
+    if !matches!(&kind, Some(Value::Text(kind)) if kind.as_str() == "event") {
+        return None;
+    }
+    let id = id.filter(|id| matches!(id, Value::Text(_) | Value::Int(_)))?;
+    let name = match name {
+        Some(Value::Text(name)) => Some(name.as_str().to_owned()),
+        _ => None,
+    };
+    Some((id, name))
+}
+
+/// The place after the white space of JSON that begins at a place.
+fn spaces(bytes: &[u8], mut at: usize) -> usize {
+    while matches!(bytes.get(at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        at += 1;
+    }
+    at
+}
+
+/// The place after a text of JSON that begins at a place, with its quotes.
+fn text_end(bytes: &[u8], at: usize) -> Option<usize> {
+    let mut at = at + 1;
+    loop {
+        match bytes.get(at)? {
+            b'"' => return Some(at + 1),
+            // What follows a backslash is of the text, a quote too.
+            b'\\' => at += 2,
+            _ => at += 1,
+        }
+    }
+}
+
+/// The place after a value of JSON that begins at a place: a text by its quotes, a
+/// list or an object by its brackets, and anything else up to what ends it.
+fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
+    match bytes.get(at)? {
+        b'"' => text_end(bytes, at),
+        b'{' | b'[' => {
+            let mut open = 0usize;
+            let mut at = at;
+            loop {
+                match bytes.get(at)? {
+                    b'"' => {
+                        at = text_end(bytes, at)?;
+                        continue;
+                    }
+                    b'{' | b'[' => open += 1,
+                    b'}' | b']' => {
+                        open -= 1;
+                        if open == 0 {
+                            return Some(at + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                at += 1;
+            }
+        }
+        _ => {
+            let ends =
+                |byte: &u8| matches!(byte, b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r');
+            let length = bytes[at..]
+                .iter()
+                .position(ends)
+                .unwrap_or(bytes.len() - at);
+            (length > 0).then_some(at + length)
+        }
+    }
+}
+
+/// A word of a line as it is said of: its first 40 bytes, at a character.
+fn one_word(word: &str) -> &str {
+    let mut end = word.len().min(40);
+    while !word.is_char_boundary(end) {
+        end -= 1;
+    }
+    &word[..end]
+}
+
+/// Writes an object as a line, without its line feed.
+fn line(object: Record, limits: Limits) -> Fallible<String> {
+    let json = function_named("json.text").expect("a function of the language");
+    let mut work = Work::new(None, limits);
+    match json.call(&[Value::Record(object)], None, &Ahead(0), &mut work)? {
+        Value::Text(text) => Ok(text.as_str().to_owned()),
+        _ => unreachable!("`json.text` gives a text"),
+    }
+}
+
+fn object(kind: &str) -> Record {
+    let mut object = Record::default();
+    object.set("kind".into(), Value::text(kind));
+    object
+}
+
+/// The line that says the watches: each with its number from 1, the name of its
+/// event, and what the rules ask the event for, where they ask.
+pub(crate) fn watches<'a>(
+    watches: impl Iterator<Item = (&'a str, Option<&'a Value>)>,
+    limits: Limits,
+) -> Fallible<String> {
+    let watches = watches.enumerate().map(|(at, (name, asked))| {
+        let mut watch = Record::default();
+        watch.set("watch".into(), Value::Int(at as i64 + 1));
+        watch.set("name".into(), Value::text(name));
+        if let Some(asked) = asked {
+            watch.set("asked".into(), asked.clone());
+        }
+        Value::Record(watch)
+    });
+    let mut said = object("watches");
+    said.set("watches".into(), Value::list(watches.collect()));
+    line(said, limits)
+}
+
+/// The line that says what the rules answered to an event: the name of the answer
+/// and its arguments, or neither where nothing was answered.
+pub(crate) fn answer(event: &Value, answer: Option<&Record>, limits: Limits) -> Fallible<String> {
+    let mut said = object("answer");
+    said.set("event".into(), event.clone());
+    if let Some(answer) = answer {
+        let mut with = Record::default();
+        for (name, value) in answer.iter() {
+            match name.as_str() {
+                "answer" => said.set("answer".into(), value.clone()),
+                _ => with.set(name.clone(), value.clone()),
+            }
+        }
+        said.set("with".into(), Value::Record(with));
+    }
+    line(said, limits)
+}
+
+/// The line that asks the source for a use of an action of its pack.
+pub(crate) fn call(
+    call: i64,
+    action: &str,
+    with: &Record,
+    event: Option<&Value>,
+    limits: Limits,
+) -> Fallible<String> {
+    let mut said = object("call");
+    said.set("call".into(), Value::Int(call));
+    said.set("do".into(), Value::text(action));
+    said.set("with".into(), Value::Record(with.clone()));
+    if let Some(event) = event {
+        said.set("event".into(), event.clone());
+    }
+    line(said, limits)
+}
+
+/// What the host says to the source: the pipe into the source's standard input, and
+/// what could not be written into it yet.
+#[derive(Debug)]
+pub(crate) struct Says {
+    pipe: Option<io::PipeWriter>,
+    waits: VecDeque<u8>,
+    /// The most bytes that wait.
+    most: usize,
+    /// How many bytes were said so far, and how many of them the pipe took.
+    said: u64,
+    taken: u64,
+}
+
+impl Says {
+    /// The host's end of the pipe, written without a wait from here on.
+    pub(crate) fn new(pipe: io::PipeWriter, most: u64) -> io::Result<Self> {
+        sys::no_wait(pipe.as_fd())?;
+        Ok(Self {
+            pipe: Some(pipe),
+            waits: VecDeque::new(),
+            most: usize::try_from(most).unwrap_or(usize::MAX),
+            said: 0,
+            taken: 0,
+        })
+    }
+
+    /// Whether the source can still be told something.
+    pub(crate) fn is_open(&self) -> bool {
+        self.pipe.is_some()
+    }
+
+    /// Says a line. Whether it was taken: not where the source has gone, and not
+    /// where it reads so little that more waits than may.
+    pub(crate) fn say(&mut self, line: &str) -> bool {
+        if self.pipe.is_none() || self.waits.len() + line.len() + 1 > self.most {
+            return false;
+        }
+        self.waits.extend(line.as_bytes());
+        self.waits.push_back(b'\n');
+        self.said += line.len() as u64 + 1;
+        self.write();
+        self.pipe.is_some()
+    }
+
+    /// How many bytes were said so far: where the line that was said last ends.
+    pub(crate) fn said(&self) -> u64 {
+        self.said
+    }
+
+    /// How many of the bytes that were said the pipe took. A line that ends past
+    /// them when the pipe is let go never came to the source as a whole.
+    pub(crate) fn taken(&self) -> u64 {
+        self.taken
+    }
+
+    /// Writes what waits, as far as the pipe takes it now. A source that reads no
+    /// more is one that has gone: the pipe is let go, with what waited.
+    pub(crate) fn write(&mut self) {
+        while let Some(pipe) = &self.pipe {
+            let (first, _) = self.waits.as_slices();
+            if first.is_empty() {
+                return;
+            }
+            let mut pipe: &io::PipeWriter = pipe;
+            match pipe.write(first) {
+                Ok(0) => return self.close(),
+                Ok(written) => {
+                    self.waits.drain(..written);
+                    self.taken += written as u64;
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return self.close(),
+            }
+        }
+    }
+
+    /// The pipe, where something waits for it to take more.
+    pub(crate) fn waiting(&self) -> Option<BorrowedFd<'_>> {
+        let pipe = self.pipe.as_ref()?;
+        (!self.waits.is_empty()).then(|| pipe.as_fd())
+    }
+
+    /// Lets the pipe go: the source reads the end of its input.
+    pub(crate) fn close(&mut self) {
+        self.pipe = None;
+        self.waits.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits() -> Limits {
+        Limits::default()
+    }
+
+    fn said(line: &str) -> String {
+        match read(line, limits()) {
+            Ok(said) => format!("{said:?}"),
+            Err(passed) => format!("passed {}: {}", passed.of, passed.why),
+        }
+    }
+
+    #[test]
+    fn the_lines_of_a_source_are_read() {
+        let hello = read(
+            r#"{"kind": "hello", "protocol": 0, "pack": "hooks", "version": 1, "more": true}"#,
+            limits(),
+        );
+        let Ok(Said::Hello {
+            protocol,
+            pack,
+            version,
+        }) = hello
+        else {
+            panic!("a hello")
+        };
+        assert!(protocol.equals(&Value::Int(0)) && version.equals(&Value::Int(1)));
+        assert!(pack.equals(&Value::text("hooks")));
+
+        let event = read(
+            r#"{"kind": "event", "event": "r-7", "name": "http.get", "watches": [1, 3], "fields": {"path": "/health"}}"#,
+            limits(),
+        );
+        let Ok(Said::Event(event)) = event else {
+            panic!("an event")
+        };
+        assert!(event.id.is_some_and(|id| id.equals(&Value::text("r-7"))));
+        assert_eq!(event.name, "http.get");
+        assert_eq!(event.watches, Some(vec![1, 3]));
+        assert!(
+            event
+                .fields
+                .get_str("path")
+                .is_some_and(|path| path.equals(&Value::text("/health")))
+        );
+        // Without its watches it is for each of its name, and without fields it
+        // has none.
+        let Ok(Said::Event(bare)) = read(r#"{"kind": "event", "name": "tick"}"#, limits()) else {
+            panic!("an event")
+        };
+        assert!(bare.id.is_none() && bare.watches.is_none() && bare.fields.is_empty());
+
+        let Ok(Said::Done { call, gives }) = read(r#"{"kind": "done", "call": 4}"#, limits())
+        else {
+            panic!("a call that is done")
+        };
+        assert!(call == 4 && gives.equals(&Value::None));
+        let failed = read(
+            r#"{"kind": "failed", "call": 5, "code": "busy", "message": "try later", "final": true}"#,
+            limits(),
+        );
+        let Ok(Said::Failed { call, failure }) = failed else {
+            panic!("a call that failed")
+        };
+        assert_eq!(call, 5);
+        assert_eq!(
+            (
+                failure.code.as_str(),
+                failure.message.as_str(),
+                failure.is_final
+            ),
+            ("busy", "try later", true)
+        );
+        // A failure without a code is `failed`.
+        let Ok(Said::Failed { failure, .. }) = read(r#"{"kind": "failed", "call": 5}"#, limits())
+        else {
+            panic!("a call that failed")
+        };
+        assert_eq!(failure.code.as_str(), "failed");
+        // Without `final`, the failure is final where its code says so; and what
+        // `fail` makes no failure of fails the call as `fail` would fail.
+        let said = |line: &str| match read(line, limits()) {
+            Ok(Said::Failed { failure, .. }) => {
+                (failure.code.as_str().to_owned(), failure.is_final)
+            }
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(
+            said(r#"{"kind": "failed", "call": 5, "code": "refused"}"#),
+            ("refused".to_owned(), true)
+        );
+        assert_eq!(
+            said(r#"{"kind": "failed", "call": 5, "code": "busy", "final": false}"#),
+            ("busy".to_owned(), false)
+        );
+        for none in [
+            r#"{"kind": "failed", "call": 5, "code": "limit"}"#,
+            r#"{"kind": "failed", "call": 5, "code": "No Word"}"#,
+            r#"{"kind": "failed", "call": 5, "code": 7}"#,
+            r#"{"kind": "failed", "call": 5, "message": 7}"#,
+            r#"{"kind": "failed", "call": 5, "final": "yes"}"#,
+        ] {
+            assert_eq!(said(none).0, "wrong_kind", "{none}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_is_none_of_them_is_passed_over() {
+        for (line, why) in [
+            ("hello", "passed line: the line is no object of JSON"),
+            ("[1]", "passed line: the line is no object of JSON"),
+            (
+                r#"{"event": 1}"#,
+                "passed line: the object has no `kind` that is a text",
+            ),
+            (
+                r#"{"kind": "ping"}"#,
+                "passed kind: a line of the kind `ping` is none that the host takes",
+            ),
+            (
+                r#"{"kind": "done"}"#,
+                "passed done: `done` has no `call` that is a whole number",
+            ),
+            (
+                r#"{"kind": "event", "event": 1.5, "name": "x"}"#,
+                "passed event: the `event` of an event is a text or a whole number",
+            ),
+        ] {
+            assert!(said(line).starts_with(why), "{line}: {}", said(line));
+        }
+        // An event that is refused carries what the source calls it, where that
+        // could be read, and its name where it has one.
+        let refused = read(
+            r#"{"kind": "event", "event": 9, "name": "x", "fields": 3}"#,
+            limits(),
+        );
+        let Err(Passed {
+            event: Some((id, name)),
+            ..
+        }) = refused
+        else {
+            panic!("an event that is refused")
+        };
+        assert!(id.equals(&Value::Int(9)) && name.as_deref() == Some("x"));
+        let Err(Passed { event, .. }) = read(r#"{"kind": "event", "name": 3}"#, limits()) else {
+            panic!("an event that is refused")
+        };
+        assert!(event.is_none());
+    }
+
+    #[test]
+    fn an_event_that_passes_a_limit_is_refused_with_what_the_source_calls_it() {
+        // A place whose lists and records hold four elements.
+        let short = Limits {
+            list: 4,
+            ..Limits::default()
+        };
+        let refused = |line: &str| match read(line, short) {
+            Err(Passed {
+                of: "limit", event, ..
+            }) => event.map(|(id, name)| {
+                let id = match id {
+                    Value::Int(id) => id.to_string(),
+                    Value::Text(id) => format!("{:?}", id.as_str()),
+                    _ => unreachable!("an event is called by a text or a whole number"),
+                };
+                format!("{id} {}", name.unwrap_or_else(|| "-".to_owned()))
+            }),
+            other => panic!("{line}: {other:?}"),
+        };
+        for (line, found) in [
+            // The fields that say what the line is stand before what is too much,
+            (
+                r#"{"kind": "event", "event": 7, "name": "tool.use", "fields": {"l": [1, 2, 3, 4, 5]}}"#,
+                Some("7 tool.use"),
+            ),
+            // after it, and around it.
+            (
+                r#"{"fields": {"l": [1, 2, 3, 4, 5]}, "name": "tool.use", "event": "r-7", "kind": "event"}"#,
+                Some("\"r-7\" tool.use"),
+            ),
+            (
+                r#" { "event" : "a\"b\\" , "fields" : [ "]", "\\\"}", {"x": [1]}, 4, 5 ] , "kind" : "event" } "#,
+                Some("\"a\\\"b\\\\\" -"),
+            ),
+            // A line of another kind, and an event that is called by nothing that
+            // an answer could carry, is refused without it.
+            (
+                r#"{"kind": "done", "call": 1, "gives": [1, 2, 3, 4, 5]}"#,
+                None,
+            ),
+            (
+                r#"{"kind": "event", "name": "x", "l": [1, 2, 3, 4, 5]}"#,
+                None,
+            ),
+            (
+                r#"{"kind": "event", "event": [7], "l": [1, 2, 3, 4, 5]}"#,
+                None,
+            ),
+            (
+                r#"{"kind": "event", "event": 1.5, "l": [1, 2, 3, 4, 5]}"#,
+                None,
+            ),
+            // What the walk cannot follow ends it, with what was found until there.
+            (r#"[1, 2, 3, 4, 5]"#, None),
+        ] {
+            assert_eq!(refused(line).as_deref(), found, "{line}");
+        }
+        // A name that stands twice makes a line no JSON, and the reader of a whole
+        // line says so before it says of a limit. The walk finds nothing in such a
+        // line either.
+        let twice = r#"{"kind": "event", "event": 1, "l": [1, 2, 3, 4, 5], "event": 2}"#;
+        assert!(matches!(read(twice, short), Err(Passed { of: "line", .. })));
+        assert!(glimpse(twice, short).is_none());
+        // A line within the limits is read as a whole, and nothing is walked.
+        assert!(matches!(
+            read(
+                r#"{"kind": "event", "event": 7, "name": "x", "fields": {"l": [1, 2, 3]}}"#,
+                short
+            ),
+            Ok(Said::Event(_))
+        ));
+    }
+
+    #[test]
+    fn the_walk_of_a_line_ends_where_the_line_does() {
+        // No line makes the walk read past its end, whatever it is cut at.
+        let line = r#"{"kind": "event", "event": "a\"b", "name": "x", "f": [{"t": "]\\"}, [1, 2, 3, 4, 5]], "g": 1.5e3}"#;
+        let short = Limits {
+            list: 4,
+            ..Limits::default()
+        };
+        for end in 0..=line.len() {
+            let _ = glimpse(&line[..end], short);
+        }
+        assert_eq!(text_end(b"\"a\\", 0), None);
+        assert_eq!(value_end(b"[\"]\"", 0), None);
+        assert_eq!(value_end(b"", 0), None);
+        assert_eq!(value_end(b",", 0), None);
+        assert_eq!(value_end(b"12 ", 0), Some(2));
+    }
+
+    #[test]
+    fn the_lines_of_the_host_are_written_as_the_rfc_has_them() {
+        let asked = Value::text("/health");
+        let both = [("http.get", Some(&asked)), ("job", None)];
+        assert_eq!(
+            watches(both.into_iter(), limits()).unwrap(),
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}, {"watch": 2, "name": "job"}]}"#
+        );
+        let mut respond = Record::default();
+        respond.set("answer".into(), Value::text("respond"));
+        respond.set("status".into(), Value::Int(200));
+        respond.set("text".into(), Value::text("ok"));
+        assert_eq!(
+            answer(&Value::Int(7), Some(&respond), limits()).unwrap(),
+            r#"{"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}"#
+        );
+        assert_eq!(
+            answer(&Value::text("r-8"), None, limits()).unwrap(),
+            r#"{"kind": "answer", "event": "r-8"}"#
+        );
+        let mut with = Record::default();
+        with.set("text".into(), Value::text("a\nb"));
+        assert_eq!(
+            call(3, "hooks.log", &with, Some(&Value::Int(7)), limits()).unwrap(),
+            r#"{"kind": "call", "call": 3, "do": "hooks.log", "with": {"text": "a\nb"}, "event": 7}"#
+        );
+        assert_eq!(
+            call(4, "hooks.log", &Record::default(), None, limits()).unwrap(),
+            r#"{"kind": "call", "call": 4, "do": "hooks.log", "with": {}}"#
+        );
+    }
+
+    #[test]
+    fn what_the_host_says_waits_where_the_source_does_not_read() {
+        use std::io::Read;
+        // A reader that has gone must be gone at once: no program is started beside.
+        let _alone = crate::sys::alone();
+        let (mut reader, writer) = io::pipe().unwrap();
+        let mut says = Says::new(writer, 300_000).unwrap();
+        // More than a pipe holds: the rest waits, and nothing waits for the reader.
+        let long = "x".repeat(99_999);
+        assert!(says.say(&long) && says.say(&long));
+        assert!(says.waiting().is_some());
+        // Past what may wait, a line is not taken.
+        assert!(says.say(&long));
+        assert!(!says.say(&long));
+        // Three lines were said, and the pipe took a part of them: a line that
+        // ends past that part has not come to the reader as a whole.
+        assert_eq!(says.said(), 300_000);
+        assert!(says.taken() > 0 && says.taken() < 200_000);
+        // The reader reads, and what waited is written.
+        let mut read = vec![0u8; 300_000];
+        let mut have = 0;
+        while have < 300_000 {
+            have += reader.read(&mut read[have..]).unwrap();
+            says.write();
+        }
+        assert!(says.waiting().is_none());
+        assert_eq!(says.taken(), 300_000);
+        assert!(
+            read.split(|byte| *byte == b'\n')
+                .take(3)
+                .all(|line| line.len() == 99_999)
+        );
+        // A reader that has gone: the next line is not taken, and the pipe is let go.
+        drop(reader);
+        assert!(!says.say("more"));
+        assert!(!says.is_open());
+    }
+}

@@ -1,0 +1,898 @@
+==================
+The words of a search are names where no name and in follow them
+==================
+
+let count = 0
+let first = [count, any, all]
+let n = count + first[0]
+let m = count(xs) + first.size
+let found = count x in xs where x > 0
+let one = first x in xs
+let some = any x in xs where x
+let every = all x in xs where x
+
+---
+
+(file
+  (let
+    (word)
+    (number))
+  (let
+    (word)
+    (list
+      (name
+        (word))
+      (name
+        (word))
+      (name
+        (word))))
+  (let
+    (word)
+    (sum
+      (name
+        (word))
+      (index
+        (name
+          (word))
+        (number))))
+  (let
+    (word)
+    (sum
+      (function_call
+        (name
+          (word))
+        (name
+          (word)))
+      (name
+        (word)
+        (word))))
+  (let
+    (word)
+    (search
+      (word)
+      (name
+        (word))
+      (where
+        (test
+          (name
+            (word))
+          (number)))))
+  (let
+    (word)
+    (search
+      (word)
+      (name
+        (word))))
+  (let
+    (word)
+    (search
+      (word)
+      (name
+        (word))
+      (where
+        (name
+          (word)))))
+  (let
+    (word)
+    (search
+      (word)
+      (name
+        (word))
+      (where
+        (name
+          (word))))))
+
+==================
+A search goes on to the end of its value
+==================
+
+let a = 1 + count x in xs ?? ys where x > 1 and x < 9
+let b = not any x in xs where all y in x where y
+
+---
+
+(file
+  (let
+    (word)
+    (sum
+      (number)
+      (search
+        (word)
+        (default
+          (name
+            (word))
+          (name
+            (word)))
+        (where
+          (and
+            (test
+              (name
+                (word))
+              (number))
+            (test
+              (name
+                (word))
+              (number)))))))
+  (let
+    (word)
+    (not
+      (search
+        (word)
+        (name
+          (word))
+        (where
+          (search
+            (word)
+            (name
+              (word))
+            (where
+              (name
+                (word)))))))))
+
+==================
+each is a name where no name and in follow it
+==================
+
+action a() {
+  say each
+  say each=1
+  say x each=2
+  say each each item in each
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word))
+        (name
+          (word)))
+      (call
+        (name
+          (word))
+        (argument
+          (word)
+          (number)))
+      (call
+        (name
+          (word))
+        (name
+          (word))
+        (argument
+          (word)
+          (number)))
+      (call
+        (name
+          (word))
+        (name
+          (word))
+        (each
+          (word)
+          (name
+            (word)))))))
+
+==================
+A word of the language is a name where the grammar takes none
+==================
+
+action a(mode, to = 1, set: int = 2) {
+  say take mode=mode to=to set=set on=1 until=2 up=3
+  let pack = {lines: 1, place: 2, when: 3}
+  let queue = pack.lines + event.as + event.if
+  say wait
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters
+      (parameter
+        (word))
+      (parameter
+        (word)
+        (number))
+      (parameter
+        (word)
+        (type)
+        (number)))
+    (block
+      (call
+        (name
+          (word))
+        (name
+          (word))
+        (argument
+          (word)
+          (name
+            (word)))
+        (argument
+          (word)
+          (name
+            (word)))
+        (argument
+          (word)
+          (name
+            (word)))
+        (argument
+          (word)
+          (number))
+        (argument
+          (word)
+          (number))
+        (argument
+          (word)
+          (number)))
+      (let
+        (word)
+        (record
+          (field
+            (word)
+            (number))
+          (field
+            (word)
+            (number))
+          (field
+            (word)
+            (number))))
+      (let
+        (word)
+        (sum
+          (sum
+            (name
+              (word)
+              (word))
+            (name
+              (word)
+              (word)))
+          (name
+            (word)
+            (word))))
+      (call
+        (name
+          (word))
+        (name
+          (word))))))
+
+==================
+A word that begins a step is a name before a dot
+==================
+
+action a() {
+  wait.all jobs
+  stop.it
+  set.value x
+  fail.now "x"
+  return.to "y"
+  stop
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word)))
+      (call
+        (name
+          (word)
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word)))
+      (call
+        (name
+          (word)
+          (word))
+        (text))
+      (call
+        (name
+          (word)
+          (word))
+        (text))
+      (stop))))
+
+==================
+until after wait is a name where nothing follows it on its line
+==================
+
+action a() {
+  wait until
+  wait until # a comment
+  wait until ready up to 5s
+}
+
+---
+
+(file
+  (action
+    (word)
+    (parameters)
+    (block
+      (wait
+        (name
+          (word)))
+      (wait
+        (name
+          (word)))
+      (comment)
+      (wait
+        (name
+          (word))
+        (duration)))))
+
+==================
+The words of a type are names elsewhere
+==================
+
+fn f(text: text, list: list = [], int: int = 0) = len(text) + len(list) + int
+
+---
+
+(file
+  (function
+    (word)
+    (parameters
+      (parameter
+        (word)
+        (type))
+      (parameter
+        (word)
+        (type)
+        (list))
+      (parameter
+        (word)
+        (type)
+        (number)))
+    (sum
+      (sum
+        (function_call
+          (name
+            (word))
+          (name
+            (word)))
+        (function_call
+          (name
+            (word))
+          (name
+            (word))))
+      (name
+        (word)))))
+
+==================
+given is a name on a line that no example begins
+==================
+
+let given = [1, 2]
+let n = given[0] - 1
+let m = if given then 1 else 2
+let some = any x in given where x > 0
+let both = [example, given [0]]
+let kept = {
+  example: given [0]
+}
+action run(given) {
+  if given { notice.show text="x" }
+  for x in given { notice.show text=x }
+  pane.focus given retry 2 wait 5s
+  notice.show text=given retry 2
+  if not given { given }
+  example.show given text=given
+  examples given text="x"
+}
+
+---
+
+(file
+  (let
+    (word)
+    (list
+      (number)
+      (number)))
+  (let
+    (word)
+    (sum
+      (index
+        (name
+          (word))
+        (number))
+      (number)))
+  (let
+    (word)
+    (conditional
+      (name
+        (word))
+      (number)
+      (number)))
+  (let
+    (word)
+    (search
+      (word)
+      (name
+        (word))
+      (where
+        (test
+          (name
+            (word))
+          (number)))))
+  (let
+    (word)
+    (list
+      (name
+        (word))
+      (index
+        (name
+          (word))
+        (number))))
+  (let
+    (word)
+    (record
+      (field
+        (word)
+        (index
+          (name
+            (word))
+          (number)))))
+  (action
+    (word)
+    (parameters
+      (parameter
+        (word)))
+    (block
+      (if
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word)
+              (word))
+            (argument
+              (word)
+              (text)))))
+      (for
+        (word)
+        (name
+          (word))
+        (block
+          (call
+            (name
+              (word)
+              (word))
+            (argument
+              (word)
+              (name
+                (word))))))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (retry
+          (number)
+          (duration)))
+      (call
+        (name
+          (word)
+          (word))
+        (argument
+          (word)
+          (name
+            (word)))
+        (retry
+          (number)))
+      (if
+        (not
+          (name
+            (word)))
+        (block
+          (call
+            (name
+              (word)))))
+      (call
+        (name
+          (word)
+          (word))
+        (name
+          (word))
+        (argument
+          (word)
+          (name
+            (word))))
+      (call
+        (name
+          (word))
+        (name
+          (word))
+        (argument
+          (word)
+          (text))))))
+
+==================
+given is the word of an example before a value, and a name elsewhere on its line
+==================
+
+example double(given) given {given: 2} gives 4
+example given gives [1, 2]
+example given given {given: 1} gives 1
+example 2 * given given {given: 2} gives 4
+example 1 + given - 1 given {given: 2} gives 2
+example not given given {given: false} gives true
+example true and given or false given {given: true} gives true
+example given and true given {given: true} gives true
+example given in [1, 2] given {given: 1} gives true
+example given not in [1, 2] given {given: 3} gives true
+example given starts "a" given {given: "ab"} gives true
+example given ends "b" given {given: "ab"} gives true
+example given matches re"a" given {given: "ab"} gives true
+example if given then 1 else 2 given {given: true} gives 1
+example if true then given else 2 given {given: 1} gives 1
+example [given for x in [1, 2]] given {given: 3} gives [3, 3]
+example [x for x in given where x > 1] given {given: [1, 2]} gives [2]
+example [x for x in given take 1] given {given: [1, 2]} gives [1]
+example given(1) gives 1
+example given[0] gives 1
+example x.given (1) gives 1
+example my_given (1) gives 1
+example 1 given given gives 1
+example 1 given given + 1 gives 2
+example 1 given given and true gives true
+example 1 given given not in [1] gives true
+example 1 given{a: 1} gives 1
+example 1 given (given) gives 1
+example 1 given [1] gives 1
+example 1 given "a" gives 1
+example 1 given 'a' gives 1
+example 1 given 2 gives 1
+example 1 given _x gives 1
+example 1 given	[1] gives 1
+  example 1 given {a: 1} gives 1
+example 1 given {a: "it gives"} gives given
+example double(2) given {
+  given: 2
+} gives 4
+
+---
+
+(file
+  (example
+    (function_call
+      (name
+        (word))
+      (name
+        (word)))
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (name
+      (word))
+    (list
+      (number)
+      (number)))
+  (example
+    (name
+      (word))
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (product
+      (number)
+      (name
+        (word)))
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (sum
+      (sum
+        (number)
+        (name
+          (word)))
+      (number))
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (not
+      (name
+        (word)))
+    (record
+      (field
+        (word)
+        (false)))
+    (true))
+  (example
+    (or
+      (and
+        (true)
+        (name
+          (word)))
+      (false))
+    (record
+      (field
+        (word)
+        (true)))
+    (true))
+  (example
+    (and
+      (name
+        (word))
+      (true))
+    (record
+      (field
+        (word)
+        (true)))
+    (true))
+  (example
+    (test
+      (name
+        (word))
+      (list
+        (number)
+        (number)))
+    (record
+      (field
+        (word)
+        (number)))
+    (true))
+  (example
+    (test
+      (name
+        (word))
+      (list
+        (number)
+        (number)))
+    (record
+      (field
+        (word)
+        (number)))
+    (true))
+  (example
+    (test
+      (name
+        (word))
+      (text))
+    (record
+      (field
+        (word)
+        (text)))
+    (true))
+  (example
+    (test
+      (name
+        (word))
+      (text))
+    (record
+      (field
+        (word)
+        (text)))
+    (true))
+  (example
+    (test
+      (name
+        (word))
+      (pattern
+        (pattern_text)))
+    (record
+      (field
+        (word)
+        (text)))
+    (true))
+  (example
+    (conditional
+      (name
+        (word))
+      (number)
+      (number))
+    (record
+      (field
+        (word)
+        (true)))
+    (number))
+  (example
+    (conditional
+      (true)
+      (name
+        (word))
+      (number))
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (built_list
+      (name
+        (word))
+      (word)
+      (list
+        (number)
+        (number)))
+    (record
+      (field
+        (word)
+        (number)))
+    (list
+      (number)
+      (number)))
+  (example
+    (built_list
+      (name
+        (word))
+      (word)
+      (name
+        (word))
+      (where
+        (test
+          (name
+            (word))
+          (number))))
+    (record
+      (field
+        (word)
+        (list
+          (number)
+          (number))))
+    (list
+      (number)))
+  (example
+    (built_list
+      (name
+        (word))
+      (word)
+      (name
+        (word))
+      (take
+        (number)))
+    (record
+      (field
+        (word)
+        (list
+          (number)
+          (number))))
+    (list
+      (number)))
+  (example
+    (function_call
+      (name
+        (word))
+      (number))
+    (number))
+  (example
+    (index
+      (name
+        (word))
+      (number))
+    (number))
+  (example
+    (function_call
+      (name
+        (word)
+        (word))
+      (number))
+    (number))
+  (example
+    (function_call
+      (name
+        (word))
+      (number))
+    (number))
+  (example
+    (number)
+    (name
+      (word))
+    (number))
+  (example
+    (number)
+    (sum
+      (name
+        (word))
+      (number))
+    (number))
+  (example
+    (number)
+    (and
+      (name
+        (word))
+      (true))
+    (true))
+  (example
+    (number)
+    (test
+      (name
+        (word))
+      (list
+        (number)))
+    (true))
+  (example
+    (number)
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (number)
+    (round
+      (name
+        (word)))
+    (number))
+  (example
+    (number)
+    (list
+      (number))
+    (number))
+  (example
+    (number)
+    (text)
+    (number))
+  (example
+    (number)
+    (text)
+    (number))
+  (example
+    (number)
+    (number)
+    (number))
+  (example
+    (number)
+    (name
+      (word))
+    (number))
+  (example
+    (number)
+    (list
+      (number))
+    (number))
+  (example
+    (number)
+    (record
+      (field
+        (word)
+        (number)))
+    (number))
+  (example
+    (number)
+    (record
+      (field
+        (word)
+        (text)))
+    (name
+      (word)))
+  (example
+    (function_call
+      (name
+        (word))
+      (number))
+    (record
+      (field
+        (word)
+        (number)))
+    (number)))

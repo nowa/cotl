@@ -1,0 +1,174 @@
+{
+  "pack": "files",
+  "version": 0,
+  "facts": [
+    {
+      "name": "file.is_dir",
+      "description": "Whether a folder is there.",
+      "type": {"type": "boolean"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path to look at."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.stat",
+      "description": "What is at a path, or none when nothing is there. A link is told of itself, and not of what it leads to.",
+      "type": {
+        "type": ["object", "null"],
+        "properties": {
+          "kind": {"enum": ["file", "dir", "link"]},
+          "size": {"type": "integer", "description": "Its bytes."},
+          "modified": {"type": "string", "format": "date-time", "description": "When it was last changed."},
+          "mode": {"type": "string", "description": "Its mode in octal digits, as \"644\"."}
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path to look at."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.glob",
+      "description": "The paths that fit a pattern, in order. `*` and `?` stay within one name, `**` goes through folders, and a name that begins with a dot fits only a part of the pattern that begins with one.",
+      "type": {"type": "array", "items": {"type": "string"}},
+      "params": {
+        "type": "object",
+        "properties": {
+          "pattern": {"type": "string", "description": "The pattern, as \"src/**/*.rs\"."}
+        },
+        "required": ["pattern"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.lines",
+      "description": "The lines of a file, one at a time, each without its line end. It fails as file.read does, but that the limit of a text is of each line.",
+      "type": {"type": "string"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the file."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"],
+      "stream": true
+    },
+    {
+      "name": "file.sha256",
+      "description": "The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. It fails with not_there where no file is there.",
+      "type": {"type": "string"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the file."}
+        },
+        "required": ["path"]
+      },
+      "effect": ["reads"]
+    }
+  ],
+  "actions": [
+    {
+      "name": "file.write",
+      "description": "Makes a file hold a text. Without append, the text is written beside the file and put in its place, so no reader sees half of it. Where the path is a link, the file that it leads to is written.",
+      "main": "path",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the file."},
+          "text": {"type": "string", "description": "What the file holds afterwards, or what is added to it."},
+          "append": {"type": "boolean", "description": "With true, the text is added at the end of the file."},
+          "mode": {"type": "string", "description": "The mode of the file afterwards, in octal digits, as \"644\": the file has it before it holds the text. Without it, a file that was there keeps its mode, and a new one has the system's."}
+        },
+        "required": ["path", "text"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["writes"]
+    },
+    {
+      "name": "file.copy",
+      "description": "Copies a file, or a folder with what it holds. A file at `to` is replaced where both are files; anything else there is a failure, io.",
+      "main": "from",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": {"type": "string", "description": "The path of what is copied."},
+          "to": {"type": "string", "description": "The path of the copy itself, and never a folder to put it in."}
+        },
+        "required": ["from", "to"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["writes"]
+    },
+    {
+      "name": "file.move",
+      "description": "Moves a file or a folder. A file at `to` is replaced where both are files; anything else there is a failure, io.",
+      "main": "from",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": {"type": "string", "description": "The path of what is moved."},
+          "to": {"type": "string", "description": "Its path after the move, and never a folder to put it in."}
+        },
+        "required": ["from", "to"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["writes"]
+    },
+    {
+      "name": "file.remove",
+      "description": "Removes a file or a folder. What is not there is no failure.",
+      "main": "path",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of what is removed."},
+          "recursive": {"type": "boolean", "description": "A folder that holds something is removed only with true."}
+        },
+        "required": ["path"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["removes"]
+    },
+    {
+      "name": "file.mkdir",
+      "description": "Makes a folder, and the folders above it. One that is there is no failure.",
+      "main": "path",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the folder."},
+          "mode": {"type": "string", "description": "The mode of the folder where this makes it, in octal digits, as \"700\". A folder above it that is made here has no more than it, and is the person's to write and to enter. A folder that was there keeps its mode. Without it, a new one has the system's."}
+        },
+        "required": ["path"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["writes"]
+    },
+    {
+      "name": "file.temp",
+      "description": "Makes a new file, or a new folder, and gives its path. It is removed when the run ends, unless keep is true.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "dir": {"type": "boolean", "description": "With true, a folder is made."},
+          "prefix": {"type": "string", "description": "What its name begins with."},
+          "under": {"type": "string", "description": "The folder that it lies in. Without it, the system's folder for such files."},
+          "keep": {"type": "boolean", "description": "With true, it is not removed when the run ends."}
+        }
+      },
+      "gives": {"type": "string"},
+      "effect": ["writes"]
+    }
+  ]
+}
