@@ -257,8 +257,8 @@ action _check_bilingual(root) {
   let errors = []
   let only_en = [p for p in en_rels where p not in zh_rels]
   let only_zh = [p for p in zh_rels where p not in en_rels]
-  if len(only_en) > 0 { set errors += [f"Pages missing in docs/zh/: {only_en}"] }
-  if len(only_zh) > 0 { set errors += [f"Pages missing in docs/en/: {only_zh}"] }
+  if len(only_en) > 0 { set errors += [f"Pages missing in docs/zh/: {join(only_en, ", ")}"] }
+  if len(only_zh) > 0 { set errors += [f"Pages missing in docs/en/: {join(only_zh, ", ")}"] }
 
   let snippets = []
   for rel in [p for p in en_rels where p in zh_rels] {
@@ -268,7 +268,7 @@ action _check_bilingual(root) {
     let en_lvls = [h.level for h in en_md.headings]
     let zh_lvls = [h.level for h in zh_md.headings]
     if en_lvls != zh_lvls {
-      set errors += [f"Heading level mismatch in {rel}: en={en_lvls} vs zh={zh_lvls}"]
+      set errors += [f"Heading level mismatch in {rel}: en={json.text(en_lvls)} vs zh={json.text(zh_lvls)}"]
     }
     if len(en_md.blocks) != len(zh_md.blocks) {
       set errors += [f"Code block count mismatch in {rel}: en={len(en_md.blocks)} vs zh={len(zh_md.blocks)}"]
