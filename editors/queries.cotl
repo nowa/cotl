@@ -241,7 +241,9 @@ fn for_emacs(query) {
   let known = sort(unique(flat(emacs_levels)))
   let used = sort(unique([p.feature for p in pairs]))
   if used != known {
-    fail f"highlights.scm: Emacs features differ from levels: {used} vs {known}"
+    let unlisted = join([f for f in used where f not in known], ", ")
+    let unused = join([f for f in known where f not in used], ", ")
+    fail f"Emacs features differ: only in highlights.scm: [{unlisted}]; only in emacs_levels: [{unused}]"
   }
   if sort(seen_fns) != sort(unique(values(by_function))) {
     fail "highlights.scm: a pattern of by_function was not matched"
