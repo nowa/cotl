@@ -6,6 +6,7 @@
 
 use crate::tables::HashSet;
 use std::fmt;
+use std::fmt::Write as _;
 
 /// How many members an object has before their names are also kept in a table: fewer
 /// are found sooner by going through them.
@@ -16,13 +17,19 @@ const FEW: usize = 16;
 /// Its name is public for the code that [`crate::ready`] writes, and for nothing else.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
+    /// `null`
     Null,
+    /// `true` or `false`
     Bool(bool),
     /// A number without a fraction or an exponent that an int holds.
     Int(i64),
+    /// Any other number.
     Num(f64),
+    /// A string.
     Text(String),
+    /// An array.
     List(Vec<Json>),
+    /// An object: its members, each with its name.
     Object(Vec<(String, Json)>),
 }
 
@@ -125,7 +132,7 @@ fn write_num(out: &mut String, value: f64) {
         out.push_str("null");
     } else if value == value.trunc() && value.abs() < 1e15 {
         // A whole number keeps its point, so that it is read back as what it was.
-        out.push_str(&format!("{value:.1}"));
+        let _ = write!(out, "{value:.1}");
     } else {
         out.push_str(&value.to_string());
     }
@@ -145,7 +152,7 @@ pub(crate) fn write_text(out: &mut String, text: &str) {
             '\t' => out.push_str("\\t"),
             // A reader of JavaScript takes the last two for ends of lines.
             c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
+                let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
         }
@@ -270,9 +277,10 @@ impl Reader<'_> {
             }
             let start = self.at;
             let name = self.string()?;
-            let twice = match fields.len() > FEW {
-                true => seen.contains(&name),
-                false => fields.iter().any(|(field, _)| *field == name),
+            let twice = if fields.len() > FEW {
+                seen.contains(&name)
+            } else {
+                fields.iter().any(|(field, _)| *field == name)
             };
             if twice {
                 self.at = start;

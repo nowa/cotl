@@ -14,8 +14,11 @@
 //! cannot end the stack of the host.
 
 use crate::tables::{HashSet, Keys};
+use std::borrow::Borrow;
 use std::cell::{Cell, OnceCell};
+use std::fmt;
 use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
+use std::iter::{FusedIterator, Zip};
 use std::rc::Rc;
 
 use crate::failure::{Failure, FailureCode, Work};
@@ -47,7 +50,7 @@ pub enum Value {
 }
 
 /// What a `bool` is inside a value: a word, as every other kind is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(i64)]
 pub enum Truth {
     /// `false`
@@ -63,7 +66,7 @@ pub enum Truth {
 /// It is held as the 64 bits of that number, and not as the number: the word of every
 /// kind of a value is then of one sort. Two numbers that are finite, with one zero, are
 /// equal where their bits are.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Num(u64);
 
 impl std::fmt::Debug for Num {
@@ -111,14 +114,14 @@ impl Num {
 
 /// A length of time, in whole microseconds: the units of the language are written
 /// exactly, and 290,000 years fit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Duration(pub i64);
 
 /// A moment, in whole microseconds from the start of 1970 in UTC, within the years
 /// that RFC 3339 writes, 0000 to 9999. No other moment is a `Time`: [`Time::at`] makes
 /// one and gives none outside those years, so every time is written as a text that is
 /// read back as the same time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Time(pub(crate) i64);
 
 /// The kinds of a value, as `kind(x)` names them.
@@ -186,6 +189,13 @@ impl Kind {
             Self::List => "a list",
             Self::Record => "a record",
         }
+    }
+}
+
+/// A kind is written as its name, the word that `kind(x)` gives.
+impl fmt::Display for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -339,11 +349,7 @@ enum Hashed<'a> {
     List(std::slice::Iter<'a, Value>, u64),
     /// The fields that are left, the sum of the hashes of those before them, and the
     /// hash of the name whose value is being hashed.
-    Record(
-        Box<dyn Iterator<Item = (&'a Text, &'a Value)> + 'a>,
-        u64,
-        u64,
-    ),
+    Record(RecordIter<'a>, u64, u64),
 }
 
 impl Value {
@@ -377,7 +383,7 @@ impl Value {
                 Self::Duration(duration) => Some(plain(4, duration.0 as u64)),
                 Self::Time(time) => Some(plain(5, time.0 as u64)),
                 Self::Text(text) => {
-                    work.through_text(text.bytes())?;
+                    work.through_text(text.len())?;
                     Some(mixed(6, text.hash()))
                 }
                 Self::List(list) => {
@@ -386,7 +392,7 @@ impl Value {
                 }
                 Self::Record(record) => {
                     open.push(Hashed::Record(
-                        Box::new(record.iter()),
+                        record.iter(),
                         mixed(8, record.len() as u64),
                         0,
                     ));
@@ -440,7 +446,7 @@ impl Value {
     #[inline]
     pub(crate) fn count_made(&self, work: &mut Work) -> crate::failure::Fallible<()> {
         match self {
-            Self::Text(text) => work.make_text(text.bytes()),
+            Self::Text(text) => work.make_text(text.len()),
             Self::List(_) | Self::Record(_) => self.count_inside(work),
             _ => Ok(()),
         }
@@ -476,7 +482,7 @@ impl Value {
             let holds =
                 |inside: &&Self| matches!(inside, Self::Text(_) | Self::List(_) | Self::Record(_));
             match value {
-                Self::Text(text) => work.make_text(text.bytes())?,
+                Self::Text(text) => work.make_text(text.len())?,
                 Self::List(list) => {
                     work.make_list(list.len())?;
                     pending.extend(list.iter().filter(holds));
@@ -498,12 +504,12 @@ impl Value {
         let mut value = self;
         loop {
             match value {
-                Self::Text(text) => work.make_text(text.bytes())?,
+                Self::Text(text) => work.make_text(text.len())?,
                 Self::List(list) => {
                     work.make_list(list.len())?;
                     for element in list {
                         match element {
-                            Self::Text(text) => work.make_text(text.bytes())?,
+                            Self::Text(text) => work.make_text(text.len())?,
                             Self::List(_) | Self::Record(_) => pending.push(element),
                             _ => {}
                         }
@@ -513,7 +519,7 @@ impl Value {
                     work.make_list(record.len())?;
                     for (_, field) in record.iter() {
                         match field {
-                            Self::Text(text) => work.make_text(text.bytes())?,
+                            Self::Text(text) => work.make_text(text.len())?,
                             Self::List(_) | Self::Record(_) => pending.push(field),
                             _ => {}
                         }
@@ -608,7 +614,7 @@ impl Text {
     }
 
     /// How many bytes it has, in UTF-8.
-    pub fn bytes(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.0.text.len()
     }
 
@@ -936,6 +942,42 @@ impl<'a> IntoIterator for &'a List {
     }
 }
 
+/// The fields of a record, each with its name, in the order in which they were
+/// written: what [`Record::iter`] gives.
+#[derive(Clone, Debug)]
+pub struct RecordIter<'a>(Zip<std::slice::Iter<'a, Text>, std::slice::Iter<'a, Value>>);
+
+impl<'a> Iterator for RecordIter<'a> {
+    type Item = (&'a Text, &'a Value);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for RecordIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
+    }
+}
+
+impl ExactSizeIterator for RecordIter<'_> {}
+
+impl FusedIterator for RecordIter<'_> {}
+
+impl<'a> IntoIterator for &'a Record {
+    type Item = (&'a Text, &'a Value);
+    type IntoIter = RecordIter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 /// A record: fields with names, in the order in which they were written, shared by its
 /// holders.
 #[derive(Clone, Debug, Default)]
@@ -957,8 +999,70 @@ struct Fields {
 
 /// The table of a record's names. Its hasher gives back the hash that a text keeps,
 /// which is made with the keys of the build.
-#[allow(clippy::disallowed_types)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the hasher gives back a hash that was made with the keys of the build, so the fuzzer's build fixes this table too"
+)]
 type Places = std::collections::HashMap<Text, u32, BuildHasherDefault<Kept>>;
+
+/// A name as the table of a record's names looks for it: by the hash that a text
+/// keeps, and then by its characters. A text is one, and so are characters that are no
+/// text yet: a field is found by a `&str` without a text being made of it.
+trait Name {
+    /// The hash that a text of these characters keeps.
+    fn kept(&self) -> u64;
+
+    /// The characters.
+    fn characters(&self) -> &str;
+}
+
+impl Name for Text {
+    fn kept(&self) -> u64 {
+        self.hash()
+    }
+
+    fn characters(&self) -> &str {
+        self.as_str()
+    }
+}
+
+/// Characters that are looked for, with the hash that a text of them would keep.
+struct Sought<'a> {
+    hash: u64,
+    characters: &'a str,
+}
+
+impl Name for Sought<'_> {
+    fn kept(&self) -> u64 {
+        self.hash
+    }
+
+    fn characters(&self) -> &str {
+        self.characters
+    }
+}
+
+/// A text is lent as a name. A name is hashed and compared as a text is: by the hash
+/// that the text keeps, and by its characters.
+impl<'a> Borrow<dyn Name + 'a> for Text {
+    fn borrow(&self) -> &(dyn Name + 'a) {
+        self
+    }
+}
+
+impl Hash for dyn Name + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.kept());
+    }
+}
+
+impl PartialEq for dyn Name + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.characters() == other.characters()
+    }
+}
+
+impl Eq for dyn Name + '_ {}
 
 /// A hasher that gives back the hash that a text keeps.
 #[derive(Default)]
@@ -1027,12 +1131,18 @@ impl Record {
         self.0.place(name).map(|at| &self.0.values[at])
     }
 
-    /// The value of a field by the characters of its name.
+    /// The value of a field by the characters of its name. No text is made of them.
     pub fn get_str(&self, name: &str) -> Option<&Value> {
-        if self.0.places.is_some() {
-            return self.get(&Text::new(name));
-        }
-        let at = self.0.names.iter().position(|own| own.as_str() == name)?;
+        let at = match &self.0.places {
+            Some(places) => {
+                let sought = Sought {
+                    hash: hash_of(name),
+                    characters: name,
+                };
+                *places.get(&sought as &dyn Name)? as usize
+            }
+            None => self.0.names.iter().position(|own| own.as_str() == name)?,
+        };
         Some(&self.0.values[at])
     }
 
@@ -1043,8 +1153,8 @@ impl Record {
     }
 
     /// Its fields, in the order in which they were written.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> {
-        self.0.names.iter().zip(self.0.values.iter())
+    pub fn iter(&self) -> RecordIter<'_> {
+        RecordIter(self.0.names.iter().zip(self.0.values.iter()))
     }
 
     /// Whether this is the only holder of the record, so that it may be changed in place.
@@ -1220,6 +1330,71 @@ mod tests {
         let (one, other) = (record(&[("a", 1), ("b", 2)]), record(&[("b", 2), ("a", 1)]));
         assert!(Value::Record(one.clone()).equals(&Value::Record(other)));
         assert!(!Value::Record(one).equals(&Value::Record(record(&[("a", 1), ("b", 3)]))));
+    }
+
+    #[test]
+    fn a_field_is_found_by_its_characters_as_by_a_text_of_them() {
+        // Fewer fields than the table of names begins at, as many, and more.
+        for fields in [0, 1, FEW - 1, FEW, FEW + 1, 300] {
+            let mut record = Record::default();
+            for at in 0..fields {
+                record.set(Text::new(format!("f{at}")), Value::Int(at as i64));
+            }
+            for at in 0..fields {
+                let name = format!("f{at}");
+                let by_text = record.get(&Text::new(name.as_str())).expect("by a text");
+                let by_characters = record.get_str(&name).expect("by characters");
+                assert!(
+                    by_characters.equals(&Value::Int(at as i64)),
+                    "{name} of {fields}"
+                );
+                // It is the one value of the record, and no other that is equal to it.
+                assert!(std::ptr::eq(by_text, by_characters), "{name} of {fields}");
+            }
+            // A name that no field has: none, a part of one, one with more, the next.
+            for absent in ["", "f", "g0", "f0 ", &format!("f{fields}")] {
+                assert!(record.get_str(absent).is_none(), "{absent:?} of {fields}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_fields_of_a_record_are_gone_through_from_either_end() {
+        let fields = record(&[("b", 1), ("a", 2), ("c", 3)]);
+        let iter = fields.iter();
+        assert_eq!(iter.len(), 3);
+        let back: Vec<&str> = iter.clone().rev().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(back, ["c", "a", "b"]);
+        // A record is gone through as it stands, with `for`.
+        let mut seen = Vec::new();
+        for (name, value) in &fields {
+            let wanted = Value::Int(seen.len() as i64 + 1);
+            seen.push((name.as_str(), value.equals(&wanted)));
+        }
+        assert_eq!(seen, [("b", true), ("a", true), ("c", true)]);
+        // One from each end, and what is left between them.
+        let mut iter = fields.iter();
+        let (first, last) = (iter.next().unwrap(), iter.next_back().unwrap());
+        assert_eq!(
+            (first.0.as_str(), last.0.as_str(), iter.len()),
+            ("b", "c", 1)
+        );
+        // After its end it gives nothing more, from either end.
+        assert_eq!(iter.by_ref().count(), 1);
+        assert!(iter.next().is_none() && iter.next_back().is_none());
+    }
+
+    #[test]
+    fn what_is_equal_has_one_hash_and_is_one_key_of_a_table() {
+        // The two zeros of a number are one number, and so one key.
+        let (zero, minus) = (Num::new(0.0).unwrap(), Num::new(-0.0).unwrap());
+        let keys = Keys::default();
+        assert_eq!(zero, minus);
+        assert_eq!(keys.hash_one(zero), keys.hash_one(minus));
+        let mut set = HashSet::default();
+        assert!(set.insert((zero, Duration(5), Time(7), Truth::Yes, Kind::Int)));
+        assert!(!set.insert((minus, Duration(5), Time(7), Truth::Yes, Kind::Int)));
+        assert!(set.insert((minus, Duration(6), Time(7), Truth::Yes, Kind::Int)));
     }
 
     #[test]

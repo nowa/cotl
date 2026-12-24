@@ -3,7 +3,7 @@
 //! and no time.
 
 use cotl_core::Pack;
-use cotl_run::fed;
+use cotl_run::{FedError, fed, shown};
 
 /// The pack of a guard: an event whose answers are joined by their names, one that
 /// takes none, and an action.
@@ -90,11 +90,58 @@ fn rules_with_an_error_are_told_and_a_host_that_is_fed_uses_nothing_else() {
     let pack = Pack::from_json(GUARD).expect("the pack");
     // The place of such a host mounts the pack of its source alone.
     let refused = fed("on tick {\n  proc.run [\"true\"]\n}\n", &pack, &[]);
-    let why = refused.expect_err("an error of the rules");
-    assert!(why.starts_with("rules.cotl:2:3: error "), "{why}");
+    let Err(FedError::Rules(why)) = refused else {
+        panic!("an error of the rules: {refused:?}");
+    };
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert!(why[0].is_error(), "{why:?}");
+    assert_eq!((why[0].start.line, why[0].start.column), (2, 3), "{why:?}");
     let refused = fed("use \"other.cotl\" as other\n", &pack, &[]);
-    let why = refused.expect_err("an error of the rules");
-    assert!(why.contains("reads no file"), "{why}");
+    let Err(why @ FedError::Rules(_)) = refused else {
+        panic!("an error of the rules: {refused:?}");
+    };
+    assert!(why.to_string().contains("reads no file"), "{why}");
+    // The error says each of its findings as a host shows it, of the file
+    // `rules.cotl`, and a line feed between two.
+    let two = "on tick {\n  proc.run [\"true\"]\n  file.read \"a\"\n}\n";
+    let why = fed(two, &pack, &[]).expect_err("two errors of the rules");
+    let FedError::Rules(found) = &why else {
+        panic!("two errors of the rules: {why:?}");
+    };
+    let [first, second] = found.as_slice() else {
+        panic!("two errors of the rules: {found:?}");
+    };
+    assert_eq!((first.start.line, second.start.line), (2, 3));
+    assert_eq!(
+        why.to_string(),
+        format!(
+            "{}\n{}",
+            shown("rules.cotl", first),
+            shown("rules.cotl", second)
+        )
+    );
+    assert!(
+        why.to_string().starts_with("rules.cotl:2:3: error "),
+        "{why}"
+    );
+    // A warning of the rules is none of their errors.
+    let warned = "on tick {\n  note.add '\\n'\n  proc.run [\"true\"]\n}\n";
+    let Err(FedError::Rules(found)) = fed(warned, &pack, &[]) else {
+        panic!("an error of the rules");
+    };
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].start.line, 3, "{found:?}");
+    // A pack that is no source of the place is told as the place tells it. One
+    // that names an event of the clock is such a pack: a host that is fed has no
+    // clock, and no rule of it asks the clock for anything.
+    for name in ["clock.tick", "clock.at"] {
+        let clock = cotl_run::lines_pack(name).expect("a name of an event");
+        let refused = fed(RULES, &clock, &[]);
+        let Err(why @ FedError::Place(_)) = refused else {
+            panic!("a pack that names `{name}`: {refused:?}");
+        };
+        assert!(std::error::Error::source(&why).is_none());
+    }
     // With no line, the host says the watches and nothing else.
     let fed = fed(RULES, &pack, &[]).expect("the rules are read");
     assert_eq!(fed.said.len(), 1);

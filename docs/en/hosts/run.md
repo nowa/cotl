@@ -20,7 +20,8 @@ action main(names: list, times: int = 1, loud: bool = false) {
 
 ## Entry point and command-line parsing
 
-- **Single-command script (`action main`):** Positional words and `--name value` / `--flag` / `--no-flag` options map directly onto `main`'s typed parameters (`text`, `int`, `num`, `bool`, `list`, `record`, or `"a" | "b"` string unions). `--help` prints generated usage from `main`'s signature and leading comment.
+- **Single-command script (`action main`):** Positional words and `--name value` / `--flag` / `--no-flag` options map directly onto `main`'s typed parameters (`text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words`, `record`, or `"a" | "b"` string unions). `--help` prints generated usage from `main`'s signature and leading comment.
+- **Words for another program:** a last parameter of type `words` takes every word that is left as it is, also those that begin with a dash: `action test(args: words = []) { proc.run ["cargo", "test"] + args }`.
 - **Multi-command taskfile (no `main`):** Every public action (not starting with `_`) becomes a subcommand. `cotl run tasks.cotl` lists them; `cotl run tasks.cotl check` runs one.
 - **Automatic cleanup:** When a run finishes or receives `INT`, `TERM`, or `HUP`, `cotl run` executes open `defer` blocks (15 s grace), terminates any remaining `proc.start` process groups (unless `stay=true`), and deletes any `file.temp` files or folders (unless `keep=true`).
 
@@ -30,6 +31,7 @@ action main(names: list, times: int = 1, loud: bool = false) {
 script.path       -> text          # path of the script file
 script.dir        -> text          # directory containing the script file
 script.cwd        -> text          # working directory where cotl run started
+script.tool       -> text          # path of the cotl that runs the script
 script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # true when stdout is a tty
@@ -43,18 +45,22 @@ file.read(path)   -> text
 file.lines(path)  -> stream<text>
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
-file.stat(path)   -> {kind, size, modified, mode} | none
+file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.sha256(path) -> text          # 64 lowercase hex digits
 proc.which(name)  -> text | none
-proc.lines(prog)  -> stream<text>  # streaming stdout lines from `proc.start … output="read"`
+proc.lines(program, idle?) -> stream<text | none>  # streaming stdout lines from `proc.start … output="read"`
 ```
 
 ## Mounted actions
 
 ```text
-proc.run command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [output=] [to=] [append=] [errors=]
-proc.read command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [errors=] [raw=]
-proc.start command [folder=] [mask=] [env=] [input=] [pipe=] [output=] [to=] [append=] [errors=] [stay=]
+proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                 [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
+proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                  [errors_to=] [append=] [errors=] [raw=]
+proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
+                   [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
+proc.write program [text=] [close=] [within=]
 proc.wait program [ok=] [within=]
 proc.stop program [within=] [signal=]
 file.write path text= [append=] [mode=]

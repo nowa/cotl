@@ -251,7 +251,7 @@ impl Sent {
     }
 
     /// Makes the value again.
-    pub fn value(self) -> Value {
+    pub fn into_value(self) -> Value {
         let pieces = self.0.len();
         let mut open: Vec<Open> = Vec::new();
         // The values that are kept, by their numbers: each from when it is whole.
@@ -342,6 +342,20 @@ impl Sent {
     }
 }
 
+impl From<&Value> for Sent {
+    /// Writes the value out, as [`Sent::of`] does.
+    fn from(value: &Value) -> Self {
+        Self::of(value)
+    }
+}
+
+impl From<Sent> for Value {
+    /// Makes the value again, as [`Sent::into_value`] does.
+    fn from(sent: Sent) -> Self {
+        sent.into_value()
+    }
+}
+
 /// A failure written out on its own, as [`Sent`] is a value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentFailure {
@@ -395,15 +409,29 @@ impl SentFailure {
     }
 
     /// Makes the failure again.
-    pub fn failure(self) -> Box<Failure> {
+    pub fn into_failure(self) -> Box<Failure> {
         let mut failure = Failure::new(FailureCode::named(&self.code), String::from(self.message));
-        failure.result = self.result.value();
+        failure.result = self.result.into_value();
         failure.is_final = self.is_final;
         failure.at = self.at.map(|(file, line)| Origin {
             file: (*file).into(),
             line,
         });
         failure
+    }
+}
+
+impl From<&Failure> for SentFailure {
+    /// Writes the failure out, as [`SentFailure::of`] does.
+    fn from(failure: &Failure) -> Self {
+        Self::of(failure)
+    }
+}
+
+impl From<SentFailure> for Box<Failure> {
+    /// Makes the failure again, as [`SentFailure::into_failure`] does.
+    fn from(sent: SentFailure) -> Self {
+        sent.into_failure()
     }
 }
 
@@ -497,7 +525,10 @@ mod tests {
         let mut all = Vec::new();
         for value in &values {
             let sent = Sent::of(value);
-            assert!(same(&sent.clone().value(), value), "{value:?} by {sent:?}");
+            assert!(
+                same(&sent.clone().into_value(), value),
+                "{value:?} by {sent:?}"
+            );
             // As bytes as well, alone and one after another.
             let mut bytes = Vec::new();
             sent.write(&mut bytes);
@@ -513,7 +544,7 @@ mod tests {
         let mut left = all.as_slice();
         for value in &values {
             let read = Sent::read(&mut left).expect("a row");
-            assert!(same(&read.value(), value));
+            assert!(same(&read.into_value(), value));
         }
         assert!(left.is_empty());
     }
@@ -541,7 +572,22 @@ mod tests {
         put(&mut short, u64::MAX >> 1);
         short.extend([2, 5, 0, 0, 0, 0, 0, 0, 0]);
         let read = Sent::read(&mut short.as_slice()).expect("a row");
-        assert!(same(&read.value(), &Value::None));
+        assert!(same(&read.into_value(), &Value::None));
+    }
+
+    #[test]
+    fn a_value_and_a_failure_are_written_out_and_made_again_by_the_conversions() {
+        let value = Value::list(vec![Value::text("a"), Value::Int(4)]);
+        let sent = Sent::from(&value);
+        assert_eq!(sent, Sent::of(&value));
+        assert!(same(&Value::from(sent), &value));
+        let mut failure = Failure::new(FailureCode::NotThere, "the list has no element 4");
+        failure.result = Value::Int(3);
+        let sent = SentFailure::from(&*failure);
+        assert_eq!(sent, SentFailure::of(&failure));
+        let again: Box<Failure> = sent.into();
+        assert_eq!(again.to_string(), "not_there: the list has no element 4");
+        assert!(same(&again.result, &Value::Int(3)));
     }
 
     #[test]
@@ -580,7 +626,7 @@ mod tests {
         for _ in 0..1_000_000 {
             value = Value::list(vec![value, Value::None]);
         }
-        let again = Sent::of(&value).value();
+        let again = Sent::of(&value).into_value();
         assert!(same(&again, &value));
     }
 
@@ -605,7 +651,7 @@ mod tests {
         assert!(bytes.len() < 4000, "{} bytes", bytes.len());
         assert_eq!(Sent::read(&mut bytes.as_slice()), Some(sent.clone()));
         // What is made again shares as the value did: it is written out the same.
-        let again = sent.clone().value();
+        let again = sent.clone().into_value();
         assert_eq!(Sent::of(&again).0.len(), sent.0.len());
         // And it is counted once for each list that it holds.
         let mut work = Work::new(Some(10_000), crate::pack::Limits::default());
@@ -613,7 +659,7 @@ mod tests {
         assert!(work.units() < 1000, "{}", work.units());
         // A smaller one is the same value, looked at whole.
         let small = doubled(12);
-        assert!(same(&Sent::of(&small).value(), &small));
+        assert!(same(&Sent::of(&small).into_value(), &small));
 
         // A text that many places hold is written once as well, and a record keeps
         // what it shares.
@@ -625,7 +671,7 @@ mod tests {
         sent.write(&mut bytes);
         assert!(bytes.len() < 20_000, "{} bytes", bytes.len());
         let read = Sent::read(&mut bytes.as_slice()).expect("a row");
-        assert!(same(&read.value(), &both));
+        assert!(same(&read.into_value(), &both));
     }
 
     #[test]
@@ -655,7 +701,7 @@ mod tests {
             Piece::Again(0),
             Piece::Int(1),
         ]);
-        let made = own.value();
+        let made = own.into_value();
         assert!(same(&made, &Value::list(vec![Value::None, Value::Int(1)])));
     }
 
@@ -670,12 +716,12 @@ mod tests {
         let sent = (Sent::of(&Value::text("over")), SentFailure::of(&failure));
         let came = std::thread::spawn(move || {
             let (value, failure) = sent;
-            let failure = failure.failure();
-            (Sent::of(&value.value()), SentFailure::of(&failure))
+            let failure = failure.into_failure();
+            (Sent::of(&value.into_value()), SentFailure::of(&failure))
         })
         .join()
         .unwrap();
-        assert!(same(&came.0.value(), &Value::text("over")));
-        assert!(crate::check::same_failure(&came.1.failure(), &failure));
+        assert!(same(&came.0.into_value(), &Value::text("over")));
+        assert!(crate::check::same_failure(&came.1.into_failure(), &failure));
     }
 }

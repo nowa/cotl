@@ -2,6 +2,7 @@
 //! "The language: values" and "steps"), and the work that a value or a run may do before
 //! it fails with `limit` ("The language: limits").
 
+use std::fmt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,7 +11,7 @@ use crate::span::Origin;
 use crate::value::{Record, Text, Value};
 
 /// The code of a failure.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FailureCode {
     /// A field, a place or an element that was asked for is not there, or a part of
     /// `none` was asked for.
@@ -90,6 +91,13 @@ impl FailureCode {
     }
 }
 
+/// The code as it is written, [`FailureCode::as_str`].
+impl fmt::Display for FailureCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The message of the failure that a run ends with where its host answers what the
 /// run did not ask. A host that checks itself looks for it.
 pub const NOT_ASKED: &str = "the host answered what the run did not ask";
@@ -113,6 +121,16 @@ pub struct Failure {
 /// A value, or the failure in its place. The failure lies behind a pointer, so that
 /// what is handed back is as small as a value.
 pub type Fallible<T> = Result<T, Box<Failure>>;
+
+/// The code and the message, as `not_there: the list has no element 4`. Where the
+/// failure stands and what its action gave are not written.
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for Failure {}
 
 impl Failure {
     /// A failure with a code and a message. `bad_arguments`, `refused` and `limit` are

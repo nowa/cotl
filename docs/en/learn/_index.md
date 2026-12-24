@@ -2,7 +2,7 @@
 title: "Get Started with cotl"
 linkTitle: "Learn"
 weight: 20
-description: "Install cotl, write your first everyday script and durable event rule, inspect static side effects, and simulate runs with --dry."
+description: "Install cotl, write your first everyday script and durable event rule, inspect static side effects, and simulate runs with --dry-run."
 ---
 
 `cotl` builds as a single self-contained binary on Linux and macOS with Rust's stable toolchain (`libc` is its sole external dependency).
@@ -64,7 +64,7 @@ cotl fmt release.cotl
 cotl effects release.cotl
 
 # 4. Zero-side-effect dry run with mocked git output
-cotl run --dry --assume proc.read='" M a.md"' release.cotl /srv/site
+cotl run --dry-run --assume proc.read='" M a.md"' release.cotl /srv/site
 
 # 5. Auto-generated CLI help from `action main(...)`
 cotl run release.cotl --help

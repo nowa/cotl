@@ -25,6 +25,9 @@
 
 (require 'treesit)
 
+;; Emacs 30 and later have it, and guess it where a mode sets none.
+(defvar treesit-primary-parser)
+
 (defgroup cotl nil
   "The language cotl."
   :group 'languages
@@ -43,8 +46,31 @@
     (modify-syntax-entry ?\" "\"" table)
     (modify-syntax-entry ?' "\"" table)
     (modify-syntax-entry ?_ "_" table)
+    ;; The marks between two values.  The table of Emacs takes them for
+    ;; parts of a name, and then `a-b' is one name.
+    (dolist (mark '(?+ ?- ?* ?/ ?% ?< ?> ?= ?| ?&))
+      (modify-syntax-entry mark "." table))
     table)
-  "The syntax table of `cotl-ts-mode': a comment, the two quotes, and a name.")
+  "The syntax table of `cotl-ts-mode': comments, quotes, names and marks.")
+
+(defun cotl-ts-mode--pattern-quote-p (position)
+  "Whether the quote at POSITION opens a pattern, `re'...'', and no text."
+  (save-excursion
+    (goto-char position)
+    (looking-back "\\_<re" (line-beginning-position))))
+
+(defun cotl-ts-mode--syntax-propertize (start end)
+  "Take a backslash for itself in the texts in single quotes from START to END.
+Such a text holds every character as it is written, so a backslash before
+its closing quote does not keep the text open.  In a pattern, `re'...'',
+a backslash does go with the character after it."
+  (goto-char start)
+  (while (search-forward "\\" end t)
+    (let ((state (save-excursion (syntax-ppss (match-beginning 0)))))
+      (when (and (eq (nth 3 state) ?')
+                 (not (cotl-ts-mode--pattern-quote-p (nth 8 state))))
+        (put-text-property (match-beginning 0) (match-end 0)
+                           'syntax-table (string-to-syntax "."))))))
 
 ;; The patterns: made by editors/queries.cotl from highlights.scm.
 (defconst cotl-ts-mode--queries
@@ -56,6 +82,7 @@
 (for name: (word) @font-lock-variable-use-face)
 (each name: (word) @font-lock-variable-use-face)
 (built_list name: (word) @font-lock-variable-use-face)
+(built_record name: (word) @font-lock-variable-use-face)
 (search name: (word) @font-lock-variable-use-face)
 (as name: (word) @font-lock-variable-use-face)")
     (constant . "(use name: (word) @font-lock-constant-face)
@@ -71,7 +98,7 @@
 (field_access field: (word) @font-lock-property-use-face)")
     (constant . "(trigger event: (name) @font-lock-constant-face)
 (lines events: (name) @font-lock-constant-face)")
-    (type . "(type [\"text\" \"int\" \"num\" \"bool\" \"list\" \"record\"] @font-lock-type-face)")
+    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bool\" \"list\" \"words\" \"record\"] @font-lock-type-face)")
     (string . "(text) @font-lock-string-face
 (text_with_values) @cotl-ts-mode--text-with-values")
     (string-interpolation . "(value_in_text \"{\" @font-lock-misc-punctuation-face \"}\" @font-lock-misc-punctuation-face)")
@@ -134,7 +161,7 @@ OVERRIDE, START and END are what `treesit-fontify-with-override' takes."
      ((node-is ,(rx bos (or "}" "]" ")") eos)) parent-bol 0)
      ((parent-is ,(rx bos
                       (or "block" "parameters" "function_call" "list"
-                          "built_list" "record" "round")
+                          "built_list" "record" "built_record" "round")
                       eos))
       parent-bol cotl-ts-mode-indent-offset)
      (catch-all parent-bol cotl-ts-mode-indent-offset)))
@@ -172,8 +199,9 @@ action that it begins."
   (setq-local indent-tabs-mode nil)
   (setq-local electric-indent-chars
               (append "{}[]()" electric-indent-chars))
+  (setq-local syntax-propertize-function #'cotl-ts-mode--syntax-propertize)
   (when (treesit-ready-p 'cotl)
-    (treesit-parser-create 'cotl)
+    (setq-local treesit-primary-parser (treesit-parser-create 'cotl))
     (setq-local treesit-font-lock-settings cotl-ts-mode--font-lock-settings)
     (setq-local treesit-font-lock-feature-list cotl-ts-mode--levels)
     (setq-local treesit-simple-indent-rules cotl-ts-mode--indent-rules)

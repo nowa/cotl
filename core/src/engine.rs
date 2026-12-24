@@ -18,7 +18,7 @@ mod make;
 mod run;
 
 pub(crate) use code::{Flow, Program};
-pub(crate) use make::make;
+pub(crate) use make::{WHATS, make};
 pub(crate) use run::{Engine, Files, Gave};
 
 use code::{Place, RowAt};

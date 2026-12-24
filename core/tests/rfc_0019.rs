@@ -3,7 +3,7 @@
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
-    Used, Value, answer_of, check, load,
+    UseError, Used, Value, answer_of, check, load,
 };
 
 const RFC_0019: &str = include_str!("../../docs/en/rfcs/0019-cotl-serve-a-host-for-rules.md");
@@ -51,8 +51,8 @@ fn host() -> Host {
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -140,7 +140,13 @@ fn the_rule_that_lets_through_is_set_off_by_the_right_token_alone() {
         .expect("the rule of the hook");
     let holds = |machine: Option<&'static str>, token: Option<&str>| {
         hooks
-            .holds(deploy, &request(token), &mut Machine(machine), &Ahead(0))
+            .holds(
+                deploy,
+                None,
+                &request(token),
+                &mut Machine(machine),
+                &Ahead(0),
+            )
             .expect("the rule")
     };
     // The right token.
@@ -171,10 +177,10 @@ fn the_rule_of_the_health_check_answers_as_the_transcript_says() {
     let event = record(&[("path", Value::text("/health"))]);
     let mut machine = Machine(None);
     assert!(matches!(
-        hooks.holds(health, &event, &mut machine, &Ahead(0)),
+        hooks.holds(health, None, &event, &mut machine, &Ahead(0)),
         Some(Ok(true))
     ));
-    let mut run = hooks.set_off(health, event).expect("the rule");
+    let mut run = hooks.set_off(health, None, event).expect("the rule");
     let Needs::Done(gave) = run.go(None, &mut machine, &Ahead(0)) else {
         panic!("the rule gives its value at once");
     };

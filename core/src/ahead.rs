@@ -1,0 +1,1247 @@
+//! The kinds that are known ahead (RFC 0017, "The language: kinds known ahead"): a use
+//! that cannot go well, whatever happens while the file runs, is told when it is read.
+//!
+//! Of each value it is worked out which kinds it may have. A use is an error where a
+//! value may have no kind that is taken there. `none` is never the reason: what is given
+//! `none` where none is taken fails with `not_there`, and `??` may stand behind it for
+//! just that.
+//!
+//! A pack says what its facts are and what its actions give, and its word is taken here.
+//! It must be taken nowhere else: the engine counts on [`crate::kinds`], which holds
+//! where a host gives something else than its pack says. How what is known goes on from
+//! one value to the next is [`crate::flow`], for both.
+
+use std::cell::OnceCell;
+use std::sync::OnceLock;
+
+use crate::engine::WHATS;
+use crate::finding::{Code, Found, Kept};
+use crate::flow::{Domain, Flow, Var, Write};
+use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
+use crate::form::{Step, Tries};
+use crate::functions::{BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, hint_of};
+use crate::host::{Host, Mounted};
+use crate::names::taken;
+use crate::pack::{Action, Fact, Kinds, Schema};
+use crate::span::Span;
+use crate::tables::{HashMap, HashSet};
+use crate::tree::{Operator, Quantity};
+use crate::value::{Kind, Value};
+
+const NONE: KindSet = KindSet::one(Kind::None);
+const BOOL: KindSet = KindSet::one(Kind::Bool);
+const INT: KindSet = KindSet::one(Kind::Int);
+const NUMBER: KindSet = INT.with(KindSet::one(Kind::Num));
+const DURATION: KindSet = KindSet::one(Kind::Duration);
+const TEXT: KindSet = KindSet::one(Kind::Text);
+const TIME: KindSet = KindSet::one(Kind::Time);
+const LIST: KindSet = KindSet::one(Kind::List);
+const RECORD: KindSet = KindSet::one(Kind::Record);
+/// What is written as text inside another.
+const SHOWN: KindSet = KindSet::ANY.without(NONE.with(LIST).with(RECORD));
+
+/// The kinds that a value may have. With none at all, nothing gives it a value: what
+/// reads it is never reached, or fails before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Said<'h> {
+    kinds: KindSet,
+    within: Within<'h>,
+}
+
+/// What is known of the parts of a value, where it is a list or a record.
+#[derive(Clone, Copy, Debug)]
+enum Within<'h> {
+    /// It has none that were written yet.
+    Nothing,
+    /// The kinds of the elements of a list.
+    Elements(KindSet),
+    /// The type that a pack gives the value.
+    Of(&'h Schema),
+    /// Any.
+    Any,
+}
+
+impl PartialEq for Within<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Nothing, Self::Nothing) | (Self::Any, Self::Any) => true,
+            (Self::Elements(one), Self::Elements(other)) => one == other,
+            (Self::Of(one), Self::Of(other)) => std::ptr::eq(*one, *other),
+            _ => false,
+        }
+    }
+}
+
+impl Within<'_> {
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Nothing, one) | (one, Self::Nothing) => one,
+            (Self::Elements(one), Self::Elements(other)) => Self::Elements(one.with(other)),
+            (one, other) if one == other => one,
+            _ => Self::Any,
+        }
+    }
+}
+
+impl<'h> Said<'h> {
+    const NOTHING: Self = Self {
+        kinds: KindSet::EMPTY,
+        within: Within::Nothing,
+    };
+    const ANY: Self = Self::of(KindSet::ANY);
+
+    /// A value of these kinds, of whose parts nothing is known.
+    const fn of(kinds: KindSet) -> Self {
+        Self {
+            kinds,
+            within: Within::Any,
+        }
+    }
+
+    const fn list(elements: KindSet) -> Self {
+        Self {
+            kinds: LIST,
+            within: Within::Elements(elements),
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        Self {
+            kinds: self.kinds.with(other.kinds),
+            within: self.within.or(other.within),
+        }
+    }
+
+    fn without_none(self) -> Self {
+        Self {
+            kinds: self.kinds.without(NONE),
+            ..self
+        }
+    }
+
+    fn written(value: &Value) -> Self {
+        match value {
+            Value::List(elements) => {
+                Self::list(elements.iter().fold(KindSet::EMPTY, |all, one| {
+                    all.with(KindSet::one(one.kind()))
+                }))
+            }
+            other => Self::of(KindSet::one(other.kind())),
+        }
+    }
+
+    /// A value of a type of a pack, at the word of the pack.
+    fn typed(schema: &'h Schema) -> Self {
+        if schema.fits_nothing() {
+            return Self::NOTHING;
+        }
+        let mut kinds = kinds_of(schema.kinds);
+        // A text that is a time comes as a time.
+        if schema.is_time() {
+            kinds = kinds.without(TEXT);
+        }
+        Self {
+            kinds,
+            within: Within::Of(schema),
+        }
+    }
+
+    /// An element of the value, where it is a list.
+    fn element(self) -> Self {
+        if !self.kinds.has(Kind::List) {
+            return Self::NOTHING;
+        }
+        match self.within {
+            Within::Nothing => Self::NOTHING,
+            Within::Elements(kinds) => Self::of(kinds),
+            Within::Of(schema) => schema.items.as_deref().map_or(Self::ANY, Self::typed),
+            Within::Any => Self::ANY,
+        }
+    }
+
+    /// What stands in the value at a key: `xs[0]`, `r.name`. `name` is the key where it
+    /// is written.
+    fn part(self, key: Self, name: Option<&str>) -> Self {
+        let mut found = Self::NOTHING;
+        if key.kinds.has(Kind::Int) {
+            if self.kinds.has(Kind::List) {
+                found = found.or(self.element());
+            }
+            if self.kinds.has(Kind::Text) {
+                found = found.or(Self::of(TEXT));
+            }
+        }
+        if key.kinds.has(Kind::Text) {
+            if self.kinds.has(Kind::Record) {
+                let field = match (self.within, name) {
+                    (Within::Of(schema), Some(name)) => schema.property(name),
+                    _ => None,
+                };
+                found = found.or(field.map_or(Self::ANY, Self::typed));
+            }
+            if self.kinds.has(Kind::Time) {
+                found = found.or(Self::of(INT));
+            }
+        }
+        found
+    }
+}
+
+/// The kinds of value that a type of JSON Schema takes. Between a value and JSON a
+/// duration is a number and a time is a text, as [`crate::fits`] has it.
+fn kinds_of(types: Kinds) -> KindSet {
+    let mut kinds = KindSet::EMPTY;
+    for kind in Kind::ALL {
+        let json = match kind {
+            Kind::None => Kinds::NULL,
+            Kind::Bool => Kinds::BOOLEAN,
+            Kind::Int => Kinds::INTEGER,
+            Kind::Num => Kinds::FRACTION,
+            Kind::Duration => Kinds::DURATION,
+            Kind::Text => Kinds::TEXT,
+            Kind::Time => Kinds::TIME,
+            Kind::List => Kinds::ARRAY,
+            Kind::Record => Kinds::OBJECT,
+        };
+        if types.meets(json) {
+            kinds = kinds.with(KindSet::one(kind));
+        }
+    }
+    kinds
+}
+
+/// What is known of the elements of a list that a function of the language gives.
+#[derive(Clone, Copy, Debug)]
+enum Elements {
+    Of(KindSet),
+    /// Those of the list that it is given first.
+    Same,
+    Unknown,
+}
+
+/// What each function of the language gives, in the order of the table.
+fn given_by_functions() -> &'static [(KindSet, Elements)] {
+    static GIVEN: OnceLock<Vec<(KindSet, Elements)>> = OnceLock::new();
+    GIVEN.get_or_init(|| {
+        let given = FUNCTIONS.iter().map(|function| {
+            let elements = match function.name {
+                "range" => Elements::Of(INT),
+                "split" | "lines" | "keys" | "path.ancestors" | "shell.words" | "shell.options" => {
+                    Elements::Of(TEXT)
+                }
+                "entries" | "group" | "re.all" | "shell.calls" | "shell.seen" => {
+                    Elements::Of(RECORD)
+                }
+                "sort" | "reverse" | "unique" | "slice" => Elements::Same,
+                _ => Elements::Unknown,
+            };
+            (kinds_named(function.gives), elements)
+        });
+        given.collect()
+    })
+}
+
+/// The kinds that the table of the functions names in a few words, as `int or num`.
+fn kinds_named(words: &str) -> KindSet {
+    if words == "any" {
+        return KindSet::ANY;
+    }
+    let names = words.split([',', ' ']).filter(|word| !word.is_empty());
+    let named = names.filter(|word| *word != "or").map(|word| {
+        let kind = Kind::ALL.into_iter().find(|kind| kind.as_str() == word);
+        kind.map_or(KindSet::ANY, KindSet::one)
+    });
+    named.fold(KindSet::EMPTY, KindSet::with)
+}
+
+/// Something that is done with two values, and takes only some kinds of them together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pairs {
+    Arithmetic(Operator),
+    /// `<`, `<=`, `>` and `>=`.
+    Order,
+    In,
+    Starts,
+    Ends,
+    /// `a[k]` and `a.name`.
+    Part,
+    /// `set` of a place.
+    Put,
+}
+
+impl Pairs {
+    /// The kind that it gives for two kinds, or nothing where it does not take them.
+    /// What gives a part of a value gives no kind that the two say: `bool` stands for it.
+    fn gives(self, left: Kind, right: Kind) -> Option<Kind> {
+        use Kind::{Bool, Duration, Int, List, Num, Record, Text, Time};
+        use Operator::{Add, Divide, Multiply, Remainder, Subtract};
+        let number = |kind| matches!(kind, Int | Num);
+        Some(match (self, left, right) {
+            (Self::Arithmetic(Divide), left, right) if number(left) && number(right) => Num,
+            (Self::Arithmetic(_), Int, Int) => Int,
+            (Self::Arithmetic(_), left, right) if number(left) && number(right) => Num,
+            (Self::Arithmetic(Add), Text, Text) => Text,
+            (Self::Arithmetic(Add), List, List) => List,
+            (Self::Arithmetic(Add), Time, Duration) | (Self::Arithmetic(Add), Duration, Time) => {
+                Time
+            }
+            (Self::Arithmetic(Add | Subtract), Duration, Duration) => Duration,
+            (Self::Arithmetic(Subtract), Time, Time) => Duration,
+            (Self::Arithmetic(Subtract), Time, Duration) => Time,
+            (Self::Arithmetic(Multiply | Divide), Duration, right) if number(right) => Duration,
+            (Self::Arithmetic(Multiply), left, Duration) if number(left) => Duration,
+            (Self::Arithmetic(Divide), Duration, Duration) => Num,
+            (Self::Arithmetic(Add | Subtract | Multiply | Divide | Remainder), ..) => return None,
+            (Self::Order, left, right) if number(left) && number(right) => Bool,
+            (Self::Order, Text, Text)
+            | (Self::Order, Duration, Duration)
+            | (Self::Order, Time, Time) => Bool,
+            (Self::In, _, List | Record) | (Self::In, Text, Text) => Bool,
+            (Self::Starts | Self::Ends, Text, Text) | (Self::Starts | Self::Ends, List, List) => {
+                Bool
+            }
+            (Self::Part, Record | Time, Text) | (Self::Part, List | Text, Int) => Bool,
+            (Self::Put, Record, Text) | (Self::Put, List, Int) => Bool,
+            _ => return None,
+        })
+    }
+
+    /// What it takes, as a failure of it says while a file runs.
+    const fn says(self) -> &'static str {
+        match self {
+            Self::Arithmetic(Operator::Add) => {
+                "`+` takes two numbers, two texts or two lists, or a time or a duration and a duration"
+            }
+            Self::Arithmetic(Operator::Subtract) => {
+                "`-` takes two numbers, two times, or a time or a duration and a duration"
+            }
+            Self::Arithmetic(Operator::Multiply) => {
+                "`*` takes two numbers, or a duration and a number"
+            }
+            Self::Arithmetic(Operator::Divide) => {
+                "`/` takes two numbers, a duration and a number, or two durations"
+            }
+            Self::Arithmetic(Operator::Remainder) => "`%` takes two numbers",
+            Self::Order => "two numbers, two texts, two durations or two times have an order",
+            Self::In => {
+                "`in` asks a list for an element, a record for a key, and a text for a part of it"
+            }
+            Self::Starts => "`starts` takes two texts or two lists",
+            Self::Ends => "`ends` takes two texts or two lists",
+            Self::Part => {
+                "a record has fields by their names, and a list and a text have places by whole numbers"
+            }
+            Self::Put => {
+                "`set` changes a field of a record by its name, or an element of a list by its place"
+            }
+        }
+    }
+
+    /// The words of a finding, with what the two values are. Of a value that may have any
+    /// kind nothing is said: the other is what does not fit.
+    fn refuses(self, left: &str, right: &str) -> String {
+        let says = self.says();
+        let any = KindSet::ANY.without(NONE).to_string();
+        if left.starts_with(&any) {
+            return format!("{says}: one of the two is {right}");
+        }
+        if right.starts_with(&any) {
+            return format!("{says}: one of the two is {left}");
+        }
+        match self {
+            Self::Part => format!("{says}: {left} was asked for {right}"),
+            Self::In => format!("{says}: {right} was asked for {left}"),
+            _ => format!("{says}: these are {left} and {right}"),
+        }
+    }
+
+    /// Whether it takes a value of some of these kinds with one of some of those. Where
+    /// one of the two may only be `none`, or is never there, nothing is said of it.
+    fn takes(self, left: KindSet, right: KindSet) -> bool {
+        let (left, right) = (left.without(NONE), right.without(NONE));
+        left == KindSet::EMPTY
+            || right == KindSet::EMPTY
+            || left
+                .kinds()
+                .any(|left| right.kinds().any(|right| self.gives(left, right).is_some()))
+    }
+}
+
+/// What a file gives to one that uses it: of each of its `let`s, its functions and its
+/// actions, by their numbers in its form.
+#[derive(Debug, Default)]
+pub(crate) struct Gives<'h> {
+    lets: Vec<Said<'h>>,
+    functions: Vec<Said<'h>>,
+    actions: Vec<Said<'h>>,
+}
+
+struct Ahead<'h, 'e> {
+    /// The number that the form has among those that were loaded together.
+    own: u32,
+    /// What the files that this one uses give, by the numbers of their forms. What is
+    /// not here may give any value.
+    earlier: &'e [Gives<'h>],
+    /// The facts and the actions of packs that the form names, by their numbers in it.
+    facts: Vec<Option<&'h Fact>>,
+    actions: Vec<Option<&'h Action>>,
+}
+
+/// The file that a node names by the number of its form.
+enum OfFile<'e, 'h> {
+    Own,
+    Used(&'e Gives<'h>),
+    Unread,
+}
+
+impl<'h, 'e> Ahead<'h, 'e> {
+    fn file(&self, form: u32) -> OfFile<'e, 'h> {
+        if form == self.own {
+            return OfFile::Own;
+        }
+        self.earlier
+            .get(form as usize)
+            .map_or(OfFile::Unread, OfFile::Used)
+    }
+
+    fn fact(&self, number: u32) -> Said<'h> {
+        self.facts[number as usize].map_or(Said::ANY, |fact| Said::typed(&fact.kind))
+    }
+
+    /// What arithmetic gives.
+    fn arithmetic(operator: Operator, left: Said<'h>, right: Said<'h>) -> Said<'h> {
+        let mut kinds = KindSet::EMPTY;
+        for one in left.kinds.kinds() {
+            for other in right.kinds.kinds() {
+                if let Some(kind) = Pairs::Arithmetic(operator).gives(one, other) {
+                    kinds = kinds.with(KindSet::one(kind));
+                }
+            }
+        }
+        if !kinds.has(Kind::List) {
+            return Said::of(kinds);
+        }
+        // Two lists as one have the elements of both.
+        let elements = left.element().kinds.with(right.element().kinds);
+        Said {
+            kinds,
+            within: Within::Elements(elements),
+        }
+    }
+
+    /// What the name after a call has.
+    fn gave(&self, flow: &Flow<'_>, of: &[Said<'h>], call: &Call) -> Said<'h> {
+        let one = match &call.action {
+            Callee::OfPack { action, .. } => self.actions[*action as usize]
+                .map_or(Said::ANY, |action| Said::typed(&action.gives)),
+            Callee::OfFile { form, action, .. } => match self.file(*form) {
+                OfFile::Own => of[flow.action(*action) as usize],
+                OfFile::Used(earlier) => earlier.actions[*action as usize],
+                OfFile::Unread => Said::ANY,
+            },
+        };
+        let all = match &call.each {
+            Some(_) => Said::list(one.kinds),
+            None => one,
+        };
+        let goes_on = match call.otherwise {
+            None => false,
+            Some(Else::Pass) => true,
+            Some(Else::Steps { block, .. }) => !flow.never_ends(block),
+        };
+        if goes_on {
+            all.or(Said {
+                kinds: NONE,
+                within: Within::Nothing,
+            })
+        } else {
+            all
+        }
+    }
+}
+
+impl<'h> Domain for Ahead<'h, '_> {
+    type Of = Said<'h>;
+    const NOTHING: Said<'h> = Said::NOTHING;
+
+    fn either(&self, one: Said<'h>, other: Said<'h>) -> Said<'h> {
+        one.or(other)
+    }
+
+    fn node(&self, flow: &Flow<'_>, of: &[Said<'h>], at: At) -> Said<'h> {
+        let form = flow.form;
+        let said = |at: &At| of[*at as usize];
+        match &form.nodes[at as usize] {
+            Node::Constant(value) => Said::written(value),
+            Node::Slot(slot) => match flow.name(at, *slot) {
+                Some(name) => of[name as usize],
+                None => Said::ANY,
+            },
+            Node::FileLet { form: file, number } => match self.file(*file) {
+                OfFile::Own => of[form.lets[*number as usize].1.value as usize],
+                OfFile::Used(earlier) => earlier.lets[*number as usize],
+                OfFile::Unread => Said::ANY,
+            },
+            Node::Fact { fact, .. } => self.fact(*fact),
+            // An earlier form of the file may have written what is kept.
+            Node::Kept { .. } | Node::Unbuilt(_) => Said::ANY,
+            Node::Index { base, key } => said(base).part(said(key), written_text(form, *key)),
+            // The second value stands in the place of `none`.
+            Node::Default { first, second, .. } | Node::Or { first, second } => {
+                said(first).without_none().or(said(second))
+            }
+            Node::And { first, second } => said(first).or(said(second)),
+            Node::If {
+                then, otherwise, ..
+            } => said(then).or(said(otherwise)),
+            Node::Let { then, .. } => said(then),
+            Node::Not { .. }
+            | Node::Equal { .. }
+            | Node::Order { .. }
+            | Node::In { .. }
+            | Node::Starts { .. }
+            | Node::Stars { .. }
+            | Node::StarsOf { .. }
+            | Node::Matches { .. } => Said::of(BOOL),
+            Node::Arithmetic {
+                operator,
+                left,
+                right,
+            } => Self::arithmetic(*operator, said(left), said(right)),
+            Node::Negative(value) => Said::of(said(value).kinds.and(NEGATIVE)),
+            Node::List(elements) => Said::list(
+                elements
+                    .iter()
+                    .fold(KindSet::EMPTY, |all, at| all.with(said(at).kinds)),
+            ),
+            Node::Record(_) => Said::of(RECORD),
+            Node::TextWith(_) => Said::of(TEXT),
+            Node::Search { quantity, list, .. } => match quantity {
+                Quantity::Any | Quantity::All => Said::of(BOOL),
+                Quantity::Count => Said::of(INT),
+                Quantity::First => said(list).element(),
+            },
+            Node::Build { key: Some(_), .. } => Said::of(RECORD),
+            Node::Build { value, .. } => Said::list(said(value).kinds),
+            Node::Call { function, args, .. } => {
+                let (kinds, elements) = given_by_functions()[*function as usize];
+                let first = args.first().map_or(Said::NOTHING, said);
+                match elements {
+                    Elements::Of(elements) => Said {
+                        kinds,
+                        within: Within::Elements(elements),
+                    },
+                    // A part of a text is a text, and a part of a list a list.
+                    Elements::Same => Said {
+                        kinds: first.kinds.and(kinds),
+                        within: first.within,
+                    },
+                    Elements::Unknown => Said::of(kinds),
+                }
+            }
+            Node::CallFile {
+                form: file,
+                function,
+                ..
+            } => match self.file(*file) {
+                OfFile::Own => of[flow.function(*function) as usize],
+                OfFile::Used(earlier) => earlier.functions[*function as usize],
+                OfFile::Unread => Said::ANY,
+            },
+            Node::Pattern { which, .. } => match which {
+                PatternUse::Find => Said::of(RECORD),
+                PatternUse::All => Said::list(RECORD),
+                PatternUse::Replace => Said::of(TEXT),
+            },
+        }
+    }
+
+    fn write(&self, flow: &Flow<'_>, of: &[Said<'h>], write: Write<'_>) -> Said<'h> {
+        match write {
+            Write::Value(value) => of[value as usize],
+            Write::Element(list) => of[list as usize].element(),
+            Write::Stream(fact) => self.fact(fact),
+            Write::Param(param) => {
+                let schema = param.schema.as_ref();
+                let kinds = schema.map_or(KindSet::ANY, |schema| kinds_of(schema.kinds));
+                match schema.and_then(|schema| schema.items.as_deref()) {
+                    Some(items) => Said {
+                        kinds,
+                        within: Within::Elements(kinds_of(items.kinds)),
+                    },
+                    None => Said::of(kinds),
+                }
+            }
+            Write::Add { held, value } => {
+                Self::arithmetic(Operator::Add, of[held as usize], of[value as usize])
+            }
+            // The name stays the list or the record that it was, with other parts.
+            Write::Inside => Said::of(KindSet::EMPTY),
+            Write::Gave(call) => self.gave(flow, of, call),
+            Write::Failed => Said::of(RECORD),
+            Write::End => Said {
+                kinds: NONE,
+                within: Within::Nothing,
+            },
+            Write::Any => Said::ANY,
+        }
+    }
+}
+
+/// What `-` before a value takes.
+const NEGATIVE: KindSet = NUMBER.with(DURATION);
+
+/// The text of a node that is one that is written: the name of a field.
+fn written_text(form: &Form, at: At) -> Option<&str> {
+    match &form.nodes[at as usize] {
+        Node::Constant(Value::Text(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+/// Works out the kinds of a file that has no other error, and tells of each use that
+/// cannot go well. `earlier` is what the files that it uses give, by the numbers of
+/// their forms, which `forms` has. What the file itself gives comes with the findings.
+pub(crate) fn look<'h>(
+    form: &Form,
+    host: &'h Host,
+    forms: &[Form],
+    earlier: &[Gives<'h>],
+    found: Vec<Found>,
+) -> (Vec<Found>, Gives<'h>) {
+    let fact = |name: &str| match host.fact(name) {
+        Mounted::Here(fact) => Some(fact),
+        _ => None,
+    };
+    let action = |name: &str| match host.action(name) {
+        Mounted::Here(action) => Some(action),
+        _ => None,
+    };
+    let ahead = Ahead {
+        own: forms.len() as u32,
+        earlier,
+        facts: form.facts.iter().map(|name| fact(name)).collect(),
+        actions: form
+            .pack_actions
+            .iter()
+            .map(|of| action(&of.name))
+            .collect(),
+    };
+    let flow = Flow::of(form);
+    let of = flow.work_out(&ahead);
+    let mut look = Look {
+        ahead: &ahead,
+        flow: &flow,
+        of: &of,
+        form,
+        forms,
+        first: OnceCell::new(),
+        told: HashSet::default(),
+        found: Kept::of(found),
+    };
+    look.file();
+    let found = look.found.in_order();
+    let gives = Gives {
+        lets: form
+            .lets
+            .iter()
+            .map(|(_, row)| of[row.value as usize])
+            .collect(),
+        functions: (0..form.functions.len() as u32)
+            .map(|at| of[flow.function(at) as usize])
+            .collect(),
+        actions: (0..form.actions.len() as u32)
+            .map(|at| of[flow.action(at) as usize])
+            .collect(),
+    };
+    (found, gives)
+}
+
+/// The kinds that each value of a file may have, with the word of no pack taken and
+/// nothing known of the files that it uses: a value of any other kind is a fault of this
+/// part, whatever a host gives. The reference holds what it computes against them where
+/// a build checks itself.
+pub(crate) fn of_nodes(form: &Form, own: u32) -> Vec<KindSet> {
+    let ahead = Ahead {
+        own,
+        earlier: &[],
+        facts: vec![None; form.facts.len()],
+        actions: vec![None; form.pack_actions.len()],
+    };
+    let of = Flow::of(form).work_out(&ahead);
+    of[..form.nodes.len()]
+        .iter()
+        .map(|said| said.kinds)
+        .collect()
+}
+
+struct Look<'l, 'h, 'e> {
+    ahead: &'l Ahead<'h, 'e>,
+    flow: &'l Flow<'l>,
+    of: &'l [Said<'h>],
+    form: &'l Form,
+    forms: &'l [Form],
+    /// The first writing of each name that says a kind, by the name: made for the first
+    /// finding that asks for one.
+    first: OnceCell<HashMap<Var, u32>>,
+    /// Where something was told already: the condition of a rule with `held` or `every`
+    /// is computed in several places, and stands in the text once.
+    told: HashSet<(Span, String)>,
+    found: Kept,
+}
+
+impl<'h> Look<'_, 'h, '_> {
+    fn file(&mut self) {
+        for at in 0..self.form.nodes.len() as At {
+            if self.found.full() {
+                return;
+            }
+            if self.flow.is_used(at) {
+                self.node(at);
+            }
+        }
+        for block in 0..self.form.blocks.len() as BlockAt {
+            if self.found.full() {
+                return;
+            }
+            if self.flow.has(block) {
+                self.block(block);
+            }
+        }
+        let form = self.form;
+        let functions = form.functions.iter().map(|of| (&of.name, &of.params));
+        let actions = form.actions.iter().map(|of| (&of.name, &of.params));
+        for (name, params) in functions.chain(actions) {
+            for param in params {
+                if let Some(default) = &param.default {
+                    self.param(default.value, param, name);
+                }
+            }
+        }
+        for asked in &form.answered {
+            self.typed(asked.at, asked.kinds, &asked.what, None);
+        }
+    }
+
+    fn kinds(&self, at: At) -> KindSet {
+        self.of[at as usize].kinds
+    }
+
+    /// Whether a use of a value may go well: it may have a kind that is taken, or
+    /// nothing gives it a value, or it may only be `none`.
+    fn may(&self, at: At, takes: KindSet) -> bool {
+        let kinds = self.kinds(at);
+        kinds.meets(takes) || kinds.without(NONE) == KindSet::EMPTY
+    }
+
+    fn tell(&mut self, code: Code, span: Span, message: String, hint: Option<String>) {
+        if self.told.insert((span, message.clone())) {
+            let found = Found::error(code, span, message);
+            self.found.keep(match hint {
+                Some(hint) => found.hint(hint),
+                None => found,
+            });
+        }
+    }
+
+    fn span(&self, at: At) -> Span {
+        self.form.spans[at as usize]
+    }
+
+    fn line(&self, span: Span) -> usize {
+        let starts = &self.form.line_starts;
+        starts
+            .partition_point(|&begins| begins <= span.start)
+            .max(1)
+    }
+
+    /// The line from which the kind of a value is known, where that is another line than
+    /// the one that the value stands on.
+    fn known_at(&self, at: At) -> Option<usize> {
+        /// How many names in a row are followed.
+        const MOST: usize = 32;
+        let used = self.line(self.span(at));
+        let mut at = at;
+        let mut span = None;
+        for _ in 0..MOST {
+            match &self.form.nodes[at as usize] {
+                Node::Slot(slot) => {
+                    let name = self.flow.name(at, *slot)?;
+                    let written = self.flow.written[*self.first().get(&name)? as usize];
+                    match written.write {
+                        Write::Value(value) => at = value,
+                        Write::Param(_) | Write::Any | Write::End | Write::Inside => return None,
+                        _ => {
+                            span = written.span;
+                            break;
+                        }
+                    }
+                }
+                Node::FileLet { form, number } => {
+                    if *form != self.ahead.own {
+                        return None;
+                    }
+                    at = self.form.lets.get(*number as usize)?.1.value;
+                }
+                _ => break,
+            }
+            span = Some(self.span(at));
+        }
+        span.map(|span| self.line(span))
+            .filter(|line| *line != used)
+    }
+
+    fn first(&self) -> &HashMap<Var, u32> {
+        self.first.get_or_init(|| {
+            let mut first = HashMap::default();
+            for (at, written) in self.flow.written.iter().enumerate() {
+                let said = self.ahead.write(self.flow, self.of, written.write);
+                if said.kinds.without(NONE) != KindSet::EMPTY {
+                    first.entry(written.to).or_insert(at as u32);
+                }
+            }
+            first
+        })
+    }
+
+    /// The kinds of a value as they are said. A pack's `string` may hold a time as well,
+    /// and where that is no matter it is called what its pack calls it, a text.
+    fn said(&self, at: At) -> KindSet {
+        let Said { kinds, within } = self.of[at as usize];
+        let kinds = kinds.without(NONE);
+        match within {
+            Within::Of(schema) if kinds.has(Kind::Text) && !schema.is_time() => kinds.without(TIME),
+            _ => kinds,
+        }
+    }
+
+    /// What a value is, as a message says it: `an int`, and `an int (from line 3)`.
+    fn shown(&self, at: At) -> String {
+        let kinds = self.said(at);
+        match self.known_at(at) {
+            Some(line) => format!("{kinds} (from line {line})"),
+            None => kinds.to_string(),
+        }
+    }
+
+    /// A value where the language takes some kinds alone. `takes` says so in a sentence.
+    fn alone(&mut self, at: At, kinds: KindSet, takes: &str) {
+        if self.may(at, kinds) {
+            return;
+        }
+        let message = format!("{takes}, and this is {}", self.shown(at));
+        let is = self.said(at);
+        let hint = if kinds == DURATION {
+            Some("a duration is written with its unit, as `5s`, `200ms` or `2m`")
+        } else if kinds == LIST && is == RECORD {
+            Some("`entries(r)` gives the fields of a record as a list of `{key, value}`")
+        } else if kinds == LIST && is == TEXT {
+            Some("`lines(t)` and `split(t)` give the parts of a text as a list")
+        } else {
+            None
+        };
+        self.tell(
+            Code::BadKind,
+            self.span(at),
+            message,
+            hint.map(str::to_owned),
+        );
+    }
+
+    /// Two values where some kinds are taken together. The finding stands at `span`.
+    fn pair(&mut self, does: Pairs, left: At, right: At, span: Span) {
+        if does.takes(self.kinds(left), self.kinds(right)) {
+            return;
+        }
+        let message = does.refuses(&self.shown(left), &self.shown(right));
+        let (one, other) = (self.said(left), self.said(right));
+        let hint = match does {
+            Pairs::Arithmetic(Operator::Add) if one == TEXT || other == TEXT => Some(
+                "`f\"…{VALUE}…\"` writes a value into a text, and `int(t)` reads a number from one",
+            ),
+            Pairs::Part
+                if matches!(
+                    written_text(self.form, right),
+                    Some("length" | "len" | "size" | "count")
+                ) =>
+            {
+                Some("`len(x)` gives how many characters, elements or fields a value has")
+            }
+            _ => None,
+        };
+        self.tell(Code::BadKind, span, message, hint.map(str::to_owned));
+    }
+
+    /// A value for a parameter that a type of JSON Schema describes. `what` names it.
+    fn typed(&mut self, at: At, takes: Kinds, what: &str, hint: Option<String>) {
+        if self.may(at, kinds_of(takes)) {
+            return;
+        }
+        let message = format!(
+            "{what} takes {}, and this is {}",
+            taken(takes),
+            self.shown(at)
+        );
+        self.tell(Code::BadArguments, self.span(at), message, hint);
+    }
+
+    /// A value for a parameter of a head of the file `name`, or of one that it uses.
+    fn param(&mut self, at: At, param: &Param, name: &str) {
+        let Some(schema) = &param.schema else { return };
+        let word = param.name.as_str();
+        // A parameter of an action that names no type is a text, and the head says so
+        // nowhere: the finding says how it names one.
+        let kinds = self.said(at);
+        let mut one = kinds.kinds();
+        let typed = match (one.next(), one.next()) {
+            (Some(kind), None) => Some(kind.as_str()),
+            _ => None,
+        };
+        let hint = typed.filter(|_| param.untyped).map(|typed| {
+            format!(
+                "a parameter of an action that names no type is a text: `{word}: {typed}` in the head of `{name}` takes {kinds}"
+            )
+        });
+        self.typed(at, schema.kinds, &format!("`{word}` of `{name}`"), hint);
+        // A list of which every element that it may have is of a kind that is not
+        // taken. An empty one has none.
+        let Some(items) = &schema.items else { return };
+        let elements = self.of[at as usize].element().kinds.without(NONE);
+        let takes = kinds_of(items.kinds);
+        if elements != KindSet::EMPTY && !elements.meets(takes) {
+            let message = format!(
+                "an element of `{word}` of `{name}` takes {}, and one of this list is {elements}",
+                taken(items.kinds)
+            );
+            let hint = (takes == TEXT)
+                .then(|| "`[text(x) for x in xs]` gives the elements as texts".to_owned());
+            self.tell(Code::BadArguments, self.span(at), message, hint);
+        }
+    }
+
+    /// The arguments of a fact, in the order of its parameters.
+    fn of_fact(&mut self, fact: u32, args: &[At]) {
+        let Some(fact) = self.ahead.facts[fact as usize] else {
+            return;
+        };
+        let params = fact.params.iter().flat_map(|params| &params.properties);
+        for ((name, schema), at) in params.zip(args) {
+            // One that may be left out and is stands here as `none`.
+            self.typed(
+                *at,
+                schema.kinds,
+                &format!("`{name}` of `{}`", fact.name),
+                None,
+            );
+        }
+    }
+
+    fn node(&mut self, at: At) {
+        let form = self.form;
+        let span = self.span(at);
+        match &form.nodes[at as usize] {
+            Node::Index { base, key } => self.pair(Pairs::Part, *base, *key, span),
+            Node::Order { left, right, .. } => self.pair(Pairs::Order, *left, *right, span),
+            Node::In { left, right, .. } => self.pair(Pairs::In, *left, *right, span),
+            Node::Starts {
+                left,
+                right,
+                at_end,
+            } => {
+                let does = if *at_end { Pairs::Ends } else { Pairs::Starts };
+                self.pair(does, *left, *right, span);
+            }
+            Node::Arithmetic {
+                operator,
+                left,
+                right,
+            } => self.pair(Pairs::Arithmetic(*operator), *left, *right, span),
+            Node::Stars { left, .. } | Node::Matches { left, .. } => {
+                self.alone(*left, TEXT, "`matches` takes a text on its left");
+            }
+            Node::StarsOf { left, right } => {
+                self.alone(*left, TEXT, "`matches` takes a text on its left");
+                let takes = "`matches` takes a text with stars or a pattern on its right";
+                self.alone(*right, TEXT, takes);
+            }
+            Node::Negative(value) => {
+                let takes = "`-` before a value takes a number or a duration";
+                self.alone(*value, NEGATIVE, takes);
+            }
+            Node::TextWith(parts) => {
+                for part in parts {
+                    if let Part::Value(value) = part {
+                        self.in_text(*value);
+                    }
+                }
+            }
+            Node::Record(fields) => {
+                for (key, _) in fields {
+                    if let FieldKey::Computed(key) = key {
+                        self.key(*key);
+                    }
+                }
+            }
+            Node::Search { list, .. } => self.list(*list, WHATS[1]),
+            Node::Build {
+                key, list, take, ..
+            } => {
+                let what = if key.is_some() { WHATS[5] } else { WHATS[2] };
+                self.list(*list, what);
+                self.take(*take);
+                if let Some(key) = key {
+                    self.key(*key);
+                }
+            }
+            Node::Call { function, args, .. } => {
+                let function = &FUNCTIONS[*function as usize];
+                self.with_more(function, args);
+                for (param, at) in function.params.iter().zip(args) {
+                    self.of_language(*at, function.name, param);
+                }
+            }
+            Node::Pattern {
+                which, text, new, ..
+            } => {
+                let name = match which {
+                    PatternUse::Find => "re.find",
+                    PatternUse::All => "re.all",
+                    PatternUse::Replace => "re.replace",
+                };
+                let function = FUNCTIONS.iter().find(|function| function.name == name);
+                let params = function.map_or(&[][..], |function| function.params);
+                for (at, param) in [(Some(*text), params.first()), (*new, params.get(2))] {
+                    if let (Some(at), Some(param)) = (at, param) {
+                        self.of_language(at, name, param);
+                    }
+                }
+            }
+            Node::Fact { fact, args } => self.of_fact(*fact, args),
+            Node::CallFile {
+                form: file,
+                function,
+                args,
+            } => {
+                let form = self.forms.get(*file as usize).unwrap_or(form);
+                if let Some(function) = form.functions.get(*function as usize) {
+                    for (param, at) in function.params.iter().zip(args) {
+                        if let Some(at) = at {
+                            self.param(*at, param, &function.name);
+                        }
+                    }
+                }
+            }
+            Node::Constant(_)
+            | Node::Slot(_)
+            | Node::FileLet { .. }
+            | Node::Kept { .. }
+            | Node::Default { .. }
+            | Node::And { .. }
+            | Node::Or { .. }
+            | Node::Not { .. }
+            | Node::Equal { .. }
+            | Node::If { .. }
+            | Node::List(_)
+            | Node::Let { .. }
+            | Node::Unbuilt(_) => {}
+        }
+    }
+
+    /// The value that `text` and `int` are given with a `base`, and `text` with `digits`
+    /// or `whole`: they take fewer kinds then than without one, as the table of the
+    /// functions says in words alone.
+    fn with_more(&mut self, function: &Function, args: &[At]) {
+        let name = function.name;
+        let given = |at: At| self.kinds(at) == INT;
+        let (value, with, takes) = match (name, args) {
+            ("text", &[_, base, digits, _]) if given(base) && given(digits) => {
+                let message = format!("`text` takes no `digits` with a `base`: {BASE_AND_DIGITS}");
+                return self.tell(Code::BadArguments, self.span(digits), message, None);
+            }
+            ("text", &[value, base, ..]) if given(base) => (value, "a `base`", INT),
+            ("text", &[value, _, digits, _]) if given(digits) => (value, "`digits`", NUMBER),
+            ("text", &[value, .., whole]) if given(whole) => (value, "`whole`", NUMBER),
+            ("int", &[value, base]) if given(base) => (value, "a `base`", TEXT),
+            _ => return,
+        };
+        // A value that the function never takes is told as it always is.
+        if self.may(value, takes) || !self.may(value, function.params[0].kinds) {
+            return;
+        }
+        let message = format!(
+            "`{name}` with {with} takes {takes} as `x`, and this is {}",
+            self.shown(value)
+        );
+        self.tell(Code::BadArguments, self.span(value), message, None);
+    }
+
+    /// An argument of a function of the language. One that may be left out and is
+    /// stands here as `none`.
+    fn of_language(&mut self, at: At, name: &str, param: &crate::functions::Param) {
+        if param.takes == Takes::Pattern || self.may(at, param.kinds) {
+            return;
+        }
+        let takes = match param.takes {
+            Takes::ValueOrFunction if param.name == "by" => {
+                "the name of a field, as a text, or a function".to_owned()
+            }
+            Takes::ValueOrFunction => format!("{} or a function", param.kinds),
+            _ => param.kinds.to_string(),
+        };
+        let message = format!(
+            "`{}` of `{name}` takes {takes}, and this is {}",
+            param.name,
+            self.shown(at)
+        );
+        let hint = hint_of(name, param.name).map(str::to_owned);
+        self.tell(Code::BadArguments, self.span(at), message, hint);
+    }
+
+    /// A value in the braces of a text.
+    fn in_text(&mut self, at: At) {
+        if self.may(at, SHOWN) {
+            return;
+        }
+        let message = format!(
+            "a text with values takes none that is not written as text, and this is {}",
+            self.shown(at)
+        );
+        let hint = "`json.text(x)` writes a list or a record, and `join(xs, \", \")` the elements of a list";
+        self.tell(Code::BadKind, self.span(at), message, Some(hint.to_owned()));
+    }
+
+    fn key(&mut self, at: At) {
+        self.alone(at, TEXT, "a key in round brackets is a text");
+    }
+
+    fn list(&mut self, at: At, what: &str) {
+        self.alone(at, LIST, &format!("{what} goes through a list"));
+    }
+
+    fn take(&mut self, take: Option<At>) {
+        if let Some(take) = take {
+            self.alone(take, INT, "`take` takes an int");
+        }
+    }
+
+    fn block(&mut self, at: BlockAt) {
+        let form = self.form;
+        let block = &form.blocks[at as usize];
+        for (step, span) in block.steps.iter().zip(&block.spans) {
+            match step {
+                Step::Wait(time) => self.alone(*time, DURATION, "`wait` takes a duration"),
+                Step::WaitUntil { limit, .. } => {
+                    self.alone(*limit, DURATION, "`up to` takes a duration");
+                }
+                Step::Fail(value) => {
+                    let takes = "`fail` takes a text, or a record with `code` and `message`";
+                    self.alone(*value, TEXT.with(RECORD), takes);
+                }
+                Step::For { list, take, .. } => {
+                    self.list(*list, WHATS[0]);
+                    self.take(*take);
+                }
+                Step::ForStream {
+                    fact, args, take, ..
+                } => {
+                    self.of_fact(*fact, args);
+                    self.take(*take);
+                }
+                Step::Set {
+                    slot,
+                    places,
+                    add,
+                    value,
+                } => {
+                    let Some(name) = self.flow.name_in(at, *slot) else {
+                        continue;
+                    };
+                    self.set(self.of[name as usize], places, *add, *value, *span);
+                }
+                // What is kept may have any kind, and a place or a value that nothing takes
+                // is one there as well.
+                Step::Keep {
+                    places, add, value, ..
+                } => self.set(Said::ANY, places, *add, *value, *span),
+                Step::Call(call) => self.call(call),
+                // The reader takes a duration alone after `held` and `every`.
+                Step::Every(_)
+                | Step::Let { .. }
+                | Step::If { .. }
+                | Step::While { .. }
+                | Step::Defer(_)
+                | Step::Return(_)
+                | Step::Stop
+                | Step::Break
+                | Step::Continue
+                | Step::Unbuilt(_) => {}
+            }
+        }
+    }
+
+    /// A `set` of a name with a value of `there`: each place against what is there, and
+    /// with `+=` the two values.
+    fn set(&mut self, mut there: Said<'h>, places: &[At], add: bool, value: At, span: Span) {
+        for place in places {
+            let key = self.of[*place as usize];
+            if !Pairs::Put.takes(there.kinds, key.kinds) {
+                let there = there.kinds.without(NONE).to_string();
+                let message = Pairs::Put.refuses(&there, &self.shown(*place));
+                self.tell(Code::BadKind, span, message, None);
+                return;
+            }
+            there = there.part(key, written_text(self.form, *place));
+        }
+        let does = Pairs::Arithmetic(Operator::Add);
+        if add && !does.takes(there.kinds, self.kinds(value)) {
+            let there = there.kinds.without(NONE).to_string();
+            let message = does.refuses(&there, &self.shown(value));
+            self.tell(Code::BadKind, span, message, None);
+        }
+    }
+
+    fn call(&mut self, call: &Call) {
+        match &call.action {
+            Callee::OfPack { action, args } => {
+                let Some(action) = self.ahead.actions[*action as usize] else {
+                    return;
+                };
+                for (name, at) in args {
+                    if let Some(schema) = action.params.property(name.as_str()) {
+                        let what = format!("`{}` of `{}`", name.as_str(), action.name);
+                        self.typed(*at, schema.kinds, &what, None);
+                    }
+                }
+            }
+            Callee::OfFile { form, action, args } => {
+                let form = self.forms.get(*form as usize).unwrap_or(self.form);
+                if let Some(action) = form.actions.get(*action as usize) {
+                    for (param, at) in action.params.iter().zip(args) {
+                        if let Some(at) = at {
+                            self.param(*at, param, &action.name);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(retry) = &call.retry {
+            if let Tries::Value(times) = retry.times {
+                self.alone(times, INT, "`retry` takes an int");
+            }
+            if let Some(wait) = retry.wait {
+                self.alone(wait, DURATION, "`wait` after `retry` takes a duration");
+            }
+        }
+        if let Some(each) = &call.each {
+            self.list(each.list, WHATS[4]);
+            self.take(each.take);
+            if let Some(most) = each.most {
+                let word = if each.apart { "parallel" } else { "concurrent" };
+                self.alone(most, INT, &format!("`{word}` takes an int"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

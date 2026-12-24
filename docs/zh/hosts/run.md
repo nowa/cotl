@@ -20,7 +20,8 @@ action main(names: list, times: int = 1, loud: bool = false) {
 
 ## 入口动作与命令行参数映射
 
-- **单入口脚本（定义 `action main`）：** 命令行上的位置词与 `--name value` / `--flag` / `--no-flag` 选项按声明类型（`text`、`int`、`num`、`bool`、`list`、`record` 或 `"a" | "b"` 枚举）直接绑定至 `main` 参数，传入 `--help` 自动输出基于签名与注释生成的用法说明。
+- **单入口脚本（定义 `action main`）：** 命令行上的位置词与 `--name value` / `--flag` / `--no-flag` 选项按声明类型（`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`、`record` 或 `"a" | "b"` 枚举）直接绑定至 `main` 参数，传入 `--help` 自动输出基于签名与注释生成的用法说明。
+- **原样转交给其他程序的参数：** 最后一个参数声明为 `words` 时，会原样接收余下的所有词，以短横线开头的也不例外：`action test(args: words = []) { proc.run ["cargo", "test"] + args }`。
 - **多子命令任务集（省略 `main`）：** 文件内所有不以 `_` 开头的动作自动成为子命令。`cotl run tasks.cotl` 列出全部子命令及首行说明，`cotl run tasks.cotl check` 执行指定任务。
 - **自动兜底清理：** 无论脚本正常退出、失败中止还是收到 `INT` / `TERM` / `HUP` 信号，宿主均会依次执行未出栈的 `defer` 块（15 秒宽限期）、终止所有未设 `stay=true` 的 `proc.start` 子进程组，并删除所有未设 `keep=true` 的 `file.temp` 临时文件与目录。
 
@@ -30,6 +31,7 @@ action main(names: list, times: int = 1, loud: bool = false) {
 script.path       -> text          # 脚本文件自身路径
 script.dir        -> text          # 脚本文件所在目录
 script.cwd        -> text          # 启动 cotl run 时的当前工作目录
+script.tool       -> text          # 运行该脚本的 cotl 自身路径
 script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # 标准输出是否连接终端
@@ -43,18 +45,22 @@ file.read(path)   -> text
 file.lines(path)  -> stream<text>
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
-file.stat(path)   -> {kind, size, modified, mode} | none
+file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.sha256(path) -> text          # 64 位小写十六进制哈希
 proc.which(name)  -> text | none
-proc.lines(prog)  -> stream<text>  # `proc.start … output="read"` 子进程实时输出行流
+proc.lines(program, idle?) -> stream<text | none>  # `proc.start … output="read"` 子进程实时输出行流
 ```
 
 ## 挂载的外部动作（Actions）
 
 ```text
-proc.run command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [output=] [to=] [append=] [errors=]
-proc.read command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [errors=] [raw=]
-proc.start command [folder=] [mask=] [env=] [input=] [pipe=] [output=] [to=] [append=] [errors=] [stay=]
+proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                 [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
+proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                  [errors_to=] [append=] [errors=] [raw=]
+proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
+                   [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
+proc.write program [text=] [close=] [within=]
 proc.wait program [ok=] [within=]
 proc.stop program [within=] [signal=]
 file.write path text= [append=] [mode=]

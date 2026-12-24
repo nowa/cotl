@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use std::os::fd::BorrowedFd;
 
-use cotl_core::{Failure, FailureCode, Files, Sent, SentFailure, UseApart, Used};
+use cotl_core::{Failure, FailureCode, Files, Sent, SentFailure, UseApart, UseError, Used};
 
 use crate::processes::Processes;
 use crate::sys::{self, Signals};
@@ -76,12 +76,12 @@ pub(crate) struct Shared {
 pub(crate) struct Again<'a>(pub(crate) &'a Shared);
 
 impl Files for Again<'_> {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let kept = self.0.used.iter();
         kept.into_iter()
             .find(|((by, named), _)| by == from && named == path)
             .map(|(_, used)| used.clone())
-            .ok_or_else(|| "the file was not read when the script was loaded".to_owned())
+            .ok_or_else(|| "the file was not read when the script was loaded".into())
     }
 }
 

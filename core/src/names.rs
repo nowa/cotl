@@ -22,13 +22,14 @@ use std::rc::Rc;
 pub(crate) use values::taken;
 
 use crate::finding::{Code, Found, Kept};
-use crate::functions::is_function_head;
+use crate::functions;
+use crate::head::ActionHead;
 use crate::host::{Host, Mounted, nearest, nearest_within};
 use crate::pack::{Answer, Fact, Schema};
 use crate::span::Span;
 use crate::tree::{
-    Action, Example, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Rule, Then,
-    Value, ValueKind, Word,
+    Action, Example, Field, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Name,
+    Param, Rule, Then, Value, ValueKind, Word,
 };
 
 /// The work that one reading of a text spends on the nearest names to names that
@@ -171,6 +172,7 @@ pub(crate) fn find<'a>(
         }
         finder.item(file, after, item);
     }
+    finder.unfit_heads(file);
     finder.cycles();
     let held = finder.put_off();
     let of_run = finder.put_apart();
@@ -189,7 +191,7 @@ enum Local {
     As,
     /// A parameter of the head.
     Param,
-    /// The element of a `for`, of a search, of a list that is built or of a function
+    /// The element of a `for`, of a search, of what is built of a list or of a function
     /// that is given, and a `let` at the head of a value.
     Element,
 }
@@ -213,6 +215,8 @@ enum Lookup<'a> {
     /// A name of a file that this one uses.
     Used,
     Event,
+    /// The name of the event that set the rule off.
+    EventName,
     Failed,
     /// A fact of the place: so many of the name's words are its name, and the others
     /// are fields of its value. Of a family, the name is the one that was written,
@@ -227,6 +231,25 @@ enum Lookup<'a> {
     Nothing,
 }
 
+/// What a name before brackets is.
+#[derive(Clone, Copy, Debug)]
+enum Called<'a> {
+    /// A function of the file.
+    OfFile(&'a Function),
+    /// A name behind this file's name for another file.
+    OfUsed,
+    /// A fact of the place that takes arguments.
+    Fact(&'a Fact),
+    /// An answer of the events of the rule.
+    Answer(&'a Answer),
+    OfLanguage(&'static functions::Function),
+    /// A fact of the place that takes no arguments: brackets after it are an error.
+    PlainFact(&'a Fact),
+    /// A pack of the host has a fact of this name, and the place does not mount it.
+    NotMounted,
+    Nothing,
+}
+
 struct Finder<'a> {
     source: &'a str,
     host: &'a Host,
@@ -238,8 +261,8 @@ struct Finder<'a> {
     keeps: HashSet<&'a str>,
     functions: HashMap<&'a str, &'a Function>,
     actions: HashMap<&'a str, &'a Action>,
-    /// This file's names for the files that it uses.
-    uses: HashSet<&'a str>,
+    /// This file's names for the files that it uses, each with the path of its file.
+    uses: HashMap<&'a str, &'a str>,
     /// What those files give, where they were read.
     used: &'a [Used<'a>],
     /// The names of the values and of the steps that are open, each with how it was
@@ -302,7 +325,7 @@ impl<'a> Finder<'a> {
             keeps: HashSet::default(),
             functions: HashMap::default(),
             actions: HashMap::default(),
-            uses: HashSet::default(),
+            uses: HashMap::default(),
             locals: HashMap::default(),
             slots: 0,
             named: Vec::new(),
@@ -402,6 +425,21 @@ impl<'a> Finder<'a> {
         self.found.full()
     }
 
+    /// What is told beside a name that a used file does not give, where the place or the
+    /// language has it: the file's name for the other took it from this file.
+    fn hidden_by_use(&self, file: &str, whole: &str, of_place: bool) -> Option<String> {
+        let whose = if of_place {
+            format!("the place `{}`", self.place())
+        } else {
+            functions::function_named(whole)?;
+            "the language".to_owned()
+        };
+        let path = self.uses.get(file)?;
+        Some(format!(
+            "`{file}` is this file's name for `{path}`, which hides `{whole}` of {whose}: with another name after `as`, this file has both"
+        ))
+    }
+
     fn local(&self, word: &str) -> Option<Local> {
         let given = self.locals.get(word)?;
         given.last().map(|(how, _)| *how)
@@ -460,9 +498,45 @@ impl<'a> Finder<'a> {
         slot
     }
 
+    /// What a name before brackets is, in the order in which it is looked for: what
+    /// the file writes, what its place gives for use with arguments, and the language.
+    /// A fact without arguments, and one that the place does not mount, come after
+    /// all of them: neither can be what the brackets mean, so neither takes a function
+    /// of the language from the file.
+    fn called(&self, name: &Name) -> Called<'a> {
+        let first = &*name.words[0].text;
+        if let [_] = name.words.as_slice() {
+            if let Some(function) = self.functions.get(first).copied() {
+                return Called::OfFile(function);
+            }
+        } else if self.uses.contains_key(first) {
+            // A name of the steps does not stand in the way: no value is called.
+            return Called::OfUsed;
+        }
+        let text = name.text();
+        let host = self.host;
+        let fact = host.fact(&text);
+        if let Mounted::Here(fact) = fact
+            && fact.params.is_some()
+        {
+            return Called::Fact(fact);
+        }
+        if let Some(answer) = self.answers.iter().find(|answer| answer.name == text) {
+            return Called::Answer(answer);
+        }
+        if let Some(function) = functions::function_named(&text) {
+            return Called::OfLanguage(function);
+        }
+        match fact {
+            Mounted::Here(fact) => Called::PlainFact(fact),
+            Mounted::NotHere => Called::NotMounted,
+            Mounted::Nothing => Called::Nothing,
+        }
+    }
+
     /// What a name is, in the order in which it is looked for: a name of the value or
-    /// of the steps, a name of the file, `event` and `failed` where they are, and the
-    /// longest beginning that is a fact of the place.
+    /// of the steps, a name of the file, `event`, `event_name` and `failed` where they
+    /// are, and the longest beginning that is a fact of the place.
     fn lookup(&self, words: &[&str]) -> Lookup<'a> {
         let Some(&first) = words.first() else {
             return Lookup::Nothing;
@@ -476,11 +550,14 @@ impl<'a> Finder<'a> {
         if self.keeps.contains(&first) {
             return Lookup::Keep;
         }
-        if words.len() > 1 && self.uses.contains(&first) {
+        if words.len() > 1 && self.uses.contains_key(first) {
             return Lookup::Used;
         }
         if first == "event" && self.rule.is_some() {
             return Lookup::Event;
+        }
+        if first == "event_name" && self.rule.is_some() {
+            return Lookup::EventName;
         }
         if first == "failed" && self.failed {
             return Lookup::Failed;
@@ -525,15 +602,10 @@ impl<'a> Finder<'a> {
                         let message = "`use` takes a file of cotl, whose name ends with `.cotl`";
                         self.report(Found::syntax(*path_span, message));
                     }
-                    if is_function_head(&name.text) || self.host.begins_a_name(&name.text) {
-                        let message = format!(
-                            "`{}` begins names of the language or of the place `{}`, and cannot be this file's name for another",
-                            name.text,
-                            self.place()
-                        );
-                        self.report(Found::syntax(name.span, message));
-                    }
-                    self.uses.insert(&name.text);
+                    // One that begins names of the place or functions of the language is
+                    // the file's: what the file writes comes first, so neither a pack
+                    // that gains names nor a language that gains functions breaks a file.
+                    self.uses.insert(&name.text, path);
                     name
                 }
                 ItemKind::Let { name, .. } => {
@@ -628,6 +700,29 @@ impl<'a> Finder<'a> {
             ItemKind::Action(action) => self.action(item, action),
             ItemKind::Rule(rule) => self.rule(item, rule),
             ItemKind::Example(example) => self.example(file, after, example),
+        }
+    }
+
+    /// The actions that the host could not begin by their heads, by its own rule.
+    fn unfit_heads(&mut self, file: &'a File) {
+        let Some(rule) = self.host.head_rule() else {
+            return;
+        };
+        let actions = file.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::Action(action) => Some(action),
+            _ => None,
+        });
+        let actions: Vec<&Action> = actions.collect();
+        let heads: Vec<ActionHead> = actions
+            .iter()
+            .map(|action| lower::head_of(self.source, action, &[]))
+            .collect();
+        for unfit in rule(&heads) {
+            let action = actions.get(unfit.action);
+            if let Some(param) = action.and_then(|action| action.params.get(unfit.param)) {
+                let found = Found::warning(Code::UnfitHead, param.name.span, unfit.message);
+                self.report(found.hint(unfit.hint));
+            }
         }
     }
 
@@ -812,19 +907,24 @@ impl<'a> Finder<'a> {
     /// names of what is given are looked at when the example is computed.
     fn example(&mut self, file: &'a File, after: Option<usize>, example: &'a Example) {
         if of_steps(file, after, example) {
-            self.given(&example.value);
+            let params = match after.map(|after| &file.items[after].kind) {
+                Some(ItemKind::Action(action)) => action.params.as_slice(),
+                _ => &[],
+            };
+            self.given(&example.value, params);
         } else {
             self.value(&example.value);
         }
         if let Some(given) = &example.given {
-            self.given(given);
+            self.given(given, &[]);
         }
         self.value(&example.gives);
     }
 
     /// What an example is given: a written record. The values in it are read, and its
-    /// names are those of facts, kept values and actions.
-    fn given(&mut self, value: &'a Value) {
+    /// names are those of facts, kept values and actions, and of the parameters of the
+    /// action that it is an example of.
+    fn given(&mut self, value: &'a Value, params: &[Param]) {
         let ValueKind::Record(fields) = &value.kind else {
             let message = "what an example is given is a written record: `given {NAME: VALUE}`";
             self.report(Found::syntax(value.span, message));
@@ -835,7 +935,41 @@ impl<'a> Finder<'a> {
                 self.value(key);
             }
             self.value(&field.value);
+            self.hides_action(field, params);
         }
+    }
+
+    /// A key that names a kept value or a parameter gives that its value. Where the
+    /// value is a record with what an action gives, `{machine: {ask: …}}`, it was
+    /// meant for the action `machine.ask`, which is then given nothing.
+    fn hides_action(&mut self, field: &Field, params: &[Param]) {
+        let (Key::Word(name), ValueKind::Record(inside)) = (&field.key, &field.value.kind) else {
+            return;
+        };
+        let what = if params.iter().any(|param| param.name.text == name.text) {
+            "a parameter of the action"
+        } else if self.keeps.contains(&&*name.text) {
+            "a kept value of the file"
+        } else {
+            return;
+        };
+        let host = self.host;
+        let whole = inside.iter().find_map(|field| {
+            let (Key::Word(word) | Key::Text(word)) = &field.key else {
+                return None;
+            };
+            let whole = format!("{}.{}", name.text, word.text);
+            let is_there = matches!(host.action(&whole), Mounted::Here(_))
+                || matches!(host.fact(&whole), Mounted::Here(_));
+            is_there.then_some(whole)
+        });
+        let Some(whole) = whole else { return };
+        let message = format!(
+            "`{}` is {what} here, and takes what is meant for `{whole}`",
+            name.text
+        );
+        let hint = format!("a name with dots is written whole in quotes: `\"{whole}\": VALUE`");
+        self.report(Found::warning(Code::HidesAction, name.span, message).hint(hint));
     }
 
     /// What is put off waits for nothing but its calls, and does not end the run. So

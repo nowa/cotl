@@ -253,6 +253,440 @@ fn a_number_rounded() {
 }
 
 #[test]
+fn the_whole_numbers_beside_a_number() {
+    for (number, floor, ceil) in [
+        ("2.5", "2", "3"),
+        ("-2.5", "-3", "-2"),
+        ("2.0", "2", "2"),
+        ("0.4", "0", "1"),
+        ("-0.4", "-1", "0"),
+        ("7", "7", "7"),
+        ("-7", "-7", "-7"),
+        (
+            "9223372036854775807",
+            "9223372036854775807",
+            "9223372036854775807",
+        ),
+        // The least int is a num too, and the greatest num below 2^63 is an int.
+        (
+            "-9223372036854775808.0",
+            "-9223372036854775808",
+            "-9223372036854775808",
+        ),
+        (
+            "9223372036854774784.0",
+            "9223372036854774784",
+            "9223372036854774784",
+        ),
+    ] {
+        assert_eq!(gives("floor", &[number]), floor, "{number}");
+        assert_eq!(gives("ceil", &[number]), ceil, "{number}");
+    }
+    for past in ["1e30", "-1e30", "9223372036854775808.0"] {
+        assert_eq!(gives("floor", &[past]), "out_of_range", "{past}");
+        assert_eq!(gives("ceil", &[past]), "out_of_range", "{past}");
+    }
+    for other in [r#""2.5""#, "true", "[2.5]"] {
+        assert_eq!(gives("floor", &[other]), "wrong_kind", "{other}");
+        assert_eq!(gives("ceil", &[other]), "wrong_kind", "{other}");
+    }
+}
+
+#[test]
+fn a_number_at_a_power() {
+    for (x, y, power) in [
+        // An int at a power that is not below 0 is an int, each digit of it.
+        ("2", "10", "1024"),
+        ("-2", "3", "-8"),
+        ("7", "0", "1"),
+        ("0", "0", "1"),
+        ("0", "5", "0"),
+        ("10", "18", "1000000000000000000"),
+        ("2", "62", "4611686018427387904"),
+        ("-2", "63", "-9223372036854775808"),
+        ("1", "9223372036854775807", "1"),
+        ("0", "9223372036854775807", "0"),
+        ("-1", "9223372036854775807", "-1"),
+        ("-1", "9223372036854775806", "1"),
+        ("-1", "4294967297", "-1"),
+        // Below 0 it is a num: 1 divided by the power without its sign.
+        ("2", "-1", "0.5"),
+        ("10", "-2", "0.01"),
+        ("10", "-3", "0.001"),
+        // One division, where the power without its sign is a num: two lose a digit.
+        ("3", "-5", "0.00411522633744856"),
+        ("1", "-5", "1.0"),
+        ("-2", "-3", "-0.125"),
+        ("10", "-400", "0.0"),
+        ("1", "-9223372036854775808", "1.0"),
+        ("-1", "-9223372036854775807", "-1.0"),
+        ("-1", "-9223372036854775808", "1.0"),
+        ("2", "-9223372036854775808", "0.0"),
+        // A num is a num, multiplied out by squares.
+        ("1.5", "2", "2.25"),
+        ("-1.5", "3", "-3.375"),
+        ("2.0", "10", "1024.0"),
+        ("2.5", "0", "1.0"),
+        ("0.0", "0", "1.0"),
+        ("0.0", "3", "0.0"),
+        ("0.5", "-2", "4.0"),
+        ("10.0", "-3", "0.001"),
+        ("1.1", "2", "1.2100000000000002"),
+        ("1.1", "3", "1.3310000000000004"),
+        ("1.0000001", "5", "1.0000005000001002"),
+        ("0.1", "3", "0.0010000000000000002"),
+        ("0.1", "-3", "999.9999999999998"),
+        ("2.5", "7", "610.3515625"),
+        ("3.0", "40", "12157665459056929000.0"),
+        ("3.0", "-40", "8.225263339969959e-20"),
+        // The order of the products shows in the last digits: the squares whose bit is
+        // set, the lowest first. From the highest bit down these end in 047, 929 and
+        // 41, and the nearest num to each power ends in 04, 933 and 38.
+        ("1.1", "13", "3.452271214393103"),
+        ("1.7", "13", "990.4578032905931"),
+        ("1.1", "100", "13780.612339822364"),
+        ("10.0", "-400", "0.0"),
+        ("1e-200", "2", "0.0"),
+        // The number at the power without its sign is past the range of a num, and 1
+        // divided by it is not: the least num above 0 is 2.0 at -1074.
+        ("2.0", "-1023", "1.1125369292536007e-308"),
+        ("2.0", "-1024", "5.562684646268003e-309"),
+        ("2", "-1024", "5.562684646268003e-309"),
+        ("2.0", "-1074", "5e-324"),
+        ("2.0", "-1075", "0.0"),
+        ("-2.0", "-1073", "-1e-323"),
+        ("10.0", "-320", "1e-320"),
+        ("1e200", "-3", "0.0"),
+    ] {
+        assert_eq!(gives("pow", &[x, y]), power, "{x} at {y}");
+    }
+    for (x, y) in [
+        ("2", "63"),
+        ("10", "19"),
+        ("3", "4294967296"),
+        ("-2", "9223372036854775807"),
+        ("10.0", "400"),
+        ("-10.0", "401"),
+        // 1 divided by 0.
+        ("0", "-1"),
+        ("0.0", "-1"),
+        ("1e-200", "-2"),
+    ] {
+        assert_eq!(gives("pow", &[x, y]), "out_of_range", "{x} at {y}");
+    }
+    for (x, y) in [
+        (r#""2""#, "2"),
+        ("true", "2"),
+        ("2", "2.0"),
+        ("2", "0.5"),
+        ("2.0", r#""2""#),
+    ] {
+        assert_eq!(gives("pow", &[x, y]), "wrong_kind", "{x} at {y}");
+    }
+}
+
+/// 1 divided by a power of 2 is a power of 0.5, down to the least `num` and past it.
+#[test]
+fn a_power_below_0_is_exact_for_the_powers_of_2() {
+    for power in 1..1200 {
+        let below = gives("pow", &["2.0", &format!("-{power}")]);
+        assert_eq!(below, gives("pow", &["0.5", &power.to_string()]), "{power}");
+    }
+}
+
+#[test]
+fn an_int_in_the_digits_of_a_base() {
+    let ones_place = format!("\"-1{}\"", "0".repeat(63));
+    for (int, base, text) in [
+        ("255", "16", r#""ff""#),
+        ("-255", "16", r#""-ff""#),
+        ("0", "2", r#""0""#),
+        ("5", "2", r#""101""#),
+        ("8", "8", r#""10""#),
+        ("1234", "10", r#""1234""#),
+        ("35", "36", r#""z""#),
+        ("36", "36", r#""10""#),
+        ("9223372036854775807", "16", r#""7fffffffffffffff""#),
+        ("9223372036854775807", "36", r#""1y2p0ij32e8e7""#),
+        ("-9223372036854775808", "36", r#""-1y2p0ij32e8e8""#),
+        ("-9223372036854775808", "2", ones_place.as_str()),
+    ] {
+        assert_eq!(gives("text", &[int, base]), text, "{int} in {base}");
+        // What was written is read back as the same int.
+        assert_eq!(gives("int", &[text, base]), int, "{text} in {base}");
+    }
+    for (text, base, int) in [
+        (r#""FF""#, "16", "255"),
+        (r#""+ff""#, "16", "255"),
+        (r#""-0""#, "16", "0"),
+        (r#"" 101\n""#, "2", "5"),
+        (r#""Zz""#, "36", "1295"),
+        (r#""777""#, "8", "511"),
+        (r#""007""#, "10", "7"),
+        // A letter that is a digit of the base is no exponent.
+        (r#""1e3""#, "16", "483"),
+        (r#""-8000000000000000""#, "16", "-9223372036854775808"),
+    ] {
+        assert_eq!(gives("int", &[text, base]), int, "{text} in {base}");
+    }
+    for (text, base) in [
+        (r#""""#, "16"),
+        (r#""-""#, "16"),
+        (r#""0x10""#, "16"),
+        (r#""12""#, "2"),
+        (r#""f f""#, "16"),
+        (r#""1_0""#, "10"),
+        (r#""1.5""#, "10"),
+        (r#""1e3""#, "10"),
+        (r#""--1""#, "10"),
+        (r#""１""#, "10"),
+        // Past the range of an int, by one.
+        (r#""8000000000000000""#, "16"),
+        (r#""-8000000000000001""#, "16"),
+    ] {
+        assert_eq!(gives("int", &[text, base]), "bad_input", "{text} in {base}");
+    }
+    // A base is from 2 to 36, and it is looked at before the value.
+    for base in ["1", "37", "0", "-16", "9223372036854775807"] {
+        assert_eq!(gives("int", &[r#""1""#, base]), "out_of_range", "{base}");
+        assert_eq!(gives("text", &["1", base]), "out_of_range", "{base}");
+        assert_eq!(gives("int", &["1", base]), "out_of_range", "{base}");
+    }
+    for base in [r#""16""#, "16.0", "true"] {
+        assert_eq!(gives("int", &[r#""1""#, base]), "wrong_kind", "{base}");
+        assert_eq!(gives("text", &["1", base]), "wrong_kind", "{base}");
+    }
+    // With a base, `int` reads a text alone and `text` writes an int alone.
+    for other in ["255", "2.5", "true"] {
+        assert_eq!(gives("int", &[other, "16"]), "wrong_kind", "{other}");
+    }
+    for other in [r#""ff""#, "2.5", "true", "[1]"] {
+        assert_eq!(gives("text", &[other, "16"]), "wrong_kind", "{other}");
+    }
+    // A base that is `none` is one that is left out.
+    assert_eq!(gives("int", &[r#""12""#, "null"]), "12");
+    assert_eq!(gives("int", &["3.9", "null"]), "3");
+    assert_eq!(gives("text", &["2.5", "null"]), r#""2.5""#);
+}
+
+#[test]
+fn a_number_with_so_many_digits() {
+    // What `text` gives for a value with `digits` and with `whole`, `null` for none.
+    for (x, digits, whole, text) in [
+        ("3.42", "3", "null", "3.420"),
+        ("3.42", "1", "null", "3.4"),
+        ("3.42", "0", "null", "3"),
+        ("3", "3", "null", "3.000"),
+        ("3", "0", "null", "3"),
+        // A half goes away from 0, on the digits that the number has.
+        ("2.5", "0", "null", "3"),
+        ("-2.5", "0", "null", "-3"),
+        ("0.125", "2", "null", "0.13"),
+        ("2.675", "2", "null", "2.67"),
+        ("9.999", "2", "null", "10.00"),
+        ("0.5", "0", "null", "1"),
+        ("0.4", "0", "null", "0"),
+        // No sign before zeros alone.
+        ("-0.001", "2", "null", "0.00"),
+        ("-0.4", "0", "null", "0"),
+        ("-0.0", "1", "null", "0.0"),
+        ("-0.005", "2", "null", "-0.01"),
+        // No exponent, however large or small the number is.
+        ("1e21", "1", "null", "1000000000000000000000.0"),
+        ("1e-7", "8", "null", "0.00000010"),
+        ("1e-7", "2", "null", "0.00"),
+        ("1e23", "0", "null", "99999999999999991611392"),
+        ("0.1", "20", "null", "0.10000000000000000555"),
+        // Zeros before it, which are counted after the rounding and without the sign.
+        ("7", "null", "2", "07"),
+        ("-7", "null", "2", "-07"),
+        ("0", "null", "3", "000"),
+        ("123", "null", "2", "123"),
+        ("3.5", "null", "3", "003.5"),
+        ("-3.0", "null", "2", "-03.0"),
+        ("-0.0", "null", "2", "00.0"),
+        ("1e21", "null", "2", "1000000000000000000000.0"),
+        ("1.5e-7", "null", "2", "00.00000015"),
+        ("123456.75", "null", "2", "123456.75"),
+        ("1e23", "null", "1", "100000000000000000000000.0"),
+        ("9.999", "2", "2", "10.00"),
+        ("9.5", "0", "3", "010"),
+        ("-0.001", "2", "2", "00.00"),
+        ("5", "2", "2", "05.00"),
+        ("-9223372036854775808", "1", "20", "-09223372036854775808.0"),
+    ] {
+        assert_eq!(
+            gives("text", &[x, "null", digits, whole]),
+            format!("\"{text}\""),
+            "{x}, {digits} digits, {whole} whole"
+        );
+    }
+    // With a base, the digits are those of the base.
+    for (int, base, whole, text) in [
+        ("10", "16", "2", "0a"),
+        ("-10", "16", "2", "-0a"),
+        ("5", "2", "8", "00000101"),
+        ("255", "16", "1", "ff"),
+        ("0", "2", "2", "00"),
+    ] {
+        let written = gives("text", &[int, base, "null", whole]);
+        assert_eq!(written, format!("\"{text}\""), "{int} in {base}");
+    }
+    // What `round` gives has the same digits.
+    for num in ["2.675", "-1.005", "0.05", "1234.5678", "1e-3", "0.99999"] {
+        for digits in 1..6 {
+            let digits = digits.to_string();
+            let rounded = value(&gives("round", &[num, &digits]));
+            let of_rounded = call("text", &[rounded, Value::None, value(&digits)]);
+            let of_itself = gives("text", &[num, "null", &digits]);
+            assert_eq!(written(&of_rounded.unwrap()), of_itself, "{num} {digits}");
+        }
+    }
+    for (args, code) in [
+        (["1", "null", "-1", "null"], "out_of_range"),
+        (["1", "null", "null", "0"], "out_of_range"),
+        (["1", "null", "null", "-3"], "out_of_range"),
+        (["1", "16", "2", "null"], "bad_arguments"),
+        (["\"1\"", "null", "2", "null"], "wrong_kind"),
+        (["true", "null", "null", "2"], "wrong_kind"),
+        (["null", "null", "2", "null"], "not_there"),
+        (["2.5", "16", "null", "2"], "wrong_kind"),
+        (["1", "null", "1.0", "null"], "wrong_kind"),
+        (["1", "null", "null", "\"2\""], "wrong_kind"),
+        // The length is known before the text is made.
+        (["1", "null", "9223372036854775807", "null"], "limit"),
+        (
+            ["1.5", "null", "9223372036854775807", "9223372036854775807"],
+            "limit",
+        ),
+        (["1", "2", "null", "9223372036854775807"], "limit"),
+    ] {
+        assert_eq!(gives("text", &args), code, "{args:?}");
+    }
+}
+
+#[test]
+fn a_text_of_a_width() {
+    for (args, text) in [
+        (&["\"ab\"", "5"][..], "ab   "),
+        (&["\"ab\"", "5", "null"], "ab   "),
+        (&["\"ab\"", "5", "false"], "ab   "),
+        (&["\"ab\"", "5", "true"], "   ab"),
+        (&["\"\"", "2"], "  "),
+        // As it is, where it has the width or more, whatever the width is.
+        (&["\"ab\"", "2"], "ab"),
+        (&["\"ab\"", "1", "true"], "ab"),
+        (&["\"ab\"", "0"], "ab"),
+        (&["\"ab\"", "-9223372036854775808"], "ab"),
+        // Characters are counted, as `len` counts them: not bytes, and not cells.
+        (&["\"é中\"", "4"], "é中  "),
+        (&["\"é中\"", "3", "true"], " é中"),
+    ] {
+        assert_eq!(gives("pad", args), format!("\"{text}\""), "{args:?}");
+    }
+    for (args, code) in [
+        (&["1", "2"][..], "wrong_kind"),
+        (&["\"a\"", "2.0"], "wrong_kind"),
+        (&["\"a\"", "2", "\"0\""], "wrong_kind"),
+        (&["\"a\"", "2", "1"], "wrong_kind"),
+        (&["\"a\"", "null"], "not_there"),
+        (&["null", "2"], "not_there"),
+        (&["\"a\"", "9223372036854775807"], "limit"),
+        (&["\"é\"", "9223372036854775807", "true"], "limit"),
+    ] {
+        assert_eq!(gives("pad", args), code, "{args:?}");
+    }
+    // The text that is made is counted, and may be as long as a text may be.
+    let mut small = Work::new(
+        None,
+        Limits {
+            text: 128,
+            ..Limits::default()
+        },
+    );
+    let mut pad = |width: i64| {
+        let args = [Value::text("é"), Value::Int(width)];
+        let function = function_named("pad").expect("pad");
+        function.call(&args, None, &Ahead(0), &mut small)
+    };
+    assert!(pad(127).is_ok());
+    assert_eq!(pad(128).unwrap_err().code.as_str(), "limit");
+    // One unit to go through the text each time, and two for the 128 bytes.
+    assert_eq!(small.units(), 1 + 2 + 1);
+}
+
+#[test]
+fn a_number_in_a_base_is_counted() {
+    let units = |name: &str, args: &[Value]| {
+        let mut work = free();
+        function_named(name)
+            .expect(name)
+            .call(args, None, &Ahead(0), &mut work)
+            .expect(name);
+        work.units()
+    };
+    // A text that is read is counted by its length: a unit for each 64 bytes.
+    let long = Value::text(format!("{}ff", " ".repeat(64 * 100)));
+    assert_eq!(
+        units("int", &[long, Value::Int(16)]) - units("int", &[Value::text("ff"), Value::Int(16)]),
+        100
+    );
+    // A text that is written is counted too, and is no longer than a text may be.
+    assert_eq!(units("text", &[Value::Int(255), Value::Int(16)]), 1);
+    let mut small = Work::new(
+        None,
+        Limits {
+            text: 8,
+            ..Limits::default()
+        },
+    );
+    let written = function_named("text").expect("text").call(
+        &[Value::Int(i64::MIN), Value::Int(2)],
+        None,
+        &Ahead(0),
+        &mut small,
+    );
+    assert_eq!(written.unwrap_err().code.as_str(), "limit");
+}
+
+#[test]
+fn what_is_refused_with_a_base_says_why() {
+    let says = |name: &str, args: &[&str]| {
+        let args: Vec<Value> = args.iter().map(|arg| value(arg)).collect();
+        call(name, &args).expect_err(name).message.clone()
+    };
+    assert_eq!(
+        says("int", &[r#""8000000000000000""#, "16"]),
+        "`int`: the number of the text is past the range of an int"
+    );
+    assert_eq!(
+        says("int", &[r#""-8000000000000001""#, "16"]),
+        "`int`: the number of the text is past the range of an int"
+    );
+    assert_eq!(
+        says("int", &[r#""0x10""#, "16"]),
+        "`int`: the text is no number in that base"
+    );
+    assert_eq!(
+        says("int", &["255", "16"]),
+        "`int` with a `base` takes a text as `x`, and this is an int"
+    );
+    assert_eq!(
+        says("text", &["2.5", "16"]),
+        "`text` with a `base` takes an int as `x`, and this is a num"
+    );
+    assert_eq!(says("text", &["1", "37"]), "`text`: a base is from 2 to 36");
+    assert_eq!(
+        says("pow", &["2", "63"]),
+        "`pow`: the power is past the range of its kind"
+    );
+    assert_eq!(
+        says("ceil", &["1e30"]),
+        "`ceil`: the whole number is past the range of an int"
+    );
+}
+
+#[test]
 fn the_least_the_greatest_and_the_sum() {
     assert_eq!(gives("min", &["[3, 1.5, 2]"]), "1.5");
     assert_eq!(gives("max", &["[3, 1.5, 2]"]), "3");
@@ -1151,7 +1585,7 @@ fn each_function_takes_the_kinds_that_the_table_says() {
         }
         // Arguments that the function takes: of the first kind of each parameter, and
         // nothing for one that may be left out.
-        let fine: Vec<Value> = function
+        let mut fine: Vec<Value> = function
             .params
             .iter()
             .map(|param| {
@@ -1162,6 +1596,10 @@ fn each_function_takes_the_kinds_that_the_table_says() {
                 }
             })
             .collect();
+        // With one of its other arguments, `text` takes a number.
+        if function.name == "text" {
+            fine[0] = sample(Kind::Int);
+        }
         // The code of a failure. What is given `none` where none is taken fails as
         // what is not there, which is told from another `not_there` by its message.
         let code = |args: &[Value]| {
@@ -1690,4 +2128,417 @@ fn a_text_that_a_list_of_its_parts_holds_counts_as_one_that_nothing_else_holds()
     };
     assert!(text.is_alone());
     assert_eq!(added(&mut line), 1);
+}
+
+/// The calls that `shell.seen` finds in a text, but for the calls of `cat` and `echo`.
+fn seen_but(text: &str) -> String {
+    let found = calls("shell.seen", text);
+    let kept = found
+        .split(" | ")
+        .filter(|call| !matches!(call.split(' ').next(), Some("cat" | "echo" | "")));
+    kept.collect::<Vec<_>>().join(" | ")
+}
+
+#[test]
+fn the_lines_of_a_here_document_are_no_calls() {
+    for (text, wanted) in [
+        // What an agent writes for a message of more than one line.
+        (
+            "git commit -m \"$(cat <<'EOF'\nit's done\n\nrm the old one\nEOF\n)\" && git push -f",
+            "git commit -m $(cat <<'EOF'\nit's done\n\nrm the old one\nEOF\n) | git push -f",
+        ),
+        ("cat <<'EOF' > a.txt\nit's\nEOF\ngit push", "git push"),
+        ("cat <<EOF\nit's \"\nEOF\ngit push", "git push"),
+        ("cat <<\\EOF\n$(rm x) it's\nEOF\ngit push", "git push"),
+        ("cat <<E\"O\"F\n$(rm x)\nEOF\ngit push", "git push"),
+        ("cat <<$'EOF'\n$(rm x)\nEOF\ngit push", "git push"),
+        ("cat <<  EOF\nit's\nEOF\ngit push", "git push"),
+        ("cat <<''\nit's\n\ngit push", "git push"),
+        ("cat 3<<EOF\nit's\nEOF\ngit push", "git push"),
+        // The rest of its line is the command line's, and two have their lines in turn.
+        (
+            "cat <<A - <<'B' && make\none's\nA\ntwo's\nB\ngit push",
+            "make | git push",
+        ),
+        ("cat <<EOF; echo 'a\nb'\nbody's\nEOF\ngit push", "git push"),
+        ("cat <<EOF $(ls\n)\nit's\nEOF\ngit push", "ls | git push"),
+        // Only the line that is the word ends it. `<<-` takes tabs, and no spaces.
+        ("cat <<EOF\nit's\nEOF \nrm x\nEOF\ngit push", "git push"),
+        ("cat <<EOF\nit's\n\tEOF\nrm x\nEOF\ngit push", "git push"),
+        ("cat <<-EOF\n\tit's\n\tEOF\ngit push", "git push"),
+        ("cat <<-EOF\n\tit's\n EOF\nrm x\nEOF\ngit push", "git push"),
+        // Inside `$(…)` a line that begins with the word ends it, where a bracket
+        // stands behind it.
+        ("x=$(cat <<'EOF'\nit's\nEOF )\ngit push", "git push"),
+        ("x=$(cat <<'EOF'\nit's\nEOFx )\ngit push", "x | git push"),
+        (
+            "x=$(cat <<'EOF'\nit's\nEOF rm x; ls )\ngit push",
+            "rm x | ls | git push",
+        ),
+        ("x=$(cat <<EOF\nit's\nEOF \\\n )\ngit push", "git push"),
+        ("x=$(cat <<'EOF'\nit's\nEOFx\nEOF\n)\ngit push", "git push"),
+        // Of several, the first in the text.
+        (
+            "x=$(cat <<'EOF'\nit's\nEOF z )\ngit push\ny=$(cat <<'EOF'\nit's\nEOF a )",
+            "z | git push | a",
+        ),
+        // Of two on a line, the second has its lines behind the one that ends the first.
+        (
+            "echo \"$(cat <<'A'; cat <<'B'\none\nA git 1 )\" && git push\ntwo\nB\ngit 3",
+            "git 1 | git push | two | B | git 3",
+        ),
+        (
+            "echo \"$(cat <<''; cat <<'B'\ngit 1 )\" && git push\nB",
+            "git 1 | git push | B",
+        ),
+        (
+            "x=$(cat <<'A'; cat <<'B'\nit's\nA ( git 1 )\nit's\nB\n) && git push",
+            "git 1 | git push",
+        ),
+        ("x=$(cat <<'EOF'\nit's\nEOF)\ngit push", "git push"),
+        ("x=$(cat <<-'EOF'\n\tit's\n\tEOF)\ngit push", "git push"),
+        ("cat <<EOF\nit's\nEOF)\nrm x\nEOF\ngit push", "git push"),
+        // What the shell runs in the lines, where no part of the word is quoted.
+        (
+            "cat <<EOF\nit's $(rm x) `ls` \\$(no) ${y:-$(wc)}\nEOF\ngit push",
+            "rm x | ls | wc | git push",
+        ),
+        // `<<` moves bits in arithmetic.
+        ("echo $((1<<2))\ngit push\n2", "git push | 2"),
+        ("echo $((1<<2\n+3))\ngit push\n2", "+3 | git push | 2"),
+        ("((x = 1<<2))\ngit push\n2", "x = | git push | 2"),
+        ("a[1<<2]=x\ngit push\n2]=x", "a[1 | git push | 2]=x"),
+        ("echo $(echo ${a[1<<2]}\ngit push\n2]}\n)", "git push | 2]}"),
+        (
+            "[ -f x ] && cat <<EOF\nit's\nEOF\ngit push",
+            "[ -f x ] | git push",
+        ),
+        // Without a line that ends it, what follows is read as calls, and as its lines.
+        ("cat <<EOF\ngit push", "git push"),
+        (
+            "cat <<EOF\nit's $(git push)\nls",
+            "git push | its $(git push)\nls",
+        ),
+        (
+            "bash <<'EOF'\necho \"it's\"\ngit push '",
+            "bash | git push  | git push ",
+        ),
+        ("cat <<\ngit push", "git push"),
+    ] {
+        assert_eq!(seen_but(text), wanted, "{text}");
+    }
+    assert_eq!(calls("shell.calls", "cat <<EOF\na\nEOF"), "bad_input");
+    assert_eq!(calls("shell.calls", "cat <<<a"), "bad_input");
+}
+
+/// A backslash before the end of a line joins two lines, wherever a shell reads it.
+#[test]
+fn a_line_that_a_backslash_joins_is_one_with_the_next() {
+    for (text, wanted) in [
+        ("git \\\n  push -f", "git push -f"),
+        (
+            "git push \\\n  --force \\\n  origin",
+            "git push --force origin",
+        ),
+        ("\\\n  git push \\\n", "git push"),
+        ("gi\\\nt pu\\\nsh", "git push"),
+        ("git \"pu\\\nsh\"", "git push"),
+        ("make &\\\n& git push |\\\n| ls", "make | git push | ls"),
+    ] {
+        assert_eq!(calls("shell.calls", text), wanted, "{text}");
+        assert_eq!(calls("shell.seen", text), wanted, "{text}");
+    }
+    for (text, wanted) in [
+        ("A\\\nB=1 git push", "git push"),
+        ("{\\\n git push; }", "git push"),
+        ("ls >\\\n> x git", "ls git"),
+        ("ls >\\\n&1 git", "ls git"),
+        ("echo \"$\\\n(git push) it's\"", "git push"),
+        ("echo $\\\n(\\\n(1<<2))\ngit push\n2", "git push | 2"),
+        ("echo $(echo $\\\n(ls) `git \\\n push`)", "ls | git push"),
+        ("cat <\\\n(git push)", "git push"),
+        // In brackets, a comment begins behind it, and a text to run in arithmetic.
+        ("echo \"$(ls \\\n# it's\n)\" && git push", "ls | git push"),
+        (
+            "echo \"$((1 + $\\\n(cat <<EOF\nit's\nEOF\n)))\" && git push",
+            "1 + $\\\n(cat <<EOF\nit's\nEOF\n) | git push",
+        ),
+        ("bash <\\\n<\\\n< 'git push'", "bash | git push"),
+        // It joins nothing in single quotes and at the end of a comment.
+        ("echo 'a\\\ngit push'", ""),
+        ("ls # it's \\\ngit push", "ls | git push"),
+        // The word of a here-document.
+        (
+            "cat <<\\\nEOF\nit's\n$(rm x)\nEOF\ngit push",
+            "rm x | git push",
+        ),
+        (
+            "cat <<EO\\\nF\nit's\n$(rm x)\nEOF\ngit push",
+            "rm x | git push",
+        ),
+        (
+            "cat << \\\n \\\nEOF\nit's\n$(rm x)\nEOF\ngit push",
+            "rm x | git push",
+        ),
+        (
+            "cat <<\"EO\\\nF\"\nit's\n$(rm x)\nEOF\ngit push",
+            "git push",
+        ),
+        ("cat <<\\\n'EOF'\nit's\n$(rm x)\nEOF\ngit push", "git push"),
+        ("cat <\\\n<EOF\nit's\nEOF\ngit push", "git push"),
+        ("cat <<\\\n-EOF\nit's\n\tEOF\ngit push", "git push"),
+        // Its lines: joined where no part of the word is quoted, and else not.
+        ("cat <<EOF\na\\\nEOF\nit's\nEOF\ngit push", "git push"),
+        ("cat <<'EOF'\nit's\na\\\nEOF\ngit push", "git push"),
+        ("cat <<EOF\nit's\na\\\\\nEOF\ngit push", "git push"),
+        ("cat <<EOF\nit's\nE\\\nO\\\nF\ngit push", "git push"),
+        ("cat <<EOF\nit's\n\\\nEOF\ngit push", "git push"),
+        (
+            "cat <<'EOF'\nit's\nEO\\\nF\nrm x\nEOF\ngit push",
+            "git push",
+        ),
+        ("cat <<-EOF\nit's\n\tEO\\\nF\ngit push", "git push"),
+        (
+            "cat <<-EOF\nit's\n\tEO\\\n\tF\nrm x\nEOF\ngit push",
+            "git push",
+        ),
+        (
+            "cat <<EOF\n$\\\n(rm x) it's\nEOF\ngit push",
+            "rm x | git push",
+        ),
+        // A comment is over at the end of its line, and the lines begin there.
+        (
+            "cat <<EOF # so \\\nEOF\ngit push\ncat <<EOF\nit's\nEOF\nls",
+            "git push | ls",
+        ),
+        (
+            "cat <<EOF # so \\\nEO\\\nF\ngit push\ncat <<EOF\nit's\nEOF\nls",
+            "git push | ls",
+        ),
+    ] {
+        assert_eq!(seen_but(text), wanted, "{text}");
+    }
+}
+
+/// The line that ends a here-document is its word and nothing else, whatever characters
+/// it has, and in `$(…)` a bracket may stand behind it.
+#[test]
+fn a_here_document_ends_at_its_whole_word() {
+    for word in [
+        "END-DOC",
+        "EOF.1",
+        "A B",
+        "A)B",
+        "A)",
+        "-",
+        "\u{e9}\u{4e2d}",
+        "\tE",
+    ] {
+        for text in [
+            format!("cat <<'{word}'\nit's\n{word}\ngit push"),
+            format!("echo $(cat <<'{word}'\nit's\n{word})\ngit push"),
+            format!("echo \"$(cat <<'{word}'\nit's\n{word}x\nit's {word})\n{word})\" && git push"),
+        ] {
+            assert_eq!(seen_but(&text), "git push", "{text}");
+        }
+    }
+    for (text, wanted) in [
+        ("cat <<$'E\\x4fF'\nit's\n$(rm x)\nEOF\ngit push", "git push"),
+        ("cat <<$(a b)\nit's\n$(a b)\ngit push", "git push"),
+        ("cat <<$x\nit's\n$x\ngit push", "git push"),
+        // The end of a line of Windows is a part of the word and of the line.
+        ("cat <<EOF\r\nit's\r\nEOF\r\ngit push\r\n", "git push"),
+        ("cat <<EOF\nEOF\r\nit's\nEOF\ngit push", "git push"),
+        // A blank ends a bracket that a word opened.
+        ("echo a[b <<EOF\nit's\nEOF\ngit push", "git push"),
+    ] {
+        assert_eq!(seen_but(text), wanted, "{text}");
+    }
+}
+
+/// `$'…'` is a quote in which a backslash is read.
+#[test]
+fn a_quote_with_backslashes_ends_where_it_does_in_a_shell() {
+    for (text, wanted) in [
+        ("echo $'it\\'s' && git push", "git push"),
+        ("echo $'\\\\' && git push", "git push"),
+        ("echo \"$(echo $'it\\'s')\" && git push", "git push"),
+        ("echo \"$'\" && git push", "git push"),
+        // The end is found before what stands in it is read: `\c` takes no quote.
+        ("echo $'\\c' && git push", "git push"),
+        ("echo $'\\c\\'' \"it's\" && git push", "git push"),
+        ("echo \"$(echo $'\\c')\" && git push", "git push"),
+        ("cat <<$'E\\c'\nit's\nE\\c\ngit push", "git push"),
+        (
+            "git $'\\c' $'\\ca\\c?' $'\\c\\\\b' $'\\c\\'b'",
+            "git \\c \u{1}\u{7f} \u{1c}b \u{1c}'b",
+        ),
+        ("git $'push' $\"-f\"", "git push -f"),
+        ("git p$'u'sh", "git push"),
+        (
+            "git $'\\160\\x75\\u0073\\U00000068' $'\\t\\q\\x' $'a\\0b'c",
+            "git push \t\\q\\x ac",
+        ),
+        ("git $'\\xc3\\xa9' $'\\?\\\"'", "git \u{e9} ?\""),
+        // One that is left open takes the rest.
+        ("echo $'a\\", ""),
+        ("echo $'\\x", ""),
+        ("echo $'\\c", ""),
+    ] {
+        assert_eq!(seen_but(text), wanted, "{text}");
+    }
+    // A shell that does not know the quote has another word there.
+    assert_eq!(calls("shell.calls", "git $'push'"), "bad_input");
+    assert_eq!(calls("shell.calls", "git $\"push\""), "bad_input");
+}
+
+#[test]
+fn an_input_that_a_shell_may_run_is_a_command_line() {
+    for (text, wanted) in [
+        (
+            "bash <<'EOF'\necho \"it's\"\ngit push\nEOF",
+            "bash | git push",
+        ),
+        (
+            "cat <<'EOF' | sudo sh\ngit push\nEOF",
+            "sudo sh | sh | git push",
+        ),
+        ("bash -s <<-X\n\tgit push\n\tX", "bash -s | git push"),
+        ("bash <<< 'git push'", "bash | git push"),
+        ("cat <<< 'git push'", ""),
+        ("cat <<< \"$(git push)\"", "git push"),
+        (
+            "docker exec -i web /bin/sh <<X\ngit push\nX",
+            "docker exec -i web /bin/sh | git push",
+        ),
+        (". /dev/stdin <<X\ngit push\nX", ". /dev/stdin | git push"),
+        ("ssh build <<X\ngit push\nX", "ssh build | git push"),
+        (
+            "cat > x <<'X'\ngit push\nX\nchmod +x x && bash x",
+            "chmod +x x | bash x | git push",
+        ),
+        // An input in an input.
+        (
+            "bash <<'A'\nit() { :; }\nzsh <<'B'\ngit push\nB\nA",
+            "bash | it | : | zsh | git push",
+        ),
+        ("python3 <<'X'\ngit push\nX", "python3"),
+    ] {
+        assert_eq!(seen_but(text), wanted, "{text}");
+    }
+    let whole = "eval \"$(cat <<'X'\ngit push\nX\n)\"";
+    assert!(
+        seen_but(whole).ends_with("| git push"),
+        "{}",
+        seen_but(whole)
+    );
+}
+
+/// The texts of `tests/shell.jsonl`, each with the calls of `git` that bash made when it
+/// ran it (`tests/shell.py`). More may be seen than was run, and never less.
+#[test]
+fn every_call_that_a_shell_makes_is_seen() {
+    let (mut texts, mut missed) = (0, Vec::new());
+    for line in include_str!("../../tests/shell.jsonl").lines() {
+        let Value::Record(case) = value(line) else {
+            panic!("{line}")
+        };
+        let (Some(Value::Text(text)), Some(Value::List(ran))) =
+            (case.get_str("text"), case.get_str("ran"))
+        else {
+            panic!("{line}")
+        };
+        texts += 1;
+        let seen = calls("shell.seen", text.as_str());
+        let seen: Vec<&str> = seen.split(" | ").collect();
+        for number in ran.iter() {
+            // A text may have put more words behind its number.
+            let call = format!("git {}", written(number));
+            let is_it = |seen: &str| {
+                let rest = seen.strip_prefix(call.as_str());
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            };
+            if !seen.iter().any(|seen| is_it(seen)) {
+                missed.push(format!("{call} of\n{text}", text = text.as_str()));
+            }
+        }
+    }
+    assert!(texts > 900, "{texts}");
+    assert!(
+        missed.is_empty(),
+        "{} calls are not seen: {}",
+        missed.len(),
+        missed[0]
+    );
+}
+
+/// A text of a megabyte with many here-documents that nothing ends, or that hold one
+/// another, is read at once: looking for each end by itself would take minutes.
+#[test]
+fn many_here_documents_are_read_in_one_pass() {
+    let shapes: [&dyn Fn(usize) -> String; 12] = [
+        &|at| format!("a <<w{at}\n"),
+        &|_| "a <<w\n".to_owned(),
+        &|_| "a <<w ".to_owned(),
+        &|at| format!("$(a <<w{at}\n)"),
+        &|_| "((a <<w\n".to_owned(),
+        // Lines that are joined, behind a comment and in the lines and the word.
+        &|_| "a <<w # \\\n".to_owned(),
+        &|at| {
+            if at < 50_000 {
+                "a <<w ".to_owned()
+            } else {
+                "\\\n".to_owned()
+            }
+        },
+        &|at| match at {
+            0..50_000 => "a <<w ".to_owned(),
+            50_000 => "# \\\nw".to_owned(),
+            _ => "\\\n".to_owned(),
+        },
+        // Words with brackets, and lines that begin as many of them do.
+        &|at| format!("$(a <<'{}'\n{}\n", ")".repeat(at % 300), ")".repeat(at % 7)),
+        &|_| "$(<<$(<<".to_owned(),
+        &|_| "$'\\'".to_owned(),
+        // Many on one line, each ended by a line with a bracket in it.
+        &|at| match at {
+            0 => "$(".to_owned(),
+            1..50_000 => "a <<w ".to_owned(),
+            50_000 => "\n".to_owned(),
+            _ => "w ( )\n".to_owned(),
+        },
+    ];
+    for (number, shape) in shapes.iter().enumerate() {
+        let text: String = (0..100_000).map(shape).collect();
+        let began = std::time::Instant::now();
+        drop(call("shell.seen", &[Value::text(text)]));
+        let took = began.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(20),
+            "{number}: {took:?}"
+        );
+    }
+}
+
+#[test]
+fn a_text_as_one_word_of_a_command_line() {
+    for (text, word) in [
+        ("a b", "'a b'"),
+        ("", "''"),
+        ("it's", r"'it'\''s'"),
+        ("''", r"''\'''\'''"),
+        ("$(rm x) `y` \\ \"", "'$(rm x) `y` \\ \"'"),
+        ("A=1", "'A=1'"),
+        ("if", "'if'"),
+        ("一\n二", "'一\n二'"),
+    ] {
+        let quoted = call("shell.quote", &[Value::text(text)]).unwrap();
+        assert_eq!(written(&quoted), written(&Value::text(word)));
+        // What reads a command line gives the text back.
+        let read = call("shell.words", &[Value::text(format!("{word} {word}"))]).unwrap();
+        let twice = Value::list(vec![Value::text(text), Value::text(text)]);
+        assert_eq!(written(&read), written(&twice));
+    }
+    let null = call("shell.quote", &[Value::text("a\0b")]).unwrap_err();
+    assert_eq!(null.code.as_str(), "bad_input");
 }

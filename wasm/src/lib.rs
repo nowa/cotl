@@ -13,8 +13,8 @@ use std::sync::LazyLock;
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Pack, Place,
-    Record, SaidPlace, Time, Tried, Used, Value, action_heads, laid_out, load, ops, read_value,
-    said,
+    Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load, ops,
+    read_value, said,
 };
 use cotl_lsp::{Server, Tool};
 
@@ -277,7 +277,7 @@ fn write_escaped(out: &mut String, text: &str) {
 struct VirtualFiles;
 
 impl Files for VirtualFiles {
-    fn used(&mut self, _from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _from: &str, path: &str) -> Result<Used, UseError> {
         match path {
             "lib/pictures.cotl" => Ok(Used {
                 name: "lib/pictures.cotl".to_owned(),
@@ -293,7 +293,8 @@ impl Files for VirtualFiles {
             }),
             other => Err(format!(
                 "browser playground mounts `lib/pictures.cotl` and `lib/ver.cotl`; `{other}` is not mounted"
-            )),
+            )
+            .into()),
         }
     }
 }
@@ -747,7 +748,7 @@ struct WasmLspTool {
 }
 
 impl Files for WasmLspTool {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let trimmed = path.trim_start_matches('/');
         VirtualFiles.used(from, trimmed)
     }

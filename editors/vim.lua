@@ -2,7 +2,8 @@
 -- with the path, and under it a line for each run of bytes that has a group, with
 -- where it begins, where it ends and the name of the group.
 --
---   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=FOLDER' -l said.lua LIST
+--   nvim --headless -u NONE -i NONE -n \
+--     --cmd "let &runtimepath = 'FOLDER,' . &runtimepath" -l vim.lua LIST
 vim.o.swapfile = false
 vim.o.synmaxcol = 0
 vim.cmd('syntax on')

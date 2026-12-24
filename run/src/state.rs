@@ -156,7 +156,7 @@ impl State {
     }
 
     /// Reads a folder for a host that works its runs out and does nothing
-    /// (`cotl serve --dry`). The folder is not made, not taken and never written: a
+    /// (`cotl serve --dry-run`). The folder is not made, not taken and never written: a
     /// host that runs may use it at the same time, and each of its files is whole
     /// whenever it is read. A folder that is not there keeps nothing. One that is of
     /// another form, or no host's, is refused as [`State::open`] refuses it.
@@ -229,7 +229,7 @@ impl State {
                 let no_state = || format!("{shown} is no state of the file {known}");
                 let mut rest = &bytes[..];
                 let read = Sent::read(&mut rest).filter(|_| rest.is_empty());
-                let Some(Value::Record(record)) = read.map(Sent::value) else {
+                let Some(Value::Record(record)) = read.map(Sent::into_value) else {
                     return Err(no_state());
                 };
                 let of = record.get_str("file");
@@ -403,7 +403,7 @@ impl State {
             Err(why) => {
                 if !std::mem::replace(&mut self.failing, true) {
                     told::host(&format!(
-                        "cotl serve: what is kept is not written, and is tried again: {why}"
+                        "what is kept is not written, and is tried again: {why}"
                     ));
                 }
             }
@@ -516,7 +516,7 @@ mod tests {
     /// A folder of its own under the system's, which is removed when the test ends.
     /// With it a test holds `sys::alone`: a host lets a folder go and another takes
     /// it at once, which no start of a program may stand beside.
-    struct Scratch(PathBuf, #[allow(dead_code)] crate::sys::Alone);
+    struct Scratch(PathBuf, crate::sys::Alone);
 
     impl Scratch {
         fn new(name: &str) -> Self {

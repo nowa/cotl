@@ -4,7 +4,7 @@
 
 核心特性与设计保证：
 
-- **纯计算与外部动作严格正交（`Value ∩ Step = ∅`）。** 值（`let`、`fn`、`when`、`example`）只做纯计算、不产生任何副作用；步骤调用宿主动作（`action`），且动作名必须在源码中字面写明、绝不由运行期动态拼接。因调用图在编译期完全闭合，工具在运行前即可核对所有名称与内联单测、精确列出可能启动的进程和读写的文件（`cotl effects`），并支持零系统调用的 `--dry --assume` 空跑演练。
+- **纯计算与外部动作严格正交（`Value ∩ Step = ∅`）。** 值（`let`、`fn`、`when`、`example`）只做纯计算、不产生任何副作用；步骤调用宿主动作（`action`），且动作名必须在源码中字面写明、绝不由运行期动态拼接。因调用图在编译期完全闭合，工具在运行前即可核对所有名称与内联单测、精确列出可能启动的进程和读写的文件（`cotl effects`），并支持零系统调用的 `--dry-run --assume` 空跑演练。
 - **一套语法，三级能力边界（`L1 ⊂ L2 ⊂ L3`）。** 按宿主挂载点风险分级：第 1 级仅开放纯表达式（零 I/O，约 38 纳秒极速求值）；第 2 级开放外部动作与事件规则，同时禁止 `while` 与递归以从语法结构上保证每次触发必停；第 3 级（`cotl run`）完整放开 `while`、流式逐行读取与 `parallel N` 多核并发。
 - **时间由宿主接管，等待态跨重启续跑。** 处于 `held 2m`、`every 15m` 或 `wait` 等待中的第 2 级规则会以纯数据坐标落盘（`--state`），服务升级或机器重启后无缝接续剩余计时。
 - **零宿主全局变量，任意语言轻松嵌入。** 宿主通过纯 JSON Schema 能力包（`--pack`）声明允许读取的事实、调用的动作与监听的事件；单一 `cotl` 二进制即可为任意宿主提供检查、格式化、空跑、副作用清单与 `cotl lsp` 语言服务。
@@ -73,10 +73,10 @@ release.cotl:9: writes: file.copy … to=…; in main
 release.cotl:11: prints: out.print …; in main; at most 1
 ```
 
-`cotl run --dry` 空跑一遍，不执行任何操作。每次调用都会打印出来，调用的返回值取自 `--assume` 给定的值：
+`cotl run --dry-run` 空跑一遍，不执行任何操作。每次调用都会打印出来，调用的返回值取自 `--assume` 给定的值：
 
 ```text
-$ cotl run --dry --assume proc.read='" M a.md"' release.cotl /srv/site
+$ cotl run --dry-run --assume proc.read='" M a.md"' release.cotl /srv/site
 release.cotl:3: proc.read ["git", "status", "--porcelain"]
 release.cotl:5: script.fail "there are changes that are not committed"
 release.cotl:5: failed: there are changes that are not committed
@@ -110,7 +110,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 
 | 命令 | 作用 |
 |---|---|
-| `cotl run FILE [WORD …]` | 运行脚本。加 `--dry` 时只空跑、不执行任何操作；加 `--trace` 时在执行每次调用之前先将其打印出来。 |
+| `cotl run FILE [WORD …]` | 运行脚本。加 `--dry-run` 时只空跑、不执行任何操作；加 `--trace` 时在执行每次调用之前先将其打印出来。 |
 | `cotl serve FILE … [-- PROGRAM …]` | 常驻运行，根据时钟和该程序输出的行触发文件中的规则。 |
 | `cotl check FILE …` | 读取文件并打印发现的问题。加 `--fix` 时把错误的修复直接写入文件。 |
 | `cotl fmt FILE …` | 把文件重写为语言唯一的规范格式：每行的缩进和行内的空格。换行位置仍由作者决定。加 `--check` 时不写入任何内容，只列出不符合规范格式的文件。 |

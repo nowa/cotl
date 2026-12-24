@@ -1,5 +1,215 @@
 [
   {
+    "type": "_item",
+    "named": true,
+    "subtypes": [
+      {
+        "type": "action",
+        "named": true
+      },
+      {
+        "type": "example",
+        "named": true
+      },
+      {
+        "type": "function",
+        "named": true
+      },
+      {
+        "type": "keep",
+        "named": true
+      },
+      {
+        "type": "let",
+        "named": true
+      },
+      {
+        "type": "place",
+        "named": true
+      },
+      {
+        "type": "rule",
+        "named": true
+      },
+      {
+        "type": "use",
+        "named": true
+      }
+    ]
+  },
+  {
+    "type": "_step",
+    "named": true,
+    "subtypes": [
+      {
+        "type": "break",
+        "named": true
+      },
+      {
+        "type": "call",
+        "named": true
+      },
+      {
+        "type": "continue",
+        "named": true
+      },
+      {
+        "type": "defer",
+        "named": true
+      },
+      {
+        "type": "fail",
+        "named": true
+      },
+      {
+        "type": "for",
+        "named": true
+      },
+      {
+        "type": "if",
+        "named": true
+      },
+      {
+        "type": "let",
+        "named": true
+      },
+      {
+        "type": "return",
+        "named": true
+      },
+      {
+        "type": "set",
+        "named": true
+      },
+      {
+        "type": "stop",
+        "named": true
+      },
+      {
+        "type": "wait",
+        "named": true
+      },
+      {
+        "type": "while",
+        "named": true
+      }
+    ]
+  },
+  {
+    "type": "_value",
+    "named": true,
+    "subtypes": [
+      {
+        "type": "and",
+        "named": true
+      },
+      {
+        "type": "built_list",
+        "named": true
+      },
+      {
+        "type": "built_record",
+        "named": true
+      },
+      {
+        "type": "conditional",
+        "named": true
+      },
+      {
+        "type": "default",
+        "named": true
+      },
+      {
+        "type": "duration",
+        "named": true
+      },
+      {
+        "type": "false",
+        "named": true
+      },
+      {
+        "type": "field_access",
+        "named": true
+      },
+      {
+        "type": "function_call",
+        "named": true
+      },
+      {
+        "type": "index",
+        "named": true
+      },
+      {
+        "type": "list",
+        "named": true
+      },
+      {
+        "type": "name",
+        "named": true
+      },
+      {
+        "type": "negative",
+        "named": true
+      },
+      {
+        "type": "none",
+        "named": true
+      },
+      {
+        "type": "not",
+        "named": true
+      },
+      {
+        "type": "number",
+        "named": true
+      },
+      {
+        "type": "or",
+        "named": true
+      },
+      {
+        "type": "pattern",
+        "named": true
+      },
+      {
+        "type": "product",
+        "named": true
+      },
+      {
+        "type": "record",
+        "named": true
+      },
+      {
+        "type": "round",
+        "named": true
+      },
+      {
+        "type": "search",
+        "named": true
+      },
+      {
+        "type": "sum",
+        "named": true
+      },
+      {
+        "type": "test",
+        "named": true
+      },
+      {
+        "type": "text",
+        "named": true
+      },
+      {
+        "type": "text_with_values",
+        "named": true
+      },
+      {
+        "type": "true",
+        "named": true
+      }
+    ]
+  },
+  {
     "type": "action",
     "named": true,
     "fields": {
@@ -38,125 +248,8 @@
   {
     "type": "and",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "argument",
-    "named": true,
     "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "word",
-            "named": true
-          }
-        ]
-      },
-      "value": {
+      "left": {
         "multiple": false,
         "required": true,
         "types": [
@@ -169,7 +262,7 @@
             "named": true
           },
           {
-            "type": "conditional",
+            "type": "built_record",
             "named": true
           },
           {
@@ -190,10 +283,6 @@
           },
           {
             "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "function_given",
             "named": true
           },
           {
@@ -222,10 +311,6 @@
           },
           {
             "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
             "named": true
           },
           {
@@ -266,6 +351,138 @@
           },
           {
             "type": "true",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "default",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "not",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "sum",
+            "named": true
+          },
+          {
+            "type": "test",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "argument",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          },
+          {
+            "type": "function_given",
             "named": true
           }
         ]
@@ -297,107 +514,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -412,55 +529,7 @@
       "required": false,
       "types": [
         {
-          "type": "break",
-          "named": true
-        },
-        {
-          "type": "call",
-          "named": true
-        },
-        {
-          "type": "continue",
-          "named": true
-        },
-        {
-          "type": "defer",
-          "named": true
-        },
-        {
-          "type": "fail",
-          "named": true
-        },
-        {
-          "type": "for",
-          "named": true
-        },
-        {
-          "type": "if",
-          "named": true
-        },
-        {
-          "type": "let",
-          "named": true
-        },
-        {
-          "type": "return",
-          "named": true
-        },
-        {
-          "type": "set",
-          "named": true
-        },
-        {
-          "type": "stop",
-          "named": true
-        },
-        {
-          "type": "wait",
-          "named": true
-        },
-        {
-          "type": "while",
+          "type": "_step",
           "named": true
         }
       ]
@@ -480,107 +549,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -600,107 +569,75 @@
         "required": true,
         "types": [
           {
-            "type": "and",
+            "type": "_value",
             "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "take",
+          "named": true
+        },
+        {
+          "type": "where",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "built_record",
+    "named": true,
+    "fields": {
+      "key": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
           },
           {
-            "type": "built_list",
-            "named": true
+            "type": ")",
+            "named": false
           },
           {
-            "type": "conditional",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      },
+      "list": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
-            "type": "default",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
-            "type": "duration",
+            "type": "word",
             "named": true
-          },
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -740,107 +677,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -882,107 +719,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -992,15 +729,42 @@
         "required": true,
         "types": [
           {
-            "type": "and",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      },
+      "then": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "continue",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "default",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
             "type": "built_list",
             "named": true
           },
           {
-            "type": "conditional",
+            "type": "built_record",
             "named": true
           },
           {
@@ -1044,15 +808,7 @@
             "named": true
           },
           {
-            "type": "not",
-            "named": true
-          },
-          {
             "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
             "named": true
           },
           {
@@ -1077,10 +833,6 @@
           },
           {
             "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
             "named": true
           },
           {
@@ -1097,24 +849,16 @@
           }
         ]
       },
-      "then": {
+      "right": {
         "multiple": false,
         "required": true,
         "types": [
-          {
-            "type": "and",
-            "named": true
-          },
           {
             "type": "built_list",
             "named": true
           },
           {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
+            "type": "built_record",
             "named": true
           },
           {
@@ -1154,15 +898,7 @@
             "named": true
           },
           {
-            "type": "not",
-            "named": true
-          },
-          {
             "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
             "named": true
           },
           {
@@ -1187,10 +923,6 @@
           },
           {
             "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
             "named": true
           },
           {
@@ -1207,106 +939,6 @@
           }
         ]
       }
-    }
-  },
-  {
-    "type": "continue",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "default",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -1334,107 +966,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -1508,107 +1040,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -1618,107 +1050,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -1728,107 +1060,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -1844,107 +1076,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -1967,107 +1099,7 @@
             "named": false
           },
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           },
           {
@@ -2081,19 +1113,27 @@
         "required": true,
         "types": [
           {
-            "type": "and",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "field_access",
+    "named": true,
+    "fields": {
+      "base": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
             "type": "built_list",
             "named": true
           },
           {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
+            "type": "built_record",
             "named": true
           },
           {
@@ -2121,19 +1161,7 @@
             "named": true
           },
           {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
             "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
             "named": true
           },
           {
@@ -2141,15 +1169,7 @@
             "named": true
           },
           {
-            "type": "or",
-            "named": true
-          },
-          {
             "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
             "named": true
           },
           {
@@ -2165,14 +1185,6 @@
             "named": true
           },
           {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
             "type": "text",
             "named": true
           },
@@ -2185,13 +1197,7 @@
             "named": true
           }
         ]
-      }
-    }
-  },
-  {
-    "type": "field_access",
-    "named": true,
-    "fields": {
+      },
       "field": {
         "multiple": false,
         "required": true,
@@ -2202,76 +1208,6 @@
           }
         ]
       }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -2284,35 +1220,7 @@
       "required": false,
       "types": [
         {
-          "type": "action",
-          "named": true
-        },
-        {
-          "type": "example",
-          "named": true
-        },
-        {
-          "type": "function",
-          "named": true
-        },
-        {
-          "type": "keep",
-          "named": true
-        },
-        {
-          "type": "let",
-          "named": true
-        },
-        {
-          "type": "place",
-          "named": true
-        },
-        {
-          "type": "rule",
-          "named": true
-        },
-        {
-          "type": "use",
+          "type": "_item",
           "named": true
         }
       ]
@@ -2327,107 +1235,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -2497,107 +1305,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -2638,7 +1346,7 @@
       "required": false,
       "types": [
         {
-          "type": "and",
+          "type": "_value",
           "named": true
         },
         {
@@ -2646,107 +1354,7 @@
           "named": true
         },
         {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
           "type": "function_given",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
           "named": true
         }
       ]
@@ -2771,107 +1379,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -2916,19 +1424,37 @@
         "required": true,
         "types": [
           {
-            "type": "and",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      },
+      "then": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "index",
+    "named": true,
+    "fields": {
+      "base": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
             "type": "built_list",
             "named": true
           },
           {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
+            "type": "built_record",
             "named": true
           },
           {
@@ -2960,15 +1486,7 @@
             "named": true
           },
           {
-            "type": "negative",
-            "named": true
-          },
-          {
             "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
             "named": true
           },
           {
@@ -2976,15 +1494,7 @@
             "named": true
           },
           {
-            "type": "or",
-            "named": true
-          },
-          {
             "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
             "named": true
           },
           {
@@ -2997,14 +1507,6 @@
           },
           {
             "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
             "named": true
           },
           {
@@ -3021,131 +1523,16 @@
           }
         ]
       },
-      "then": {
+      "key": {
         "multiple": false,
         "required": true,
         "types": [
           {
-            "type": "block",
+            "type": "_value",
             "named": true
           }
         ]
       }
-    }
-  },
-  {
-    "type": "index",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -3167,107 +1554,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -3293,107 +1580,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -3425,107 +1612,7 @@
       "required": false,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -3571,6 +1658,10 @@
       "types": [
         {
           "type": "built_list",
+          "named": true
+        },
+        {
+          "type": "built_record",
           "named": true
         },
         {
@@ -3650,6 +1741,10 @@
       "types": [
         {
           "type": "built_list",
+          "named": true
+        },
+        {
+          "type": "built_record",
           "named": true
         },
         {
@@ -3746,157 +1841,10 @@
   {
     "type": "or",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "pack",
-    "named": true,
     "fields": {
-      "file": {
+      "left": {
         "multiple": false,
         "required": true,
-        "types": [
-          {
-            "type": "text",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "parameter",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "word",
-            "named": true
-          }
-        ]
-      },
-      "type": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "type",
-            "named": true
-          }
-        ]
-      },
-      "value": {
-        "multiple": false,
-        "required": false,
         "types": [
           {
             "type": "and",
@@ -3907,7 +1855,7 @@
             "named": true
           },
           {
-            "type": "conditional",
+            "type": "built_record",
             "named": true
           },
           {
@@ -4000,6 +1948,164 @@
           },
           {
             "type": "true",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "and",
+            "named": true
+          },
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "default",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "not",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "sum",
+            "named": true
+          },
+          {
+            "type": "test",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "pack",
+    "named": true,
+    "fields": {
+      "file": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "parameter",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_value",
             "named": true
           }
         ]
@@ -4073,88 +2179,175 @@
   {
     "type": "product",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -4181,107 +2374,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -4291,107 +2384,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -4407,107 +2400,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -4522,107 +2415,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -4648,107 +2441,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -4768,107 +2461,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -4907,6 +2500,10 @@
         "types": [
           {
             "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
             "named": true
           },
           {
@@ -5054,19 +2651,46 @@
         "required": true,
         "types": [
           {
-            "type": "and",
+            "type": "_value",
             "named": true
-          },
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "_value",
+          "named": true
+        },
+        {
+          "type": "word",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "stop",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "sum",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
             "type": "built_list",
             "named": true
           },
           {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
+            "type": "built_record",
             "named": true
           },
           {
@@ -5106,15 +2730,7 @@
             "named": true
           },
           {
-            "type": "not",
-            "named": true
-          },
-          {
             "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
             "named": true
           },
           {
@@ -5142,7 +2758,89 @@
             "named": true
           },
           {
-            "type": "test",
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
             "named": true
           },
           {
@@ -5159,216 +2857,6 @@
           }
         ]
       }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        },
-        {
-          "type": "word",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "stop",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "sum",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -5380,107 +2868,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -5539,97 +2927,195 @@
             "named": false
           }
         ]
+      },
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "default",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "sum",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "built_list",
+            "named": true
+          },
+          {
+            "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "default",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "false",
+            "named": true
+          },
+          {
+            "type": "field_access",
+            "named": true
+          },
+          {
+            "type": "function_call",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "none",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "pattern",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "record",
+            "named": true
+          },
+          {
+            "type": "round",
+            "named": true
+          },
+          {
+            "type": "search",
+            "named": true
+          },
+          {
+            "type": "sum",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "text_with_values",
+            "named": true
+          },
+          {
+            "type": "true",
+            "named": true
+          }
+        ]
       }
-    },
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -5750,107 +3236,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -5865,107 +3251,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -5975,107 +3261,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -6085,107 +3271,7 @@
         "required": false,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -6211,107 +3297,7 @@
       "required": true,
       "types": [
         {
-          "type": "and",
-          "named": true
-        },
-        {
-          "type": "built_list",
-          "named": true
-        },
-        {
-          "type": "conditional",
-          "named": true
-        },
-        {
-          "type": "default",
-          "named": true
-        },
-        {
-          "type": "duration",
-          "named": true
-        },
-        {
-          "type": "false",
-          "named": true
-        },
-        {
-          "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "function_call",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "list",
-          "named": true
-        },
-        {
-          "type": "name",
-          "named": true
-        },
-        {
-          "type": "negative",
-          "named": true
-        },
-        {
-          "type": "none",
-          "named": true
-        },
-        {
-          "type": "not",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "or",
-          "named": true
-        },
-        {
-          "type": "pattern",
-          "named": true
-        },
-        {
-          "type": "product",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "round",
-          "named": true
-        },
-        {
-          "type": "search",
-          "named": true
-        },
-        {
-          "type": "sum",
-          "named": true
-        },
-        {
-          "type": "test",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "text_with_values",
-          "named": true
-        },
-        {
-          "type": "true",
+          "type": "_value",
           "named": true
         }
       ]
@@ -6336,107 +3322,7 @@
         "required": true,
         "types": [
           {
-            "type": "and",
-            "named": true
-          },
-          {
-            "type": "built_list",
-            "named": true
-          },
-          {
-            "type": "conditional",
-            "named": true
-          },
-          {
-            "type": "default",
-            "named": true
-          },
-          {
-            "type": "duration",
-            "named": true
-          },
-          {
-            "type": "false",
-            "named": true
-          },
-          {
-            "type": "field_access",
-            "named": true
-          },
-          {
-            "type": "function_call",
-            "named": true
-          },
-          {
-            "type": "index",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "name",
-            "named": true
-          },
-          {
-            "type": "negative",
-            "named": true
-          },
-          {
-            "type": "none",
-            "named": true
-          },
-          {
-            "type": "not",
-            "named": true
-          },
-          {
-            "type": "number",
-            "named": true
-          },
-          {
-            "type": "or",
-            "named": true
-          },
-          {
-            "type": "pattern",
-            "named": true
-          },
-          {
-            "type": "product",
-            "named": true
-          },
-          {
-            "type": "record",
-            "named": true
-          },
-          {
-            "type": "round",
-            "named": true
-          },
-          {
-            "type": "search",
-            "named": true
-          },
-          {
-            "type": "sum",
-            "named": true
-          },
-          {
-            "type": "test",
-            "named": true
-          },
-          {
-            "type": "text",
-            "named": true
-          },
-          {
-            "type": "text_with_values",
-            "named": true
-          },
-          {
-            "type": "true",
+            "type": "_value",
             "named": true
           }
         ]
@@ -6590,6 +3476,10 @@
   },
   {
     "type": "defer",
+    "named": false
+  },
+  {
+    "type": "duration",
     "named": false
   },
   {
@@ -6793,6 +3683,10 @@
     "named": false
   },
   {
+    "type": "time",
+    "named": false
+  },
+  {
     "type": "to",
     "named": false
   },
@@ -6831,6 +3725,10 @@
   {
     "type": "word",
     "named": true
+  },
+  {
+    "type": "words",
+    "named": false
   },
   {
     "type": "{",

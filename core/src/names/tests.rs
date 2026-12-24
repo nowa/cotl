@@ -231,6 +231,12 @@ fn what_is_no_value_says_what_it_is() {
         "`event` is there in a rule, and this is none"
     );
     assert_eq!(
+        message("let a = event_name\n"),
+        "`event_name` is there in a rule, and this is none"
+    );
+    // A name of the file comes before it, as before `event`.
+    fine("rules", "let event_name = \"a\"\nlet b = event_name\n");
+    assert_eq!(
         message("action a() {\n  notify failed.message\n}\n"),
         "`failed` is there in the block after `else`, and this is none"
     );
@@ -349,21 +355,62 @@ fn the_arguments_of_a_function_are_counted_and_named() {
         message("let a = sort(by=\"size\", panes)\n"),
         "an argument without its name after `by=`: those that are taken in order stand first"
     );
-    // One that must be given is given by its place. At that very place its name is taken away.
-    let source = "let a = replace(folder, old=\"a\", new=\"b\")\n";
-    let all = findings("rules", source);
-    assert_eq!(all.len(), 2);
+    // Every one may be given by its name, in any order, but a first one that must be
+    // given. At its very place its name is taken away.
+    for given in [
+        "replace(folder, old=\"a\", new=\"b\")",
+        "replace(folder, new=\"b\", old=\"a\")",
+        "group(panes, by=\"size\")",
+        "re.all(folder, pattern=re\"a\")",
+    ] {
+        let found = codes("rules", &format!("let a = {given}\n"));
+        assert_eq!(found, [""; 0], "{given}");
+    }
+    let source = "let a = replace(t=folder, old=\"a\", new=\"b\")\n";
+    let finding = one("rules", source);
     assert_eq!(
-        all[0].message,
-        "`old` of `replace` is given by its place, without its name"
+        finding.message,
+        "`t` of `replace` stands first, without its name"
     );
     assert_eq!(
-        all[0].fixed(source).unwrap(),
-        "let a = replace(folder, \"a\", new=\"b\")\n"
+        finding.fixed(source).unwrap(),
+        "let a = replace(folder, old=\"a\", new=\"b\")\n"
+    );
+    let source = "let a = range(from=5)\n";
+    let fixed = one("rules", source).fixed(source);
+    assert_eq!(fixed.unwrap(), "let a = range(5)\n");
+    // Behind another name, the place is not there to be given: no fix says where.
+    let finding = one("rules", "let a = replace(old=\"a\", t=folder, new=\"b\")\n");
+    assert_eq!((finding.start.column, finding.fix), (26, None));
+    assert_eq!(
+        message("let a = replace(folder, new=\"b\")\n"),
+        "`replace` needs `old`"
     );
     assert_eq!(
-        codes("rules", "let a = replace(folder, new=\"b\", old=\"a\")\n"),
-        ["1:25 bad_arguments", "1:34 bad_arguments"]
+        message("let a = replace(folder, \"a\", \"b\", old=\"c\")\n"),
+        "`old` of `replace` is given twice"
+    );
+    let twice = one("rules", "let a = replace(folder, \"a\", \"b\", t=folder)\n");
+    assert_eq!(twice.message, "`t` of `replace` is given twice");
+    // The same for a function of the file, where a first one that may be left out has
+    // its name as any other.
+    let own = "fn cut(t, most: int, tail = \"\") = slice(t, 0, most) + tail\nfn tag(prefix = \"v\") = prefix\n";
+    for given in [
+        "cut(folder, tail=\"…\", most=3)",
+        "tag(prefix=\"r\")",
+        "tag()",
+    ] {
+        let found = codes("rules", &format!("{own}let a = {given}\n"));
+        assert_eq!(found, [""; 0], "{given}");
+    }
+    let source = format!("{own}let a = cut(t=folder, most=3)\n");
+    assert_eq!(
+        one("rules", &source).message,
+        "`t` of `cut` stands first, without its name"
+    );
+    assert_eq!(
+        codes("rules", "let a = replace(\"a\", folder, x=1, new=\"b\")\n"),
+        ["1:30 bad_arguments"]
     );
 }
 
@@ -407,7 +454,7 @@ fn a_pattern_is_written_where_it_is_used() {
     let finding = one("rules", source);
     assert_eq!(
         finding.message,
-        "`re` of `re.find` is a pattern, which is written with `re` before its quotes"
+        "`pattern` of `re.find` is a pattern, which is written with `re` before its quotes"
     );
     assert_eq!(
         finding.fixed(source).unwrap(),
@@ -520,6 +567,26 @@ fn the_kind_of_an_argument_that_shows_in_the_text() {
     assert_eq!(
         message("let a = abs({})\n"),
         "`x` of `abs` takes a number or a duration, and this is a record"
+    );
+    assert_eq!(
+        message("let a = pow(2, 0.5)\n"),
+        "`power` of `pow` takes an int, and this is a num"
+    );
+    assert_eq!(
+        message("let a = floor(\"2.5\")\n"),
+        "`x` of `floor` takes a number, and this is a text"
+    );
+    assert_eq!(
+        message("let a = ceil(2.5, 1)\n"),
+        "`ceil` takes 1 argument, and 2 are written"
+    );
+    assert_eq!(
+        message("let a = int(\"ff\", \"16\")\n"),
+        "`base` of `int` takes an int, and this is a text"
+    );
+    assert_eq!(
+        message("let a = text(255, base=16.0)\n"),
+        "`base` of `text` takes an int, and this is a num"
     );
     let finding = one("rules", "let a = len(12)\n");
     assert_eq!(
@@ -860,6 +927,18 @@ fn a_name_of_the_steps_ends_with_its_block() {
     assert_eq!(
         codes("rules", "let a = (let n = 1; n) + n\n"),
         ["1:26 no_fact"]
+    );
+    // The key of a record that is built reads the element as its value does.
+    fine("rules", "let b = {(p.title): p.title for p in panes}\n");
+    assert_eq!(
+        codes("rules", "let b = {(q.title): p.title for p in panes}\n"),
+        ["1:11 no_fact"]
+    );
+    // A name that is the same for each element is told of once: nothing is looked for by
+    // it, since the text may not mean that.
+    assert_eq!(
+        codes("rules", "let b = {id: p.title for p in panes}\n"),
+        ["1:10 syntax"]
     );
     assert_eq!(
         codes("rules", "let b = [p for p in panes take p]\n"),
@@ -1249,7 +1328,7 @@ fn a_fix_that_is_put_in_takes_its_finding_away() {
     let sources = [
         ("rules", "let a = folder == null\n"),
         ("rules", "let a = folder()\n"),
-        ("rules", "let a = replace(folder, old=\"a\", \"b\")\n"),
+        ("rules", "let a = replace(t=folder, \"a\", \"b\")\n"),
         ("rules", "let a = re.find(folder, \"x+\")\n"),
         ("rules", "action a() {\n  tab.rename \"logs\"\n}\n"),
         ("rules", "action a() {\n  file.write \"a\" \"b\"\n}\n"),
@@ -1486,4 +1565,385 @@ fn the_nearest_names_of_one_reading_have_their_work_together() {
     let near: Vec<usize> = found.iter().map(|one| one.nearest.len()).collect();
     assert_eq!(near[..16], [3; 16]);
     assert_eq!(near[16..], [0; 44]);
+}
+
+/// Packs whose names are names of functions of the language: `lines` and `keys` are
+/// facts that take no arguments, `len` is a fact that takes one, and `sort` is an
+/// answer of two events of two packs.
+const SAME: [&str; 3] = [
+    r#"{"pack": "one",
+        "facts": [
+          {"name": "lines", "type": {"type": "integer"}},
+          {"name": "keys", "type": {"type": "array"}},
+          {"name": "len", "type": {"type": "integer"},
+           "params": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+          {"name": "ver.now", "type": {"type": "integer"}}],
+        "events": [{"name": "came", "answers": [{"name": "sort", "main": "by",
+          "params": {"type": "object", "properties": {"by": {"type": "string"}}}}]}]}"#,
+    r#"{"pack": "two", "events": [{"name": "went", "answers": [{"name": "sort"}, {"name": "drop"}]}]}"#,
+    r#"{"pack": "elsewhere", "facts": [{"name": "upper", "type": {"type": "string"},
+        "params": {"type": "object", "properties": {"t": {"type": "string"}}}}]}"#,
+];
+
+fn same() -> Host {
+    let place = r#"{"place": "same", "level": 2, "packs": ["one", "two"], "keeps": true, "units": 1000, "calls": 10}"#;
+    let packs = SAME.map(|pack| Pack::from_json(pack).unwrap()).into();
+    Host::new(Place::from_json(place).unwrap(), packs).unwrap()
+}
+
+/// What is found at the place whose names are names of the language, each as its line,
+/// its level, its code and its hint.
+fn found_same(source: &str) -> Vec<String> {
+    let found = check(source, &same());
+    let shown = found.iter().map(|finding| {
+        format!(
+            "{} {} {} {}",
+            finding.start.line,
+            finding.level.as_str(),
+            finding.code,
+            finding.hint.as_deref().unwrap_or_default()
+        )
+    });
+    shown.collect()
+}
+
+#[test]
+fn what_the_place_gives_for_brackets_comes_before_the_language() {
+    let hint = |by: &str, name: &str| {
+        format!(
+            "{by} the name `{name}`, and what a place gives comes before the language: at this place no file reaches the function"
+        )
+    };
+    assert_eq!(
+        found_same("let a = len(\"x\")\nlet b = len(\"y\") + 1\n"),
+        [
+            format!(
+                "1 warning hides_function {}",
+                hint("the pack `one` gives", "len")
+            ),
+            format!(
+                "2 warning hides_function {}",
+                hint("the pack `one` gives", "len")
+            ),
+        ]
+    );
+    assert_eq!(
+        found_same("on came => sort(\"size\")\non came, went => sort()\n"),
+        [
+            format!(
+                "1 warning hides_function {}",
+                hint("the pack `one` gives", "sort")
+            ),
+            format!(
+                "2 warning hides_function {}",
+                hint("the packs `one` and `two` give", "sort")
+            ),
+        ]
+    );
+    // Outside a rule there is no answer, and the function is there.
+    assert_eq!(found_same("let a = sort([2, 1])\n"), Vec::<String>::new());
+    // What the file writes comes first, and the file shows it.
+    let own = "fn len(x) = 1\nfn sort(x) = x\nlet a = len(\"x\")\non came => sort(none)\n";
+    assert_eq!(found_same(own), Vec::<String>::new());
+    // The value of a `keep` names no fact, whatever the fact is called.
+    assert_eq!(found_same("keep a = len(\"x\")\n").len(), 1);
+}
+
+#[test]
+fn a_step_that_names_a_value_is_told_what_the_name_is() {
+    let told = |source: &str| {
+        let found = check(source, &same());
+        let shown = found.into_iter().map(|finding| {
+            let hint = finding.hint.unwrap_or_default();
+            format!("{} | {hint}", finding.message)
+        });
+        shown.collect::<Vec<String>>()
+    };
+    let a = |name: &str, kind: &str, hint: &str| {
+        vec![format!(
+            "`{name}` is {kind}: it gives a value, and a step uses an action | {hint}"
+        )]
+    };
+    let named =
+        |form: &str| format!("`let NAME = {form}` names its value, and an argument may hold it");
+    // An answer of the event, a function of the language elsewhere.
+    assert_eq!(
+        told("on came {\n  sort \"size\"\n}\n"),
+        a(
+            "sort",
+            "an answer",
+            "a rule gives its answer with `return sort(…)`"
+        )
+    );
+    assert_eq!(
+        told("action a() {\n  sort \"size\"\n}\n"),
+        a("sort", "a function", &named("sort(…)"))
+    );
+    // A fact with arguments comes before the function, and one without after it: the
+    // form of the hint is one that is read.
+    assert_eq!(
+        told("action a() {\n  len \"x\"\n}\n"),
+        a("len", "a fact", &named("len(…)"))
+    );
+    assert_eq!(
+        told("action a() {\n  lines \"x\"\n}\n"),
+        a("lines", "a function", &named("lines(…)"))
+    );
+    assert_eq!(
+        told("action a() {\n  ver.now\n}\n"),
+        a("ver.now", "a fact", &named("ver.now"))
+    );
+    // What the file writes comes first.
+    assert_eq!(
+        told("fn sort(x) = x\non came {\n  sort \"size\"\n}\n"),
+        a("sort", "a function", &named("sort(…)"))
+    );
+}
+
+#[test]
+fn a_fact_that_brackets_cannot_mean_hides_no_function() {
+    // Two facts without arguments, and one that the place does not mount.
+    let source = "let a = lines(\"x\\ny\")\nlet b = keys({a: lines})\nlet c = upper(\"x\")\nlet d = keys\nkeep e = lines(\"x\")\n";
+    assert_eq!(found_same(source), Vec::<String>::new());
+    // Where no function has the name, the brackets are still told.
+    assert_eq!(
+        found_same("let a = ver.now()\n"),
+        ["1 error bad_arguments "]
+    );
+}
+
+#[test]
+fn a_file_that_runs_has_the_names_that_the_check_said() {
+    struct Facts;
+    impl crate::Facts for Facts {
+        fn fact(&mut self, name: &str, args: &[crate::Value]) -> crate::Fallible<crate::Value> {
+            assert_eq!((name, args.len()), ("len", 1));
+            Ok(crate::Value::Int(700))
+        }
+    }
+    struct None;
+    impl crate::Files for None {
+        fn used(&mut self, _: &str, _: &str) -> Result<crate::Used, crate::UseError> {
+            Err("no file is there".into())
+        }
+    }
+    let source = "let a = len(\"x\")\nlet b = lines(\"x\\ny\")[1] + upper(\"z\")\n";
+    let host = same();
+    let loaded = crate::load("same.cotl", source, &host, &mut None).expect("the file");
+    let mut shown = Vec::new();
+    for name in ["a", "b"] {
+        let computed = loaded.compute(name, &mut Facts, &crate::Ahead(0));
+        let mut out = String::new();
+        crate::ops::write(&computed.unwrap().value.unwrap(), &mut out);
+        shown.push(out);
+    }
+    assert_eq!(shown, ["700", "\"yZ\""]);
+}
+
+#[test]
+fn an_answer_and_a_fact_with_arguments_do_not_have_one_name() {
+    let answers = r#"{"pack": "a", "events": [{"name": "e", "answers": [{"name": "size"}]}]}"#;
+    let asked = r#"{"pack": "b", "facts": [{"name": "size", "params": {"type": "object"}}]}"#;
+    let plain = r#"{"pack": "b", "facts": [{"name": "size"}]}"#;
+    let at = |place: &str, other: &str| {
+        let packs = [answers, other].map(|pack| Pack::from_json(pack).unwrap());
+        Host::new(Place::from_json(place).unwrap(), packs.into())
+    };
+    let both = r#"{"place": "p", "level": 1, "packs": ["a", "b"], "units": 100}"#;
+    assert_eq!(
+        at(both, asked).map(|_| ()).unwrap_err().to_string(),
+        "the pack `a` has the answer `size` and the pack `b` a fact with arguments of that name, and the place `p` mounts both"
+    );
+    // A fact without arguments is not written with brackets, and one place may mount
+    // the two apart.
+    assert!(at(both, plain).is_ok());
+    let one = r#"{"place": "p", "level": 1, "packs": ["a", "b"], "only": ["e"], "units": 100}"#;
+    assert!(at(one, asked).is_ok());
+}
+
+/// What is found at a place with two events that say their fields, one that takes any,
+/// and an action `machine.ask`: each as its line, its code and its message.
+fn found_of_events(source: &str) -> Vec<String> {
+    let pack = r#"{"pack": "p", "version": 1,
+      "facts": [{"name": "machine.name", "type": {"type": "string"}}],
+      "actions": [
+        {"name": "machine.ask", "gives": {"type": "object"}},
+        {"name": "note", "main": "text", "params": {"type": "object",
+          "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+      ],
+      "events": [
+        {"name": "opened", "fields": {"type": "object",
+          "properties": {"path": {"type": "string"}, "size": {"type": "integer"}}}},
+        {"name": "closed", "fields": {"type": "object",
+          "properties": {"path": {"type": "string"}, "why": {"type": "string"}}}},
+        {"name": "other", "fields": {"type": "object"}}
+      ]}"#;
+    let place = r#"{"place": "p", "level": 3, "packs": ["p"], "keeps": true}"#;
+    let host = Host::new(
+        Place::from_json(place).unwrap(),
+        vec![Pack::from_json(pack).unwrap()],
+    )
+    .unwrap();
+    let found = check(source, &host);
+    let shown = found.iter().map(|finding| {
+        format!(
+            "{} {} {} | {}",
+            finding.start.line,
+            finding.code,
+            finding.message,
+            finding.nearest.join(", ")
+        )
+    });
+    shown.collect()
+}
+
+#[test]
+fn a_field_that_no_event_of_the_rule_has_is_warned_of() {
+    assert_eq!(
+        found_of_events("on opened when event.pth == \"a\" { note event.path }\n"),
+        ["1 event_field the event `opened` does not have the field `pth` | path"]
+    );
+    // A field of one of the events is enough, and an event that says no fields may
+    // have any.
+    assert_eq!(
+        found_of_events(
+            "on opened, closed {\n  note event.why\n  note event.size.more\n  note event.who\n}\n"
+        ),
+        ["4 event_field the events `opened` and `closed` do not have the field `who` | why"]
+    );
+    for silent in [
+        "on opened, other { note event.who }\n",
+        "on opened { note event[\"who\"] }\n",
+        "on opened { note event.who ?? \"\" }\n",
+        "on opened {\n  let event = {who: \"a\"}\n  note event.who\n}\n",
+    ] {
+        let found = found_of_events(silent);
+        // `??` does not take a failure, so the third is warned of like the first.
+        let wanted = usize::from(silent.contains("??"));
+        assert_eq!(found.len(), wanted, "{silent}{found:?}");
+    }
+}
+
+#[test]
+fn a_name_that_hides_an_action_in_an_example_is_warned_of() {
+    let of = |given: &str| {
+        found_of_events(&format!(
+            "keep machine = \"m\"\naction ask() {{\n  machine.ask as said\n  return said\n}}\nexample {given} gives none\n"
+        ))
+    };
+    assert_eq!(
+        of("{machine: {ask: none}}"),
+        [
+            "6 hides_action `machine` is a kept value of the file here, and takes what is meant for `machine.ask` | "
+        ]
+    );
+    for right in [
+        "{\"machine.ask\": none}",
+        "{machine: \"n\", \"machine.ask\": none}",
+        "{machine: {asked: 1}}",
+        "{other: {ask: 1}}",
+    ] {
+        assert_eq!(of(right), Vec::<String>::new(), "{right}");
+    }
+    let of_parameter = found_of_events(
+        "action tell(machine) { note \"a\" }\nexample {machine: {name: \"n\"}} gives [\"note\"]\n",
+    );
+    assert_eq!(
+        of_parameter,
+        [
+            "2 hides_action `machine` is a parameter of the action here, and takes what is meant for `machine.name` | "
+        ]
+    );
+}
+
+/// A function where `x => VALUE` stands is told with the text that takes its place, for
+/// a function of the language, of the file and of a used file alike.
+#[test]
+fn the_name_of_a_function_that_is_given_is_mended() {
+    let fixed = |source: &str| one("rules", source).fix;
+    assert_eq!(
+        fixed("let a = sort([\"b\"], by=len)\n").as_deref(),
+        Some("x => len(x)")
+    );
+    assert_eq!(
+        fixed("let a = sort([\"b\"], by=path.ext)\n").as_deref(),
+        Some("x => path.ext(x)")
+    );
+    assert_eq!(
+        fixed("fn rank(x) = 1\nlet a = sort([\"b\"], by=rank)\n").as_deref(),
+        Some("x => rank(x)")
+    );
+    // One of a used file has the same `fix`, and its own function has none: it is not
+    // to be had from here.
+    struct Lib;
+    impl crate::Files for Lib {
+        fn used(&mut self, _: &str, path: &str) -> Result<crate::Used, crate::UseError> {
+            Ok(crate::Used {
+                name: path.to_owned(),
+                text: "fn rank(x) = 1\nfn _own(x) = 1\n".to_owned(),
+            })
+        }
+    }
+    let used = |by: &str| {
+        let source = format!("use \"lib.cotl\" as lib\nlet a = sort([\"b\"], by={by})\n");
+        let found = crate::load("rules.cotl", &source, &host("rules"), &mut Lib)
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(found.len(), 1, "{found:#?}");
+        (found[0].fix.clone(), found[0].hint.is_some())
+    };
+    assert_eq!(
+        used("lib.rank"),
+        (Some("x => lib.rank(x)".to_owned()), true)
+    );
+    assert_eq!(used("lib._own"), (None, false));
+    // A `split` takes a text there, and no function.
+    assert_eq!(fixed("let a = split(\"a\", sep=len)\n"), None);
+}
+
+/// A parameter of an action with a duration or a time behind its `=` and no type: the
+/// finding says how the head names it.
+#[test]
+fn a_parameter_that_names_no_type_is_told_of_its_value() {
+    let finding = one("rules", "action a(limit = 5m) {\n  stop\n}\n");
+    assert_eq!(
+        finding.message,
+        "`limit` of `a` takes a text, and this is a duration"
+    );
+    assert_eq!(
+        finding.hint.as_deref(),
+        Some(
+            "a parameter of an action that names no type is a text: `limit: duration` in the head of `a` takes a duration"
+        )
+    );
+}
+
+/// An object that names no fields is any record where it is the type of a value, and
+/// takes no argument where it is the parameters of an action.
+#[test]
+fn an_object_without_fields_is_any_record_and_no_arguments() {
+    let pack = r#"{"pack": "p", "version": 1, "actions": [
+        {"name": "put", "main": "what", "params": {"type": "object",
+          "properties": {"what": {"type": "object"}, "all": {"type": "array", "items": {"type": "object"}}},
+          "required": ["what"]}},
+        {"name": "shut", "params": {"type": "object"}},
+        {"name": "bare", "main": "what", "params": {"type": "object",
+          "properties": {"what": {"type": "object", "additionalProperties": false}}}}
+      ]}"#;
+    let host = Host::new(
+        Place::from_json(r#"{"place": "p", "level": 3, "packs": ["p"]}"#).unwrap(),
+        vec![Pack::from_json(pack).unwrap()],
+    )
+    .unwrap();
+    let codes = |steps: &str| {
+        let found = check(&format!("action a() {{ {steps} }}\n"), &host);
+        let codes: Vec<&str> = found.iter().map(|finding| finding.code.as_str()).collect();
+        codes.join(" ")
+    };
+    assert_eq!(codes("put {any: 1, of: {them: 2}}"), "");
+    assert_eq!(codes("put {} all=[{a: 1}, {b: 2}]"), "");
+    assert_eq!(codes("shut"), "");
+    assert_eq!(codes("shut any=1"), "bad_arguments");
+    assert_eq!(codes("bare {}"), "");
+    assert_eq!(codes("bare {any: 1}"), "bad_arguments");
 }

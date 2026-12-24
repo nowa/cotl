@@ -92,7 +92,7 @@ fn all_ordered(given: &Given<'_>, keys: &[Value], times: u64, work: &mut Work) -
     let mut first: Option<&Value> = None;
     for key in keys {
         let bytes = if let Value::Text(text) = key {
-            text.bytes()
+            text.len()
         } else {
             0
         };

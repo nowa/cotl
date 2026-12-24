@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::time::{self, Ahead, Zone};
-use crate::value::{Duration, List, Record, Text, Time, Value};
+use crate::value::{Duration, List, Record, RecordIter, Time, Value};
 
 #[cold]
 fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
@@ -85,7 +85,7 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
             }
         }
         (Value::Text(text), Value::Int(at)) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             match character(text.as_str(), *at) {
                 Some(character) => Ok(Value::text(character.to_string())),
                 None => Err(not_there(format!("the text has no character at {at}"))),
@@ -115,10 +115,7 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
 /// What is still to compare of two values that hold others.
 enum Pair<'a> {
     Lists(std::iter::Zip<std::slice::Iter<'a, Value>, std::slice::Iter<'a, Value>>),
-    Records(
-        Box<dyn Iterator<Item = (&'a Text, &'a Value)> + 'a>,
-        &'a Record,
-    ),
+    Records(RecordIter<'a>, &'a Record),
 }
 
 /// `a == b`, with what going through the two counts: the shorter of two texts, and each
@@ -129,7 +126,7 @@ pub fn equal(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
     // Two values that hold no others are compared at once, and open nothing.
     match (a, b) {
         (Value::Text(a), Value::Text(b)) => {
-            work.through_text(a.bytes().min(b.bytes()))?;
+            work.through_text(a.len().min(b.len()))?;
             Ok(a == b)
         }
         (Value::List(_), Value::List(_)) | (Value::Record(_), Value::Record(_)) => {
@@ -150,7 +147,7 @@ fn equal_inside(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
     loop {
         match (a, b) {
             (Value::Text(a), Value::Text(b)) => {
-                work.through_text(a.bytes().min(b.bytes()))?;
+                work.through_text(a.len().min(b.len()))?;
                 if a != b {
                     return Ok(false);
                 }
@@ -165,7 +162,7 @@ fn equal_inside(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
                 if a.len() != b.len() {
                     return Ok(false);
                 }
-                open.push(Pair::Records(Box::new(a.iter()), b));
+                open.push(Pair::Records(a.iter(), b));
             }
             _ => {
                 if !a.same_plain(b) {
@@ -239,7 +236,7 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
 /// durations or two times. It fails when the kinds differ.
 pub fn order(a: &Value, b: &Value, work: &mut Work) -> Fallible<Ordering> {
     if let (Value::Text(a), Value::Text(b)) = (a, b) {
-        work.through_text(a.bytes().min(b.bytes()))?;
+        work.through_text(a.len().min(b.len()))?;
     }
     compare(a, b).ok_or_else(|| {
         wrong_kind(&[a, b], format!(
@@ -265,7 +262,7 @@ pub fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
         (Value::Text(name), Value::Record(record)) => Ok(record.get(name).is_some()),
         (_, Value::Record(_)) => Ok(false),
         (Value::Text(part), Value::Text(text)) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             Ok(text.as_str().contains(part.as_str()))
         }
         _ => Err(wrong_kind(
@@ -284,7 +281,7 @@ pub fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
 pub fn starts(a: &Value, b: &Value, at_end: bool, work: &mut Work) -> Fallible<bool> {
     match (a, b) {
         (Value::Text(text), Value::Text(part)) => {
-            work.through_text(text.bytes().min(part.bytes()))?;
+            work.through_text(text.len().min(part.len()))?;
             Ok(if at_end {
                 text.as_str().ends_with(part.as_str())
             } else {
@@ -457,8 +454,8 @@ pub fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value> {
             num_of(as_num(a) + as_num(b))
         }
         (Value::Text(a), Value::Text(b)) => {
-            work.make_text(a.bytes() + b.bytes())?;
-            let mut joined = String::with_capacity(a.bytes() + b.bytes());
+            work.make_text(a.len() + b.len())?;
+            let mut joined = String::with_capacity(a.len() + b.len());
             joined.push_str(a.as_str());
             joined.push_str(b.as_str());
             Ok(Value::text(joined))
@@ -490,9 +487,9 @@ pub fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value> {
 pub fn add_to(target: &mut Value, more: &Value, work: &mut Work) -> Fallible<()> {
     match (&mut *target, more) {
         (Value::Text(text), Value::Text(more)) => {
-            let whole = text.bytes() + more.bytes();
+            let whole = text.len() + more.len();
             work.text_fits(whole)?;
-            work.through_text(if text.is_alone() { more.bytes() } else { whole })?;
+            work.through_text(if text.is_alone() { more.len() } else { whole })?;
             text.push_str(more.as_str());
         }
         (Value::List(list), Value::List(more)) => {
@@ -726,7 +723,7 @@ pub fn negative(a: &Value) -> Fallible<Value> {
     }
 }
 
-/// The list that a search, a list that is built, or a `for` goes through.
+/// The list that a search, a list or a record that is built, or a `for` goes through.
 pub fn elements<'a>(list: &'a Value, what: &str) -> Fallible<&'a List> {
     match list {
         Value::List(list) => Ok(list),
@@ -759,7 +756,7 @@ pub(crate) fn digits_after_point(num: f64) -> usize {
 /// to it, and of two that are as near the one whose last digit is even. Every language
 /// that writes a number so agrees on all of this but the last, which the standard
 /// library decides otherwise.
-fn shortest(given: f64) -> (String, i32) {
+pub(crate) fn shortest(given: f64) -> (String, i32) {
     let written = format!("{given:e}");
     let (digits, power) = written.split_once('e').unwrap_or((&written, "0"));
     let power: i32 = power.parse().unwrap_or(0);
@@ -1465,7 +1462,7 @@ mod tests {
         let (Value::Text(held), Value::Text(log)) = (&held, &log) else {
             panic!()
         };
-        assert_eq!((held.bytes(), log.bytes()), (641, 642));
+        assert_eq!((held.len(), log.len()), (641, 642));
         let mut work = free();
         let mut done = ints(&[1, 2, 3]);
         add_to(&mut done, &ints(&[4]), &mut work).unwrap();

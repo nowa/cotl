@@ -33,6 +33,9 @@
           "include": "#numbers"
         },
         {
+          "include": "#dotted"
+        },
+        {
           "include": "#words"
         },
         {
@@ -89,7 +92,7 @@
           },
           "patterns": [
             {
-              "match": ":[ \\t]*(text|int|num|bool|list|record)(?![A-Za-z0-9_])",
+              "match": ":[ \\t]*(text|int|num|duration|time|bool|list|words|record)(?![A-Za-z0-9_])",
               "captures": {
                 "1": {
                   "name": "support.type.cotl"
@@ -229,9 +232,9 @@
           "match": "(?<![A-Za-z0-9_.])(each)(?![A-Za-z0-9_])(?=[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]+in(?![A-Za-z0-9_]))"
         },
         {
-          "comment": "What follows the list of an `each`, of a `for` and of a list that is built.",
+          "comment": "What follows the list of an `each`. `take` is among the words of a value.",
           "name": "keyword.control.cotl",
-          "match": "(?<![A-Za-z0-9_.])(take|concurrent|parallel)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"
+          "match": "(?<![A-Za-z0-9_.])(concurrent|parallel)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"
         },
         {
           "comment": "What a rule holds before its steps.",
@@ -378,6 +381,10 @@
       "name": "constant.numeric.cotl",
       "match": "(?<![A-Za-z0-9_])[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d)?(?![A-Za-z0-9_])"
     },
+    "dotted": {
+      "comment": "The word after a dot is a name whatever it is, also where white space stands between the two. It is taken with its dot, so that no rule of a word finds it.",
+      "match": "\\.[ \\t]+[A-Za-z_][A-Za-z0-9_]*"
+    },
     "words": {
       "patterns": [
         {
@@ -395,6 +402,11 @@
         {
           "name": "keyword.other.cotl",
           "match": "(?<![A-Za-z0-9_.])(let|as|when|gives)(?![A-Za-z0-9_])(?![ \\t]*:)"
+        },
+        {
+          "comment": "What follows the list of a `for`, of an `each`, and of a list or a record that is built.",
+          "name": "keyword.control.cotl",
+          "match": "(?<![A-Za-z0-9_.])(take)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"
         },
         {
           "comment": "These four are words of the language before a name and `in`.",

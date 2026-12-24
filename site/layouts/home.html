@@ -30,9 +30,9 @@
 
         <p class="hero-lead">
           {{ if $zh }}
-            替代 Bash、<code>justfile</code>、YAML 模板与内嵌 Lua——自带类型化 CLI、静态副作用清单与 <code>--dry</code> 空跑。
+            替代 Bash、<code>justfile</code>、YAML 模板与内嵌 Lua——自带类型化 CLI、静态副作用清单与 <code>--dry-run</code> 空跑。
           {{ else }}
-            Replaces Bash, <code>justfile</code>s, YAML templates, and embedded Lua—with typed CLIs, static side-effect manifests, and <code>--dry</code> runs.
+            Replaces Bash, <code>justfile</code>s, YAML templates, and embedded Lua—with typed CLIs, static side-effect manifests, and <code>--dry-run</code> runs.
           {{ end }}
         </p>
 
@@ -261,7 +261,7 @@ action thumbnails(folder = "photos", width: int = 800) {
       <article class="pillar-col">
         <span class="pillar-num">03</span>
         <h3>{{ if $zh }}编译期内联单测与零调用空跑{{ else }}Check-Time Tests &amp; Zero-Syscall Dry Runs{{ end }}</h3>
-        <p>{{ if $zh }}检查阶段直接验算纯函数 <code>example</code> 断言；<code>--dry --assume</code> 在零 <code>unsafe</code> 寄存器虚拟机中预演真实分支而不触碰系统。{{ else }}<code>cotl check</code> runs inline <code>example</code> assertions ahead of time, while <code>--dry --assume</code> simulates branches in a zero-<code>unsafe</code> VM.{{ end }}</p>
+        <p>{{ if $zh }}检查阶段直接验算纯函数 <code>example</code> 断言；<code>--dry-run --assume</code> 在零 <code>unsafe</code> 寄存器虚拟机中预演真实分支而不触碰系统。{{ else }}<code>cotl check</code> runs inline <code>example</code> assertions ahead of time, while <code>--dry-run --assume</code> simulates branches in a zero-<code>unsafe</code> VM.{{ end }}</p>
       </article>
     </div>
   </section>

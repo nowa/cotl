@@ -54,12 +54,18 @@ pub(crate) fn is_dir(path: &str) -> Value {
     Value::bool(!path.is_empty() && Path::new(path).is_dir())
 }
 
-/// `file.stat(path)`: what is at a path, told of a link itself, or none.
-pub(crate) fn stat(path: &str) -> Fallible<Value> {
+/// `file.stat(path, follow)`: what is at a path, or none. It is told of a link itself,
+/// and with `follow` of what the link leads to at last.
+pub(crate) fn stat(path: &str, follow: bool) -> Fallible<Value> {
     if path.is_empty() {
         return Ok(Value::None);
     }
-    let about = match fs::symlink_metadata(path) {
+    let about = if follow {
+        fs::metadata(path)
+    } else {
+        fs::symlink_metadata(path)
+    };
+    let about = match about {
         Ok(about) => about,
         Err(error) => {
             return match unread(path, &error) {
@@ -565,49 +571,168 @@ fn clear_way(from_is_file: bool, to: &str) -> Fallible<()> {
     }
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
-    // A tree of any size: a signal ends the copy between two of its files.
-    if sys::stop_is_set() {
-        return Err(ErrorKind::Interrupted.into());
-    }
-    let about = fs::symlink_metadata(from)?;
-    if about.file_type().is_symlink() {
-        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
-    }
-    if !about.is_dir() {
-        return fs::copy(from, to).map(|_| ());
-    }
-    fs::create_dir(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        copy_tree(&entry.path(), &to.join(entry.file_name()))?;
-    }
-    fs::set_permissions(to, about.permissions())
+/// What names a file or a folder for the system, by whatever path it is reached.
+type Identity = (u64, u64);
+
+fn identity(about: &fs::Metadata) -> Identity {
+    (about.dev(), about.ino())
 }
 
-/// `file.copy`: a file, or a folder with what it holds.
+/// Why a copy of a tree did not come to its end.
+enum Stopped {
+    Failed(io::Error),
+    /// It came upon the folder that it is making.
+    AtItself,
+}
+
+impl From<io::Error> for Stopped {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Copies what `about` says is at `from` to `to`, where nothing is: a folder with what
+/// it holds, and a link as a link. `made` is the outermost folder of the copy, once it
+/// is there: it is no part of what is copied, and where the copy comes upon it, it
+/// stops.
+fn copy_tree(
+    from: &Path,
+    about: &fs::Metadata,
+    to: &Path,
+    made: Option<Identity>,
+) -> Result<(), Stopped> {
+    // A tree of any size: a signal ends the copy between two of its files.
+    if sys::stop_is_set() {
+        return Err(Stopped::Failed(ErrorKind::Interrupted.into()));
+    }
+    if about.file_type().is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
+        return Ok(());
+    }
+    if !about.is_dir() {
+        fs::copy(from, to)?;
+        return Ok(());
+    }
+    if made == Some(identity(about)) {
+        return Err(Stopped::AtItself);
+    }
+    fs::create_dir(to)?;
+    let made = match made {
+        Some(made) => made,
+        None => identity(&fs::symlink_metadata(to)?),
+    };
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let path = entry.path();
+        let about = fs::symlink_metadata(&path)?;
+        copy_tree(&path, &about, &to.join(entry.file_name()), Some(made))?;
+    }
+    fs::set_permissions(to, about.permissions())?;
+    Ok(())
+}
+
+/// Whether a path at which nothing is yet lies in a folder: the folder that the
+/// path is to lie in is that folder, or lies in it, both as the system names them
+/// with every link followed.
+fn lies_in(path: &Path, folder: &Path) -> bool {
+    let above = match path.parent() {
+        Some(above) if !above.as_os_str().is_empty() => above,
+        _ => Path::new("."),
+    };
+    match (fs::canonicalize(above), fs::canonicalize(folder)) {
+        (Ok(above), Ok(folder)) => above.starts_with(folder),
+        // One of the two is not there: the copy fails at it, and says so.
+        _ => false,
+    }
+}
+
+/// Copies what is at `from`, which `about` says, to `to`, where nothing is: a folder
+/// with what it holds. A `to` in that folder is refused. The copy would find there what
+/// it has made and copy that as well, a folder in a folder, until a path is too long for
+/// the system.
+fn copy_apart(from: &str, about: &fs::Metadata, to: &str) -> Fallible<()> {
+    let (source, target) = (Path::new(from), Path::new(to));
+    let into_itself = || io_failure(format!("{to} lies in {from}, the folder that is copied"));
+    if about.is_dir() && lies_in(target, source) {
+        return Err(into_itself());
+    }
+    match copy_tree(source, about, target, None) {
+        Ok(()) => Ok(()),
+        Err(Stopped::Failed(error)) => Err(ended().unwrap_or_else(|| failed(to, &error))),
+        // The paths do not say that one lies in the other: a part of the folder is
+        // mounted elsewhere, and `to` lies there. What the copy made is taken away.
+        Err(Stopped::AtItself) => Err(match fs::remove_dir_all(target) {
+            Ok(()) => into_itself(),
+            Err(error) => io_failure(format!(
+                "{to} lies in {from}, the folder that is copied, and what was copied is left there: {error}"
+            )),
+        }),
+    }
+}
+
+/// Whether the file at `to` is the one that `about` is of.
+fn is_itself(about: &fs::Metadata, to: &str) -> bool {
+    fs::metadata(to).is_ok_and(|there| identity(&there) == identity(about))
+}
+
+fn itself(from: &str, to: &str) -> Box<Failure> {
+    io_failure(format!("{to} is the file {from} itself"))
+}
+
+/// `file.copy`: a file, or a folder with what it holds. A link at `from` is followed,
+/// and one in a folder is copied as the link that it is.
 pub(crate) fn copy(from: &str, to: &str) -> Fallible<()> {
     let about = fs::metadata(from).map_err(|error| failed(from, &error))?;
     clear_way(about.is_file(), to)?;
     if about.is_file() {
+        // The system empties the file at `to` before it reads the one at `from`: a
+        // file that is copied onto itself, by its path or by another name of it,
+        // would be left with nothing.
+        if is_itself(&about, to) {
+            return Err(itself(from, to));
+        }
         return fs::copy(from, to)
             .map(|_| ())
             .map_err(|error| failed(to, &error));
     }
-    copy_tree(Path::new(from), Path::new(to))
-        .map_err(|error| ended().unwrap_or_else(|| failed(to, &error)))
+    copy_apart(from, &about, to)
 }
 
-/// `file.move`
+/// Whether the folder of a path has an entry with just the name that ends the path. A
+/// file system that takes no account of small and capital letters finds an entry under
+/// a name that it does not have. What cannot be read is taken to have it.
+fn is_an_entry(path: &str) -> bool {
+    let path = Path::new(path);
+    let above = match path.parent() {
+        Some(above) if !above.as_os_str().is_empty() => above,
+        _ => Path::new("."),
+    };
+    let (Some(name), Ok(mut entries)) = (path.file_name(), fs::read_dir(above)) else {
+        return true;
+    };
+    entries.any(|entry| entry.map_or(true, |entry| entry.file_name() == name))
+}
+
+/// `file.move`: what is at `from`, and a link as the link that it is.
 pub(crate) fn rename(from: &str, to: &str) -> Fallible<()> {
     let about = fs::symlink_metadata(from).map_err(|error| failed(from, &error))?;
     clear_way(about.is_file(), to)?;
+    // Of a file with two names the system leaves both and calls it done, and through
+    // two mounts of one folder `to` may be the one name that the file has: it is never
+    // removed here. Only another spelling of its own name is a move.
+    let same = about.is_file() && is_itself(&about, to);
+    if same && is_an_entry(to) {
+        return Err(itself(from, to));
+    }
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
-        // The two lie on different file systems: it is copied, and then removed.
+        // The two lie on different file systems, or on two mounts of one: it is copied,
+        // and then removed.
         Err(error) if error.kind() == ErrorKind::CrossesDevices => {
-            copy_tree(Path::new(from), Path::new(to))
-                .map_err(|error| ended().unwrap_or_else(|| failed(to, &error)))?;
+            if same {
+                return Err(itself(from, to));
+            }
+            copy_apart(from, &about, to)?;
             remove(from, true)
         }
         Err(error) => Err(failed(to, &error)),
@@ -753,6 +878,69 @@ mod tests {
         assert!(fits("*é*", "café") && fits("?", "é"));
         // A long name against many stars is gone through once.
         assert!(!fits(&"*a".repeat(40), &"a".repeat(39)));
+    }
+
+    /// A folder that is the test's own, and goes with it.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            let made = temp(true, "cotl-files-", None).expect("a folder");
+            Self(made)
+        }
+
+        fn at(&self, path: &str) -> String {
+            self.0.join(path).to_str().expect("a path").to_owned()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Where a part of a folder is mounted elsewhere, no path says that a copy lies in
+    /// what is copied. A test cannot mount, so a folder that is there already stands for
+    /// the one that the copy makes.
+    #[test]
+    fn a_copy_stops_where_it_comes_upon_what_it_makes() {
+        let folder = Folder::new();
+        fs::create_dir_all(folder.at("a/deep/made")).unwrap();
+        fs::write(folder.at("a/in.txt"), "x").unwrap();
+        let about = |path: &str| fs::symlink_metadata(folder.at(path)).unwrap();
+        let made = Some(identity(&about("a/deep/made")));
+        let copied = |to: &str, made| {
+            let (from, to) = (folder.at("a"), folder.at(to));
+            copy_tree(Path::new(&from), &about("a"), Path::new(&to), made)
+        };
+        assert!(matches!(copied("b", made), Err(Stopped::AtItself)));
+        assert!(!folder.0.join("b/deep/made").exists());
+        assert!(copied("c", None).is_ok());
+        assert!(folder.0.join("c/deep/made").is_dir());
+    }
+
+    /// Between two file systems a move is a copy and a removal, and takes a link as the
+    /// system takes it on one: the link, and not what it leads to.
+    #[test]
+    fn a_move_between_two_file_systems_takes_a_link_as_a_link() {
+        let folder = Folder::new();
+        fs::create_dir(folder.at("a")).unwrap();
+        std::os::unix::fs::symlink("a", folder.at("link")).unwrap();
+        let about = fs::symlink_metadata(folder.at("link")).unwrap();
+        copy_apart(&folder.at("link"), &about, &folder.at("moved")).unwrap();
+        assert_eq!(fs::read_link(folder.at("moved")).unwrap(), Path::new("a"));
+    }
+
+    #[test]
+    fn an_entry_has_the_name_that_its_folder_says() {
+        let folder = Folder::new();
+        fs::write(folder.at("a.txt"), "x").unwrap();
+        assert!(is_an_entry(&folder.at("a.txt")));
+        assert!(!is_an_entry(&folder.at("A.txt")));
+        // What cannot be read is taken to have it, so that nothing is moved onto it.
+        assert!(is_an_entry(&folder.at("nowhere/a.txt")));
+        assert!(is_an_entry(&folder.at("..")));
     }
 
     #[test]

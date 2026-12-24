@@ -12,21 +12,22 @@ description: "cotl 二进制全部子命令、选项开关、JSON 输出结构�
 ### `cotl run`
 
 ```text
-cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--parallel threads|processes|turns] FILE [WORD …]
 ```
 
 以 Level 3 脚本宿主运行 `FILE`（[RFC 0018](../rfcs/0018-cotl-run-a-host-for-everyday-scripts.md)）。`FILE` 之前的选项归 `cotl run` 解析，`FILE` 之后的全部参数按 `action main(...)` 签名解析（若无 `main`，则将首个词作为公开子命令名）。
 
-- `--dry`：不执行任何真实外部动作，仅推演控制流；配合 `--assume` 注入模拟返回值（按 `cotl` 字面量书写，如 `--assume proc.read='"v1.2"'`）。
+- `--dry-run`：不执行任何真实外部动作，仅推演控制流；配合 `--assume` 注入模拟返回值（按 `cotl` 字面量书写，如 `--assume proc.read='"v1.2"'`）。
 - `--trace`：在每次调用宿主动作前向标准错误打印 `FILE:LINE: CALL`。
 - `--place FILE`：使用自定义挂载点 JSON 文件收紧脚本允许访问的能力子集。
 
 ### `cotl serve`
 
 ```text
-cotl serve [--dry] [--trace] [--json] [--place FILE] [--state FOLDER]
-           [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]
+cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+           [--state FOLDER] [--lines NAME | --pack FILE] FILE …
+           [-- PROGRAM [ARGUMENT …]]
 ```
 
 常驻运行，监听系统时钟与 `--` 后事件源程序 `PROGRAM` 的输出并触发规则（[RFC 0019](../rfcs/0019-cotl-serve-a-host-for-rules.md)）。
@@ -71,7 +72,7 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
 
 ### `cotl describe`、`cotl guide`、`cotl lsp`
 
-- `cotl describe [--json] [function [NAME] | place (run | serve | FILE)]`：输出语言版本、内置函数签名或挂载点详情。
+- `cotl describe [--json] [function [NAME] | place [run | serve] | fact NAME | action NAME | event NAME]`：输出语言版本、内置函数签名或挂载点详情。
 - `cotl guide [language | run | serve | moving]`：在终端直接输出内置 Markdown 指南。
 - `cotl lsp`：通过标准输入输出启动 Language Server Protocol 服务（[RFC 0020](../rfcs/0020-cotl-in-an-editor.md)）。
 

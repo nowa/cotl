@@ -13,13 +13,15 @@
 //! there, shows its uses and gives it another name (RFC 0020, "Where a name is given").
 
 use crate::tables::HashMap;
+use std::borrow::Cow;
+use std::fmt;
 
 use crate::finding::Finding;
 use crate::functions::function_named;
 use crate::host::{Host, Mounted};
 use crate::parse;
 use crate::span::Span;
-use crate::token::{self, Kind, Mark as Sign};
+use crate::token::{self, Kind, Mark as Sign, VALUE_WORDS, WORDS};
 use crate::tree::{
     Argument, Block, Body, Call, Else, File, FunctionBody, Given, ItemKind, Key, ModifierKind,
     Name, Param, Place, PlaceOf, Rule, Step, StepKind, TextPart, Then, Type, Value, ValueKind,
@@ -145,67 +147,49 @@ pub struct Marks {
     /// the same key without quotes does. Each with the bytes of the name between its
     /// quotes, and the byte at which the name is given, in the order of the text.
     pub quoted: Vec<((u32, u32), u32)>,
+    /// The names whose words stand apart, each as the bytes from its first word up to
+    /// past its last, in the order of the text. Such a name has a mark for each part
+    /// of it that is written in one piece: the marks inside its bytes that are no
+    /// comments are its parts, and [`Marks::name_of`] puts them together.
+    pub apart: Vec<(u32, u32)>,
 }
 
-/// Every word that the grammar has as a word of the language. A word of a text that is
-/// no name is one of these.
-pub(crate) const WORDS: [&str; 52] = [
-    "place",
-    "pack",
-    "lines",
-    "use",
-    "as",
-    "let",
-    "fn",
-    "keep",
-    "action",
-    "on",
-    "held",
-    "every",
-    "mode",
-    "single",
-    "restart",
-    "queue",
-    "parallel",
-    "when",
-    "example",
-    "given",
-    "gives",
-    "set",
-    "if",
-    "then",
-    "else",
-    "for",
-    "in",
-    "where",
-    "take",
-    "while",
-    "wait",
-    "until",
-    "up",
-    "to",
-    "defer",
-    "return",
-    "stop",
-    "break",
-    "continue",
-    "fail",
-    "pass",
-    "retry",
-    "each",
-    "concurrent",
-    "and",
-    "or",
-    "not",
-    "starts",
-    "ends",
-    "matches",
-    "true",
-    "false",
-];
-
-/// The other words of the language, which stand where a value does.
-pub(crate) const VALUE_WORDS: [&str; 5] = ["none", "any", "all", "count", "first"];
+impl Marks {
+    /// The name that a mark is of, as a name is written, and the bytes of that name
+    /// in the text: from its first word up to past its last.
+    ///
+    /// For a name that is written in one piece, and for a mark of anything that is no
+    /// name, that is the text of the mark and its bytes. A name whose words stand
+    /// apart has a mark for each of its parts, and each part tells of the name whole:
+    /// its parts together, without the white space and the comments between them. So
+    /// what reads the names of a text reads `desk. now` as `desk.now` at each of its
+    /// parts, and the bytes are the same at each: by them the parts of one name are
+    /// told from a name that is written twice. A comment between two parts is no
+    /// part: it is told as itself.
+    ///
+    /// `text` is the text that the marks are of: `None` for a mark whose bytes are
+    /// not in it.
+    #[must_use]
+    pub fn name_of<'a>(&self, text: &'a str, mark: &Mark) -> Option<(Cow<'a, str>, (u32, u32))> {
+        let written = |bytes: (u32, u32)| text.get(bytes.0 as usize..bytes.1 as usize);
+        // The names that stand apart are in the order of the text, and no two of them
+        // share a byte: the first that ends after the mark begins is the only one
+        // that may hold it.
+        let at = self.apart.partition_point(|name| name.1 <= mark.bytes.0);
+        let holds = |name: &&(u32, u32)| name.0 <= mark.bytes.0 && mark.bytes.1 <= name.1;
+        let name = self.apart.get(at).filter(holds);
+        let Some(&(from, to)) = name.filter(|_| mark.what != What::Comment) else {
+            return written(mark.bytes).map(|name| (Cow::Borrowed(name), mark.bytes));
+        };
+        let first = self.marks.partition_point(|part| part.bytes.0 < from);
+        let parts = self.marks[first..]
+            .iter()
+            .take_while(|part| part.bytes.1 <= to)
+            .filter(|part| part.what != What::Comment);
+        let name: Option<String> = parts.map(|part| written(part.bytes)).collect();
+        name.map(|name| (Cow::Owned(name), (from, to)))
+    }
+}
 
 /// The marks of a text that is read at the place of a host.
 ///
@@ -296,14 +280,22 @@ pub fn marks(source: &str, host: &Host) -> Marks {
         }
     }
     comments(source, before, source.len() as u32, &mut mark);
-    marks.extend(names.iter().filter_map(|(span, what, given, given_at)| {
-        what.map(|what| Mark {
+    let mut apart = Vec::new();
+    for (span, what, given, given_at) in &names {
+        let Some(what) = *what else {
+            continue;
+        };
+        let had = marks.len();
+        marks.extend(parts(&lexed.tokens, *span).map(|bytes| Mark {
             what,
             given: *given,
-            bytes: (span.start, span.end),
+            bytes,
             given_at: *given_at,
-        })
-    }));
+        }));
+        if marks.len() > had + 1 {
+            apart.push((span.start, span.end));
+        }
+    }
     marks.sort_by_key(|mark| mark.bytes);
     let mut end = 0;
     marks.retain(|mark| {
@@ -319,6 +311,7 @@ pub fn marks(source: &str, host: &Host) -> Marks {
         items: parsed.file.items.iter().map(item_of).collect(),
         whole: parsed.whole,
         quoted,
+        apart,
     }
 }
 
@@ -340,9 +333,11 @@ pub fn is_word(text: &str) -> bool {
 /// The tree holds every name of a text that was read whole, so in such a text each of
 /// these words is one of the language, and nothing here says otherwise. In a part that
 /// the reader gave up there is no tree, and the tokens beside a word say what the
-/// grammar would: after a dot it is a name; before `=` it is a name that is given a
-/// value; after a word that a name follows it is that name; and `each`, `any`, `all`,
-/// `count` and `first` are the language's only before a name and `in`.
+/// grammar would: after a dot on its line it is a name; before `=` it is a name that
+/// is given a value; after a word that a name follows it is that name; and `each`,
+/// `any`, `all`, `count` and `first` are the language's only before a name and `in`.
+/// A word on the line after a dot is a name inside brackets alone, which the tokens
+/// beside it do not tell: it is taken for what it is at the head of a line.
 fn of_the_language(
     source: &str,
     tokens: &[token::Token],
@@ -354,7 +349,7 @@ fn of_the_language(
     let after = |by: usize| tokens.get(at + by);
     let is_word =
         |token: Option<&token::Token>| token.is_some_and(|token| token.kind == Kind::Word);
-    if before.is_some_and(|token| token.kind == Kind::Mark(Sign::Dot)) {
+    if before.is_some_and(|dot| dot.kind == Kind::Mark(Sign::Dot) && dot.line == tokens[at].line) {
         return false;
     }
     if matches!(word, "each" | "any" | "all" | "count" | "first") {
@@ -383,20 +378,65 @@ fn of_the_language(
     })
 }
 
+/// What does not hold of the marks of a text ([`marks_checked`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MarksError {
+    /// A mark is empty, shares a byte with the mark before it, or lies outside the
+    /// text or inside a character.
+    Apart {
+        /// What the mark says its part is.
+        what: What,
+        /// The bytes of the mark: from the first, to the one after its last.
+        bytes: (u32, u32),
+    },
+    /// A word of a text without an error has no mark.
+    Unmarked {
+        /// The word.
+        word: String,
+        /// The byte of the text that the word begins at.
+        at: u32,
+    },
+}
+
+impl fmt::Display for MarksError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Apart {
+                what,
+                bytes: (from, to),
+            } => write!(
+                f,
+                "the mark {what:?} at bytes {from} to {to} is empty, shares a byte with the mark before it, or lies outside the text or inside a character"
+            ),
+            Self::Unmarked { word, at } => write!(
+                f,
+                "the word `{word}` at byte {at} of a text without an error has no mark"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MarksError {}
+
 /// Finds the marks as [`marks`] does, and checks them (RFC 0020, invariant 5): they
 /// stand in the order of the text, none is empty, none shares a byte with another,
 /// and each lies between two characters of the text. Where the text has no error at
-/// the place, each of its words has a mark. What does not hold is told.
-pub fn marks_checked(source: &str, host: &Host) -> Result<Marks, String> {
+/// the place, each of its words has a mark.
+///
+/// # Errors
+///
+/// One of these does not hold: the error says which, and of which mark or word.
+pub fn marks_checked(source: &str, host: &Host) -> Result<Marks, MarksError> {
     let found = marks(source, host);
     let mut end = 0;
     for mark in &found.marks {
         let (from, to) = (mark.bytes.0 as usize, mark.bytes.1 as usize);
         if from < end || to <= from || source.get(from..to).is_none() {
-            return Err(format!(
-                "the mark {:?} at bytes {from} to {to} is empty, shares a byte with the mark before it, or lies outside the text or inside a character",
-                mark.what
-            ));
+            return Err(MarksError::Apart {
+                what: mark.what,
+                bytes: mark.bytes,
+            });
         }
         end = to;
     }
@@ -413,11 +453,10 @@ pub fn marks_checked(source: &str, host: &Host) -> Result<Marks, String> {
         let holds =
             |mark: &Mark| mark.bytes.0 <= token.span.start && token.span.end <= mark.bytes.1;
         if !found.marks.get(at).is_some_and(holds) {
-            return Err(format!(
-                "the word `{}` at byte {} of a text without an error has no mark",
-                token.span.of(source),
-                token.span.start
-            ));
+            return Err(MarksError::Unmarked {
+                word: token.span.of(source).to_owned(),
+                at: token.span.start,
+            });
         }
     }
     Ok(found)
@@ -460,6 +499,28 @@ fn item_of(item: &crate::tree::Item) -> Item {
             .map(|line| (line.start, line.end))
             .collect(),
     }
+}
+
+/// The parts of a name that are written in one piece, each as its bytes: the name
+/// whole where nothing but its dots stands between its words, which is how a name is
+/// written, and each run of its words and dots where white space, the end of a line
+/// or a comment stands between two of them. So no mark holds a comment, which has
+/// its own. What is marked as a name is made of whole tokens, so one lies in it.
+fn parts(tokens: &[token::Token], name: Span) -> impl Iterator<Item = (u32, u32)> {
+    let from = tokens.partition_point(|token| token.span.start < name.start);
+    let inside = tokens[from..]
+        .iter()
+        .take_while(move |token| token.span.end <= name.end)
+        .map(|token| token.span);
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for span in inside {
+        match runs.last_mut() {
+            Some(run) if run.1 == span.start => run.1 = span.end,
+            _ => runs.push((span.start, span.end)),
+        }
+    }
+    debug_assert!(!runs.is_empty(), "the name at {name:?} holds no token");
+    runs.into_iter()
 }
 
 /// The comments in a part of the text that holds no token.
@@ -945,10 +1006,8 @@ impl<'a> Marker<'a> {
                     .unwrap_or_default(),
             )
         } else if let Some(&file) = used {
-            let item = words[1].span.to(call.name.span());
             self.named(words[0].span, What::File, GivenAt::Here(file));
-            self.named(item, What::Action, GivenAt::Item { file });
-            Callee::Used { file, item }
+            self.of_used(file, words, What::Action)
         } else {
             if matches!(self.host.action(&text), Mounted::Here(_)) {
                 self.mark(call.name.span(), What::ActionOfHost);
@@ -1036,6 +1095,9 @@ impl<'a> Marker<'a> {
                 self.declare(&build.name, What::Name);
                 if let Some(filter) = &build.filter {
                     self.value(filter);
+                }
+                if let Some(key) = &build.key {
+                    self.value(key);
                 }
                 self.value(&build.value);
                 self.close();
@@ -1125,7 +1187,9 @@ impl<'a> Marker<'a> {
             self.named(words[0].span, What::File, GivenAt::Here(file));
             self.named(words[1].span, What::Let, GivenAt::Item { file });
             return self.fields(&words[2..]);
-        } else if (first == "event" && self.in_rule) || (first == "failed" && self.failed) {
+        } else if (matches!(first, "event" | "event_name") && self.in_rule)
+            || (first == "failed" && self.failed)
+        {
             self.mark(words[0].span, What::Fact);
             return self.fields(&words[1..]);
         } else {
@@ -1143,32 +1207,46 @@ impl<'a> Marker<'a> {
         self.fields(&words[1..]);
     }
 
+    /// What a call names after the name of a file: an item of that file where it is one
+    /// word. No item has a dot in its name, so where there are more, the first of them is
+    /// not the item that has its name.
+    fn of_used(&mut self, file: u32, words: &[Word], what: What) -> Callee<'a> {
+        let item = words[1].span.to(words[words.len() - 1].span);
+        if words.len() > 2 {
+            self.nothing(item);
+            return Callee::Other;
+        }
+        self.named(item, what, GivenAt::Item { file });
+        Callee::Used { file, item }
+    }
+
     /// A name with brackets after it: a function of the file, one of a file that it
-    /// uses, one of the language, a fact with arguments, or an answer of the rule.
+    /// uses, a fact with arguments, an answer of the rule, or a function of the language,
+    /// in the order in which the reader looks for them.
     fn call(&mut self, name: &'a Name) -> Callee<'a> {
         let words = &name.words;
         let text = name.text();
         let first = &*words[0].text;
         let own = self.functions.get(first).filter(|_| words.len() == 1);
-        let used = self.uses.get(first);
-        let used = used.filter(|_| words.len() > 1 && self.local(first).is_none());
+        let used = self.uses.get(first).filter(|_| words.len() > 1);
         if let Some(&at) = own {
             self.named(name.span(), What::Function, GivenAt::Here(at));
             let head = self.heads_of_functions.get(first);
             return Callee::Own(head.copied().unwrap_or_default());
         }
         if let Some(&file) = used {
-            let item = words[1].span.to(name.span());
             self.named(words[0].span, What::File, GivenAt::Here(file));
-            self.named(item, What::Function, GivenAt::Item { file });
-            return Callee::Used { file, item };
+            return self.of_used(file, words, What::Function);
         }
-        if function_named(&text).is_some() {
-            self.mark(name.span(), What::FunctionOfLanguage);
-        } else if matches!(self.host.fact(&text), Mounted::Here(_)) {
+        let fact = self.host.fact(&text);
+        if matches!(fact, Mounted::Here(fact) if fact.params.is_some()) {
             self.mark(name.span(), What::Fact);
         } else if self.answers.contains(&text.as_str()) {
             self.mark(name.span(), What::Function);
+        } else if function_named(&text).is_some() {
+            self.mark(name.span(), What::FunctionOfLanguage);
+        } else if matches!(fact, Mounted::Here(_)) {
+            self.mark(name.span(), What::Fact);
         } else {
             self.nothing(name.span());
         }
@@ -1230,6 +1308,90 @@ mod tests {
             .filter(|(marked, ..)| marked == text)
             .map(|(_, what, given)| (what, given))
             .collect()
+    }
+
+    /// No mark holds white space, the end of a line or a comment: a name whose words
+    /// stand apart has a mark for each part that is written in one piece, and the
+    /// comment between them keeps its own.
+    #[test]
+    fn a_name_that_is_written_apart_is_marked_by_its_parts() {
+        let source = "let a = (desk. # which\n  now)\nlet b = desk. now\nlet c = desk.now\n\
+                      let d = desk . now\n";
+        let host = host();
+        assert!(
+            crate::check(source, &host)
+                .iter()
+                .all(|found| !found.is_error()),
+            "{:?}",
+            crate::check(source, &host)
+        );
+        let fact = (What::Fact, false);
+        assert_eq!(of(source, "desk."), [fact, fact]);
+        assert_eq!(of(source, "now"), [fact, fact, fact]);
+        assert_eq!(of(source, "desk"), [fact]);
+        assert_eq!(of(source, "."), [fact]);
+        assert_eq!(of(source, "desk.now"), [fact]);
+        assert_eq!(of(source, "# which"), [(What::Comment, false)]);
+        assert_eq!(marks_checked(source, &host).map(|_| ()), Ok(()));
+        // The two that stand apart are told as such, each from its first word to its
+        // last, and the one that is written in one piece is not.
+        let read = marks(source, &host);
+        assert_eq!(read.apart, [(9, 28), (38, 47), (73, 83)]);
+        // Each part tells of its name whole, with the bytes of the name, and the
+        // comment between two parts tells of itself.
+        let told = |mark: &Mark| {
+            let (name, bytes) = read.name_of(source, mark).expect("a mark of the text");
+            (name.into_owned(), bytes)
+        };
+        let names: Vec<_> = read
+            .marks
+            .iter()
+            .filter(|mark| mark.what == What::Fact)
+            .collect();
+        let whole = [
+            (9, 28),
+            (9, 28),
+            (38, 47),
+            (38, 47),
+            (56, 64),
+            (73, 83),
+            (73, 83),
+            (73, 83),
+        ];
+        assert_eq!(names.len(), whole.len());
+        for (mark, bytes) in names.iter().zip(whole) {
+            assert_eq!(told(mark), ("desk.now".to_owned(), bytes), "{mark:?}");
+        }
+        let comment = read.marks.iter().find(|mark| mark.what == What::Comment);
+        let comment = comment.expect("the comment has a mark");
+        assert_eq!(told(comment), ("# which".to_owned(), comment.bytes));
+        // A mark of another text has no name here.
+        let far = Mark {
+            what: What::Fact,
+            given: false,
+            bytes: (200, 204),
+            given_at: None,
+        };
+        assert_eq!(read.name_of(source, &far), None);
+    }
+
+    #[test]
+    fn the_word_at_the_head_of_the_line_after_a_dot_is_what_it_is_there() {
+        // The reader gives the name up at the dot, and the word below it is no word
+        // of that name: it begins its own line. On the line of the dot, and inside
+        // brackets, the word after a dot is a name.
+        let source = "let a = desk.\nlet b = 2\nlet c = (desk.\n  if)\nlet d = desk. if\n";
+        let host = host();
+        let found: Vec<_> = crate::check(source, &host);
+        let errors: Vec<_> = found.iter().filter(|found| found.is_error()).collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].bytes, (12, 13));
+        let word = (What::Word, false);
+        assert_eq!(of(source, "let"), [word; 4]);
+        // The host has no fact `desk.if`: a name of nothing has no mark, and is no
+        // word of the language either.
+        assert_eq!(of(source, "if"), []);
+        assert_eq!(marks_checked(source, &host).map(|_| ()), Ok(()));
     }
 
     #[test]
@@ -1393,10 +1555,11 @@ mod tests {
             mark.and_then(|mark| mark.given_at)
         };
         let here = |word: &str, n: usize| Some(GivenAt::Here(at(word, n)));
-        // A parameter hides the name for a file, also before brackets: `lib.pick` is
-        // nothing of the file that is used.
-        assert_eq!(given("lib.pick", 0), None);
-        assert_eq!(given("pick", 0), None);
+        // A parameter hides no name before brackets, since no value is called:
+        // `lib.pick` is of the file that is used.
+        let file = at("as lib", 0) + 3;
+        assert_eq!(given("lib.pick", 0), Some(GivenAt::Here(file)));
+        assert_eq!(given("pick", 0), Some(GivenAt::Item { file }));
         // What a parameter may be left out with is read before any parameter is a
         // name: the `x` after `=` is the `let` of the file.
         assert_eq!(given("x)", 0), here("x = [1]", 0));
@@ -1425,9 +1588,32 @@ mod tests {
         assert_eq!(given("r\n", 0), here("r else", 0));
         // A `set` gives a new value to the name of the steps before the kept value.
         assert_eq!(given("n += 1", 0), here("n = 1", 0));
+        // The key of a record that is built reads the element as its value does.
+        let source = "let xs = [1]\nlet built = {(text(x)): [x] for x in xs}\n";
+        let found = marks(source, &host());
+        let element = GivenAt::Here(nth(source, "x in", 0));
+        for read in ["x))", "x]"] {
+            let at = nth(source, read, 0);
+            let mark = found.marks.iter().find(|mark| mark.bytes.0 == at);
+            assert_eq!(mark.and_then(|mark| mark.given_at), Some(element), "{read}");
+        }
     }
 
     /// The record that an example is given names what it gives a value to.
+    #[test]
+    fn a_function_of_a_used_file_is_marked_where_a_parameter_has_the_files_name() {
+        let source = "use \"my.cotl\" as json\nfn decode(json: text) = json.parse(json)\n";
+        let found = marks(source, &host());
+        let mark = |at: u32| {
+            let mark = found.marks.iter().find(|mark| mark.bytes.0 == at);
+            mark.map(|mark| mark.what)
+        };
+        let call = nth(source, "json.parse", 0);
+        assert_eq!(mark(call), Some(What::File));
+        assert_eq!(mark(call + 5), Some(What::Function));
+        assert_eq!(mark(call + 11), Some(What::Parameter));
+    }
+
     #[test]
     fn a_key_of_what_an_example_is_given_names_a_parameter_or_a_kept_value() {
         let source = "keep seen = 0\n\
@@ -1613,6 +1799,26 @@ mod tests {
         if let Err(why) = marks_checked(source, host) {
             panic!("{why}\n{source}");
         }
+    }
+
+    #[test]
+    fn what_does_not_hold_of_the_marks_says_which_mark_or_word() {
+        let apart = MarksError::Apart {
+            what: What::Comment,
+            bytes: (7, 3),
+        };
+        assert_eq!(
+            apart.to_string(),
+            "the mark Comment at bytes 7 to 3 is empty, shares a byte with the mark before it, or lies outside the text or inside a character"
+        );
+        let unmarked = MarksError::Unmarked {
+            word: "count".to_owned(),
+            at: 7,
+        };
+        assert_eq!(
+            unmarked.to_string(),
+            "the word `count` at byte 7 of a text without an error has no mark"
+        );
     }
 
     #[test]

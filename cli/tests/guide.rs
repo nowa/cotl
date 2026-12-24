@@ -6,6 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
+use common::Starts;
+
 const TOPICS: [&str; 4] = ["language", "run", "serve", "moving"];
 const RFC_0017: &str = include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md");
 const RFC_0018: &str =
@@ -18,8 +22,7 @@ fn cotl_in(folder: &Path, arguments: &[&str]) -> Output {
         .env_clear()
         .args(arguments)
         .current_dir(folder)
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 fn cotl(arguments: &[&str]) -> Output {
@@ -226,6 +229,10 @@ fn shapes(piece: &str) -> Vec<(&'static str, String)> {
             "an item of a file",
             format!("{piece}\n{BEFORE}  out.print lib.root(){AFTER}"),
         ),
+        (
+            "an action, which is a file of its own",
+            format!("{piece}\n"),
+        ),
         ("steps", inside(piece.to_owned())),
         ("a value", inside(format!("let _v = {piece}"))),
         (
@@ -277,17 +284,26 @@ fn pieces(page: &str) -> Vec<(usize, String)> {
 #[test]
 fn each_piece_of_code_in_a_table_is_accepted_in_a_shape() {
     // A piece that is only a word of the language, as a row may name one.
-    const WORDS: [&str; 7] = ["fn", "action", "main", "retry", "wait until", "fail", "let"];
+    const WORDS: [&str; 8] = [
+        "fn",
+        "action",
+        "main",
+        "retry",
+        "wait until",
+        "fail",
+        "let",
+        "words",
+    ];
     let scratch = Scratch::new("pieces");
     scratch.write("lib.cotl", "fn root() = \".\"\n");
     let mut checked = 0;
     for topic in TOPICS {
         for (line, piece) in pieces(&page(topic)) {
-            checked += 1;
             // A command line of the tool is no text of the language.
             if piece.starts_with("cotl ") || WORDS.contains(&piece.as_str()) {
                 continue;
             }
+            checked += 1;
             let mut said = Vec::new();
             let accepted = shapes(&piece).into_iter().any(|(shape, text)| {
                 scratch.write("piece.cotl", &text);
@@ -439,7 +455,7 @@ fn the_page_of_a_host_has_each_name_as_the_tool_writes_it() {
         "--place FILE",
         "--trace",
         "--json",
-        "--dry",
+        "--dry-run",
     ] {
         assert!(
             serve.contains(&format!("\n{option} ")),
@@ -583,7 +599,7 @@ fn the_page_of_the_folder_shows_what_the_tool_takes_and_prints() {
             &scratch.0,
             &[
                 "run",
-                "--dry",
+                "--dry-run",
                 "--assume",
                 "proc.read=\" M a.md\"",
                 "release.cotl",
@@ -595,7 +611,7 @@ fn the_page_of_the_folder_shows_what_the_tool_takes_and_prints() {
             ("cotl run release.cotl --help", out(&usage)),
             ("cotl effects release.cotl", out(&effects)),
             (
-                "cotl run --dry --assume proc.read='\" M a.md\"' release.cotl /srv/site",
+                "cotl run --dry-run --assume proc.read='\" M a.md\"' release.cotl /srv/site",
                 out(&dry) + &err(&dry),
             ),
         ] {
@@ -624,8 +640,7 @@ fn cotl_with(folder: &Path, variables: &[(&str, &str)], arguments: &[&str]) -> O
         .envs(variables.iter().copied())
         .args(arguments)
         .current_dir(folder)
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 #[test]

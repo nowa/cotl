@@ -2,9 +2,12 @@
 //! from one host to the next, the folder that one host uses at a time, and what a file
 //! with a `keep` is without a folder.
 
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+mod common;
+
+use common::Starts;
 
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
@@ -36,17 +39,12 @@ impl Drop for Scratch {
 }
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 /// The host with its words, to its end.
 fn served(words: &[&str]) -> Output {
-    cotl()
-        .arg("serve")
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+    cotl().arg("serve").args(words).ended()
 }
 
 /// The host on files of rules with a folder of state, and the lines of a file as the
@@ -170,8 +168,7 @@ fn a_keep_without_a_folder_is_an_error_of_the_file() {
     // matter of its start.
     let checked = cotl()
         .args(["check", &file, "--place", "serve", "--lines", "tick"])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
     // The file of a place that keeps needs the folder too.
     let place = scratch.file(
@@ -181,6 +178,67 @@ fn a_keep_without_a_folder_is_an_error_of_the_file() {
     let ended = served(&[&file, "--place", &place, "--lines", "tick", "--", "true"]);
     assert_eq!(ended.status.code(), Some(2));
     assert!(err(&ended).contains("--state FOLDER"), "{}", err(&ended));
+    // The host says so where a folder takes an error of a file away, whatever else
+    // the file has, and as an object where it speaks JSON.
+    let more = scratch.file(
+        "more.cotl",
+        "keep count = 0\n\non tick {\n  set count += 1\n  nothing.here 1\n}\n",
+    );
+    let ended = served(&[&more, "--lines", "tick", "--", "true"]);
+    assert_eq!(ended.status.code(), Some(2));
+    let said = err(&ended);
+    assert!(said.contains("error no_action: "), "{said}");
+    assert!(
+        said.ends_with("cotl serve: with --state FOLDER the place keeps, in that folder\n"),
+        "{said}"
+    );
+    let ended = served(&["--json", &more, "--lines", "tick", "--", "true"]);
+    assert_eq!(ended.status.code(), Some(2));
+    assert!(
+        err(&ended).ends_with(
+            "{\"kind\": \"host\", \"message\": \"with --state FOLDER the place keeps, in that folder\"}\n"
+        ),
+        "{}",
+        err(&ended)
+    );
+    // A file that a folder takes no error from is told of none: one without a
+    // `keep`, and one with a `keep` at a place of level 1, which takes none.
+    let other = scratch.file("other.cotl", "on tick {\n  nothing.here 1\n}\n");
+    // Of two files, one that a folder mends and one that it does not, the host
+    // says so in either order: once, after the errors of both.
+    for files in [[&more, &other], [&other, &more]] {
+        let ended = served(&[files[0], files[1], "--lines", "tick", "--", "true"]);
+        assert_eq!(ended.status.code(), Some(2), "{files:?}");
+        let said = err(&ended);
+        assert_eq!(said.matches("--state FOLDER").count(), 1, "{said}");
+        assert!(
+            said.ends_with("cotl serve: with --state FOLDER the place keeps, in that folder\n"),
+            "{said}"
+        );
+    }
+    let low = scratch.file(
+        "low.json",
+        r#"{"place": "low", "level": 1, "packs": [], "units": 1000, "calls": 10}"#,
+    );
+    let values = scratch.file("values.cotl", "keep count = 0\nfn twice(n) = n * 2\n");
+    for words in [
+        vec![other.as_str(), "--lines", "tick", "--", "true"],
+        vec![
+            values.as_str(),
+            "--place",
+            &low,
+            "--lines",
+            "tick",
+            "--",
+            "true",
+        ],
+    ] {
+        let ended = served(&words);
+        assert_eq!(ended.status.code(), Some(2), "{words:?}");
+        let said = err(&ended);
+        assert!(said.contains(": error "), "{said}");
+        assert!(!said.contains("--state FOLDER"), "{said}");
+    }
 }
 
 #[test]
@@ -214,12 +272,8 @@ fn one_host_uses_a_folder_and_a_folder_of_other_things_is_none() {
         .args(["sh", "-c", "echo a; exec sleep 30"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let mut began = String::new();
-    BufReader::new(first.stdout.take().expect("its output"))
-        .read_line(&mut began)
-        .expect("a line");
+        .started();
+    let began = first.printed().line();
     assert_eq!(began, "began\n");
     let second = ticked(&state, &[&file], &lines);
     assert_eq!(second.status.code(), Some(2));
@@ -234,9 +288,54 @@ fn one_host_uses_a_folder_and_a_folder_of_other_things_is_none() {
         .status()
         .expect("kill starts");
     assert!(sent.success());
-    first.wait().expect("the host ends");
+    first.status();
     // Once it has ended, the folder is free.
     assert_eq!(ticked(&state, &[&file], &lines).status.code(), Some(0));
+}
+
+#[test]
+fn what_is_kept_and_not_written_is_told_once_and_the_host_goes_on() {
+    let scratch = Scratch::new("unwritten");
+    let file = scratch.file(
+        "rules.cotl",
+        "keep count = 0\n\non tick {\n  set count += 1\n  out.print f\"{count}\"\n}\n",
+    );
+    let state = scratch.path("state");
+    // The source takes the folder away before its first line, so that nothing of
+    // it can be written: the host has made the folder by then.
+    let source = r#"mv "$1" "$1.away"; echo a; sleep 0.3; echo b"#;
+    let words = |json: &'static [&'static str]| {
+        let mut words = json.to_vec();
+        words.extend(["--state", &state, "--lines", "tick", &file]);
+        words.extend(["--", "sh", "-c", source, "sh", &state]);
+        served(&words)
+    };
+    let ended = words(&[]);
+    // The host goes on with what it keeps in memory, and says once what it could
+    // not write, for the two events: with the name of the tool before it once.
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "1\n2\n");
+    let no_folder =
+        std::fs::File::create(Path::new(&state).join("none")).expect_err("the folder is not there");
+    let said = err(&ended);
+    assert_eq!(said.lines().count(), 1, "{said}");
+    let begins = format!("cotl serve: what is kept is not written, and is tried again: {state}/");
+    assert!(said.starts_with(&begins), "{said}");
+    assert!(said.ends_with(&format!(".state: {no_folder}\n")), "{said}");
+    // As an object where the host speaks JSON, without the name of the tool.
+    std::fs::remove_dir_all(format!("{state}.away")).expect("the folder that was taken away");
+    let ended = words(&["--json"]);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let said = err(&ended);
+    let told: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("{\"kind\": \"host\""))
+        .collect();
+    assert_eq!(told.len(), 1, "{said}");
+    let begins = format!(
+        "{{\"kind\": \"host\", \"message\": \"what is kept is not written, and is tried again: {state}/"
+    );
+    assert!(told[0].starts_with(&begins), "{said}");
 }
 
 #[test]
@@ -259,15 +358,11 @@ fn what_a_run_set_is_written_before_it_uses_an_action() {
         .args(["sh", "-c", "echo a; while sleep 1; do echo; done"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let mut printed = String::new();
-    BufReader::new(host.stdout.take().expect("its output"))
-        .read_line(&mut printed)
-        .expect("a line");
+        .started();
+    let printed = host.printed().line();
     assert_eq!(printed, "1\n");
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     // What was set before the line was printed is there for the next host.
     let lines = scratch.file("lines", "b\n");
     let ended = signalled_after_a_line(&[
@@ -363,8 +458,7 @@ fn a_host_that_is_killed_has_answered_nothing_that_the_folder_has_not_got() {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
-            .expect("the tool starts");
+            .started();
         let begun = Instant::now();
         while counts(&heard).len() < after {
             assert!(
@@ -375,7 +469,7 @@ fn a_host_that_is_killed_has_answered_nothing_that_the_folder_has_not_got() {
             std::thread::sleep(Duration::from_millis(1));
         }
         host.kill().expect("killed");
-        host.wait().expect("the host has ended");
+        host.status();
         // The source ends with its input, and writes down what it had read by then.
         let mut had = counts(&heard).len();
         loop {
@@ -398,9 +492,7 @@ fn a_host_that_is_killed_has_answered_nothing_that_the_folder_has_not_got() {
                 "serve", "--state", state_path, &rules, "--pack", &pack, "--",
             ])
             .args(["sh", "-c", ASKED_ONCE, "sh", &now])
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
         let kept = counts(&now);
         assert_eq!(kept.len(), 1, "{}", err(&ended));
@@ -420,18 +512,14 @@ fn signalled_after_a_line(words: &[&str]) -> String {
         .args(words)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let mut printed = String::new();
-    BufReader::new(host.stdout.take().expect("its output"))
-        .read_line(&mut printed)
-        .expect("a line");
+        .started();
+    let printed = host.printed().line();
     let sent = Command::new("kill")
         .args(["-TERM", &host.id().to_string()])
         .status()
         .expect("kill starts");
     assert!(sent.success());
-    host.wait().expect("the host ends");
+    host.status();
     printed
 }
 
@@ -583,8 +671,7 @@ fn a_try_says_what_a_run_would_keep() {
             "tick",
         ])
         .args(["--event", r#"{"line": "z"}"#, "--assume", "count=41"])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(tried.status.code(), Some(0), "{}", err(&tried));
     let said = out(&tried);
     let lines: Vec<&str> = said.lines().collect();
@@ -613,8 +700,7 @@ fn a_try_says_what_a_run_would_keep() {
             "tick",
         ])
         .args(["--event", r#"{"line": "z"}"#, "--assume", "count=41"])
-        .output()
-        .expect("the tool starts");
+        .ended();
     let said = out(&tried);
     assert!(
         said.contains(r#"{"kind": "keeps", "name": "count", "value": 42}"#),
@@ -638,7 +724,15 @@ fn a_host_that_works_its_runs_out_reads_the_folder_and_writes_nothing() {
     // run set is there for the runs after it, for as long as the host runs.
     let dry = |lines: &str| {
         served(&[
-            "--dry", "--state", &state, "--lines", "tick", &file, "--", "cat", lines,
+            "--dry-run",
+            "--state",
+            &state,
+            "--lines",
+            "tick",
+            &file,
+            "--",
+            "cat",
+            lines,
         ])
     };
     let printed = |ended: &Output| -> Vec<String> {
@@ -683,12 +777,8 @@ fn a_host_that_works_its_runs_out_reads_the_folder_and_writes_nothing() {
         .args(["sh", "-c", "echo a; exec sleep 30"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let mut began = String::new();
-    BufReader::new(first.stdout.take().expect("its output"))
-        .read_line(&mut began)
-        .expect("a line");
+        .started();
+    let began = first.printed().line();
     assert_eq!(began, "began\n");
     let ended = dry(&one);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
@@ -698,13 +788,21 @@ fn a_host_that_works_its_runs_out_reads_the_folder_and_writes_nothing() {
         .status()
         .expect("kill starts");
     assert!(sent.success());
-    first.wait().expect("the host ends");
+    first.status();
     // A folder that is no host's is refused, as it is by a host that keeps.
     let other = scratch.path("other");
     std::fs::create_dir_all(&other).expect("made");
     std::fs::write(Path::new(&other).join("notes.txt"), "mine").expect("written");
     let ended = served(&[
-        "--dry", "--state", &other, "--lines", "tick", &file, "--", "cat", &one,
+        "--dry-run",
+        "--state",
+        &other,
+        "--lines",
+        "tick",
+        &file,
+        "--",
+        "cat",
+        &one,
     ]);
     assert_eq!(ended.status.code(), Some(2));
     assert!(

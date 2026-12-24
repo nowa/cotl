@@ -45,7 +45,7 @@ Rather than forcing keystroke hot paths and CLI build scripts into the same comp
 |---|---|---|---|
 | **Level 1** | Pure expressions, bounded comprehensions, non-recursive `fn` | Zero side effects (`E = ∅`); bounded units guarantee sub-microsecond halting | `cotty` keybinding `when` conditions, routing & policy guards, declarative view functions |
 | **Level 2** | Level 1 + host `action` calls, `for` over finite lists, `retry`, `defer`, `on` rules (no `while`, no streams, no recursion) | Structural termination on every invocation (Meyer & Ritchie, 1967); optional `keeps` persists mid-wait continuations across restarts | `cotl serve` event/clock daemons, `cotty` interactive actions & session rules |
-| **Level 3** | Level 2 + `while`, streaming `for` (`file.lines`, `proc.lines`, `script.lines`), recursion, multicore `parallel N` | Whole-file static checking, inline `example` verification, static `cotl effects` audit, and `--dry --assume` dry runs | `cotl run` everyday scripts and multi-command project taskfiles |
+| **Level 3** | Level 2 + `while`, streaming `for` (`file.lines`, `proc.lines`, `script.lines`), recursion, multicore `parallel N` | Whole-file static checking, inline `example` verification, static `cotl effects` audit, and `--dry-run --assume` dry runs | `cotl run` everyday scripts and multi-command project taskfiles |
 
 ### 3. Host-owned time and algebraic continuations (`keeps`)
 
@@ -58,7 +58,7 @@ In Python or Bash, a script sleeping for 15 minutes (`sleep 900`) ties up a live
 | Static syntax & name check before run | Keys only | Yes | No (line-by-line) | Partial (external linters) | **Yes (`cotl check --fix`)** |
 | Structural termination guarantee | Trivial | Yes | No | No | **Yes at Levels 1 & 2** |
 | Static side-effect manifest (`starts`/`writes`/`reads`) | N/A | No (host-dependent) | No | No | **Yes (`cotl effects`)** |
-| Zero-side-effect dry run with mocked inputs | N/A | No | Manual `$DRY_RUN` | Manual mocks | **Built in (`--dry --assume`, `cotl try`)** |
+| Zero-side-effect dry run with mocked inputs | N/A | No | Manual `$DRY_RUN` | Manual mocks | **Built in (`--dry-run --assume`, `cotl try`)** |
 | Zero shell word-splitting / quoting traps | Yes | Yes | No | Unless `shell=True` | **Yes (`shell_placeholder` error)** |
 | Built-in CLI parser & `--help` from signature | No | No | Manual `getopts` | `argparse` boilerplate | **Built in (`action main(...)`)** |
 | Durable mid-wait resume across host restarts | No | No | No | No | **Built in (`keeps` / `--state`)** |

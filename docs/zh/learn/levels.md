@@ -74,7 +74,7 @@ on deploy mode queue 5 when event.branch == "main" {
 
 | 任务类型 | 推荐方案 | 原因 |
 |---|---|---|
-| 构建、发布、备份、CI 与数据迁移脚本（`10–400` 行） | **`cotl run`（Level 3）** | 强类型命令行参数、无引号逃逸隐患、自动回收子进程与临时目录、支持 `cotl effects` 审计与 `--dry` 空跑。 |
+| 构建、发布、备份、CI 与数据迁移脚本（`10–400` 行） | **`cotl run`（Level 3）** | 强类型命令行参数、无引号逃逸隐患、自动回收子进程与临时目录、支持 `cotl effects` 审计与 `--dry-run` 空跑。 |
 | 仓库日常多命令任务集 | **`cotl run tasks.cotl`（Level 3）** | 直接替代把每行丢给 `sh` 的 `justfile` / `Makefile`，兼具跨文件复用、`example` 测试与 `parallel N` 并发。 |
 | 本机日志盯盘、定时任务与轻量 Webhook 响应守护 | **`cotl serve`（Level 2 + `keeps`）** | 单次事件处理结构性必停、原生支持 `held` 防抖与 `mode` 队列、重启后等待态不丢失。 |
 | 应用配置扩展、插件回调、热路径策略与 Agent 护栏 | **嵌入 `cotl`（Level 1 & 2）** | 直接替代内嵌 Lua 与 YAML 字符串模板：约 38 纳秒纯计算、零 `unsafe` 沙箱、单次触发必停，并在运行前静态看清全部副作用。 |

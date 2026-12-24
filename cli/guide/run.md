@@ -3,7 +3,8 @@
 `cotl run FILE [WORD ...]` runs a script: a file of cotl whose action `main` is done once,
 with the words of the command line as its arguments. The language is on the page of
 `cotl guide language`. This page is the host: what a script may read and use, how it gets its
-arguments, and how it ends. `cotl describe place run` says the same of each name, at length.
+arguments, and how it ends. `cotl describe place run` says the same of each name, at length,
+and `cotl describe action proc.run` of one.
 
 ```cotl file=greet.cotl
 #!/usr/bin/env -S cotl run
@@ -55,11 +56,18 @@ The words after the file become the arguments of the entry:
 - The words that are no options go, in their order, to the parameters that have no value yet,
   passing over those of type `bool`. A parameter of type `list` takes every word that is left,
   and gets one element each time its option is given.
-- A word is the text of a `text`, is read as a number for `int` and `num`, must be one of the
-  texts of a parameter written as `"a" | "b"`, and is read as JSON for `record`.
+- A word is the text of a `text`, is read as a number for `int` and `num`, as `90s` or `-5m` for
+  `duration`, as `2026-12-24T09:00:00Z` for `time` and as JSON for `record`, and must be one of
+  the texts of a parameter written as `"a" | "b"`.
 - After a word `--`, no word is an option, and that `--` itself is no word of the script. The
   word `-` alone and a number with a `-` before it, as `-4`, are no options either. `--help`
   prints the usage and ends with status 0.
+- A last parameter of type `words` takes the words that are left as they are: once the
+  parameters before it have their values, a word that begins with `-`, a `--` and a `--help`
+  are elements as any other. So a script hands its words on to a program:
+  `action test(args: words = []) { proc.run ["cargo", "test"] + args }`. Without `= []` it takes
+  one word at the least. The parameters before it have no value after `=`, and are no `bool` and
+  no `list`: `cotl check` warns of an action that no command line can start, `unfit_head`.
 - A word that fits nothing, and a parameter without `=` that got no value, end the script
   before it starts, with the usage and status 2.
 
@@ -67,8 +75,8 @@ Options of the tool stand before the file:
 
 ```text
 cotl run --trace FILE ...           # prints each call before it is done, as FILE:LINE: CALL
-cotl run --dry FILE ...             # works the run out and does nothing: prints each call that it would make
-cotl run --dry --assume proc.read='"v1.2"' --assume file.exists=true FILE ...
+cotl run --dry-run FILE ...         # works the run out and does nothing: prints each call that it would make
+cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ...
                                     # in a dry run an action gives none, or what --assume says for it;
                                     # a fact is read, or is what --assume says
 cotl try FILE:LINE                  # works out the action of that line, and does nothing
@@ -121,6 +129,7 @@ fact script.dir gives a text             # the folder that it lies in
 fact script.cwd gives a text             # the folder that the script was started in
 fact script.os gives "linux" or "macos"
 fact script.arch gives "x86_64" or "aarch64"
+fact script.tool gives a text            # the path of the cotl that runs the script
 fact script.terminal gives a bool        # whether the standard output is a terminal
 fact script.input gives a text           # the text of the standard input, to its end
 fact script.lines gives a stream of texts            # the lines of the standard input, each without its line end
@@ -130,13 +139,16 @@ fact file.exists(path) gives a bool
 fact file.is_dir(path) gives a bool
 fact file.read(path) gives a text        # fails with not_there where no file is there
 fact file.lines(path) gives a stream of texts        # the lines of a file, each without its line end
-fact file.list(path) gives a list of texts           # the names in a folder, in order
+fact file.list(path) gives a list of texts           # the names in a folder, in the order of sort;
+                                         # `file.list(p) ?? []` where the folder may not be there
 fact file.glob(pattern) gives a list of texts        # the paths that fit: * and ? within a name, ** through folders
-fact file.stat(path) gives a record with kind, size, modified and mode, or none
-                                         # kind is "file", "dir" or "link"; modified is a time; mode a text as "644"
+fact file.stat(path, follow) gives a record with kind, size, modified and mode, or none
+                                         # kind is "file", "dir" or "link"; modified is a time; mode a text as "644".
+                                         # with follow=true, what a link leads to at last, or none
 fact file.sha256(path) gives a text      # of the bytes of a file, as 64 hexadecimal digits
 fact proc.which(name) gives a text or none           # the path of the program that the name would start
-fact proc.lines(program) gives a stream of texts     # the lines that a started program writes, as it writes them
+fact proc.lines(program, idle) gives a stream of texts or none     # the lines that a started program writes, as it writes them;
+                                         # with idle=1s, none each time that no line came for so long
 ```
 
 ## Actions
@@ -144,9 +156,10 @@ fact proc.lines(program) gives a stream of texts     # the lines that a started 
 The first argument is written without its name. One in square brackets may be left out.
 
 ```text
-action proc.run command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [output=] [to=] [append=] [errors=]
-action proc.read command [folder=] [mask=] [env=] [input=] [pipe=] [ok=] [within=] [errors=] [raw=]
-action proc.start command [folder=] [mask=] [env=] [input=] [pipe=] [output=] [to=] [append=] [errors=] [stay=]
+action proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
+action proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=] [raw=]
+action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=] [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
+action proc.write program [text=] [close=] [within=]
 action proc.wait program [ok=] [within=]
 action proc.stop program [within=] [signal=]
 action file.write path text= [append=] [mode=]
@@ -172,31 +185,55 @@ action script.fail [message] [status=]
   what it writes is seen as it writes it. It gives `{exit_status}`.
 - `proc.read` does the same and gives what the program wrote to its standard output, as a
   text without the line ends at its end; `raw=true` keeps them.
+- `output="keep"` and `errors="keep"` of a `proc.run` put what the program wrote into what the
+  step gives, beside the status, and show it nowhere:
+  `proc.run cmd output="keep" errors="keep" ok=[0, 1] as r` gives
+  `{exit_status, output, errors}`, two texts without the line ends at their end. A step that
+  fails has them in `failed.result` under the same names, up to there. A `proc.read` takes
+  `errors="keep"` too: it gives the output alone, and a failure has the errors. Where no `else`
+  takes that failure and the run ends by it, the kept errors are written on the standard error
+  before the line of the failure.
 - `proc.start` starts a program and does not wait. The program is ended when the run ends:
   `stay=true` leaves it behind. It gives a started program, a record with its `pid`, for
-  `proc.wait`, `proc.stop` and `proc.lines`. The program leads a group of processes of its own,
+  `proc.write`, `proc.wait`, `proc.stop` and `proc.lines`. The program leads a group of processes of its own,
   and what it starts is in that group unless it leaves it. With `output="read"` its lines are
   taken with `for line in proc.lines(p) { }`.
   After a `for` that ended early nothing takes its lines any more, and the program waits at
   its write once the system holds no more for it: stop it then, or give a program that is to
   write on a file, with `to=`.
+- `for line in proc.lines(p, idle=1s) { }` is given `none` each time that it has waited so long
+  and no whole line has come, so its steps can look at the time, or `break`. A line of which a
+  part has come is given once it is whole.
+- With `input_open=true` the standard input of a started program stays open, and
+  `proc.write p text=t` writes to it, with no line end behind the text. `close=true` closes it,
+  with a text or without one. `proc.wait` and `proc.stop` close it first, so
+  `proc.start ["sort"] input_open=true to=log as p`, then `proc.write p text=t`, then
+  `proc.wait p` is a whole script. A program that has ended or reads no more fails the step
+  with `io`, and a text that it does not read is waited for, up to `within`. Take what it
+  writes between two writes, or give it a file: where the program waits for a reader and the
+  run for the program, neither goes on.
 - `folder` is where the program starts, and a program that is named by a path which is not
   whole, as `./build.sh`, is taken from there, as after a `cd`. `mask` is the mask of the
-  step for the files that are made, a text as `"077"`, as after a `umask`: the file of `to`
-  and what the programs make. No step sets one for the steps after it. `env` is a record of variables beside the script's; `none` takes one
-  away. `input` is a text for its standard input. `pipe` is a list of commands that follow,
-  each reading what the one before it wrote.
+  step for the files that are made, a text as `"077"`, as after a `umask`: the files of
+  `to` and `errors_to` and what the programs make. No step sets one for the steps after it.
+  `env` is a record of variables beside the script's; `none` takes one away, and
+  `inherit_env=false` gives the program those of `env` alone. `input` is a text for its standard
+  input, and `from` a file for it, of any size and of any bytes. `pipe` is a list of commands
+  that follow, each reading what the one before it wrote.
 - `ok` is a list of statuses that are no failure, `[0]` without it. `within` is a duration,
   the longest that the step waits. A `proc.wait` that takes longer fails with `late`, and the
   program runs on: `proc.wait p within=0s` asks whether it still runs.
-- `output` is `"show"` or `"drop"`; `errors` is `"show"`, `"drop"` or `"output"`, which puts
+- `output` is `"show"`, `"drop"` or `"keep"`; `errors` is `"show"`, `"drop"`, `"keep"` or `"output"`, which puts
   the standard error with the standard output. With `pipe`, that is where the output of the
   step goes, after its last program, and the errors of no program go into the pipe.
   `errors="pipe"` sends them there: what each program before the last writes to its standard
   error goes into the program after it, with its output, so a shell's `a 2>&1 | b` is
-  `proc.run ["a"] pipe=[["b"]] errors="pipe"`. `to` is a file for the standard output, added to
-  with `append=true`. Its path is the script's, taken from `script.cwd` whatever `folder`
-  says.
+  `proc.run ["a"] pipe=[["b"]] errors="pipe"`. `to` is a file for the standard output and
+  `errors_to` one for the standard error, both added to with `append=true`; for one file of
+  both, write `to=log errors="output"`. The paths of `from`, `to` and `errors_to` are the
+  script's, taken from `script.cwd` whatever `folder` says.
+- One place for each: a step with `input` and `from`, with `output` and `to`, or with `errors`
+  and `errors_to`, fails with `bad_arguments`.
 - `proc.stop` sends `"TERM"`, or the `signal` that is named, to the group of the started
   program, waits for the program and for every process that is left in its group, and sends
   `"KILL"` after `within`, 5 s without it. Where the system does not let the host signal the
@@ -205,13 +242,16 @@ action script.fail [message] [status=]
 A step of a program fails with one of these codes, which `failed.code` is in its `else`:
 
 ```text
-exit          the status is not in ok; failed.result is {exit_status}, and for proc.read also output
-signal        a signal ended the program; failed.result is {signal}
+exit          the status is not in ok; failed.result is {exit_status}, with output for proc.read, and
+              with what was kept, output or errors
+signal        a signal ended the program; failed.result is {signal}, and the same texts
 late          the step took longer than its within
 no_program    the program was not found, or could not be started, as in a folder that is not there;
               for a program that is not there failed.result is {exit_status: 127}, as a shell ends
-not_text      what proc.read took is not UTF-8
-io            the system refused something else, as a file of to= that cannot be made
+no_file       the file of from= is not there; nothing was started
+not_text      what proc.read took, or output="keep", is not UTF-8; in kept errors such a byte is U+FFFD
+io            the system refused something else, as a file of to= that cannot be made, or a
+              proc.write to a program that has ended
 ```
 
 A command whose program is a shell with `-c` and a text with values in it is an error when the
@@ -224,7 +264,10 @@ code. Hand the value over as an argument of its own,
 - `file.write` makes a file hold a text, and no reader sees half of it. `mode` is a text as
   `"755"`, and the file has it before it holds the text.
 - `to` of `file.copy` and `file.move` is the path itself, and never a folder to put it in. A
-  file that is there is replaced, and a folder is copied with what it holds.
+  file that is there is replaced, and a folder is copied with what it holds. `file.copy`
+  follows a link that it is given, and `file.move` moves the link. A file is not copied or
+  moved onto itself, nor a folder copied to a path in itself: each fails with `io`, and
+  nothing is changed.
 - `file.remove` of what is not there is no failure. A folder that holds something needs
   `recursive=true`. `file.mkdir` makes the folders above as well, and with `mode`, as
   `"700"`, a folder that it makes has that mode, and one that it makes above has no more. A
@@ -248,12 +291,12 @@ io            the system refused something else
 
 In a call for each element with `concurrent N` or `parallel N`, the programs write to the
 terminal as they run, so their lines may stand mixed, and none of them has a standard input
-unless `input=` gives it one. `proc.read`, or `to=` with a file for each, keeps what they
+unless `input=` or `from=` gives it one. `proc.read`, or `to=` with a file for each, keeps what they
 write apart. A run has 64 uses going on at most.
 
 With `parallel`, a use of an action of the file is done on a thread of its own. Such an action
-reaches none of `script.input`, `script.lines`, `proc.start`, `proc.wait`, `proc.stop` and
-`proc.lines`: hand the use what it needs as an argument, or say `concurrent`.
+reaches none of `script.input`, `script.lines`, `proc.start`, `proc.write`, `proc.wait`,
+`proc.stop` and `proc.lines`: hand the use what it needs as an argument, or say `concurrent`.
 
 ## Three scripts
 

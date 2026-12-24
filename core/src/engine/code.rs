@@ -287,6 +287,7 @@ impl Op {
                 | UnlessNone
                 | MakeList
                 | TextDone
+                | Fits
                 | CallFn
                 | CallFn1
                 | CallFn2

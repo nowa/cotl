@@ -5,7 +5,7 @@ weight: 20
 description: "Side-by-side translation guide for rewriting POSIX shell scripts, embedded Lua configs and plugins, justfiles, and glue Python scripts in cotl."
 ---
 
-Nothing translates a script mechanically: read the old script or plugin, write the `cotl` file, check it with `cotl check` and `cotl effects`, dry-run it with `cotl run --dry --assume` or `cotl try`, and compare outputs.
+Nothing translates a script mechanically: read the old script or plugin, write the `cotl` file, check it with `cotl check` and `cotl effects`, dry-run it with `cotl run --dry-run --assume` or `cotl try`, and compare outputs.
 
 ## What changes at the root
 

@@ -11,14 +11,14 @@
 //! | `host` | `message`, and `file` and `line` where it is of a rule | Something of the host itself: why it did not start, what it passed over or refused, what it could not write. |
 //! | `rule` | `file`, `line`, `rule` | With `--trace`: a run of the rule begins, or with `goes_on` a run that waited goes on. |
 //! | `call` | `file`, `line`, `call` | With `--trace`: a call, before it is done. |
-//! | `run` | `file`, `line`, `event`, `ended`, `code`, `message` | A run that ended as failed and a condition that failed, with `ended` as `failed`; and a run that waited and is let go, with `ended` as `let go`. |
+//! | `run` | `file`, `line`, `event`, `ended`, `code`, `message`, `errors` | A run that ended as failed and a condition that failed, with `ended` as `failed`; and a run that waited and is let go, with `ended` as `let go`. |
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cotl_core::{Ahead, Finding, Limits, Record, Value, Work, function_named};
 
-use crate::script::{shown, tell};
+use crate::script::{shown, tell, tell_errors};
 
 static JSON: AtomicBool = AtomicBool::new(false);
 
@@ -80,14 +80,13 @@ fn object(kind: &str, fields: Vec<(&str, Value)>) -> String {
     }
 }
 
-/// Something of the host itself. `line` is the line for a person, which begins with
-/// the name of the tool: the message of the object is what follows that name.
-pub(crate) fn host(line: &str) {
+/// Something of the host itself. The line for a person begins with the name of the
+/// tool, and the object has the message alone.
+pub(crate) fn host(message: &str) {
     if is_json() {
-        let message = line.strip_prefix("cotl serve: ").unwrap_or(line);
         say(&object("host", vec![("message", Value::text(message))]));
     } else {
-        say(line);
+        say(&format!("cotl serve: {message}"));
     }
 }
 
@@ -98,6 +97,23 @@ pub(crate) fn finding(file: &str, finding: &Finding) {
     } else {
         say(&shown(file, finding));
     }
+}
+
+/// The most bytes of kept errors that an object of `--json` holds: a line that would be
+/// longer than a text may be is not said at all.
+const ERRORS: usize = 64 << 10;
+
+/// The errors that a step kept and that nobody took (RFC 0018, "The pack proc"), where
+/// the host is about to say that the run failed. For a person they are written here, as
+/// the programs wrote them. An object of `--json` has them as a field, so that the
+/// standard error stays lines of JSON: this is its value, the end of a long text.
+pub(crate) fn errors(errors: &str) -> Option<Value> {
+    if !is_json() {
+        tell_errors(errors);
+        return None;
+    }
+    let from = errors.ceil_char_boundary(errors.len().saturating_sub(ERRORS));
+    Some(Value::text(&errors[from..]))
 }
 
 /// Something at a line of a file, or of the file where no line is known. For a

@@ -2,10 +2,12 @@ vim9script
 # What `check.py` beside this file asks of a Vim that has the folder `vim/` on its
 # path:
 #
-#   vim -N -u NONE -i NONE -n --not-a-term -T dumb --cmd 'set runtimepath^=FOLDER' \
-#     --cmd 'let g:list = "LIST" | let g:said = "OUT"' -S vim.vim
-#   vim -N -u NONE -i NONE -n --not-a-term -T dumb --cmd 'set runtimepath^=FOLDER' \
-#     --cmd 'let g:folder = "FOLDER" | let g:kept = "OUT"' -S vim.vim
+#   vim -N -u NONE -i NONE -n --not-a-term -T dumb \
+#     --cmd "let &runtimepath = 'FOLDER,' . &runtimepath" \
+#     --cmd "let g:list = 'LIST' | let g:said = 'OUT'" -S vim.vim
+#   vim -N -u NONE -i NONE -n --not-a-term -T dumb \
+#     --cmd "let &runtimepath = 'FOLDER,' . &runtimepath" \
+#     --cmd "let g:folder = 'FOLDER' | let g:kept = 'OUT'" -S vim.vim
 #
 # With a list, it says of each file of the list what the syntax of Vim takes its
 # bytes for, as `vim.lua` has Neovim say it, and in the same lines: a line with the
@@ -14,9 +16,12 @@ vim9script
 #
 # With a folder, it says, a line for each, what Vim does with the files that the
 # check has put there: the type that it takes each for, how a comment is written,
-# how a comment that is too long is broken, and what the command of the package
-# `comment` makes of a line. The check knows what each line is to be, but for the
-# first, which is the version of the Vim.
+# how a comment that is too long is broken, what the command of the package
+# `comment` makes of a line, and what a level is: in a file of cotl, in the same
+# buffer once it is of another type, and where the levels are to be left alone,
+# for cotl or for every type.
+# The check knows what each line is to be, but for the first, which is the
+# version of the Vim.
 #
 # The check starts Vim with no locale, where it takes a file for Latin-1. A file of
 # cotl is UTF-8, and so is the Vim of who writes one.
@@ -54,6 +59,12 @@ def Said(list: string, into: string)
   writefile(out, into)
 enddef
 
+# The settings of the buffer that say what a level is.
+def Level(): string
+  return printf('%s shiftwidth=%d softtabstop=%d',
+    &expandtab ? 'expandtab' : 'noexpandtab', &shiftwidth, &softtabstop)
+enddef
+
 def Kept(folder: string, into: string)
   var out: list<string> = [printf('version: %d.%d.%d', v:version / 100, v:version % 100, v:versionlong % 10000)]
   filetype plugin on
@@ -76,6 +87,22 @@ def Kept(folder: string, into: string)
   out->add('gcc: ' .. getline(2))
   normal gcc
   out->add('gcc again: ' .. getline(2))
+  silent edit!
+  execute 'silent edit ' .. fnameescape(folder .. '/lib.cotl')
+  out->add('level: ' .. Level())
+  &l:filetype = 'text'
+  out->add('level of another type: ' .. Level())
+  g:cotl_recommended_style = 0
+  execute 'silent edit ' .. fnameescape(folder .. '/user.cotl')
+  out->add('level left alone: ' .. Level())
+  # The variable of every type, and the one of cotl before it.
+  unlet g:cotl_recommended_style
+  g:filetype_recommended_style = 0
+  execute 'silent edit ' .. fnameescape(folder .. '/wrong.cotl')
+  out->add('level left alone for every type: ' .. Level())
+  g:cotl_recommended_style = 1
+  execute 'silent edit ' .. fnameescape(folder .. '/loose.cotl')
+  out->add('level of cotl all the same: ' .. Level())
   writefile(out, into)
 enddef
 

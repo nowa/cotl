@@ -8,12 +8,12 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::mpsc::{self, TryRecvError};
 
-use cotl_core::{Code, Files, Finding, Host, SaidPlace, Used};
+use cotl_core::{Code, Files, Finding, Host, SaidPlace, UseError, Used};
 use cotl_lsp::{Frame, Server, Tool};
 use cotl_run::{Disk, Told};
 
 use crate::args::{Failed, Word, Words};
-use crate::{RUN, SERVE, host_of, host_said_by};
+use crate::{RUN, SERVE, Unbuilt, host_of, host_said_by, tell};
 
 /// The tool as the server sees it: the files of the disk, and the places that the
 /// first line of a file may say.
@@ -80,13 +80,24 @@ impl OfDisk {
         packs: &[String],
         place: Option<&str>,
         lines: Option<&str>,
-    ) -> Result<Rc<Host>, String> {
+    ) -> Result<Rc<Host>, Unbuilt> {
         let place_of_file = place.filter(|place| *place != RUN && *place != SERVE);
         if !packs.is_empty() || place_of_file.is_some() {
             // The files that the line names are read as any file that a document
             // names is.
-            for path in packs.iter().map(String::as_str).chain(place_of_file) {
-                is_read(Path::new(path), NAMED).map_err(|why| format!("cotl: {path}: {why}"))?;
+            for path in packs {
+                let unread = |why| Unbuilt::Pack {
+                    path: path.clone(),
+                    why,
+                };
+                is_read(Path::new(path), NAMED).map_err(unread)?;
+            }
+            if let Some(path) = place_of_file {
+                let unread = |why| Unbuilt::Place {
+                    path: path.to_owned(),
+                    why,
+                };
+                is_read(Path::new(path), NAMED).map_err(unread)?;
             }
             return host_of(packs, place, lines).map(Rc::new);
         }
@@ -110,10 +121,10 @@ impl OfDisk {
 
 impl Files for OfDisk {
     /// A file of the disk, found as [`Disk`] finds it, and read as the server reads.
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let wanted = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
         let bytes = bytes_of(&wanted, NAMED)?;
-        let text = String::from_utf8(bytes).map_err(|_| "the file is not UTF-8".to_owned())?;
+        let text = String::from_utf8(bytes).map_err(|_| "the file is not UTF-8")?;
         let name = Disk::known_as(&wanted);
         Ok(Used { name, text })
     }
@@ -226,14 +237,14 @@ pub(crate) fn lsp(arguments: &[String]) -> Result<ExitCode, Failed> {
         let said = match frame {
             Frame::Body(body) => server.take(&body),
             Frame::TooLong(length) => {
-                eprintln!(
+                tell(format_args!(
                     "cotl lsp: a message of {length} bytes was dropped: the most that is read is {}",
                     cotl_lsp::MOST
-                );
+                ));
                 Vec::new()
             }
             Frame::NoLength => {
-                eprintln!("cotl lsp: a header without `Content-Length` was passed over");
+                tell("cotl lsp: a header without `Content-Length` was passed over");
                 Vec::new()
             }
         };
@@ -281,8 +292,8 @@ mod tests {
         let from = from.to_str().expect("a path of UTF-8");
         let mut used = |path: &str| tool.used(from, path).map(|used| used.text);
         assert_eq!(used("five.cotl"), Ok("12345".to_owned()));
-        assert_eq!(used("zero"), Err("it is no file".to_owned()));
-        assert_eq!(used("below"), Err("it is no file".to_owned()));
+        assert_eq!(used("zero"), Err("it is no file".into()));
+        assert_eq!(used("below"), Err("it is no file".into()));
         // The entries: no more than are asked for, a link to a folder as no folder,
         // and a name that is not UTF-8 as an entry all the same.
         std::os::unix::fs::symlink(folder.join("below"), folder.join("link")).expect("a link");

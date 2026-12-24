@@ -9,7 +9,7 @@ Left out is what the two families read differently by design: a repetition of
 something that may match nothing, `$`, which Python also takes before a last line end,
 and what Python writes otherwise or does not have.
 
-    python3 cotl/core/tests/patterns.py > cotl/core/tests/patterns.jsonl
+    python3 core/tests/patterns.py > core/tests/patterns.jsonl
 """
 
 import json
@@ -22,7 +22,11 @@ LETTERS = "abc"
 
 
 def atom(depth):
-    """A thing that takes one character or more, and whether it may match nothing."""
+    """Make one atom of a pattern, and tell whether it may match nothing.
+
+    An atom is a character, a class, an anchor or a group. Groups lie in one another
+    three deep at the most.
+    """
     choice = random.random()
     if choice < 0.40:
         return random.choice(LETTERS), False
@@ -42,6 +46,10 @@ def atom(depth):
 
 
 def piece(depth):
+    """Make an atom, repeated or not, and tell whether it may match nothing.
+
+    An atom that may match nothing is not repeated.
+    """
     text, empty = atom(depth)
     choice = random.random()
     if empty or choice < 0.55:
@@ -54,39 +62,48 @@ def piece(depth):
 
 
 def sequence(depth):
+    """Make pieces one after another, and tell whether they may match nothing."""
     pieces = [piece(depth) for _ in range(random.choice([1, 1, 2, 2, 3, 4]))]
     return "".join(text for text, _ in pieces), all(empty for _, empty in pieces)
 
 
 def alternatives(depth):
+    """Make sequences as alternatives, and tell whether one may match nothing."""
     parts = [sequence(depth) for _ in range(random.choice([1, 1, 1, 2, 2, 3]))]
     return "|".join(text for text, _ in parts), any(empty for _, empty in parts)
 
 
 def text():
+    """Make a text of eleven characters at the most to look for a pattern in."""
     letters = "aabbc1 A\n"
     return "".join(random.choice(letters) for _ in range(random.randrange(0, 12)))
 
 
-seen = set()
-while len(seen) < 3000:
-    pattern, empty = alternatives(0)
-    if random.random() < 0.1:
-        pattern = "(?i)" + pattern
-    subject = text()
-    if (pattern, subject) in seen:
-        continue
-    seen.add((pattern, subject))
-    compiled = re.compile(pattern)
-    found = compiled.search(subject)
-    case = {"pattern": pattern, "text": subject, "first": None}
-    if found:
-        spans = [found.span()] + [
-            found.span(number) for number in range(1, compiled.groups + 1)
-        ]
-        case["first"] = [None if span == (-1, -1) else list(span) for span in spans]
-    # Every match, where no match is empty: the two families step past an empty one
-    # in two ways.
-    if not empty:
-        case["all"] = [list(each.span()) for each in compiled.finditer(subject)]
-    print(json.dumps(case))
+def main():
+    """Print 3000 cases as lines of JSON: a pattern, a text and what `re` finds."""
+    seen = set()
+    while len(seen) < 3000:
+        pattern, empty = alternatives(0)
+        if random.random() < 0.1:
+            pattern = "(?i)" + pattern
+        subject = text()
+        if (pattern, subject) in seen:
+            continue
+        seen.add((pattern, subject))
+        compiled = re.compile(pattern)
+        found = compiled.search(subject)
+        case = {"pattern": pattern, "text": subject, "first": None}
+        if found:
+            spans = [found.span()] + [
+                found.span(number) for number in range(1, compiled.groups + 1)
+            ]
+            case["first"] = [None if span == (-1, -1) else list(span) for span in spans]
+        # Every match, where no match is empty: the two families step past an empty one
+        # in two ways.
+        if not empty:
+            case["all"] = [list(each.span()) for each in compiled.finditer(subject)]
+        print(json.dumps(case))
+
+
+if __name__ == "__main__":
+    main()

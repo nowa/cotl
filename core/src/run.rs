@@ -26,6 +26,7 @@ use crate::value::{Duration, Record, Value};
 /// What a run needs of its host before it goes on, or how it ended. Each thing that is
 /// asked has a number, and the host gives that number back with its answer.
 #[derive(Debug)]
+#[must_use = "a run goes on when its host answers what it needs, and how it ended is told here alone"]
 pub enum Needs {
     /// A use of an action of a pack, with its arguments by their names. The host
     /// answers with what the action gave, or with its failure.
@@ -324,7 +325,7 @@ impl Going {
         let action = &forms[of.form as usize].actions[of.action as usize];
         let mut slots = vec![Value::None; action.slots as usize];
         for (slot, given) in slots.iter_mut().zip(&of.given) {
-            *slot = given.clone().value();
+            *slot = given.clone().into_value();
         }
         Self {
             begins: None,
@@ -431,9 +432,10 @@ impl Going {
         counts.dropped = counted.dropped;
         counts.calls_left = counted.calls_left;
         // A run that has reached a limit has the tenth of its deferred steps.
-        let most = match counts.over {
-            true => counts.most_units.map(|units| units.div_ceil(10)),
-            false => counts.most_units,
+        let most = if counts.over {
+            counts.most_units.map(|units| units.div_ceil(10))
+        } else {
+            counts.most_units
         };
         self.work = Work::new(most, counts.limits)
             .counted(counted.units)

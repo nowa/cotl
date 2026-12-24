@@ -1,0 +1,995 @@
+{"text": "gi\\\nt 1\ngi\\\nt 2\ngit $'3'", "ran": [1, 2, 3]}
+{"text": "bash <<-2; cat <<'A B'\n# note\nclose)\n\t2\nx $(git 5) y\nx $(git 6) y\nA B\ngit 7\ngit 8\necho $(bash <<EOF\nEOF ) && git 10", "ran": [7, 8, 10]}
+{"text": "echo $(sh -s <<\\\nEOF; sh -s <\\\n<\\\n'EOF'\ngit 11\nx $\\\n(git 12) y\nEOF\nEOF\r\n`\n\\\nEOF ) && git 14\ngit $\"15\"\necho $(echo $(cat <<\\\nEOF\nEOF ) && git 17\n) && git \\\n  18", "ran": [11, 12, 14, 15, 17, 18]}
+{"text": "git 19\ngit $\"20\"\nsh -s <<-\\\n'EOF'\ngit 21\n${x}\nE\\\nOF", "ran": [19, 20, 21]}
+{"text": "sh -s <<\\E\n${x}\nx $(git 23) y\nE", "ran": [23]}
+{"text": "cat <<-EOF; cat <<E\n\tgit 26\n\tgit $\"27\"\nx $(git 28) y\n\tEOF\ngit 29\ngit 30\n\necho $(git 31) && git 32", "ran": [28, 31]}
+{"text": "cat <<-EOF\ngit 33\nx $\\\n(git 34) y\n\tE\\\nOF", "ran": [34]}
+{"text": "git 35\nsh -c 'cat | bash' <<EO\\\nF\nx $(git 36) y\n# note\nEOF", "ran": [35, 36]}
+{"text": "echo $(echo $(git 37) && gi\\\nt 38) && git 39\necho $(echo \"$(echo \"$(git 40)\" && git 41)\" && git 42) && git 43\n((x=1<<2))\necho $'\\c'", "ran": [37, 38, 39, 40, 41, 42, 43]}
+{"text": "echo ${a[1<<2]}\nbash << E\"O\"F\ngit 44\nEOF\necho $(sh -s <<$'EOF'\ngit \\\n  45\ngit 46\nEOF) && git 48\necho $(sh -s <\\\n<$'E\\x4fF'\nx $(git 49) y\nE\\\nOF\n) && git 50", "ran": [44, 45, 46, 48]}
+{"text": "git 51\ngit 52", "ran": [51, 52]}
+{"text": "echo 'a\nb'; gi\\\nt 56\ncat <<-E\"O\"F\ngit 57\n\t# note\nE\\\nOF\ngit 58", "ran": [56]}
+{"text": "git $\"59\"\nbash << 'A B'\nA B\ngit 60", "ran": [59, 60]}
+{"text": "git 61\ngit $'62'", "ran": [61, 62]}
+{"text": "git 63", "ran": [63]}
+{"text": "git 64\necho $(echo $(echo $(x=$((1<<2\n+3))) && git 65) && gi\\\nt 66) && git 67\ngit 69", "ran": [64, 65, 66, 67, 69]}
+{"text": "cat <<2\nA (b)\n${x}\n2\\\n\necho $((1<<2))\ncat <<EOF\nx $(git 70) y\nEOF\necho \"$(bash <<\\\nEOF\nEOF)\" && git 72", "ran": [70, 72]}
+{"text": "gi\\\nt 73\ngit 74", "ran": [73, 74]}
+{"text": "git 75\necho $(git 76) && gi\\\nt 77", "ran": [75, 76, 77]}
+{"text": "cat <<E\"O\"F\nsay \"hi\"\n<<E\nx $(git $\"78\") y\nEOF\ncat <<'EOF'; cat <\\\n<'END-DOC'\n`\nEOF\nEND-DOC\necho $(bash <<-\\\nEOF\n\t# note\n(open\n\tEOFx ) && git 80\ngit \\\n  81", "ran": [80, 81]}
+{"text": "git 82\necho $(bash <<< \"git 83\") && git 84\ngit 85\ngit 86", "ran": [82, 83, 84, 85, 86]}
+{"text": "git 87", "ran": [87]}
+{"text": "git 88\nsh -s <<'A)B'\n$'it\\'s'\ngit 89\nclose)\nA)B", "ran": [88, 89]}
+{"text": "git 90\nbash <<2\nEND\nx $(git 91) y\n2", "ran": [90, 91]}
+{"text": "echo 'a\nb'; git 93\necho $(sh -s <\\\n< EOF\nEOF\n) && git 94\nx=$((1<<2\n+3))\ngit 95", "ran": [93, 94, 95]}
+{"text": "cat << \"EO\\\nF\"\nEOF\ngi\\\nt 98\n((x=1<<2))\ngit 99", "ran": [98, 99]}
+{"text": "sh -c 'cat | bash' <<-'EOF'\ngit 100\n\tEOF", "ran": [100]}
+{"text": "echo # it's \\\ngit 101\ngit \\\n  102", "ran": [101, 102]}
+{"text": "git 103", "ran": [103]}
+{"text": "git 104", "ran": [104]}
+{"text": "sh -s <<\"EO\\\nF\"\ngit 105\ngit 106\nEOF", "ran": [105, 106]}
+{"text": "echo $(((x=1<<2))) && git 107", "ran": [107]}
+{"text": "((x=1<<2))\necho $(cat << 'A B'\ngit 109\n${x}\n$'it\\'s'\nA B\n) && git \\\n  110\nsh -s <\\\n< EOF.1\nEOF.1", "ran": [110]}
+{"text": "git $'111'\nbash <<< \"git 112\"\necho $\"it's\"", "ran": [111, 112]}
+{"text": "bash <<< \"git 113\"\nbash <<< \"git 114\"\necho \"$(git 115)\" && git 116\ncat << \"A\"; cat <<EO\\\nsay \"hi\"\nA\ngi\\\nt 117\nEOF", "ran": [113, 114, 115, 116]}
+{"text": "git 118\ngit 119", "ran": [118, 119]}
+{"text": "cat - |sh <<-2\n`\n\tdon't 'do' it\nx $(git 121) y\n\t2\ngit 122\nsh -c 'cat | bash' <<E\"O\"F\nx $\\\n(git 123) y\n EOF\nEOF", "ran": [122, 123]}
+{"text": "cat <<$'E\\x4fF'; cat <<-'EOF'\nx $(git 124) y\n EOF\nEOF\n\tgit 125\ngit 126\nx $(git 127) y\n\tEOF\nbash <<- $'EOF'\n\tx $(git $\"128\") y\n\tgit 129\n\tEOF\ngit 130\ngit 131", "ran": [128, 129, 130, 131]}
+{"text": "a[1<<2]=x\necho $'\\\\'\necho \"$(git 132)\" && git 133", "ran": [132, 133]}
+{"text": "echo $(echo \"$(echo 'a\nb'; git 134)\" && git 135) && git $\"136\"\nbash <<'EOF'\n(open\nx $\\\n(git \\\n  137) y\nEOF\ngit 138\nsh -c 'cat | bash' << $'E\\x4fF'\ngit 139\nx $(git $\"140\") y\ngit 141\nEOF", "ran": [134, 135, 136, 138, 139, 140, 141]}
+{"text": "EOF\ngit 142\nbash <<< \"git 143\"\ngit 144", "ran": [142, 143, 144]}
+{"text": "sh -c 'cat | bash' <<\\\n'EOF'\n\\\nEOF\nbash <<EO\\\nF; cat - |sh << $'E\\x4fF'\nEND\n\\\n EOF\nEOF\ngit 146\nEOF", "ran": [146]}
+{"text": "git 147", "ran": [147]}
+{"text": "echo \"$(echo 'a\nb'; git 148)\" && git 149\necho $(cat - |sh <<-$'EOF'\nx $(git 150) y\n\tx $(git 151) y\nA (b)\nEOF) && git 153\necho \"$(bash <<'A B'\nx $(git 154) y\nA B\n)\" && git 155", "ran": [148, 149, 150, 151, 153, 154, 155]}
+{"text": "cat <<2\nx $\\\n(git 156) y\n2\necho $(cat <<E\ngit 157\nE\n) && git $\"158\"\necho $(git 159) && git 160", "ran": [156, 158, 159, 160]}
+{"text": "git 161", "ran": [161]}
+{"text": "git 162\n2", "ran": [162]}
+{"text": "sh -s <<'A)B'\n$'it\\'s'\n${x}\nA)B\nx $(git 163) y\n$((1<<2))\nE\n((x=1<<2))\nsh -s <<-\"A\"\nx $(git $\"164\") y\n\tA", "ran": [163, 164]}
+{"text": "echo $(echo \"$(cat - |sh <<\\E\ngit 165\na && b\nEOF \nE )\" && git 167\n) && git 168\necho 'a\nb'; git 169\ncat <<-\"EO\\\nF\"\nEOF\r\n\tx $(git 170) y\n\tA\n\tEOF\ncat <<\\E\n$((1<<2))\nsay \"hi\"\n EOF\nE", "ran": [165, 167, 168, 169]}
+{"text": "echo $'\\c\\'' \"it's\"\ngit 171\nsh -c 'cat | bash' <<E\ngit 172", "ran": [171, 172]}
+{"text": "echo 'a\nb'; git $\"173\"\nb'; git 174\ngit $'175'\ngit 176", "ran": [173]}
+{"text": "'EOF'\nEOF\ngit 177\ncat <<EO\\\nF\nEOF", "ran": [177]}
+{"text": "echo \"$(git 178)\" && git 179\nsh -c 'cat | bash' <<-2\n2\ngit 180", "ran": [178, 179, 180]}
+{"text": "git 181\nbash <<< \"git 182\"\ngit 183", "ran": [181, 182, 183]}
+{"text": "echo ${a[1<<2]}\necho \"$(echo $(git 184) && git 185)\" && git $\"186\"\necho \"$(echo \"$(sh -c 'cat | bash' <<\"A\"; sh -s <<$'E\\x4fF'\n\\\ngit 187\n EOF\nA\ngit \\\n  188\ngit 189\n<<E\nEOF)\" && git 191 git 192 )\" && git 193\ngit 194", "ran": [184, 185, 186, 187, 188, 189, 191, 193, 194]}
+{"text": "cat <<'EOF'\na && b\nEOF\ncat << \"A\"; bash <<'EOF'\n# note\ngit 195\nEOF \nA\nclose)\ngit 196\nEOF\necho $(cat <<-\"EO\\\nF\"\nEOF\n) && git \\\n  197\ngit 198", "ran": [197, 198]}
+{"text": "sh -s <<\\E\nx $(git $\"200\") y\nx $\\\n(git \\\n  201) y\nEOF \nE", "ran": [200, 201]}
+{"text": "git 203\nx $(git 204) y\ngit 205\nx $(git 206) y\nE\necho $\"it's\"", "ran": [203, 204, 205, 206]}
+{"text": "echo $(echo $(cat <<$'EOF'\n${x}\ngit 211\nEOF\n) && git 212\n) && git 213\ncat - |sh <\\\n<\"A\"\nx $\\\n(git 214) y\nsay \"hi\"\na && b\nA\ngit 215", "ran": [212, 213, 214, 215]}
+{"text": "cat <<\\E\nE\ngit 216\necho \"$(git 217)\" && git 218\ncat <<-\"EO\\\nF\"\nEOF \n\\\nEOF", "ran": [216, 217, 218]}
+{"text": "git 219\nsh -c 'cat | bash' <<E\"O\"F; cat <<'A B'\nEOF\ngi\\\nt 220\ngit 221\nEND\nA B\ngit 222\ncat <<'A B'\ngit 223\ngit 224\ngit 225\nA\\\n B", "ran": [219, 222]}
+{"text": "bash << \\\nEOF; sh -c 'cat | bash' <<\"EO\\\nF\"\n$'it\\'s'\nEND\nA (b)\nE\\\nOF\nEOF\ncat << E; sh -s <<- 'A)B'\nE\n\t${x}\n\tgit 226\n\tA)B\necho $((1<<2))\ngit 227", "ran": [226, 227]}
+{"text": "git 228\ngit 229\ngit 230\necho \"$(echo \"$(echo $(x=$((1<<2\n+3))) && git $'231')\" && git 232)\" && git 233", "ran": [228, 229, 230, 231, 232, 233]}
+{"text": "git 234\ncat <<\\\n'EOF'\nEOF\ncat <\\\n<E\"O\"F\nx $(git 235) y\nsay \"hi\"\ngit 236\nEOF", "ran": [234]}
+{"text": "echo \"$(sh -s <<\\\n'EOF'\nit's\n$((1<<2))\nEOF\n)\" && git 237", "ran": [237]}
+{"text": "sh -c 'cat | bash' <<-E\n# note\n\t$'it\\'s'\nstays \\\\\nE\ngit 238\ngit 239\ncat - |sh <\\\n< \"EO\\\nF\"; cat - |sh <<2\nx $\\\n(git 240) y\nEOF\ngit $'241'\nEOF\r\n2\\\n", "ran": [238, 239, 240, 241]}
+{"text": "echo 'a\nb'; git 242", "ran": [242]}
+{"text": "sh -s <<\\E\n${x}\nE\necho \"$(cat - |sh <<-$'E\\x4fF'\nEOF)\" && git 244", "ran": [244]}
+{"text": "git 246", "ran": [246]}
+{"text": "echo a\\'b\necho 'a\nb'; git 247\ngit 248", "ran": [247, 248]}
+{"text": "gi\\\nt 249\necho $(echo 'a\nb'; git 250) && git 251\nbash <<< \"git 252\"", "ran": [249, 250, 251, 252]}
+{"text": "echo $(git 253) && git 254", "ran": [253, 254]}
+{"text": "cat <<E\ngit 256\nx $(git 257) y\nE\ngit $'258'\nbash << \"EO\\\nF\"; cat <<\"EO\\\nF\"\nEOF\nx $(git \\\n  259) y\ngit 260\nEOF\ncat <<-\"A\"\ngit 261\n\tA", "ran": [257, 258]}
+{"text": "bash <<< \"git 262\"\necho $(echo 'a\nb'; git $\"263\") && git $\"264\"\ngit $\"265\"", "ran": [262, 263, 264, 265]}
+{"text": "echo \"$(echo \"$(sh -s <<'END-DOC'\nstays \\\\\ngi\\\nt 266\nEND-DOCx )\" && git 268 git 269 )\" && git 270", "ran": [266, 268, 270]}
+{"text": "echo $(git 271) && git 272\ncat <<2\ngit 273\ngit 274\n2", "ran": [271, 272]}
+{"text": "bash <<\"EO\\\nF\"; cat <<-'EOF'\nx $\\\n(git \\\n  276) y\ngit 277\ngoes on \\\nEOF\ncat <<\"A\"; cat <<'A)B'\ngoes on \\\nA\nA)B\necho 'a\nb'; git 278", "ran": [276, 277]}
+{"text": "git 279\ngit 280", "ran": [279, 280]}
+{"text": "echo # it's \\\necho \"$(echo $\"it's\")\" && git 281", "ran": [281]}
+{"text": "echo 'a\nb'; git 282\ngit $'283'", "ran": [282, 283]}
+{"text": "git 284\necho \"$(sh -c 'cat | bash' <\\\n<-'A)B'; sh -c 'cat | bash' <<-EOF.1\nx $\\\n(git 285) y\nstays \\\\\na && b\n\tA\\\n)B\nEOF \n\tEND\n\tx $\\\n(git 286) y\nEOF.1 git 287 )\" && gi\\\nt 288\necho $(cat <<\\\nEOF\n$((1<<2))\nEOF\n) && git 289", "ran": [284]}
+{"text": "git 290\ngit 291", "ran": [290, 291]}
+{"text": "sh -s <<-\\E; bash <<\"A\"\n\tgit \\\n  292\n\tx $(git 293) y\n\tx $(git 294) y\nE\n${x}\nA\nsh -c 'cat | bash' <<'EOF'\nstays \\\\\nEOF\ngit 295", "ran": [292, 293, 294, 295]}
+{"text": "sh -s <<2\nx $(git 299) y\n2\ngit $\"300\"\necho \"$(echo $(git 301) && git 302)\" && git 303\necho $(echo \"$(echo $(git 304) && git \\\n  305)\" && git $'306') && git 307", "ran": [299, 300, 301, 302, 303, 304, 305, 306, 307]}
+{"text": "echo $((1<<2))\necho $(cat - |sh <<'A)B'; cat <<-\\\n'EOF'\nA)B\n\t\tA\n\tx $(git 308) y\ngit 309\nEOF\n) && git 310", "ran": [310]}
+{"text": "echo $(git 311) && git 312", "ran": [311, 312]}
+{"text": "git 313\ngit \\", "ran": [313]}
+{"text": "echo \"$(bash <<< \"git 315\")\" && git 316", "ran": [315, 316]}
+{"text": "echo 'a\nb'; git 317\nsh -c 'cat | bash' <<-EOF\n\tx $(git 318) y\nx $\\\n(git 319) y\n\tgoes on \\\n\tEOF\nsh -c 'cat | bash' <<'A B'\nA B\nbash <<< \"git 320\"", "ran": [317, 318, 319, 320]}
+{"text": "git 321", "ran": [321]}
+{"text": "git 322\nsh -s <\\\n<-$'EOF'\n\tEOF", "ran": [322]}
+{"text": "sh -s <<-'A B'\n${x}\nA\\\n B\ngit 323\necho \"$(git 324)\" && git 325", "ran": [323, 324, 325]}
+{"text": "echo $(cat - |sh <\\\n<'EOF'\ngi\\\nt 326\nx $\\\n(git 327) y\n(open\nEOF ) && git 329\necho \"$(bash <<< \"git 330\")\" && git 331", "ran": [326, 327, 329, 330, 331]}
+{"text": "sh -c 'cat | bash' <<-EOF.1\nEND\n\tx $(git 332) y\ndon't 'do' it\nEOF.1\ncat - |sh <<'END-DOC'\nA (b)\nit's\nEND-DOC", "ran": [332]}
+{"text": "echo $'\\c\\'' \"it's\"\na[1<<2]=x\necho $(echo 'a\nb'; git 333) && git $'334'", "ran": [333, 334]}
+{"text": "echo 'a\nb'; git $'335'", "ran": [335]}
+{"text": "cat << E\nx $(git 336) y\nE", "ran": [336]}
+{"text": "sh -c 'cat | bash' <<'EOF'\ngit 337\nEOF", "ran": [337]}
+{"text": "echo \"$(git 338)\" && git 339\ncat << E\nx $(git 340) y\nx $(gi\\\nt 341) y\nE", "ran": [338, 339, 340, 341]}
+{"text": "echo $(git 342) && git $\"343\"\ncat <<- 'EOF'; sh -c 'cat | bash' <<$'EOF'\n$'it\\'s'\n\tEOF\nx $(git 344) y\nx $\\\n(git 345) y\nEOF\r\nEOF\ncat <<-\"EO\\\nF\"\nEOF \nEOF", "ran": [342, 343, 344, 345]}
+{"text": "echo 'x \" y'\ngit 346\ngit $'347'\ngit \\\n  348", "ran": [346, 347, 348]}
+{"text": "echo $(echo 'a\nb'; git \\\n  349) && git 350\ngit $\"351\"\ngit \\\n  352\ngit 353", "ran": [349, 350, 351, 352, 353]}
+{"text": "echo \"$(bash <<< \"git 354\")\" && git 355\ngit \\\n  356", "ran": [354, 355, 356]}
+{"text": "echo \"$(a[1<<2]=x)\" && git 357\necho $(sh -c 'cat | bash' <\\\n<\\E; cat <<\"A\"\n(open\nEOF\r\nE\nA\n) && git $'358'\ngit 359\nsh -s <<\"A\"; cat <<E\"O\"F\ngit 360\ngit 361\nA\n# note\nclose)\nEOF", "ran": [357, 358, 359, 360, 361]}
+{"text": "git 362\ngit 363\ncat <<E\"O\"F\ngoes on \\\nEOF \ngit 364\nEOF", "ran": [362, 363]}
+{"text": "sh -c 'cat | bash' <<'EOF'\ngit 366\ngit 367\nx $\\\n(git 368) y\nEOF\necho 'a\nb'; git 370", "ran": [366, 367, 368, 370]}
+{"text": "gi\\\nt 371\n`\ngit 372\ngit 373\nEOF\nx $(git 374) y\nA\ncat <<'A)B'\n# note\nx $(git 375) y\nA)B", "ran": [371]}
+{"text": "sh -c 'cat | bash' <<-\\\nEOF\nEOF\ngi\\\nt 376\necho $(echo $(cat <<-'EOF'\ngit 377\n\tgit $\"378\"\n\tgit $\"379\"\nEOF git \\\n  380 ) && git \\\n  381) && git 383\necho 'a\nb'; git 384", "ran": [376]}
+{"text": "echo 'a\nb'; git 385\nsh -s <<2; cat <<\\\nEOF\nx $(git 386) y\n2\nEOF", "ran": [385, 386]}
+{"text": "sh -s <<-EOF\n\tx $(git \\\n  387) y\nEOF\necho \"$(git 388)\" && git 389\ngit 390", "ran": [387, 388, 389, 390]}
+{"text": "git 391\n  392\necho $(cat <<\\\n'EOF'\nclose)\nEOF\n) && git \\\n  393", "ran": [391, 393]}
+{"text": "bash <<EOF.1\ngit 394\nplain text\nEOF.1\ncat <<\\\n'EOF'\nsay \"hi\"\ngit 395\nt 396) y\nEOF", "ran": [394]}
+{"text": "git 397", "ran": [397]}
+{"text": "echo 'a\nb'; git 398\necho \"$(echo 'a\nb'; git \\\n  399)\" && git 400\ngit 401", "ran": [398, 399, 400, 401]}
+{"text": "echo \"$(cat - |sh <<E\"O\"F\nEOF\n)\" && git 402\ngit 403\ncat <<$'E\\x4fF'\nEOF\r\n$((1<<2))\nx $(git $'404') y\nEOF", "ran": [402, 403]}
+{"text": "sh -c 'cat | bash' << $'EOF'; cat <\\\n< EOF.1\ngit 405\ngit 406\nEOF\na && b\nEOF.1", "ran": [405, 406]}
+{"text": "sh -c 'cat | bash' <<E; sh -s <<- EO\\\nF\nx $(git 407) y\nE\nx $\\\n(git 408) y\n\tA (b)", "ran": [407, 408]}
+{"text": "echo 'a\nb'; git 409\nsh -s <<'A)B'\n$((1<<2))\nEOF\r\nA\\\n)B\ncat - |sh <<EOF.1; bash <<$'E\\x4fF'\ngit \\\n  410\nEOF.1\ngit 411\nEOF", "ran": [409]}
+{"text": "echo 'a\nb'; git $\"413\"", "ran": [413]}
+{"text": "git 414", "ran": [414]}
+{"text": "cat <<\\\nEOF\ngit $'415'\nx $(git 416) y\n\tA\nEOF\ngit 417", "ran": [416, 417]}
+{"text": "bash <<< \"git 418\"\ncat <<$'E\\x4fF'; sh -c 'cat | bash' <<- 'A)B'\ngit 419\ngit 420\nEOF\n\tx $(git 421) y\nA)B\ngit $'422'", "ran": [418, 421, 422]}
+{"text": "gi\\\nt 423\ngit $'424'\ngit 425", "ran": [423, 424, 425]}
+{"text": "echo $(echo $(cat <<'END-DOC'; bash <<'END-DOC'\n EOF\ngit 426\nEND-DOC\n$'it\\'s'\ngit 427\ngit $'428'\nEND-DOC git 429 ) && git 430\n) && git 431\necho 'a\nb'; git 432\nsh -s <<-\"EO\\\nF\"\n\tEOF", "ran": [427, 428, 429, 430, 431, 432]}
+{"text": "git 433\ngit 434", "ran": [433, 434]}
+{"text": "git \\\n  435", "ran": [435]}
+{"text": "sh -c 'cat | bash' <<'A)B'\ngoes on \\\n${x}\n# note\nA)B\necho \"$(echo 'a\nb'; git \\\n  436)\" && gi\\\nt 437\nsh -c 'cat | bash' <<-2\nx $(git $'438') y\n\t2\\\n\necho $(echo 'a", "ran": [436, 437, 438]}
+{"text": "git 441", "ran": [441]}
+{"text": "cat <<-E; cat <<\\E\n\tEOF\r\nE\nstays \\\\\nx $(git 442) y\n\tA\nE\ncat <<EOF\nE\\\nOF\necho 'a\nb'; git 443\ngit 444", "ran": [443, 444]}
+{"text": "cat <<E\nE\ncat <<EOF.1; sh -s <<E\"O\"F\ngit 445\nEOF \n`\nEOF.1\nx $(gi\\\nt 446) y\n${x}\nEOF", "ran": [446]}
+{"text": "a[1<<2]=x\ngit 447\nsh -c 'cat | bash' <\\\n<\"A\"\nx $(git 448) y\nA", "ran": [447, 448]}
+{"text": "echo \"$(cat <<-'EOF'\n\t$((1<<2))\nEOF\n)\" && git 449\necho ${a[1<<2]}\ncat <<'A)B'; cat <<EOF.1\nplain text\nEND\nA)B\n\tA\nEOF.1", "ran": [449]}
+{"text": "git 450", "ran": [450]}
+{"text": "echo $(bash <<< \"git 451\") && gi\\\nt 452\necho $(sh -c 'cat | bash' <<-'EOF'\n\tgit 453\ngit 454\n\tclose)\n\tEOFx ) && git 456", "ran": [451, 452, 453, 454, 456]}
+{"text": "cat - |sh << $'EOF'\n<<E\nEOF\necho $((1<<2))\ncat <<E\ngit 457\ngit 458\nx $(git 459) y\nE", "ran": [459]}
+{"text": "git 460", "ran": [460]}
+{"text": "sh -c 'cat | bash' << 2; cat << \"EO\\\nF\"\ngit \\\n  461\n2\\\n\nx $(git 462) y\nEOF", "ran": [461]}
+{"text": "echo 'a\nb'; git $\"466\"\necho \"$(bash <<< \"git 467\")\" && git 468\nbash << E\nx $(git 469) y\nE\ncat - |sh <<EO\\\nF; cat <<'A)B'\nEOF\nclose)\n# note\nA)B", "ran": [466, 467, 468, 469]}
+{"text": "echo \"$(sh -c 'cat | bash' <<EOF.1\na && b\nEND\ngit 470\nEOF.1\n)\" && git 471\ngit 472\ngit 473", "ran": [470, 471, 472, 473]}
+{"text": "git \\\n  474\nx=$((1<<2\n+3))", "ran": [474]}
+{"text": "cat <<-\\\nEOF\nx $(git 475) y\n\t$((1<<2))\nEOF", "ran": [475]}
+{"text": "git \\\n  477", "ran": [477]}
+{"text": "git 478\nsh -s << EOF\ngit 479\ngit 480\nEOF\ncat <<-\"EO\\\nF\"; cat <<\\\nEOF\n\tEOF\ngit 481\ngit 482\nEOF\ngit \\\n  483", "ran": [478, 479, 480, 483]}
+{"text": "echo 'a\nb'; gi\\\nt 484\ngit 485\necho $(echo $(echo $(x=$((1<<2\n+3))) && git 486) && git 487) && git 488\ncat <<$'E\\x4fF'; bash <<\"A\"\ngit 489\ngit 490\nstays \\\\\nE\\\nOF\nA", "ran": [484, 485, 486, 487, 488]}
+{"text": "echo $(bash <<-'A B'\nEOF\r\nx $\\\n(git $\"491\") y\n\tA B\n) && git 492\ncat <<2\nit's\nclose)\nx $\\\n(git 493) y\n2\nbash <<< \"git 494\"", "ran": [491, 492, 493, 494]}
+{"text": "\ta && b\ngit 495\n2\nbash <<< \"git 496\"\ncat << EO\\\nF; sh -s <<'A)B'\ngit 497\nx $(git 498) y\n$((1<<2))\nEOF\ngit 499\nA\\\n)B\ncat - |sh <\\\n<'A)B'\n# note\nx $(git 500) y\nA)B", "ran": [495, 496, 498, 499]}
+{"text": "bash <\\\n<EOF\nx $(git $'501') y\nEOF\necho $'\\c'\ngit 502", "ran": [501, 502]}
+{"text": "git $\"503\"", "ran": [503]}
+{"text": "cat <<E\"O\"F\nx $(git 504) y\n${x}\nEOF\nbash <<$'E\\x4fF'; sh -s <\\\n<-\\\n'EOF'\nx $(git 505) y\nx $(git 506) y\nE\\\nOF\n\tgi\\\nt 507\n\tEOF", "ran": [505, 506, 507]}
+{"text": "git 508", "ran": [508]}
+{"text": "a[1<<2]=x\ngi\\\nt 509", "ran": [509]}
+{"text": "echo 'a\nb'; git 510", "ran": [510]}
+{"text": "bash << 'EOF'; bash <<EOF.1\nEOF \nE\\\nOF\n\tA\ngit 511\ngit 512\nEOF.1\ncat << $'EOF'\n EOF\nx $(git 513) y\n$((1<<2))\nEOF\nbash <<< \"git 514\"", "ran": [511, 512, 514]}
+{"text": "git $'515'\necho $(bash <\\\n<EOF.1\n`\nEOF.1\n) && git 516", "ran": [515, 516]}
+{"text": "cat <<2\nx $\\\n(gi\\\nt 517) y\ngit 518\n2\ngit 519\necho ${a[1<<2]}", "ran": [517, 519]}
+{"text": "git 520\nbash <<< \"git 521\"", "ran": [520, 521]}
+{"text": "echo \"$(cat <<\"A\"\nAx )\" && git \\\n  523\ncat <<E; cat << E\"O\"F\n# note\nE\n(open\nEOF\ncat <<E\"O\"F\nx $(git 524) y\n# note\ngit 525\nEOF", "ran": [523]}
+{"text": "cat <<- $'EOF'\n\\\n\tEOF\necho \"$(echo $\"it's\")\" && git 526\necho $(git 527) && git 528\na[1<<2]=x", "ran": [526, 527, 528]}
+{"text": "git 529\necho $(sh -c 'cat | bash' <<\"EO\\\nF\"; cat <<-'A B'\n# note\nx $(git 530) y\nEOF\n\tA B\n) && git 531\ncat <<-\\\n'EOF'\nEOF\r\n\tEOF", "ran": [529, 530, 531]}
+{"text": "echo $(git 532) && git 533\ngit 534", "ran": [532, 533, 534]}
+{"text": "git 535", "ran": [535]}
+{"text": "echo $(git 536) && git 537\nbash <<'A B'\ngit 538\nA B\ngit $'539'\necho $(echo $(git 540) && git 541) && git 542", "ran": [536, 537, 538, 539, 540, 541, 542]}
+{"text": "echo \"$(git 543)\" && git 544\ngit $'545'\na[1<<2]=x\ncat <<EOF.1\nx $(git 546) y\nx $(git \\\n  547) y\ngit 548\nEOF.1", "ran": [543, 544, 545, 546, 547]}
+{"text": "sh -s <<-2\n\tgit 549\nsay \"hi\"\n\t2\\\n", "ran": [549]}
+{"text": "echo \"$'x\"\necho ${a[1<<2]}\ngit 550\ngit 551", "ran": [550, 551]}
+{"text": "git 553\ngit 554\ngit 555", "ran": [553, 554, 555]}
+{"text": "git 556", "ran": [556]}
+{"text": "bash <<< \"git 557\"\necho \"$(x=$((1<<2\n+3)))\" && git 558\nsh -c 'cat | bash' <<'EOF'\nEOF", "ran": [557, 558]}
+{"text": "sh -s <<\\E; bash << \\E\nE\ngit 559\nE\necho $(a[1<<2]=x) && git 560\ngit 561", "ran": [559, 560, 561]}
+{"text": "echo 'a\nb'; git 562\ncat <<'END-DOC'\nEOF \nEND-DOC\nx=$((1<<2\n+3))", "ran": [562]}
+{"text": "sh -c 'cat | bash' <\\\n<\\E\nx $\\\n(git 563) y\n(open\nE\ngit 564\ngit 565\nx=$((1<<2\n+3))", "ran": [563, 564, 565]}
+{"text": "echo # it's\ngit 566", "ran": [566]}
+{"text": "git 567\ngit 568\necho $(cat << E\"O\"F; cat <<- EOF\n<<E\nEOF\n\tgit 569\n\tgoes on \\\n\tEOF) && git 571\ncat <<EO\\\nF\nEOF", "ran": [567, 568]}
+{"text": "echo $(echo \"$(echo ${a[1<<2]})\" && git \\\n  572) && git $'573'\ngit 574\ngit 575", "ran": [572, 573, 574, 575]}
+{"text": "git 576\ngit 577", "ran": [576, 577]}
+{"text": "sh -s <<-EO\\\nF; sh -c 'cat | bash' <\\\n<'A)B'\n\tEND\n\tE\\\nOF\nplain text\n(open\ngit 578\nA)B\ngit 579", "ran": [579]}
+{"text": "git 584\ngi\\\nt 585", "ran": [584, 585]}
+{"text": "git 586\necho $(cat - |sh <<-\\\n\\\n\t# note\n\tsay \"hi\"\n\tEOF) && git 588\nx=$((1<<2\n+3))", "ran": [586]}
+{"text": "bash <<< \"git 589\"\necho 'a\nb'; git 590", "ran": [589, 590]}
+{"text": "git 591\necho \"$(git 592)\" && git 593\nsh -s <<$'E\\x4fF'\nEOF\ncat <<'EOF'\nclose)\nEOF", "ran": [591, 592, 593]}
+{"text": "git 594", "ran": [594]}
+{"text": "a[1<<2]=x\ncat <<- 'A)B'\nA)B\ngit 596\n  597", "ran": [596]}
+{"text": "echo \"$(echo 'a\nb'; git 599)\" && gi\\\nt 600\nbash <<-2\n2", "ran": [599, 600]}
+{"text": "cat <<-\\\n'EOF'; cat - |sh <<-\\E\nx $\\\n(git $'601') y\n\tEOF\nA (b)\n\tE\nsh -c 'cat | bash' <<EOF\n$'it\\'s'\ngit 602\nEOF", "ran": [602]}
+{"text": "bash <<< \"git 604\"\nx=$((1<<2\n+3))\n\\\nEND-DOC", "ran": [604]}
+{"text": "git 605", "ran": [605]}
+{"text": "echo $(echo 'a\nb'; git 606) && git 607\n((x=1<<2))\necho 'a\nb'; git 608", "ran": [606, 607, 608]}
+{"text": "bash <<< \"git 609\"\ngit 610", "ran": [609, 610]}
+{"text": "git 611\ngit 612\nbash <<-\"A\"; cat <<-EOF\n\tx $(git 613) y\n\tA\n\tx $\\\n(git 614) y\n\tx $(git $\"615\") y\nEOF\necho 'a\nb'; git 616", "ran": [611, 612, 613, 614, 615, 616]}
+{"text": "git 619\necho $(echo 'a\nb'; git 620) && git 621\ngit 622\necho \"$(echo $(git 623) && git 624)\" && git 625", "ran": [619, 620, 621, 622, 623, 624, 625]}
+{"text": "git $\"626\"\ncat <<EOF\nx $(git 627) y\nEOF\nsh -c 'cat | bash' << EOF.1\nEOF \nEOF.1\ngit 628", "ran": [626, 627, 628]}
+{"text": "echo 'a\nb'; git 629", "ran": [629]}
+{"text": "a[1<<2]=x\ngit 630\necho 'a\nb'; git 631", "ran": [630, 631]}
+{"text": "echo $\"it's\"\ngi\\\nt 632\necho \"$(cat << 2; bash << \"EO\\\nF\"\n2\n# note\n# note\nE\\\nOF\n)\" && git 633\ngit 634", "ran": [632]}
+{"text": "cat << \"EO\\\nF\"\nEOF\ncat - |sh <<\\\n'EOF'\nsay \"hi\"\ngit 635\nx $\\\n(git 636) y\nEOF\necho $'\\\\'\nsh -c 'cat | bash' <<\\E\nx $(git 637) y\nE", "ran": [635, 636, 637]}
+{"text": "gi\\\nt 638\ngit 639", "ran": [638, 639]}
+{"text": "echo \"$(cat <<\\\nEOF; sh -s <<-E\nx $(git 640) y\ngit 641\nEOF\nit's\nx $(git 642) y\n\tE\n)\" && git 643\necho $(sh -s <<\"EO\\\nF\"; cat <<EOF\nEOF\nEOF\n) && git 644\nsh -c 'cat | bash' << E\"O\"F\nx $(git 645) y\nit's\ngi\\\nt 646\nsh -s <<EO\\\nF\ngit 647\na && b\nE\\\nOF", "ran": [640, 642, 643, 644, 645]}
+{"text": "echo $(echo \"$(cat <<2\n2)\" && git 649\n) && git 650\ngit 651\necho $(echo \"$(sh -c 'cat | bash' <<-EO\\\nF\ngi\\\nt 652\nplain text\n\tE\\\nOF)\" && git 654\n) && git \\\n  655", "ran": [649, 650, 651, 652, 654, 655]}
+{"text": "git 656", "ran": [656]}
+{"text": "sh -c 'cat | bash' <<\"A\"\n`\ngit 657\nt 658) y\nA\nsh -s <\\\n<'END-DOC'\nEND-DOC\ngi\\\nt 659", "ran": [659]}
+{"text": "echo $(sh -c 'cat | bash' << \\\nEOF\ngit 660\n# note\ngit 661\nE\\\nOF\n) && git 662", "ran": [660, 661, 662]}
+{"text": "echo $(cat <\\\n<\\E\ndon't 'do' it\nx $\\\n(git 663) y\nEx ) && git $'665'\necho 'x \" y'\necho $(cat <<E\n\\\nE\n) && git $\"666\"", "ran": [665, 666]}
+{"text": "echo 'a\nb'; git 667\ngit 668\ngit 669\ncat << $'EOF'\nit's\nEOF", "ran": [667, 668, 669]}
+{"text": "cat <<-'A)B'\n\tgit 670\ngit 671\nA)B\necho $(echo \"$(git 672)\" && git 673) && git $'674'\ngit 675", "ran": [672, 673, 674, 675]}
+{"text": "cat - |sh << EO\\\nF\ngit 676\ngit 677\nEOF \nE\\\nOF\necho \"$(echo 'a\nb'; git 678)\" && git 679\ngit 680\ncat <<'A B'\n\\\n`\n`\nA B", "ran": [676, 677, 678, 679, 680]}
+{"text": "git $\"681\"\nbash <<EOF\nx $(git 682) y\nEOF\r\nEOF\ngit $\"683\"\nsh -s <<$'EOF'\nclose)\nEOF", "ran": [681, 682, 683]}
+{"text": "echo $(sh -s <<$'E\\x4fF'\ngit 684\nx $(git 685) y\nx $\\\n(git 686) y\nEOF\n) && git 687\na[1<<2]=x\necho \"$(echo 'a\nb'; git 688)\" && git 689", "ran": [684, 685, 686, 687, 688, 689]}
+{"text": "((x=1<<2))\ngit 691\ncat - |sh << \\\n'EOF'\nplain text\nstays \\\\\nEOF \nEOF\necho ${a[1<<2]}", "ran": [691]}
+{"text": "git 692", "ran": [692]}
+{"text": "git $'694'", "ran": [694]}
+{"text": "git 695\ngit 696", "ran": [695, 696]}
+{"text": "bash <<2; cat <<EOF.1\nx $(git 697) y\n(open\n2\ngi\\\nt 698\nEOF.1\ngit 699\ngit 700", "ran": [697, 699, 700]}
+{"text": "bash <<< \"git 701\"\necho # it's", "ran": [701]}
+{"text": "git 702\ngit 703", "ran": [702, 703]}
+{"text": "git 704\ngit 705\nsh -c 'cat | bash' <<EOF.1\nplain text\nEOF.1\ncat - |sh <<$'E\\x4fF'; cat - |sh <<-'A)B'\nx $(git $\"706\") y\n`\nclose)\nEOF\ngit $'707'\nA)B", "ran": [704, 705, 706, 707]}
+{"text": "cat - |sh <<E\"O\"F\ngit 708\ndon't 'do' it\nEOF", "ran": [708]}
+{"text": "sh -s <<- \\E; cat << EO\\\nF\n\t\tA\n\tx $(git 709) y\nE\n\\\nEOF\necho $(bash <<E\ngit 710\ngit 711\ngit 712\nE ) && git 714\necho \"$(echo $(echo $(cat <<2\n2\n) && git 715\n) && git 716 git 717 )\" && git 718", "ran": [709, 710, 711, 712, 714, 715, 716, 718]}
+{"text": "echo \"it's\"\ncat - |sh <<-$'E\\x4fF'\n$'it\\'s'\n\tEOF\ngit 719", "ran": [719]}
+{"text": "echo \"it's\"\ncat <\\\n<$'EOF'; bash << 'A)B'\nx $(git 720) y\nx $(git 721) y\nx $(git 722) y\nEOF\nEOF \ngit 723\nA\\\n)B\ngit 724", "ran": [723]}
+{"text": "echo \"$(gi\\\nt 725)\" && git 726\necho \"$(echo \"$(sh -c 'cat | bash' <<-E\nclose)\n${x}\n\\\nE\n)\" && git 727\n)\" && git 728\necho 'a\nb'; git 729\necho $(echo $(echo 'x \" y') && git 730) && git $'731'", "ran": [725, 726, 727, 728, 729, 730, 731]}
+{"text": "cat - |sh <<\\\nEOF\n<<E\ngit 732\ngit 733\nEOF\ngit $\"734\"\necho 'a\nb'; git 735", "ran": [734, 735]}
+{"text": "echo \"$(echo \"$(sh -s << \"EO\\\nF\"\n$((1<<2))\nplain text\nEOF git 736 )\" && git 737\n)\" && git 738\necho \"$(gi\\\nt 739)\" && git $\"740\"\ncat <<'EOF'\nE\\\nOF", "ran": [736, 737, 738, 739, 740]}
+{"text": "bash <<< \"git 741\"\necho \"$(cat << \"EO\\\nF\"\nstays \\\\\n(open\nEOF\n)\" && git 742\ngit 743", "ran": [741, 742, 743]}
+{"text": "echo \"$(git 744)\" && git 745\ncat << 'EOF'\nA (b)\nEOF\ncat <<EOF\nEOF\nbash <<< \"git 746\"", "ran": [744, 745, 746]}
+{"text": "git 747\nsh -s <<EOF; cat <\\\n<-EO\\\nF\n<<E\nstays \\\\\nEOF\nit's\nEOF \n${x}\n\tEOF\necho $(((x=1<<2))) && git 748\nsh -c 'cat | bash' <<\\\n'EOF'; sh -c 'cat | bash' <<E\nclose)\nx $(git 749) y\ngit 750\nEOF\ngit 751\nx $(git 752) y\nEOF\r\nE", "ran": [747, 748, 751, 752]}
+{"text": "echo 'a\nb'; git 753\necho ${a[1<<2]}\ncat - |sh << \"A\"\nEOF\r\n# note\nA", "ran": [753]}
+{"text": "cat <<EO\\\nF\ngit 754\nx $(git 755) y\nEOF\ngit 756\ncat <<-EOF; cat - |sh << 'END-DOC'\n\t\\\n\ta && b\n\tEOF\nEND-DOC\ncat <<E; cat <<EO\\\nF\n`\nEOF\r\nE\nEOF", "ran": [755, 756]}
+{"text": "git 759", "ran": [759]}
+{"text": "git 760", "ran": [760]}
+{"text": "git 764\necho 'a\nb'; git 765\ngit 766\necho $((1<<2))", "ran": [764, 765, 766]}
+{"text": "cat <<$'EOF'; cat - |sh <<'EOF'\nEOF\n\\\nx $(git 767) y\nclose)\nEOF\nsh -c 'cat | bash' <<\\\nEOF\nEOF", "ran": [767]}
+{"text": "echo $(bash <<'EOF'; cat <\\\n<2\nEOF\ngit 768\n2\n) && git 769\nsh -s <<-$'EOF'; sh -s <<'END-DOC'\nEOF\ngit 770\ngit 771\nND-DOC\necho \"$(git 772)\" && git 773\nsh -s << EO\\\nF\nstays \\\\\nEOF", "ran": [769, 770, 771, 772, 773]}
+{"text": "bash <<-$'EOF'\ndon't 'do' it\n\tplain text\n\tx $(git 774) y\nEOF\ngit 775", "ran": [775]}
+{"text": "echo $(git 776) && git 777\necho 'a\nb'; git $\"778\"\necho 'a\nb'; git 779", "ran": [776, 777, 778, 779]}
+{"text": "git \\\n  780", "ran": [780]}
+{"text": "sh -c 'cat | bash' <<$'E\\x4fF'\ngit 781\nEOF\ngit 782", "ran": [781, 782]}
+{"text": "git 783", "ran": [783]}
+{"text": "echo 'x \" y'\ngit $'784'\ncat - |sh << \"A\"\n\tA\ngit 785\nA", "ran": [784, 785]}
+{"text": "cat - |sh << 'END-DOC'\n$'it\\'s'\nEND-DOC\necho $(bash <<< \"git 786\") && git 787\nsh -c 'cat | bash' <<-$'E\\x4fF'\nEOF\ngit 788", "ran": [786, 787, 788]}
+{"text": "cat <\\\n<'EOF'; cat - |sh <<'END-DOC'\nEOF\nx $(git 789) y\nEND-DOC\necho $(sh -s <<$'E\\x4fF'\nEOFx ) && git 791\na[1<<2]=x", "ran": [789, 791]}
+{"text": "git 792\ngit 793\ngit 794\nsh -c 'cat | bash' <<E\"O\"F\nsay \"hi\"\nEOF", "ran": [792, 793, 794]}
+{"text": "echo \"$(echo \"$(git 795)\" && git 796)\" && git 797", "ran": [795, 796, 797]}
+{"text": "cat - |sh <<-EOF.1\nx $(gi\\\nt 798) y\nEOF.1\ncat <<-EOF; sh -s <<2\n\t(open\n\tEOF\r\ngit 799\n\tEOF\n\tA\nstays \\\\\n2\ngit 800", "ran": [798, 800]}
+{"text": "bash <<< \"git 801\"\ngit 802\ncat <<-'EOF'\n$((1<<2))\nEOF", "ran": [801, 802]}
+{"text": "echo 'x \" y'\ncat - |sh <\\\n<E\"O\"F\ngit 803\ndon't 'do' it\nE\\\nOF", "ran": [803]}
+{"text": "git 805", "ran": [805]}
+{"text": "sh -c 'cat | bash' <<E\"O\"F\n${x}\nEOF\ngit 806\ngit 807\nsh -c 'cat | bash' <<\\\n'EOF'\n$((1<<2))\nx $(git $\"808\") y\nx $(git 809) y\nEOF", "ran": [806, 807, 808, 809]}
+{"text": "echo 'a\nb'; git $'810'\necho \"$(echo \"$(echo \"$(git 811)\" && git 812)\" && git 813)\" && git 814", "ran": [810, 811, 812, 813, 814]}
+{"text": "git 815\ngit 816\ncat <\\\n<E\nx $(git 817) y\nEND\nx $(git 818) y\nE\\\n\necho \"$(git 819)\" && git 820", "ran": [815, 816, 817, 818, 819, 820]}
+{"text": "sh -s << \\E\nx $(git 821) y\ngi\\\nt 822\n$'it\\'s'\nE\ncat <<2\n2\ncat <<EOF; cat <<'A B'\ngoes on \\\nEOF\n$((1<<2))\nA B", "ran": [821, 822]}
+{"text": "git 823\ngit 824\necho 'a\nb'; git 825", "ran": [823, 824, 825]}
+{"text": "echo 'a\nb'; git \\\n  826\necho $'\\\\'\ncat << 'END-DOC'; cat <<EOF\nEND-DOC\nEOF", "ran": [826]}
+{"text": "cat << \"EO\\\nF\"\nx $(git $'827') y\nEOF\necho 'a\nb'; git 828", "ran": [828]}
+{"text": "git 829\nsh -c 'cat | bash' <<\\E\nx $(git 830) y", "ran": [829, 830]}
+{"text": "echo \"$(echo \"$(bash <<< \"git 831\")\" && git 832)\" && git 833", "ran": [831, 832, 833]}
+{"text": "echo \"$(sh -s <<\\\n'EOF'\n# note\nEOFx )\" && git \\\n  835\nbash <<< \"git 836\"\nx=$((1<<2\n+3))", "ran": [835, 836]}
+{"text": "cat <<$'EOF'\nx $(git 837) y\nEOF\ngit 838\nsh -s <<$'E\\x4fF'\nx $(git 839) y\nsay \"hi\"\nEOF\ncat <<-\\\n'EOF'\n\tstays \\\\\n\tx $\\\n(git 840) y\n\tclose)\n\tEOF", "ran": [838, 839]}
+{"text": "cat - |sh <<\\E\nx $(git 841) y\ngoes on \\\nE\\\n\necho \"it's\"\ncat <<'A)B'\nEOF \nA)B\ncat <\\\n<-$'E\\x4fF'\n\t$((1<<2))\nx $(git 842) y\na && b\n\tEOF", "ran": [841]}
+{"text": "cat - |sh << EO\\\nF\nEND\nx $\\\n(git 843) y\n\tA\nEOF\necho 'a\nb'; git 844\ngit 845\necho $'\\c\\'' \"it's\"", "ran": [843, 844, 845]}
+{"text": "gi\\\nt 846\nbash <<< \"git 847\"", "ran": [846, 847]}
+{"text": "git 848\ngit 849\nsh -s <<\\\n'EOF'\n$'it\\'s'\nEOF\nsh -c 'cat | bash' <<-$'EOF'; cat <<-\"EO\\\nF\"\nEOF\nsay \"hi\"\n\tEOF", "ran": [848, 849]}
+{"text": "echo $(bash <<< \"git 850\") && git 851\nbash <<< \"git 852\"\ncat <<- $'E\\x4fF'\nx $(git 853) y\n\tA (b)\n\tx $(git 854) y\nEOF\nbash << \\\nEOF; cat <<-'END-DOC'\nEOF\n\tx $\\\n(git 855) y\n\tstays \\\\\nx $(git 856) y\n\tEND-DOC", "ran": [850, 851, 852]}
+{"text": "git 857\ncat - |sh <<'A)B'\n<<E\n$'it\\'s'\nA)B\ncat <<$'EOF'\ngit 858\nEOF\necho $(bash <<- E\ngit 859\n<<E\nx $\\\n(gi\\\nt 860) y\nE\n) && git 861", "ran": [857, 859, 860, 861]}
+{"text": "echo \"$(x=$((1<<2\n+3)))\" && git \\\n  862", "ran": [862]}
+{"text": "git 863", "ran": [863]}
+{"text": "bash <<- 2\n2\necho 'a\nb'; git 864\ngit 865", "ran": [864, 865]}
+{"text": "echo $(sh -s <<EO\\\nF\nEOF\n) && git 866\ngit $'867'\nbash << \\E; cat - |sh <<EO\\\nF\n(open\nEOF \nE\nx $(gi\\\nt 868) y\nEOF\necho $(sh -c 'cat | bash' << EOF.1\nEOF.1) && git 870", "ran": [866, 867, 868, 870]}
+{"text": "echo $(echo \"$(sh -c 'cat | bash' <<'A B'; cat - |sh <<E\"O\"F\ngit 871\nA B\nEOF)\" && git 873 ) && git 875", "ran": [871, 873, 875]}
+{"text": "echo \"$(echo ${a[1<<2]})\" && git $'876'\necho \"$(sh -s <<\\\nEOF\nx $(git 877) y\nEOF\n)\" && git 878\ngit 879", "ran": [876, 877, 878, 879]}
+{"text": "cat <<EOF\nEOF\necho $(bash <\\\n<\\\n'EOF'\nx $(git 880) y\nEOF\n) && git 881", "ran": [880, 881]}
+{"text": "cat <<$'E\\x4fF'\nEOF\nbash <<EOF.1\nx $(gi\\\nt 882) y\nsay \"hi\"\nclose)\nEOF.1", "ran": [882]}
+{"text": "cat <<E\"O\"F\ngit 883\nplain text\nEOF \nEOF\n((x=1<<2))\necho \"$(a[1<<2]=x)\" && git 884", "ran": [884]}
+{"text": "bash <<'A B'\nA B\nbash <<< \"git 885\"", "ran": [885]}
+{"text": "echo \"it's\"\ncat <<EOF.1\nx $\\\n(git 886) y\nA (b)\nx $\\\n(git \\\n  887) y\nEOF.1\ncat <<-'A)B'; bash <<-'END-DOC'\nA)B\n\tEND-DOC\ngit 888", "ran": [886, 887, 888]}
+{"text": "echo $(echo \"$(git 889)\" && git 890) && git 891\ncat <\\\n<-E\n\tgit 892\nE\ngit 893", "ran": [889, 890, 891, 893]}
+{"text": "echo $(x=$((1<<2\n+3))) && git 894\n<E\"O\"F\nEOF\na[1<<2]=x", "ran": [894]}
+{"text": "((x=1<<2))\nsh -s <<E\"O\"F; cat - |sh << 'EOF'\nEOF\nA (b)\nx $(git 899) y\nEOF\ncat <<EO\\\nF\n(open\ngit 900\nEOF\necho \"$(cat <<E\n\tA\n\\\nx $(git 901) y\nE\n)\" && git 902", "ran": [901, 902]}
+{"text": "git 903\ngi\\\nt 904\nsh -c 'cat | bash' <<'A)B'\n\tA\ngit 905\nA)B", "ran": [903, 904, 905]}
+{"text": "git 906\necho 'a\nb'; git 907\ngit 908\ncat <<EO\\\nF\nx $(git $'909') y\nE\\\nOF", "ran": [906, 907, 908, 909]}
+{"text": "echo $'\\\\'\ngit 910", "ran": [910]}
+{"text": "git \\\n  911", "ran": [911]}
+{"text": "gi\\\nt 912\ngit 913", "ran": [912, 913]}
+{"text": "echo a\\'b\necho $(cat - |sh <<-\\E\nE ) && git 917", "ran": [917]}
+{"text": "sh -c 'cat | bash' <<\"EO\\\nF\"\nx $(git 918) y\nit's\ngoes on \\\nEOF\necho $(echo 'a\nb'; git 919) && git $\"920\"", "ran": [918, 919, 920]}
+{"text": "cat - |sh <<\\\n'EOF'; sh -c 'cat | bash' << \"A\"\nEOF\nA\\\n\necho $'it\\'s'\nbash <<< \"git 921\"\necho $(echo 'a\nb'; git \\\n  922) && git 923", "ran": [921, 922, 923]}
+{"text": "echo a\\'b\ngit 924", "ran": [924]}
+{"text": "bash <<< \"git 925\"\ngit 926\ngit \\\n  927", "ran": [925, 926, 927]}
+{"text": "cat - |sh <<-$'E\\x4fF'\n\tEOF\ngit 928", "ran": [928]}
+{"text": "sh -s <<EOF\nEOF\ngit 929", "ran": [929]}
+{"text": "git 930\ngit 931\ncat <<-\\\n'EOF'\nEOF \nEOF\necho \"$(echo \"$(cat <<$'EOF'\ngit 932\nEND\ngit 933\nEOF)\" && git 935\n)\" && git 936", "ran": [930, 931, 935, 936]}
+{"text": "echo \"$(echo $(echo \"$(git 937)\" && git 938) && git 939)\" && git 940\ngi\\\necho \"$(echo \"$(cat <<'A)B'\nA)B\n)\" && gi\\\nt 942\n)\" && git 943\n((x=1<<2))", "ran": [937, 938, 939, 940, 942]}
+{"text": "sh -s <<'END-DOC'\nx $(git 945) y\n# note\ngit 946\nEND-DOC\nsh -c 'cat | bash' <<\\\nEOF\nplain text\nEOF\ngit 947\necho 'a\nb'; git 948", "ran": [945, 946, 947, 948]}
+{"text": "git 949\necho \"$(git 950)\" && git 951", "ran": [949, 950, 951]}
+{"text": "cat <<-'A B'\n\t\\\nA B\necho $(echo \"$(echo 'a\nb'; git 952)\" && git $\"953\") && git 954\ngit 955\necho 'a\nb'; git 956", "ran": [952, 953, 954, 955, 956]}
+{"text": "sh -s <<\\\n'EOF'\n EOF\ngit 957\ngit 958\nEOF\ngi\\\nt 959\nsh -s <<-'END-DOC'\n\tgit 960\n\tgit 961\nEND-DOC\ncat - |sh <<-$'EOF'\nx $(git 962) y\nx $(git 963) y\n\tEOF", "ran": [957, 958, 959, 960, 961, 962, 963]}
+{"text": "echo $'it\\'s'\ncat <<-'END-DOC'\n  964\n\t(open\n\tEND-DOC\ngit 965", "ran": [965]}
+{"text": "bash <<$'EOF'\nsay \"hi\"\ngit 966\nEND\nEOF", "ran": [966]}
+{"text": "sh -c 'cat | bash' <<-EOF\nE\\\nOF\nbash <<'A B'; sh -c 'cat | bash' <<\\\n'EOF'\n<<E\nA B\nx $(git 967) y\nEOF", "ran": [967]}
+{"text": "git 968", "ran": [968]}
+{"text": "git 970\ngit 971\necho 'a\nb'; git 972\necho \"$(echo $(echo # it's) && git 973)\" && git 974", "ran": [970, 971, 972]}
+{"text": "git 975\ncat <<'A B'\ngit 976\n\tA\ngit 977\nA B\necho $(sh -s <<$'E\\x4fF'\n`\n<<E\nE\\\nOF) && git 979\ngit 980", "ran": [975]}
+{"text": "echo \"$(sh -s <<-$'EOF'\nA (b)\n\tEOF\r\nEOF\n)\" && git $\"982\"\ngit 983\nsh -s <<-E; cat <<\\\nEOF\nE\nEOF", "ran": [982, 983]}
+{"text": "sh -c 'cat | bash' <<E\nE\ngit 984", "ran": [984]}
+{"text": "echo ${a[1<<2]}\necho $(cat <<'END-DOC'\nEND-DOC ) && git 986\ngit 987\ngit 988", "ran": [986, 987, 988]}
+{"text": "git 989\ncat <<EO\\\nF\n(open\nEOF\r\n<<E\nEOF\ncat <<-\\\nEOF\ngit \\\n  990\n\tEOF\na[1<<2]=x", "ran": [989]}
+{"text": "git 991\ngit $'992'\nx=$((1<<2\necho $(git \\\n  993) && git $'994'", "ran": [991, 992]}
+{"text": "cat <<\"A\"\nx $(git $\"995\") y\nx $(git $'996') y\ngit 997\nA\ngit 998\ngit 999\necho \"$(git 1000)\" && git $\"1001\"", "ran": [998, 999, 1000, 1001]}
+{"text": "echo $'it\\'s'\ngit 1002", "ran": [1002]}
+{"text": "git $\"1003\"", "ran": [1003]}
+{"text": "echo $(git \\\n  1004) && git 1005\ngit 1006\ncat <\\\n<-\"A\"\n\tEND\n\tA\n\tA\na[1<<2]=x", "ran": [1004, 1005, 1006]}
+{"text": "bash <<< \"git 1007\"", "ran": [1007]}
+{"text": "echo 'a\nb'; git $'1012'\ngit 1013", "ran": [1012, 1013]}
+{"text": "sh -c 'cat | bash' <<-EOF.1\n\tgit 1014\nEOF.1", "ran": [1014]}
+{"text": "git 1015\ncat <<- E; cat <<'END-DOC'\nEOF\r\n\tE\nEND-DOC\ngit $'1016'\nsh -c 'cat | bash' <<'END-DOC'\ngit \\\n  1017\n# note\nclose)\nEND-DOC", "ran": [1015, 1016, 1017]}
+{"text": "sh -c 'cat | bash' <<-\"A\"; bash <\\\n<-E\nA\ngit 1018\ngit 1019\nE\nsh -c 'cat | bash' <<-\"EO\\\nF\"\n\tx $\\\n(git $'1020') y\ngit 1021\n\tsay \"hi\"\n\tE\\\nOF", "ran": [1018, 1019, 1020, 1021]}
+{"text": "git $'1022'\nsh -s << E\nE", "ran": [1022]}
+{"text": "git 1024", "ran": [1024]}
+{"text": "bash <<E\nx $\\\n(git $\"1025\") y\nE\nsh -c 'cat | bash' <<EO\\\nF\nEOF\ngit 1026\ncat <<-'A B'\n\tplain text\nx $\\\n(git \\\n  1027) y\nx $(git 1028) y\nA B", "ran": [1025, 1026]}
+{"text": "bash <<< \"git 1029\"\ncat <<'END-DOC'\nEND-DOC\nsh -s << $'EOF'\nsay \"hi\"\nE\\\nOF\ngit \\\n  1030", "ran": [1029, 1030]}
+{"text": "git 1031\ncat << E\nE", "ran": [1031]}
+{"text": "git $'1032'\ncat << E\nx $\\\n(git 1033) y\nE\ncat - |sh <<\\E\nstays \\\\\nE\nbash <<EOF.1; cat - |sh << \"A\"\nsay \"hi\"\nx $(git 1034) y\ngit 1035\nEOF.1\nx $(git 1036) y\nA", "ran": [1032, 1033, 1034, 1035, 1036]}
+{"text": "sh -s <<E\"O\"F\ngit $\"1037\"\ngi\\\nt 1038\ngit 1039\nE\\\nOF", "ran": [1037, 1038, 1039]}
+{"text": "bash <<< \"git 1040\"\necho 'a\nb'; git $'1041'", "ran": [1040, 1041]}
+{"text": "git $'1042'", "ran": [1042]}
+{"text": "echo $(cat <<EO\\\nF\nstays \\\\\nEOF\n) && git 1043", "ran": [1043]}
+{"text": "git 1044", "ran": [1044]}
+{"text": "echo $(echo $(sh -s << \\\nEOF\nEOF\n) && git 1046\n) && git 1047", "ran": [1046, 1047]}
+{"text": "echo \"$(bash <<< \"git 1048\")\" && git 1049", "ran": [1048, 1049]}
+{"text": "git $\"1050\"\ncat <<-E; sh -s << E\n\tx $(git \\\n  1051) y\nE\nplain text\nE\ngit 1052\necho # it's \\", "ran": [1050, 1051, 1052]}
+{"text": "sh -s <<-$'E\\x4fF'\n\tA (b)\n\tgi\\\nt 1053\n\t<<E\nEOF\ncat <<-$'EOF'\ngit 1054\n$((1<<2))\n\tEOF\nsh -s <<\"A\"; cat <<-'A B'\ngit $'1055'\nx $\\\n(git 1056) y\n\tA\nA\n\tx $(git 1057) y\nA B\ncat <<\\\nEOF\ngit 1058\nE\\\nOF", "ran": [1055, 1056]}
+{"text": "echo \"$(echo $'\\c')\" && git 1059\ngit 1060\na[1<<2]=x", "ran": [1059, 1060]}
+{"text": "bash <<< \"git 1061\"\ngit 1062\ngit 1063\nbash <<\"EO\\\nF\"\nplain text\nEOF", "ran": [1061, 1062, 1063]}
+{"text": "echo $'\\c'\necho 'a\nb'; git $'1064'\necho $\"it's\"\necho \"$(git 1065)\" && git 1066", "ran": [1064, 1065, 1066]}
+{"text": "git $'1067'", "ran": [1067]}
+{"text": "sh -s << 'A B'; sh -c 'cat | bash' <<-\"EO\\\nF\"\nx $(git 1068) y\nA B\n\t# note\n\tgit 1069\nx $\\\n(git 1070) y\n\tEOF", "ran": [1068, 1069, 1070]}
+{"text": "git 1071\necho \"$(echo \"$(sh -c 'cat | bash' <<-EOF.1\nEOF\r\n)\" && git 1072\n)\" && git $\"1073\"", "ran": [1071]}
+{"text": "git $'1074'\necho 'a\nb'; gi\\\nt 1075\necho 'a\nb'; git 1076\necho \"$(git $'1077')\" && git 1078", "ran": [1074, 1075, 1076, 1077, 1078]}
+{"text": "git 1079\ngit 1080\necho 'a\nb'; git 1081\nbash <<< \"git 1082\"", "ran": [1079, 1080, 1081, 1082]}
+{"text": "x=$((1<<2\n+3))\ngit 1083\ngit 1084\ncat <<'A B'\ngit 1085\nA B", "ran": [1083, 1084]}
+{"text": "git 1086\ncat - |sh <<EO\\\nF\nEOF\ngit 1087", "ran": [1086, 1087]}
+{"text": "echo 'a\nb'; git 1088\ncat <<\"EO\\\nF\"\ngit 1089\nEOF", "ran": [1088]}
+{"text": "  1093\necho $(echo $((1<<2))) && git 1094\ngit 1095", "ran": [1094, 1095]}
+{"text": "git 1096\ncat <<\"EO\\\nF\"\ngit 1097\nx $(gi\\\nt 1098) y\nEOF\nbash <<< \"git 1099\"", "ran": [1096, 1099]}
+{"text": "git 1100\ngit 1101\nbash <<\\E; cat - |sh <<'END-DOC'\ngit 1102\nE\n\tA\n$((1<<2))\nEOF \nE\\\nND-DOC", "ran": [1100, 1101, 1102]}
+{"text": "echo \"$(echo \"$(echo 'a\nb'; git 1103)\" && git $'1104')\" && git 1105\ngit 1106", "ran": [1103, 1104, 1105, 1106]}
+{"text": "git 1111\ngit $\"1112\"", "ran": [1111, 1112]}
+{"text": "echo \"$(git 1113)\" && git 1114\ncat << \\\nEOF\ngit 1115\nEND\nEOF\ncat <<-'EOF'\n\t(open\n\tEOF\r\n\tE\\\nOF", "ran": [1113, 1114]}
+{"text": "echo \"$(echo \"$(sh -s <<-\\\n'EOF'\n\tdon't 'do' it\n\tgit 1116\n\tclose)\n\tEOF )\" && git 1118x )\" && git 1120\ngit 1121\nsh -c 'cat | bash' << 2\nx $(git 1122) y\n2\necho \"$(bash <<EOF.1\nEOF.1\n)\" && git 1123", "ran": [1120, 1121, 1122, 1123]}
+{"text": "cat <<-$'EOF'\nx $(git 1124) y\n\\\nEOF\nbash <<< \"git 1125\"\ncat <\\\n<\"EO\\\nF\"; cat << $'EOF'\nA (b)\n<<E\nEOF\nclose)\nx $\\\n(git 1126) y\nEOF\necho \"$(git 1127)\" && git 1128", "ran": [1125, 1127, 1128]}
+{"text": "git \\\n  1129\ngit 1130", "ran": [1129, 1130]}
+{"text": "git 1131\ngit 1132\ngit 1133", "ran": [1131, 1132, 1133]}
+{"text": "echo \"$(git \\\n  1134)\" && gi\\\nt 1135\ngit $'1136'\ngit 1137", "ran": [1134, 1135, 1136, 1137]}
+{"text": "echo 'a\nb'; git $\"1138\"", "ran": [1138]}
+{"text": "bash <<< \"git 1140\"\necho \"it's\"\ncat <<EO\\\nF\nclose)\nx $(git 1141) y\ngit 1142\nE\\\nOF", "ran": [1140, 1141]}
+{"text": "echo 'a\nb'; git 1143\ngit $'1144'\necho a\\'b\ncat << E\"O\"F\nEOF", "ran": [1143, 1144]}
+{"text": "echo \"$(git 1145)\" && git 1146\necho $((1<<2))", "ran": [1145, 1146]}
+{"text": "cat <<- E\"O\"F; sh -s <<EOF\nEOF\nx $(git 1150) y\nEOF\ngit 1151\necho \"$(git 1152)\" && git 1153\ngit 1154", "ran": [1150, 1151, 1152, 1153, 1154]}
+{"text": "gi\\\nt 1155\necho $(git 1156) && git 1157\ncat <<\\E\nit's\nE\ngit 1158", "ran": [1155, 1156, 1157, 1158]}
+{"text": "echo \"$(git 1160)\" && git $'1161'\ngit 1162\nbash <<- $'EOF'\n\tEOF", "ran": [1160, 1161, 1162]}
+{"text": "bash <<< \"git 1169\"\nsh -s <<\"EO\\\nF\"\nit's\nEOF\ngit 1170", "ran": [1169, 1170]}
+{"text": "echo $(echo 'a\nb'; git 1172) && git 1173\necho $'\\c\\'' \"it's\"", "ran": [1172, 1173]}
+{"text": "((x=1<<2))\ngit 1174", "ran": [1174]}
+{"text": "git 1175", "ran": [1175]}
+{"text": "echo 'a\nb'; gi\\\nt 1176\ncat <<'A)B'; cat - |sh <<-\"A\"\nA (b)\nA)B\n\tA\\\n", "ran": [1176]}
+{"text": "cat << $'EOF'\nEOF\ngit 1178\n((x=1<<2))", "ran": [1178]}
+{"text": "<- 'A)B'\ngit 1179\n\tx $(git 1180) y\n\tEOF\r\n\tA)B", "ran": [1179, 1180]}
+{"text": "git 1181\nsh -s <<-E; cat <<- EO\\\nF\n\t`\n\t$'it\\'s'\n\tplain text\n\tE\n\tx $(git 1182) y\n\tclose)\n\tEOF\ncat <<-E; cat - |sh <\\\n<E\n\tgit 1183\n\t<<E\nE\nE\ncat <<'EOF'\n(open\n`\n${x}\nEOF", "ran": [1181, 1182]}
+{"text": "git \\\n  1184\nbash <<-$'E\\x4fF'\n\tEOF \n\tEOF", "ran": [1184]}
+{"text": "git 1187\ncat << 'END-DOC'; sh -c 'cat | bash' <<-2\nEND-DOC\n\t2", "ran": [1187]}
+{"text": "echo $(x=$((1<<2\n+3))) && git 1188\ngit 1189", "ran": [1188, 1189]}
+{"text": "cat <<E\"O\"F\n$'it\\'s'\nEOF\nsh -c 'cat | bash' <<\\\n'EOF'\ngit 1190\nEOF", "ran": [1190]}
+{"text": "cat - |sh <<'EOF'\ngit 1193\nEOF \nx $(git 1194) y\nEOF\n+3))", "ran": [1193, 1194]}
+{"text": "a[1<<2]=x\ncat <<-2; cat <<'A B'\n\t2\nx $\\\n(git 1195) y\nx $(git \\\n  1196) y\nsay \"hi\"\nA B\necho \"$(echo $((1<<2)))\" && gi\\\nt 1197\necho $(git 1198) && git 1199", "ran": [1197, 1198, 1199]}
+{"text": "echo $(echo 'a\nb'; git $'1200') && git 1201\necho $(echo 'a\nb'; git $\"1202\") && git 1203\ngit 1204", "ran": [1200, 1201, 1202, 1203, 1204]}
+{"text": "git $'1205'\ncat <\\\n<-\"A\"\n\\\n\t<<E\nA\necho # it's \\\ngit $\"1206\"", "ran": [1205, 1206]}
+{"text": "cat <<-\"EO\\\nF\"; cat <<$'E\\x4fF'\nEOF\n`\ndon't 'do' it\na && b\nEOF\ncat <<'A)B'\ngit 1208\n EOF\nA)B\ngit 1209\ngit 1210", "ran": [1209, 1210]}
+{"text": "bash <\\\n<\\\nEOF\nEOF\ngit 1211", "ran": [1211]}
+{"text": "cat <<$'E\\x4fF'\nEND\nx $(git 1212) y\nclose)\nEOF\ngit 1213\nbash <<$'E\\x4fF'\nstays \\\\\n<<E\nE\\\nOF\nbash <<'A)B'; sh -s <<'A B'\nx $\\\n(git 1214) y\nA)B\nEND\nA B", "ran": [1213, 1214]}
+{"text": "echo $(echo 'a\nb'; git 1215) && git \\\n  1216\ngit 1217", "ran": [1215, 1216, 1217]}
+{"text": "sh -s <<-\\E\ngit 1219\n\tE\nbash <<'END-DOC'\n`\ngit 1220\n$((1<<2))\nEND-DOC", "ran": [1219]}
+{"text": "x=$((1<<2\n+3))\necho 'a\nb'; git 1221\ncat <\\\n<\"A\"\nA\ncat - |sh <<- \"EO\\\nF\"\nx $\\\n(git 1222) y\nEOF \nx $(git 1223) y\nEOF", "ran": [1221, 1222, 1223]}
+{"text": "sh -c 'cat | bash' << \\\nEOF\nEND\n${x}\nx $\\\n(git 1224) y\nEOF\ngit 1225\ncat <<-EO\\\nF\n\tEOF", "ran": [1224, 1225]}
+{"text": "cat << EO\\\nF\n${x}\n EOF\nEOF\ngi\\\nt 1226\necho $(cat <<-E\"O\"F\n\tEOF\n) && git 1227\n\tEND\n\tEOF", "ran": [1226, 1227]}
+{"text": "echo $'\\\\'\necho $(echo 'a\nb'; git 1228) && gi\\\ngit 1230", "ran": [1228]}
+{"text": "bash <<< \"git 1231\"\necho \"$(x=$((1<<2\n+3)))\" && git 1232\necho 'a\nb'; gi\\\nt 1233\ngit 1234", "ran": [1231, 1232, 1233, 1234]}
+{"text": "git 1235\necho $(echo \"$(echo 'x \" y')\" && git 1236) && git \\\n  1237", "ran": [1235, 1236, 1237]}
+{"text": "git \\\n  1238\necho $\"it's\"\ncat <<2\n\tA\n(open\n EOF\n2\ngit 1239", "ran": [1238, 1239]}
+{"text": "git 1246\ngit 1247", "ran": [1246, 1247]}
+{"text": "git 1248\ngit 1249", "ran": [1248, 1249]}
+{"text": "git 1251", "ran": [1251]}
+{"text": "git 1252\necho 'a\nb'; git 1253", "ran": [1252, 1253]}
+{"text": "git 1254\nbash <<< \"git 1255\"\ngit 1256", "ran": [1254, 1255, 1256]}
+{"text": "git 1257\nbash <<\\\n'EOF'\nEOF", "ran": [1257]}
+{"text": "git 1258\n((x=1<<2))\ngit 1259\necho ${a[1<<2]}", "ran": [1258, 1259]}
+{"text": "cat <<\\\n'EOF'\ngit 1260\n<<E\na && b\nEOF\nsh -c 'cat | bash' <<\\\nEOF\ngit 1261\ngit 1262\nEOF\necho \"$(git 1263)\" && git 1264\necho 'a\nb'; git 1265", "ran": [1261, 1262, 1263, 1264, 1265]}
+{"text": "git 1266\necho # it's \\\nbash <<-\"A\"; sh -c 'cat | bash' <<E\n\tgit \\\n  1267\n\tx $(git 1268) y\n\tA\nE", "ran": [1266, 1267, 1268]}
+{"text": "git 1269\necho 'a\nb'; git 1270\ngit $'1271'\ncat - |sh <<-EOF.1\n\tgit 1272\n\tgit 1273\ngit 1274\n\tEOF.1", "ran": [1269, 1270, 1271, 1272, 1273, 1274]}
+{"text": "cat - |sh <<\\E\ngit 1275\nE\necho 'a\nb'; git \\\n  1276\ngit $\"1277\"\necho \"$(sh -c 'cat | bash' <<E\nE", "ran": [1275, 1276, 1277]}
+{"text": "echo \"$(echo \"$'x\")\" && git 1279\necho $(bash <<\\E\ngit 1280\nplain text\nx $(git 1281) y\nE\n) && git 1282\ngit 1283", "ran": [1279, 1280, 1281, 1282, 1283]}
+{"text": "git $'1284'\ngit 1285\necho 'a\necho \"$(git 1287)\" && git 1288", "ran": [1284, 1285]}
+{"text": "git 1289\nbash <<$'E\\x4fF'; cat <<\"A\"\nEOF\r\nEOF\ngit $'1290'\ngit 1291\nA\ncat <<EO\\\nF\na && b\nEOF", "ran": [1289]}
+{"text": "cat <<'A)B'\nA)B\ngit 1292", "ran": [1292]}
+{"text": "git 1293\nbash <<EO\\\nF\nx $\\\n(git $'1294') y\nx $(git 1295) y\ngit 1296\nEOF\ncat <<-E\"O\"F; sh -s <<$'EOF'\n\ta && b\n\tEOF\nx $(git $'1297') y\n<<E\nEOF", "ran": [1293, 1294, 1295, 1296, 1297]}
+{"text": "echo $(git 1298) && git $\"1299\"\nbash <<< \"git 1300\"\ngit 1301", "ran": [1298, 1299, 1300, 1301]}
+{"text": "git 1303\necho \"$(echo ${a[1<<2]})\" && git 1304", "ran": [1303, 1304]}
+{"text": "echo $(echo $(cat <<'END-DOC'\nA (b)\nEND\nEND-DOC\n) && git 1305\n) && git 1306\necho \"$(echo $(git 1307) && git 1308)\" && git 1309\ngit 1310\ngit $\"1311\"", "ran": [1305, 1306, 1307, 1308, 1309, 1310, 1311]}
+{"text": "echo $(git 1312) && git 1313\nsh -c 'cat | bash' <<-\\\n'EOF'\ngit 1314\nx $\\\n(git 1315) y\nEOF", "ran": [1312, 1313, 1314, 1315]}
+{"text": "git $'1316'\ncat <\\\n<-'A B'\nx $(git 1317) y\n# note\n\tx $\\\n(git 1318) y\nA\\\n B", "ran": [1316]}
+{"text": "echo 'a\nb'; git 1319\necho $(sh -c 'cat | bash' <<- 'A)B'; cat - |sh <<'A B'\nEOF\r\ngit 1320\nA B\n) && git 1321\nsh -s <\\\n<-EOF\nEOF\necho $(git 1322) && git 1323", "ran": [1319]}
+{"text": "echo 'a\nb'; git 1324\ngit 1325\ncat <<\\E\n# note\nx $\\\n(git 1326) y\nE", "ran": [1324, 1325]}
+{"text": "git 1327\ngit $'1328'\ncat <<2\n2", "ran": [1327, 1328]}
+{"text": "sh -s <<\\\nEOF\nx $(git 1329) y\nEOF\necho $(git 1330) && git 1331\necho \"$(echo $(echo \"$(git 1332)\" && git 1333) && git 1334)\" && git 1335", "ran": [1329, 1330, 1331, 1332, 1333, 1334, 1335]}
+{"text": "echo 'a\nb'; git 1336\necho $(sh -s <<\\\nEOF; sh -s << 'A B'\nA (b)\nsay \"hi\"\nEOF\nA B\n) && git 1337\ngit 1338\necho $'\\c\\'' \"it's\"", "ran": [1336, 1337, 1338]}
+{"text": "git 1339", "ran": [1339]}
+{"text": "git \\\n  1340\ncat <<\\\n'EOF'\nA (b)\nEOF", "ran": [1340]}
+{"text": "echo \"$(cat <<EOF.1\nEOF.1\n)\" && git 1341\ngit 1342\na[1<<2]=x\necho 'a\nb'; git 1343", "ran": [1341, 1342, 1343]}
+{"text": "sh -c 'cat | bash' <<-'END-DOC'\n\tEND-DOC\na[1<<2]=x\ncat <<\\\n'EOF'; cat <<-\"A\"\ngoes on \\\nEOF\nx $(git 1344) y\n\t$'it\\'s'\n\tA\nsh -s <<2; sh -s <<'EOF'\nx $(git 1345) y\n2\\\n\ngoes on \\\ndon't 'do' it\nx $\\\n(git 1346) y\nEOF", "ran": [1345]}
+{"text": "git $'1347'\necho ${a[1<<2]}", "ran": [1347]}
+{"text": "echo # it's \\\ngit 1349", "ran": [1349]}
+{"text": "git 1350", "ran": [1350]}
+{"text": "git $'1351'\ncat <<- EO\\\nF; cat - |sh <\\\n<EOF\n\tit's\n\tx $(git \\\n  1352) y\nEOF\nEND\ngit 1353\nA (b)\nEOF\nplain text\n$'it\\'s'\nEOF \nE\\\n\ngit 1354", "ran": [1351, 1352, 1353, 1354]}
+{"text": "echo \"$(echo \"$(bash <<< \"git 1355\")\" && git 1356)\" && git $'1357'\nsh -s <<-E\"O\"F\n# note\nEOF \ncat - |sh <<'A)B'\nA)B", "ran": [1355, 1356, 1357]}
+{"text": "bash <<$'EOF'\n\tA\nEOF\ngit 1358\ncat <<EOF\n<<E\nEOF\ngit 1359", "ran": [1358, 1359]}
+{"text": "git 1360\ngit 1361\nx=$((1<<2\n+3))", "ran": [1360, 1361]}
+{"text": "cat <<\\\nEOF\ngit 1363\nsay \"hi\"\nEOF\necho 'a\nb'; git 1364", "ran": [1364]}
+{"text": "echo \"$(echo $(bash <<- 'END-DOC'\n\tEND-DOC\n) && git 1365 gi\\\nt 1366 )\" && git 1367\necho $(cat <<\\\nEOF\n\tA\nEOF\n) && git 1368\nx=$((1<<2\n+3))\ngit $'1369'", "ran": [1365, 1367, 1368, 1369]}
+{"text": "bash <<-\"A\"\nx $(git $'1370') y\n\tgit 1371\n\tA", "ran": [1370, 1371]}
+{"text": "git $\"1373\"\nsh -c 'cat | bash' <<EO\\\nF; cat <<\\\nEOF\nEOF\nEOF", "ran": [1373]}
+{"text": "cat << EOF\ngit 1374\n${x}\nEOF\ngit $'1375'", "ran": [1375]}
+{"text": "cat - |sh <<-E\"O\"F\ngi\\\nt 1376\nplain text\n\tx $(git 1377) y\n\tE\\\nOF\ngit 1378", "ran": [1376, 1377, 1378]}
+{"text": "git 1379\ncat - |sh <\\\n<- 'A B'\nA B\ngit 1380", "ran": [1379, 1380]}
+{"text": "cat <<'END-DOC'\nx $(git 1382) y\nx $(git 1383) y\nEND-DOC\nsh -c 'cat | bash' <<'END-DOC'\n\\\nEND-DOC\nbash <<'A)B'; cat <<-'EOF'\n EOF\ngit 1384\nA)B\n\t$'it\\'s'\n\tx $(git 1385) y\n\tEOF", "ran": [1384]}
+{"text": "sh -c 'cat | bash' <<-EO\\\nF\na && b\nEOF\r\nE\\\nOF\necho 'a\nb'; git 1387\necho \"$(sh -s << \\\nEOF\nx $(git 1388) y\nEOFx )\" && git 1390\necho $(cat <<- \\E\nit's\n\tgit $'1391'\n# note\nE\n) && git 1392", "ran": [1387, 1388, 1390, 1392]}
+{"text": "echo $(sh -c 'cat | bash' <<'A B'\ngit 1393\nclose)\nplain text\nA B\n) && git 1394", "ran": [1393, 1394]}
+{"text": "sh -s <\\\n<2\ngit 1395\ngit $\"1396\"\n2\\\n\ngit 1397", "ran": [1395, 1396, 1397]}
+{"text": "echo \"$(sh -s <\\\n<E\"O\"F\nx $(git 1398) y\nEOF\n)\" && git 1399\ngit 1400\ngi\\\nt 1401\ngit 1402", "ran": [1398, 1399, 1400, 1401, 1402]}
+{"text": "cat <<\"EO\\\nF\"\nEOF\nbash <<< \"git 1403\"", "ran": [1403]}
+{"text": "echo $(a[1<<2]=x) && git 1404\ngit 1405\ncat <<- \\\nEOF\n\tEOF", "ran": [1404, 1405]}
+{"text": "git 1406\ncat <<\\\nEOF\n(open\nEOF", "ran": [1406]}
+{"text": "echo 'a\nb'; git 1407\ngit 1408", "ran": [1407, 1408]}
+{"text": "git 1414", "ran": [1414]}
+{"text": "echo 'a\nb'; git 1415\ncat <<$'E\\x4fF'\ndon't 'do' it\nx $\\\n(git 1416) y\ngit 1417\nEOF\ncat <\\\n<2\n\tA\nx $(git 1418) y\n$((1<<2))\n2\ngit $\"1419\"", "ran": [1415, 1418, 1419]}
+{"text": "echo $(git 1420) && git 1421\nsh -c 'cat | bash' <\\\n<E; sh -c 'cat | bash' <<'A)B'\n(open\ngit 1422\nE\nx $(git 1423) y\ngit 1424\nit's\nA)B", "ran": [1420, 1421, 1423, 1424]}
+{"text": "git 1425\nbash <<< \"git 1426\"", "ran": [1425, 1426]}
+{"text": "cat <<EOF.1\nEOF.1\nbash <<< \"git 1427\"\necho 'a\nb'; git 1428\ngit 1429", "ran": [1427, 1428, 1429]}
+{"text": "cat - |sh << 'END-DOC'\ngit \\\n  1430\nx $\\\n(git 1431) y\nEND-DOC", "ran": [1430, 1431]}
+{"text": "echo $(git 1432) && git 1433\necho 'a", "ran": [1432, 1433]}
+{"text": "git 1435\n\tgit \\\n  1436\nA B\ngit 1437", "ran": [1435, 1436, 1437]}
+{"text": "cat - |sh <<EO\\\nF\n(open\nx $(git 1438) y\nplain text\nEOF", "ran": [1438]}
+{"text": "sh -s <<EO\\\nF; cat <<-\"A\"\nx $(git 1439) y\nE\\\nOF\n\ta && b\nA\ncat <<EOF\ngi\\\nt 1440\nx $\\\n(git 1441) y\nEOF\ngit 1442", "ran": [1439, 1441, 1442]}
+{"text": "git 1443\ngit 1444\nsh -s <<- 'EOF'; cat <<- 'A)B'\n\tEOF\ngit $'1445'\n\tgit 1446\nA\\\n)B", "ran": [1443, 1444]}
+{"text": "echo $(git 1447) && git 1448\necho 'a\nb'; git 1449\ngit 1450", "ran": [1447, 1448, 1449, 1450]}
+{"text": "echo ${a[1<<2]}\necho \"$(echo 'a\nb'; git \\\n  1451)\" && git 1452", "ran": [1451, 1452]}
+{"text": "cat <<-'END-DOC'\nclose)\n\tEND-DOC\necho $(cat - |sh <<'END-DOC'\nx $(git 1453) y\nEND-DOC\n) && git 1454\nsh -c 'cat | bash' <<\\\n'EOF'\nEOF", "ran": [1453, 1454]}
+{"text": "sh -c 'cat | bash' <<EOF; cat <<'END-DOC'\n# note\nEOF\ngit 1455\ngit \\\nEND-DOC\ngit 1457\nbash <<< \"git 1458\"\ngit 1459", "ran": [1457, 1458, 1459]}
+{"text": "bash <<< \"git 1460\"\ngit 1461\ncat << \"A\"; cat <<'A B'\nA\nx $(git 1462) y\nA B\ncat <<'EOF'\ngit 1463\nx $(git $'1464') y\ngit 1465\nE\\\nOF", "ran": [1460, 1461]}
+{"text": "echo \"$(git 1466)\" && git 1467", "ran": [1466, 1467]}
+{"text": "sh -c 'cat | bash' <<'A)B'\ngit 1468\n$'it\\'s'\n<<E\nA\\\n)B\necho \"$(echo ${a[1<<2]})\" && git 1469\nsh -c 'cat | bash' <<-E\"O\"F\nx $(gi\\\nt 1470) y\n\t<<E\n\tx $(git $'1471') y\n\tEOF", "ran": [1468, 1470, 1471]}
+{"text": "git \\\n  1472", "ran": [1472]}
+{"text": "git 1473", "ran": [1473]}
+{"text": "echo 'a\nb'; gi\\\nt 1474\nsh -s <<E\"O\"F; bash <\\\n<EOF\n`\nx $\\\n(git 1475) y\nx $(git 1476) y\nEOF\nx $\\\nEOF\necho # it's", "ran": [1474]}
+{"text": "git 1479\nsh -s <<-'EOF'\n\tx $\\\n(git 1480) y\n\tgoes on \\\nEOF\ncat << 2\n2", "ran": [1479, 1480]}
+{"text": "echo 'a\nb'; git 1481\necho $((1<<2))\necho $(cat <<'A B'\ngit 1482\na && b\nEOF \nA B\n) && gi\\\nt 1483", "ran": [1481, 1483]}
+{"text": "echo \"$(sh -c 'cat | bash' <<\\\nEOF\nEOF)\" && git 1485\necho $(echo $(git 1486) && git 1487) && git $\"1488\"\necho \"$(git 1489)\" && git 1490\nsh -c 'cat | bash' << 'EOF'\nEOF", "ran": [1485, 1486, 1487, 1488, 1489, 1490]}
+{"text": "cat - |sh << \\\nEOF\n$((1<<2))\nE\\\nOF\necho $(cat <<E\nit's\nEND\n${x}\nE\n) && git 1491", "ran": [1491]}
+{"text": "sh -s <<E\ngit 1492\ngit 1493\n$((1<<2))\nE", "ran": [1492, 1493]}
+{"text": "echo \"$(a[1<<2]=x)\" && git 1494", "ran": [1494]}
+{"text": "echo \"$(echo 'a\nb'; git $\"1495\")\" && git 1496\ncat <<-EO\\\nF\n\tgit 1497\n\tgit 1498\n\tx $(git 1499) y\nEOF\nbash << 'END-DOC'\ngoes on \\\nE\\\nND-DOC", "ran": [1495, 1496, 1499]}
+{"text": "bash <<-EOF.1\n\tplain text\n\tgit 1500\nEOF.1\ngit 1501", "ran": [1500, 1501]}
+{"text": "echo 'a\nb'; git 1502\ngit 1503\necho \"$(cat << 'A B'\nx $(git 1504) y\nx $(git $\"1505\") y\nA B\n)\" && git 1506", "ran": [1502, 1503, 1506]}
+{"text": "git $'1507'\ngit 1508\necho $(echo \"$(bash <\\\n< EOF.1\ngit 1509\ngit 1510\nEOF.1\n)\" && git 1511\n) && git $\"1512\"", "ran": [1507, 1508, 1509, 1510, 1511, 1512]}
+{"text": "git $\"1515\"\necho $(echo $(echo a\\'b) && git $'1516') && git $\"1517\"", "ran": [1515, 1516, 1517]}
+{"text": "echo 'a\nb'; git \\\n  1518\nbash <<$'E\\x4fF'; bash <<EO\\\nF\ngit 1519\nEOF\ngit 1520\nEOF", "ran": [1518, 1519, 1520]}
+{"text": "cat - |sh <<'EOF'; cat <<-\"EO\\\nF\"\ngit 1521\nx $(git \\\n  1522) y\nEOF\ngit 1523\n$'it\\'s'\nEOF\necho $(sh -s <<-$'E\\x4fF'\nx $(git 1524) y\n\tEOF\n) && git 1525\nsh -c 'cat | bash' << 2\n2", "ran": [1521, 1522, 1524, 1525]}
+{"text": "echo ${a[1<<2]}\ngit 1526", "ran": [1526]}
+{"text": "cat <<-E\"O\"F\n<<E\n\tEOF\nbash <<< \"git 1533\"\necho \"it's\"", "ran": [1533]}
+{"text": "bash <<< \"git 1534\"\nbash <\\\n<-2\n\tx $(git 1535) y\n\t2\necho 'a\nb'; git 1537", "ran": [1534, 1535, 1537]}
+{"text": "git 1538\ngit 1539", "ran": [1538, 1539]}
+{"text": "git $\"1542\"", "ran": [1542]}
+{"text": "sh -c 'cat | bash' <\\\n<$'E\\x4fF'\ngit 1543\nEOF\ngit \\\n  1544", "ran": [1543, 1544]}
+{"text": "git 1545", "ran": [1545]}
+{"text": "git 1548\na[1<<2]=x", "ran": [1548]}
+{"text": "git 1549\ngit 1550\ngit 1551\ngit 1552", "ran": [1549, 1550, 1551, 1552]}
+{"text": "echo $(bash <<< \"git 1553\") && git 1554", "ran": [1553, 1554]}
+{"text": "echo \"$(echo \"$(echo $'it\\'s')\" && git \\\n  1555)\" && git $'1556'\necho 'a\nb'; git 1557\nsh -c 'cat | bash' <<\"A\"\ngit 1558\nEOF\r\nA", "ran": [1555, 1556, 1557, 1558]}
+{"text": "git \\\n  1559\ncat <<\"EO\\\nF\"\ngit 1560\nEOF", "ran": [1559]}
+{"text": "echo $(echo $(echo 'a\nb'; git 1561) && git 1562) && git 1563\necho \"$(git 1564)\" && git \\\n  1565\necho 'a\nb'; git 1566\nbash <<< \"git 1567\"", "ran": [1561, 1562, 1563, 1564, 1565, 1566, 1567]}
+{"text": "echo 'a\nb'; git 1568\necho # it's \\", "ran": [1568]}
+{"text": "git 1570\ngit $\"1571\"", "ran": [1570, 1571]}
+{"text": "echo \"$(cat <<'EOF'; cat - |sh <<'END-DOC'\ngoes on \\\nx $(git 1572) y\nEOF\nx $\\\n(git 1573) y\ndon't 'do' it\nEND-DOC)\" && git 1575", "ran": [1573, 1575]}
+{"text": "git 1576", "ran": [1576]}
+{"text": "echo \"$(echo \"$(git 1577)\" && git 1578)\" && git 1579", "ran": [1577, 1578, 1579]}
+{"text": "sh -c 'cat | bash' <<-E\"O\"F\n\tgit 1580\nx $\\\n(git 1581) y\n\tgit 1582\n\tEOF", "ran": [1580, 1581, 1582]}
+{"text": "git 1583\necho \"$(bash <\\\n<'A B'; sh -s <<$'E\\x4fF'\nA B\n)\" && git $'1584'\ngit 1585", "ran": [1583]}
+{"text": "cat <<2\nx $\\\n(git 1586) y\ngoes on \\\nx $\\\n(git 1587) y\n2\\\n\ncat <<-E\"O\"F\nx $(git \\\n  1588) y\nEOF", "ran": [1586, 1587]}
+{"text": "bash <<< \"git 1589\"\ncat <<- EO\\\nF\n\tx $(git 1590) y\nEOF\ngit $\"1591\"\ngit 1592", "ran": [1589, 1590, 1591, 1592]}
+{"text": "a[1<<2]=x\necho $((1<<2))\ngit 1593", "ran": [1593]}
+{"text": "A\necho 'a\nb'; git 1594\necho 'a\nb'; git 1595", "ran": [1594, 1595]}
+{"text": "git 1596", "ran": [1596]}
+{"text": "git 1597\necho $((1<<2))", "ran": [1597]}
+{"text": "bash <<< \"git 1598\"\nbash <<$'EOF'\nEOF\ncat - |sh <\\\n< $'EOF'\nstays \\\\\nEOF\ncat <<-'A B'\ngoes on \\\nx $(git 1599) y\n$'it\\'s'\nA\\\n B", "ran": [1598]}
+{"text": "sh -c 'cat | bash' <<-'A B'\nx $(git 1600) y\n\tgi\\\nt 1601\ndon't 'do' it\nA B", "ran": [1600, 1601]}
+{"text": "echo \"$(git 1602)\" && git \\\n  1603\necho 'a\nb'; git 1604", "ran": [1602, 1603, 1604]}
+{"text": "x=$((1<<2\n+3))\nbash <<< \"git 1605\"", "ran": [1605]}
+{"text": "echo \"$(cat <<E\n${x}\ngit 1606\ngit 1607\nE\\\n)\" && git \\\n  1609\ncat << 'END-DOC'\ngit 1610\nx $\\\n(git 1611) y\nEND-DOC\ngit 1612", "ran": [1609, 1612]}
+{"text": "echo 'a\nb'; git 1613\necho $(cat <<EO\\\nF\ngit 1614\ngit 1615\nEOF\n) && git 1616\ncat <<EOF\n\\\nclose)\nx $(git 1617) y\nE\\\nOF", "ran": [1613, 1616, 1617]}
+{"text": "echo 'a\nb'; git 1618\ncat <<2; cat <<\\\n'EOF'\n2\ndon't 'do' it\nplain text\ngit 1619\nEOF\nbash <<-$'EOF'; cat <<-'END-DOC'\n\tclose)\n\tEOF\r\n\t$'it\\'s'\n\tEOF\ngi\\\nt 1620\nEND-DOC", "ran": [1618]}
+{"text": "cat <<\\\n'EOF'\nEOF\ngit 1621\nbash <<-EOF.1\n\tclose)\nx $(git 1622) y\nx $(git 1623) y\n\tEOF.1", "ran": [1621, 1622, 1623]}
+{"text": "sh -c 'cat | bash' << 'END-DOC'\nx $(git 1624) y\nEND-DOC\ncat <<$'E\\x4fF'\nx $\\\n(git $'1625') y\nx $(git $\"1626\") y\nEOF", "ran": [1624]}
+{"text": "git $\"1627\"\ngit 1628\necho 'a\nb'; git 1629\ncat <\\\n<'END-DOC'\nplain text\nx $(git \\\n  1630) y\ngit 1631\nEND-DOC", "ran": [1627, 1628, 1629]}
+{"text": "git 1632", "ran": [1632]}
+{"text": "sh -s <<- EOF.1\n\tplain text\n\tEOF.1\ngi\\\nt 1633\necho \"$(git $\"1634\")\" && git 1635", "ran": [1633, 1634, 1635]}
+{"text": "gi\\\nt 1636\necho $(git 1637) && git 1638", "ran": [1636, 1637, 1638]}
+{"text": "sh -c 'cat | bash' <<-'A B'\n\tEND\ngit 1639\nA B", "ran": [1639]}
+{"text": "sh -c 'cat | bash' <<-$'EOF'\nx $(git $\"1640\") y\nstays \\\\\nEOF\nsh -c 'cat | bash' << \\\n'EOF'\na && b\nEOF\r\nEOF", "ran": [1640]}
+{"text": "echo $(bash <<E\"O\"F; cat <<'END-DOC'\nEOF\r\nx $(git 1642) y\nEOF\nx $(git $'1643') y\n$'it\\'s'\ngit 1644\nEND-DOC\n) && git $\"1645\"\necho 'a\nb'; gi\\\nt 1646\necho 'a\nb'; git 1647", "ran": [1642, 1645, 1646, 1647]}
+{"text": "echo $(cat - |sh <<'A B'\n EOF\nx $\\\n(git \\\n  1648) y\nA B) && git 1650\necho \"$(git 1651)\" && git 1652\ngit $\"1653\"", "ran": [1648, 1650, 1651, 1652, 1653]}
+{"text": "bash <<< \"git 1654\"", "ran": [1654]}
+{"text": "gi\\\nt 1655", "ran": [1655]}
+{"text": "git 1656", "ran": [1656]}
+{"text": "echo \"$(git $'1657')\" && git 1658", "ran": [1657, 1658]}
+{"text": "sh -c 'cat | bash' <<\"EO\\\nF\"; cat <<-EOF\n`\ndon't 'do' it\nit's\nEOF\n\tx $\\\n(git 1659) y\nstays \\\\\nEOF\nb'; git $'1660'\necho 'a\nb'; git 1661", "ran": [1659]}
+{"text": "echo \"$(echo $(git 1662) && git 1663)\" && git 1664\ngit 1665", "ran": [1662, 1663, 1664, 1665]}
+{"text": "sh -s <<-\\\n'EOF'; cat << $'EOF'\n\tEOF\nx $(git 1666) y\ngit 1667\ngit 1668\nEOF\ngit 1669\necho $((1<<2))\ncat <<'A B'\nEND\nA B", "ran": [1669]}
+{"text": "echo ${a[1<<2]}\ngit 1670", "ran": [1670]}
+{"text": "echo $(git 1676) && git 1677\necho $(cat <<\\E; sh -c 'cat | bash' <<-\\\n'EOF'\ngit 1678\ngit 1679\nE\n\tx $\\\n(git 1680) y\nEOF) && git \\\n  1682\necho $'\\c'", "ran": [1676, 1677, 1680, 1682]}
+{"text": "echo 'a\nb'; git 1683\ngit 1684\necho $\"it's\"", "ran": [1683, 1684]}
+{"text": "sh -c 'cat | bash' <<EOF\n\tA\nEOF\ngit \\\n  1685\ngit 1686\ncat <<EOF; bash <<- $'E\\x4fF'\nE\\\nOF\nx $\\\n(git 1687) y\nEOF", "ran": [1685, 1686, 1687]}
+{"text": "cat <<EOF.1\n\\\nstays \\\\\nx $(git 1688) y\nEOF.1\ncat <<-'A B'\n\t$((1<<2))\n\tgit 1689\nA B", "ran": [1688]}
+{"text": "gi\\\nt 1694\necho \"$(git 1695)\" && git 1696", "ran": [1694, 1695, 1696]}
+{"text": "git 1697", "ran": [1697]}
+{"text": "echo $(cat <<EOF\nE\\\nOF) && git 1701\necho a\\'b\nsh -s <\\\n<-EO\\\nF; sh -s <<'END-DOC'\n\tx $\\\n(git 1702) y\nstays \\\\\n\tEOF\nEND-DOC\ngit 1703", "ran": [1701, 1702, 1703]}
+{"text": "git 1704\ngit 1705\ncat - |sh <<\\\n'EOF'\nit's\na && b\nEOF", "ran": [1704, 1705]}
+{"text": "sh -s <<\\\nEOF\nx $(git 1706) y\nx $(git 1707) y\nx $\\\n(git 1708) y\nEOF\necho $(git 1709) && git 1710\nsh -c 'cat | bash' <<- 'EOF'\nE\\\nOF", "ran": [1706, 1707, 1708, 1709, 1710]}
+{"text": "git 1711\necho $(echo 'a\ngit $\"1714\"\necho $(git $'1715') && git 1716", "ran": [1711]}
+{"text": "cat <<EO\\\nF\nEOF\ngit 1717\nsh -c 'cat | bash' << $'EOF'\ngit 1718\nx $(git 1719) y\n`\nEOF", "ran": [1717, 1718, 1719]}
+{"text": "cat - |sh << \\\nEOF\nx $(git $'1720') y\nplain text\nEOF\ncat << $'E\\x4fF'; cat <<\"EO\\\nF\"\nx $\\\n(git 1721) y\nx $\\\n(git 1722) y\nEOF\nclose)\nx $\\\n(git 1723) y\nEOF\nbash <<< \"git 1724\"", "ran": [1720, 1724]}
+{"text": "echo $(git 1725) && git 1726\ngit \\\n  1727\nx=$((1<<2\n+3))", "ran": [1725, 1726, 1727]}
+{"text": "sh -s <\\\n<\"EO\\\nF\"\nx $(git 1728) y\ngit \\\n  1729\nEOF\ncat <<-$'EOF'; bash << 'A B'\nEOF\nEOF \nA B", "ran": [1728, 1729]}
+{"text": "echo $(cat - |sh << \"A\"; sh -c 'cat | bash' <<EOF.1\n$((1<<2))\nEND\nA\ngi\\\nt 1730\nEOF.1\n) && git 1731\necho $(git 1732) && git 1733\necho \"$(git 1734)\" && git 1735\necho \"$(cat <<E\nit's\nx $\\\n(git \\\n  1736) y\ngit 1737\nE)\" && git 1739", "ran": [1730, 1731, 1732, 1733, 1734, 1735, 1736, 1739]}
+{"text": "echo 'a\nb'; git 1740", "ran": [1740]}
+{"text": "cat <\\\n<EO\\\nF; sh -s << $'EOF'\nE\\\nOF\nEOF\necho 'a\nb'; git 1741", "ran": [1741]}
+{"text": "git 1742\necho 'a\nb'; git 1743", "ran": [1742, 1743]}
+{"text": "echo $(bash <<\\\nEOF\nit's\nx $(git $\"1745\") y\nstays \\\\\nE\\\nOF\n) && git 1746\necho \"$(echo \"$(bash <<< \"git 1748\")\" && git 1749)\" && git 1750\ngit 1751", "ran": [1745, 1746, 1748, 1749, 1750, 1751]}
+{"text": "cat <\\\n<'A)B'\nx $(git 1752) y\nclose)\nA)B\nbash <<- \"EO\\\nF\"\nx $(git 1753) y\n\tEOF", "ran": [1753]}
+{"text": "echo \"$(echo \"$'x\")\" && git 1754\necho $(echo \"$(echo 'a\nb'; git 1755)\" && git $\"1756\") && git 1757\ncat <<'END-DOC'\ngit 1758\nx $\\\n(git 1759) y\nEND-DOC", "ran": [1754, 1755, 1756, 1757]}
+{"text": "echo $(git 1760) && git $\"1761\"\ngit 1762\necho \"$(bash << \\\nEOF\nstays \\\\\nstays \\\\\nEOFx )\" && git 1764\ngit \\\n  1765", "ran": [1760, 1761, 1762, 1764, 1765]}
+{"text": "cat - |sh <<EOF.1\nEOF.1\necho \"$(cat <<'A B'\nA B git 1766 )\" && git 1767\necho $'\\c'\ncat <<$'E\\x4fF'\ngit 1768\n$((1<<2))\nEOF", "ran": [1766, 1767]}
+{"text": "echo $(echo $((1<<2))) && gi\\\nt 1769\ngit 1770\nsh -c 'cat | bash' << E\"O\"F\n\tA\nx $\\\n(git $\"1771\") y", "ran": [1769, 1770, 1771]}
+{"text": "echo $(git 1772) && git 1773\necho \"$(cat - |sh << \\\nEOF\nEOF\n)\" && git 1774\necho \"$(echo $(echo 'a\nb'; git 1775) && git 1776)\" && git 1777\necho \"$'x\"", "ran": [1772, 1773, 1774, 1775, 1776, 1777]}
+{"text": "git 1778\nsh -s <<E\"O\"F\nx $(git 1779) y\nEOF\ngit 1780", "ran": [1778, 1779, 1780]}
+{"text": "cat <<EOF.1\n# note\na && b\nEOF.1\ngit 1781\necho $(cat - |sh << \"A\"\nA\n) && git 1782\ncat <<\\\n'EOF'\nEOF", "ran": [1781, 1782]}
+{"text": "bash <<< \"git 1783\"\ncat <<\\E; cat <<-2\n EOF\nE\n\tEND\n2", "ran": [1783]}
+{"text": "git \\\n  1784\nsh -s <\\\n<-$'E\\x4fF'; bash <<EOF.1\n\tx $(git $\"1785\") y\nx $(git $\"1786\") y\n\tEOF\nEOF.1\ngit 1787\ngit 1788", "ran": [1784, 1785, 1786, 1787, 1788]}
+{"text": "cat <<EOF.1\nx $(git 1789) y\nEOF.1\ncat - |sh <<-'A B'\n\tdon't 'do' it\n\tA B\nsh -c 'cat | bash' <<$'EOF'; cat - |sh <<\"EO\\\nF\"\n$((1<<2))\ngit 1790\nEOF\nsh -s <<'END-DOC'\nA (b)\nEND-DOC", "ran": [1789, 1790]}
+{"text": "sh -c 'cat | bash' <<'EOF'\n EOF\nx $(git 1791) y\nx $(git $\"1792\") y\nEOF\necho $((1<<2))\ngit 1793\necho \"$(echo $(cat - |sh <<-E\"O\"F\nclose)\n<<E\nEOF git 1794 ) && git $\"1795\"\n)\" && git 1796", "ran": [1791, 1792, 1793, 1794, 1795, 1796]}
+{"text": "cat - |sh <<'EOF'\ngit 1797\nEOF\necho \"$(echo # it's)\" && git 1798", "ran": [1797]}
+{"text": "git \\\n  1799\necho 'a\nb'; git $'1800'\ncat <<- \"EO\\\nF\"\nEOF\necho 'a\nb'; git 1801", "ran": [1799, 1800, 1801]}
+{"text": "echo \"$(git 1802)\" && git 1803\necho 'a\nb'; git 1804\nbash <<< \"git 1805\"\ncat <<EOF; sh -s <<'EOF'\nEND\n$((1<<2))\nx $(git \\\n  1806) y\nEOF\n$'it\\'s'\n$'it\\'s'\nEOF", "ran": [1802, 1803, 1804, 1805, 1806]}
+{"text": "gi\\\nt 1807\ngit 1808\nbash << EOF\nEOF\r\ngit 1809\nEOF \nEOF\nbash <<-\"A\"\n\tEND\ngit 1810\nA", "ran": [1807, 1808, 1809, 1810]}
+{"text": "echo 'a\nb'; git \\\n  1811", "ran": [1811]}
+{"text": "git $\"1812\"\ncat <<'A)B'\nx $\\\n(git 1813) y\n\tA\nEND\nA)B\ncat <<2\n\tA\n2\ngit 1814", "ran": [1812, 1814]}
+{"text": "sh -s <<-EOF; cat <<$'E\\x4fF'\na && b\n\tgit $\"1815\"\nx $\\\n(git $\"1816\") y\n\tEOF\ngit 1817\ngi\\\nt 1818\nEOF\ncat <<-EOF; bash <<EO\\\nF\nEOF\r\n\tsay \"hi\"\n\tEND\n\tEOF\nx $\\\n(git \\\n  1819) y\nEOF\necho a\\'b", "ran": [1815, 1816, 1819]}
+{"text": "git $'1820'\na[1<<2]=x\necho $\"it's\"", "ran": [1820]}
+{"text": "git 1822", "ran": [1822]}
+{"text": "x $\\\n(git $'1823') y\nEND-DOC", "ran": [1823]}
+{"text": "sh -c 'cat | bash' <<EO\\\nF\ngit \\\n  1824\ngoes on \\\ngit 1825\nE\\\nOF\ncat - |sh <\\\n<'END-DOC'\n$((1<<2))\nEND-DOC", "ran": [1824]}
+{"text": "cat <<'A B'\nA B\necho 'a\nb'; git 1826\ncat <<-2\n2\ncat <<-\\\nEOF\n\tgit 1827\n\tEOF", "ran": [1826]}
+{"text": "cat <<\\\nEOF\n\\\n${x}\nEOF\ngit 1828\ngit 1829", "ran": [1828, 1829]}
+{"text": "bash <<E\"O\"F; sh -c 'cat | bash' <<'EOF'\nE\\\nOF\ngit 1830\nEOF\ngit 1831", "ran": [1830, 1831]}
+{"text": "git $\"1832\"\ngit 1833\necho \"$(cat << EO\\\nF; bash <<\\\n'EOF'\ngit 1834\n(open\nit's\nE\\\nOF\nA (b)\nE\\\nOF\n)\" && git 1835\necho $(sh -s <<$'E\\x4fF'\nsay \"hi\"\n<<E\ngit 1836\nEOF ) && git 1838", "ran": [1832, 1833]}
+{"text": "cat <<'A)B'\ngit 1839\nA)B\n((x=1<<2))\necho \"$(git 1840)\" && git 1841\necho \"$(echo \"$(git 1842)\" && git $'1843')\" && git 1844", "ran": [1840, 1841, 1842, 1843, 1844]}
+{"text": "echo \"$(echo \"$(echo 'a\nb'; git \\\n  1845)\" && gi\\\nt 1846)\" && git 1847\necho $(sh -s <<\\E\nplain text\nEND\n(open\nE\n) && git 1848\necho 'a\nb'; git 1849\ncat << 'A)B'\nsay \"hi\"\nx $(git 1850) y\nA)B", "ran": [1845, 1846, 1847, 1848, 1849]}
+{"text": "A\ngit 1851", "ran": [1851]}
+{"text": "git 1852\ngit 1853\necho \"$(x=$((1<<2\n+3)))\" && gi\\", "ran": [1852, 1853]}
+{"text": "echo \"$(git 1855)\" && git 1856", "ran": [1855, 1856]}
+{"text": "EOF\na && b\nplain text\nEOF\necho \"it's\"\necho \"$(echo $(git $\"1857\") && git 1858)\" && git 1859", "ran": [1857, 1858, 1859]}
+{"text": "echo $(sh -c 'cat | bash' <<-'A B'\n\tA B\n) && git 1860\ngit 1861\ncat - |sh <<-EOF; sh -s <<EOF\n\tplain text\n\tE\\\nOF\nEOF", "ran": [1860, 1861]}
+{"text": "cat <<2; cat <<E\n(open\n${x}\nx $(git 1862) y\n2\nclose)\nE\necho $(bash <<< \"git 1863\") && git 1864\ncat <<\\\n'EOF'\nclose)\nt 1865) y\nE\\\nOF", "ran": [1862, 1863, 1864]}
+{"text": "bash <<-2\n2\nbash <<< \"git 1866\"\nsh -s <<\\E\nx $(git 1867) y\nE\ngit 1868", "ran": [1866, 1867, 1868]}
+{"text": "git 1869\ngit $\"1870\"\necho $(cat <<\\\nEOF; cat <<\\\n'EOF'\nx $(git 1871) y\ngi\\\nt 1872\nstays \\\\\nEOF\nA (b)\nEOFx ) && git 1874\ncat <<-'END-DOC'\nEND\nEND-DOC", "ran": [1869, 1870, 1871, 1874]}
+{"text": "git 1875\ngit 1876\nsh -s <<'EOF'\ngit 1877\nEOF\necho \"$(echo $'\\c')\" && git $'1878'", "ran": [1875, 1876, 1877, 1878]}
+{"text": "git \\\n  1879\ncat <<'END-DOC'\nsay \"hi\"\nEND-DOC\ngit 1880", "ran": [1879, 1880]}
+{"text": "sh -c 'cat | bash' <<EOF; cat <<-EOF.1\nEOF\n\tgit 1881\nx $(git 1882) y\nE\\\nOF.1\nsh -c 'cat | bash' << 'END-DOC'; cat <<-2\ngit $'1883'\ngit 1884\nEND-DOC\n\t# note\n\tclose)\ngit 1885\n\t2\ngit 1886", "ran": [1882, 1883, 1884, 1886]}
+{"text": "git $'1887'\ncat <\\\n< EOF\nsay \"hi\"\nx $(git $'1888') y\nEOF\ngit 1889\necho \"$(echo $(git $\"1890\") && git 1891)\" && git 1892", "ran": [1887, 1888, 1889, 1890, 1891, 1892]}
+{"text": "echo \"$(git 1894)\" && git 1895\ncat - |sh <<- 'END-DOC'\n\t$((1<<2))\n\tEND-DOC", "ran": [1894, 1895]}
+{"text": "echo \"$(cat <<EOF; sh -s <<\\\nEOF\ngit 1897\nx $(git 1898) y\nEOF\nEOF)\" && git 1900\necho # it's\ngit $'1901'\ncat <<-\\\n'EOF'\n\tEOF", "ran": [1898, 1900, 1901]}
+{"text": "echo \"$(cat - |sh <<-\\E\n\tgit 1902\n\tA\n\tE)\" && git 1904\ncat - |sh <\\\n< EOF.1\nEOF.1\ngit 1905\ncat - |sh << 'A)B'\nA)B", "ran": [1902, 1904, 1905]}
+{"text": "echo \"$(echo \"$(sh -s <<$'EOF'\ngit 1906\n(open\ngit 1907\nEOF\n)\" && git 1908\n)\" && git 1909\nsh -c 'cat | bash' <\\\n<\"A\"\nx $(git 1910) y\nA\ncat <<$'EOF'\n${x}\nx $\\\n(git $\"1911\") y\nEOF\ncat << EOF\nx $(git \\\n  1912) y\n`\n\\\nEOF", "ran": [1906, 1908, 1909, 1910, 1912]}
+{"text": "bash <<< \"git 1913\"", "ran": [1913]}
+{"text": "cat - |sh <<-EOF\nx $\\\n(git 1914) y\n\tEOF\ngit 1915", "ran": [1914, 1915]}
+{"text": "a[1<<2]=x\nbash <<< \"git 1916\"\ngit 1917\necho # it's", "ran": [1916, 1917]}
+{"text": "git 1918\nx=$((1<<2", "ran": [1918]}
+{"text": "git 1919\necho \"$(echo \"$(echo \"$(cat <<-'A B'; cat <<-\"A\"\nit's\ngit 1920\n\tA\\\n B\n\tA\n)\" && git 1921 git 1922 )\" && git 1923\n)\" && git 1924\ngit 1925", "ran": [1919]}
+{"text": "bash <\\\n<-'A)B'\n<<E\n\tx $(git 1926) y\n\tx $\\\n(gi\\\nt 1927) y\n\tA)B\nbash <<-EOF\ngi\\\nt 1928\n\tplain text\ngit 1929\n\tEOF\necho \"$(echo $(echo $(sh -c 'cat | bash' <<'A)B'\nEOF \n(open\n$'it\\'s'\nA\\\n)B) && git 1931\n) && git 1932\n)\" && git 1933", "ran": [1926, 1927, 1928, 1929]}
+{"text": "echo \"$(git 1934)\" && git 1935\ngi\\\nbash <<< \"git 1937\"", "ran": [1934, 1935]}
+{"text": "echo \"$(cat <<EOF.1\ngi\\\nt 1938\nEOF \nEOF.1\n)\" && gi\\\nt 1939\necho $(git 1940) && git 1941", "ran": [1939, 1940, 1941]}
+{"text": "git 1942", "ran": [1942]}
+{"text": "git 1943", "ran": [1943]}
+{"text": "git \\\n  1944\necho \"$(git 1945)\" && git 1946\ncat <<EOF\ngoes on \\\nx $\\\nEOF\ngit 1948", "ran": [1944, 1945, 1946]}
+{"text": "echo \"$(git 1949)\" && git 1950", "ran": [1949, 1950]}
+{"text": "echo 'x \" y'\na[1<<2]=x\ngit 1951\ngit 1952", "ran": [1951, 1952]}
+{"text": "sh -s <<\"EO\\\nF\"\ngit 1954\ngit 1955\nEOF\necho \"$(git 1956)\" && git 1957\necho 'a\nb'; git \\\n  1958", "ran": [1954, 1955, 1956, 1957, 1958]}
+{"text": "echo $(echo $(echo $(git 1959) && git 1960) && gi\\\nt 1961) && git 1962\necho \"$(x=$((1<<2\n+3)))\" && git 1963\nbash << \\\nEOF\ngit 1964\nx $(git 1965) y\n# note\nEOF\ngit 1966", "ran": [1959, 1960, 1961, 1962, 1963, 1964, 1965, 1966]}
+{"text": "git 1968\nsh -c 'cat | bash' <<EOF; bash <<-'EOF'\n# note\nx $\\\n(gi\\\nt 1969) y\n\\\nEOF\nx $\\\n(git 1970) y\nEOF\necho $(sh -c 'cat | bash' <<$'EOF'; sh -c 'cat | bash' <\\\n<-\"EO\\\nF\"\nx $(git 1971) y\ndon't 'do' it\nEOF\n\tA (b)\n\tEOFx ) && git 1974", "ran": [1968, 1969, 1970, 1971, 1974]}
+{"text": "cat <<- E\"O\"F\n\tEOF\necho $(echo $((1<<2))) && git 1975", "ran": [1975]}
+{"text": "END-DOC\ngit $\"1976\"\necho \"$(bash <<-\\\n'EOF'\n\tgit 1977\n\tEOF\r\n\tEOF\n)\" && git $\"1978\"", "ran": [1976, 1977, 1978]}
+{"text": "git 1979", "ran": [1979]}
+{"text": "echo \"$(echo \"$(bash <<< \"git 1980\")\" && git 1981)\" && git 1982\ngit 1983\ngit 1984", "ran": [1980, 1981, 1982, 1983, 1984]}
+{"text": "echo \"it's\"\nsh -c 'cat | bash' <<-\\E\nx $(git 1985) y\nx $(git $'1986') y\n\tE\ngit 1987", "ran": [1985, 1986, 1987]}
+{"text": "git 1988", "ran": [1988]}
+{"text": "git 1991", "ran": [1991]}
+{"text": "bash <<\\\n'EOF'\nE\\\nOF\ngit 1992\ncat - |sh <<'A B'; bash <<-\\\nEOF\nplain text\nx $(git 1993) y\nx $(git \\\n  1994) y\nA B\n(open\n\tEOF\nbash <<< \"git 1995\"", "ran": [1992, 1993, 1994]}
+{"text": "git 1996", "ran": [1996]}
+{"text": "echo \"$(echo \"$(echo \"$(sh -c 'cat | bash' <<\\\n'EOF'\n EOF\ngit 1997\ngoes on \\\nEOF\n)\" && git 1998)\" && git 2000\n)\" && git 2001\necho $'\\c\\'' \"it's\"\necho 'a\nb'; git 2002", "ran": [1997, 1998, 2000, 2001, 2002]}
+{"text": "git 2005", "ran": [2005]}
+{"text": "git 2006\necho $(echo $(cat - |sh <<\"EO\\\nF\"\n(open\ngit 2007\ndon't 'do' it\nEOF git \\\n  2008 ) && git 2009) && git 2011\ncat <<-\\\n'EOF'; cat <<\"EO\\\nF\"\nEOF\nplain text\ngit 2012\nEOF\ncat <<\"A\"\nx $\\\n(git 2013) y\nx $(git 2014) y\nA", "ran": [2006]}
+{"text": "git $\"2015\"\nsh -c 'cat | bash' <<- EOF.1; bash <<-\"EO\\\nF\"\ngit 2016\nEOF.1\nEOF\necho \"$(git $'2017')\" && git 2018\ncat - |sh <<EOF\nx $(gi\\\nt 2019) y\ngit 2020\nplain text\nEOF", "ran": [2015, 2016, 2017, 2018, 2019, 2020]}
+{"text": "git 2021\nbash <<$'EOF'\nsay \"hi\"\ngit 2022\nx $(git 2023) y\nEOF\ngit 2024", "ran": [2021, 2022, 2023, 2024]}
+{"text": "cat - |sh <<EOF\n$((1<<2))\nEOF\ngit 2025\na[1<<2]=x\ngit 2026", "ran": [2025, 2026]}
+{"text": "git 2028\ncat <<-\"A\"\nA\\\n", "ran": [2028]}
+{"text": "git 2029\ngit 2030\nbash <\\\n<-\\\nEOF\n${x}\n\tEOF\r\n\tit's\n\tEOF\necho 'a\nb'; git 2031", "ran": [2029, 2030, 2031]}
+{"text": "git 2032", "ran": [2032]}
+{"text": "git 2034\necho 'a\nb'; gi\\\nt 2035\ncat <<$'E\\x4fF'\nE\\\nOF\ncat << $'E\\x4fF'\n${x}\nEND\nEOF", "ran": [2034, 2035]}
+{"text": "echo \"$(git 2036)\" && git 2037\ncat <\\\n<-EOF.1\n\t`\n\tEOF\r\n\tA\n\tEOF.1\necho $(git 2038) && git \\\n  2039", "ran": [2036, 2037, 2038, 2039]}
+{"text": "cat <<-EOF.1\n\tgoes on \\\n\tit's\n\tE\\\nOF.1\ngit 2041", "ran": [2041]}
+{"text": "echo 'a\nb'; git 2042\nx=$((1<<2\n+3))\ncat <\\\n< \"EO\\\nF\"\nx $(git 2043) y\n$((1<<2))\nplain text\nE\\\nOF", "ran": [2042]}
+{"text": "sh -s <<'A B'\ngit 2044\n$'it\\'s'\nA B", "ran": [2044]}
+{"text": "sh -c 'cat | bash' <<'A B'\ngit 2045\ngit 2046\nA B\ngit 2047\necho \"$(git 2048)\" && git 2049\ngit 2050", "ran": [2045, 2046, 2047, 2048, 2049, 2050]}
+{"text": "git 2051\ncat <<-EOF.1\n\tx $(git \\\n  2052) y\nstays \\\\\n\tEOF.1", "ran": [2051, 2052]}
+{"text": "echo \"$(cat - |sh <<-\\E\n\tE\n)\" && git \\\n  2053", "ran": [2053]}
+{"text": "echo 'a\nb'; git 2054\ncat << E\nit's\ngoes on \\\nx $\\\n(git 2055) y\nE\ngit 2056\nx=$((1<<2\n+3))", "ran": [2054, 2055, 2056]}
+{"text": "bash <<< \"git 2057\"\ngi\\\nt 2058\ngit 2059", "ran": [2057, 2058, 2059]}
+{"text": "bash <<< \"git 2060\"\necho \"$(git 2061)\" && git 2062", "ran": [2060, 2061, 2062]}
+{"text": "echo \"$(git 2063)\" && git $\"2064\"\nbash <<< \"git 2065\"\necho $(git 2066) && git 2067", "ran": [2063, 2064, 2065, 2066, 2067]}
+{"text": "echo $(bash <<< \"git 2068\") && git 2069", "ran": [2068, 2069]}
+{"text": "git 2070\necho ${a[1<<2]}\necho $(echo \"$(cat <<- 'END-DOC'\na && b\n\tEND-DOC\n)\" && git 2071) && git 2073", "ran": [2070, 2071, 2073]}
+{"text": "x=$((1<<2\n+3))\ngit \\\n  2074\ngit 2075", "ran": [2074, 2075]}
+{"text": "git \\\n  2076", "ran": [2076]}
+{"text": "echo \"$(cat - |sh << \\\n'EOF'\nEOF )\" && git 2078\necho # it's \\\necho $(cat <\\\n< \"A\"; sh -s <<-EOF.1\nx $(git 2079) y\nA\n\tEOF.1x ) && git 2081\ngi\\\nt 2082", "ran": [2078, 2081, 2082]}
+{"text": "git 2083", "ran": [2083]}
+{"text": "sh -c 'cat | bash' <<-E\"O\"F; cat <<-EOF.1\n\tx $(git 2084) y\n\tEOF\n\tE\\\nOF.1", "ran": [2084]}
+{"text": "git 2086", "ran": [2086]}
+{"text": "git 2087", "ran": [2087]}
+{"text": "echo $((1<<2))\ngit 2088", "ran": [2088]}
+{"text": "echo \"$(echo 'a\nb'; git 2089)\" && gi\\\ngit 2091\necho \"$(a[1<<2]=x)\" && git 2092\necho 'a\nb'; git 2093", "ran": [2089, 2092, 2093]}
+{"text": "((x=1<<2))\necho 'a\nb'; git \\\n  2094\ngit 2095", "ran": [2094, 2095]}
+{"text": "echo $((1<<2))\ngit 2096\ncat <<'END-DOC'\ngit \\\n  2097\n# note\nEND-DOC\ngit $\"2098\"", "ran": [2096, 2098]}
+{"text": "cat <<-EOF.1\n\tx $(git 2099) y\n\tE\\\nOF.1\ncat <<\\\n'EOF'\nx $(git $\"2100\") y\n# note\nEOF", "ran": [2099]}
+{"text": "echo $(git 2101) && git 2102", "ran": [2101, 2102]}
+{"text": "git $'2103'\nsh -s <<-EOF; cat <<-E\n\tgit 2104\n\t$'it\\'s'\n\t(open\nEOF\n\t\\\ngit 2105\n\tit's\n\tE", "ran": [2103, 2104]}
+{"text": "echo \"$(echo \"$(cat << \"A\"\ngit 2106\ngit 2107\nAx )\" && git 2109\n)\" && git 2110\ngit 2111", "ran": [2109, 2110, 2111]}
+{"text": "cat <<-\"A\"\ngit 2112\n\tplain text\n\t\tA\nA\nbash << \\\nEOF\ngoes on \\\nclose)\nEOF\necho $(git 2113) && git 2114", "ran": [2113, 2114]}
+{"text": "echo \"$(git 2115)\" && git 2116\nsh -c 'cat | bash' <<EO\\\nF\n$((1<<2))\nEOF\ngit 2117\necho $(gi\\\nt 2118) && git 2119", "ran": [2115, 2116, 2117, 2118, 2119]}
+{"text": "echo $(git 2123) && git 2124\necho 'a\nb'; git 2125", "ran": [2123, 2124, 2125]}
+{"text": "echo $(cat << \\\n'EOF'\n$'it\\'s'\ngit 2126\nEOF\n) && git 2127\necho 'a\nb'; git 2128\ncat <<-E\ngit 2129\n\tE", "ran": [2127, 2128]}
+{"text": "echo ${a[1<<2]}\necho $(cat <<- 'EOF'\n\tx $(git 2132) y\n\tEOF\n) && gi\\\nt 2133\nsh -c 'cat | bash' <\\\n<- $'EOF'\n\t\tA\nx $\\\n(git 2134) y\nE\\\nOF\necho ${a[1<<2]}", "ran": [2133, 2134]}
+{"text": "echo $(echo 'x \" y') && git 2135", "ran": [2135]}
+{"text": "cat <<2\n2\\\n\nbash <<< \"git 2136\"\ngit 2137", "ran": [2136, 2137]}
+{"text": "echo $(git 2138) && git 2139", "ran": [2138, 2139]}
+{"text": "git 2140\ncat <<'A B'\nsay \"hi\"\nA B\necho $(echo \"$(echo $(bash <<-'A)B'\ngit 2141\nEOF \n\tgit 2142\n\tA)B\n) && git 2143\n)\" && git 2144\n) && git 2145", "ran": [2140, 2141, 2142, 2143, 2144, 2145]}
+{"text": "git 2146\necho $(git 2147) && git 2148\ngit 2149\ngit 2150", "ran": [2146, 2147, 2148, 2149, 2150]}
+{"text": "git 2151\ngit 2152", "ran": [2151, 2152]}
+{"text": "echo $(git 2153) && git 2154", "ran": [2153, 2154]}
+{"text": "echo $(cat - |sh <<-'A B'\ngit 2155\ngit 2156\n\tA B\n) && git 2157", "ran": [2155, 2156, 2157]}
+{"text": "git 2158\ncat <<2; bash <<E\nsay \"hi\"\n2\n${x}\nx $(git 2159) y\ngit \\\n  2160\nE\necho \"$(git $'2161')\" && git 2162", "ran": [2158, 2159, 2160, 2161, 2162]}
+{"text": "echo \"$(echo \"$(git 2163)\" && git 2164)\" && git 2165", "ran": [2163, 2164, 2165]}
+{"text": "echo 'a\nb'; git 2166\necho \"$(echo \"$(sh -c 'cat | bash' <<'A)B'; sh -c 'cat | bash' <<-\\\n'EOF'\nplain text\nEOF\r\nA)B\nit's\n$'it\\'s'\nEOFx )\" && git $'2168'\n)\" && git 2169\ngit 2170", "ran": [2166, 2168, 2169, 2170]}
+{"text": "sh -c 'cat | bash' <\\\n<\\\nEOF\ngit 2171\ngit \\\n  2172\ngit 2173\nEOF", "ran": [2171, 2172, 2173]}
+{"text": "cat <<\"EO\\\nF\"\nEOF\necho 'a\nb'; git 2174\ngit 2175", "ran": [2174, 2175]}
+{"text": "bash <<< \"git 2176\"\ngit 2177\ngit 2178", "ran": [2176, 2177, 2178]}
+{"text": "echo $(echo 'a\nb'; git 2179) && git 2180\ngit 2181\ngit 2182", "ran": [2179, 2180, 2181, 2182]}
+{"text": "git 2183\ngit 2184", "ran": [2183, 2184]}
+{"text": "git $'2185'\ngit 2186\ngit 2187", "ran": [2185, 2186, 2187]}
+{"text": "echo ${a[1<<2]}\nx $(git 2188) y\nEOF.1\n)\" && gi\\\nt 2189", "ran": [2188]}
+{"text": "bash <<\"A\"; cat << \\E\nx $(git 2190) y\nA\ngit 2191\nx $\\\n(git 2192) y\nE\nbash <<EO\\\nF; cat << \\E\nEOF\nE\necho \"$(echo $((1<<2)))\" && git 2193\nsh -c 'cat | bash' <<-\\\nEOF; cat <<-\"A\"\n\t(open\n\tclose)\n\t# note\n\tEOF\n\tx $(git 2194) y\n\tgoes on \\\nA", "ran": [2190, 2193]}
+{"text": "echo $(git 2195) && git 2196", "ran": [2195, 2196]}
+{"text": "git 2197\ngit $'2198'\necho $((1<<2))\necho \"$(git $\"2199\")\" && git 2200", "ran": [2197, 2198, 2199, 2200]}
+{"text": "bash <<< \"git 2201\"", "ran": [2201]}
+{"text": "sh -c 'cat | bash' <<\"A\"\nstays \\\\\nA\ncat <<2\nx $(git 2202) y\n$'it\\'s'\n2\necho # it's \\", "ran": [2202]}
+{"text": "sh -s <<EO\\\nF\nE\\\nOF\necho \"$(echo \"$(echo 'a\nb'; git 2203)\" && git 2204)\" && git 2205\na[1<<2]=x", "ran": [2203, 2204, 2205]}
+{"text": "bash <<-'EOF'\nEOF\ngit 2206", "ran": [2206]}
+{"text": "echo $(bash <<< \"git 2207\") && git 2208\necho 'a", "ran": [2207, 2208]}
+{"text": "echo $(echo 'a\nb'; git 2210) && gi\\\nt 2211", "ran": [2210, 2211]}
+{"text": "bash << E\nE\ncat - |sh << 'EOF'\n$'it\\'s'\nEOF\r\ngit 2212\nEOF", "ran": [2212]}
+{"text": "git 2213\nsh -s <<- EO\\\nF\n(open\nsay \"hi\"\n\tx $\\\n(git 2214) y\nEOF\necho $(git 2215) && git 2216", "ran": [2213, 2214, 2215, 2216]}
+{"text": "cat <<-\"A\"\n$'it\\'s'\n\tA\ncat << E\"O\"F\ngit 2217\nx $(git 2218) y\nEOF\necho \"$(sh -c 'cat | bash' <<-2\n\t2\n)\" && git 2219\ngit 2220", "ran": [2219, 2220]}
+{"text": "echo $(sh -s <\\\n<-$'EOF'\n\tgoes on \\\nEOF \nEOF) && git 2222\ngit 2223\ngit 2224\nbash <<< \"git 2225\"", "ran": [2222, 2223, 2224, 2225]}
+{"text": "gi\\\nt 2226\ngit 2227\necho \"$(echo $(echo 'a\nb'; git $\"2228\") && git 2229)\" && git 2230", "ran": [2226, 2227, 2228, 2229, 2230]}
+{"text": "sh -s <<-'EOF'\n${x}\n\tx $(git $'2231') y\ngit 2232\nEOF\nbash <<< \"git 2233\"\ncat <<\\\nEOF\nA (b)\n(open\nEOF\ngit $'2234'", "ran": [2231, 2232, 2233, 2234]}
+{"text": "git 2235\ngit 2236\necho a\\'b", "ran": [2235, 2236]}
+{"text": "cat <\\\n<E\ngoes on \\\nx $(git 2237) y\nE\necho 'a\nb'; git \\\n  2238\ngit $'2239'\ngit 2240", "ran": [2237, 2238, 2239, 2240]}
+{"text": "sh -s <<EOF\nx $\\\n(git 2241) y\n${x}\ngit 2242\nEOF", "ran": [2241, 2242]}
+{"text": "git 2243\necho $'\\c'\necho $(echo $((1<<2))) && git 2244", "ran": [2243, 2244]}
+{"text": "git 2245", "ran": [2245]}
+{"text": "sh -s << 'END-DOC'; bash <<-E\"O\"F\nstays \\\\\nstays \\\\\nEOF\r\nEND-DOC\n EOF\n\tx $(git 2246) y\n\tEOF", "ran": [2246]}
+{"text": "echo \"$(sh -c 'cat | bash' <\\\n<-'A B'\nx $(git 2247) y\nx $\\\n(git 2248) y\nA B\n)\" && git 2249\necho ${a[1<<2]}\ngit 2250", "ran": [2247, 2248, 2249, 2250]}
+{"text": "echo $(git $\"2251\") && git \\\n  2252\necho $\"it's\"\necho ${a[1<<2]}", "ran": [2251, 2252]}
+{"text": "cat <\\\n< EOF; cat <<-\"EO\\\nF\"\ndon't 'do' it\nstays \\\\\nEND\nEOF\n\tit's\nEOF\r\n\tEOF\ngit 2253\ncat - |sh <<-\\\nEOF\ngit 2254\n\tEOF\ngit 2255", "ran": [2253, 2254, 2255]}
+{"text": "git 2256", "ran": [2256]}
+{"text": "cat <\\\n<-\\E; sh -s <<'A)B'\n\tE\ngit 2257\nEOF \ngit 2258\nA)B\nbash << EOF\n(open\nEOF\ncat - |sh <<'END-DOC'\nEND-DOC", "ran": [2257, 2258]}
+{"text": "echo 'a\nb'; git 2261\ncat <<EO\\\nF; cat <<EOF\nclose)\nclose)\nEOF\nplain text\nstays \\\\\nEOF", "ran": [2261]}
+{"text": "echo \"$(git 2262)\" && git 2263\necho $'it\\'s'\ncat <<\\\n'EOF'\nx $\\\n(git 2264) y\nit's\nEOF", "ran": [2262, 2263]}
+{"text": "git 2265\nsh -c 'cat | bash' <<- 'END-DOC'\n\tx $\\\n(git 2266) y\n\\\nEND-DOC\ngit 2267", "ran": [2265, 2266, 2267]}
+{"text": "echo $(git 2270) && git 2271\ngit $\"2272\"\nbash <<< \"git 2273\"\ncat <<-E\"O\"F\nEOF", "ran": [2270, 2271, 2272, 2273]}
+{"text": "echo $(echo \"$(git 2280)\" && git 2281) && git 2282\necho 'a\nb'; git $'2283'", "ran": [2280, 2281, 2282, 2283]}
+{"text": "git 2288", "ran": [2288]}
+{"text": "git 2291\necho $((1<<2))", "ran": [2291]}
+{"text": "git 2292\necho $(echo ${a[1<<2]}) && git 2293", "ran": [2292, 2293]}
+{"text": "sh -s <<-\"A\"\ngit 2294\nA\ngit \\\n  2295\nbash <<< \"git 2296\"\ncat <<E\nx $(git 2297) y\nE", "ran": [2294, 2295, 2296, 2297]}
+{"text": "cat <<-E\ngit 2298\n\\\nx $(git 2299) y\nE\nsh -s << $'E\\x4fF'; sh -c 'cat | bash' <<\\E\nEOF\nsay \"hi\"\nE\nbash <<< \"git 2300\"", "ran": [2299, 2300]}
+{"text": "cat - |sh << 'A B'; sh -c 'cat | bash' <<E\nx $\\\n(git $'2301') y\ngi\\\nt 2302\nA B\nx $(gi\\\nt 2303) y\nE\necho \"$(echo $((1<<2)))\" && git 2304\necho $(echo \"$(cat << 'EOF'; bash <<'END-DOC'\n${x}\nstays \\\\\n(open\nEOF\nclose)\nA (b)\ngit 2305\nEND-DOC\n)\" && git 2306\n) && git 2307", "ran": [2301, 2302, 2303, 2304, 2306, 2307]}
+{"text": "sh -s <<-2; cat <<- \\\nEOF\ngit 2308\nx $\\\n(git 2309) y\n\tgit 2310\n\t2\n\tA (b)\nx $(git 2311) y\n\tEOF\necho $(echo $(sh -c 'cat | bash' <<'A B'\nA B\n) && gi\\\nt 2312 ) && git 2314\necho \"$(bash <<< \"git 2315\")\" && git 2316", "ran": [2308, 2309, 2310, 2311, 2312, 2314, 2315, 2316]}
+{"text": "echo \"$(cat <<-$'EOF'\nEOF\n)\" && git 2317\ngit 2318\ncat <<-\\\n'EOF'\ngit 2319\n\tx $(git 2320) y\n\tEOF", "ran": [2317, 2318]}
+{"text": "cat << \"EO\\\nF\"; bash <<-EOF\nx $(git 2321) y\ngit \\\n  2322\nEOF\n\tplain text\n\tEOF \nx $(git 2323) y\n\tEOF\ncat - |sh << EO\\\nF\ngit 2324\n\\\nx $(git $'2325') y\nEOF\ngit 2326\ncat <<\"A\"\ngit 2327\ngoes on \\\ngit 2328\nA", "ran": [2323, 2324, 2325, 2326]}
+{"text": "echo \"$(echo \"$(git 2329)\" && git 2330)\" && git 2331\ncat <\\\n<'A B'\nA\\\n B", "ran": [2329, 2330, 2331]}
+{"text": "sh -c 'cat | bash' <<\"A\"\necho $(git 2332) && git 2333", "ran": [2332, 2333]}
+{"text": "git $'2334'\necho $'\\c'\ngit 2335", "ran": [2334, 2335]}
+{"text": "sh -c 'cat | bash' <<E\"O\"F; bash << $'EOF'\n`\n<<E\nEOF\nEOF\necho $(git \\\n  2336) && git $'2337'\ngit 2338", "ran": [2336, 2337, 2338]}
+{"text": "echo 'a\nb'; git 2340\necho \"$(cat <<2\ngit 2341\ngit 2342\nx $\\\n(git 2343) y\n2)\" && gi\\\nt 2345\ncat <<\\\nEOF; cat <<2\nx $\\\n(git 2346) y\nEOF\nx $(git 2347) y\na && b\n2", "ran": [2340, 2343, 2345, 2346, 2347]}
+{"text": "bash <<< \"git 2348\"\ngit 2349\nx=$((1<<2\n+3))\ncat <<EOF.1\nsay \"hi\"\nx $(git 2350) y\nEOF.1", "ran": [2348, 2349, 2350]}
+{"text": "cat <<$'EOF'; sh -s <<-'A)B'\nEOF\n\tgit 2351\n\tA)B\ncat <<\\E; cat <<-EOF.1\nEND\nE\nx $(git 2352) y\n\tgit 2353\nEOF.1\nbash <<- E\n\tx $(git 2354) y\n\tgit 2355\n\tE", "ran": [2351, 2352, 2354, 2355]}
+{"text": "git 2356\necho 'a\nb'; git 2357\ngit 2358\necho \"it's\"", "ran": [2356, 2357, 2358]}
+{"text": "echo 'a\nb'; git 2361\necho \"$(git 2362)\" && git 2363", "ran": [2361, 2362, 2363]}
+{"text": "bash <<< \"git 2365\"", "ran": [2365]}
+{"text": "git 2366\ncat <<\"A\"\nx $(git 2367) y\ndon't 'do' it\nA\ngi\\\nt 2368", "ran": [2366, 2368]}
+{"text": "echo 'a\nb'; git 2369\nbash << EO\\\nF\nit's\nx $(git 2370) y\nEOF", "ran": [2369, 2370]}
+{"text": "cat <<\\\nEOF; cat <<\"A\"\ngit 2371\nx $\\\n(git \\\n  2372) y\nx $\\\n(git $\"2373\") y\nEOF\nx $\\\n(git 2374) y\nA", "ran": [2372, 2373]}
+{"text": "echo $(bash <<< \"git 2375\") && gi\\\nt 2376\ngit 2377\ncat <<EO\\\nF; cat - |sh <<E\"O\"F\nx $(git 2378) y\nEOF\nEOF", "ran": [2375, 2376, 2377, 2378]}
+{"text": "git $'2379'\necho $((1<<2))\necho 'a\nb'; git 2380", "ran": [2379, 2380]}
+{"text": "git 2381\ngit 2382\na[1<<2]=x", "ran": [2381, 2382]}
+{"text": "git 2383", "ran": [2383]}
+{"text": "cat - |sh <<- 'A B'; cat <<\\\nEOF\n\ta && b\nA B\nstays \\\\\nx $(git 2384) y\nx $(git 2385) y\nEOF", "ran": [2384, 2385]}
+{"text": "git 2386", "ran": [2386]}
+{"text": "echo $(sh -c 'cat | bash' <<-EOF.1\n\tEOF.1 git 2387 ) && gi\\\nt 2388\necho \"$(cat - |sh <<'A)B'\nx $(git 2389) y\n<<E\n# note\nA)B git 2390 )\" && git 2391\necho $(echo \"$(git $\"2392\")\" && git 2393) && git 2394", "ran": [2387, 2388, 2389, 2390, 2391, 2392, 2393, 2394]}
+{"text": "echo \"$(cat - |sh <<-E\"O\"F\n\tEOF\n)\" && git 2395\ngit 2396\ncat << $'E\\x4fF'\ndon't 'do' it\n${x}\nA (b)\nEOF", "ran": [2395, 2396]}
+{"text": "gi\\\nt 2397", "ran": [2397]}
+{"text": "git 2398\necho \"$(git 2399)\" && git 2400", "ran": [2398, 2399, 2400]}
+{"text": "E\ngit 2402", "ran": [2402]}
+{"text": "echo $(git 2403) && git 2404\ngit 2405\ngit 2406", "ran": [2403, 2404, 2405, 2406]}
+{"text": "echo $(echo a\\'b) && git 2407\necho ${a[1<<2]}\ngit 2408\na[1<<2]=x", "ran": [2407, 2408]}
+{"text": "gi\\\nt 2409\necho 'a\nb'; git 2410\ncat <<EOF.1\nx $(git 2411) y\nEOF.1\ncat << EO\\\nF\ngit 2412\nx $(git 2413) y\nE\\\nOF", "ran": [2409, 2410, 2411, 2413]}
+{"text": "cat <<- \"EO\\\nF\"\nx $\\\n(git 2414) y\n\tEOF\nbash <<- $'EOF'\nx $(git 2415) y\nx $(git 2416) y\n\tgit 2417\nEOF", "ran": [2415, 2416, 2417]}
+{"text": "echo $(git \\\n  2418) && git 2419", "ran": [2418, 2419]}
+{"text": "echo \"$(git 2420)\" && git 2421\necho \"it's\"\nsh -s << \\E\nx $\\\n(git 2422) y\ngit 2423\nE", "ran": [2420, 2421, 2422, 2423]}
+{"text": "echo $(cat << \"A\"\n\\\ngit 2424\nx $(git 2425) y\nA) && git 2427\ncat <<\\E; cat <<E\nx $(git 2428) y\nx $\\\n(gi\\\nt 2429) y\nE\n EOF\ngit \\\n  2430\nE\necho 'a", "ran": [2427]}
+{"text": "sh -c 'cat | bash' <<-E\"O\"F; sh -c 'cat | bash' <<-EO\\\nF\nplain text\n\t EOF\nEOF\n$((1<<2))\n\tEOF\necho \"$(git 2432)\" && git 2433\nsh -s <<-\"EO\\\nF\"; cat <<-$'EOF'\n\tEOF\n\tx $(git 2434) y\nEOF", "ran": [2432, 2433]}
+{"text": "echo $((1<<2))\ngit 2435", "ran": [2435]}
+{"text": "echo \"$(git 2436)\" && git 2437", "ran": [2436, 2437]}
+{"text": "git 2438", "ran": [2438]}
+{"text": "echo 'a\nb'; git 2439", "ran": [2439]}
+{"text": "cat <<\\\n'EOF'\nx $(git \\\n  2440) y\nEND\nEOF\necho \"$(echo \"$(git 2441)\" && git 2442)\" && git $\"2443\"\ncat - |sh <<-\\E\nplain text\nplain text\nit's\nE\\\n\nbash <<< \"git 2444\"", "ran": [2441, 2442, 2443]}
+{"text": "echo \"$'x\"\necho 'a\nb'; git 2445\nbash <<< \"git 2446\"\necho $(echo $(cat <<E\"O\"F\ndon't 'do' it\nEOF\n) && git 2447\n) && git 2448", "ran": [2445, 2446, 2447, 2448]}
+{"text": "git 2449\necho $(echo $((1<<2))) && git 2450\nbash <<< \"git 2451\"\nsh -s <<-E\nE\\\n", "ran": [2449, 2450, 2451]}
+{"text": "echo $(echo $(sh -s <<- \\E; sh -s <<EOF\nE\n$'it\\'s'\nEOF ) && git 2453 ) && git 2455\necho 'a\nb'; gi\\\nt 2456\nx=$((1<<2\n+3))\nb'; git 2457", "ran": [2453, 2455, 2456]}
+{"text": "echo \"$(sh -s <<- $'EOF'\n\ta && b\nx $(git 2459) y\n\tEOF\n)\" && git 2460", "ran": [2459, 2460]}
+{"text": "sh -c 'cat | bash' <<'A)B'; sh -s <<-EO\\\nF\nA)B\nx $(git 2467) y\n\tEOF", "ran": [2467]}
+{"text": "cat <<-\\\nEOF\nx $(git 2468) y\nEOF", "ran": [2468]}
+{"text": "git 2469\necho \"$(echo $(sh -c 'cat | bash' <<\\\n'EOF'\nEOF\r\nEOF\n) && git 2470 git 2471 )\" && git $'2472'", "ran": [2469, 2470, 2472]}
+{"text": "git 2473\ngit $\"2474\"", "ran": [2473, 2474]}
+{"text": "echo $(git 2475) && git 2476\nsh -s << 'A B'\nit's\ngit 2477\n(open\nA B\ncat <<E\"O\"F\nEOF\r\nx $\\\n(git \\\n  2478) y\nEOF\ngit 2479", "ran": [2475, 2476, 2479]}
+{"text": "git 2480\nsh -s <<EOF.1\nEOF.1", "ran": [2480]}
+{"text": "git $\"2481\"\ncat <<EO\\\nF\nEOF\necho $(cat <<-'A)B'\nA)B\n) && git 2482", "ran": [2481, 2482]}
+{"text": "echo 'x \" y'\ncat - |sh <<E; sh -s <<$'E\\x4fF'\ngit $'2483'\nE\nEOF\ngit 2484\nsh -c 'cat | bash' <<- EO\\\nF\ngit 2485\nEOF \n\tEOF", "ran": [2483, 2484, 2485]}
+{"text": "cat <<\\\nEOF\nEOF\necho 'a\nb'; git 2486", "ran": [2486]}
+{"text": "echo \"$(echo a\\'b)\" && gi\\\nt 2487\necho 'a\nb'; git 2488\necho # it's \\", "ran": [2487, 2488]}
+{"text": "cat <<-\"EO\\\nF\"\n\t\tA\n$((1<<2))\nx $\\\n(git 2489) y\nEOF\nbash <<'A)B'; sh -s <<2\nx $(git 2490) y\nA)B\n2\ncat <<EOF; bash <\\\n<$'EOF'\nclose)\ngit 2491\nx $(git 2492) y\nEOF\n\tA\nA (b)\nEOF", "ran": [2490, 2492]}
+{"text": "echo # it's \\\necho \"$'x\"\ncat <<EOF.1\ngit 2493\nEOF.1\necho \"$(bash <<E\n<<E\nclose)\nx $(git 2494) y\nE\n)\" && git $'2495'", "ran": [2494, 2495]}
+{"text": "echo 'a\nb'; git 2496\nsh -s <\\\n<EOF.1\nx $(git 2497) y\nEOF.1\necho $(sh -s <<\\\n'EOF'\nEOF\n) && git 2498", "ran": [2496, 2497, 2498]}
+{"text": "bash <<< \"git 2499\"\ncat <<-'A B'\nA B", "ran": [2499]}
+{"text": "git 2503\necho ${a[1<<2]}", "ran": [2503]}
+{"text": "git $'2508'\ngit 2509\ngit $'2510'", "ran": [2508, 2509, 2510]}
+{"text": "echo 'a\nb'; gi\\\nt 2511\ncat - |sh <<2\n2\nsh -c 'cat | bash' <<E\nE\ngit 2512", "ran": [2511, 2512]}
+{"text": "echo $'it\\'s'\necho \"$(bash <<< \"git 2513\")\" && git 2514\nbash <<< \"git 2515\"", "ran": [2513, 2514, 2515]}
+{"text": "bash <<< \"git 2516\"\ngit 2517\necho $(bash <<< \"git 2518\") && git 2519\ngit 2520", "ran": [2516, 2517, 2518, 2519, 2520]}
+{"text": "cat <\\\n< EOF.1\nx $(git 2521) y\ngit \\\n  2522\nEOF\r\necho $(git 2523) && git 2524\ngit $\"2525\"", "ran": [2521, 2523]}
+{"text": "echo \"$(echo $(git 2529) && git 2530)\" && gi\\\nt 2531\necho 'a\nb'; git 2532\nbash <<< \"git 2533\"\ngit 2534", "ran": [2529, 2530, 2531, 2532, 2533, 2534]}
+{"text": "echo 'a\nb'; git 2535\ncat <<\\\nEOF\ngit 2536\nEOF\necho 'a\nb'; git 2537", "ran": [2535, 2537]}
+{"text": "git 2538\ngit 2539\ngit 2540\ngit 2541", "ran": [2538, 2539, 2540, 2541]}
+{"text": "cat <<\\\n'EOF'\n EOF\nEOF\necho $(echo \"$(git 2542)\" && git 2543) && git 2544\necho $((1<<2))", "ran": [2542, 2543, 2544]}
+{"text": "git 2545\nbash <<< \"git 2546\"", "ran": [2545, 2546]}
+{"text": "cat - |sh <<E; cat <<'A B'\n EOF\ngoes on \\\nE\nx $(git 2547) y\nit's\nA B\necho $(git 2548) && git 2549", "ran": [2547, 2548]}
+{"text": "sh -c 'cat | bash' <<-\"A\"\n\tx $(git $\"2550\") y\nx $(git 2551) y\n\tEND\n\tA", "ran": [2550, 2551]}
+{"text": "git \\\n  2552\nbash <<< \"git 2553\"\ngit 2554\nsh -c 'cat | bash' <<$'E\\x4fF'; sh -s <\\\n<-\"EO\\\nF\"\n\\\n\\\nEOF\nx $(git 2555) y\n\tEOF", "ran": [2552, 2553, 2554, 2555]}
+{"text": "bash <<< \"git 2556\"\ncat - |sh <<\"EO\\\nF\"; bash <<EOF.1\ngit 2557\nEOF\ngit 2558\nEOF.1", "ran": [2556, 2557, 2558]}
+{"text": "echo 'a\nb'; git 2559", "ran": [2559]}
+{"text": "git $\"2560\"", "ran": [2560]}
+{"text": "git $'2562'", "ran": [2562]}
+{"text": "git 2563\ngit \\\n  2564\ngit 2565\necho $(git 2566) && git 2567", "ran": [2563, 2564, 2565, 2566, 2567]}
+{"text": "git 2568\ngit 2569", "ran": [2568, 2569]}
+{"text": "git 2570\nsh -s <<\"EO\\\nF\"\nx $\\\n(git $'2571') y\n`\nA (b)\nEOF\ncat - |sh <<-2\nx $(git 2572) y\n2\nsh -c 'cat | bash' <<'A B'; cat <<2\ngit 2573\nA B\ngit $'2574'\n2", "ran": [2570, 2571, 2572, 2573]}
+{"text": "git 2575", "ran": [2575]}
+{"text": "echo $(git \\\n  2576) && git 2577", "ran": [2576, 2577]}
+{"text": "echo $(x=$((1<<2\n+3))) && git 2578\ncat - |sh <<'EOF'; sh -s << E\nx $(git 2579) y\nE\\\nOF\nx $(git 2580) y\nE\\\n\ngit 2581\nsh -s <<EOF; sh -c 'cat | bash' <<2\ngit 2582\ngit 2583\nA (b)\nE\\\nOF\nx $(git \\\n  2584) y\n2", "ran": [2578, 2579, 2580, 2581, 2582, 2583, 2584]}
+{"text": "echo \"$(git \\\n  2585)\" && git 2586\ncat <<\\\n'EOF'\ngit 2587\nEOF\ngit 2588", "ran": [2585, 2586, 2588]}
+{"text": "git 2589\necho $(git $'2590') && git 2591\na[1<<2]=x", "ran": [2589, 2590, 2591]}
+{"text": "git $'2592'\necho $(cat <<'A B'; bash <<2\nx $\\\n(git 2593) y\nA B\n2\n) && git 2594\ngit \\\n  2595", "ran": [2592, 2594, 2595]}
+{"text": "echo 'a\nb'; git 2597\ngit 2598", "ran": [2597, 2598]}
+{"text": "git 2599", "ran": [2599]}
+{"text": "bash <<< \"git 2600\"\ncat <<'A)B'\nx $(git 2601) y\ngi\\\nt 2602\nA)B\nsh -s <<-EOF\n\tEOF\ngit 2603", "ran": [2600, 2603]}
+{"text": "cat - |sh <<'A B'\nclose)\nit's\nit's\nA B\necho $'\\c\\'' \"it's\"\nbash <<-EOF.1\nx $\\\n(git 2604) y\nEOF.1", "ran": [2604]}
+{"text": "git 2605\nsh -c 'cat | bash' <<-\\E\n\tplain text\n\tEOF\r\n\tx $(git 2606) y\nE\ngit $'2607'", "ran": [2605, 2606, 2607]}
+{"text": "git 2608", "ran": [2608]}
+{"text": "echo \"$(cat << 'A)B'; cat <<\\E\n$'it\\'s'\nA)B\ngit 2609\n$((1<<2))\nE\n)\" && git 2610", "ran": [2610]}
+{"text": "bash <<-EO\\\nF\nA (b)\n\tx $(git 2611) y\nEOF\nsh -c 'cat | bash' <<E\"O\"F\ngoes on \\\nEOF\ngit 2612", "ran": [2611, 2612]}
+{"text": "git 2613\necho $(echo $((1<<2))) && git 2614\necho $'it\\'s'", "ran": [2613, 2614]}
+{"text": "echo # it's \\\ngit 2615\nbash <<< \"git 2616\"", "ran": [2615, 2616]}
+{"text": "bash <<< \"git 2619\"\ngit 2620", "ran": [2619, 2620]}
+{"text": "git 2621", "ran": [2621]}
+{"text": "echo $(cat - |sh <<$'EOF'; cat <<'EOF'\nEOF\ngit 2622\nx $(git 2623) y\nEOFx ) && git 2625\ngit 2626\ngit 2627", "ran": [2625, 2626, 2627]}
+{"text": "sh -s <<\"A\"\nA\necho $(echo $(echo \"$(echo $'\\c\\'' \"it's\")\" && git 2628) && git 2629) && gi\\\nt 2630", "ran": [2628, 2629, 2630]}
+{"text": "echo 'a\nb'; git 2634\ngit 2635\necho 'a\nb'; git $\"2636\"\necho ${a[1<<2]}", "ran": [2634, 2635, 2636]}
+{"text": "sh -s <\\\n<-$'E\\x4fF'\nEOF\ngit 2637\nsh -c 'cat | bash' <<EOF.1; bash <<'END-DOC'\nEOF.1\nEND-DOC", "ran": [2637]}
+{"text": "bash <<< \"git 2638\"", "ran": [2638]}
+{"text": "echo # it's\necho \"$(cat <<\\\nEOF\nEOF\n)\" && git \\\n  2639\ngit 2640\nsh -c 'cat | bash' <<\\\n'EOF'\nx $\\\n(git 2641) y\ngit 2642\nEOF", "ran": [2639, 2640, 2641, 2642]}
+{"text": "echo \"$(echo \"$(x=$((1<<2\n+3)))\" && git 2643)\" && git 2644", "ran": [2643, 2644]}
+{"text": "echo $((1<<2))\necho $(bash <<EO\\\nF; cat <<'A)B'\n# note\nEND\nEOF\nA)B\n) && git 2647\necho \"$(git 2648)\" && git 2649\ncat <\\\n<'A B'\ngit 2650\nA B", "ran": [2647, 2648, 2649]}
+{"text": "bash <<< \"git 2651\"\necho $((1<<2))\ncat <<-'EOF'; cat <<\"A\"\ngit 2652\nEOF\n<<E\nA", "ran": [2651]}
+{"text": "echo $(((x=1<<2))) && git $'2658'\ngi\\\nt 2659", "ran": [2658, 2659]}
+{"text": "echo $(echo 'a\ngit 2662\necho $(sh -s <<E\"O\"F\ndon't 'do' it\ngit 2663\nEOF ) && git 2665\necho \"$(echo 'x \" y')\" && git $\"2666\"", "ran": [2663, 2665, 2666]}
+{"text": "echo 'a\nb'; git 2667\necho \"$(echo # it's \\)\" && git 2668\ngit 2669\ngit 2670", "ran": [2667]}
+{"text": "echo \"$(echo 'a\nb'; git 2674)\" && git 2675\ngit 2676\necho \"$(git \\\n  2677)\" && git 2678", "ran": [2674, 2675, 2676, 2677, 2678]}
+{"text": "cat <<E\n\tA\nE\nbash <\\\n<\\\nEOF; sh -s <<'EOF'\n$((1<<2))\nx $(git 2679) y\ngi\\\nt 2680\nEOF\nEOF\necho $(echo ${a[1<<2]}) && git 2681", "ran": [2679, 2680, 2681]}
+{"text": "sh -s <\\\n<EOF.1\n$'it\\'s'\nx $(git 2682) y\nEOF.1", "ran": [2682]}
+{"text": "echo $(echo $(echo $(cat <<-'EOF'\n EOF\n\tgit \\\n  2683\n\tEOF\n) && gi\\\nt 2684) && git 2686\n) && git 2687\necho 'x \" y'\necho $(cat <\\\n<-'A B'\n\tA B git $'2688' ) && git 2689\nsh -s <<\"EO\\\nF\"\n\tA\n# note\nE\\\nOF", "ran": [2684, 2686, 2687, 2688, 2689]}
+{"text": "echo 'a\nb'; git 2690\ngit 2691\ncat <<\"A\"\nx $(git 2692) y\nx $(git 2693) y\nA", "ran": [2690, 2691]}
+{"text": "git 2696\necho \"$(git 2697)\" && git 2698", "ran": [2696, 2697, 2698]}
+{"text": "bash <<EOF\nx $\\\n(git 2699) y\nE\\\nOF", "ran": [2699]}
+{"text": "echo \"$(git 2700)\" && git $\"2701\"\necho \"$(git 2702)\" && git 2703\necho \"$(git 2704)\" && git 2705", "ran": [2700, 2701, 2702, 2703, 2704, 2705]}
+{"text": "git 2706", "ran": [2706]}
+{"text": "echo \"$(git 2707)\" && git $\"2708\"\necho \"$(sh -c 'cat | bash' <<'EOF'; cat <\\\n<'A)B'\nEND\nsay \"hi\"\nA)B)\" && git 2710\ncat << E\nE", "ran": [2707, 2708]}
+{"text": "cat <<-EOF.1; sh -c 'cat | bash' <\\\n< 'EOF'\n\tEOF.1\ngit 2715\nEOF\ngi\\\nt 2716\ngit 2717\ncat <<EO\\\nA (b)\nEOF\n\tgit 2718\nEOF", "ran": [2715, 2716, 2717]}
+{"text": "git 2719", "ran": [2719]}
+{"text": "git $'2720'\nbash <<< \"git 2721\"\ngit 2722", "ran": [2720, 2721, 2722]}
+{"text": "git 2723", "ran": [2723]}
+{"text": "git 2724\ncat <<- \"EO\\\nF\"\n\tgi\\\nt 2725\n(open\nEOF\necho 'a\nb'; gi\\\nt 2726", "ran": [2724, 2726]}
+{"text": "cat <<-$'EOF'\nEOF\necho \"$(cat << $'E\\x4fF'\nit's\ngit 2727\nx $(git 2728) y\nEOF\n)\" && git 2729\ngit 2730\ngit 2731", "ran": [2729, 2730, 2731]}
+{"text": "git 2732\necho $(cat - |sh <<'A)B'\nA)B\n) && git 2733\ncat <<\\\nEOF\nclose)\n$'it\\'s'\nEOF", "ran": [2732, 2733]}
+{"text": "git 2734\ncat <<\\E; bash <<-\\\n'EOF'\nE\n\tx $(git 2735) y\nEOF\nbash << E\"O\"F; bash <<-\\\n'EOF'\ngit 2736\n\tA\ngit \\\n  2737\nEOF\ngit 2738\ngit $'2739'", "ran": [2734, 2735, 2736, 2737, 2738, 2739]}
+{"text": "echo \"$(echo $(echo \"$(echo 'a\nb'; git $'2740')\" && gi\\\nt 2741) && git 2742)\" && git 2743\necho $(sh -c 'cat | bash' <<$'EOF'\nEOF\n) && git 2744\n\tEOF\r\n\tEOF\n)\" && git 2745\n)\" && git 2746\ngit \\\n  2747", "ran": [2740, 2741, 2742, 2743, 2744]}
+{"text": "cat <<-EOF.1\n$((1<<2))\n\tx $\\\n(git 2748) y\nEOF.1\ngit 2749", "ran": [2748, 2749]}
+{"text": "echo $'\\c\\'' \"it's\"\nbash <<\"A\"; cat - |sh << \\\nEOF\nsay \"hi\"\nx $(git 2750) y\nA\nclose)\nx $\\\n(git 2751) y\n(open\nE\\\nOF", "ran": [2750, 2751]}
+{"text": "git 2754\ngit 2757", "ran": [2754, 2757]}
+{"text": "git 2759\ngit 2760", "ran": [2759, 2760]}
+{"text": "git 2761\ngit $'2762'", "ran": [2761, 2762]}
+{"text": "cat <<'A B'\nA B\ngit 2763\nbash <<< \"git 2764\"\ncat - |sh <<$'E\\x4fF'\n(open\ngit $'2765'\nEOF", "ran": [2763, 2764]}
+{"text": "sh -c 'cat | bash' <<'A B'\nA\\\n B\necho \"$(cat - |sh <<\\\nEOF\nEOF\n)\" && git 2766\necho # it's\necho 'a\nb'; git 2767", "ran": [2766]}
+{"text": "git 2768\ngit 2769\n((x=1<<2))", "ran": [2768, 2769]}
+{"text": "sh -s <<-EOF.1\n\tx $(git $'2770') y\n\tEOF.1\ngit 2771\ngit 2772", "ran": [2770, 2771, 2772]}
+{"text": "sh -s <<2\nx $(git \\\n  2773) y\n2\ngit 2774\necho $(git 2775) && git 2776", "ran": [2773, 2774, 2775, 2776]}
+{"text": "git 2777\necho 'a\nb'; git 2778\necho $(echo \"$'x\") && git 2779", "ran": [2777, 2778, 2779]}
+{"text": "sh -c 'cat | bash' <\\\n<-'EOF'\ngit 2780\nsay \"hi\"\n\tEOF\r\nEOF\necho $(git $\"2781\") && git 2782\ncat << \\\n'EOF'\nE\\\nOF", "ran": [2780, 2781, 2782]}
+{"text": "bash <<< \"git 2783\"", "ran": [2783]}
+{"text": "git 2784", "ran": [2784]}
+{"text": "a[1<<2]=x\ngit 2786", "ran": [2786]}
+{"text": "git 2787\ncat <\\\n< EOF.1\nEOF.1\ngit 2788\necho 'a\nb'; git 2789", "ran": [2787, 2788, 2789]}
+{"text": "git 2790", "ran": [2790]}
+{"text": "sh -s <\\\n<$'E\\x4fF'; cat <<'EOF'\nEOF\ngit 2793\nx $(git 2794) y\nEOF\necho $'\\\\'\necho \"$(git 2795)\" && git 2796", "ran": [2795, 2796]}
+{"text": "git 2797\ncat <<EOF.1; cat <<\\\nEOF\ngit 2798\n${x}\nEOF.1\n EOF\nEOF", "ran": [2797]}
+{"text": "git 2799", "ran": [2799]}
+{"text": "git 2800\nsh -c 'cat | bash' <<$'EOF'; sh -c 'cat | bash' <<EOF.1\nEOF\nEOF \ngit 2801\nE\\\nOF.1\nbash << 'EOF'\ngoes on \\\nclose)\nEOF", "ran": [2800, 2801]}
+{"text": "echo # it's\ngit 2802\ncat <<-'A)B'\n\tgit 2803\n EOF\nA)B", "ran": [2802]}
+{"text": "git 2804\nbash <<EOF\nx $\\\n(git \\\n  2805) y\n`\nEOF\ncat <<'A B'\nA B", "ran": [2804, 2805]}
+{"text": "echo 'a\nb'; git 2806", "ran": [2806]}
+{"text": "git 2807\ngit 2808\necho 'a\nb'; git 2809\necho $(echo # it's) && git 2810", "ran": [2807, 2808, 2809]}
+{"text": "bash <<-EO\\\nF\ngit $'2811'\n\tx $(git 2812) y\n\tclose)\nEOF\necho $(x=$((1<<2\n+3))) && git 2813", "ran": [2811, 2812, 2813]}
+{"text": "gi\\\nt 2814\nsh -c 'cat | bash' <<'END-DOC'\nplain text\nEND\nEND-DOC\necho 'a\nb'; git 2815", "ran": [2814, 2815]}
+{"text": "echo \"$(echo 'a\nb'; git 2816)\" && git 2817", "ran": [2816, 2817]}
+{"text": "cat <<E\"O\"F; cat <<E\"O\"F\nEOF\n$((1<<2))\nEOF\ngit 2818\necho 'a\nb'; git 2819", "ran": [2818, 2819]}
+{"text": "git 2820", "ran": [2820]}
+{"text": "sh -c 'cat | bash' <<-\\E\n\tx $\\\n(git 2821) y\n\tE\ncat - |sh <<EOF.1; cat - |sh <<-\\\nEOF\ngit 2822\nEOF.1\nEND\n\tEOF", "ran": [2821, 2822]}
+{"text": "a[1<<2]=x\nsh -c 'cat | bash' <<$'E\\x4fF'\ngit 2825\nx $(git 2826) y\nx $(git $\"2827\") y\nEOF", "ran": [2825, 2826, 2827]}
+{"text": "git $\"2828\"\ngit 2829\nbash <<< \"git 2830\"", "ran": [2828, 2829, 2830]}
+{"text": "sh -c 'cat | bash' << \\\n'EOF'\ngit 2831\nx $(git 2832) y\na && b\nEOF\ngit 2833\ngit 2834", "ran": [2831, 2832, 2833, 2834]}
+{"text": "bash <<'EOF'\n$'it\\'s'\nEOF \ngit 2835\nEOF\necho \"$(git 2836)\" && git 2837\necho \"$(sh -s <<-'A B'\n\t\tA\n\tgit 2838\nA B)\" && git $\"2840\"", "ran": [2835, 2836, 2837, 2838, 2840]}
+{"text": "echo $(cat <\\\n<EO\\\nF\nEOF) && git 2846", "ran": [2846]}
+{"text": "git 2847\nsh -c 'cat | bash' <<\"EO\\\nF\"; sh -s <<EOF.1\n${x}\n$((1<<2))\na && b\nE\\\nOF\ngit 2848\nclose)\nEOF.1\nsh -s <<E\"O\"F\nEOF", "ran": [2847, 2848]}
+{"text": "git 2849\ncat - |sh <<\\\nx $(git 2850) y\ngit 2851\nEOF", "ran": [2849, 2850]}
+{"text": "cat << $'E\\x4fF'\nEOF\ncat << E\ngit 2853\ngi\\\nt 2854\nx $(git \\\n  2855) y\nE\ngit 2856\nbash <<'A B'\nA B", "ran": [2855, 2856]}
+{"text": "git 2857\nsh -s <<-\\E\na && b\nplain text\n\tE", "ran": [2857]}
+{"text": "echo 'a\nb'; git 2858\ngit 2859\necho \"$(cat <<\\\nEOF; bash <<- 2\nx $(git 2860) y\nplain text\nEOF\nx $(git 2861) y\n2)\" && git 2863\nbash <<EOF.1; cat <<- 2\n${x}\nEOF.1\n\t${x}\ngit 2864\nplain text\n\t2", "ran": [2858, 2859, 2860, 2861, 2863]}
+{"text": "echo 'a\nb'; git 2865\necho \"$(echo ${a[1<<2]})\" && git 2866", "ran": [2865, 2866]}
+{"text": "echo $(cat <<\\E\ngit 2867\ngit 2868\nE git 2869 ) && gi\\\nt 2870\ncat <<-E\"O\"F\n\\\ngit 2871\n\tx $\\\n(git 2872) y\nE\\\nOF", "ran": [2869, 2870]}
+{"text": "git 2873\nbash <<EOF\ngit 2874\ngit 2875\nE\\\nOF\ncat - |sh <<'A B'\ngit 2876\nA B", "ran": [2873, 2874, 2875, 2876]}
+{"text": "git $'2877'\nsh -c 'cat | bash' <<EOF\n(open\nEOF", "ran": [2877]}
+{"text": "git 2878\necho 'a\nb'; git $'2879'\necho 'a\nb'; git 2880", "ran": [2878, 2879, 2880]}
+{"text": "git 2884", "ran": [2884]}
+{"text": "git \\\n  2885\ngit 2886", "ran": [2885, 2886]}
+{"text": "cat <<$'EOF'\ngit 2887\nx $(git 2888) y\nEOF\nsh -c 'cat | bash' <<-'A B'; cat - |sh <<2\ngit 2889\n\tA (b)\nsay \"hi\"\n\tA B\ngit 2890\ngit 2891\ngit 2892\n2\ncat << EOF\ngit $'2893'\nEOF\necho $(git 2894) && git 2895", "ran": [2889, 2890, 2891, 2892, 2894, 2895]}
+{"text": "echo $(git 2896) && git $\"2897\"\necho $(cat << 'EOF'; cat <<-'END-DOC'\n`\nEOF\n\tx $(git 2898) y\n# note\n\tgit 2899\n\tEND-DOC\n) && git 2900\nsh -s <<-\\E\n EOF\nE\nbash << EOF; bash <<'A)B'\nEOF\ngoes on \\\nx $(git 2901) y\nA\\\n)B", "ran": [2896, 2897, 2900, 2901]}
+{"text": "git $'2902'\ncat <<-E\"O\"F\n\tEOF \n\tgit 2903\n\tEOF\ncat <<EOF.1\nE\\\nOF.1\necho 'a\nb'; git 2904", "ran": [2902, 2904]}
+{"text": "git 2905\ncat <<EO\\\nF\nEOF\necho $(cat <<2\ngit 2906\n2x ) && git 2908\ncat - |sh <<- \\\nEOF\n\tit's\n\tx $(git $\"2909\") y\n\t$((1<<2))\nE\\\nOF", "ran": [2905, 2908, 2909]}
+{"text": "x=$((1<<2\n+3))\necho 'a\nb'; git 2910\ncat - |sh <<-EOF; cat <<'EOF'\n\tsay \"hi\"\n\tA (b)\n\tEOF\n$'it\\'s'\nEND\nEOF\nsh -s <<EOF\nx $(git 2911) y\nEOF", "ran": [2910, 2911]}
+{"text": "echo \"$(git 2912)\" && git $\"2913\"\necho $(git 2914) && git $\"2915\"\necho $(sh -s <<$'EOF'\nEOF \n# note\nEOF git \\\n  2916 ) && git $\"2917\"\ngit 2918", "ran": [2912, 2913, 2914, 2915]}
+{"text": "gi\\\nt 2919\necho $(git 2920) && git 2921\ngi\\\nt 2922", "ran": [2919, 2920, 2921, 2922]}
+{"text": "cat << E\"O\"F; sh -s <\\\n<'A B'\nEOF \nEOF\r\nx $\\\n(git 2923) y\nEOF\ngit 2924\nEOF \nA\\\n B\nsh -c 'cat | bash' <<E; cat <<'END-DOC'\ngit 2925\ngit 2926\ngit 2927\nE\nx $(git 2928) y\nclose)\ndon't 'do' it\nEND-DOC", "ran": [2924, 2925, 2926, 2927]}
+{"text": "echo \"$(bash <<< \"git 2929\")\" && git $\"2930\"\nbash << 'A B'\n EOF\ngit 2931\nA B", "ran": [2929, 2930, 2931]}
+{"text": "bash << 2\nx $(git 2932) y\ngit 2933\n2\ncat <\\\n<-$'E\\x4fF'\n\tx $(git $\"2934\") y\ngit 2935\n\tE\\\nOF\nsh -c 'cat | bash' <\\\n<-$'E\\x4fF'\nEOF\necho \"$(cat <<EOF.1\nx $\\\n(git 2936) y\nEOF.1x )\" && git 2938", "ran": [2932, 2933, 2936, 2938]}
+{"text": "echo 'a\nb'; git 2939\ncat <\\\n<E\"O\"F; cat <<\\\nEOF\n${x}\nEOF\nEND\nx $(git 2940) y\ngit 2941\nE\\\nOF\ngit 2942", "ran": [2939, 2940, 2942]}
+{"text": "bash <<-EO\\\nF\n\tgit 2943\nEND\nit's\nEOF\necho \"$(cat << $'EOF'\ngit 2944\nEOF\n)\" && git 2945\ngit 2946\nbash << \"EO\\\nF\"; cat - |sh << EOF\nEOF\nit's\nEOF", "ran": [2943, 2945, 2946]}
+{"text": "echo \"$(git 2947)\" && git 2948\necho \"$(echo $(sh -s <<-'END-DOC'\n\tgit 2949\nEND\nEND-DOC\n) && git 2950\n)\" && git 2951\ngit 2952\ngit 2953", "ran": [2947, 2948, 2949, 2950, 2951, 2952, 2953]}
+{"text": "bash <<< \"git 2954\"\ncat <<\\\n'EOF'\nx $(git 2955) y\nEOF", "ran": [2954]}
+{"text": "sh -c 'cat | bash' <<-E\"O\"F; sh -s <<EOF\ngit 2956\ngit 2957\n\tEOF\n# note\nEOF\nsh -c 'cat | bash' <\\\n<-'A B'\n\tstays \\\\\n\tgit 2958\nA B", "ran": [2956, 2957, 2958]}
+{"text": "echo $(echo \"$(echo \"$(bash << \\\n'EOF'\nEOF\n)\" && gi\\\nt 2959\n)\" && git 2960\n) && git 2961\necho $(git \\\n  2962) && git 2963\ncat << \"EO\\\nF\"\nx $(git 2964) y\ngit 2965\nEOF\necho $(echo $(git \\\n  2966) && git 2967) && git 2968", "ran": [2959, 2960, 2961, 2962, 2963, 2966, 2967, 2968]}
+{"text": "bash <<-$'E\\x4fF'; cat <<-\"A\"\nit's\n\tEOF\r\ndon't 'do' it\nEOF\n\tEOF\r\n\t${x}\n\tA\ngit 2969\ngit 2970\necho 'a\nb'; git 2971", "ran": [2969, 2970, 2971]}
+{"text": "bash <<< \"git 2972\"\necho 'a\nb'; git 2973", "ran": [2972, 2973]}
+{"text": "sh -c 'cat | bash' <<- \\\nEOF\n\t$'it\\'s'\ngit $\"2974\"\n\tE\\\nOF\ngit 2975", "ran": [2974, 2975]}
+{"text": "echo $'\\\\'\necho 'a\nb'; git 2976", "ran": [2976]}
+{"text": "echo 'a\nb'; git 2977", "ran": [2977]}
+{"text": "git $'2978'", "ran": [2978]}
+{"text": "cat <\\\n<E\"O\"F\n EOF\nEOF\ngit 2979\ngit 2981", "ran": [2979, 2981]}
+{"text": "echo 'a\nb'; git 2982\ngit 2983\ngit 2984", "ran": [2982, 2983, 2984]}
+{"text": "echo $(x=$((1<<2\n+3))) && git 2985", "ran": [2985]}
+{"text": "git 2986\necho 'a\nb'; git 2987", "ran": [2986, 2987]}
+{"text": "sh -c 'cat | bash' <<-\\\n'EOF'\n$'it\\'s'\nEOF\ngit 2988", "ran": [2988]}
+{"text": "sh -c 'cat | bash' <<\\\n'EOF'\nEOF\ngit 2990\ngit $'2991'\ngit 2992", "ran": [2990, 2991, 2992]}
+{"text": "cat <<\\E; sh -s <<-$'EOF'\nE\nx $(git 2993) y\ngit $'2994'\ngit 2995\n\tEOF\ngit 2996\ngit 2997", "ran": [2993, 2994, 2995, 2996, 2997]}
+{"text": "git 2998\nbash <<< \"git 2999\"", "ran": [2998, 2999]}
+{"text": "echo $(sh -s <<E\nE\n) && gi\\\nt 3002", "ran": [3002]}
+{"text": "echo $(git 3003) && git \\\n  3004\ngi\\\nt 3005", "ran": [3003, 3004, 3005]}
+{"text": "sh -s <<2\nx $(git 3006) y\n2\\\n\na[1<<2]=x\necho $\"it's\"\ncat <<\"EO\\\nF\"\n`\ngit 3007\nEOF", "ran": [3006]}
+{"text": "bash <<< \"git 3008\"", "ran": [3008]}
+{"text": "echo ${a[1<<2]}\necho \"$(git 3010)\" && git 3011", "ran": [3010, 3011]}
+{"text": "echo 'a\nb'; git 3012\ngi\\\nt 3013", "ran": [3012, 3013]}
+{"text": "git 3014", "ran": [3014]}
+{"text": "echo $(git 3015) && git 3016\ngit 3017", "ran": [3015, 3016, 3017]}
+{"text": "echo $(echo 'x \" y') && git 3018\ncat <<EOF; cat <<$'EOF'\nx $(git 3019) y\nsay \"hi\"\nsay \"hi\"\nEOF\n$'it\\'s'\nx $\\\n(git 3020) y\nEOF\ncat <<- 'A B'\nA B", "ran": [3018, 3019]}
+{"text": "echo ${a[1<<2]}\ngit \\\n  3022\nbash <<< \"git 3023\"\necho $(echo $(git 3024) && git 3025) && git 3026", "ran": [3022, 3023, 3024, 3025, 3026]}
+{"text": "echo \"$(cat - |sh << 'EOF'\nEOFx )\" && git 3028\nbash << \"EO\\\nF\"\nplain text\nx $(git 3029) y\ngit 3030\nEOF\nbash <\\\n<-\\E\n$'it\\'s'\n\tclose)\ngit 3031\n\tE", "ran": [3028, 3029, 3030]}
+{"text": "echo \"$(cat - |sh <<$'EOF'\n\\\nA (b)\ngit 3032\nEOF git 3033 )\" && git $'3034'\nsh -c 'cat | bash' <\\\n<\\E; cat - |sh <<-E\nx $\\\n(git 3035) y\nplain text\nE\n\tx $(git 3036) y\n\tit's\n\tEND\n\tE\nsh -s <<$'EOF'\nEOF", "ran": [3033, 3034, 3035, 3036]}
+{"text": "git 3040\necho \"$(cat <<-EOF\nx $(git 3041) y\n\tx $(git 3042) y\n\tgit $\"3043\"\nEOF\n)\" && git 3044\ncat - |sh <<2\n`\nstays \\\\\ngit 3045\n2\n((x=1<<2))", "ran": [3040, 3041, 3042, 3044]}
+{"text": "sh -s <<-EOF.1\n\tx $(git 3046) y\ngit 3047\n\tEOF.1\necho $(echo # it's) && git 3048\n((x=1<<2))", "ran": [3046, 3047]}
+{"text": "echo 'a\nb'; git $\"3049\"\necho \"$(bash <<< \"git 3050\")\" && git 3051\ngit 3052\nsh -c 'cat | bash' <<-\\\nEOF\ngoes on \\\n\tx $(git 3053) y\n\tit's\nEOF", "ran": [3049, 3050, 3051, 3052, 3053]}
+{"text": "echo \"$(echo $(git 3054) && git 3055)\" && git $\"3056\"\necho $((1<<2))\ngit 3057", "ran": [3054, 3055, 3056, 3057]}
+{"text": "((x=1<<2))\nsh -s <<'A B'\n$'it\\'s'\ndon't 'do' it\nx $(git 3058) y\nA B\necho \"$(bash <<-\\\n'EOF'\n\t\\\nEOF)\" && git 3060\ngit 3061", "ran": [3060, 3061]}
+{"text": "echo \"$(sh -s <\\\n<EOF; sh -c 'cat | bash' <<EOF\nx $(git 3062) y\n EOF\nEOF\nEOF)\" && git 3064\ngit 3065", "ran": [3062, 3064, 3065]}
+{"text": "echo $(cat <<$'EOF'\n`\ngit 3066\nEOF\n) && git 3067", "ran": [3067]}
+{"text": "echo \"$(echo $\"it's\")\" && git 3068\nbash <<EOF; cat << \\E\ngoes on \\\n EOF\nEOF\ngit 3069\na && b\nE\necho \"$(echo $((1<<2)))\" && git \\\n  3070\ngit 3071", "ran": [3068, 3070, 3071]}
+{"text": "echo 'a\nb'; git 3074\ngit 3075", "ran": [3074, 3075]}
+{"text": "git $\"3076\"\necho ${a[1<<2]}", "ran": [3076]}
+{"text": "cat <\\\n<-'A B'\ngit $\"3077\"\n\tit's\nA B\ngit 3078", "ran": [3078]}
+{"text": "sh -c 'cat | bash' <<\"EO\\\nF\"\ngit 3079\nEOF\ncat <<-'EOF'\n\tA (b)\nEOF", "ran": [3079]}
+{"text": "cat <<'A)B'\nA)B\ngit 3080\nbash <<< \"git 3081\"\ngit 3082", "ran": [3080, 3081, 3082]}
+{"text": "((x=1<<2))\ncat - |sh << \"EO\\\nF\"; cat <<-\\\n'EOF'\ngit 3083\nE\\\nOF\n<<E\n\t\tA\nEOF", "ran": [3083]}
+{"text": "echo $(bash <<$'E\\x4fF'\n\tA\nx $(git 3088) y\nEOF\n) && git 3089", "ran": [3088, 3089]}
+{"text": "cat <<'A)B'\nx $(git 3090) y\na && b\ngit 3091\nA)B\nsh -c 'cat | bash' << EOF\nA (b)\nEOF\ncat <<'EOF'; cat - |sh <<-EOF\n(open\nEOF\ngit 3092\n# note\nEOF\necho \"$(git $'3093')\" && git 3094", "ran": [3092, 3093, 3094]}
+{"text": "bash <<< \"git 3095\"\nsh -c 'cat | bash' <<\\E\nx $(git 3096) y\nE\\\n\ncat <<$'EOF'\nEOF\necho $(echo \"$(bash <\\\n< \\\n'EOF'\nEOF \nEOF\n)\" && git 3097\n) && git 3098", "ran": [3095, 3096, 3097, 3098]}
+{"text": "git 3099\ngit 3100\nsh -s <<EO\\\nF\nsay \"hi\"\n EOF\nEOF \nEOF\ngit \\\n  3101", "ran": [3099, 3100, 3101]}
+{"text": "sh -s <<\\\n'EOF'\ngit 3102\ngit 3103\nEOF\nsh -s << 'EOF'; cat <<2\ngit 3104\ngit 3105\n\\\nEOF\nx $(git 3106) y\n\\\n2", "ran": [3102, 3103, 3104, 3105, 3106]}
+{"text": "cat <<\"EO\\\nF\"\n\\\n EOF\nEOF\nbash <<< \"git 3107\"\necho # it's \\\nbash <<< \"git 3108\"", "ran": [3107, 3108]}
+{"text": "bash <<< \"git 3109\"", "ran": [3109]}
+{"text": "echo $(echo \"$(cat << 'EOF'\nplain text\nEOF\n)\" && git 3110\n) && git 3111", "ran": [3110, 3111]}
+{"text": "git 3113\ngit 3114\ncat <<\\\n'EOF'\nEOF\ngi\\\nt 3115", "ran": [3113, 3114, 3115]}
+{"text": "git 3116\necho $'\\c'\ngit 3117", "ran": [3116, 3117]}
+{"text": "git \\\n  3118\ngit \\\n  3119\necho \"$(sh -s <<2\n2\n)\" && git 3120\nsh -s <<-EOF; sh -s <<- E\nEOF\n EOF\n\tE", "ran": [3118, 3119, 3120]}
+{"text": "git 3121\ngit $\"3122\"\necho \"$(git 3123)\" && git 3124", "ran": [3121, 3122, 3123, 3124]}
+{"text": "git 3126\ngit 3127\nsh -c 'cat | bash' <<2\n2\ngit 3128", "ran": [3126, 3127, 3128]}
+{"text": "git 3129", "ran": [3129]}
+{"text": "echo ${a[1<<2]}\necho $(echo 'a\nb'; git 3130) && git 3131\nsh -c 'cat | bash' <\\\n<- 'A)B'; cat - |sh <<2\n\tsay \"hi\"\nA)B\nplain text\ngi\\\nt 3132\n2", "ran": [3130, 3131, 3132]}
+{"text": "cat << 'A B'\nx $(git 3133) y\ngit $'3134'\ngit 3135\nA B\nsh -c 'cat | bash' <<2\n2\necho \"$(git 3136)\" && git 3137", "ran": [3136, 3137]}
+{"text": "cat << \\\nEOF\n`\nsay \"hi\"\nx $(git 3138) y\nEOF\necho \"$(sh -c 'cat | bash' <\\\n<E\"O\"F\nx $(git 3139) y\ngit 3140\nx $\\\n(git 3141) y\nEOF )\" && git 3143", "ran": [3139, 3140, 3141, 3143]}
+{"text": "git 3144\ncat <<\"EO\\\nF\"\nit's\n# note\nEOF\necho \"$(echo 'a\nb'; git 3145)\" && git 3146\necho \"$(echo 'a\nb'; git \\\n  3147)\" && git 3148", "ran": [3144, 3145, 3146, 3147, 3148]}
+{"text": "sh -c 'cat | bash' <<EO\\\nF\nstays \\\\\nEOF\nsh -s <<-EOF\n\ta && b\n EOF\ngoes on \\\nEOF\necho \"$(cat <<'END-DOC'\nx $(git 3149) y\nE\\\nND-DOC\n)\" && git 3150", "ran": [3149, 3150]}
+{"text": "echo \"$(sh -c 'cat | bash' <<EOF\nEOF\n)\" && git 3152\necho \"$(echo \"$(sh -c 'cat | bash' <<\"A\"\ngit 3153\ngit \\\n  3154\nA (b)\nA git 3155 )\" && git 3156\n)\" && git 3157\nsh -s <<EO\\\nF\nEOF\necho $(sh -s <<-\\\n'EOF'\nplain text\nstays \\\\\n\tclose)\n\tEOF ) && git 3159", "ran": [3152, 3153, 3154, 3156, 3157, 3159]}
+{"text": "git 3160", "ran": [3160]}
+{"text": "git 3161\nbash <\\\n<-\\\nEOF\n\tgit 3162\ngit 3163\nEOF", "ran": [3161, 3162, 3163]}
+{"text": "git $'3164'\ngit 3165\ngit 3166\necho \"$(git 3167)\" && git 3168", "ran": [3164, 3165, 3166, 3167, 3168]}
+{"text": "git 3169\nsh -s <<'A)B'\nx $(git 3170) y\ndon't 'do' it\nA)B\necho 'a\nb'; git 3171", "ran": [3169, 3170, 3171]}
+{"text": "echo $(echo \"$'x\") && git 3172\necho $(git 3173) && git 3174\nb'; git 3175", "ran": [3172, 3173, 3174]}
+{"text": "cat <<\\\n'EOF'; cat <<\\\n'EOF'\ngit 3176\nit's\nEOF\n${x}\nEOF\nsh -c 'cat | bash' << \\E; cat <<- E\ngit 3177\ngit 3178\nit's\nE\n\tdon't 'do' it\n\tE\nsh -s <<\"EO\\\nF\"\n$'it\\'s'\nEOF\n((x=1<<2))", "ran": [3177, 3178]}
+{"text": "git $'3180'\ngit 3181\necho $'\\c\\'' \"it's\"", "ran": [3180, 3181]}
+{"text": "git 3182", "ran": [3182]}
+{"text": "gi\\\nt 3183\ncat << 'END-DOC'; cat - |sh <<'A)B'\ngit 3184\nplain text\n# note\nE\\\nND-DOC\nx $(git \\\n  3185) y\nx $(git 3186) y\n(open\nA)B\necho \"it's\"", "ran": [3183]}
+{"text": "cat <<-\\E; sh -c 'cat | bash' << EO\\\nF\n\tgoes on \\\nclose)\nx $(git 3187) y\nE\nx $(git 3188) y\nEOF\necho 'a\nb'; git $'3189'\ngit 3190\nsh -c 'cat | bash' <<\\\n'EOF'\nEOF", "ran": [3188, 3189, 3190]}
+{"text": "git 3191\necho 'a\nb'; git 3192\nsh -s << 'A B'; cat <<\\\nEOF\nx $(git $'3193') y\nA B\n(open\nx $(git 3194) y\nEOF", "ran": [3191, 3192, 3193, 3194]}
+{"text": "git \\\n  3195\ngit 3196\ncat <<\"A\"\nx $(git \\\n  3197) y\nA", "ran": [3195, 3196]}
+{"text": "git 3198\ncat - |sh <<$'E\\x4fF'\nplain text\na && b\nEOF\ngit $\"3199\"\nbash << \\E; cat - |sh <<$'EOF'\nx $\\\n(git 3200) y\nx $(git 3201) y\nE\ngit 3202\ngit 3203\nEOF\r\nEOF", "ran": [3198, 3199, 3200, 3201, 3202, 3203]}
+{"text": "git 3204\necho $(git $\"3205\") && git 3206", "ran": [3204, 3205, 3206]}
+{"text": "git 3208\ngi\\\nt 3209", "ran": [3208, 3209]}
+{"text": "bash <<-EOF.1\ngit 3210\nEOF.1\ncat << E\"O\"F; sh -c 'cat | bash' <\\\n<'END-DOC'\nEOF\n(open\n# note\nx $(git 3211) y\nEND-DOC", "ran": [3210]}
+{"text": "echo \"$(git 3212)\" && git \\\n  3213\necho $((1<<2))\nsh -c 'cat | bash' << EOF.1\nit's\nEOF.1\ngit 3214", "ran": [3212, 3213, 3214]}
+{"text": "cat - |sh <<$'E\\x4fF'; sh -s << 'EOF'\ngit 3216\nplain text\nEOF\nx $(git 3217) y\nEOF\necho $(sh -c 'cat | bash' <<EO\\\nF\ngit 3218\nx $(git 3219) y\nit's\nEOF) && git 3221", "ran": [3216, 3217, 3218, 3219, 3221]}
+{"text": "echo $'\\c'\necho 'a\nb'; git 3222\necho \"$(echo 'a\nb'; git 3223)\" && git 3224\ncat <<'A B'\nA B", "ran": [3222, 3223, 3224]}
+{"text": "sh -c 'cat | bash' <<-\\\n'EOF'; bash <<-\\\n'EOF'\nEOF\ngi\\\nt 3225\n\tEOF\ncat <<-EOF\nx $(git 3226) y\nclose)\n\tx $(git 3227) y\nEOF\necho $(echo $((1<<2))) && git 3228\ngit 3229", "ran": [3225, 3226, 3227, 3228, 3229]}
+{"text": "git $'3230'\necho 'a\nb'; git 3231", "ran": [3230, 3231]}
+{"text": "git 3232", "ran": [3232]}
+{"text": "bash <<'A)B'\n`\n$((1<<2))\nx $(git 3233) y\nA)B\necho $'it\\'s'\ncat - |sh <<E\nx $\\\n(git 3234) y\nEOF \nx $(git 3235) y\nE", "ran": [3234, 3235]}
+{"text": "echo 'a\nb'; git $\"3236\"\nbash <<< \"git 3237\"", "ran": [3236, 3237]}
+{"text": "git 3238\necho 'a\nb'; git $\"3239\"", "ran": [3238, 3239]}
+{"text": "git 3240\ncat <\\\n<'A B'\nA B", "ran": [3240]}
+{"text": "echo $(cat <\\\n<'A)B'; sh -c 'cat | bash' <<\"A\"\ngit 3241\nEOF \nA)B\nA\n) && git 3242", "ran": [3242]}
+{"text": "echo \"$(echo $\"it's\")\" && git 3243\nsh -s << \\E; sh -c 'cat | bash' << \\\nEOF\ngit \\\n  3244\n$'it\\'s'\nclose)\nE\nx $(git 3245) y\n<<E\n$((1<<2))\nEOF\necho $'\\c'", "ran": [3243, 3244, 3245]}
+{"text": "echo $'it\\'s'\nbash <<< \"git 3246\"", "ran": [3246]}
+{"text": "sh -s <<EOF.1\nx $(git 3247) y\n`\nEOF.1\ncat <\\\n<\"A\"\n<<E\nA\nbash <<< \"git 3248\"\ncat - |sh <<-EOF.1\n\tEOF.1", "ran": [3247, 3248]}
+{"text": "git 3250\ncat <<- 2\n\tx $(git 3251) y\n\tEOF\r\ngit 3252\n2", "ran": [3250, 3251]}

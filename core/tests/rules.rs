@@ -3,7 +3,7 @@
 
 use cotl_core::{
     Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Pack,
-    Place, Record, Reply, Run, Used, Value, answer_of, load,
+    Place, Record, Reply, Run, UseError, Used, Value, answer_of, load,
 };
 
 /// A pack with events that take answers, as the guards of an agent and a listener
@@ -44,8 +44,8 @@ const GUARD: &str = r#"{
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -204,22 +204,26 @@ on tool.use => allow()
     let editor = record(&[("tool", Value::text("editor"))]);
     let mut desk = desk();
     assert!(matches!(
-        loaded.holds(0, &shell, &mut desk, &Ahead(0)),
+        loaded.holds(0, None, &shell, &mut desk, &Ahead(0)),
         Some(Ok(true))
     ));
     assert!(matches!(
-        loaded.holds(0, &editor, &mut desk, &Ahead(0)),
+        loaded.holds(0, None, &editor, &mut desk, &Ahead(0)),
         Some(Ok(false))
     ));
     // A rule without a condition holds, and a file has no more rules than it writes.
     assert!(matches!(
-        loaded.holds(1, &editor, &mut desk, &Ahead(0)),
+        loaded.holds(1, None, &editor, &mut desk, &Ahead(0)),
         Some(Ok(true))
     ));
-    assert!(loaded.holds(2, &editor, &mut desk, &Ahead(0)).is_none());
-    assert!(loaded.set_off(2, editor.clone()).is_none());
+    assert!(
+        loaded
+            .holds(2, None, &editor, &mut desk, &Ahead(0))
+            .is_none()
+    );
+    assert!(loaded.set_off(2, None, editor.clone()).is_none());
 
-    let mut run = loaded.set_off(0, shell).expect("the rule");
+    let mut run = loaded.set_off(0, None, shell).expect("the rule");
     let Needs::Done(gave) = go(&mut run, None, &mut desk) else {
         panic!("the rule gives its value at once");
     };
@@ -229,7 +233,7 @@ on tool.use => allow()
         matches!(answer.get_str("text"), Some(Value::Text(text)) if text.as_str() == "not on main")
     );
 
-    let mut run = loaded.set_off(1, editor).expect("the rule");
+    let mut run = loaded.set_off(1, None, editor).expect("the rule");
     let Needs::Done(gave) = go(&mut run, None, &mut desk) else {
         panic!("the rule gives its value at once");
     };
@@ -247,7 +251,7 @@ on http.get "/x" when event.headers["x-token"] == "t" => respond(200)
     );
     let bare = record(&[("path", Value::text("/x"))]);
     let failure = loaded
-        .holds(0, &bare, &mut desk(), &Ahead(0))
+        .holds(0, None, &bare, &mut desk(), &Ahead(0))
         .expect("the rule")
         .expect_err("the condition fails");
     assert_eq!(failure.code, FailureCode::NotThere);
@@ -272,7 +276,7 @@ on tick {
     );
     let mut desk = desk();
     let event = record(&[("path", Value::text("/x"))]);
-    let mut run = loaded.set_off(0, event).expect("the rule");
+    let mut run = loaded.set_off(0, None, event).expect("the rule");
     let first = go(&mut run, None, &mut desk);
     assert_eq!(said(&first), "log.add got /x");
     let ended = go(
@@ -288,7 +292,9 @@ on tick {
     assert!(matches!(answer.get_str("status"), Some(Value::Int(200))));
 
     // A run that ends without `return` has answered nothing.
-    let mut run = loaded.set_off(1, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     let first = go(&mut run, None, &mut desk);
     assert_eq!(said(&first), "log.add tick");
     let ended = go(
@@ -307,9 +313,9 @@ on tick {
 /// How the run of a rule ends for an event, where it asks its host for nothing: as
 /// [`said`] has it, and with the message of a failure.
 fn ends(loaded: &Loaded, rule: usize, event: Record) -> String {
-    let mut run = loaded.set_off(rule, event).expect("the rule");
+    let mut run = loaded.set_off(rule, None, event).expect("the rule");
     match go(&mut run, None, &mut desk()) {
-        Needs::Failed(failure) => format!("{}: {}", failure.code.as_str(), failure.message),
+        Needs::Failed(failure) => failure.to_string(),
         other => said(&other),
     }
 }
@@ -408,7 +414,9 @@ on tick held 2m when ticks < 3 {
 
     // The time passes with the condition holding: the steps are done.
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let waits = go(&mut run, None, &mut desk);
     assert_eq!(said(&waits), format!("until {two_minutes}"));
     // A fact changed, and the condition still holds: the run waits on.
@@ -422,7 +430,9 @@ on tick held 2m when ticks < 3 {
 
     // The condition stops holding before the time is over: nothing is done.
     let mut desk = self::desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let waits = go(&mut run, None, &mut desk);
     desk.ticks = 5;
     let ended = go(&mut run, Some((&waits, Reply::Go)), &mut desk);
@@ -444,7 +454,9 @@ on tick held 2m when 10 / ticks > 1 {
     );
     let mut desk = desk();
     desk.ticks = 1;
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let waits = go(&mut run, None, &mut desk);
     assert_eq!(said(&waits), format!("until {}", Duration(120_000_000).0));
     desk.ticks = 0;
@@ -465,7 +477,9 @@ on tick every 15m when ticks < 3 {
     );
     let quarter = Duration(900_000_000).0;
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let mut needs = go(&mut run, None, &mut desk);
     let mut told = Vec::new();
     for _ in 0..12 {
@@ -513,7 +527,9 @@ on tick {
         ", \"calls\": 2",
     );
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let first = go(&mut run, None, &mut desk);
     let second = go(
         &mut run,
@@ -559,4 +575,73 @@ fn what_a_rule_does_is_not_among_the_pieces_of_a_file() {
     let names: Vec<_> = pieces.iter().map(|piece| piece.action.as_deref()).collect();
     assert_eq!(names, [Some("note")]);
     assert_eq!(pieces[0].uses.len(), 1);
+}
+
+/// A rule on several events reads which of them came as `event_name`: in its `when` and
+/// in its steps, also behind a wait. A host that says none gives the first of the rule.
+#[test]
+fn a_rule_reads_the_name_of_the_event_that_set_it_off() {
+    let source = r#"
+on tool.use, tick when event_name == "tick" {
+  log.add event_name
+}
+on tick, tool.use {
+  let event_name = f"own {event_name}"
+  log.add event_name
+}
+"#;
+    let loaded = loaded(source, "");
+    let none = Record::default();
+    let holds = |by| {
+        let held = loaded.holds(0, by, &none, &mut desk(), &Ahead(0));
+        held.expect("the rule")
+            .expect("a condition that holds or not")
+    };
+    assert!(holds(Some("tick")));
+    assert!(!holds(Some("tool.use")));
+    assert!(!holds(None));
+    let said = |rule, by| {
+        let mut run = loaded.set_off(rule, by, none.clone()).expect("the rule");
+        match go(&mut run, None, &mut desk()) {
+            Needs::Call { args, .. } => match args.get_str("text") {
+                Some(Value::Text(text)) => text.as_str().to_owned(),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("the run asked for {other:?}"),
+        }
+    };
+    assert_eq!(said(0, Some("tick")), "tick");
+    assert_eq!(said(0, None), "tool.use");
+    assert_eq!(said(1, Some("tool.use")), "own tool.use");
+    assert_eq!(said(1, None), "own tick");
+}
+
+/// The examples of a rule give `event_name` as they give `event`. One that names no
+/// event of the rule could never come, and is an error of the file.
+#[test]
+fn an_example_says_which_event_came() {
+    let source = |examples: &str| {
+        format!("on tool.use, tick {{\n  log.add event_name\n  return none\n}}\n{examples}")
+    };
+    let found = |examples: &str| {
+        let source = source(examples);
+        let bad = loaded(&source, "").examples(&source, &host(""), &Ahead(0));
+        let bad: Vec<String> = bad.into_iter().map(|finding| finding.message).collect();
+        bad
+    };
+    assert_eq!(
+        found(
+            "example {} gives [\"log.add\"]\nexample {event_name: \"tick\"} gives [\"log.add\"]\n"
+        ),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        found(
+            "example {event_name: \"tock\"} gives [\"log.add\"]\nexample {event_name: 1} gives none\n"
+        ),
+        [
+            "`event_name` is \"tock\", and the rule is one on `tool.use` and `tick`",
+            "`event_name` is 1, and the rule is one on `tool.use` and `tick`",
+        ]
+    );
 }

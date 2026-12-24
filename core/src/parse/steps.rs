@@ -415,13 +415,14 @@ impl Parser<'_> {
         let token = self.bump();
         self.refuse_in_defer(token.span, "return")?;
         if self.at_end() {
-            let found = Found::syntax(token.span, "`return` gives a value");
-            let found = if self.in_function {
-                found.fix("return none")
+            let found = Found::syntax(token.span, "`return` gives a value").fix("return none");
+            // What ends the action or the rule alone is never written as `stop`: in an
+            // action that another uses, the steps that are left would not be done.
+            return self.stop(if self.in_function {
+                found
             } else {
-                found.hint("`stop` ends the run and gives none").fix("stop")
-            };
-            return self.stop(found);
+                found.hint("`return none` ends this action or rule, and `stop` the whole run")
+            });
         }
         Ok(StepKind::Return(self.value()?))
     }
@@ -544,7 +545,13 @@ impl Parser<'_> {
                 Kind::Mark(Mark::SquareOpen) => square += 1,
                 Kind::Mark(Mark::SquareClose) if square > 0 => square -= 1,
                 _ if square > 0 => {}
-                Kind::Mark(Mark::Dot) if self.ahead(by + 1).kind == Kind::Word => by += 1,
+                // The word after a dot stands on the line of its dot.
+                Kind::Mark(Mark::Dot)
+                    if self.ahead(by + 1).kind == Kind::Word
+                        && self.ahead(by + 1).line == token.line =>
+                {
+                    by += 1;
+                }
                 Kind::Mark(mark @ (Mark::Add | Mark::Other(_))) => return Some(mark),
                 // `NAME = VALUE` directly after the name; after places, a call has no such argument.
                 Kind::Mark(Mark::Is) => return Some(Mark::Is),

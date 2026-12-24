@@ -6,6 +6,7 @@
 //! Everything that computes reads this form, and nothing but the part that makes it
 //! reads the tree.
 
+use crate::functions::KindSet;
 use crate::head::ActionHead;
 use crate::kinds::Known;
 use crate::ops::Stars;
@@ -132,8 +133,10 @@ pub(crate) enum Node {
         list: At,
         filter: Option<At>,
     },
-    /// `[v for x in xs where c take n]`
+    /// `[v for x in xs where c take n]`, and with a key a record:
+    /// `{(k): v for x in xs where c take n}`
     Build {
+        key: Option<At>,
         value: At,
         slot: u32,
         list: At,
@@ -392,6 +395,18 @@ pub(crate) struct Param {
     /// What it takes, where its head says so: a value that does not fit is
     /// `bad_arguments` at use.
     pub(crate) schema: Option<Schema>,
+    /// Whether it is one of an action that names no type, and so is a text.
+    pub(crate) untyped: bool,
+}
+
+/// An argument of an answer, which becomes a field of a record: what it must be is
+/// looked at before the file runs.
+#[derive(Debug)]
+pub(crate) struct Answered {
+    pub(crate) at: At,
+    pub(crate) kinds: crate::pack::Kinds,
+    /// The parameter and its answer, as a message names them.
+    pub(crate) what: Box<str>,
 }
 
 /// What a function of the file gives.
@@ -586,6 +601,10 @@ pub(crate) struct Form {
     /// made from it, and the reference holds what it computes against it where a
     /// build checks itself.
     pub(crate) kinds: Vec<Known>,
+    /// The kinds that the value of each node may have, as the findings go by them. They
+    /// are there where a build checks itself, and the reference holds what it computes
+    /// against them.
+    pub(crate) ahead: Vec<KindSet>,
     /// The `let`s of the file, with their names. After them stand the values of the
     /// examples, under names that no text can write: they have a space.
     pub(crate) lets: Vec<(Box<str>, Row)>,
@@ -604,13 +623,23 @@ pub(crate) struct Form {
     pub(crate) pack_actions: Vec<PackAction>,
     /// The names of the facts that the file reads.
     pub(crate) facts: Vec<Box<str>>,
+    /// The arguments that uses of facts leave out, in the order of the nodes: each
+    /// stands in the form as `none`, and is none that the file writes.
+    pub(crate) left_out: Vec<At>,
     /// The kept values of the file, in the order of the text.
     pub(crate) keeps: Vec<Keep>,
+    /// The arguments of the answers that the file writes.
+    pub(crate) answered: Vec<Answered>,
     pub(crate) patterns: Vec<Pattern>,
     pub(crate) stars: Vec<Stars>,
 }
 
 impl Form {
+    /// Whether an argument of a fact is one that the use leaves out.
+    pub(crate) fn leaves_out(&self, argument: At) -> bool {
+        self.left_out.binary_search(&argument).is_ok()
+    }
+
     /// Whether a call with `concurrent` or `parallel` stands in a block or in a block
     /// inside it, and the actions of files that its calls use. The blocks are gone
     /// through in a loop, since they may stand as deep as a file writes them.

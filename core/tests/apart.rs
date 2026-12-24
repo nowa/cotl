@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Loaded, Needs, Pack, Place,
-    Record, Reply, Sent, SentFailure, UseApart, Used, Value, load,
+    Record, Reply, Sent, SentFailure, UseApart, UseError, Used, Value, load,
 };
 
 /// A pack of a host that holds something for each run: its input, and what it has on.
@@ -47,13 +47,13 @@ action spread(k: int) {
 struct Folder;
 
 impl Files for Folder {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         match path {
             "lib.cotl" => Ok(Used {
                 name: path.to_owned(),
                 text: LIB.to_owned(),
             }),
-            _ => Err(format!("no file `{path}`")),
+            _ => Err(format!("no file `{path}`").into()),
         }
     }
 }
@@ -175,9 +175,9 @@ fn does_apart(loaded: &Loaded, desk: &mut Desk, of: UseApart) -> Reply {
             }
             Needs::Wait { id, .. } => run.go(Some((id, Reply::Go)), desk, &zone),
             Needs::Done(_) if run.has_stopped() => return Reply::Stopped,
-            Needs::Done(value) => return Reply::Gave(Sent::of(&value).value()),
+            Needs::Done(value) => return Reply::Gave(Sent::of(&value).into_value()),
             Needs::Failed(failure) => {
-                return Reply::Failed(SentFailure::of(&failure).failure());
+                return Reply::Failed(SentFailure::of(&failure).into_failure());
             }
             other => panic!("a use that is apart came to {other:?}"),
         };
@@ -629,8 +629,8 @@ action count(n: int) {
     for (id, thread) in open.into_iter().rev() {
         assert!(matches!(needs, Needs::Answers), "{needs:?}");
         let reply = match thread.join().expect("the thread") {
-            Ok(value) => Reply::Gave(value.value()),
-            Err(failure) => Reply::Failed(failure.failure()),
+            Ok(value) => Reply::Gave(value.into_value()),
+            Err(failure) => Reply::Failed(failure.into_failure()),
         };
         needs = run.go(Some((id, reply)), &mut desk, &zone);
     }

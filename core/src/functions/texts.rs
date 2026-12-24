@@ -1,5 +1,5 @@
 //! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `split`, `join`,
-//! `lines`, `replace`, `slice` and `text`.
+//! `lines`, `replace`, `slice`, `pad` and `text`.
 
 use super::given::Given;
 use crate::failure::{FailureCode, Fallible, Work};
@@ -10,7 +10,7 @@ use crate::value::{List, Part, Text, Value};
 pub(super) fn len(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let count = match given.value(0) {
         Value::Text(text) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             text.as_str().chars().count()
         }
         Value::List(list) => list.len(),
@@ -26,7 +26,7 @@ pub(super) fn kind(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Va
 
 pub(super) fn lower(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.make_text(text.bytes())?;
+    work.make_text(text.len())?;
     let lower = text.as_str().to_lowercase();
     // A few letters are longer in lower case, as `İ` is.
     work.text_fits(lower.len())?;
@@ -35,7 +35,7 @@ pub(super) fn lower(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
 
 pub(super) fn upper(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.make_text(text.bytes())?;
+    work.make_text(text.len())?;
     let upper = text.as_str().to_uppercase();
     // A few letters are more than one in upper case, as `ß` is.
     work.text_fits(upper.len())?;
@@ -44,9 +44,9 @@ pub(super) fn upper(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
 
 pub(super) fn trim(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     let trimmed = text.as_str().trim();
-    Ok(if trimmed.len() == text.bytes() {
+    Ok(if trimmed.len() == text.len() {
         Value::Text(text.clone())
     } else {
         Value::text(trimmed)
@@ -85,7 +85,7 @@ fn count_of(byte: u8, text: &str) -> usize {
 /// `sep`, its characters.
 pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     let whole = text.as_str();
     let piece = |piece: &str| Part::of(piece, whole);
     let Some(sep) = given.may_text(1)? else {
@@ -144,7 +144,7 @@ pub(super) fn join(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Falli
 
 pub(super) fn lines(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     // A line more than the text has, where it ends with the end of a line.
     let room = count_of(b'\n', text.as_str()) + 1;
     let whole = text.as_str();
@@ -164,14 +164,13 @@ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
             "`old` is empty, so there is nothing to look for",
         ));
     }
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     // How long the text gets is known before it is made.
     let found = text.as_str().matches(old.as_str()).count();
     if found == 0 {
         return Ok(Value::Text(text.clone()));
     }
-    let made =
-        (text.bytes() - found * old.bytes()).saturating_add(found.saturating_mul(new.bytes()));
+    let made = (text.len() - found * old.len()).saturating_add(found.saturating_mul(new.len()));
     work.make_text(made)?;
     Ok(Value::text(
         text.as_str().replace(old.as_str(), new.as_str()),
@@ -201,7 +200,7 @@ pub(super) fn slice(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
             Ok(Value::list(list.as_slice()[from..to].to_vec()))
         }
         Value::Text(text) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             let characters = text.as_str();
             let length = if characters.is_ascii() {
                 characters.len()
@@ -230,7 +229,32 @@ pub(super) fn slice(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     }
 }
 
+/// A text with spaces behind it, or before it, until it has so many characters.
+pub(super) fn pad(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (text, width, left) = (given.text(0)?, given.int(1)?, given.may_bool(2)?);
+    work.through_text(text.len())?;
+    let characters = text.as_str().chars().count();
+    let width = usize::try_from(width).unwrap_or(0);
+    let Some(spaces) = width.checked_sub(characters).filter(|spaces| *spaces > 0) else {
+        return Ok(Value::Text(text.clone()));
+    };
+    let length = text.len().saturating_add(spaces);
+    work.make_text(length)?;
+    let mut padded = String::with_capacity(length);
+    if !left {
+        padded.push_str(text.as_str());
+    }
+    padded.extend(std::iter::repeat_n(' ', spaces));
+    if left {
+        padded.push_str(text.as_str());
+    }
+    Ok(Value::text(padded))
+}
+
 pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    if let Some(written) = super::numbers::written(given, work)? {
+        return Ok(Value::text(written));
+    }
     if let Value::Text(text) = given.value(0) {
         return Ok(Value::Text(text.clone()));
     }

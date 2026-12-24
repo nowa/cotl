@@ -14,6 +14,8 @@
 //! A text is written anew only where the grammar takes all of it, so the tree is whole.
 //! No name is looked for: the layout needs no place, and reads no other file.
 
+use std::fmt;
+
 use crate::FILE_LIMIT;
 use crate::finding::{Finding, Level};
 use crate::parse;
@@ -25,8 +27,8 @@ use crate::tree::{
 };
 
 /// Why a text is not written anew.
-#[derive(Debug, PartialEq, Eq)]
-pub enum NotLaidOut {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayoutError {
     /// The grammar refuses the text: its errors, as [`crate::read_text`] gives them.
     Refused(Vec<Finding>),
     /// The layout of the text is over [`FILE_LIMIT`], the most that a file of the
@@ -38,6 +40,33 @@ pub enum NotLaidOut {
     Fault,
 }
 
+/// One line that says which of the three it is, with the first error of the grammar
+/// and how many there are.
+impl fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(errors) => match errors.as_slice() {
+                [] => f.write_str("the grammar refuses the text"),
+                [only] => write!(f, "the grammar refuses the text: {only}"),
+                [first, ..] => write!(
+                    f,
+                    "the grammar refuses the text with {} errors, the first: {first}",
+                    errors.len()
+                ),
+            },
+            Self::TooLong => write!(
+                f,
+                "the layout of the text is over the limit of {FILE_LIMIT} bytes"
+            ),
+            Self::Fault => {
+                f.write_str("what was written anew did not read as the text reads: a fault of cotl")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LayoutError {}
+
 /// The spaces of one level.
 const LEVEL: &str = "  ";
 
@@ -47,7 +76,7 @@ const LEVEL: &str = "  ";
 /// What is given back reads as the text reads: before it is given, its tokens and its
 /// comments are held against those of the text. In a build that checks itself the two
 /// trees are held against one another as well, as [`laid_out_checked`] does it.
-pub fn laid_out(source: &str) -> Result<String, NotLaidOut> {
+pub fn laid_out(source: &str) -> Result<String, LayoutError> {
     if cfg!(debug_assertions) {
         laid_out_checked(source)
     } else {
@@ -60,7 +89,7 @@ pub fn laid_out(source: &str) -> Result<String, NotLaidOut> {
 /// their parts stand; what is written, laid out again, is itself. A difference ends
 /// the program.
 #[doc(hidden)]
-pub fn laid_out_checked(source: &str) -> Result<String, NotLaidOut> {
+pub fn laid_out_checked(source: &str) -> Result<String, LayoutError> {
     let anew = written(source)?;
     assert_eq!(
         shape(source),
@@ -470,6 +499,7 @@ impl Walk<'_> {
                 }
             }
             ValueKind::Build(build) => {
+                self.values(&build.key);
                 self.value(&build.value);
                 self.value(&build.list);
                 self.values(&build.filter);
@@ -716,13 +746,13 @@ fn line_end(source: &str, from: usize, atoms: &[Atom]) -> &'static str {
     "\n"
 }
 
-fn written(source: &str) -> Result<String, NotLaidOut> {
+fn written(source: &str) -> Result<String, LayoutError> {
     let parsed = parse::parse(source, FILE_LIMIT);
     let is_error = |found: &crate::finding::Found| found.level == Level::Error;
     if !parsed.whole || parsed.findings.iter().any(is_error) {
         let lines = Lines::new(source);
         let errors = parsed.findings.into_iter().filter(is_error);
-        return Err(NotLaidOut::Refused(
+        return Err(LayoutError::Refused(
             errors.map(|found| found.place(&lines)).collect(),
         ));
     }
@@ -767,7 +797,7 @@ fn written(source: &str) -> Result<String, NotLaidOut> {
         // A layout that no reader takes is written no further: what is held stays
         // within the limit, one line more at the most.
         if writer.out.len() > FILE_LIMIT {
-            return Err(NotLaidOut::TooLong);
+            return Err(LayoutError::TooLong);
         }
         (at, before) = (atom.span.end as usize, Some(atom));
     }
@@ -775,12 +805,12 @@ fn written(source: &str) -> Result<String, NotLaidOut> {
     // The end of the last line, and a comment behind the last token, are written
     // after the last look at the length.
     if anew.len() > FILE_LIMIT {
-        return Err(NotLaidOut::TooLong);
+        return Err(LayoutError::TooLong);
     }
     if reads_alike(source, &lexed, &anew) {
         Ok(anew)
     } else {
-        Err(NotLaidOut::Fault)
+        Err(LayoutError::Fault)
     }
 }
 
@@ -1057,7 +1087,7 @@ mod tests {
     #[test]
     fn a_text_that_the_grammar_refuses_is_not_laid_out() {
         let refused = |source: &str| match laid_out(source) {
-            Err(NotLaidOut::Refused(found)) => found,
+            Err(LayoutError::Refused(found)) => found,
             other => panic!("{source}: {other:?}"),
         };
         let found = refused("let a = \n");
@@ -1258,6 +1288,7 @@ mod tests {
             "let a = xs[n + [1][0]]\n",
             "let a = [n + [x][0] for x in xs where n + [1][0] take n + [2][0]]\n",
             "let a = {(n + [1][0]): 1, b: n + [1][0]}\n",
+            "let a = {(n + [x][0]): n + [x][0] for x in xs where n + [1][0] take n + [2][0]}\n",
             "let a = (n + [1][0]).b\n",
             "let a = (n + [1][0])[n + [1][0]]\n",
             "fn f(a) = (let b = n + [1][0]; b)\n",
@@ -1282,11 +1313,11 @@ mod tests {
         let fits = deep(8_000);
         let laid = anew(&fits);
         assert!(fits.len() < 30_000 && laid.len() > 900_000 && laid.len() <= FILE_LIMIT);
-        assert_eq!(laid_out(&deep(9_000)), Err(NotLaidOut::TooLong));
+        assert_eq!(laid_out(&deep(9_000)), Err(LayoutError::TooLong));
         // The largest text that is read, as deep: it is not written out to be measured.
         let long = deep(349_000);
         assert!(long.len() <= FILE_LIMIT);
-        assert_eq!(laid_out(&long), Err(NotLaidOut::TooLong));
+        assert_eq!(laid_out(&long), Err(LayoutError::TooLong));
     }
 
     #[test]
@@ -1311,11 +1342,11 @@ mod tests {
         let under = at(FILE_LIMIT - 1);
         assert_eq!(anew(&under), format!("{under}\n"));
         // At the limit it would be a file that no reader takes, and is not written.
-        assert_eq!(laid_out(&at(FILE_LIMIT)), Err(NotLaidOut::TooLong));
+        assert_eq!(laid_out(&at(FILE_LIMIT)), Err(LayoutError::TooLong));
         // So with a comment behind the last token, which is written with that end.
         let commented = format!("{} # said", at(FILE_LIMIT - 7));
         assert_eq!(commented.len(), FILE_LIMIT);
-        assert_eq!(laid_out(&commented), Err(NotLaidOut::TooLong));
+        assert_eq!(laid_out(&commented), Err(LayoutError::TooLong));
     }
 
     #[test]

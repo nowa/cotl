@@ -1,0 +1,13 @@
+# Line ends are line feeds wherever the folder is checked out: the check holds
+# the files that `tree-sitter generate` writes byte for byte.
+* text=auto eol=lf
+
+# What `tree-sitter generate` writes. Nobody reads it line by line, and it is
+# no measure of the languages that the repository is written in.
+src/grammar.json linguist-generated
+src/node-types.json linguist-generated
+src/parser.c linguist-generated
+src/tree_sitter/* linguist-generated
+
+# The texts of the tests are kept byte for byte: some hold a carriage return.
+test/corpus/*.txt -text

@@ -18,12 +18,13 @@
     {
       "name": "proc.lines",
       "of_run": true,
-      "description": "The lines that a started program writes to its standard output, one at a time as they come, each without its line end. The program was started with output=\"read\"; for another it fails with not_there. A `for` over it ends when the program has closed its output, and a second `for` goes on with the lines that the first left.",
-      "type": {"type": "string"},
+      "description": "The lines that a started program writes to its standard output, one at a time as they come, each without its line end, and with `idle` none each time that no line came for so long. The program was started with output=\"read\"; for another it fails with not_there. A `for` over it ends when the program has closed its output, and a second `for` goes on with the lines that the first left.",
+      "type": {"type": ["string", "null"]},
       "params": {
         "type": "object",
         "properties": {
-          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."}
+          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
+          "idle": {"type": "number", "description": "The longest that the `for` waits for a line: a duration, as 1s, or its seconds. Past it the `for` is given none and goes on, and a line of which a part has come stays where it is."}
         },
         "required": ["program"]
       },
@@ -34,30 +35,36 @@
   "actions": [
     {
       "name": "proc.run",
-      "description": "Runs a program and waits for its end. It fails with exit where the status is not in `ok`, with signal where a signal ended the program, with late past `within`, and with no_program where the program cannot be started: for one that is not there, the failure's result has the exit_status 127.",
+      "description": "Runs a program and waits for its end. It fails with exit where the status is not in `ok`, with signal where a signal ended the program, with late past `within`, and with no_program where the program cannot be started: for one that is not there, the failure's result has the exit_status 127. With output=\"keep\" and errors=\"keep\" what it gives has what the program wrote, and so has a failure's result.",
       "main": "command",
       "params": {
         "type": "object",
         "properties": {
           "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it. A program without a `/` in its name is looked for in the PATH that the program gets."},
           "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
-          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or one that a program of the step makes. Without it, the script's."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
           "input": {"type": "string", "description": "Its standard input. Without it, the script's, and none in a script that names script.input or script.lines."},
+          "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What the step shows or writes to a file is of the last."},
           "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
           "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds. Past it the programs are ended, and the step fails with late."},
-          "output": {"enum": ["show", "drop"], "description": "Where the standard output goes: to the script's, or nowhere. Without it, \"show\"."},
-          "to": {"type": "string", "description": "A file for the standard output, in place of `output`."},
-          "append": {"type": "boolean", "description": "With true, the file of `to` is added to, and not made anew."},
-          "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or with the standard output in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."}
+          "output": {"enum": ["show", "drop", "keep"], "description": "Where the standard output goes: to the script's, nowhere, or with \"keep\" into what the step gives, as the text `output`. Without it, \"show\"."},
+          "to": {"type": "string", "effect": ["writes"], "description": "A file for the standard output, in place of `output`."},
+          "errors_to": {"type": "string", "effect": ["writes"], "description": "A file for the standard error, in place of `errors`. It is not the file of `to`."},
+          "append": {"type": "boolean", "description": "With true, the files of `to` and `errors_to` are added to, and not made anew."},
+          "errors": {"enum": ["show", "drop", "output", "keep", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, with the standard output in the order of writing, or with \"keep\" into what the step gives, as the text `errors`, in which each byte that is no UTF-8 is U+FFFD. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
+          "raw": {"type": "boolean", "description": "With true, the texts that are kept are given as they were written, with their line ends. A step that keeps nothing does not take it."}
         },
         "required": ["command"]
       },
       "gives": {
         "type": "object",
         "properties": {
-          "exit_status": {"type": "integer", "description": "The status that the program ended with."}
+          "exit_status": {"type": "integer", "description": "The status that the program ended with."},
+          "output": {"type": "string", "description": "With output=\"keep\", what the program wrote to its standard output, without the line ends at its end."},
+          "errors": {"type": "string", "description": "With errors=\"keep\", what it wrote to its standard error, in the same way."}
         }
       },
       "effect": ["starts"]
@@ -71,13 +78,17 @@
         "properties": {
           "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it."},
           "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
-          "mask": {"type": "string", "description": "The mask of the program for the files that it makes, in octal digits, as \"077\": the bits of a mode that a new file of it does not get. Without it, the script's."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `errors_to` or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
           "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. The text is what the last wrote."},
           "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
           "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds. Past it the programs are ended, and the step fails with late."},
-          "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or into the text in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
+          "errors_to": {"type": "string", "effect": ["writes"], "description": "A file for the standard error, in place of `errors`."},
+          "append": {"type": "boolean", "description": "With true, the file of `errors_to` is added to, and not made anew."},
+          "errors": {"enum": ["show", "drop", "output", "keep", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or into the text in the order of writing. With \"keep\" it is shown nowhere, and the result of the step's failure has it as `errors`. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
           "raw": {"type": "boolean", "description": "With true, the text is given as it was written, with its line ends."}
         },
         "required": ["command"]
@@ -95,13 +106,17 @@
         "properties": {
           "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it."},
           "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
-          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or one that a program of the step makes. Without it, the script's."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
           "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
+          "input_open": {"type": "boolean", "description": "With true, the standard input stays open and the run writes to it with proc.write, in place of `input` and `from`."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What is shown, read or written to a file is of the last."},
           "output": {"enum": ["show", "drop", "read"], "description": "Where the standard output goes: to the script's, nowhere, or to the run, which takes it with proc.lines. Without it, \"show\"."},
-          "to": {"type": "string", "description": "A file for the standard output, in place of `output`."},
-          "append": {"type": "boolean", "description": "With true, the file of `to` is added to, and not made anew."},
+          "to": {"type": "string", "effect": ["writes"], "description": "A file for the standard output, in place of `output`."},
+          "errors_to": {"type": "string", "effect": ["writes"], "description": "A file for the standard error, in place of `errors`. It is not the file of `to`."},
+          "append": {"type": "boolean", "description": "With true, the files of `to` and `errors_to` are added to, and not made anew."},
           "errors": {"enum": ["show", "drop", "output", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or with the standard output in the order of writing. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."},
           "stay": {"type": "boolean", "description": "With true, the program is not ended with the run."}
         },
@@ -114,6 +129,24 @@
         }
       },
       "effect": ["starts"]
+    },
+    {
+      "name": "proc.write",
+      "of_run": true,
+      "description": "Writes a text to the standard input of a program that proc.start began with input_open=true, as it is and without a line end behind it. It is done when the system has taken the whole text. A program that has ended or reads no more fails it with io, and past `within` it fails with late, when a part may have been written.",
+      "main": "program",
+      "params": {
+        "type": "object",
+        "properties": {
+          "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
+          "text": {"type": "string", "description": "What is written. A step without it says close=true."},
+          "close": {"type": "boolean", "description": "With true, the input is closed after the text, and the program reads its end there. proc.wait and proc.stop close it as well."},
+          "within": {"type": "number", "description": "The longest that the step waits for the program to read: a duration, as 30s, or its seconds."}
+        },
+        "required": ["program"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["feeds"]
     },
     {
       "name": "proc.wait",

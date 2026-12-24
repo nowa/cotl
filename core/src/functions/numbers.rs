@@ -1,10 +1,12 @@
-//! The functions of numbers: `int`, `num`, `bool`, `round` and `abs`.
+//! The functions of numbers: `int`, `num`, `bool`, `round`, `floor`, `ceil`, `abs` and
+//! `pow`, and `text` where it writes a number in a base or with so many digits.
 
 use super::given::Given;
-use crate::failure::{FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
 use crate::value::{Duration, Num, Value};
+use std::num::IntErrorKind;
 
 /// A number as a text writes it: digits, with a sign before them or not, and with a
 /// point and digits, an exponent, or both after them or not. White space at its ends
@@ -55,7 +57,170 @@ fn cut(num: f64) -> Option<i64> {
     (cut >= -(2f64.powi(63)) && cut < 2f64.powi(63)).then_some(cut as i64)
 }
 
+/// The base that a use names at a place, where it names one: from 2, to 36, whose
+/// digits are the ten digits and the letters `a` to `z`.
+pub(super) fn base(given: &Given<'_>, at: usize) -> Fallible<Option<u32>> {
+    let Some(base) = given.may_int(at)? else {
+        return Ok(None);
+    };
+    match u32::try_from(base) {
+        Ok(base) if (2..=36).contains(&base) => Ok(Some(base)),
+        _ => Err(given.fail(FailureCode::OutOfRange, "a base is from 2 to 36")),
+    }
+}
+
+/// The failure of a value of a kind that a function does not take with an argument that
+/// may be left out: with ``a `base` ``.
+#[cold]
+fn wrong_with(given: &Given<'_>, with: &str, takes: &str) -> Box<Failure> {
+    crate::failure::wrong_kind(
+        &[given.value(0)],
+        format!(
+            "`{}` with {with} takes {takes} as `x`, and this is {}",
+            given.function.name,
+            given.value(0).kind().with_article()
+        ),
+    )
+}
+
+/// An `int` from a text of the digits of a base, the letters in either case, with a
+/// sign before them or not. White space at its ends is not read, as where the text is
+/// read in tens.
+fn read_in(given: &Given<'_>, base: u32, work: &mut Work) -> Fallible<Value> {
+    let Value::Text(text) = given.value(0) else {
+        return Err(wrong_with(given, "a `base`", "a text"));
+    };
+    work.through_text(text.len())?;
+    i64::from_str_radix(text.as_str().trim(), base)
+        .map(Value::Int)
+        .map_err(|error| {
+            let past = matches!(
+                error.kind(),
+                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
+            );
+            let message = if past {
+                "the number of the text is past the range of an int"
+            } else {
+                "the text is no number in that base"
+            };
+            given.fail(FailureCode::BadInput, message)
+        })
+}
+
+/// The digits of the greatest base, in their order: those of a base are the first of
+/// them, as many as the base says.
+const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// The digits of a whole number in a base, the letters in lower case.
+fn digits_in(mut left: u64, base: u32) -> String {
+    let base = u64::from(base);
+    let mut written = Vec::new();
+    loop {
+        written.push(char::from(DIGITS[(left % base) as usize]));
+        left /= base;
+        if left == 0 {
+            break;
+        }
+    }
+    written.into_iter().rev().collect()
+}
+
+/// The digits of a `num` before its point and after it, the fewest that are read back
+/// as the same `num`: with one after the point where it is whole, and with no exponent.
+fn all_digits(num: f64) -> (String, String) {
+    let (digits, power) = ops::shortest(num.abs());
+    let zeros = |count: usize| std::iter::repeat_n('0', count);
+    let Ok(power) = usize::try_from(power) else {
+        let after = zeros(power.unsigned_abs() as usize - 1).chain(digits.chars());
+        return ("0".to_owned(), after.collect());
+    };
+    let before = digits.len().min(power + 1);
+    let whole = digits[..before].chars().chain(zeros(power + 1 - before));
+    let after = match &digits[before..] {
+        "" => "0",
+        after => after,
+    };
+    (whole.collect(), after.to_owned())
+}
+
+/// What `text` writes with a `base`, with `digits` or with `whole`, where it is given
+/// one of them.
+pub(super) fn written(given: &Given<'_>, work: &mut Work) -> Fallible<Option<String>> {
+    let (base, digits, whole) = (base(given, 1)?, given.may_int(2)?, given.may_int(3)?);
+    if base.is_none() && digits.is_none() && whole.is_none() {
+        return Ok(None);
+    }
+    if base.is_some() && digits.is_some() {
+        return Err(given.fail(FailureCode::BadArguments, BASE_AND_DIGITS));
+    }
+    let least = |count: Option<i64>, least: usize, message: &str| {
+        let Some(count) = count else { return Ok(0) };
+        match usize::try_from(count) {
+            Ok(count) if count >= least => Ok(count),
+            _ => Err(given.fail(FailureCode::OutOfRange, message)),
+        }
+    };
+    let digits_after = least(digits, 0, "`digits` is 0 or more")?;
+    let whole = least(whole, 1, "`whole` is 1 or more")?;
+    let with = match (base, digits) {
+        (Some(_), _) => "a `base`",
+        (None, Some(_)) => "`digits`",
+        (None, None) => "`whole`",
+    };
+    // The digits before the point and those after it, and how many zeros stand behind
+    // them: as many as are asked for, and none of them is made yet.
+    let (below, before, after) = match given.value(0) {
+        Value::Int(int) => {
+            let size = int.unsigned_abs();
+            (*int < 0, digits_in(size, base.unwrap_or(10)), String::new())
+        }
+        _ if base.is_some() => return Err(wrong_with(given, with, "an int")),
+        Value::Num(num) => {
+            let num = num.get();
+            let (before, after) = match digits {
+                Some(_) => digits_at(num, digits_after),
+                None => all_digits(num),
+            };
+            (num < 0.0, before, after)
+        }
+        _ => return Err(wrong_with(given, with, "a number")),
+    };
+    let sign = below && (before.bytes().chain(after.bytes())).any(|digit| digit != b'0');
+    let zeros_before = whole.saturating_sub(before.len());
+    let zeros_after = digits_after.saturating_sub(after.len());
+    let point = !after.is_empty() || zeros_after > 0;
+    let length = [
+        usize::from(sign),
+        zeros_before,
+        before.len(),
+        usize::from(point),
+        after.len(),
+        zeros_after,
+    ];
+    let length = length.into_iter().fold(0, usize::saturating_add);
+    work.make_text(length)?;
+    let mut written = String::with_capacity(length);
+    if sign {
+        written.push('-');
+    }
+    written.extend(std::iter::repeat_n('0', zeros_before));
+    written.push_str(&before);
+    if point {
+        written.push('.');
+    }
+    written.push_str(&after);
+    written.extend(std::iter::repeat_n('0', zeros_after));
+    Ok(Some(written))
+}
+
+/// Why `text` takes no `base` and `digits` together.
+pub(crate) const BASE_AND_DIGITS: &str =
+    "`digits` are those after the point of a number in tens, and an int in a `base` has none";
+
 pub(super) fn int(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    if let Some(base) = base(given, 1)? {
+        return read_in(given, base, work);
+    }
     let past = || {
         given.fail(
             FailureCode::OutOfRange,
@@ -66,7 +231,7 @@ pub(super) fn int(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
         Value::Int(int) => Ok(Value::Int(*int)),
         Value::Num(num) => cut(num.get()).map(Value::Int).ok_or_else(past),
         Value::Text(text) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             match read(text.as_str()) {
                 Some(Value::Int(int)) => Ok(Value::Int(int)),
                 // A text whose number is past the range of an int is a text that is no
@@ -89,7 +254,7 @@ pub(super) fn num(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
         Value::Int(int) => Ok(Value::Num(Num::of(*int))),
         Value::Num(num) => Ok(Value::Num(*num)),
         Value::Text(text) => {
-            work.through_text(text.bytes())?;
+            work.through_text(text.len())?;
             match read(text.as_str()) {
                 Some(Value::Int(int)) => Ok(Value::Num(Num::of(int))),
                 Some(Value::Num(num)) => Ok(Value::Num(num)),
@@ -107,21 +272,17 @@ pub(super) fn bool(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Va
     Ok(Value::bool(given.value(0).holds()))
 }
 
-/// A `num` rounded to so many digits after its point, or before it where the count is
-/// negative. A half goes away from 0. It is done on the digits that the `num` has, all
-/// of them: 2.675 is a little less than it is written, and is 2.67 at two digits.
-pub(crate) fn rounded(num: f64, digits: i64) -> f64 {
-    let after_point = ops::digits_after_point(num);
-    if num == 0.0 || digits >= after_point as i64 {
-        return num;
-    }
+/// The digits of a `num` without its sign and without its point, rounded to so many
+/// after the point, or before it where the count is negative: fewer than the `num` has
+/// there. A half goes up. It is done on the digits that the `num` has, all of them:
+/// 2.675 is a little less than it is written, and is 2.67 at two digits. Nothing where
+/// the count is before the first digit of the number.
+fn kept(num: f64, digits: i64) -> Option<String> {
     // Every digit of the number, with nothing rounded.
-    let written = format!("{:.*}", after_point, num.abs());
+    let written = format!("{:.*}", ops::digits_after_point(num), num.abs());
     let (before, after) = written.split_once('.').unwrap_or((&written, ""));
     let all: Vec<u8> = before.bytes().chain(after.bytes()).collect();
-    let Some(keep) = usize::try_from(before.len() as i64 + digits).ok() else {
-        return 0.0;
-    };
+    let keep = usize::try_from(before.len() as i64 + digits).ok()?;
     let mut kept = all[..keep].to_vec();
     if all[keep] >= b'5' {
         // One more at the last digit that is kept, and on to the left past each 9.
@@ -140,7 +301,32 @@ pub(crate) fn rounded(num: f64, digits: i64) -> f64 {
             }
         }
     }
-    let kept = String::from_utf8(kept).unwrap_or_default();
+    Some(String::from_utf8(kept).unwrap_or_default())
+}
+
+/// The digits of a `num` before its point, and those after it: so many of them, or all
+/// that it has where they are fewer.
+fn digits_at(num: f64, digits: usize) -> (String, String) {
+    let has = ops::digits_after_point(num);
+    if digits >= has {
+        let written = format!("{:.*}", has, num.abs());
+        let (before, after) = written.split_once('.').unwrap_or((&written, ""));
+        return (before.to_owned(), after.to_owned());
+    }
+    let mut before = kept(num, digits as i64).unwrap_or_default();
+    let after = before.split_off(before.len() - digits);
+    (before, after)
+}
+
+/// A `num` rounded to so many digits after its point, or before it where the count is
+/// negative. A half goes away from 0.
+pub(crate) fn rounded(num: f64, digits: i64) -> f64 {
+    if num == 0.0 || digits >= ops::digits_after_point(num) as i64 {
+        return num;
+    }
+    let Some(kept) = kept(num, digits) else {
+        return 0.0;
+    };
     let sign = if num < 0.0 { "-" } else { "" };
     let written = format!(
         "{sign}{}e{}",
@@ -185,6 +371,30 @@ pub(super) fn round(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<V
     }
 }
 
+/// A number as a whole number, as an `int`: itself where it is one, and else what
+/// `whole` makes of a `num`.
+fn whole(given: &Given<'_>, whole: fn(f64) -> f64) -> Fallible<Value> {
+    let past = || {
+        given.fail(
+            FailureCode::OutOfRange,
+            "the whole number is past the range of an int",
+        )
+    };
+    match given.value(0) {
+        Value::Int(int) => Ok(Value::Int(*int)),
+        Value::Num(num) => cut(whole(num.get())).map(Value::Int).ok_or_else(past),
+        _ => Err(given.wrong(0, "a number")),
+    }
+}
+
+pub(super) fn floor(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    whole(given, f64::floor)
+}
+
+pub(super) fn ceil(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    whole(given, f64::ceil)
+}
+
 pub(super) fn abs(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
     let past = || {
         given.fail(
@@ -202,4 +412,70 @@ pub(super) fn abs(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Val
             .ok_or_else(past),
         _ => Err(given.wrong(0, "a number or a duration")),
     }
+}
+
+/// An `int` at a power that is not below 0, where an `int` holds it.
+fn int_at(base: i64, power: u64) -> Option<i64> {
+    match (base, u32::try_from(power)) {
+        (_, Ok(power)) => base.checked_pow(power),
+        // At a power that great, the three that stay what they are, but for the sign
+        // of the one below 0.
+        (0 | 1, _) => Some(base),
+        (-1, _) => Some(if power.is_multiple_of(2) { 1 } else { -1 }),
+        _ => None,
+    }
+}
+
+/// A `num` at a power that is not below 0, by squares: the number is squared once for
+/// each bit of the power above the lowest, and the squares whose bit is set are
+/// multiplied, the lowest first. Each product is rounded as a `num` is, so this gives
+/// the same `num` on every machine, which the system's function for a power does not
+/// promise.
+fn num_at(mut base: f64, mut power: u64) -> f64 {
+    let mut product = 1.0;
+    loop {
+        if power & 1 == 1 {
+            product *= base;
+        }
+        power >>= 1;
+        if power == 0 {
+            return product;
+        }
+        base *= base;
+    }
+}
+
+/// A number at a whole power. An `int` at a power that is not below 0 is an `int`; a
+/// `num` is a `num`, and so is each number at a power below 0: 1 divided by the number
+/// at the power without its sign.
+///
+/// That one may be past the range of a `num` where the quotient is not: the least `num`
+/// above 0 is about 1e-324, and the greatest is about 1e308. So 1 is then divided by the
+/// number at one half of the power, and what comes by the number at the other half, each
+/// of which is in the range wherever the quotient is above 0. Everywhere else there is
+/// one division, which rounds once: 1 / 1000.0 is 0.001, and 0.1 at 3 is not.
+pub(super) fn pow(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    let past = || {
+        given.fail(
+            FailureCode::OutOfRange,
+            "the power is past the range of its kind",
+        )
+    };
+    let power = given.int(1)?;
+    let size = power.unsigned_abs();
+    let base = match given.value(0) {
+        Value::Int(int) if power >= 0 => {
+            return int_at(*int, size).map(Value::Int).ok_or_else(past);
+        }
+        Value::Int(int) => *int as f64,
+        Value::Num(num) => num.get(),
+        _ => return Err(given.wrong(0, "a number")),
+    };
+    let at = num_at(base, size);
+    Value::num(match power {
+        0.. => at,
+        _ if at.is_finite() => 1.0 / at,
+        _ => (1.0 / num_at(base, size / 2)) / num_at(base, size - size / 2),
+    })
+    .ok_or_else(past)
 }

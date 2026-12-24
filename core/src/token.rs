@@ -166,18 +166,41 @@ impl<'a> Lexer<'a> {
 /// text or after `#` is none. Nothing where the text has no such `}`. The text is
 /// read up to that byte and no further.
 pub(crate) fn closes(source: &str) -> Option<usize> {
+    closes_of(source, Span::MOST)
+}
+
+/// [`closes`] with the most bytes of a text that is read, which a test makes small.
+fn closes_of(source: &str, most: usize) -> Option<usize> {
+    if source.len() > most {
+        return None;
+    }
     let mut lexer = Lexer::at_the_start_of(source);
     lexer.tokens(true).then_some(lexer.at)
 }
 
+/// The tokens of a text. Of a text that has more bytes than a span tells
+/// ([`Span::MOST`]) nothing is read: a finding says so, and the one token is the
+/// end.
 pub(crate) fn lex(source: &str) -> Lexed {
+    lex_of(source, Span::MOST)
+}
+
+/// [`lex`] with the most bytes that are read, which a test makes small.
+fn lex_of(source: &str, most: usize) -> Lexed {
     let mut lexer = Lexer::at_the_start_of(source);
-    // The mark that some editors put at the head of a file of UTF-8.
-    if source.starts_with('\u{feff}') {
-        lexer.at = '\u{feff}'.len_utf8();
+    let read = source.len() <= most;
+    if read {
+        // The mark that some editors put at the head of a file of UTF-8.
+        if source.starts_with('\u{feff}') {
+            lexer.at = '\u{feff}'.len_utf8();
+        }
+        lexer.tokens(false);
+    } else {
+        let over = format!("the text is over {most} bytes, the most that is read");
+        lexer.found(Found::syntax(Span::default(), over));
     }
-    lexer.tokens(false);
-    let end = Span::new(source.len(), source.len());
+    let end = if read { source.len() } else { 0 };
+    let end = Span::new(end, end);
     let line = lexer.line;
     lexer.out.tokens.push(Token {
         kind: Kind::End,
@@ -331,15 +354,57 @@ impl Lexer<'_> {
         match (&self.source[start..self.at], self.peek(0)) {
             ("f", b'"') => self.with_values(start),
             ("re", b'"' | b'\'') => self.pattern(start),
-            ("f", b'\'') => {
-                let quote = Span::new(self.at, self.at + 1);
-                self.found(
-                    Found::syntax(quote, "a text with values is written in double quotes")
-                        .hint("f\"…\" reads {VALUE}; a text in single quotes is taken as it is"),
-                );
-                self.push(Kind::Word, start);
-            }
+            (_, b'"' | b'\'') => self.touches(start),
             _ => self.push(Kind::Word, start),
+        }
+    }
+
+    /// A word that touches a quote, as `f` and `re` alone may: a later version can
+    /// then read another word there, and no file changes. After a word of the grammar
+    /// nothing but a space is missing. Any other may be the action of a step, or what
+    /// another language writes before a text, so nothing is put right by itself.
+    fn touches(&mut self, start: usize) {
+        let source = self.source;
+        let (span, word) = (Span::new(start, self.at), &source[start..self.at]);
+        if WORDS.contains(&word) || VALUE_WORDS.contains(&word) {
+            let message = format!("`{word}` stands directly before a quote");
+            let found = Found::syntax(span, message)
+                .hint("a space stands between a word and a text")
+                .fix(format!("{word} "));
+            self.found(found);
+            self.push(Kind::Word, start);
+            return;
+        }
+        let found = if word == "f" {
+            let quote = Span::new(self.at, self.at + 1);
+            Found::syntax(quote, "a text with values is written in double quotes")
+                .hint("f\"…\" reads {VALUE}; a text in single quotes is taken as it is")
+        } else {
+            let message =
+                format!("`{word}` directly before a quote begins no text of this language");
+            Found::syntax(span, message).hint(format!(
+                "with a space after it, `{word}` is a word of its own, as the action of a step is; a text in single quotes is taken as it is, and a pattern is re\"…\""
+            ))
+        };
+        self.found(found);
+        // It is read as what it most likely is, so that nothing else is told of it:
+        // the action where a step may begin, and a part of the text elsewhere.
+        if self.may_begin_a_step() {
+            self.push(Kind::Word, start);
+        }
+    }
+
+    /// Whether a word here may begin a step, or go on the name that begins one: by the
+    /// token before it and by the line.
+    fn may_begin_a_step(&self) -> bool {
+        let Some(before) = self.out.tokens.last() else {
+            return true;
+        };
+        match before.kind {
+            Kind::Mark(Mark::CurlyOpen | Mark::CurlyClose | Mark::Semicolon | Mark::Dot) => true,
+            Kind::Mark(Mark::RoundClose | Mark::SquareClose) => self.first,
+            Kind::Mark(_) => false,
+            _ => self.first,
         }
     }
 
@@ -798,6 +863,66 @@ const fn leads(mark: Mark) -> bool {
     )
 }
 
+/// Every word that the grammar has as a word of the language. A word of a text that is
+/// no name is one of these.
+pub(crate) const WORDS: [&str; 52] = [
+    "place",
+    "pack",
+    "lines",
+    "use",
+    "as",
+    "let",
+    "fn",
+    "keep",
+    "action",
+    "on",
+    "held",
+    "every",
+    "mode",
+    "single",
+    "restart",
+    "queue",
+    "parallel",
+    "when",
+    "example",
+    "given",
+    "gives",
+    "set",
+    "if",
+    "then",
+    "else",
+    "for",
+    "in",
+    "where",
+    "take",
+    "while",
+    "wait",
+    "until",
+    "up",
+    "to",
+    "defer",
+    "return",
+    "stop",
+    "break",
+    "continue",
+    "fail",
+    "pass",
+    "retry",
+    "each",
+    "concurrent",
+    "and",
+    "or",
+    "not",
+    "starts",
+    "ends",
+    "matches",
+    "true",
+    "false",
+];
+
+/// The other words of the language, which stand where a value does.
+pub(crate) const VALUE_WORDS: [&str; 5] = ["none", "any", "all", "count", "first"];
+
 /// Whether a text in single quotes is nothing but `\n` and `\t`.
 fn is_raw_escape(text: &str) -> bool {
     !text.is_empty()
@@ -824,6 +949,83 @@ mod tests {
             .into_iter()
             .map(|found| found.message)
             .collect()
+    }
+
+    #[test]
+    fn only_f_and_re_touch_a_quote() {
+        assert!(messages(r#"f"a" re"b" re'c' f"{f"d"}""#).is_empty());
+        // Every other word is told of, and the words of the grammar with their fix.
+        for word in WORDS.iter().chain(&VALUE_WORDS) {
+            for quoted in ["\"a\"", "'a'"] {
+                let lexed = lex(&format!("{word}{quoted}"));
+                assert_eq!(lexed.findings.len(), 1, "{word}{quoted}");
+                let fix = lexed.findings[0].fix.as_deref();
+                assert_eq!(fix, Some(&*format!("{word} ")), "{word}{quoted}");
+                assert!(lexed.whole);
+            }
+        }
+        for word in [
+            "b", "r", "u", "rb", "hex", "F", "Re", "f1", "_f", "ff", "out",
+        ] {
+            for quoted in ["\"a\"", "'a'"] {
+                let lexed = lex(&format!("{word}{quoted}"));
+                assert_eq!(lexed.findings.len(), 1, "{word}{quoted}");
+                let found = &lexed.findings[0];
+                assert_eq!(
+                    (found.fix.as_deref(), found.span),
+                    (None, Span::new(0, word.len()))
+                );
+                assert!(found.hint.is_some() && !lexed.whole);
+            }
+        }
+        // In the place of a value the text stands for itself. Where a step may begin,
+        // the word is the action.
+        let shape = |source: &str| -> Vec<Kind> {
+            let tokens = lex(source).tokens.into_iter();
+            tokens.map(|token| token.kind).collect()
+        };
+        let (word, text) = (Kind::Word, Kind::Text(0));
+        assert_eq!(
+            shape("let p = r\"a\""),
+            [word, word, Kind::Mark(Mark::Is), text, Kind::End]
+        );
+        assert_eq!(shape("b\"a\""), [word, text, Kind::End]);
+        assert_eq!(
+            shape("out.print'a'"),
+            [word, Kind::Mark(Mark::Dot), word, text, Kind::End]
+        );
+        // A quote apart from the word is none that it touches.
+        assert_eq!(kinds("b \"a\""), [word, text, Kind::End]);
+        assert_eq!(kinds("b\n'a'"), [word, text, Kind::End]);
+    }
+
+    /// An offset is of 32 bits. Of a text that has more bytes than those hold
+    /// nothing is read, and a finding says so: the bound is tried with a small one,
+    /// since a text over the true one is 4 GiB.
+    #[test]
+    fn a_text_over_the_most_bytes_is_not_read() {
+        let lexed = lex_of("let n = 1", 8);
+        let kinds: Vec<Kind> = lexed.tokens.iter().map(|token| token.kind).collect();
+        assert_eq!(kinds, [Kind::End]);
+        assert_eq!(lexed.tokens[0].span, Span::default());
+        let said: Vec<&str> = lexed
+            .findings
+            .iter()
+            .map(|found| &found.message[..])
+            .collect();
+        assert_eq!(said, ["the text is over 8 bytes, the most that is read"]);
+        assert!(!lexed.whole);
+        // A text of that many bytes is read.
+        let lexed = lex_of("let n = 1", 9);
+        assert!(lexed.findings.is_empty(), "{:?}", lexed.findings);
+        assert_eq!(lexed.tokens.len(), 5);
+        assert!(lexed.whole);
+        // The end of a value is looked for in no longer text either.
+        assert_eq!(closes_of("1 }", 3), Some(2));
+        assert_eq!(closes_of("1 }", 2), None);
+        assert_eq!(closes("1 }"), Some(2));
+        // The bound is what 32 bits hold.
+        assert_eq!(Span::MOST, u32::MAX as usize);
     }
 
     #[test]

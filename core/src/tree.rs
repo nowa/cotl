@@ -129,8 +129,12 @@ pub(crate) enum Type {
     Text,
     Int,
     Num,
+    Duration,
+    Time,
     Bool,
     List,
+    /// A list whose elements are all texts.
+    Words,
     Record,
     /// Texts with `|` between them.
     OneOf(Vec<Box<str>>),
@@ -317,7 +321,8 @@ pub(crate) enum ValueKind {
         arguments: Vec<Argument>,
     },
     List(Vec<Value>),
-    /// `[VALUE for NAME in LIST where VALUE take VALUE]`
+    /// `[VALUE for NAME in LIST where VALUE take VALUE]`, and with a key a record:
+    /// `{(VALUE): VALUE for NAME in LIST where VALUE take VALUE}`
     Build(Box<Build>),
     Record(Vec<Field>),
     /// `any NAME in LIST where VALUE`, and `all`, `count`, `first`.
@@ -377,6 +382,8 @@ pub(crate) enum Given {
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Build {
+    /// The name of the field that each element gives, where a record is built.
+    pub(crate) key: Option<Value>,
     pub(crate) value: Value,
     pub(crate) name: Word,
     pub(crate) list: Value,

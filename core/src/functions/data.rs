@@ -8,11 +8,11 @@ use crate::failure::{FailureCode, Fallible, Work};
 use crate::json::{Json, write_text};
 use crate::ops;
 use crate::time::{self, Zone};
-use crate::value::{Duration, Text, Value};
+use crate::value::{Duration, RecordIter, Value};
 
 pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     match Json::read(text.as_str()) {
         Ok(json) => Value::from_json(&json, work),
         Err(error) => Err(given.fail(
@@ -84,7 +84,7 @@ pub(crate) fn json_bytes(value: &Value, most: u64) -> Option<u64> {
                 }
                 (None, Value::Record(record)) if !record.is_empty() => {
                     open.push(Counted {
-                        inside: Open::Record(Box::new(record.iter())),
+                        inside: Open::Record(record.iter()),
                         first: true,
                         shared: place.map(|place| (place, bytes)),
                     });
@@ -146,7 +146,7 @@ struct Counted<'a> {
 /// A list or a record that is being written.
 enum Open<'a> {
     List(std::slice::Iter<'a, Value>),
-    Record(Box<dyn Iterator<Item = (&'a Text, &'a Value)> + 'a>),
+    Record(RecordIter<'a>),
 }
 
 /// Writes a value as JSON: a record is an object, a list an array, `none` is `null`, a
@@ -183,7 +183,7 @@ pub(crate) fn write_json(
                 }
                 Value::Record(record) => {
                     out.push('{');
-                    open.push((Open::Record(Box::new(record.iter())), true));
+                    open.push((Open::Record(record.iter()), true));
                 }
                 plain => write_plain(plain, zone, out),
             }
@@ -236,7 +236,7 @@ pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Falli
 
 pub(super) fn time_parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    work.through_text(text.bytes())?;
+    work.through_text(text.len())?;
     match time::read(text.as_str().trim()) {
         Some(moment) => Ok(Value::Time(moment)),
         None => Err(given.fail(

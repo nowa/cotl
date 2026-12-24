@@ -10,10 +10,59 @@ use cotl_run::{Options, run};
 /// A process has one run at a time: the signals of the process are that run's, and so
 /// is the pipe through which they and the threads of its uses wake it. The tests of
 /// this file each begin runs, and are done side by side unless something holds them
-/// apart, so each holds this for as long as it goes on. Without it, the two took the
-/// signals at the same moment once in a while, each made the pipe, and the run of
-/// the one whose pipe was not kept waited for its threads without an end.
+/// apart, so each holds this for as long as it goes on. Without it, a run of one
+/// test would be begun while that of another goes on, and would not be started.
 static ONE_RUN: Mutex<()> = Mutex::new(());
+
+/// A run that is begun while another of the process goes on is not started: it
+/// gives the status of a run that could not begin, and does nothing. Once the first
+/// has ended, the next run is one as ever.
+#[test]
+fn a_run_is_not_started_while_another_of_the_process_goes_on() {
+    let _one = ONE_RUN.lock().unwrap_or_else(PoisonError::into_inner);
+    let folder = std::env::temp_dir().join(format!("cotl-at-a-time-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the folder is made");
+    let (begun, go, made) = (folder.join("begun"), folder.join("go"), folder.join("made"));
+    // The first run says that it has begun, and goes on until it is told to end.
+    let first = folder.join("first.cotl");
+    let waits = format!("while [ ! -e {} ]; do sleep 0.05; done", go.display());
+    let text = format!(
+        "action main() {{\n  file.write \"{}\" text=\"x\"\n  proc.run [\"/bin/sh\", \"-c\", \"{waits}\"]\n}}\n",
+        begun.display()
+    );
+    std::fs::write(&first, text).expect("the script is written");
+    let second = folder.join("second.cotl");
+    let text = format!(
+        "action main() {{\n  file.write \"{}\" text=\"x\"\n}}\n",
+        made.display()
+    );
+    std::fs::write(&second, text).expect("the script is written");
+    let second = second.to_str().expect("a path of UTF-8");
+    std::thread::scope(|scope| {
+        let first = first.to_str().expect("a path of UTF-8");
+        let going = scope.spawn(move || run(Options::default(), first, &[]));
+        let since = std::time::Instant::now();
+        while !begun.exists() {
+            assert!(
+                since.elapsed().as_secs() < 60,
+                "the first run did not begin"
+            );
+            assert!(!going.is_finished(), "the first run ended before it began");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let status = run(Options::default(), second, &[]);
+        let did = made.exists();
+        // The first run is told to end before anything is judged, so that a
+        // failure here leaves no thread behind that waits.
+        std::fs::write(&go, "").expect("the word is written");
+        assert_eq!(going.join().expect("the first run ended"), 0);
+        assert_eq!((status, did), (2, false));
+    });
+    assert_eq!(run(Options::default(), second, &[]), 0);
+    assert!(made.exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
 
 /// What is assumed is of a run that is worked out. A host that is given it for a run
 /// that is done says so and runs nothing: the value would stand for a fact of the

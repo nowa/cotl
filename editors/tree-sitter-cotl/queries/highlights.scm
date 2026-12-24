@@ -14,6 +14,7 @@
 (for name: (word) @variable)
 (each name: (word) @variable)
 (built_list name: (word) @variable)
+(built_record name: (word) @variable)
 (search name: (word) @variable)
 (as name: (word) @variable)
 
@@ -40,8 +41,11 @@
     "text"
     "int"
     "num"
+    "duration"
+    "time"
     "bool"
     "list"
+    "words"
     "record"
   ] @type.builtin)
 

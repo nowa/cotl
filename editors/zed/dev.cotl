@@ -13,6 +13,11 @@ action main(folder) {
   proc.read ["git", "rev-parse", "HEAD"] folder=script.dir as commit else {
     fail "this folder is in no checkout of Git"
   }
+  # An address holds these characters as they are. Zed reads another one as a part of
+  # the address, or refuses it.
+  if not (top matches re"^[A-Za-z0-9/._~\-]+$") {
+    fail f"{top}: the path of this checkout has a character that an address writes in another way"
+  }
   let grammar = "editors/tree-sitter-cotl"
   proc.read ["git", "status", "--porcelain", "--", path.join(top, grammar)] folder=script.dir as changed
   if trim(changed) != "" {

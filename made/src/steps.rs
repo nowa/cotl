@@ -2,6 +2,7 @@
 //! They are written against the pack [`DESK`](crate::DESK).
 
 use crate::{Choices, Numbers};
+use std::fmt::Write as _;
 
 /// What a file may hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,15 +99,15 @@ impl Maker<'_> {
             .collect();
         let mut text = format!("[{}]", ints.join(", "));
         if self.choices.chance(25) {
-            text.push_str(&format!(" where {element} % 2 == 1"));
+            let _ = write!(text, " where {element} % 2 == 1");
         }
         if self.choices.chance(25) {
-            text.push_str(&format!(" take {}", self.choices.below(3)));
+            let _ = write!(text, " take {}", self.choices.below(3));
         }
         if beside && self.choices.chance(70) {
             // The uses take turns, or are apart from the run.
             let word = ["concurrent", "parallel"][self.choices.below(2)];
-            text.push_str(&format!(" {word} {}", 1 + self.choices.below(3)));
+            let _ = write!(text, " {word} {}", 1 + self.choices.below(3));
         }
         text
     }
@@ -275,8 +276,17 @@ impl Maker<'_> {
                 } else {
                     String::new()
                 };
+                let texts = if self.choices.chance(50) {
+                    let may_fail = self.holds == Holds::Failing;
+                    format!(" w={}", crate::texts(self.choices, may_fail))
+                } else {
+                    String::new()
+                };
                 let otherwise = self.otherwise();
-                self.line(depth, &format!("a{action} {int}{retry}{named}{otherwise}"));
+                self.line(
+                    depth,
+                    &format!("a{action} {int}{texts}{retry}{named}{otherwise}"),
+                );
             }
             14 if names.above > 0 => {
                 let action = self.choices.below(names.above);
@@ -387,7 +397,10 @@ fn made(choices: &mut dyn Choices, holds: Holds, keeps: bool) -> String {
                 ints: vec!["n".to_owned()],
                 ..Names::default()
             };
-            (format!("action a{action}(n: int) {{"), names)
+            (
+                format!("action a{action}(n: int, w: words = [\"a\", \"b\"]) {{"),
+                names,
+            )
         };
         names.above = action;
         maker.line(0, &head);

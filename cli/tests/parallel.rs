@@ -6,6 +6,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod common;
+
+use common::{Starts, own_time, running};
+
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
 
@@ -36,7 +40,7 @@ impl Drop for Scratch {
 }
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 /// Runs a script with the options that stand before it.
@@ -46,9 +50,7 @@ fn run(options: &[&str], script: &str, words: &[&str]) -> Output {
         .args(options)
         .arg(script)
         .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 fn out(output: &Output) -> String {
@@ -62,12 +64,6 @@ fn err(output: &Output) -> String {
 /// The ways in which the uses of a call with `parallel` are done.
 const WAYS: [&str; 3] = ["threads", "processes", "turns"];
 
-/// The programs that run with these words in their command line.
-fn running(words: &str) -> String {
-    let found = Command::new("pgrep").args(["-af", words]).output().unwrap();
-    String::from_utf8_lossy(&found.stdout).into_owned()
-}
-
 /// Starts the tool on a script and sends it INT at each of the times, counted from
 /// its start. What is given back is how it ended, and how long that took.
 fn interrupted(options: &[&str], script: &str, at: &[u64]) -> (Output, Duration) {
@@ -79,8 +75,7 @@ fn interrupted(options: &[&str], script: &str, at: &[u64]) -> (Output, Duration)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     for millis in at {
         let left = Duration::from_millis(*millis).saturating_sub(began.elapsed());
         std::thread::sleep(left);
@@ -90,7 +85,7 @@ fn interrupted(options: &[&str], script: &str, at: &[u64]) -> (Output, Duration)
             .unwrap();
         assert!(sent.success());
     }
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (ended, began.elapsed())
 }
 
@@ -226,6 +221,7 @@ action _same(n: int) {
 fn several_cores_are_used() {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     if cores < 4 {
+        common::not_run(&format!("this machine gives it {cores} cores of the 4"));
         return;
     }
     let scratch = Scratch::new("cores");
@@ -363,9 +359,10 @@ action _work(n: int, stops: bool) {
 #[test]
 fn a_signal_ends_the_uses_and_each_does_what_it_put_off() {
     let scratch = Scratch::new("signal");
+    let long = own_time(31);
     let script = scratch.file(
         "script.cotl",
-        r#"action main() {
+        &r#"action main() {
   defer { out.print "left main" }
   _work n each n in [1, 2, 3] parallel 3
   out.print "never"
@@ -375,9 +372,10 @@ action _work(n: int) {
   defer { out.print f"left {n}" }
   if n == 2 { while true { } }
   if n == 3 { wait 100s }
-  proc.run ["sleep", "98731"]
+  proc.run ["sleep", "LONG"]
 }
-"#,
+"#
+        .replace("LONG", &long),
     );
     for way in WAYS {
         let (ended, took) = interrupted(&["--parallel", way], &script, &[500]);
@@ -395,7 +393,7 @@ action _work(n: int) {
         assert_eq!(left, began, "{way}");
         assert_eq!(err(&ended), "", "{way}");
         assert!(took < Duration::from_secs(4), "{way}: {took:?}");
-        assert_eq!(running("sleep 9873[1]"), "", "{way}");
+        assert_eq!(running(&format!("sleep {long}")), "", "{way}");
     }
 }
 
@@ -432,8 +430,7 @@ action _work(n: int) {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .started();
         // Both uses are in their `defer`, and wait for its program.
         let began = Instant::now();
         let there = |n: u8| scratch.0.join(format!("began-{n}")).exists();
@@ -450,7 +447,7 @@ action _work(n: int) {
             .status()
             .unwrap();
         assert!(sent.success());
-        let ended = tool.wait_with_output().unwrap();
+        let ended = tool.ended();
         assert_eq!(ended.status.code(), Some(130), "{way}: {}", err(&ended));
         let said = out(&ended);
         let mut lines: Vec<&str> = said.lines().collect();
@@ -487,8 +484,7 @@ fn interrupted_once_there(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     let began = Instant::now();
     while !there.exists() {
         if began.elapsed() > Duration::from_secs(30) {
@@ -504,7 +500,7 @@ fn interrupted_once_there(
         .unwrap();
     assert!(sent.success());
     let sent = Instant::now();
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (ended, sent.elapsed())
 }
 
@@ -587,6 +583,7 @@ fn a_second_signal_after_a_while_ends_the_run_and_tidies() {
     // The uses put off steps that take long. The first signal ends the uses, which
     // do those steps; one more signal, more than two seconds later, gives them up.
     // The run still ends as a run does: what it made for a while is removed.
+    let long = own_time(32);
     let script = scratch.file(
         "script.cotl",
         &format!(
@@ -597,7 +594,7 @@ fn a_second_signal_after_a_while_ends_the_run_and_tidies() {
 
 action _work(n: int) {{
   file.temp under="{under}" prefix="use-" as mine
-  defer {{ proc.run ["sleep", "98732"] }}
+  defer {{ proc.run ["sleep", "{long}"] }}
   wait 100s
 }}
 "#
@@ -608,7 +605,7 @@ action _work(n: int) {{
         assert_eq!(ended.status.code(), Some(130), "{way}: {}", err(&ended));
         assert!(took >= Duration::from_millis(2900), "{way}: {took:?}");
         assert!(took < Duration::from_secs(6), "{way}: {took:?}");
-        assert_eq!(running("sleep 9873[2]"), "", "{way}");
+        assert_eq!(running(&format!("sleep {long}")), "", "{way}");
         let left: Vec<String> = std::fs::read_dir(&scratch.0)
             .unwrap()
             .flatten()
@@ -645,16 +642,14 @@ action _say(n: int) {{
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .started();
         let head = Command::new("head")
             .args(["-n", "1"])
             .stdin(Stdio::from(tool.stdout.take().unwrap()))
             .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let first = head.wait_with_output().unwrap();
-        let ended = tool.wait_with_output().unwrap();
+            .started();
+        let first = head.ended();
+        let ended = tool.ended();
         assert!(
             String::from_utf8_lossy(&first.stdout).ends_with(" 0\n"),
             "{way}"
@@ -775,11 +770,7 @@ action _wait(program: record) {
         .unwrap()
         .replace("parallel", "concurrent");
     let script = scratch.file("fixed.cotl", &fixed);
-    let ended = cotl()
-        .args(["run", &script])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let ended = cotl().args(["run", &script]).ended();
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
 }
 
@@ -797,11 +788,7 @@ fn the_entry_of_a_process_that_does_uses_is_no_command_for_a_person() {
     // The standard input is a file, a pipe or a terminal there, and no socket of a
     // host: the tool says so and ends, where it would wait for a frame.
     for input in [Stdio::null(), Stdio::piped()] {
-        let ended = cotl()
-            .args(["run", "--serve"])
-            .stdin(input)
-            .output()
-            .unwrap();
+        let ended = cotl().args(["run", "--serve"]).ended_reading(input);
         assert_eq!(ended.status.code(), Some(2));
         assert!(
             err(&ended).starts_with("cotl run: --serve is what"),
@@ -872,6 +859,7 @@ fn a_signal_ends_a_run_whose_threads_do_actions_of_a_pack() {
     assert!(made.success());
     // The threads write files while the run waits for a program. At the signal the
     // deferred step is done, by the loop, and what the threads still do is let go.
+    let long = own_time(33);
     let script = scratch.file(
         "script.cotl",
         &format!(
@@ -881,7 +869,7 @@ fn a_signal_ends_a_run_whose_threads_do_actions_of_a_pack() {
 }}
 
 action _work(n: int) {{
-  if n == 0 {{ proc.run ["sleep", "98733"] }}
+  if n == 0 {{ proc.run ["sleep", "{long}"] }}
   file.write f"{under}/made-{{k}}" text="y" each k in range(2000) parallel 8
   wait 100s
 }}
@@ -892,7 +880,7 @@ action _work(n: int) {{
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running("sleep 9873[3]"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
     for n in 0..3 {
         assert!(scratch.0.join(format!("left-{n}")).exists(), "left-{n}");
     }
@@ -1043,8 +1031,7 @@ action _work(n: int) {{
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     let pids = [scratch.0.join("pid-1"), scratch.0.join("pid-2")];
     let began = Instant::now();
     while !pids.iter().all(|pid| pid.exists()) {
@@ -1061,7 +1048,7 @@ action _work(n: int) {{
         .collect();
     // The host ends as nothing can make it tidy: its processes are told nothing.
     tool.kill().unwrap();
-    tool.wait().unwrap();
+    tool.status();
     // Each hears that the host is gone, ends its use with what the use put off,
     // the one that computes as well as the one that waits, and ends.
     // Signal 0 asks whether a process is there, and sends nothing.

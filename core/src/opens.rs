@@ -423,9 +423,13 @@ impl Finder<'_> {
 /// number, so the warning would send its reader the wrong way.
 fn may_open(kind: &ParamType) -> bool {
     match kind {
-        ParamType::Bool | ParamType::Int | ParamType::Num => false,
+        ParamType::Bool
+        | ParamType::Int
+        | ParamType::Num
+        | ParamType::Duration
+        | ParamType::Time => false,
         ParamType::OneOf(texts) => texts.iter().any(|text| text.starts_with('-')),
-        ParamType::Text | ParamType::List | ParamType::Record => true,
+        ParamType::Text | ParamType::List | ParamType::Words | ParamType::Record => true,
     }
 }
 

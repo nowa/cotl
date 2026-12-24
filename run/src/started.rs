@@ -15,7 +15,7 @@
 //! past [`HELD`] of them the oldest that has ended is awaited, and its group is
 //! looked at then: one with no member is never sent a signal again.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::process::Child;
 use std::time::{Duration, Instant};
@@ -24,6 +24,7 @@ use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
 
 use crate::lines::Lines;
 use crate::programs::{self, GRACE, How};
+use crate::step_files::Opened;
 use crate::sys::{self, End, Sent, Signals};
 
 /// How many started programs that have ended are held without being awaited.
@@ -72,8 +73,20 @@ struct Written {
     dropped: bool,
 }
 
-/// As many bytes as one read takes of what a started program wrote.
+/// As many bytes as one read takes of what a started program wrote: as many as a pipe
+/// holds, so one read takes what lies in it.
 const ROOM: usize = 65536;
+
+/// How far a text of `proc.write` came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wrote {
+    /// The system has taken all of it.
+    All,
+    /// It has taken so many bytes of it, and holds no more for now.
+    Some(usize),
+    /// The program reads no more: it has ended, or has closed its input.
+    Gone,
+}
 
 /// A started program.
 #[derive(Debug)]
@@ -84,14 +97,18 @@ pub(crate) struct Started {
     /// Whether it is not ended with the run.
     pub(crate) stay: bool,
     written: Option<Written>,
+    /// The end of its standard input that the run writes into, for as long as that is
+    /// open.
+    input: Option<io::PipeWriter>,
     group: Group,
 }
 
 impl Started {
-    /// Starts the programs, in a group of their own.
-    pub(crate) fn start(how: &How, stay: bool, limit: u64) -> Fallible<Self> {
-        let (programs, reader) = programs::spawn(how, true)?;
-        let parts: Vec<Part> = programs
+    /// Starts the programs, with the files that their step names, in a group of their own.
+    pub(crate) fn start(how: &How, opened: Opened, stay: bool, limit: u64) -> Fallible<Self> {
+        let spawned = programs::spawn(how, opened, true)?;
+        let parts: Vec<Part> = spawned
+            .programs
             .into_iter()
             .map(|program| Part {
                 name: program.name,
@@ -104,12 +121,13 @@ impl Started {
             pid: parts[0].pid,
             parts,
             stay,
-            written: reader.map(|from| Written {
+            written: spawned.output.map(|from| Written {
                 from: Some(from),
                 room: vec![0; ROOM],
                 lines: Lines::new(limit),
                 dropped: false,
             }),
+            input: spawned.input,
             group: Group::Held,
         })
     }
@@ -165,6 +183,24 @@ impl Started {
             Group::Refused => Sent::Refused,
             Group::Held | Group::Left => sys::signal(self.pid, signal, true),
         }
+    }
+
+    /// Sends KILL to the group, and to each of its own programs that has not ended
+    /// by the number of that program: one that left the group, as `setsid` makes a
+    /// program do, is not reached through the group, and nothing else would end
+    /// the wait for it. The host holds the number of a program until it has awaited
+    /// it, so the number names no other process. What is said is what became of the
+    /// signal to the group; where the system refused that, no program is sent one.
+    fn kill(&self) -> Sent {
+        let sent = self.signal(sys::KILL);
+        if sent != Sent::Refused {
+            for part in &self.parts {
+                if part.end.is_none() && part.child.is_some() {
+                    let _ = sys::signal(part.pid, sys::KILL, false);
+                }
+            }
+        }
+        sent
     }
 
     /// The system refused a signal to the group: the host is done with it, and what
@@ -235,7 +271,7 @@ impl Started {
             if now >= kill_at && !*killed {
                 // A group of which one program took the signal has taken it. One of
                 // its own programs that did not is waited for no longer.
-                let sent = self.signal(sys::KILL);
+                let sent = self.kill();
                 *killed = true;
                 if sent == Sent::Refused || self.some_part_is_out_of_reach() {
                     return Some(self.refused());
@@ -271,6 +307,40 @@ impl Started {
         } else {
             kill_at
         }
+    }
+
+    /// The file to wait on until more can be written to the standard input of the
+    /// program, where that is open.
+    pub(crate) fn input(&self) -> Option<BorrowedFd<'_>> {
+        self.input.as_ref().map(AsFd::as_fd)
+    }
+
+    /// Writes as much of a text to the standard input as the system takes now, and says
+    /// how much of it that is.
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> io::Result<Wrote> {
+        let Some(input) = &mut self.input else {
+            return Ok(Wrote::Gone);
+        };
+        let mut wrote = 0;
+        while wrote < bytes.len() {
+            match input.write(&bytes[wrote..]) {
+                Ok(0) => return Ok(Wrote::Some(wrote)),
+                Ok(more) => wrote += more,
+                Err(error) => match error.kind() {
+                    io::ErrorKind::Interrupted => {}
+                    io::ErrorKind::WouldBlock => return Ok(Wrote::Some(wrote)),
+                    io::ErrorKind::BrokenPipe => return Ok(Wrote::Gone),
+                    _ => return Err(error),
+                },
+            }
+        }
+        Ok(Wrote::All)
+    }
+
+    /// Closes the standard input, where the run holds it open: the program reads its end
+    /// there.
+    pub(crate) fn close_input(&mut self) {
+        self.input = None;
     }
 
     /// Lets go of what the program wrote and was not taken, and of whatever it
@@ -354,7 +424,7 @@ impl Started {
             // after a short while.
             let left = kill_at.saturating_duration_since(now).min(LOOK);
             let millis = left.as_micros().div_ceil(1000) as u64;
-            let _ = sys::wait(&[signals.fd()], Some(millis));
+            sys::wait(&[signals.fd()], Some(millis));
             hurry |= signals.came().iter().any(|taken| taken.ends);
         }
     }
@@ -370,11 +440,11 @@ impl Started {
     }
 
     /// Begins the end of the program with its run: nothing reads what it writes any
-    /// more, and its group is sent TERM. Whether there is nothing to wait for:
+    /// more or writes to it, and its group is sent TERM. Whether there is nothing to wait for:
     /// nothing of the group is left already, or the system refused the signal, so
     /// that the host cannot end it and waits for it no longer.
     pub(crate) fn leave(&mut self) -> bool {
-        self.unread();
+        self.part_with();
         self.look();
         if self.has_ended() {
             self.let_go();
@@ -409,7 +479,7 @@ impl Started {
             }
         }
         if kill {
-            if self.signal(sys::KILL) == Sent::Refused || self.some_part_is_out_of_reach() {
+            if self.kill() == Sent::Refused || self.some_part_is_out_of_reach() {
                 self.give_up();
                 return true;
             }
@@ -424,10 +494,11 @@ impl Started {
         false
     }
 
-    /// Nothing reads what the program writes any more: the end of its pipe that was
-    /// read is closed.
-    pub(crate) fn unread(&mut self) {
+    /// The run has nothing more to do with the program: nothing reads what it writes any
+    /// more, and nothing is written to its input, so the host's end of each is closed.
+    pub(crate) fn part_with(&mut self) {
         self.written = None;
+        self.input = None;
     }
 
     /// How often the group of a program that is on its way out is looked at: the end

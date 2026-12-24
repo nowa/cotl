@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
-    Reply, Run, Sent, Used, Value, Waiting, load,
+    Reply, Run, Sent, UseError, Used, Value, Waiting, load,
 };
 
 const DESK: &str = r#"{
@@ -26,8 +26,8 @@ const DESK: &str = r#"{
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -92,7 +92,7 @@ fn through_a_file(record: &Record) -> Record {
     let mut bytes = Vec::new();
     Sent::of(&Value::Record(record.clone())).write(&mut bytes);
     let mut rest = &bytes[..];
-    match Sent::read(&mut rest).map(Sent::value) {
+    match Sent::read(&mut rest).map(Sent::into_value) {
         Some(Value::Record(read)) if rest.is_empty() => read,
         other => panic!("what was written is read as {other:?}"),
     }
@@ -113,7 +113,9 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
     let mut made_again = 0;
     let mut tried: Vec<(String, i64)> = Vec::new();
     let mut told = 0;
-    let mut run: Run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run: Run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let mut answer = None;
     loop {
         let needs = run.go(answer.take(), &mut desk, &Ahead(0));
@@ -524,7 +526,7 @@ fn a_text_that_is_no_longer_the_same_has_no_such_step() {
         ticks: 0,
         kept: Vec::new(),
     };
-    let mut run = first.set_off(0, Record::default()).expect("the rule");
+    let mut run = first.set_off(0, None, Record::default()).expect("the rule");
     assert!(matches!(
         run.go(None, &mut desk, &Ahead(0)),
         Needs::Wait { .. }
@@ -540,6 +542,7 @@ fn a_text_that_is_no_longer_the_same_has_no_such_step() {
             .resume(&record)
             .err()
             .unwrap_or_else(|| panic!("{changed}"))
+            .to_string()
     };
     // The step stands on another line, or is another step.
     assert_eq!(
@@ -579,7 +582,9 @@ fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
         ticks: 0,
         kept: Vec::new(),
     };
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
         panic!("a call");
     };
@@ -713,7 +718,9 @@ fn a_host_that_cannot_keep_a_run_fails_its_wait() {
         ticks: 0,
         kept: Vec::new(),
     };
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let Needs::Wait { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
         panic!("a wait");
     };
@@ -729,7 +736,7 @@ fn a_host_that_cannot_keep_a_run_fails_its_wait() {
         panic!("a failure");
     };
     assert_eq!(
-        format!("{}: {}", failure.code.as_str(), failure.message),
+        failure.to_string(),
         "limit: the place keeps no more for this file"
     );
 }
@@ -742,7 +749,7 @@ fn a_run_goes_on_after_its_file_is_let_go() {
     let source = "on tick {\n  note \"one\"\n  wait 1s\n  note f\"two {ticks}\"\n}\n";
     let (kept, _) = played(&loaded(source), false, 0);
     let first = loaded(source);
-    let mut run = first.set_off(0, Record::default()).expect("the rule");
+    let mut run = first.set_off(0, None, Record::default()).expect("the rule");
     drop(first);
     let _other = loaded("on tick {\n  note \"other\"\n}\n");
     let mut desk = Desk {
@@ -804,9 +811,10 @@ fn calls_of(
                     Some(Value::Text(text)) => text.as_str().to_owned(),
                     _ => String::new(),
                 };
-                let reply = match text.starts_with("use ") {
-                    true => inside(&text, run),
-                    false => Reply::Gave(Value::None),
+                let reply = if text.starts_with("use ") {
+                    inside(&text, run)
+                } else {
+                    Reply::Gave(Value::None)
                 };
                 lines.push(text);
                 (id, reply)
@@ -814,8 +822,7 @@ fn calls_of(
             Needs::Wait { id, .. } => (id, Reply::Go),
             Needs::Done(_) => return (lines, "done".to_owned()),
             Needs::Failed(failure) => {
-                let ended = format!("{}: {}", failure.code.as_str(), failure.message);
-                return (lines, ended);
+                return (lines, failure.to_string());
             }
             other => panic!("the run asked for {other:?}"),
         };
@@ -828,10 +835,14 @@ fn calls_of(
 /// from what the run inside counted. `handed` says whether the host does so.
 fn nested(source: &str, calls: u32, handed: bool) -> (Vec<String>, String, Vec<String>, String) {
     let loaded = loaded_at(source, calls);
-    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut outer = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let mut within = (Vec::new(), String::new());
     let mut inside = |_: &str, asked: &mut Run| {
-        let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+        let mut inner = loaded
+            .set_off(1, None, Record::default())
+            .expect("the rule");
         if handed {
             inner.counts_on(asked.counted());
         }
@@ -988,13 +999,17 @@ fn the_deferred_steps_that_are_left_are_not_done_in_any_run() {
     let plays = |handed: bool| {
         let loaded = loaded_at(source, 20);
         let mut desk = desk();
-        let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+        let mut outer = loaded
+            .set_off(0, None, Record::default())
+            .expect("the rule");
         let mut answer = None;
         loop {
             match outer.go(answer.take(), &mut desk, &Ahead(0)) {
                 Needs::Call { id, args, .. } => {
                     if text_of(&args) == "use it" {
-                        let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+                        let mut inner = loaded
+                            .set_off(1, None, Record::default())
+                            .expect("the rule");
                         if handed {
                             inner.counts_on(outer.counted());
                         }
@@ -1029,8 +1044,12 @@ fn a_limit_that_was_reached_is_not_taken_back() {
     let source = "on tick {\n  defer {\n    for n in [1, 2, 3, 4, 5] {\n      note \"use tidy\"\n    }\n  }\n  for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] {\n    note \"n\"\n  }\n}\n\
         on tick {\n  note \"x\"\n}\n";
     let loaded = loaded_at(source, 20);
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
-    let fresh = loaded.set_off(1, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
+    let fresh = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     // At each deferred call a host tells the run of a run that has counted nothing.
     let (lines, ended) = calls_of(&mut run, &mut |_, asked| {
         asked.counts_on(fresh.counted());
@@ -1049,11 +1068,15 @@ fn a_run_fails_with_the_limit_that_it_is_answered_with() {
         on tick {\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
     let loaded = loaded_at(source, 3);
     let mut desk = desk();
-    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut outer = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
         panic!("the run asks for its call");
     };
-    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    let mut inner = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     inner.counts_on(outer.counted());
     let mut answer = None;
     let failure = loop {
@@ -1078,7 +1101,9 @@ fn a_run_fails_with_the_limit_that_it_is_answered_with() {
     assert_eq!(failure.message, "the run passed the limit of 3 calls");
     assert_eq!(failure.at.as_ref().map(|at| at.line), Some(9));
     // Another failure that it is answered with is given up, as any answer is.
-    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut outer = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
         panic!("the run asks for its call");
     };
@@ -1101,11 +1126,15 @@ fn a_run_that_is_told_of_a_limit_fails_where_it_stands() {
         on tick {\n  for x in range(30) {\n    note \"x\"\n  }\n}\n";
     let loaded = loaded_at(source, 20);
     let mut desk = desk();
-    let mut outer = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut outer = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let Needs::Call { id, .. } = outer.go(None, &mut desk, &Ahead(0)) else {
         panic!("the run asks for its call");
     };
-    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    let mut inner = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     inner.counts_on(outer.counted());
     let (_, ended) = calls_of(&mut inner, &mut |_, _| Reply::Gave(Value::None));
     assert_eq!(ended, "limit: the run passed the limit of 20 calls");
@@ -1164,7 +1193,7 @@ fn played_on(run: &mut Run, desk: &mut Desk, mut needs: Needs) -> Vec<String> {
                 run.go(Some((id, Reply::Gave(Value::None))), desk, &Ahead(0))
             }
             Needs::Failed(failure) => {
-                lines.push(format!("{}: {}", failure.code.as_str(), failure.message));
+                lines.push(failure.to_string());
                 return lines;
             }
             other => panic!("the run asked for {other:?}"),
@@ -1181,14 +1210,18 @@ fn a_run_with_uses_side_by_side_is_ended_with_a_failure() {
     let asked = "on tick {\n  defer { note \"tidy\" }\n  note f\"use {x}\" each x in [1, 2] concurrent 2 else { note \"never\" }\n  note \"never\"\n}\n";
     let loaded = side_by_side(asked, 100);
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let out = calls_out(&mut run, &mut desk);
     assert_eq!(out.len(), 2, "{out:?}");
     let needs = run.end_failed(out[1].0, broke(), &mut desk, &Ahead(0));
     let lines = played_on(&mut run, &mut desk, needs);
     assert_eq!(lines, ["tidy", "failed: the second broke"]);
     // So it is with a number that no use awaited.
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let out = calls_out(&mut run, &mut desk);
     let needs = run.end_failed(out[1].0 + 7, broke(), &mut desk, &Ahead(0));
     let lines = played_on(&mut run, &mut desk, needs);
@@ -1197,7 +1230,9 @@ fn a_run_with_uses_side_by_side_is_ended_with_a_failure() {
     let strands = "action _helps(x: int) {\n  defer { note f\"tidy {x}\" }\n  note f\"use {x}\" else { note \"never\" }\n  note \"never\"\n}\n\
         on tick {\n  _helps x each x in [1, 2] concurrent 2\n  note \"never\"\n}\n";
     let loaded = side_by_side(strands, 100);
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let out = calls_out(&mut run, &mut desk);
     assert_eq!(out.len(), 2, "{out:?}");
     let needs = run.end_failed(out[1].0, broke(), &mut desk, &Ahead(0));
@@ -1208,7 +1243,9 @@ fn a_run_with_uses_side_by_side_is_ended_with_a_failure() {
     assert_eq!(ended.as_deref(), Some("failed: the second broke"));
     // The failure is that of the use that awaited the call, the first here: a
     // deferred step of a later use that fails does not stand before it.
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let out = calls_out(&mut run, &mut desk);
     let mut needs = run.end_failed(out[0].0, broke(), &mut desk, &Ahead(0));
     let failure = loop {
@@ -1240,10 +1277,14 @@ fn a_use_beside_others_fails_with_the_limit_that_it_is_answered_with() {
     // Three calls: the two of the uses, and one of the run that does the first.
     let loaded = side_by_side(source, 3);
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     let out = calls_out(&mut run, &mut desk);
     assert_eq!(out.len(), 2, "{out:?}");
-    let mut inner = loaded.set_off(1, Record::default()).expect("the rule");
+    let mut inner = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     inner.counts_on(run.counted());
     let mut answer = None;
     let limit = loop {
@@ -1275,7 +1316,9 @@ fn a_run_is_ended_with_the_failure_of_what_it_awaited() {
     let ended_with = |source: &str, code: FailureCode, message: &str| {
         let loaded = loaded(source);
         let mut desk = desk();
-        let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+        let mut run = loaded
+            .set_off(0, None, Record::default())
+            .expect("the rule");
         let mut lines = Vec::new();
         let mut needs = run.go(None, &mut desk, &Ahead(0));
         loop {
@@ -1293,7 +1336,7 @@ fn a_run_is_ended_with_the_failure_of_what_it_awaited() {
                     }
                 }
                 Needs::Failed(failure) => {
-                    lines.push(format!("{}: {}", failure.code.as_str(), failure.message));
+                    lines.push(failure.to_string());
                     return lines;
                 }
                 other => panic!("the run asked for {other:?}"),
@@ -1328,12 +1371,16 @@ fn a_run_that_counts_on_looks_at_the_word_of_its_host() {
     let host = host_with(100_000_000, 100);
     let loaded = load("rules.cotl", source, &host, &mut NoFiles).expect("the file");
     let mut desk = desk();
-    let mut run = loaded.set_off(0, Record::default()).expect("the rule");
+    let mut run = loaded
+        .set_off(0, None, Record::default())
+        .expect("the rule");
     run.stop_at(&WORD);
     let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
         panic!("the run asks for its call");
     };
-    let inner = loaded.set_off(1, Record::default()).expect("the rule");
+    let inner = loaded
+        .set_off(1, None, Record::default())
+        .expect("the rule");
     run.counts_on(inner.counted());
     WORD.store(true, Ordering::Relaxed);
     let answer = Some((id, Reply::Gave(Value::None)));

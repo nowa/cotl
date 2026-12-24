@@ -4,11 +4,14 @@
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
+use common::{Starts, unread};
+
 fn cotl(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cotl"))
         .args(arguments)
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 fn out(output: &Output) -> String {
@@ -146,8 +149,7 @@ fn an_argument_that_is_no_utf_8_ends_the_tool_before_a_command_reads() {
         Command::new(env!("CARGO_BIN_EXE_cotl"))
             .args(words)
             .arg(named)
-            .output()
-            .expect("the tool starts")
+            .ended()
     };
     let (code, message) = error_line(&tool(&["check", "--json"]));
     assert_eq!(
@@ -378,18 +380,6 @@ fn a_file_that_is_named_twice_is_one_file() {
     assert_eq!(out(&cotl(&["check", &file, &other])), "ok: 1 file\n");
 }
 
-/// An output whose reader has gone away: the pipe into a program that has ended.
-#[cfg(unix)]
-fn gone() -> Stdio {
-    let mut ended = Command::new("true")
-        .stdin(Stdio::piped())
-        .spawn()
-        .expect("the program starts");
-    let pipe = ended.stdin.take().expect("a pipe");
-    ended.wait().expect("the program ends");
-    pipe.into()
-}
-
 /// A reader of the output that goes away ends what is printed and nothing else: the
 /// status is the one that the command would end with, and nothing is said. An output
 /// that cannot be written is said, and the status is 2.
@@ -407,8 +397,8 @@ fn the_status_is_the_same_where_nobody_reads_what_is_printed() {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(Stdio::piped())
-            .output()
-            .expect("the tool starts")
+            .started()
+            .ended()
     };
     let cases: [(&[&str], i32); 8] = [
         (&["check", &loaded], 0),
@@ -430,7 +420,7 @@ fn the_status_is_the_same_where_nobody_reads_what_is_printed() {
             err(&read)
         );
         assert_ne!(out(&read), "", "{words:?}");
-        let unread = to(gone(), words);
+        let unread = to(unread().into(), words);
         assert_eq!(unread.status.code(), Some(status), "{words:?}");
         assert_eq!(err(&unread), "", "{words:?}");
         // An output that takes nothing.
@@ -455,14 +445,14 @@ fn the_status_is_the_same_where_nobody_reads_what_is_printed() {
     let laid = Command::new(env!("CARGO_BIN_EXE_cotl"))
         .args(["fmt", "-"])
         .stdin(std::fs::File::open(&loaded).expect("the file is there"))
-        .stdout(gone())
+        .stdout(unread())
         .stderr(Stdio::piped())
-        .output()
-        .expect("the tool starts");
+        .started()
+        .ended();
     assert_eq!(laid.status.code(), Some(0));
     assert_eq!(err(&laid), "");
     // `check --fix` writes its files where nobody reads what it fixed.
-    let fixed = to(gone(), &["check", "--fix", &habits]);
+    let fixed = to(unread().into(), &["check", "--fix", &habits]);
     assert_eq!(fixed.status.code(), Some(0));
     assert_eq!(out(&cotl(&["check", &habits])), "ok: 1 file\n");
 }

@@ -3,12 +3,16 @@
 
 use std::io::{BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Output, Stdio};
+use std::process::{ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use cotl_core::{Ahead, Limits, Value, Work, function_named};
 use cotl_lsp::Frame;
+
+mod common;
+
+use common::{Running, Starts};
 
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
@@ -42,11 +46,7 @@ fn tool() -> Command {
 
 /// The tool with its words, to its end.
 fn cotl(words: &[&str]) -> Output {
-    tool()
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+    tool().args(words).ended()
 }
 
 /// A value of JSON, read as the language reads it.
@@ -107,7 +107,7 @@ fn quoted(text: &str) -> String {
 
 /// The server, started, with its pipes.
 struct Client {
-    child: Child,
+    child: Running,
     input: Option<ChildStdin>,
     said: Receiver<String>,
 }
@@ -120,8 +120,7 @@ impl Client {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("the tool starts");
+            .started();
         let input = child.stdin.take();
         let mut output = BufReader::new(child.stdout.take().expect("a pipe"));
         let (read, said) = mpsc::channel();
@@ -180,7 +179,7 @@ impl Client {
     /// Closes the input, and gives the status and what stood on the standard error.
     fn end(mut self) -> (Option<i32>, String) {
         drop(self.input.take());
-        let output = self.child.wait_with_output().expect("the tool ends");
+        let output = self.child.ended();
         (
             output.status.code(),
             String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -366,7 +365,7 @@ fn the_server_ends_with_exit_and_with_its_input() {
     assert_eq!(Client::ready().end(), (Some(1), String::new()));
     let mut client = Client::start(&["--stdio"]);
     client.send(r#"{"jsonrpc": "2.0", "method": "exit"}"#);
-    assert_eq!(client.child.wait().expect("the tool ends").code(), Some(1));
+    assert_eq!(client.child.status().code(), Some(1));
     // What is no message is passed over with a line, and the server goes on.
     let mut client = Client::ready();
     let input = client.input.as_mut().expect("the input is open");
@@ -683,6 +682,11 @@ fn what_a_text_names_that_is_no_file_is_not_opened() {
             placed,
             "the file `pipe.json` cannot be taken as a place: it is no file",
         ),
+        (
+            "packed.cotl",
+            "place serve pack \"pipe.json\"\n",
+            "the file `pipe.json` cannot be taken as a pack: it is no file",
+        ),
     ] {
         let uri = format!("file://{folder}/{file}");
         client.open(&uri, text);
@@ -857,12 +861,11 @@ fn the_layout_of_a_document_is_that_of_fmt() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("the tool starts");
+            .started();
         let mut input = fmt.stdin.take().expect("a pipe");
         input.write_all(text.as_bytes()).expect("the tool reads");
         drop(input);
-        let fmt = fmt.wait_with_output().expect("the tool ends");
+        let fmt = fmt.ended();
         let written = String::from_utf8(fmt.stdout).expect("UTF-8");
         if fmt.status.success() {
             assert_eq!(laid_out, written, "{text:?}");

@@ -7,6 +7,7 @@
 //! itself, where it takes rules: this crate keeps no time.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -406,8 +407,15 @@ mod tests {
         std::fs::write(&secret, "x").unwrap();
         std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Who may read every file, as root, is refused nothing: there is nothing to
-        // tell then.
+        // tell then. Where every test is asked for, as `make code` asks, the test
+        // fails: one that gave up is not counted as one that passed.
         if std::fs::read(&secret).is_ok() {
+            assert!(
+                std::env::var_os("COTL_EVERY_TEST").is_none(),
+                "COTL_EVERY_TEST asks for every test, and this one is not run: \
+                 who runs it may read every file"
+            );
+            eprintln!("not run: who runs this test may read every file");
             return;
         }
         let standard = Standard::new(&scratch.0, Limits::default());

@@ -16,8 +16,10 @@
 //! wait, so a source that does not read holds no run back.
 
 use crate::tables::HashMap;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::error::Error;
+use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
@@ -25,16 +27,22 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
-    Ahead, Event, Failure, FailureCode, Files, Host, Limits, Loaded, Mode, Pack, Place, Record,
-    Reply, RuleHead, Run, Time, Used, Value, Work, function_named, load,
+    Ahead, DataError, Event, Failure, FailureCode, Files, Finding, Host, Limits, Loaded, Mode,
+    Pack, Place, Record, Reply, RuleHead, Run, Time, UseError, Used, Value, Work, function_named,
+    load,
 };
 
 use crate::files;
+use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, PROTOCOL, Said, Says};
-use crate::script::{Came, Disk, Ended, Left, Reads, Script, Shows, shown, working_folder};
+use crate::script::{
+    Came, Disk, Ended, Left, Reads, Script, Shows, kept_errors, note_the_tool, shown,
+    working_folder,
+};
 use crate::started::Started;
 use crate::state::State;
+use crate::step_files::{Opened, StepFiles};
 use crate::sys::{self, Signals};
 use crate::told;
 
@@ -47,7 +55,7 @@ const WIDEST: &str = r#"{
   "place": "serve",
   "level": 3,
   "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
-  "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.os", "script.arch"],
+  "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
   "keeps": false,
   "parallel": 64,
   "limits": {"text": 67108864, "list": 1000000}
@@ -71,6 +79,9 @@ pub struct Serve {
     /// Whether every run is worked out and nothing is done: each call that a run
     /// would make is printed on the standard output, and so is each answer.
     pub dry: bool,
+    /// What is assumed in such a host: the value that each use of an action gives, or
+    /// that a fact has, by its name.
+    pub assume: Vec<(String, Value)>,
     /// Whether what the host says on the standard error is lines of JSON.
     pub json: bool,
 }
@@ -95,7 +106,11 @@ const WALL: Duration = Duration::from_secs(60);
 
 /// The pack of a plain source: one event of the name that is given, with any fields,
 /// which is asked for nothing and takes no answer.
-pub fn lines_pack(name: &str) -> Result<Pack, String> {
+///
+/// # Errors
+///
+/// The name is no name of an event.
+pub fn lines_pack(name: &str) -> Result<Pack, DataError> {
     let is_word = |word: &str| {
         let mut letters = word.chars();
         letters
@@ -104,28 +119,36 @@ pub fn lines_pack(name: &str) -> Result<Pack, String> {
             && letters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
     if !name.split('.').all(is_word) {
-        return Err(format!(
-            "`{name}` is no name of an event: a name is words of small letters, digits and `_`, with dots between them"
-        ));
+        return Err(DataError {
+            at: String::new(),
+            message: format!(
+                "`{name}` is no name of an event: a name is words of small letters, digits and `_`, with dots between them"
+            ),
+        });
     }
     let pack = format!(
         r#"{{"pack": "source", "version": 0, "events": [{{"name": "{name}", "description": "A line that the source wrote.", "fields": {{"type": "object"}}}}]}}"#
     );
-    Pack::from_json(&pack).map_err(|error| error.to_string())
+    Pack::from_json(&pack)
 }
 
 /// The place `serve` with the packs of this host, and with the pack of a source
 /// beside them where one is given. With the text of a place, that place stands for
 /// `serve`: it may have less and nothing more, but that its level may be 3 and that
 /// it may leave out `units` and `calls`.
+///
+/// # Errors
+///
+/// The text is no place, the place does not go with the packs and the source, or
+/// it has more than a place of `serve` may have.
 pub fn host_of_rules(
     place: Option<&str>,
     source: Option<&Pack>,
     keeps: bool,
-) -> Result<Host, String> {
+) -> Result<Host, PlaceError> {
     let read = |text: &str| {
-        let place = Place::from_json(text).map_err(|error| error.to_string())?;
-        Ok::<_, String>(if keeps { place.keeping() } else { place })
+        let place = Place::from_json(text)?;
+        Ok::<_, PlaceError>(if keeps { place.keeping() } else { place })
     };
     let with = |place: Place| {
         let mut packs = crate::packs();
@@ -136,7 +159,7 @@ pub fn host_of_rules(
             }
             None => place,
         };
-        Host::new(place, packs).map_err(|error| error.to_string())
+        Host::new(place, packs).map_err(PlaceError::from)
     };
     let Some(text) = place else {
         return with(read(SERVE)?);
@@ -145,16 +168,11 @@ pub fn host_of_rules(
     let more = host.more_than(&with(read(WIDEST)?)?);
     if more.is_empty() {
         Ok(host)
-    } else if more == ["it keeps"] {
-        Err(
-            "the place keeps, and `cotl serve` keeps where it is given a folder: --state FOLDER"
-                .to_owned(),
-        )
+    } else if host.more_than(&with(read(WIDEST)?.keeping())?).is_empty() {
+        // All that the place has more is that it keeps.
+        Err(PlaceError::Keeps)
     } else {
-        Err(format!(
-            "the place has more than the place `serve` may have: {}",
-            more.join("; ")
-        ))
+        Err(PlaceError::MoreThanServe(more))
     }
 }
 
@@ -215,7 +233,7 @@ struct Read {
 struct Hashed(Vec<(String, String)>);
 
 impl Files for Hashed {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let used = Disk.used(from, path)?;
         if !self.0.iter().any(|(name, _)| *name == used.name) {
             let hash = files::sha256_of(used.text.as_bytes());
@@ -291,6 +309,8 @@ struct Ruled {
 /// and the answer that it waits for.
 #[derive(Clone, Default)]
 struct Pending {
+    /// Its name, which the rules read as `event_name`.
+    name: String,
     fields: Record,
     /// The event among those that wait for an answer, by its number.
     of: Option<u64>,
@@ -362,6 +382,16 @@ enum Clock {
     At { hour: u32, minute: u32, next: i64 },
 }
 
+impl Clock {
+    /// The name of its event.
+    const fn event(&self) -> &'static str {
+        match self {
+            Self::Tick { .. } => "clock.tick",
+            Self::At { .. } => "clock.at",
+        }
+    }
+}
+
 /// An event of the clock that rules name, with what it is asked for.
 struct Watch {
     clock: Clock,
@@ -402,6 +432,8 @@ struct Serving<'l> {
     trace: bool,
     /// Whether every run is worked out, and nothing is done.
     dry: bool,
+    /// What its runs assume, where they are worked out.
+    assume: &'l [(String, Value)],
     host: &'l Host,
     files: &'l [Read],
     loaded: &'l [Loaded],
@@ -455,6 +487,45 @@ struct Serving<'l> {
     called: i64,
 }
 
+/// Why a host whose source was started serves nothing.
+#[derive(Debug, PartialEq, Eq)]
+enum Unserved {
+    /// A signal asked the host to end before it served.
+    Signal,
+    /// The source is none that the host serves, or cannot be told the watches: why.
+    Refused(String),
+}
+
+/// Whether a file that is not loaded has an error that it has not where the place
+/// keeps: the file has a `keep`, and the host was given no folder to keep in.
+fn mended_by_keeping(file: &Read, found: &[Finding], keeping: &Host) -> bool {
+    let there = load(&file.known, &file.text, keeping, &mut Disk)
+        .err()
+        .unwrap_or_default();
+    found
+        .iter()
+        .any(|finding| finding.is_error() && !there.contains(finding))
+}
+
+/// Tells a source that said `hello` its watches, in one line. A source that has
+/// gone by now is told nothing: what it wrote before it went is taken as of any
+/// other source.
+fn tell_the_watches(says: &mut Says, watches: &[Sourced], limits: Limits) -> Result<(), Unserved> {
+    let watches = watches
+        .iter()
+        .map(|watch| (watch.name.as_str(), watch.asked.as_ref()));
+    match protocol::watches(watches, limits) {
+        Ok(line) if says.say(&line) || !says.is_open() => Ok(()),
+        Ok(_) => Err(Unserved::Refused(
+            "the watches are more than a text of the place may be".to_owned(),
+        )),
+        Err(failure) => Err(Unserved::Refused(format!(
+            "the watches cannot be written: {}",
+            one_line(&failure.message)
+        ))),
+    }
+}
+
 fn not_started(message: &str) -> u8 {
     told::host(message);
     NOT_STARTED
@@ -497,19 +568,18 @@ fn time_of_day(text: &str) -> Option<(u32, u32)> {
 /// `cotl serve FILE … [-- PROGRAM [ARGUMENT …]]`: reads the files, starts the source,
 /// serves until the source's output ends or a signal asks it to end, and gives the
 /// status that the tool ends with.
+///
+/// It has the signals of the process as [`run`](crate::run) has them: one host of
+/// a process at a time, a signal that is ignored when it begins stays so, and each
+/// signal does again what it did before when the host has ended.
 pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     told::as_json(options.json);
     // The files, in the order of their names, each once.
     let mut read: Vec<Read> = Vec::new();
     for file in files {
-        let text = match std::fs::read(file) {
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => text,
-                Err(_) => {
-                    return not_started(&format!("cotl serve: {file}: the file is not UTF-8"));
-                }
-            },
-            Err(error) => return not_started(&format!("cotl serve: {file}: {error}")),
+        let text = match crate::read::text_of(file) {
+            Ok(text) => text,
+            Err(error) => return not_started(&format!("{file}: {error}")),
         };
         let known = Disk::known_as(Path::new(file));
         if !read.iter().any(|other| other.known == known) {
@@ -568,15 +638,15 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     let pack = match (&lines_named, &pack_named, source.is_empty()) {
         (Some(_), Some(_), _) => {
             return not_started(
-                "cotl serve: --lines and --pack are two ways to take the one source: one of them is given",
+                "--lines and --pack are two ways to take the one source: one of them is given",
             );
         }
         (Some(name), None, false) => match lines_pack(name) {
             Ok(pack) => Some(pack),
-            Err(why) => return not_started(&format!("cotl serve: --lines {name}: {why}")),
+            Err(why) => return not_started(&format!("--lines {name}: {why}")),
         },
         (None, Some(path), false) => {
-            let read = std::fs::read_to_string(path).map_err(|error| error.to_string());
+            let read = crate::read::text_of(path).map_err(|error| error.to_string());
             let pack = read.and_then(|text| Pack::from_json(&text).map_err(|why| why.to_string()));
             match (pack, &pack_by) {
                 (Ok(pack), _) => Some(pack),
@@ -587,40 +657,36 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                     told::finding(file, &part.error(cotl_core::Code::NotHere, message));
                     return NOT_STARTED;
                 }
-                (Err(why), None) => return not_started(&format!("cotl serve: {path}: {why}")),
+                (Err(why), None) => return not_started(&format!("{path}: {why}")),
             }
         }
         (None, None, true) => None,
         (Some(_), None, true) => {
             return not_started(&match &lines_by {
-                Some(file) => format!(
-                    "cotl serve: {file} names the lines of a program, and none stands after `--`"
-                ),
-                None => {
-                    "cotl serve: --lines names the events of a program, which stands after `--`"
-                        .to_owned()
+                Some(file) => {
+                    format!("{file} names the lines of a program, and none stands after `--`")
                 }
+                None => "--lines names the events of a program, which stands after `--`".to_owned(),
             });
         }
         (None, Some(_), true) => {
             return not_started(&match &pack_by {
-                Some((file, _)) => format!(
-                    "cotl serve: {file} names the pack of a program, and none stands after `--`"
-                ),
-                None => "cotl serve: --pack gives the pack of a program, which stands after `--`"
-                    .to_owned(),
+                Some((file, _)) => {
+                    format!("{file} names the pack of a program, and none stands after `--`")
+                }
+                None => "--pack gives the pack of a program, which stands after `--`".to_owned(),
             });
         }
         (None, None, false) => {
             return not_started(
-                "cotl serve: the program after `--` is a source: --lines NAME says what its lines are, or --pack FILE gives its pack",
+                "the program after `--` is a source: --lines NAME says what its lines are, or --pack FILE gives its pack",
             );
         }
     };
     let speaks = pack_named.is_some();
     let place = match &place_named {
         None => None,
-        Some(path) => match std::fs::read_to_string(path) {
+        Some(path) => match crate::read::text_of(path) {
             Ok(text) => Some(text),
             Err(error) => match &place_by {
                 Some((file, part)) => {
@@ -631,7 +697,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                     told::finding(file, &part.error(cotl_core::Code::NotHere, message));
                     return NOT_STARTED;
                 }
-                None => return not_started(&format!("cotl serve: {path}: {error}")),
+                None => return not_started(&format!("{path}: {error}")),
             },
         },
     };
@@ -649,16 +715,25 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             }
             (None, None) => {
                 let of = place_named.as_deref().unwrap_or("the source");
-                return not_started(&format!("cotl serve: {of}: {why}"));
+                return not_started(&format!("{of}: {why}"));
             }
         },
     };
+    // In a host that does its runs it would stand in the place of a fact.
+    if !options.dry && !options.assume.is_empty() {
+        return not_started("what a host assumes is of one that works its runs out");
+    }
+    if let Some(why) = crate::script::assumes_nothing(&host, &options.assume) {
+        return not_started(&why);
+    }
 
     let mut loaded: Vec<Loaded> = Vec::with_capacity(read.len());
     let mut hashes: Vec<Value> = Vec::with_capacity(read.len());
     let mut errors = false;
-    // Whether a file has a `keep` where the place does not keep.
+    // Whether a file has an error that it has not where the place keeps, and the
+    // place as it is where it keeps: made for the first file that is not loaded.
     let mut unkept = false;
+    let keeping = OnceCell::new();
     for file in &read {
         let own = files::sha256_of(file.text.as_bytes());
         let mut hashed = Hashed(vec![(file.known.clone(), own)]);
@@ -670,22 +745,27 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                     told::finding(&file.written, &finding);
                     errors = true;
                 }
+                note_the_tool(&of);
                 loaded.push(of);
                 hashes.push(hashed.written());
             }
             Err(found) => {
                 for finding in found.iter().filter(|finding| finding.is_error()) {
                     told::finding(&file.written, finding);
-                    unkept |= finding
-                        .message
-                        .ends_with("does not keep, and takes no `keep`");
+                }
+                if options.state.is_none() {
+                    let keeping = keeping
+                        .get_or_init(|| host_of_rules(place.as_deref(), pack.as_ref(), true).ok());
+                    unkept |= keeping
+                        .as_ref()
+                        .is_some_and(|keeping| mended_by_keeping(file, &found, keeping));
                 }
                 errors = true;
             }
         }
     }
-    if unkept && options.state.is_none() {
-        told::host("cotl serve: with --state FOLDER the place keeps, in that folder");
+    if unkept {
+        told::host("with --state FOLDER the place keeps, in that folder");
     }
     if errors {
         return NOT_STARTED;
@@ -709,9 +789,10 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             let most = host.place().limits().kept;
             // A host that works its runs out reads the folder, and neither makes
             // nor takes nor writes it.
-            let opened = match options.dry {
-                true => State::look(Path::new(folder), most),
-                false => State::open(Path::new(folder), most),
+            let opened = if options.dry {
+                State::look(Path::new(folder), most)
+            } else {
+                State::open(Path::new(folder), most)
             };
             let opened = opened.and_then(|mut state| {
                 for (file, names) in &keeps {
@@ -722,7 +803,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             match opened {
                 Ok(state) => Some(Rc::new(RefCell::new(state))),
                 Err(why) => {
-                    return not_started(&format!("cotl serve: --state {folder}: {why}"));
+                    return not_started(&format!("--state {folder}: {why}"));
                 }
             }
         }
@@ -735,14 +816,14 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     };
     if source.is_empty() && watches.is_empty() {
         return not_started(
-            "cotl serve: nothing sets a rule of these files off: no rule names an event of the clock, and no source is given",
+            "nothing sets a rule of these files off: no rule names an event of the clock, and no source is given",
         );
     }
 
     let signals = match Signals::take() {
         Ok(signals) => signals,
         Err(error) => {
-            return not_started(&format!("cotl serve: the signals cannot be taken: {error}"));
+            return not_started(&format!("the signals cannot be taken: {error}"));
         }
     };
     let limits = host.place().limits();
@@ -761,9 +842,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             match made {
                 Ok(input) => input,
                 Err(error) => {
-                    return not_started(&format!(
-                        "cotl serve: a pipe to the source cannot be made: {error}"
-                    ));
+                    return not_started(&format!("a pipe to the source cannot be made: {error}"));
                 }
             }
         } else {
@@ -773,12 +852,14 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             commands: vec![source.to_vec()],
             folder: working_folder(),
             env: Vec::new(),
+            inherit_env: true,
             input,
             output: To::Take,
             errors: Errors::Show,
+            files: StepFiles::default(),
             mask: None,
         };
-        let started = Started::start(&how, false, limits.text);
+        let started = Started::start(&how, Opened::default(), false, limits.text);
         // The host's own hold on the end that the source reads is let go: a source
         // that has gone is then one that a write finds gone.
         drop(how);
@@ -788,60 +869,44 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                 watches: sourced,
             }),
             Err(failure) => {
-                return not_started(&format!(
-                    "cotl serve: the source: {}",
-                    one_line(&failure.message)
-                ));
+                return not_started(&format!("the source: {}", one_line(&failure.message)));
             }
         }
     };
     let mut source = source;
     // A source that speaks the protocol says `hello` first, and is told the watches.
-    let mut refused: Option<String> = None;
+    let mut unserved: Option<Unserved> = None;
     if let (Some(source), Some(says), Some(pack)) = (&mut source, &mut says, &pack) {
         let greeted = match greeted(&mut source.program, &signals, pack, limits) {
-            Greeted::Yes => {
-                let watches = source
-                    .watches
-                    .iter()
-                    .map(|watch| (watch.name.as_str(), watch.asked.as_ref()));
-                match protocol::watches(watches, limits) {
-                    // A source that has gone by now is told nothing: what it wrote
-                    // before it went is taken as of any other source.
-                    Ok(line) if says.say(&line) || !says.is_open() => Ok(()),
-                    Ok(_) => Err("the watches are more than a text of the place may be".to_owned()),
-                    Err(failure) => Err(format!(
-                        "the watches cannot be written: {}",
-                        one_line(&failure.message)
-                    )),
-                }
-            }
-            Greeted::No(why) => Err(why),
-            Greeted::Signal => Err(String::new()),
+            Greeted::Yes => tell_the_watches(says, &source.watches, limits),
+            Greeted::No(why) => Err(Unserved::Refused(why)),
+            Greeted::Signal => Err(Unserved::Signal),
         };
-        refused = greeted.err();
+        unserved = greeted.err();
     }
-    if let (Some(why), Some(source)) = (refused, &mut source) {
+    if let (Some(why), Some(source)) = (unserved, &mut source) {
         // Nothing was done, and the source is ended as a program is ended: its
         // input is closed, its group is sent TERM, and what is left of the group a
         // while after is sent KILL, or at once at one more signal.
         drop(says.take());
         source.program.end(&signals, false);
-        return match why.as_str() {
-            // A signal asked the host to end before it served.
-            "" => 0,
-            why => not_started(&format!("cotl serve: the source: {why}")),
+        return match why {
+            Unserved::Signal => 0,
+            Unserved::Refused(why) => not_started(&format!("the source: {why}")),
         };
     }
     let mut serving = Serving::of(&host, &read, &loaded, &hashes, &signals, rules, watches);
     serving.trace = options.trace;
     serving.dry = options.dry;
+    serving.assume = &options.assume;
     serving.desks = read
         .iter()
         .zip(&loaded)
         .map(|(file, of)| {
             let script = serving.script(false, &file.written, &file.known, of);
-            script.keeps(state.as_ref()).worked_out(options.dry)
+            script
+                .keeps(state.as_ref())
+                .worked_out(options.dry, &options.assume)
         })
         .collect();
     serving.state = state;
@@ -860,7 +925,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
 fn say_what_runs_on() {
     for what in programs::taken_run_on() {
         told::host(&format!(
-            "cotl serve: {what} runs on: the system does not let this host signal it"
+            "{what} runs on: the system does not let this host signal it"
         ));
     }
 }
@@ -874,18 +939,75 @@ pub struct Fed {
     pub told: Vec<String>,
 }
 
+/// Why [`fed`] fed its host no line.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum FedError {
+    /// The pack is no source of the place of such a host.
+    Place(PlaceError),
+    /// The rules are not read: their errors. The error says each as a host shows
+    /// it, of the file `rules.cotl`.
+    Rules(Vec<Finding>),
+    /// The system gave the host no pipe, or no way to hear of a signal. The error
+    /// says of itself what the system said.
+    Io(io::Error),
+}
+
+impl fmt::Display for FedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Place(error) => error.fmt(f),
+            Self::Rules(errors) => {
+                for (at, finding) in errors.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str("\n")?;
+                    }
+                    f.write_str(&shown(FED_FILE, finding))?;
+                }
+                Ok(())
+            }
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for FedError {
+    /// What the error of the place or of the system has under it: that error
+    /// itself is what this one says, and is not said twice.
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Place(error) => error.source(),
+            Self::Io(error) => error.source(),
+            Self::Rules(_) => None,
+        }
+    }
+}
+
+impl From<PlaceError> for FedError {
+    fn from(error: PlaceError) -> Self {
+        Self::Place(error)
+    }
+}
+
+impl From<io::Error> for FedError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
 /// The place of a host that is fed: level 2, with nothing mounted but the pack of
 /// its source, so that no run starts a program, writes a file or prints.
 const FED: &str = r#"{"place": "fed", "level": 2, "packs": [], "units": 100000, "calls": 100}"#;
+
+/// The name of the file of rules of a host that is fed, in what the host says.
+const FED_FILE: &str = "rules.cotl";
 
 /// No file is used by the rules of a host that is fed.
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!(
-            "a host that is fed lines reads no file, and `{path}` is one"
-        ))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("a host that is fed lines reads no file, and `{path}` is one").into())
     }
 }
 
@@ -901,24 +1023,28 @@ impl Files for NoFiles {
 /// still wait then are let go, as they are when their time is over.
 ///
 /// What is given back is what the host said to the source and what it said on its
-/// standard error. An error of the rules is told in a few words.
-pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, String> {
+/// standard error.
+///
+/// # Errors
+///
+/// The pack is no source of the place, the rules have an error, or the system
+/// gives the host no pipe.
+pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, FedError> {
     let host = host_of_rules(Some(FED), Some(pack), false)?;
     let read = [Read {
-        written: "rules.cotl".to_owned(),
+        written: FED_FILE.to_owned(),
         known: "/rules.cotl".to_owned(),
         text: rules.to_owned(),
     }];
     let loaded = match load(&read[0].known, &read[0].text, &host, &mut NoFiles) {
         Ok(loaded) => [loaded],
         Err(found) => {
-            let errors = found.iter().filter(|finding| finding.is_error());
-            let shown: Vec<String> = errors.map(|finding| shown("rules.cotl", finding)).collect();
-            return Err(shown.join("\n"));
+            let errors = found.into_iter().filter(Finding::is_error);
+            return Err(FedError::Rules(errors.collect()));
         }
     };
     let hashes = [Value::None];
-    let signals = Signals::quiet().map_err(|error| error.to_string())?;
+    let signals = Signals::quiet()?;
     let limits = host.place().limits();
     told::keep();
     let said = fed_lines(&host, &read, &loaded, &hashes, &signals, limits, lines);
@@ -935,15 +1061,18 @@ fn fed_lines(
     signals: &Signals,
     limits: Limits,
     lines: &[&str],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, FedError> {
+    // The one error of the watches is an event of the clock that is asked wrongly,
+    // and the place of this host mounts no clock: a source that names an event of
+    // the clock is refused with the place, before a rule is read.
     let Ok((rules, watches, sourced)) = watched(read, loaded) else {
-        return Err("an event of the clock is asked wrongly".to_owned());
+        unreachable!("a host that is fed has no event of the clock");
     };
     let made = io::pipe().and_then(|(reader, writer)| {
         sys::no_wait(reader.as_fd())?;
         Ok((reader, Says::new(writer, limits.text)?))
     });
-    let (mut reader, mut says) = made.map_err(|error| error.to_string())?;
+    let (mut reader, mut says) = made?;
     let named = sourced
         .iter()
         .map(|watch| (watch.name.as_str(), watch.asked.as_ref()));
@@ -1119,7 +1248,7 @@ fn greeted(program: &mut Started, signals: &Signals, pack: &Pack, limits: Limits
         let mut waited = vec![signals.fd()];
         waited.extend(program.reads());
         let millis = left.as_micros().div_ceil(1000) as u64;
-        let ready = sys::wait(&waited, Some(millis)).unwrap_or_default();
+        let ready = sys::wait(&waited, Some(millis));
         drop(waited);
         if ready.get(1) == Some(&true) {
             program.read();
@@ -1183,6 +1312,7 @@ impl<'l> Serving<'l> {
         Self {
             trace: false,
             dry: false,
+            assume: &[],
             host,
             files,
             loaded,
@@ -1387,11 +1517,14 @@ impl<'l> Serving<'l> {
             }
             // What the host says to the source and the source has not read yet.
             let told = self.says.as_ref().and_then(Says::waiting);
-            let writes: Vec<BorrowedFd<'_>> = told.into_iter().collect();
-            let ready = sys::wait_for(&waited, &writes, millis)
-                .unwrap_or_else(|_| vec![false; waited.len() + writes.len()]);
+            let is_told = told.is_some();
+            // And what the steps of the runs write to the programs that they started.
+            let scripts = self.going.iter().map(|going| &going.script);
+            let to_programs = scripts.flat_map(|script| script.writes());
+            let writes: Vec<BorrowedFd<'_>> = told.into_iter().chain(to_programs).collect();
+            let ready = sys::wait_for(&waited, &writes, millis);
             let reads = waited.len();
-            let can_be_told = !writes.is_empty() && ready[reads];
+            let can_be_told = is_told && ready[reads];
             drop(writes);
             drop(waited);
             if can_be_told && let Some(says) = &mut self.says {
@@ -1463,6 +1596,11 @@ impl<'l> Serving<'l> {
                     rules.sort_unstable();
                     rules.dedup();
                     let event = Pending {
+                        // Every watch is of the one event that the lines are.
+                        name: source
+                            .watches
+                            .first()
+                            .map_or_else(String::new, |of| of.name.clone()),
                         fields,
                         ..Pending::default()
                     };
@@ -1538,12 +1676,12 @@ impl<'l> Serving<'l> {
                 self.call_is_over(call, Reply::Failed(failure), now);
             }
             Ok(Said::Hello { .. }) => {
-                let line = "cotl serve: a line of the source is passed over: a `hello` is its first line alone";
+                let line = "a line of the source is passed over: a `hello` is its first line alone";
                 self.say_once("line hello".to_owned(), line, now);
             }
             Err(passed) => {
                 let line = format!(
-                    "cotl serve: a line of the source is passed over: {}",
+                    "a line of the source is passed over: {}",
                     one_line(&passed.why)
                 );
                 self.say_once(format!("line {}", passed.of), &line, now);
@@ -1577,7 +1715,7 @@ impl<'l> Serving<'l> {
         }
         let Some(of) = named.filter(|_| self.host.of_source(&event.name)) else {
             let line = format!(
-                "cotl serve: an event of the source is refused: `{}` is no event of its pack",
+                "an event of the source is refused: `{}` is no event of its pack",
                 one_line(&event.name)
             );
             self.say_once("event name".to_owned(), &line, now);
@@ -1603,7 +1741,7 @@ impl<'l> Serving<'l> {
                         Some(watch) => rules.extend(&watch.rules),
                         None => {
                             let line = format!(
-                                "cotl serve: an event `{}` of the source names the watch {number}, which is no watch of that event",
+                                "an event `{}` of the source names the watch {number}, which is no watch of that event",
                                 event.name
                             );
                             self.say_once("event watch".to_owned(), &line, now);
@@ -1618,7 +1756,7 @@ impl<'l> Serving<'l> {
             (false, _) => None,
             (true, None) => {
                 let line = format!(
-                    "cotl serve: an event `{}` of the source takes an answer, and has no `event` by which it could be answered",
+                    "an event `{}` of the source takes an answer, and has no `event` by which it could be answered",
                     event.name
                 );
                 self.say_once("event id".to_owned(), &line, now);
@@ -1642,6 +1780,7 @@ impl<'l> Serving<'l> {
             }
         };
         let pending = Pending {
+            name: event.name,
             fields: event.fields,
             of: number,
             event: event.id,
@@ -1740,7 +1879,7 @@ impl<'l> Serving<'l> {
         }
         let line = protocol::answer(id, answer, self.limits).or_else(|failure| {
             let line = format!(
-                "cotl serve: an answer cannot be written, and nothing is answered: {}: {}",
+                "an answer cannot be written, and nothing is answered: {}: {}",
                 failure.code.as_str(),
                 one_line(&failure.message)
             );
@@ -1784,8 +1923,7 @@ impl<'l> Serving<'l> {
         }
         if says.is_open() {
             says.close();
-            let line =
-                "cotl serve: the source does not read what the host says: its input is closed";
+            let line = "the source does not read what the host says: its input is closed";
             self.say_once("source reads".to_owned(), line, now);
         }
         self.fail_what_was_not_told();
@@ -1853,7 +1991,7 @@ impl<'l> Serving<'l> {
             Some((going, id)) => going.script.answer_outside(id, reply),
             None if (1..=self.called).contains(&call) => {}
             None => {
-                let line = "cotl serve: a line of the source is passed over: it says what became of a call that the host did not make";
+                let line = "a line of the source is passed over: it says what became of a call that the host did not make";
                 self.say_once("line call".to_owned(), line, now);
             }
         }
@@ -1880,7 +2018,7 @@ impl<'l> Serving<'l> {
     /// Says that a line of the source is no event, and why: once in a while.
     fn no_event(&mut self, failure: &Failure, now: Instant) {
         let line = format!(
-            "cotl serve: a line of the source is no event: {}: {}",
+            "a line of the source is no event: {}: {}",
             failure.code.as_str(),
             one_line(&failure.message)
         );
@@ -1924,6 +2062,8 @@ impl<'l> Serving<'l> {
         fields.push(("ended", Value::text("failed")));
         fields.push(("code", Value::text(code)));
         fields.push(("message", Value::text(&message)));
+        let errors = kept_errors(failure).and_then(told::errors);
+        fields.extend(errors.map(|errors| ("errors", errors)));
         let text = format!("failed: {code}: {message}");
         told::at("run", file, Some(i64::from(line)), &text, fields);
     }
@@ -1965,6 +2105,7 @@ impl<'l> Serving<'l> {
                 }
                 let rules = self.watches[at].rules.clone();
                 let event = Pending {
+                    name: self.watches[at].clock.event().to_owned(),
                     fields,
                     ..Pending::default()
                 };
@@ -1981,8 +2122,9 @@ impl<'l> Serving<'l> {
         let fields = &event.fields;
         for &at in rules {
             let (file, number) = (self.rules[at].file, self.rules[at].number);
+            let desk = &mut self.desks[file];
             let holds =
-                self.loaded[file].holds(number, fields, &mut self.desks[file], &Shows::System);
+                self.loaded[file].holds(number, Some(&event.name), fields, desk, &Shows::System);
             match holds {
                 Some(Ok(true)) => {}
                 Some(Ok(false)) | None => continue,
@@ -2048,7 +2190,8 @@ impl<'l> Serving<'l> {
             .asked
             .iter()
             .any(|asked| Some(asked.number) == event.of && asked.open.contains(&at));
-        let Some(mut run) = self.loaded[file].set_off(number, event.fields) else {
+        let Some(mut run) = self.loaded[file].set_off(number, Some(&event.name), event.fields)
+        else {
             if waited {
                 self.closes(event.of, at, None, now);
             }
@@ -2068,7 +2211,7 @@ impl<'l> Serving<'l> {
         self.runs += 1;
         let id = self.runs;
         let script = script.keeps(self.state.as_ref()).numbered(id);
-        let mut script = script.worked_out(self.dry);
+        let mut script = script.worked_out(self.dry, self.assume);
         let mut came = script.begin(&mut run);
         // A run that would have waited, and is not written down since it would pass
         // what the place keeps, has failed there: it has its next turn at once, so
@@ -2185,7 +2328,7 @@ impl<'l> Serving<'l> {
         }
         let mut run = self.loaded[file]
             .resume(written)
-            .map_err(|why| (line, why))?;
+            .map_err(|why| (line, why.to_string()))?;
         let rule = run.rule().and_then(|number| {
             let same = |rule: &Ruled| rule.file == file && rule.number == number;
             self.rules.iter().position(same)
@@ -2462,7 +2605,7 @@ impl<'l> Serving<'l> {
             let writes: Vec<BorrowedFd<'_>> = told.into_iter().collect();
             let mut waited = vec![self.signals.fd()];
             waited.extend(program.reads());
-            let ready = sys::wait_for(&waited, &writes, Some(millis)).unwrap_or_default();
+            let ready = sys::wait_for(&waited, &writes, Some(millis));
             let wrote = waited.len() == 2 && ready.get(1) == Some(&true);
             drop(writes);
             drop(waited);
@@ -2652,6 +2795,54 @@ mod tests {
         ));
         drop(next);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn watches_that_a_source_cannot_be_told_refuse_it() {
+        let watches = [Sourced {
+            name: "http.get".to_owned(),
+            asked: Some(Value::text("/health")),
+            rules: Vec::new(),
+        }];
+        let limits = Limits::default();
+        let line = r#"{"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}]}"#;
+        let with_end = line.len() as u64 + 1;
+        // A source that reads is told them in one line.
+        let (mut reader, writer) = io::pipe().expect("a pipe");
+        let mut says = Says::new(writer, with_end).expect("says");
+        assert_eq!(tell_the_watches(&mut says, &watches, limits), Ok(()));
+        drop(says);
+        let mut heard = String::new();
+        reader.read_to_string(&mut heard).expect("the line is read");
+        assert_eq!(heard, format!("{line}\n"));
+        // A line that is a byte more than may wait is not said, and the source is
+        // refused: a signal did not end the host.
+        let (_reader, writer) = io::pipe().expect("a pipe");
+        let mut says = Says::new(writer, with_end - 1).expect("says");
+        assert_eq!(
+            tell_the_watches(&mut says, &watches, limits),
+            Err(Unserved::Refused(
+                "the watches are more than a text of the place may be".to_owned()
+            ))
+        );
+        // A line that is more than a text of the place cannot be written at all.
+        let small = Limits { text: 16, ..limits };
+        let Err(Unserved::Refused(why)) = tell_the_watches(&mut says, &watches, small) else {
+            panic!("the source is refused");
+        };
+        assert!(
+            why.starts_with("the watches cannot be written: a text of "),
+            "{why}"
+        );
+        assert!(why.ends_with(" bytes is over the limit of 16"), "{why}");
+        // A source that has gone is told nothing, and is served as any other. It
+        // must be gone at once: no program is started beside.
+        let _alone = sys::alone();
+        let (reader, writer) = io::pipe().expect("a pipe");
+        drop(reader);
+        let mut says = Says::new(writer, with_end).expect("says");
+        assert_eq!(tell_the_watches(&mut says, &watches, limits), Ok(()));
+        assert!(!says.is_open());
     }
 
     #[test]

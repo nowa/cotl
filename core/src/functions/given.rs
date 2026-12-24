@@ -72,6 +72,15 @@ impl<'a> Given<'a> {
         }
     }
 
+    /// A bool that may be left out, and is not then.
+    pub(super) fn may_bool(&self, at: usize) -> Fallible<bool> {
+        match self.value(at) {
+            Value::None => Ok(false),
+            value @ Value::Bool(_) => Ok(value.holds()),
+            _ => Err(self.wrong(at, "a bool")),
+        }
+    }
+
     /// A text that may be left out.
     pub(super) fn may_text(&self, at: usize) -> Fallible<Option<&'a Text>> {
         match self.value(at) {

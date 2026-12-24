@@ -39,6 +39,24 @@ struct Process {
     gone: bool,
 }
 
+impl Process {
+    /// Starts a process of a program, with the socket as its standard input. The
+    /// command goes with the start, and with it the host's own hold of the other end
+    /// of the socket: a process that has ended is one that cannot be written to, and
+    /// no write waits for a reader that is not there.
+    fn start(mut tool: Command) -> io::Result<Self> {
+        let (ours, theirs) = UnixStream::pair()?;
+        let child = tool.stdin(Stdio::from(OwnedFd::from(theirs))).spawn()?;
+        Ok(Self {
+            child,
+            link: ours,
+            frames: Frames::default(),
+            busy: None,
+            gone: false,
+        })
+    }
+}
+
 /// The processes that do uses apart from the run.
 #[derive(Debug)]
 pub(crate) struct Processes {
@@ -147,26 +165,34 @@ impl Processes {
     /// own does. It is in the group of the host, so a signal of the terminal comes
     /// to it as to the host.
     fn start(&mut self) -> io::Result<usize> {
-        let (ours, theirs) = UnixStream::pair()?;
-        let mut command = Command::new(std::env::current_exe()?);
-        command
-            .args(SERVE)
-            .stdin(Stdio::from(OwnedFd::from(theirs)));
-        let child = command.spawn()?;
-        let mut process = Process {
-            child,
-            link: ours,
-            frames: Frames::default(),
-            busy: None,
-            gone: false,
-        };
-        wire::send(&mut process.link, &self.shared)?;
-        // A process that begins after the others were told is told as well.
-        if let Some(signal) = self.told {
-            wire::send(&mut process.link, &ToProcess::End(signal).written())?;
+        let mut tool = Command::new(std::env::current_exe()?);
+        tool.args(SERVE);
+        let process = Process::start(tool)?;
+        self.take_in(process)
+    }
+
+    /// Takes a process that has begun among those of the run, once it is written
+    /// what every process is written first. One that cannot be written to is of no
+    /// use to the run: it is ended, and awaited so that nothing of it is left in the
+    /// system's table.
+    fn take_in(&mut self, mut process: Process) -> io::Result<usize> {
+        if let Err(error) = self.greet(&mut process.link) {
+            let _ = process.child.kill();
+            let _ = process.child.wait();
+            return Err(error);
         }
         self.processes.push(process);
         Ok(self.processes.len() - 1)
+    }
+
+    /// Writes a process what every process of the run is written first.
+    fn greet(&self, link: &mut UnixStream) -> io::Result<()> {
+        wire::send(link, &self.shared)?;
+        // A process that begins after the others were told is told as well.
+        if let Some(signal) = self.told {
+            wire::send(link, &ToProcess::End(signal).written())?;
+        }
+        Ok(())
     }
 
     /// The sockets of the processes that live, to wait on: each can be read once its
@@ -287,5 +313,79 @@ impl Drop for Processes {
         for mut child in ended {
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sys::Sent;
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// What a run has, with a text of the script.
+    fn shared(text: String) -> Shared {
+        Shared {
+            trace: false,
+            file: "script.cotl".into(),
+            known: "/x/script.cotl".into(),
+            text,
+            used: Vec::new(),
+            place: None,
+        }
+    }
+
+    /// A process of a shell with these steps, in the place of the tool, and the
+    /// path of a file of the test, which the steps have as `$0`.
+    fn process_of(name: &str, steps: &str) -> (Process, PathBuf) {
+        let note = std::env::temp_dir().join(format!("cotl-run-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_file(&note);
+        let mut tool = Command::new("sh");
+        tool.args(["-c", steps]).arg(&note);
+        let _alone = sys::alone();
+        (Process::start(tool).expect("it starts"), note)
+    }
+
+    #[test]
+    fn a_process_that_begins_once_the_others_were_told_is_told_as_well() {
+        // A program that keeps what it is written.
+        let (process, note) = process_of("told", "exec cat > \"$0\"");
+        let mut processes = Processes::new(shared("action main() {\n}\n".into()));
+        processes.tell(sys::TERM);
+        assert_eq!(processes.take_in(process).ok(), Some(0));
+        let mut written = processes.shared.clone();
+        written.extend_from_slice(&ToProcess::End(sys::TERM).written());
+        // The host is done with the run: the socket is closed, by which the
+        // program ends, and it is awaited.
+        drop(processes);
+        let kept = std::fs::read(&note).expect("the program kept what it read");
+        let _ = std::fs::remove_file(&note);
+        assert_eq!(kept, written);
+    }
+
+    #[test]
+    fn a_process_that_cannot_be_written_to_is_none_of_the_run_and_is_awaited() {
+        // A shell that writes down its number, lets go of what it reads, and stays.
+        let (process, note) = process_of("gone", "echo $$ > \"$0\"; exec sleep 30 <&-");
+        // More than a socket holds of what nothing reads, so the write waits for
+        // the process: for its reading, or for its end of the socket to be closed.
+        let shared = shared(" ".repeat(8 << 20));
+        let (tell, told) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut processes = Processes::new(shared);
+            let taken = processes.take_in(process);
+            let _ = tell.send((taken.is_err(), processes.processes.len()));
+        });
+        let (failed, kept) = told
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the write comes back, and the process is awaited");
+        assert!(failed);
+        assert_eq!(kept, 0);
+        let pid = std::fs::read_to_string(&note).expect("the shell wrote its number");
+        let _ = std::fs::remove_file(&note);
+        let pid: u32 = pid.trim().parse().expect("a number");
+        // Awaited: the number is that of no process, not of one that has ended.
+        assert_eq!(sys::signal(pid, 0, false), Sent::Gone);
     }
 }

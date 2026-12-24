@@ -57,6 +57,9 @@ if c then a else b
 any x in xs where cond      all x in xs where cond      count x in xs where cond
 first x in xs where cond    # the first such x; it fails when there is none
 [expr for x in xs where cond take n]    # a new list; `where cond` and `take n` may be left out
+                                        # one `where` to a `for`: join two conditions with `and`
+{(key): expr for x in xs where cond}    # a new record, with a field for each: the key always in ( )
+flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `for` in a list
 ```
 
 - A value holds when it is not `none`, `false`, 0, an empty text, an empty list or an empty
@@ -69,6 +72,8 @@ first x in xs where cond    # the first such x; it fails when there is none
 - A text in braces of an `f"…"`, `text(x)` and `join` write a value in one way: a whole `num`
   with its point, `3.0`, a duration as `90m`, a time as RFC 3339. A list, a record and `none`
   are not written so: `json.text(x)` writes them.
+- Only `f` and `re` touch a quote: after any other word stands a space, as in `return "a"`.
+  There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
 - A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`. It is no value: it is written
   where it is used, on the right of `matches` or as an argument of `re.find`, `re.all` and
   `re.replace`. It has no group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no
@@ -96,6 +101,8 @@ example 1 == 1.0 gives true
 example "10" == 10 gives false
 example f"{1 + 1} of {3.0}" gives "2 of 3.0"
 example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
+example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
+example flat([[f"{x}{y}" for y in [1, 2]] for x in ["a", "b"]]) gives ["a1", "a2", "b1", "b2"]
 example count x in [1, 2, 3] where x > 1 gives 2
 example first x in [1, 2, 3] where x > 1 gives 2
 example if 1 > 2 then "a" else "b" gives "b"
@@ -105,9 +112,10 @@ example if 1 > 2 then "a" else "b" gives "b"
 
 A value goes on to the next line only where it is not complete: after an operator or a comma,
 inside brackets of any kind, and where the next line begins with `+`, `*`, `/`, `%`, `??`,
-`and`, `or` or a comparison. A line that begins with `-` or `not` is a new one. The value of a
-function, and a value in round brackets, may begin with names for its parts, each on its own
-line:
+`and`, `or` or a comparison. A line that begins with `-` or `not` is a new one. A name with
+dots is written on one line: a line that ends with a dot is an error at the dot. The value of
+a function, and a value in round brackets, may begin with names for its parts, each on its
+own line:
 
 ```cotl
 fn total(rows) =
@@ -126,7 +134,7 @@ not_there     a field, a place or an element that is not there; a part of none; 
               an operation or a function that takes none; a file that is not there
 bad_input     a text that a function could not read: as a number, as JSON, as a time
 wrong_kind    a kind of value that the operation or the function does not take
-out_of_range  a division by 0; a number past its range
+out_of_range  a division by 0; a number past its range; a base that is not from 2 to 36
 refused       the host refused it
 limit         a limit was reached
 ```
@@ -135,6 +143,11 @@ limit         a limit was reached
 the data has not got what was asked for. Every other failure is still a failure. So `??` is
 for a field that may be missing and a text that may be no number, and it hides no mistake of
 kind. Beside `+`, `-`, `*`, `/` or `%` it needs brackets: `(a ?? 0) + 1`, or `a ?? (b + 1)`.
+
+`cotl check` follows the kinds of values through names, functions, loops, facts and what actions
+give, and tells of a use that no kind of the value fits, before anything runs: `wait 5` for
+`wait 5s`, `xs.length` for `len(xs)`, `for` over a text, `"n: " + 3` for `f"n: {3}"`. It is
+`bad_kind`, or `bad_arguments` for an argument. A value that may fit is passed.
 
 The `when` of a rule that fails does not hold, and the host says so. An `if` and a `where`
 are no such conditions: where their value fails, the step or the value fails with it. Write
@@ -157,6 +170,7 @@ name:
 ```cotl
 example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
 example sort(["b", "a"], down=true) gives ["b", "a"]
+example sort(sort([{n: "b", k: 1}, {n: "a", k: 1}], by="n"), by="k")[0].n gives "a"
 example max([{n: 2}, {n: 5}], by="n") gives {n: 5}
 example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ```
@@ -164,37 +178,53 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ## Functions that are always there
 
 ```text
-len(x)  kind(x)  bool(x)  text(x)  int(x)  num(x)  round(x, digits?)  abs(x)
+len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
+round(x, digits?)  floor(x)  ceil(x)  abs(x)
+pow(x, power)            # x at a power, which is an int
 lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
 slice(x, from, to?)      # a part of a text or a list; a place past an end is that end
+pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
-keys(r)  values(r)  merge(r1, r2)
+keys(r)  values(r)  merge(r, with)     # in merge, a field of `with` wins
 entries(r)               # a list of {key, value}, to go through a record
 group(list, by)          # a list of {key, items}
                          # `by` is the name of a field, as "user.id", or x => VALUE
-path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, q?)  path.normal(p)
+path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  path.normal(p)
 path.ancestors(p)        # the folders above p, the nearest first
 path.within(p, root)  path.relative(p, root)
 shell.words(t)           # one command line as its words, with the quotes read
 shell.calls(t)           # a command line as a list of {program, words, text}; it fails unless
                          # t is only plain calls joined by && || ; |
-shell.seen(t)            # every call that is written in t, however t is built; it never fails
+shell.seen(t)            # every call that is written in t, however t is built; it never fails.
+                         # the lines of a here-document are calls only where a shell may run them
 shell.flag(call, long, short?)     # whether an option of a call is given, as --force, or f in -rf
 shell.option(call, long, short?)   # its value, as main in --base main or --base=main, or none
 shell.options(call, long, short?)  # every value of an option that is given several times
+shell.quote(t)           # t as one word for a shell: "it's" is 'it'\''s'
 json.parse(t)  json.text(x, indent?)
-re.find(t, re)           # {text, groups} of the first match; it fails when there is none
-re.all(t, re)            # a list of those
-re.replace(t, re, new)   # new is a text, or m => VALUE, with m as {text, groups}
+re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none
+re.all(t, pattern)       # a list of those
+re.replace(t, pattern, new)        # new is a text, or m => VALUE, with m as {text, groups}
 time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
 ```
 
-- An argument marked `?` may be left out, and may be given by its name: `sort(xs, down=true)`.
+- `sort` keeps the order of elements that are equal. So for two keys, sort by the lesser one
+  first and by the greater one last.
+- An argument marked `?` may be left out. Each may be given by its name but a first one that
+  must be given, which stands first: `sort(xs, down=true)`, `replace(t, old="-", new="+")`.
 - `kind(x)` is `"none"`, `"bool"`, `"int"`, `"num"`, `"text"`, `"duration"`, `"time"`, `"list"`
   or `"record"`.
 - `text(x)` takes no `none`, no list and no record. `int` and `num` fail with `bad_input` on a
   text that is no number, and `int` cuts a `num` at its point.
+- With a `base` from 2 to 36, `text` writes an `int` in the digits of that base and `int` reads
+  a text of them: the digits and a sign, and nothing else, so `int("0xff", 16)` fails.
+- `text(x, digits=2)` writes a number with so many digits after its point, rounded:
+  `text(3.5, digits=2)` is `"3.50"`, where `round(3.5, 2)` is 3.5. `text(n, whole=2)` puts
+  zeros before it: `"07"`. `pad` puts spaces: for a column of numbers,
+  `pad(text(n), 6, left=true)`.
+- `floor` and `ceil` give an `int`, as `round` does without `digits`. `pow` of two `int`s is an
+  `int` where the power is not below 0. Below 0, and for a `num`, it is a `num`.
 - `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`.
 - `min` and `max` fail on an empty list, and `first` when it finds nothing: both with
   `not_there`, which `??` takes. `sum([])` is 0.
@@ -206,6 +236,15 @@ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
 - `cotl describe function NAME` says more of one.
 
 ```cotl
+example text(255, 16) gives "ff"
+example text(2.5, digits=2) gives "2.50"
+example text(7, whole=3) gives "007"
+example pad("ab", 4) + "|" gives "ab  |"
+example int("ff", 16) gives 255
+example floor(-2.5) gives -3
+example ceil(2.1) gives 3
+example pow(2, 10) gives 1024
+example pow(2, -1) gives 0.5
 example split("a,b", ",") gives ["a", "b"]
 example join(["a", 1], "-") gives "a-1"
 example slice([1, 2, 3], 1) gives [2, 3]
@@ -383,8 +422,11 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   file's own: nothing outside the file can use it. The comment lines directly above an action
   are its description. It gives what `return` gives.
 - The types of a parameter are `text` (for an action, when none is written), `int`, `num`,
-  `bool`, `list`, `record`, or texts with `|` between them. One with `=` may be left out, and
-  one whose value after `=` is `none` also takes `none`.
+  `duration`, `time`, `bool`, `list`, `words`, `record`, or texts with `|` between them. Each
+  takes its own kind alone, but `num` takes an `int` too: `5m` is no `num`, and a time is no
+  `text`. `words` is a list whose elements are all texts, as a command is. One
+  with `=` may be left out, and one whose value after `=` is `none` also takes `none`. In
+  `action main(limit = 5m)` the type is still `text`: write `limit: duration = 5m`.
 - `keep` is for a host that keeps, and is an error elsewhere. Its value is written alone: it
   names no fact and nothing of the file.
 
@@ -408,7 +450,8 @@ example with a record gives what the run is given, each under its name: the argu
 facts, what an action gives, and `event` for a rule. Then it says what must follow: a list is
 the names of the host's actions that are used, in order, and any other value is what the run
 returns. An action of the file is not in that list, and what it uses is. No action is used in
-an example, and no time is waited.
+an example, and no time is waited. Where a parameter or a kept value is called `file`, what
+`file.exists` gives is written whole: `"file.exists": true`.
 
 ```cotl
 # Says whether the folder is a crate.
@@ -426,8 +469,9 @@ example {folder: "/srv/app", proc: {read: "abc"}} gives ["proc.read", "proc.run"
 ## Rules
 
 A rule says what sets it off, when it applies, and what follows. A host that has events lists
-them on its page; what an event carries is read under the name `event`. A file of rules says
-its place in its first line.
+them on its page; what an event carries is read under the name `event`, and the name of the
+event that came as `event_name`, for a rule on several. A file of rules says its place in its
+first line.
 
 ```text
 on EVENT ["ASKED FOR"] [, EVENT ...] [held 2m] [every 15m] [mode restart] [when VALUE] { STEPS }
@@ -441,11 +485,16 @@ on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of 
   steps again for as long as it holds. Both need a `when`.
 - `mode` says what happens when the rule is set off while a run of it goes on: `single` (the
   default: nothing), `restart` (that run is ended and a new one begins), `queue N` (the new
-  run waits its turn, and N may wait), `parallel N` (N go on beside one another).
+  run waits its turn, and N may wait), `parallel N` (N go on beside one another). Past N, the
+  new event is dropped, and those that wait stay. So `queue 1` does the work once more for many
+  events where the run reads anew how things stand; where the newest event itself is wanted,
+  write `restart`.
 - An event that takes an answer names its answers on the host's page. In a rule each is
   written as a function is, `deny("why")`. A rule answers with `=>` or with `return`; a run
   that ends without `return` has answered nothing.
-- Several rules of one event are each set off.
+- Several rules of one event are each set off, in the order of the names of their files and of
+  their lines. A later one does not wait for the end of an earlier one: what must follow one
+  another is one rule.
 
 ```cotl
 place serve lines door

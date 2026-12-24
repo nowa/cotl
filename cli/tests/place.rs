@@ -3,7 +3,11 @@
 //! where the line and the command line do not say the same.
 
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
+
+mod common;
+
+use common::Starts;
 
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
@@ -36,9 +40,7 @@ fn cotl(words: &[&str]) -> Output {
         .args(words)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 fn out(output: &Output) -> String {
@@ -217,7 +219,53 @@ fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
     scratch.file("door.json", DOOR);
     scratch.file("bell.json", BELL);
     scratch.file("quiet.json", QUIET);
+    // A place that mounts what no place of `cotl serve` may.
+    scratch.file(
+        "fails.json",
+        r#"{"place": "fails", "level": 3, "packs": ["out", "script"], "only": ["out.*", "script.fail"]}"#,
+    );
+    // A place whose error names a text with a line feed in it.
+    scratch.file(
+        "torn.json",
+        r#"{"place": "torn", "level": 3, "packs": ["out"], "only": ["out.li\nne"]}"#,
+    );
     for (name, text, findings) in [
+        // What the tool cannot take stands at the part of the line that it is of: a
+        // file at its name, as what it was read as, and anything else at the place.
+        (
+            "same.cotl",
+            "place \"door.json\" pack \"door.json\"\n",
+            vec![
+                "1:7 not_here the file `door.json` cannot be taken as a place: `level` is missing",
+            ],
+        ),
+        (
+            "fails.cotl",
+            "place \"fails.json\" pack \"door.json\"\n",
+            vec![
+                "1:7 not_here the file `fails.json` cannot be taken as a place: the place has more than the place `serve` may have: it mounts `script.fail`",
+            ],
+        ),
+        (
+            "name.cotl",
+            "place serve lines Knock\n",
+            vec![
+                "1:7 not_here --lines Knock: `Knock` is no name of an event: a name is words of small letters, digits and `_`, with dots between them",
+            ],
+        ),
+        (
+            "clock.cotl",
+            "place serve lines clock.tick\n",
+            vec![
+                "1:7 not_here the place `serve`: the packs `clock` and `source` both have `clock.tick`, and the place `serve` mounts both",
+            ],
+        ),
+        // A reason of more than one line is told by its first: a finding is a line.
+        (
+            "torn.cotl",
+            "place \"torn.json\"\n",
+            vec!["1:7 not_here the file `torn.json` cannot be taken as a place: only[0]: `out.li"],
+        ),
         (
             "typo.cotl",
             "place sevre\n",
@@ -309,6 +357,10 @@ fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
         assert_eq!(checked.status.code(), Some(1), "{name}");
         assert_eq!(found(&checked), findings, "{name}: {}", out(&checked));
     }
+    // The finding of a reason of more than one line is one line still.
+    let torn = scratch.file("torn.cotl", "place \"torn.json\"\n");
+    let said = out(&cotl(&["check", &torn]));
+    assert_eq!(said.lines().count(), 2, "{said}");
     // The names that the tool has stand with the finding of one that it has not.
     let typo = scratch.file("typo.cotl", "place sevre\n");
     let json = out(&cotl(&["check", "--json", &typo]));
@@ -391,6 +443,37 @@ fn check_with_fix_reads_the_fixed_text_at_the_place_of_its_line() {
     );
     let text = std::fs::read_to_string(&rules).expect("the file is read");
     assert!(text.contains("when true and true {"), "{text}");
+}
+
+#[test]
+fn check_with_fix_makes_no_file_longer_than_its_place_takes() {
+    let scratch = Scratch::new("fix-most");
+    let fix = |name: &str, most: usize, text: &str| {
+        let place = format!(
+            r#"{{"place": "door", "level": 3, "packs": ["clock"], "limits": {{"file": {most}}}}}"#
+        );
+        let place = scratch.file(&format!("{name}.json"), &place);
+        let file = scratch.file(&format!("{name}.cotl"), text);
+        let ran = cotl(&["check", "--fix", "--place", &place, &file]);
+        let after = std::fs::read_to_string(&file).expect("the file is read");
+        (ran.status.code(), out(&ran), after)
+    };
+    // `and` has one byte more than `&&`: 26 bytes where 26 are taken, and where 25 are.
+    let text = "let a = true && true\n# x\n";
+    assert_eq!(text.len(), 25);
+    let (status, told, after) = fix("fits", 26, text);
+    assert_eq!((status, after.len()), (Some(0), 26), "{told}");
+    let (status, told, after) = fix("over", 25, text);
+    assert_eq!((status, after.as_str()), (Some(1), text), "{told}");
+    assert!(
+        told.contains(":1:14: error syntax: `&&` is `and`"),
+        "{told}"
+    );
+    // A place that takes more than a file has elsewhere: the fix is put in there.
+    let long = format!("{text}{}", "# a line\n".repeat(120_000));
+    assert!(long.len() > cotl_core::FILE_LIMIT);
+    let (status, told, after) = fix("long", 2 << 20, &long);
+    assert_eq!((status, after.len()), (Some(0), long.len() + 1), "{told}");
 }
 
 #[test]

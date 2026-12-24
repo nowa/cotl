@@ -12,58 +12,58 @@ let e = not not a
 
 (file
   (let
-    (word)
-    (sum
-      (sum
-        (number)
-        (product
-          (number)
-          (number)))
-      (product
-        (product
-          (number)
-          (number))
-        (number))))
+    name: (word)
+    value: (sum
+      left: (sum
+        left: (number)
+        right: (product
+          left: (number)
+          right: (number)))
+      right: (product
+        left: (product
+          left: (number)
+          right: (number))
+        right: (number))))
   (let
-    (word)
-    (or
-      (name
+    name: (word)
+    value: (or
+      left: (name
         (word))
-      (and
-        (name
+      right: (and
+        left: (name
           (word))
-        (not
+        right: (not
           (test
-            (name
+            left: (name
               (word))
-            (name
+            right: (name
               (word)))))))
   (let
-    (word)
-    (default
-      (default
-        (name
+    name: (word)
+    value: (default
+      left: (default
+        left: (name
           (word))
-        (name
+        right: (name
           (word)))
-      (name
+      right: (name
         (word))))
   (let
-    (word)
-    (product
-      (negative
+    name: (word)
+    value: (product
+      left: (negative
         (index
-          (name
+          base: (name
             (word)
             (word))
-          (number)))
-      (round
-        (sum
-          (number)
-          (number)))))
+          key: (number)))
+      right: (round
+        value: (sum
+          left: (number)
+          right: (number)))))
   (let
-    (word)
-    (not
+    name: (word)
+    value: (not
       (not
         (name
           (word))))))
@@ -79,57 +79,57 @@ let b = [x in xs, x not in xs, s starts "a", s ends "b", s matches re"c"]
 
 (file
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (test
-        (name
+        left: (name
           (word))
-        (number))
+        right: (number))
       (test
-        (name
+        left: (name
           (word))
-        (number))
+        right: (number))
       (test
-        (name
+        left: (name
           (word))
-        (number))
+        right: (number))
       (test
-        (name
+        left: (name
           (word))
-        (number))
+        right: (number))
       (test
-        (name
+        left: (name
           (word))
-        (number))
+        right: (number))
       (test
-        (name
+        left: (name
           (word))
-        (number))))
+        right: (number))))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (test
-        (name
+        left: (name
           (word))
-        (name
+        right: (name
           (word)))
       (test
-        (name
+        left: (name
           (word))
-        (name
+        right: (name
           (word)))
       (test
-        (name
+        left: (name
           (word))
-        (text))
+        right: (text))
       (test
-        (name
+        left: (name
           (word))
-        (text))
+        right: (text))
       (test
-        (name
+        left: (name
           (word))
-        (pattern
+        right: (pattern
           (pattern_text))))))
 
 ==================
@@ -145,50 +145,50 @@ let d = [if x then 1 else 2, 3]
 
 (file
   (let
-    (word)
-    (conditional
-      (name
+    name: (word)
+    value: (conditional
+      test: (name
         (word))
-      (number)
-      (number)))
+      then: (number)
+      else: (number)))
   (let
-    (word)
-    (conditional
-      (name
+    name: (word)
+    value: (conditional
+      test: (name
         (word))
-      (number)
-      (conditional
-        (name
+      then: (number)
+      else: (conditional
+        test: (name
           (word))
-        (number)
-        (number))))
+        then: (number)
+        else: (number))))
   (let
-    (word)
-    (conditional
-      (conditional
-        (name
+    name: (word)
+    value: (conditional
+      test: (conditional
+        test: (name
           (word))
-        (name
+        then: (name
           (word))
-        (name
+        else: (name
           (word)))
-      (conditional
-        (name
+      then: (conditional
+        test: (name
           (word))
-        (name
+        then: (name
           (word))
-        (name
+        else: (name
           (word)))
-      (name
+      else: (name
         (word))))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (conditional
-        (name
+        test: (name
           (word))
-        (number)
-        (number))
+        then: (number)
+        else: (number))
       (number))))
 
 ==================
@@ -209,76 +209,76 @@ let i = (a).b
 
 (file
   (let
-    (word)
-    (name
+    name: (word)
+    value: (name
       (word)
       (word)))
   (let
-    (word)
-    (index
-      (name
+    name: (word)
+    value: (index
+      base: (name
         (word))
-      (number)))
+      key: (number)))
   (let
-    (word)
-    (field_access
-      (index
-        (field_access
-          (index
-            (name
+    name: (word)
+    value: (field_access
+      base: (index
+        base: (field_access
+          base: (index
+            base: (name
               (word))
-            (number))
-          (word))
-        (number))
-      (word)))
+            key: (number))
+          field: (word))
+        key: (number))
+      field: (word)))
   (let
-    (word)
-    (index
-      (name
+    name: (word)
+    value: (index
+      base: (name
         (word)
         (word))
-      (sum
-        (name
+      key: (sum
+        left: (name
           (word))
-        (number))))
+        right: (number))))
   (let
-    (word)
-    (field_access
-      (text)
-      (word)))
+    name: (word)
+    value: (field_access
+      base: (text)
+      field: (word)))
   (let
-    (word)
-    (index
-      (list
+    name: (word)
+    value: (index
+      base: (list
         (number)
         (number))
-      (number)))
+      key: (number)))
   (let
-    (word)
-    (field_access
-      (record
+    name: (word)
+    value: (field_access
+      base: (record
         (field
-          (word)
-          (number)))
-      (word)))
+          key: (word)
+          value: (number)))
+      field: (word)))
   (let
-    (word)
-    (index
-      (field_access
-        (function_call
-          (name
+    name: (word)
+    value: (index
+      base: (field_access
+        base: (function_call
+          function: (name
             (word))
           (name
             (word)))
-        (word))
-      (number)))
+        field: (word))
+      key: (number)))
   (let
-    (word)
-    (field_access
-      (round
-        (name
+    name: (word)
+    value: (field_access
+      base: (round
+        value: (name
           (word)))
-      (word))))
+      field: (word))))
 
 ==================
 Functions that are used
@@ -296,75 +296,75 @@ let g = f(g(h(1)), i())
 
 (file
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (name
         (word))))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word)
         (word))
       (number)))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (name
         (word))
       (argument
-        (word)
-        (text))))
+        name: (word)
+        value: (text))))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (name
         (word))
       (argument
-        (word)
-        (function_given
-          (word)
-          (name
+        name: (word)
+        value: (function_given
+          name: (word)
+          value: (name
             (word)
             (word))))))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (name
         (word))
       (function_given
-        (word)
-        (test
-          (name
+        name: (word)
+        value: (test
+          left: (name
             (word))
-          (number)))))
+          right: (number)))))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))))
   (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (function_call
-        (name
+        function: (name
           (word))
         (function_call
-          (name
+          function: (name
             (word))
           (number)))
       (function_call
-        (name
+        function: (name
           (word))))))
 
 ==================
@@ -381,51 +381,51 @@ let e = [[y for y in x] for x in xs]
 
 (file
   (let
-    (word)
-    (list))
+    name: (word)
+    value: (list))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (number)
       (text)
       (list
         (number))))
   (let
-    (word)
-    (built_list
-      (product
-        (name
+    name: (word)
+    value: (built_list
+      value: (product
+        left: (name
           (word))
-        (number))
-      (word)
-      (name
+        right: (number))
+      name: (word)
+      list: (name
         (word))))
   (let
-    (word)
-    (built_list
-      (name
+    name: (word)
+    value: (built_list
+      value: (name
         (word))
-      (word)
-      (name
+      name: (word)
+      list: (name
         (word))
       (where
         (test
-          (name
+          left: (name
             (word))
-          (number)))
+          right: (number)))
       (take
         (number))))
   (let
-    (word)
-    (built_list
-      (built_list
-        (name
+    name: (word)
+    value: (built_list
+      value: (built_list
+        value: (name
           (word))
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word)))
-      (word)
-      (name
+      name: (word)
+      list: (name
         (word)))))
 
 ==================
@@ -440,37 +440,84 @@ let c = {inner: {list: [1], more: {}}}
 
 (file
   (let
-    (word)
-    (record))
+    name: (word)
+    value: (record))
   (let
-    (word)
-    (record
+    name: (word)
+    value: (record
       (field
-        (word)
-        (text))
+        key: (word)
+        value: (text))
       (field
-        (text)
-        (number))
+        key: (text)
+        value: (number))
       (field
-        (name
+        key: (name
           (word))
-        (number))
+        value: (number))
       (field
-        (word)
-        (number))))
+        key: (word)
+        value: (number))))
   (let
-    (word)
-    (record
+    name: (word)
+    value: (record
       (field
-        (word)
-        (record
+        key: (word)
+        value: (record
           (field
-            (word)
-            (list
+            key: (word)
+            value: (list
               (number)))
           (field
-            (word)
-            (record)))))))
+            key: (word)
+            value: (record)))))))
+
+==================
+Records that are built
+==================
+
+let a = {(p.id): p for p in ps}
+let b = {(f"{x}"): {(y): x for y in ys} for x in xs where x > 1 take 3}
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (built_record
+      key: (name
+        (word)
+        (word))
+      value: (name
+        (word))
+      name: (word)
+      list: (name
+        (word))))
+  (let
+    name: (word)
+    value: (built_record
+      key: (text_with_values
+        (value_in_text
+          (name
+            (word))))
+      value: (built_record
+        key: (name
+          (word))
+        value: (name
+          (word))
+        name: (word)
+        list: (name
+          (word)))
+      name: (word)
+      list: (name
+        (word))
+      (where
+        (test
+          left: (name
+            (word))
+          right: (number)))
+      (take
+        (number)))))
 
 ==================
 Round brackets
@@ -485,32 +532,32 @@ let d = ((x))
 
 (file
   (let
-    (word)
-    (round
-      (number)))
+    name: (word)
+    value: (round
+      value: (number)))
   (let
-    (word)
-    (product
-      (round
-        (sum
-          (number)
-          (number)))
-      (number)))
+    name: (word)
+    value: (product
+      left: (round
+        value: (sum
+          left: (number)
+          right: (number)))
+      right: (number)))
   (let
-    (word)
-    (round
+    name: (word)
+    value: (round
       (let
-        (word)
-        (number))
-      (sum
-        (name
+        name: (word)
+        value: (number))
+      value: (sum
+        left: (name
           (word))
-        (number))))
+        right: (number))))
   (let
-    (word)
-    (round
-      (round
-        (name
+    name: (word)
+    value: (round
+      value: (round
+        value: (name
           (word))))))
 
 ==================
@@ -523,8 +570,8 @@ let a = [true, false, none]
 
 (file
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (true)
       (false)
       (none))))

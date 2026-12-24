@@ -11,7 +11,7 @@ by side.
    the fixes of the errors into the file.
 3. `cotl effects new.cotl` lists what it may start, write and remove. Hold that against what
    the old script does.
-4. `cotl run --dry new.cotl WORDS` prints each call that a run would make, and starts nothing.
+4. `cotl run --dry-run new.cotl WORDS` prints each call that a run would make, and starts nothing.
    An action gives `none` there, so a step that uses what one gave may fail: say the value,
    as `--assume 'file.temp="/tmp/x"'` and `--assume 'proc.read="v1.2"'` before the file.
 5. Run both where it is safe to, and compare what they print and their statuses.
@@ -44,6 +44,10 @@ by side.
 | `cmd1 \| cmd2` | `proc.run ["cmd1"] pipe=[["cmd2"]]`, or the functions of the language on a text that was read |
 | `cmd > file`, `cmd >> file` | `to=log`; `to=log append=true` |
 | `cmd > /dev/null 2>&1`, `cmd 2>&1` | `output="drop" errors="drop"`; `errors="output"` |
+| `cmd < file`, `cmd 2> file` | `from=log`; `errors_to=log` |
+| `out=$(cmd 2> err)`, and then `$?` and `$(cat err)` | `proc.run cmd output="keep" errors="keep" ok=[0, 1] as done`, and then `done.exit_status`, `done.output` and `done.errors` |
+| `env -i A=1 cmd` | `env={A: "1"} inherit_env=false` |
+| `coproc`, `mkfifo` to talk with a program | `proc.start cmd output="read" input_open=true as p`, then `proc.write p text=t` and `for line in proc.lines(p) { }` |
 | `cmd1 2>&1 \| cmd2` | `proc.run ["cmd1"] pipe=[["cmd2"]] errors="pipe"`: the errors of each program before the last go into the program after it, with its output |
 | `cmd <<< "$text"`, a here-document | `input=t`, with a text that goes over lines. The shell adds a line end to both, and this adds none: `input=t + "\n"` |
 | `trap 'rm -rf "$tmp"' EXIT`, `mktemp -d` | `file.temp dir=true as tmp`, which is removed with the run; `defer { }` for the rest |
@@ -54,7 +58,7 @@ by side.
 | `sleep 5` | `wait 5s` |
 | `set -x` | `cotl run --trace` |
 | `$1`, `getopts`, `shift` | The parameters of `main` |
-| `"$@"` handed on to a program | A parameter that is a list takes the words, and the command is `cmd + xs`. The words that begin with a dash are written after a word of two dashes, which is not handed on |
+| `"$@"` handed on to a program, `*args` and `+args` of a justfile | `action main(xs: words = []) { proc.run ["cmd"] + xs }`: a last parameter of type `words` takes every word that is left as it is, those that begin with a dash among them. `action main(xs: words) { proc.run ["cmd"] + xs }` takes one word at the least |
 | `exec cmd` | `proc.run cmd` as the last step: a step that fails ends the script with the status of its program |
 | `for f in *.md` | `for f in file.glob("*.md") { }` |
 | `export NAME=value` | A record with a name, given as `env=vars` to the calls that need it |
@@ -156,6 +160,9 @@ action serve(port: int = 8000) {
 | In Python | Here |
 |---|---|
 | `subprocess.run([…], check=True)`, `subprocess.check_output([…])` | `proc.run cmd`, `proc.read cmd as t2` |
+| `subprocess.run([…], capture_output=True)` | `proc.run cmd output="keep" errors="keep" as done`, with `ok=[0, 1]` where a status is no failure |
+| `Popen(…, stdin=PIPE)`, `p.stdin.write(t)`, `p.stdin.close()` | `proc.start cmd input_open=true as p`, `proc.write p text=t`, `proc.write p close=true` |
+| `[sys.executable, other]` | `[script.tool, "run", a]` |
 | `argparse`, `sys.argv` | The parameters of `main` |
 | `try:` with `except:`, and `finally:` | `else { }` after the step, where `failed` is the failure; `defer { }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
@@ -178,6 +185,9 @@ action serve(port: int = 8000) {
 | `time.sleep(5)` | `wait 5s` |
 | `x if c else y`, `None`, `x is None` | `if n > 0 then a else b`, `none`, `a == none` |
 | `[f(x) for x in xs if c]` | `[upper(x) for x in xs where x != ""]` |
+| `{x.id: x for x in xs}`, `dict(zip(files, xs))`, `{**d, **p}` | `{(x.id): x for x in xs}`, `{(files[i]): xs[i] for i in range(len(files))}`, `merge(d, with=p)` |
+| `f"{x:.2f}"`, `f"{n:03}"`, `f"{n:x}"` | `text(n, digits=2)`, `text(n, whole=3)`, `text(n, 16)` |
+| `s.ljust(20)`, `s.rjust(6)` | `pad(t, 20)`, `pad(t, 6, left=true)` |
 | `any(…)`, `all(…)`, `sum(1 for …)`, `next(…)` | `any x in xs where x == a`, `all x in xs where x != a`, `count x in xs where x == a`, `first x in xs where x == a` |
 | `",".join(xs)`, `s.split(",")`, `s.strip()` | `join(xs, ",")`, `split(t, ",")`, `trim(t)` |
 | `re.search(r"\d+", s)`, `re.sub` | `re.find(t, re"\d+")`, `re.replace(t, re"\d+", "n")` |

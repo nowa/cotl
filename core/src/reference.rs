@@ -94,6 +94,20 @@ fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
     crate::failure::wrong_kind(given, message)
 }
 
+/// The name of a field, where a key in round brackets gives one: a text.
+fn key_of(key: Value) -> Fallible<Text> {
+    match key {
+        Value::Text(key) => Ok(key),
+        other => Err(wrong_kind(
+            &[&other],
+            format!(
+                "a key in round brackets is a text, and this is {}",
+                other.kind().with_article()
+            ),
+        )),
+    }
+}
+
 impl Reference<'_> {
     /// Computes a value in slots of its own.
     pub(crate) fn row(&mut self, row: &Row) -> Fallible<Value> {
@@ -252,8 +266,9 @@ impl Reference<'_> {
         for param in params {
             let value = match (args.get(&param.name), &param.default) {
                 (Some(value), _) => {
-                    self.fits(name, param, value)?;
-                    value.clone()
+                    let value = fits::from_host(param.schema.as_ref(), value);
+                    self.fits(name, param, &value)?;
+                    value
                 }
                 (None, Some(default)) => {
                     let value = self.row(default)?;
@@ -271,15 +286,12 @@ impl Reference<'_> {
     }
 
     /// Whether a parameter of a head takes a value.
-    pub(crate) fn fits(&self, name: &str, param: &Param, value: &Value) -> Fallible<()> {
+    pub(crate) fn fits(&mut self, name: &str, param: &Param, value: &Value) -> Fallible<()> {
         let Some(schema) = &param.schema else {
             return Ok(());
         };
         let what = format!("`{}` of `{name}`", param.name.as_str());
-        match fits::refuses(schema, value, &what) {
-            Some(why) => Err(fits::bad_arguments(why)),
-            None => Ok(()),
-        }
+        fits::held(schema, value, &what, self.work)
     }
 
     /// What an action of a pack is given: its arguments by their names. Arguments that
@@ -429,6 +441,11 @@ impl Reference<'_> {
                 known.admits(value),
                 "the node {at} was worked out as {known:?}, and gave {value:?}"
             );
+            let ahead = self.form.ahead[at as usize];
+            assert!(
+                ahead.has(value.kind()),
+                "the node {at} was said to give {ahead:?}, and gave {value:?}"
+            );
         }
     }
 
@@ -529,7 +546,7 @@ impl Reference<'_> {
                         ),
                     ));
                 };
-                self.work.through_text(stars.bytes())?;
+                self.work.through_text(stars.len())?;
                 Ok(Value::bool(ops::matches_stars(
                     &left,
                     &Stars::new(stars.as_str()),
@@ -555,18 +572,7 @@ impl Reference<'_> {
                 for (key, value) in fields {
                     let key = match key {
                         FieldKey::Name(name) => name.clone(),
-                        FieldKey::Computed(key) => match self.value(*key, slots)? {
-                            Value::Text(key) => key,
-                            other => {
-                                return Err(wrong_kind(
-                                    &[&other],
-                                    format!(
-                                        "a key in round brackets is a text, and this is {}",
-                                        other.kind().with_article()
-                                    ),
-                                ));
-                            }
-                        },
+                        FieldKey::Computed(key) => key_of(self.value(*key, slots)?)?,
                     };
                     record.set(key, self.value(*value, slots)?);
                 }
@@ -619,6 +625,7 @@ impl Reference<'_> {
                 }
             }
             Node::Build {
+                key,
                 value,
                 slot,
                 list,
@@ -642,10 +649,14 @@ impl Reference<'_> {
                         }
                     },
                 };
-                let mut built = Vec::new();
-                for element in ops::elements(&list, "a list that is built")? {
+                let (mut built, mut record, mut taken) = (Vec::new(), Record::default(), 0);
+                let what = match key {
+                    Some(_) => "a record that is built",
+                    None => "a list that is built",
+                };
+                for element in ops::elements(&list, what)? {
                     // The elements after the last that is taken are not looked at.
-                    if take.is_some_and(|take| built.len() as i64 >= take) {
+                    if take.is_some_and(|take| taken >= take) {
                         break;
                     }
                     self.work.count(1)?;
@@ -654,12 +665,22 @@ impl Reference<'_> {
                         Some(filter) => self.value(*filter, slots)?.holds(),
                         None => true,
                     };
-                    if holds {
+                    if !holds {
+                        continue;
+                    }
+                    taken += 1;
+                    if let Some(key) = key {
+                        let key = key_of(self.value(*key, slots)?)?;
+                        record.set(key, self.value(*value, slots)?);
+                    } else {
                         self.work.list_fits(built.len() + 1)?;
                         built.push(self.value(*value, slots)?);
                     }
                 }
-                Ok(Value::list(built))
+                Ok(match key {
+                    Some(_) => Value::Record(record),
+                    None => Value::list(built),
+                })
             }
             Node::Call { function, args, by } => {
                 let function = &FUNCTIONS[*function as usize];

@@ -45,7 +45,7 @@ description: "从一万余份真实配置与脚本的实测出发，解析 cotl 
 |---|---|---|---|
 | **Level 1** | 纯表达式、有界列表推导、非递归 `fn` | **绝对零副作用（`E = ∅`）+ 步数有界亚微秒级必停** | `cotty` 按键热路径 `when` 条件、权限策略判定、纯声明式视图函数 |
 | **Level 2** | Level 1 + 宿主 `action` 调用、有限列表 `for`、`retry`、`defer`、`on` 规则（**禁 `while`、无界流与递归**） | **依据 Meyer–Ritchie（1967）有界循环定理，每次触发从语法形态上必然终止**；可选 `keeps` 支持等待态跨重启落盘续跑 | `cotl serve` 常驻日志/定时/Webhook 守护、`cotty` 交互式多步动作与跨会话事件规则 |
-| **Level 3** | Level 2 + `while`、流式逐行读取（`file.lines` / `proc.lines` / `script.lines`）、递归、多核并行 `parallel N` | **运行前全文件静态查错 + 内联 `example` 自动验算 + `cotl effects` 副作用清单 + `--dry --assume` 零副作用空跑** | `cotl run` 日常工程脚本与项目多子命令任务集 |
+| **Level 3** | Level 2 + `while`、流式逐行读取（`file.lines` / `proc.lines` / `script.lines`）、递归、多核并行 `parallel N` | **运行前全文件静态查错 + 内联 `example` 自动验算 + `cotl effects` 副作用清单 + `--dry-run --assume` 零副作用空跑** | `cotl run` 日常工程脚本与项目多子命令任务集 |
 
 ### 3. 时间归宿主所有：代数化的持久等待续体（`keeps`）
 
@@ -58,7 +58,7 @@ description: "从一万余份真实配置与脚本的实测出发，解析 cotl 
 | 运行前全文件语法与名称静态检查 | 仅键名结构 | 支持 | 不支持（逐行边解释边跑） | 需外部 Linter | **原生内置（`cotl check --fix`）** |
 | 语言级结构性必然终止保证 | 平凡成立 | 支持 | 不支持 | 不支持 | **Level 1 与 Level 2 严格保证** |
 | 运行前静态列出全部外部副作用 | 不适用 | 不支持 | 不支持 | 不支持 | **原生内置（`cotl effects`）** |
-| 注入假设值的零副作用空跑预演 | 不适用 | 不支持 | 靠手写 `$DRY_RUN` | 靠手写 Mock | **原生内置（`--dry --assume`、`cotl try`）** |
+| 注入假设值的零副作用空跑预演 | 不适用 | 不支持 | 靠手写 `$DRY_RUN` | 靠手写 Mock | **原生内置（`--dry-run --assume`、`cotl try`）** |
 | 免除空格拆词与 Shell 引号注入陷阱 | 是 | 是 | 否（高频故障源） | 禁 `shell=True` 时 | **原生免疫（含 `shell_placeholder` 拦截）** |
 | 由入口签名自动生成 CLI 解析与 `--help` | 不支持 | 不支持 | 手写 `getopts` | 需 `argparse` 样板 | **原生内置（`action main(...)`）** |
 | 等待中途宿主重启后自动恢复续跑 | 不支持 | 不支持 | 不支持 | 不支持 | **原生内置（`keeps` / `--state`）** |

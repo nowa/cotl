@@ -76,7 +76,7 @@ Crucially, **Level 3 still preserves `Value ∩ Step = ∅` and literal action n
 
 | Task | Best choice | Why |
 |---|---|---|
-| Build, release, backup, CI, and migration scripts (`10–400` lines) | **`cotl run` (Level 3)** | Typed CLI flags, no quoting bugs, automatic cleanup, `cotl effects` audit, `--dry` simulation. |
+| Build, release, backup, CI, and migration scripts (`10–400` lines) | **`cotl run` (Level 3)** | Typed CLI flags, no quoting bugs, automatic cleanup, `cotl effects` audit, `--dry-run` simulation. |
 | Multi-command repository task runner | **`cotl run tasks.cotl` (Level 3)** | Replaces `justfile` / `Makefile` shell recipes with checked cross-platform steps and `parallel N`. |
 | Local log watcher, cron automation, or lightweight webhook responder | **`cotl serve` (Level 2 + `keeps`)** | Guaranteed per-event termination, `held`/`mode` concurrency control, survives daemon restarts. |
 | App configuration, plugin hooks, policy predicates, and agent guardrails | **Embedded `cotl` (Levels 1 & 2)** | Replaces embedded Lua and YAML templates with ~38ns evaluation, zero-`unsafe` sandboxing, guaranteed halting, and static `cotl effects` manifests. |

@@ -1,13 +1,34 @@
 //! The tool as a person starts it: its commands, what they print, and how they end.
 
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+
+mod common;
+
+use common::{Starts, unread};
 
 fn cotl(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cotl"))
         .args(arguments)
-        .output()
-        .expect("the tool starts")
+        .ended()
+}
+
+/// The tool with its words and with a text to read, where nothing reads its
+/// standard error: how it ended, and what it printed.
+fn unheard(arguments: &[&str], read: &str) -> Output {
+    let mut tool = Command::new(env!("CARGO_BIN_EXE_cotl"))
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(unread())
+        .started();
+    let mut input = tool.stdin.take().expect("a pipe");
+    // A command that reads nothing may have ended: what is written then goes
+    // nowhere, and the test asks for the end of the tool alone.
+    let _ = input.write_all(read.as_bytes());
+    drop(input);
+    tool.ended()
 }
 
 fn out(output: &Output) -> String {
@@ -65,6 +86,16 @@ fn describe_place_prints_the_place_of_cotl_run() {
         told.contains("\nfact env(name) gives a text or none\n"),
         "{told}"
     );
+    // The head of a place says where the steps and the functions of the language are.
+    for place in ["run", "serve"] {
+        let told = out(&cotl(&["describe", "place", place]));
+        let head = told.split("\n\n").next().expect("a head");
+        let last = head.lines().next_back().expect("a last line");
+        assert!(
+            last.contains("`wait 5s`") && last.ends_with("`cotl guide language`"),
+            "{head}"
+        );
+    }
 }
 
 #[test]
@@ -150,10 +181,10 @@ fn describe_prints_the_language_and_its_functions() {
         "{all}"
     );
     // The line of the tool, one for each function, and the summary.
-    assert_eq!(all.lines().count(), 1 + 51 + 1);
+    assert_eq!(all.lines().count(), 1 + 56 + 1);
     assert_eq!(
         all.lines().last(),
-        Some(r#"{"kind": "summary", "functions": 51}"#)
+        Some(r#"{"kind": "summary", "functions": 56}"#)
     );
     // The version of the tool, by a word and by an option.
     for word in ["version", "--version", "-V"] {
@@ -224,6 +255,26 @@ fn check_with_fix_puts_in_the_fixes_of_errors_and_reads_again() {
     // The file is loaded now, and a second time changes nothing.
     let again = cotl(&["check", "--fix", file.path()]);
     assert_eq!(out(&again), "ok: 1 file\n");
+}
+
+#[test]
+fn check_with_fix_says_as_json_which_fixes_it_put_in() {
+    let file = Scratch::new(
+        "fixed.cotl",
+        "action main() {\n  if true && false {\n    out.print \"x\"\n  }\n}\n",
+    );
+    let fixed = cotl(&["check", "--json", "--fix", file.path()]);
+    assert_eq!(fixed.status.code(), Some(0), "{}", out(&fixed));
+    let path = file.path();
+    assert_eq!(
+        out(&fixed),
+        format!(
+            "{{\"kind\": \"finding\", \"file\": \"{path}\", \"line\": 2, \"column\": 11, \
+             \"end_line\": 2, \"end_column\": 13, \"level\": \"error\", \"code\": \"syntax\", \
+             \"message\": \"`&&` is `and`\", \"fix\": \"and\", \"fixed\": true}}\n\
+             {{\"kind\": \"summary\", \"files\": 1, \"errors\": 0, \"warnings\": 0, \"fixed\": 1}}\n"
+        )
+    );
 }
 
 #[test]
@@ -380,13 +431,36 @@ fn check_with_fix_keeps_the_permissions_of_a_file_and_follows_a_link() {
 
 #[test]
 fn check_with_fix_says_why_a_file_is_not_written() {
-    let missing = cotl(&["check", "--fix", "/nowhere/at/all.cotl"]);
+    // A file that is not there is not read: the tool says what the system said.
+    let nowhere = "/nowhere/at/all.cotl";
+    let no_file = std::fs::read(nowhere).expect_err("no file of that name is there");
+    let missing = cotl(&["check", "--fix", nowhere]);
     assert_eq!(missing.status.code(), Some(2));
-    assert!(
-        err(&missing).starts_with("cotl: /nowhere/at/all.cotl: "),
-        "{}",
-        err(&missing)
+    assert_eq!(out(&missing), "");
+    assert_eq!(err(&missing), format!("cotl: {nowhere}: {no_file}\n"));
+    // A pipe with a name is read as a file is, and nothing takes its name: its fix
+    // is found and is not written.
+    let pipe = Scratch::new("pipe.cotl", "");
+    std::fs::remove_file(pipe.path()).expect("the file is removed");
+    let made = Command::new("mkfifo").arg(pipe.path()).status();
+    assert!(made.expect("mkfifo starts").success());
+    let writer = {
+        let path = pipe.path().to_owned();
+        std::thread::spawn(move || std::fs::write(path, HABITS).expect("the pipe is written"))
+    };
+    let checked = cotl(&["check", "--fix", pipe.path()]);
+    writer.join().expect("the writer ends");
+    assert_eq!(checked.status.code(), Some(2));
+    assert_eq!(out(&checked), "");
+    assert_eq!(
+        err(&checked),
+        format!(
+            "cotl: {}: it is no plain file, and is not written\n",
+            pipe.path()
+        )
     );
+    let kind = std::fs::symlink_metadata(pipe.path()).expect("the pipe is there");
+    assert!(!kind.file_type().is_file());
 }
 
 #[test]
@@ -519,11 +593,60 @@ fn the_usage_is_an_error_without_a_word_and_the_answer_to_help() {
     assert_eq!(out(&none), "");
 }
 
+/// Where the standard error cannot be written, as with a reader that has gone away,
+/// the tool ends with the status that it ends with where it is heard. A macro of the
+/// standard library that prints there ends a program with a panic, whose status
+/// is 101.
+#[test]
+fn a_standard_error_that_nothing_reads_changes_no_status() {
+    // The usage, for no word at all.
+    assert_eq!(unheard(&[], "").status.code(), Some(2));
+    // A file that is not there, for `cotl check` and among the files of `cotl fmt`.
+    let none = "/no/such/file.cotl";
+    assert_eq!(unheard(&["check", none], "").status.code(), Some(2));
+    assert_eq!(unheard(&["fmt", none], "").status.code(), Some(2));
+    // A text that is not in the layout, and one that the layout does not read.
+    let loose = "action main() {\nout.print \"x\"\n}\n";
+    let checked = unheard(&["fmt", "--check", "-"], loose);
+    assert_eq!(checked.status.code(), Some(1));
+    let wrong = unheard(&["fmt", "-"], "action main( {\n");
+    assert_eq!(wrong.status.code(), Some(2));
+    // The server passes over a header without a length, and ends at `exit`.
+    let exit = r#"{"jsonrpc":"2.0","method":"exit"}"#;
+    let said = format!("Foo: 1\r\n\r\nContent-Length: {}\r\n\r\n{exit}", exit.len());
+    assert_eq!(unheard(&["lsp"], &said).status.code(), Some(1));
+    // It drops a message of more than it reads, and reads on.
+    let long = usize::try_from(cotl_lsp::MOST).expect("a length of this machine") + 1;
+    let said = format!(
+        "Content-Length: {long}\r\n\r\n{}Content-Length: {}\r\n\r\n{exit}",
+        " ".repeat(long),
+        exit.len()
+    );
+    assert_eq!(unheard(&["lsp"], &said).status.code(), Some(1));
+    // A standard output that cannot be written is said on the standard error. The
+    // device that takes nothing is one of Linux.
+    #[cfg(target_os = "linux")]
+    {
+        let full = std::fs::File::options()
+            .write(true)
+            .open("/dev/full")
+            .expect("the device is there");
+        let ended = Command::new(env!("CARGO_BIN_EXE_cotl"))
+            .arg("describe")
+            .stdin(Stdio::null())
+            .stdout(full)
+            .stderr(unread())
+            .started()
+            .ended();
+        assert_eq!(ended.status.code(), Some(2));
+    }
+}
+
 /// An `--assume` is given once for a name, and its value is written as a file writes
 /// one: a word without quotes is no text, and the tool says how a text is written.
 #[test]
 fn an_assume_is_given_once_and_says_how_a_text_is_written() {
-    for command in [&["try"][..], &["run", "--dry"][..]] {
+    for command in [&["try"][..], &["run", "--dry-run"][..]] {
         let said = format!("cotl {}: ", command[0]);
         let twice = [
             command,
@@ -560,4 +683,90 @@ fn an_assume_is_given_once_and_says_how_a_text_is_written() {
         let first = err(&ended).lines().next().unwrap_or_default().to_owned();
         assert!(!first.contains("VALUE is written"), "{first}");
     }
+}
+
+/// `describe` prints one entry of a place by its name, or each of a kind, and takes the
+/// place and the packs of `check`.
+#[test]
+fn describe_prints_the_entries_of_a_place() {
+    let stat = out(&cotl(&["describe", "fact", "file.stat"]));
+    assert!(stat.starts_with("fact file.stat(path, "), "{stat}");
+    assert!(!stat.contains("\n\n"), "{stat}");
+    let json = out(&cotl(&["describe", "--json", "fact", "file.stat"]));
+    let lines: Vec<&str> = json.lines().collect();
+    assert!(
+        lines[0].starts_with(r#"{"kind": "fact", "pack": "#)
+            && lines[0].contains(r#""name": "file.stat""#),
+        "{json}"
+    );
+    assert_eq!(lines[1..], [r#"{"kind": "summary", "facts": 1}"#]);
+    // Each of a kind, as the whole place lists them.
+    let whole = out(&cotl(&["describe", "--json", "place", "serve"]));
+    for kind in ["fact", "action", "event"] {
+        let own = out(&cotl(&["describe", "--json", kind, "--place", "serve"]));
+        let head = format!("{{\"kind\": \"{kind}\"");
+        let of_whole: Vec<&str> = whole
+            .lines()
+            .filter(|line| line.starts_with(&head))
+            .collect();
+        let own: Vec<&str> = own.lines().collect();
+        assert_eq!(own[..own.len() - 1], of_whole, "{kind}");
+        assert!(!of_whole.is_empty(), "{kind}");
+    }
+    let none = out(&cotl(&["describe", "event"]));
+    assert_eq!(none, "the place `run` has no event\n");
+
+    // What is not there ends with 2, and says where it is.
+    for (words, says) in [
+        (
+            ["fact", "file.sta"],
+            "cotl: the place `run` has no fact `file.sta`\n    nearest: file.stat",
+        ),
+        (
+            ["fact", "file.write"],
+            "cotl: the place `run` has no fact `file.write`\n    it is there: `cotl describe action file.write`",
+        ),
+        (
+            ["action", "upper"],
+            "cotl: the place `run` has no action `upper`\n    it is a function: `cotl describe function upper`",
+        ),
+    ] {
+        let ended = cotl(&["describe", words[0], words[1]]);
+        assert_eq!(ended.status.code(), Some(2));
+        assert!(err(&ended).starts_with(says), "{}", err(&ended));
+    }
+
+    // A pack of one's own, and a place of one's own.
+    let pack = Scratch::new(
+        "desk.json",
+        r#"{"pack": "desk", "version": 1,
+            "actions": [{"name": "desk.ring", "description": "Rings."}],
+            "events": [{"name": "desk.rang", "fields": {"type": "object", "properties": {"times": {"type": "integer"}}}}]}"#,
+    );
+    let ring = cotl(&["describe", "action", "desk.ring", "--pack", pack.path()]);
+    assert!(
+        out(&ring).starts_with("action desk.ring\n"),
+        "{}",
+        out(&ring)
+    );
+    let place = out(&cotl(&["describe", "place", "--pack", pack.path()]));
+    assert!(place.contains("\nevent desk.rang"), "{place}");
+    let named = out(&cotl(&["describe", "place", "--place", "serve"]));
+    assert_eq!(named, out(&cotl(&["describe", "place", "serve"])));
+
+    for wrong in [
+        &["describe", "place", "run", "--place", "serve"][..],
+        &["describe", "--place", "serve"],
+        &["describe", "function", "len", "--pack", pack.path()],
+        &["describe", "fact", "a", "b"],
+        &["describe", "fact", "env", "--pack", "/nowhere.json"],
+        &["describe", "nothing"],
+    ] {
+        assert_eq!(cotl(wrong).status.code(), Some(2), "{wrong:?}");
+    }
+    let twice = err(&cotl(&["describe", "place", "run", "--place", "serve"]));
+    assert!(
+        twice.contains("the place is given by its name and by --place"),
+        "{twice}"
+    );
 }

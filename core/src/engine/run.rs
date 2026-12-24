@@ -869,11 +869,11 @@ impl Doing<'_> {
         // operations compare them.
         let tells = match (ins.op, x, y) {
             (Op::Equal, Value::Text(x), Value::Text(y)) => {
-                self.work.through_text(x.bytes().min(y.bytes()))?;
+                self.work.through_text(x.len().min(y.len()))?;
                 (x == y) != (ins.d != 0)
             }
             (Op::Starts, Value::Text(text), Value::Text(part)) => {
-                self.work.through_text(text.bytes().min(part.bytes()))?;
+                self.work.through_text(text.len().min(part.len()))?;
                 if ins.d != 0 {
                     text.as_str().ends_with(part.as_str())
                 } else {
@@ -928,7 +928,7 @@ impl Doing<'_> {
                         ),
                     ));
                 };
-                self.work.through_text(stars.bytes())?;
+                self.work.through_text(stars.len())?;
                 let stars = Stars::new(stars.as_str());
                 ops::matches_stars(left, &stars, self.work)?
             }
@@ -954,7 +954,7 @@ impl Doing<'_> {
         self.work.count_entered(u64::from(ins.units))?;
         let equal = match (self.v.get(ins.b), self.v.get(ins.c)) {
             (Value::Text(x), Value::Text(y)) => {
-                self.work.through_text(x.bytes().min(y.bytes()))?;
+                self.work.through_text(x.len().min(y.len()))?;
                 x == y
             }
             (x, y) => ops::equal(x, y, self.work)?,
@@ -1058,7 +1058,7 @@ impl Doing<'_> {
             Op::TextDone => {
                 self.work.count_entered(u64::from(ins.units))?;
                 if let Value::Text(whole) = self.v.at(ins.a) {
-                    self.work.through_text(whole.bytes())?;
+                    self.work.through_text(whole.len())?;
                 }
             }
             _ => {
@@ -1074,7 +1074,7 @@ impl Doing<'_> {
                     return Err(broken("a text that is put together, and is none"));
                 };
                 whole.push_str(self.text);
-                self.work.text_fits(whole.bytes())?;
+                self.work.text_fits(whole.len())?;
             }
         }
         Ok(())
@@ -1162,7 +1162,7 @@ impl Doing<'_> {
             return next;
         };
         // What the two count: what is owed at each, and the shorter of the two texts.
-        let through = (found.len().min(other.bytes()) as u64).div_ceil(64);
+        let through = (found.len().min(other.len()) as u64).div_ceil(64);
         if !self
             .work
             .count_within(u64::from(index.units) + u64::from(jump.units) + through)
@@ -1259,6 +1259,11 @@ impl Doing<'_> {
     /// What a parameter of a unit of the file takes.
     #[inline(never)]
     fn fits(&mut self, ints: &mut [i64], ins: &Ins) -> Fallible<()> {
+        // A list may count its elements, so what is owed is counted before it. The
+        // other two never have a list that fits.
+        if ins.op == Op::Fits {
+            self.work.count_entered(u64::from(ins.units))?;
+        }
         let of = self.program.params[ins.d as usize];
         let form = &self.forms[of.form as usize];
         let function = &form.functions[of.function as usize];
@@ -1271,9 +1276,7 @@ impl Doing<'_> {
         let value = self.v.get(ins.b);
         if let Some(schema) = &param.schema {
             let what = format!("`{}` of `{name}`", param.name.as_str());
-            if let Some(why) = fits::refuses(schema, value, &what) {
-                return Err(fits::bad_arguments(why));
-            }
+            fits::held(schema, value, &what, self.work)?;
         }
         if ins.op == Op::FitsPlain {
             ints[ins.a as usize] = match value {

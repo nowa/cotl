@@ -17,7 +17,7 @@
     },
     {
       "name": "file.stat",
-      "description": "What is at a path, or none when nothing is there. A link is told of itself, and not of what it leads to.",
+      "description": "What is at a path, or none when nothing is there. A link is told of itself, and with follow what it leads to.",
       "type": {
         "type": ["object", "null"],
         "properties": {
@@ -30,7 +30,8 @@
       "params": {
         "type": "object",
         "properties": {
-          "path": {"type": "string", "description": "The path to look at."}
+          "path": {"type": "string", "description": "The path to look at."},
+          "follow": {"type": "boolean", "default": false, "description": "Whether what a link leads to at last is told, and none where it leads to nothing."}
         },
         "required": ["path"]
       },

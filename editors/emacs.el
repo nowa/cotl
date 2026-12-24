@@ -16,7 +16,8 @@
 ;; `cotl-check-kept' says, a line for each, what Emacs does with the files
 ;; that the check has put into FOLDER: the mode that it opens each in, the
 ;; items that it finds, the face of a value in a text, how it writes a
-;; comment, how it indents the files that `list' names after every line of
+;; comment, what it takes a mark beside a name and a backslash in single
+;; quotes for, how it indents the files that `list' names after every line of
 ;; them has lost its indentation, and what Eglot has from `cotl lsp' for a
 ;; file with a finding.  The check knows what each line is to be, but for the
 ;; first, which is the version of the Emacs.
@@ -89,6 +90,26 @@
     (goto-char (point-min))
     (forward-line (1- number))
     (buffer-substring-no-properties (line-beginning-position) (line-end-position))))
+
+(defun cotl-check--open-p (number)
+  "Whether a text is open still at the end of the line NUMBER of the buffer."
+  (save-excursion
+    (goto-char (point-min))
+    (forward-line (1- number))
+    (nth 3 (syntax-ppss (line-end-position)))))
+
+(defun cotl-check--marks ()
+  "Say what the mode takes a mark beside a name and a backslash in quotes for."
+  (with-temp-buffer
+    (insert "let a = b-c\nlet d = re'\\''\nlet e = 'C:\\dir\\'\n")
+    (cotl-ts-mode)
+    (goto-char (point-min))
+    (search-forward "b")
+    (list (format "the name before a mark: %s" (thing-at-point 'symbol t))
+          (format "a pattern in single quotes with a quote in it: %s"
+                  (if (cotl-check--open-p 2) "goes on" "ends"))
+          (format "a text in single quotes that ends with a backslash: %s"
+                  (if (cotl-check--open-p 3) "goes on" "ends")))))
 
 (defun cotl-check--indented (list)
   "Say how many files of LIST Emacs indents as they were, from no indentation."
@@ -244,6 +265,8 @@
         (uncomment-region (line-beginning-position) (line-end-position))
         (say "comment taken off: %s" (cotl-check--line 2))
         (set-buffer-modified-p nil))
+      (dolist (line (cotl-check--marks))
+        (say "%s" line))
       (dolist (line (cotl-check--indented (concat folder "list")))
         (say "%s" line))
       (dolist (line (cotl-check--eglot (concat folder "wrong.cotl")))

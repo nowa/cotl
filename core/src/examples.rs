@@ -14,14 +14,15 @@ use std::collections::VecDeque;
 
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::finding::{Code, Finding, Found};
-use crate::form::Rule;
+use crate::form::{Form, Rule};
 use crate::host::{Host, Mounted};
+use crate::names::listed;
 use crate::pack::{Kinds, Limits, Schema};
 use crate::reference::Facts;
 use crate::run::{Needs, Reply};
 use crate::span::{Lines, Origin, Position, Span};
 use crate::time::Zone;
-use crate::value::{Duration, List, Num, Record, Time, Value};
+use crate::value::{Duration, List, Num, Record, Text, Time, Value};
 use crate::{Loaded, ops};
 
 /// The units of what is worked out and not done, at a place that sets none.
@@ -52,7 +53,7 @@ pub struct Tried {
     /// Of a rule, whether it would be set off: whether its `when` holds, or the
     /// failure of a condition that failed, which does not hold. Where it would not be
     /// set off, there are no calls, and nothing is given.
-    pub set_off: Option<Result<bool, Box<Failure>>>,
+    pub set_off: Option<Fallible<bool>>,
     /// Of a rule that has a `when`, the condition and what it read.
     pub condition: Option<Condition>,
     /// Of a rule with `held`, how long its run would have waited before its steps.
@@ -66,7 +67,7 @@ pub struct Tried {
     /// then be, in the order in which they were last set.
     pub kept: Vec<(String, Value)>,
     /// What the run would give, or the failure that it would end with.
-    pub ended: Result<Value, Box<Failure>>,
+    pub ended: Fallible<Value>,
 }
 
 /// The condition of a rule that was tried: what decided whether it is set off.
@@ -229,6 +230,26 @@ fn work_out_noting(
     }
 }
 
+/// Why the `event_name` that is given sets a rule off by no event that it names, or
+/// nothing where none is given or the rule names it.
+fn no_event_of(rule: &Rule, given: &Record) -> Option<String> {
+    let name = given.get_str("event_name")?;
+    let is_one = |name: &Text| rule.triggers.iter().any(|of| *of.event == *name.as_str());
+    if matches!(name, Value::Text(name) if is_one(name)) {
+        return None;
+    }
+    let events: Vec<String> = rule
+        .triggers
+        .iter()
+        .map(|trigger| format!("`{}`", trigger.event))
+        .collect();
+    Some(format!(
+        "`event_name` is {}, and the rule is one on {}",
+        written(name),
+        listed(&events, "and")
+    ))
+}
+
 /// Whether a rule is set off with what is given: whether its `when` holds, worked
 /// out as its steps are. A condition that fails does not hold, and its failure is
 /// given.
@@ -338,6 +359,23 @@ fn held_back() -> Outcome {
     }
 }
 
+/// Whether a part of the file goes over a line of it.
+fn stands_on(form: &Form, span: Span, line: u32) -> bool {
+    let line_of = |offset: u32| form.line_starts.partition_point(|&begins| begins <= offset) as u32;
+    (line_of(span.start)..=line_of(span.end.saturating_sub(1))).contains(&line)
+}
+
+/// Why the `event_name` that is given sets the rule on that line off by no event that
+/// it names: what a trial refuses before it works the rule out.
+pub(crate) fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<String> {
+    let form = loaded.main();
+    let rule = form
+        .rules
+        .iter()
+        .find(|rule| stands_on(form, rule.span, line))?;
+    no_event_of(rule, given)
+}
+
 /// Works out the rule or the action that stands on a line of the file, with what is
 /// given as an example gives it: the event, arguments, facts, and what each action
 /// gives, under their names. Nothing where neither stands there.
@@ -350,10 +388,7 @@ pub(crate) fn try_action(
     zone: &dyn Zone,
 ) -> Option<Tried> {
     let form = loaded.main();
-    let line_of = |offset: u32| form.line_starts.partition_point(|&begins| begins <= offset) as u32;
-    let stands = |span: crate::span::Span| {
-        (line_of(span.start)..=line_of(span.end.saturating_sub(1))).contains(&line)
-    };
+    let stands = |span: Span| stands_on(form, span, line);
     if let Some(rule) = form.rules.iter().find(|rule| stands(rule.span)) {
         let (set_off, condition) = condition_of(loaded, rule, given, source, host, zone);
         let outcome = match set_off {
@@ -788,6 +823,10 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
         };
         // A rule whose condition does not hold, or fails, is not set off.
         let rule = example.rule.map(|rule| &loaded.main().rules[rule as usize]);
+        if let Some(message) = rule.and_then(|rule| no_event_of(rule, &given)) {
+            bad(message);
+            continue;
+        }
         let not_set_off =
             rule.is_some_and(|rule| !matches!(set_off(loaded, rule, &given, host, zone), Ok(true)));
         let outcome = if not_set_off {

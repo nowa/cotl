@@ -5,7 +5,7 @@
 // - Real `cotl-lsp` hover signature & documentation inspector as cursor moves
 // - Single-issue `💡 Quick Fix` (via `Finding::fixed`) and `Fix All (--fix)`
 // - Guided "Try it yourself" interactive chips so developers feel compiler feedback
-// - Integrated Terminal (`$ cotl check && cotl run --dry`) + IDE Problems/Effects panel
+// - Integrated Terminal (`$ cotl check && cotl run --dry-run`) + IDE Problems/Effects panel
 
 (() => {
   "use strict";
@@ -727,7 +727,7 @@ action main(tag = "v0.1.0") {
     acBox.hidden = false;
   };
 
-  // --- Integrated Terminal Renderer (`$ cotl check && cotl run --dry`) ---
+  // --- Integrated Terminal Renderer (`$ cotl check && cotl run --dry-run`) ---
   const renderTerminal = (report, elapsedMicros, flash = false) => {
     terminalBox.replaceChildren();
     if (flash) {
@@ -785,7 +785,7 @@ action main(tag = "v0.1.0") {
       ? `cotl try ${file}  # evaluate pure Level 1 values`
       : isServe
         ? `cotl try ${file}`
-        : `cotl run --dry ${file}`;
+        : `cotl run --dry-run ${file}`;
 
     frag.appendChild(
       el(
