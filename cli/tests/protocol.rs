@@ -1386,11 +1386,12 @@ fn a_signal_before_the_hello_of_a_source_ends_the_host_with_nothing_said() {
     let rules = "on tick {\n  out.print \"set off\"\n}\n";
     // The source says that it is there, in the file of what it hears, and says no
     // `hello`: the host waits for one. It tidies up at TERM, as a program does.
+    // What `wait` of dash says of the `sleep` that the same TERM ended is dropped.
     let long = own_time(46);
     let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
 printf 'there\n' >> "$heard"
 sleep LONG &
-wait $!
+wait $! 2> /dev/null
 "#
     .replace("LONG", &long);
     let (ended, heard, took) = signalled(&scratch, rules, GUARD, &steps, 1);
@@ -1411,11 +1412,13 @@ fn a_source_whose_hello_is_wrong_has_its_while_to_end() {
     // The source tidies up at TERM, as a program does that made something for its
     // work. The host sends TERM and waits for the group to go: KILL comes only to
     // what is left after a while.
+    // Its `sleep` gets the same TERM, and where that ends first, `wait` of dash says
+    // `Terminated`: this word is the shell's, and is dropped.
     let long = own_time(31);
     let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
 say '{"kind": "hello", "protocol": 1, "pack": "guard", "version": 3}'
 sleep LONG &
-wait $!
+wait $! 2> /dev/null
 "#
     .replace("LONG", &long);
     let (ended, heard) = spoken(&scratch, &[], rules, GUARD, &steps);
