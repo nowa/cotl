@@ -586,7 +586,7 @@ pub static FUNCTIONS: &[Function] = &[
         "shell.seen",
         &[needs("t", TEXT)],
         "list",
-        "Every call whose words are written in a text, however the text is built. The lines of a here-document are no calls, unless a shell may run them. It never fails, and it can miss a call that the text computes.",
+        "Every call whose words are written in a text, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
     ),
     function(
         "shell.flag",

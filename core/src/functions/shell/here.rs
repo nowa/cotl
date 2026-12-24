@@ -5,7 +5,7 @@
 //! nothing of them takes their lines for calls, and one `'` among them for a quote
 //! that opens: what stands behind it is then hidden.
 
-use super::{Marks, Run, ansi_quote, inside, past_joins};
+use super::{Marks, Reading, Run, ansi_quote, inside, past_joins};
 use crate::tables::HashMap;
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -313,16 +313,16 @@ impl<'a> Lines<'a> {
 /// The texts among the lines of a here-document that the shell runs before it hands
 /// them over, where no part of its WORD is quoted: `$(…)` and what stands between
 /// backticks. A quote opens nothing there, and a backslash keeps what follows it.
-pub(super) fn run_among(lines: &str) -> Vec<Run> {
+pub(super) fn run_among(lines: &str, reading: &mut Reading) -> Vec<Run> {
     let bytes = lines.as_bytes();
     let mut of_lines = Lines::of(lines);
     let (mut run, mut at) = (Vec::new(), 0);
     while at < bytes.len() {
         match bytes[at] {
             b'\\' => at += 2,
-            b'$' if !Marks::at(bytes, at).are(b"$(") => at += 1,
+            b'$' if !Marks::at(bytes, at).run(true) => at += 1,
             b'$' | b'`' => {
-                let (text, after) = inside(lines, at, &mut of_lines);
+                let (text, after) = inside(lines, at, false, &mut of_lines, reading);
                 run.push(text);
                 at = after;
             }

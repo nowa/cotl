@@ -405,6 +405,8 @@ pub(crate) struct Param {
 pub(crate) struct Answered {
     pub(crate) at: At,
     pub(crate) kinds: crate::pack::Kinds,
+    /// What it takes of the elements of a list, where its type says that.
+    pub(crate) items: Option<crate::pack::Kinds>,
     /// The parameter and its answer, as a message names them.
     pub(crate) what: Box<str>,
 }

@@ -210,6 +210,11 @@ fn kinds_of(types: Kinds) -> KindSet {
     kinds
 }
 
+/// What a type takes of the elements of a list, where it says that.
+fn items_of(schema: &Schema) -> Option<Kinds> {
+    schema.items.as_ref().map(|items| items.kinds)
+}
+
 /// What is known of the elements of a list that a function of the language gives.
 #[derive(Clone, Copy, Debug)]
 enum Elements {
@@ -217,6 +222,17 @@ enum Elements {
     /// Those of the list that it is given first.
     Same,
     Unknown,
+}
+
+/// The kinds that a function takes of the elements of the list that it is given first,
+/// where the table of the functions says in words alone what it does with them.
+fn elements_of(function: &Function) -> Option<(KindSet, &'static str)> {
+    match function.name {
+        "join" => Some((SHOWN, "`join` writes each element of its list as text")),
+        "path.join" => Some((TEXT, "an element of `p` of `path.join` takes a text")),
+        "sum" => Some((NUMBER, "`sum` adds numbers")),
+        _ => None,
+    }
 }
 
 /// What each function of the language gives, in the order of the table.
@@ -636,6 +652,8 @@ pub(crate) fn look<'h>(
         form,
         forms,
         first: OnceCell::new(),
+        once: OnceCell::new(),
+        unfit: HashMap::default(),
         told: HashSet::default(),
         found: Kept::of(found),
     };
@@ -675,6 +693,10 @@ pub(crate) fn of_nodes(form: &Form, own: u32) -> Vec<KindSet> {
         .collect()
 }
 
+/// An element that a list has for certain and that is of no kind that is taken: its
+/// kinds, and where it is written.
+type Unfit = (KindSet, Span);
+
 struct Look<'l, 'h, 'e> {
     ahead: &'l Ahead<'h, 'e>,
     flow: &'l Flow<'l>,
@@ -684,6 +706,11 @@ struct Look<'l, 'h, 'e> {
     /// The first writing of each name that says a kind, by the name: made for the first
     /// finding that asks for one.
     first: OnceCell<HashMap<Var, u32>>,
+    /// For each name of a run that is given a value once, the node of that value.
+    once: OnceCell<HashMap<Var, At>>,
+    /// The first element of a written list that is of no kind of a set, by the list and
+    /// the set: many uses may name one long list.
+    unfit: HashMap<(At, KindSet), Option<Unfit>>,
     /// Where something was told already: the condition of a rule with `held` or `every`
     /// is computed in several places, and stands in the text once.
     told: HashSet<(Span, String)>,
@@ -720,6 +747,7 @@ impl<'h> Look<'_, 'h, '_> {
         }
         for asked in &form.answered {
             self.typed(asked.at, asked.kinds, &asked.what, None);
+            self.elements_of(asked.at, asked.items, &asked.what);
         }
     }
 
@@ -802,6 +830,125 @@ impl<'h> Look<'_, 'h, '_> {
             }
             first
         })
+    }
+
+    fn once(&self) -> &HashMap<Var, At> {
+        self.once.get_or_init(|| {
+            let (mut once, mut met) = (HashMap::default(), HashSet::default());
+            for written in &self.flow.written {
+                if !met.insert(written.to) {
+                    once.remove(&written.to);
+                } else if let Write::Value(value) = written.write {
+                    once.insert(written.to, value);
+                }
+            }
+            once
+        })
+    }
+
+    /// An element of the list at `at` that it has for certain and that is of no kind of
+    /// `takes`: one that is written in it, where the list is written there, on a side of
+    /// `+`, behind a function that keeps each of its elements, or where the only value of
+    /// its name is given. `unique` may leave one out. The first is given, as they stand in
+    /// the text.
+    fn unfit(&mut self, at: At, takes: KindSet) -> Option<Unfit> {
+        /// How many names, sums and calls are gone through.
+        const MOST: usize = 64;
+        let form = self.form;
+        let mut open = vec![at];
+        for _ in 0..MOST {
+            let at = open.pop()?;
+            match &form.nodes[at as usize] {
+                Node::Slot(slot) => {
+                    let value = (self.flow.name(at, *slot)).and_then(|name| self.once().get(&name));
+                    open.extend(value);
+                }
+                Node::FileLet { form: file, number } if *file == self.ahead.own => {
+                    let of = form.lets.get(*number as usize);
+                    open.extend(of.map(|(_, row)| row.value));
+                }
+                // The left side is looked at first.
+                Node::Arithmetic {
+                    operator: Operator::Add,
+                    left,
+                    right,
+                } => open.extend([*right, *left]),
+                Node::Call { function, args, .. }
+                    if matches!(FUNCTIONS[*function as usize].name, "sort" | "reverse") =>
+                {
+                    open.extend(args.first());
+                }
+                Node::Constant(Value::List(_)) | Node::List(_) => {
+                    let found = match self.unfit.get(&(at, takes)) {
+                        Some(found) => *found,
+                        None => {
+                            let found = self.unfit_in(at, takes);
+                            self.unfit.insert((at, takes), found);
+                            found
+                        }
+                    };
+                    if found.is_some() {
+                        return found;
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The first element of a list that is written at `at` that is of no kind of
+    /// `takes`. One that may be `none` alone is passed, as everywhere.
+    fn unfit_in(&self, at: At, takes: KindSet) -> Option<Unfit> {
+        let unfit = |kinds: KindSet, span: Span| {
+            let kinds = kinds.without(NONE);
+            (kinds != KindSet::EMPTY && !kinds.meets(takes)).then_some((kinds, span))
+        };
+        match &self.form.nodes[at as usize] {
+            Node::List(elements) => elements
+                .iter()
+                .find_map(|at| unfit(self.kinds(*at), self.span(*at))),
+            Node::Constant(Value::List(elements)) => elements
+                .iter()
+                .find_map(|one| unfit(KindSet::one(one.kind()), self.span(at))),
+            _ => None,
+        }
+    }
+
+    /// The elements of a list, where they are held to `takes`. `what` says that they are.
+    fn elements(&mut self, at: At, takes: KindSet, what: &str, all: Option<&str>) {
+        // A list of which every element that it may have is of a kind that is not
+        // taken. An empty one has none.
+        let kinds = self.of[at as usize].element().kinds.without(NONE);
+        if kinds != KindSet::EMPTY && !kinds.meets(takes) {
+            let message = format!("{what}, and one of this list is {kinds}");
+            return self.tell(
+                Code::BadArguments,
+                self.span(at),
+                message,
+                all.map(str::to_owned),
+            );
+        }
+        let Some((kinds, span)) = self.unfit(at, takes) else {
+            return;
+        };
+        let line = self.line(span);
+        let from = if line == self.line(self.span(at)) {
+            String::new()
+        } else {
+            format!(" (from line {line})")
+        };
+        let hint = if kinds.meets(SHOWN) {
+            (takes.has(Kind::Text)).then_some("`text(x)` gives it as a text")
+        } else {
+            (kinds == LIST).then_some("`xs + ys` gives the elements of two lists as one list")
+        };
+        self.tell(
+            Code::BadArguments,
+            self.span(at),
+            format!("{what}, and one of this list is {kinds}{from}"),
+            hint.map(str::to_owned),
+        );
     }
 
     /// The kinds of a value as they are said. A pack's `string` may hold a time as well,
@@ -902,21 +1049,18 @@ impl<'h> Look<'_, 'h, '_> {
                 "a parameter of an action that names no type is a text: `{word}: {typed}` in the head of `{name}` takes {kinds}"
             )
         });
-        self.typed(at, schema.kinds, &format!("`{word}` of `{name}`"), hint);
-        // A list of which every element that it may have is of a kind that is not
-        // taken. An empty one has none.
-        let Some(items) = &schema.items else { return };
-        let elements = self.of[at as usize].element().kinds.without(NONE);
-        let takes = kinds_of(items.kinds);
-        if elements != KindSet::EMPTY && !elements.meets(takes) {
-            let message = format!(
-                "an element of `{word}` of `{name}` takes {}, and one of this list is {elements}",
-                taken(items.kinds)
-            );
-            let hint = (takes == TEXT)
-                .then(|| "`[text(x) for x in xs]` gives the elements as texts".to_owned());
-            self.tell(Code::BadArguments, self.span(at), message, hint);
-        }
+        let what = format!("`{word}` of `{name}`");
+        self.typed(at, schema.kinds, &what, hint);
+        self.elements_of(at, items_of(schema), &what);
+    }
+
+    /// The elements of a list for a parameter that has a type for them.
+    fn elements_of(&mut self, at: At, items: Option<Kinds>, what: &str) {
+        let Some(items) = items else { return };
+        let takes = kinds_of(items);
+        let what = format!("an element of {what} takes {}", taken(items));
+        let all = "`[text(x) for x in xs]` gives the elements as texts";
+        self.elements(at, takes, &what, takes.has(Kind::Text).then_some(all));
     }
 
     /// The arguments of a fact, in the order of its parameters.
@@ -927,12 +1071,9 @@ impl<'h> Look<'_, 'h, '_> {
         let params = fact.params.iter().flat_map(|params| &params.properties);
         for ((name, schema), at) in params.zip(args) {
             // One that may be left out and is stands here as `none`.
-            self.typed(
-                *at,
-                schema.kinds,
-                &format!("`{name}` of `{}`", fact.name),
-                None,
-            );
+            let what = format!("`{name}` of `{}`", fact.name);
+            self.typed(*at, schema.kinds, &what, None);
+            self.elements_of(*at, items_of(schema), &what);
         }
     }
 
@@ -996,6 +1137,9 @@ impl<'h> Look<'_, 'h, '_> {
             Node::Call { function, args, .. } => {
                 let function = &FUNCTIONS[*function as usize];
                 self.with_more(function, args);
+                if let (Some(list), Some((takes, what))) = (args.first(), elements_of(function)) {
+                    self.elements(*list, takes, what, None);
+                }
                 for (param, at) in function.params.iter().zip(args) {
                     self.of_language(*at, function.name, param);
                 }
@@ -1210,6 +1354,7 @@ impl<'h> Look<'_, 'h, '_> {
                     if let Some(schema) = action.params.property(name.as_str()) {
                         let what = format!("`{}` of `{}`", name.as_str(), action.name);
                         self.typed(*at, schema.kinds, &what, None);
+                        self.elements_of(*at, items_of(schema), &what);
                     }
                 }
             }

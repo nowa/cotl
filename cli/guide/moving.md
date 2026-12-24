@@ -177,7 +177,7 @@ action serve(port: int = 8000) {
 | `open(p, "w").write(t)` | `file.write log text=t` |
 | `print(x)`, `print(x, file=sys.stderr)` | `out.print a`, `out.error a` |
 | `os.environ.get("NAME", "d")` | `env("NAME") ?? "d"` |
-| `os.path.join`, `basename`, `dirname` | `path.join(a, b)`, `path.name(a)`, `path.parent(a)`. More than two paths are joined as a list: `path.join([a, b, d])` |
+| `os.path.join`, `basename`, `dirname` | `path.join(a, b)`, `path.name(a)`, `path.parent(a)`. More than two paths are joined as a list: `path.join([dir, a, b])` |
 | `splitext` | `path.stem(a)` and `path.ext(a)`, of the name alone and without the dot, where Python's keeps the folder and the dot |
 | `glob.glob("**/*.py", recursive=True)` | `file.glob("**/*.py")` |
 | `shutil.copy`, `shutil.rmtree`, `os.makedirs(…, exist_ok=True)` | `file.copy a to=b`, `file.remove dir recursive=true`, `file.mkdir dir` |

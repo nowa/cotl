@@ -121,6 +121,8 @@ const PACK: &str = r#"{"pack": "p",
     {"name": "unsaid"},
     {"name": "file.read", "type": {"type": "string"},
      "params": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "known", "type": {"type": "boolean"},
+     "params": {"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "file.lines", "stream": true, "type": {"type": "string"},
      "params": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}
   ],
@@ -135,7 +137,8 @@ const PACK: &str = r#"{"pack": "p",
   ],
   "events": [
     {"name": "came", "answers": [{"name": "deny", "main": "text",
-      "params": {"type": "object", "properties": {"text": {"type": "string"}, "secs": {"type": "number"}}}}]}
+      "params": {"type": "object", "properties": {"text": {"type": "string"}, "secs": {"type": "number"},
+        "codes": {"type": "array", "items": {"type": "integer"}}}}}]}
   ]
 }"#;
 
@@ -608,9 +611,65 @@ fn a_list_for_words_has_texts_alone() {
             "to front.args",
             "4:4 bad_arguments an element of `args` of `to` takes a text, and one of this list is a record",
         ),
+        // One element that the list has for certain, among others that fit.
+        (
+            "let xs = [1, \"a\"]; to xs",
+            "4:23 bad_arguments an element of `args` of `to` takes a text, and one of this list is an int",
+        ),
+        (
+            "let xs = [\"a\", any.b, tags]\nto xs",
+            "5:4 bad_arguments an element of `args` of `to` takes a text, and one of this list is a list (from line 4)",
+        ),
+        (
+            "to [\"a\", 5] + tags",
+            "4:4 bad_arguments an element of `args` of `to` takes a text, and one of this list is an int",
+        ),
+        (
+            "let xs = [\"a\", 5]; let ys = tags + reverse(xs); to sort(ys)",
+            "4:52 bad_arguments an element of `args` of `to` takes a text, and one of this list is an int",
+        ),
+        (
+            "say join([[1], \"a\"], \",\")",
+            "4:10 bad_arguments `join` writes each element of its list as text, and one of this list is a list",
+        ),
+        (
+            "say path.join([\"a\", 1])",
+            "4:15 bad_arguments an element of `p` of `path.join` takes a text, and one of this list is an int",
+        ),
+        (
+            "say text(sum([1, \"2\", 3.5]))",
+            "4:14 bad_arguments `sum` adds numbers, and one of this list is a text",
+        ),
     ] {
         assert_eq!(given(steps), [wanted], "{steps}");
     }
+    // An action, a fact and an answer of a pack take their lists so too.
+    for (steps, wanted) in [
+        (
+            "let cmd = [\"a\", [\"b\"]]\nrun cmd",
+            "5:5 bad_arguments an element of `command` of `run` takes a text, and one of this list is a list (from line 4)",
+        ),
+        (
+            "run unique([1, 2])",
+            "4:5 bad_arguments an element of `command` of `run` takes a text, and one of this list is an int",
+        ),
+        (
+            "run [n for n in range(3)]",
+            "4:5 bad_arguments an element of `command` of `run` takes a text, and one of this list is an int",
+        ),
+        (
+            "say text(known([\"a\"] + [true]))",
+            "4:16 bad_arguments an element of `names` of `known` takes a text, and one of this list is a bool",
+        ),
+    ] {
+        assert_eq!(given(steps), [wanted], "{steps}");
+    }
+    assert_eq!(
+        found("let codes = [1, \"2\"]\non came => deny(\"no\", codes=codes)\n"),
+        [
+            "2:29 bad_arguments an element of `codes` of the answer `deny` takes an int, and one of this list is a text (from line 1)"
+        ]
+    );
     // What may be a text, and a list with nothing in it, are given.
     for steps in [
         "to",
@@ -622,7 +681,18 @@ fn a_list_for_words_has_texts_alone() {
         "to shell.words(\"a b\")",
         "to [any.a, \"b\"]",
         "to any.list",
-        "let xs = [1, \"a\"]; to xs",
+        "run [\"a\", since, any.b, maybe]",
+        "let cmd = [\"a\", 1]; run [text(word) for word in cmd]",
+        "let xs = [1, \"a\"]; set xs = tags; to xs",
+        "let xs = [1, \"a\"]; set xs[0] = \"b\"; to xs",
+        "to slice([\"a\", 1], 0, 1)",
+        // `unique` may leave out the one that does not fit.
+        "let xs = unique([\"a\", 1], by=x => 0); to xs",
+        "to unique([\"a\", 1])",
+        "to if any.a then [\"a\", 1] else tags",
+        "let xs = [\"a\", 1]; to [text(x) for x in xs]",
+        "say join([1, 5m, true, \"a\"], \",\") + path.join(\"a\", \"b\") + path.join([])",
+        "say text(sum([])) + text(sum([1, any.b]))",
         "to [text(n) for n in range(3)]",
         "say text(n(split(\"a b\")))",
     ] {
