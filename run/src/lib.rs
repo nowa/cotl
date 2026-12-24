@@ -9,6 +9,7 @@
 
 // `unsafe` is in the module `sys` alone, which says why each block is sound.
 #![deny(unsafe_code)]
+#![warn(missing_docs)]
 
 mod apart;
 mod files;
@@ -17,19 +18,22 @@ mod place;
 mod processes;
 mod programs;
 mod protocol;
+mod read;
 mod rules;
 mod script;
 mod started;
 mod state;
+mod step_files;
 mod sys;
 mod tables;
 mod told;
 mod wire;
 pub mod words;
 
-pub use place::{Named, OF_RUN, OF_SERVE, Told, agreed, no_such_place};
-pub use rules::{Fed, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
-pub use script::{Disk, Options, Parallel, WRITTEN, run, serve_process, shown};
+pub use place::{Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, no_such_place};
+pub use read::{NotRead, READ, text_of, text_within};
+pub use rules::{Fed, FedError, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
+pub use script::{Disk, Options, Parallel, WRITTEN, run, serve_process, shown, shown_fixed};
 
 use cotl_core::{Host, Pack, Place};
 
@@ -55,7 +59,9 @@ pub fn packs() -> Vec<Pack> {
 
 /// The place `run` with the packs of this host.
 pub fn host() -> Host {
-    Host::new(place_ready(), packs()).expect("the packs of this crate fit its place")
+    Host::new(place_ready(), packs())
+        .expect("the packs of this crate fit its place")
+        .with_head_rule(words::unfit_heads)
 }
 
 include!(concat!(env!("OUT_DIR"), "/ready.rs"));
@@ -63,23 +69,48 @@ include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 /// A place that is written in a file, as JSON, with the packs of this host. It may
 /// have less than the place `run` and nothing more: this host does what `run` says,
 /// and a place that is written is a way to let a script do less.
-pub fn host_at(place: &str) -> Result<Host, String> {
-    let place = Place::from_json(place).map_err(|error| error.to_string())?;
-    let host = Host::new(place, packs()).map_err(|error| error.to_string())?;
+///
+/// # Errors
+///
+/// The text is no place, the place does not go with the packs of this host, or it
+/// has more than the place `run`.
+pub fn host_at(place: &str) -> Result<Host, PlaceError> {
+    let host = Host::new(Place::from_json(place)?, packs())?.with_head_rule(words::unfit_heads);
     let more = host.more_than(&crate::host());
     if more.is_empty() {
         Ok(host)
     } else {
-        Err(format!(
-            "the place has more than the place `run`: {}",
-            more.join("; ")
-        ))
+        Err(PlaceError::MoreThanRun(more))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_that_is_written_is_told_why_it_is_none_of_this_host() {
+        // A place with less than `run` is taken.
+        assert!(host_at(r#"{"place": "quiet", "level": 3, "packs": ["out", "file"]}"#).is_ok());
+        // What is no place, and a place of a pack that this host has not: an error
+        // of the data, which this error says as it stands and has nothing under.
+        for text in ["{", r#"{"place": "odd", "level": 1, "packs": ["nothing"]}"#] {
+            let why = host_at(text).expect_err("no place of this host");
+            let PlaceError::Data(data) = &why else {
+                panic!("{why:?}");
+            };
+            assert_eq!(why.to_string(), data.to_string());
+            assert!(std::error::Error::source(&why).is_none());
+        }
+        // A place with more than `run` is told each thing that it has more.
+        let more = r#"{"place": "more", "level": 3, "packs": ["out", "file"], "keeps": true}"#;
+        let why = host_at(more).expect_err("a place that keeps");
+        assert_eq!(why, PlaceError::MoreThanRun(vec!["it keeps".to_owned()]));
+        assert_eq!(
+            why.to_string(),
+            "the place has more than the place `run`: it keeps"
+        );
+    }
 
     #[test]
     fn what_is_held_ready_is_what_its_json_is_read_as() {
@@ -135,6 +166,7 @@ mod tests {
                 "script.path",
                 "script.dir",
                 "script.cwd",
+                "script.tool",
                 "script.os",
                 "script.arch",
                 "script.terminal",
@@ -154,6 +186,7 @@ mod tests {
                 "proc.run",
                 "proc.read",
                 "proc.start",
+                "proc.write",
                 "proc.wait",
                 "proc.stop",
                 "out.print",

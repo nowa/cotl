@@ -12,6 +12,7 @@ use crate::json::Json;
 use crate::names::listed;
 use crate::pack::{Action, Event, Fact, Kinds, Limits, Pack, Schema};
 use crate::value::{Record, Value};
+use std::fmt::Write as _;
 
 /// Which list of a pack an entry stands in, and the `kind` of its line.
 #[derive(Clone, Copy)]
@@ -58,9 +59,41 @@ impl Host {
     /// writes them.
     pub fn described_json(&self) -> Vec<String> {
         let mut lines = vec![written(&self.place_as_json())];
+        lines.extend(self.entries_json(&[Of::Fact, Of::Action, Of::Event], None));
+        lines
+    }
+
+    /// The entries of one kind that the place mounts, or the one of a name, as
+    /// [`Host::described_json`] writes them.
+    pub fn told_json(&self, entry: Entry, name: Option<&str>) -> Vec<String> {
+        let name = match name {
+            Some(name) => match self.written_as(entry, name) {
+                Some(name) => Some(name),
+                None => return Vec::new(),
+            },
+            None => None,
+        };
+        self.entries_json(&[entry.of()], name)
+    }
+
+    /// The name under which the pack writes an entry that the place mounts: that of a
+    /// family for a name of the family.
+    fn written_as<'a>(&'a self, entry: Entry, name: &'a str) -> Option<&'a str> {
+        match entry {
+            Entry::Fact => match self.fact(name) {
+                Mounted::Here(fact) => Some(fact.name.as_str()),
+                _ => None,
+            },
+            Entry::Action => matches!(self.action(name), Mounted::Here(_)).then_some(name),
+            Entry::Event => matches!(self.event(name), Mounted::Here(_)).then_some(name),
+        }
+    }
+
+    fn entries_json(&self, kinds: &[Of], only: Option<&str>) -> Vec<String> {
+        let mut lines = Vec::new();
         for pack in self.in_order() {
             let source = pack.source.json();
-            for of in [Of::Fact, Of::Action, Of::Event] {
+            for &of in kinds {
                 let Some(Json::List(entries)) = source.get(of.list()) else {
                     continue;
                 };
@@ -71,7 +104,7 @@ impl Host {
                     let mounted = matches!(entry.get("name"), Some(Json::Text(name)) if match of {
                         Of::Fact => self.place().mounts_fact(&pack.name, name),
                         _ => self.place().mounts(name),
-                    });
+                    } && only.is_none_or(|only| only == name));
                     if !mounted {
                         continue;
                     }
@@ -159,7 +192,7 @@ impl Host {
             limits.text, limits.file, limits.list, limits.depth
         );
         if place.keeps {
-            held.push_str(&format!(", {} bytes kept for a file", limits.kept));
+            let _ = write!(held, ", {} bytes kept for a file", limits.kept);
         }
         say("limits", held);
         for pack in self.in_order() {
@@ -193,6 +226,21 @@ pub enum Entry {
     Event,
 }
 
+impl Entry {
+    const fn of(self) -> Of {
+        match self {
+            Self::Fact => Of::Fact,
+            Self::Action => Of::Action,
+            Self::Event => Of::Event,
+        }
+    }
+
+    /// The word for it: `fact`, `action` or `event`.
+    pub const fn as_str(self) -> &'static str {
+        self.of().kind()
+    }
+}
+
 impl Host {
     /// What [`Host::described`] tells of one entry that the place mounts.
     pub fn told(&self, entry: Entry, name: &str) -> Option<Vec<String>> {
@@ -220,19 +268,7 @@ impl Host {
     /// The record is made at each call. Of a pack that a program holds ready, the
     /// text is read for it each time.
     pub fn written_entry(&self, entry: Entry, name: &str) -> Option<Record> {
-        // A name of a family is written by its pack as the family.
-        let (of, name) = match entry {
-            Entry::Fact => match self.fact(name) {
-                Mounted::Here(fact) => Some((Of::Fact, fact.name.as_str())),
-                _ => None,
-            },
-            Entry::Action => {
-                matches!(self.action(name), Mounted::Here(_)).then_some((Of::Action, name))
-            }
-            Entry::Event => {
-                matches!(self.event(name), Mounted::Here(_)).then_some((Of::Event, name))
-            }
-        }?;
+        let (of, name) = (entry.of(), self.written_as(entry, name)?);
         // A pack that the place does not mount may have the name as well.
         self.in_order().find_map(|pack| {
             let source = pack.source.json();
@@ -258,11 +294,7 @@ impl Host {
     /// have thousands of entries asks for all of them. An entry past the sizes that
     /// a place has by default is not among them.
     pub fn written_entries(&self, entry: Entry) -> Vec<Record> {
-        let of = match entry {
-            Entry::Fact => Of::Fact,
-            Entry::Action => Of::Action,
-            Entry::Event => Of::Event,
-        };
+        let of = entry.of();
         let place = self.place();
         let mut all = Vec::new();
         for pack in self.in_order() {
@@ -395,6 +427,15 @@ fn several(schema: &Schema) -> String {
         "bools".to_owned()
     } else if one(Kinds::OBJECT) {
         "records".to_owned()
+    } else if schema.kinds != Kinds::ANY
+        && schema.kinds != Kinds::NULL
+        && schema.kinds.has(Kinds::NULL)
+    {
+        let held = Schema {
+            kinds: schema.kinds.without(Kinds::NULL),
+            ..schema.clone()
+        };
+        format!("{} or none", several(&held))
     } else if one(Kinds::ARRAY) {
         match &schema.items {
             Some(items) => format!("lists of {}", several(items)),
@@ -405,18 +446,22 @@ fn several(schema: &Schema) -> String {
     }
 }
 
-/// The lines for the members of an object: each with what it takes and what its schema
-/// says of it. A `?` after the name marks one that may be left out.
-fn members(schema: &Schema, lines: &mut Vec<String>) {
-    for (name, member) in &schema.properties {
+/// The lines for the members of an object: each with what it takes, with the effect that
+/// only a use with it has, by its place, and with what its schema says of it. A `?`
+/// after the name marks one that may be left out.
+fn members<'e>(schema: &Schema, effect: impl Fn(usize) -> &'e [String], lines: &mut Vec<String>) {
+    for (at, (name, member)) in schema.properties.iter().enumerate() {
         let optional = if schema.required.contains(name) {
             ""
         } else {
             "?"
         };
         let mut line = format!("    {name}{optional}: {}", takes(member));
+        if let words @ [_, ..] = effect(at) {
+            let _ = write!(line, ", with the effect {}", words.join(", "));
+        }
         if let Some(description) = &member.description {
-            line.push_str(&format!(". {description}"));
+            let _ = write!(line, ". {description}");
         }
         lines.push(line);
     }
@@ -456,12 +501,12 @@ fn fact_told(fact: &Fact) -> Vec<String> {
             "    A family: a fact for each word in place of `*`, as `{family}.name`."
         ));
     }
-    effect(&fact.effect, &mut lines);
+    effect(&fact.effect.every, &mut lines);
     if fact.of_run {
         lines.push(OF_RUN.to_owned());
     }
     if let Some(params) = params {
-        members(params, &mut lines);
+        members(params, |at| fact.effect.of_parameter(at), &mut lines);
     }
     lines
 }
@@ -508,11 +553,15 @@ fn action_told(action: &Action) -> Vec<String> {
     } else {
         format!("    gives: {}", takes(&action.gives))
     });
-    effect(&action.effect, &mut lines);
+    effect(&action.effect.every, &mut lines);
     if action.of_run {
         lines.push(OF_RUN.to_owned());
     }
-    members(&action.params, &mut lines);
+    members(
+        &action.params,
+        |at| action.effect.of_parameter(at),
+        &mut lines,
+    );
     lines
 }
 
@@ -524,11 +573,11 @@ fn event_told(event: &Event) -> Vec<String> {
     if let Some(asked) = &event.asked_for {
         let mut line = format!("    asked for: {}", takes(asked));
         if let Some(description) = &asked.description {
-            line.push_str(&format!(". {description}"));
+            let _ = write!(line, ". {description}");
         }
         lines.push(line);
     }
-    members(&event.fields, &mut lines);
+    members(&event.fields, |_| &[], &mut lines);
     for answer in &event.answers {
         lines.push(format!(
             "    answer: {}",
@@ -557,7 +606,7 @@ mod tests {
         ],
         "actions": [
             {"name": "log.add", "description": "Adds a line.", "main": "text", "effect": ["writes"],
-             "params": {"type": "object", "properties": {"text": {"type": "string"}, "to": {"enum": ["log", "screen"]},
+             "params": {"type": "object", "properties": {"text": {"type": "string"}, "to": {"enum": ["log", "screen"], "effect": ["shows", "reads"], "description": "Where to."},
                         "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["text"]},
              "gives": {"type": "object", "properties": {"line": {"type": "integer"}}}},
             {"name": "log.end", "gives": false}
@@ -752,7 +801,7 @@ action log.add text [to=] [tags=]
     gives: a record with line
     effect: writes
     text: a text
-    to?: \"log\" or \"screen\"
+    to?: \"log\" or \"screen\", with the effect shows, reads. Where to.
     tags?: a list of texts
 
 action log.end

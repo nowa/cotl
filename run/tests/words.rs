@@ -2,7 +2,7 @@
 //! or the usage, that the table says, and the usage of its quick start is the one that
 //! is printed.
 
-use cotl_core::{ActionHead, Files, Record, Used, Value, load};
+use cotl_core::{ActionHead, Files, Record, UseError, Used, Value, load};
 use cotl_run::words::{Words, arguments, listing, usage};
 
 const RFC_0018: &str =
@@ -11,8 +11,8 @@ const RFC_0018: &str =
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -110,6 +110,171 @@ fn every_row_of_the_command_line_gives_what_the_table_says() {
     ));
     assert_eq!(outcome(&letters, "--no-f -n=5"), "f=false n=5");
     assert_eq!(outcome(&letters, "-n5"), "The usage, status 2");
+}
+
+/// The second table: entries that hand words on, each row with the entry that it is of.
+#[test]
+fn every_row_of_the_entries_that_hand_words_on_gives_what_the_table_says() {
+    let start = RFC_0018
+        .find("Two entries that hand words on, `")
+        .expect("the table of the entries that hand words on");
+    let section = &RFC_0018[start..];
+    let mut written = section.split('`').skip(1).step_by(2);
+    let heads: Vec<ActionHead> = [written.next(), written.next()]
+        .into_iter()
+        .map(|written| head(written.expect("a head in code ticks")))
+        .collect();
+    let rows = section
+        .lines()
+        .skip_while(|line| !line.starts_with("| Entry |"))
+        .skip(2);
+    let mut read = 0;
+    for row in rows.take_while(|line| line.starts_with('|')) {
+        let cells: Vec<&str> = row[2..row.len() - 2].split(" | ").collect();
+        let [entry, given, says] = cells.as_slice() else {
+            panic!("a row of three cells: {row}");
+        };
+        let entry = entry.trim_matches('`');
+        let head = heads.iter().find(|head| head.name == entry).expect(row);
+        let given = if *given == "No word" {
+            ""
+        } else {
+            given.trim_matches('`')
+        };
+        // A parameter that got no word has the value after its `=`, which is `[]`.
+        let says = match says.trim_matches('`') {
+            "args=[]" => "",
+            says => says,
+        };
+        assert_eq!(outcome(head, given), says, "{row}");
+        read += 1;
+    }
+    assert_eq!(read, 13);
+}
+
+/// Before the parameters in front of it have their values, a word is an option or the
+/// word of one of them, and behind that every word is an element as it is.
+#[test]
+fn the_words_that_are_left_are_taken_as_they_are() {
+    let at = |head: &str, line: &str| outcome(&self::head(head), line);
+    let two = "action main(host, port: int, command: words)";
+    for (line, says) in [
+        ("a 1 x", "host=\"a\" port=1 command=[\"x\"]"),
+        (
+            "--port 1 a -v --port 2 -- --help",
+            "host=\"a\" port=1 command=[\"-v\", \"--port\", \"2\", \"--\", \"--help\"]",
+        ),
+        ("--port=1 --host=a x", "host=\"a\" port=1 command=[\"x\"]"),
+        ("a -- 1 -- x", "host=\"a\" port=1 command=[\"--\", \"x\"]"),
+        ("--host -- 1 --", "host=\"--\" port=1 command=[\"--\"]"),
+        ("a -1 -2", "host=\"a\" port=-1 command=[\"-2\"]"),
+        ("a --help 1 x", "The usage, status 0"),
+        ("a x 1", "The usage, status 2"),
+        ("a 1", "The usage, status 2"),
+        ("a --speed 1 x", "The usage, status 2"),
+        ("--host a --host b 1 x", "The usage, status 2"),
+    ] {
+        assert_eq!(at(two, line), says, "{line}");
+    }
+    // A default of its own, and what the usage says.
+    let some = head("action main(args: words = [\"--all\"])");
+    assert_eq!(outcome(&some, ""), "");
+    assert_eq!(outcome(&some, "-x"), "args=[\"-x\"]");
+    assert_eq!(
+        usage("x.cotl", None, &some),
+        "usage: x.cotl [ARGS …]\n  ARGS …  words, [\"--all\"] without it\n"
+    );
+    assert!(usage("x.cotl", None, &head(two)).starts_with("usage: x.cotl HOST PORT COMMAND …\n"));
+    // What a person reads who started it with too little, or with a `list`.
+    assert_eq!(
+        why(&head(two), "a 1"),
+        "`command` takes one word at the least: with `command: words = []` in the head it takes none as well"
+    );
+    assert_eq!(
+        why(&head(two), "a --command x"),
+        "`--command` names no parameter"
+    );
+    assert_eq!(
+        why(&head("action main(args: list = [])"), "a --lib"),
+        "`--lib` names no parameter: a `list` takes no word that begins with `-`, and `args: words` in the head takes every word that is left"
+    );
+}
+
+/// An entry of which nothing says whose a word is starts by no command line, and the
+/// checker says so of the entries of a file and of nothing else.
+#[test]
+fn a_head_that_no_command_line_can_start_is_told() {
+    let told = |source: &str| -> Vec<String> {
+        let found = cotl_core::check(source, &cotl_run::host());
+        let told = found.iter().map(|finding| {
+            assert!(!finding.is_error(), "{finding:?}");
+            let (line, column) = (finding.start.line, finding.start.column);
+            format!("{line}:{column} {} {}", finding.code, finding.message)
+        });
+        told.collect()
+    };
+    for (head, name, why) in [
+        (
+            "args: words, dest",
+            "14",
+            "`args` of type `words` takes every word that is left, and none comes to `dest`",
+        ),
+        (
+            "args: words, more: words",
+            "14",
+            "`args` of type `words` takes every word that is left, and none comes to `more`",
+        ),
+        (
+            "v: bool = false, args: words",
+            "1",
+            "nothing says whether a word is for `v`, which is a `bool`, or for `args` of type `words`",
+        ),
+        (
+            "v: bool, args: words",
+            "1",
+            "nothing says whether a word is for `v`, which is a `bool`, or for `args` of type `words`",
+        ),
+        (
+            "host, tags: list, args: words",
+            "7",
+            "nothing says whether a word is for `tags`, which is a `list`, or for `args` of type `words`",
+        ),
+        (
+            "host, as_who = none, args: words = []",
+            "7",
+            "nothing says whether a word is for `as_who`, which may be left out, or for `args` of type `words`",
+        ),
+    ] {
+        let column = "action test(".len() + name.parse::<usize>().unwrap();
+        assert_eq!(
+            told(&format!("action test({head}) {{ }}\n")),
+            [format!(
+                "1:{column} unfit_head no command line can start `test`: {why}"
+            )],
+            "{head}"
+        );
+        assert_eq!(
+            self::why(&self::head(&format!("action test({head})")), "a b"),
+            why
+        );
+        // No entry: the file's own, one beside `main`, and a function.
+        assert_eq!(told(&format!("action _test({head}) {{ }}\n")), [""; 0]);
+        assert_eq!(
+            told(&format!("action test({head}) {{ }}\naction main() {{ }}\n")),
+            [""; 0]
+        );
+        assert_eq!(told(&format!("fn test({head}) = 1\n")), [""; 0]);
+    }
+    assert_eq!(
+        told("action test(args: words) { }\naction on(host, port: int, args: words = []) { }\n"),
+        [""; 0]
+    );
+    // A host that starts nothing from a command line has no such rule.
+    let rules = cotl_run::host_of_rules(None, None, true).expect("the place `serve`");
+    assert_eq!(
+        cotl_core::check("action test(args: words, dest) { }\n", &rules),
+        []
+    );
 }
 
 /// Why words do not fit, in the line that stands before the usage.
@@ -298,4 +463,54 @@ fn a_script_without_main_lists_its_actions() {
   clean  Removes what the build made.
 "
     );
+}
+
+/// A duration is a number with its unit, as a file writes it, and a time a text of RFC
+/// 3339. A `-` before a duration makes no option of it.
+#[test]
+fn a_duration_and_a_time_are_read_from_their_words() {
+    let head = head("action main(by: duration, at: time = none)");
+    let read = |line: &str| match arguments(&head, &words(line)) {
+        Words::Arguments(given) => {
+            let by = match given.get_str("by") {
+                Some(Value::Duration(by)) => by.0,
+                other => panic!("{line}: {other:?}"),
+            };
+            let at = match given.get_str("at") {
+                Some(Value::Time(_)) => "a time",
+                None => "nothing",
+                other => panic!("{line}: {other:?}"),
+            };
+            format!("{by} {at}")
+        }
+        _ => "wrong".to_owned(),
+    };
+    for (line, wanted) in [
+        ("90s", "90000000 nothing"),
+        ("1.5h", "5400000000 nothing"),
+        ("-5s", "-5000000 nothing"),
+        ("--by -5s", "-5000000 nothing"),
+        ("--by=250ms", "250000 nothing"),
+        ("1d 2026-12-24T09:00:00Z", "86400000000 a time"),
+        ("5m --at=2026-12-24T09:00:00+08:00", "300000000 a time"),
+        // A number alone says no unit, and nothing else of the language is read.
+        ("90", "wrong"),
+        ("5s+5s", "wrong"),
+        ("s", "wrong"),
+        ("-", "wrong"),
+        ("5m tomorrow", "wrong"),
+        ("5m 2026-12-24", "wrong"),
+    ] {
+        assert_eq!(read(line), wanted, "{line}");
+    }
+    assert!(why(&head, "90").contains("is no duration, as `90s` or `1.5h`, for `by`"));
+    // A word of a shell may hold a space, and what a file may have beside a value is
+    // no part of a duration.
+    for word in ["5s ", " 5s", "5s # soon", "- 5s"] {
+        let read = arguments(&head, &[word.to_owned()]);
+        assert!(!matches!(read, Words::Arguments(_)), "{word:?}");
+    }
+    let usage = usage("x.cotl", None, &head);
+    assert!(usage.contains("  BY  duration\n"), "{usage}");
+    assert!(usage.contains("  AT  time, none without it\n"), "{usage}");
 }

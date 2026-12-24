@@ -2,7 +2,8 @@
 //! functions, the units that are counted, and what a limit does.
 
 use cotl_core::{
-    Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Host, Place, Used, Value, load,
+    Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Place,
+    UseError, Used, Value, check_file, load, load_of_any_kinds,
 };
 
 struct NoFacts;
@@ -19,8 +20,8 @@ impl Facts for NoFacts {
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -33,8 +34,18 @@ fn place(units: Option<u64>) -> Host {
 
 /// What the `let`s of a file give, in their order.
 fn computed(source: &str, units: Option<u64>) -> Vec<Computed> {
-    let loaded = load("values.cotl", source, &place(units), &mut NoFiles)
-        .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
+    let loaded = load("values.cotl", source, &place(units), &mut NoFiles);
+    each_of(source, loaded)
+}
+
+/// The same for a file that may use values of wrong kinds, which fail.
+fn computed_of_any_kinds(source: &str, units: Option<u64>) -> Vec<Computed> {
+    let loaded = load_of_any_kinds("values.cotl", source, &place(units), &mut NoFiles);
+    each_of(source, loaded)
+}
+
+fn each_of(source: &str, loaded: Result<Loaded, Vec<Finding>>) -> Vec<Computed> {
+    let loaded = loaded.unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
     let names: Vec<String> = loaded.lets().map(str::to_owned).collect();
     names
         .iter()
@@ -51,6 +62,7 @@ fn short(t, n: int = 10) = (let cut = slice(t, 0, n); if len(t) > n then f"{cut}
 fn factorial(n) = if n <= 1 then 1 else n * factorial(n - 1)
 fn deep(n) = if n == 0 then 0 else 1 + deep(n - 1)
 fn twice(x) = [x, x]
+fn raised(x, power: int, plus: int = 0) = pow(x, power) + plus
 let ten = 2 * 5
 "#;
 
@@ -156,6 +168,56 @@ fn a_value_gives_what_it_says() {
         ("[x * 2 for x in range(5) where x % 2 == 1]", "[2, 6]"),
         ("[x for x in range(100) take 3]", "[0, 1, 2]"),
         ("[x for x in range(100) where x > 5 take 0]", "[]"),
+        (r#"{(w): len(w) for w in ["b", "aa"]}"#, r#"{b: 1, aa: 2}"#),
+        // A name that comes again keeps its place and gets the later value.
+        (
+            r#"entries({(x[0]): x[1] for x in [["a", 1], ["b", 2], ["a", 3]]})"#,
+            r#"[{key: "a", value: 3}, {key: "b", value: 2}]"#,
+        ),
+        // `take` counts the elements, and not the fields that they leave.
+        (
+            r#"{(text(x % 2)): x for x in range(9) where x > 2 take 3}"#,
+            r#"{"1": 5, "0": 4}"#,
+        ),
+        ("{(x): x for x in [\"a\"] take 0}", "{}"),
+        ("{(x): x for x in []}", "{}"),
+        // The name of the `for` stands in the key and in the value, and no further.
+        (
+            r#"(let x = "out"; [{(x): {(y): x for y in ["b"]} for x in ["a"]}, x])"#,
+            r#"[{a: {b: "a"}}, "out"]"#,
+        ),
+        // By their names: every argument but a first one that must be given.
+        (r#"replace("a-b", new="+", old="-")"#, r#""a+b""#),
+        (r#"replace("a-b", "-", new="+")"#, r#""a+b""#),
+        ("slice([1, 2, 3], from=1)", "[2, 3]"),
+        ("range(6, step=2)", "[0, 2, 4]"),
+        ("range(6, to=8)", "[6, 7]"),
+        ("pow(2, power=3)", "8"),
+        ("merge({a: 1, b: 1}, with={b: 2})", "{a: 1, b: 2}"),
+        (r#"group(["a", "bb"], by=w => len(w))[1].key"#, "2"),
+        (r#"re.replace("a1", new="b", pattern=re"\d")"#, r#""ab""#),
+        (
+            r#"re.replace("a1", pattern=re"\d", new=m => m.text + "!")"#,
+            r#""a1!""#,
+        ),
+        (r#"len(re.all("a1b2", pattern=re"\d"))"#, "2"),
+        (r#"path.within("/a/b", root="/a")"#, "true"),
+        (
+            r#"shell.flag(["ls", "-l"], short="l", long="long")"#,
+            "true",
+        ),
+        ("raised(3, power=2)", "9"),
+        // The digits of a number.
+        ("text(3.42, digits=3)", r#""3.420""#),
+        ("text(3, digits=3)", r#""3.000""#),
+        ("text(2.5, digits=2, whole=2)", r#""02.50""#),
+        ("text(7, whole=2)", r#""07""#),
+        ("text(10, 16, whole=4)", r#""000a""#),
+        ("text(2.5, digits=none, whole=none)", r#""2.5""#),
+        (
+            r#"pad("ab", 4) + "|" + pad("ab", 4, left=true)"#,
+            r#""ab  |  ab""#,
+        ),
         (
             r#"sort(["bb", "a", "ccc"], by=w => len(w), down=true)"#,
             r#"["ccc", "bb", "a"]"#,
@@ -370,6 +432,16 @@ fn a_value_that_fails_has_its_code() {
         ("any x in \"abc\"", "wrong_kind"),
         ("[x for x in [1] take \"1\"]", "wrong_kind"),
         ("{(1): 2}", "wrong_kind"),
+        ("{(x): x for x in [1]}", "wrong_kind"),
+        ("{(x): x for x in [none]}", "not_there"),
+        ("{(x): x for x in \"abc\"}", "wrong_kind"),
+        ("{(x): x for x in [\"a\"] take \"1\"}", "wrong_kind"),
+        ("{(x): 1 / 0 for x in [\"a\"]}", "out_of_range"),
+        ("text(\"a\", digits=1)", "wrong_kind"),
+        ("text(1, digits=-1)", "out_of_range"),
+        ("text(1, whole=0)", "out_of_range"),
+        ("text(1, 16, digits=1)", "bad_arguments"),
+        ("pad(\"a\", 3, lower(\"0\"))", "wrong_kind"),
         ("f\"{none}\"", "not_there"),
         ("1 + none", "not_there"),
         ("[x for x in none]", "not_there"),
@@ -397,7 +469,7 @@ fn a_value_that_fails_has_its_code() {
     for (at, (value, _)) in rows.iter().enumerate() {
         source += &format!("let value{at} = {value}\n");
     }
-    let all = computed(&source, None);
+    let all = computed_of_any_kinds(&source, None);
     for (at, (value, code)) in rows.iter().enumerate() {
         let failed = all[1 + at]
             .value
@@ -405,6 +477,19 @@ fn a_value_that_fails_has_its_code() {
             .err()
             .map(|failure| failure.code.as_str());
         assert_eq!(failed, Some(*code), "{value}");
+        // A wrong kind and arguments that do not go together are told when the file is
+        // read, and no other failure is.
+        let source = format!("{FUNCTIONS}let value = {value}\n");
+        let told = check_file("values.cotl", &source, &place(None), &mut NoFiles);
+        let told: Vec<_> = told.iter().map(|finding| finding.code.as_str()).collect();
+        let of_a_function = value.starts_with("text(") || value.starts_with("pad(");
+        let wanted: &[_] = match *code {
+            "wrong_kind" if of_a_function => &["bad_arguments"],
+            "wrong_kind" => &["bad_kind"],
+            "bad_arguments" => &["bad_arguments"],
+            _ => &[],
+        };
+        assert_eq!(told, wanted, "{value}");
     }
 }
 
@@ -545,7 +630,7 @@ fn values_made_from_the_grammar_are_of_their_kinds() {
         // The reference holds each node against its kind while it computes, in a
         // build that checks itself, and stops the test where one is of another. The
         // engine computes each value first there, and is held against the reference.
-        let all = std::panic::catch_unwind(|| computed(&source, Some(20_000)));
+        let all = std::panic::catch_unwind(|| computed_of_any_kinds(&source, Some(20_000)));
         let all = all.unwrap_or_else(|panic| {
             eprintln!("the file of the number {seed}:\n{source}");
             std::panic::resume_unwind(panic)
@@ -576,7 +661,7 @@ let d = flag()
 let e = flag(true)
 let f = or_none()
 "#;
-    let codes: Vec<String> = computed(source, None)
+    let codes: Vec<String> = computed_of_any_kinds(source, None)
         .into_iter()
         .map(|computed| match computed.value {
             Ok(_) => "ok".to_owned(),

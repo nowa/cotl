@@ -1,5 +1,6 @@
-"""Holds the grammars for editors to the reader of the language, and what each
-editor is given to what it is made from.
+"""Holds the grammars for editors to the reader of the language.
+
+It holds what each editor is given to what it is made from as well.
 
     python3 editors/check.py [--vim PROGRAM] [--emacs PROGRAM] [--code PROGRAM]
         [FOLDER ...]
@@ -18,7 +19,15 @@ For the grammar of tree-sitter it then says whether
 
 - `src/parser.c` is what `tree-sitter generate` makes of `grammar.js`;
 - the tests of `test/corpus` pass, and each of their texts is of the grammar;
-- every text that is of the grammar is parsed with no error;
+- the tree of each test names the fields of its nodes, as `tree-sitter test
+  --update` writes them;
+- every text that is of the grammar is parsed with no error, and every other with one:
+  but for a text of the tests that the end of a line was put into, where the reader
+  ends a line and tree-sitter goes on, and for what `BEYOND` names; the texts of
+  `DOTS` are refused in any case. Of a text of a folder that is named it is printed
+  and no failure, since such a folder may hold anything, as what a fuzzer kept;
+- a query may ask for an item of a file, for a step of a block and for a
+  whole value by one name each, and finds such nodes in those texts;
 - in each of those texts, the words that `queries/highlights.scm` takes as words of
   the language are the ones that the reader marks so, and likewise the types, the
   comments and the patterns.
@@ -82,34 +91,78 @@ compiler where an Emacs is named, and the tool and the two examples built:
 
     cargo build -p cotl --bin cotl -p cotl-core --example marks -p cotl-made --example files
 
-They run with a scratch folder as their home, and nothing is left behind. The status
+The programs are looked for where the shell looks, by `PATH`, and what is built
+under `target/` of the workspace, or where `CARGO_TARGET_DIR` says. A program that
+is not found is named before anything runs.
+
+They run with a scratch folder as their home, and nothing is left behind. Each has
+a quarter of an hour to end in, and Neovim with the server two minutes: one that
+has not ended then is stopped with what it started, its part of the check fails,
+and the parts after it are run. A check that is asked to end, by a key or by a
+signal, stops the program that runs and leaves nothing behind either. The status
 is 0 when everything holds.
 """
 
+import argparse
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import tomllib
+from typing import NamedTuple
+
+import textmate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+
+
+def workspace():
+    """Return the root of the workspace: the nearest folder above with the lock file.
+
+    This folder may lie any number of folders under it. The programs that are built are
+    there, and the paths of the pages are from there.
+    """
+    folder = HERE
+    while not os.path.isfile(os.path.join(folder, "Cargo.lock")):
+        above = os.path.dirname(folder)
+        if above == folder:
+            sys.exit("check.py: no folder above this one has a Cargo.lock")
+        folder = above
+    return folder
+
+
+REPO = workspace()
 GRAMMAR = os.path.join(HERE, "tree-sitter-cotl")
+QUERIES = os.path.join(HERE, "queries.cotl")
+EMACS = os.path.join(HERE, "emacs", "cotl-ts-mode.el")
 VSCODE = os.path.join(HERE, "vscode")
 ZED = os.path.join(HERE, "zed")
 VIM = os.path.join(HERE, "vim")
-READER = os.path.join(REPO, "target/debug/examples/marks")
-MAKER = os.path.join(REPO, "target/debug/examples/files")
-TOOL = os.path.join(REPO, "target/debug/cotl")
-
-sys.path.insert(0, HERE)
-import textmate
+# What cargo built: under `target/` of the workspace, or where CARGO_TARGET_DIR
+# says, from the folder that the check is started in.
+BUILT = os.path.join(
+    os.path.abspath(os.environ.get("CARGO_TARGET_DIR") or os.path.join(REPO, "target")),
+    "debug",
+)
+READER = os.path.join(BUILT, "examples/marks")
+MAKER = os.path.join(BUILT, "examples/files")
+TOOL = os.path.join(BUILT, "cotl")
+# Where the programs of editors are looked for: where the caller's shell looks.
+SEARCH = os.environ.get("PATH", os.defpath)
 
 # How many files of each kind are made from the grammar.
 MADE = 500
+
+# How many seconds a program that the check starts has to end in. The longest of
+# them, an editor that reads every text, ends in a small part of that where the
+# machine does nothing else: the limit is for a program that would never end, as
+# an editor that waits for a key.
+LIMIT = 900
 
 # The pages whose fenced blocks are texts of the language, or may be.
 PAGES = [
@@ -126,6 +179,67 @@ PAGES = [
 # How a text of the tests of the grammar for tree-sitter is named.
 TEST = "test/corpus/"
 
+# How a text is named that is here for the grammars to refuse.
+WRONG = "a wrong text: "
+
+# The end of a line at a dot of a name outside brackets, which is an error, and white
+# space before the dot of a name that begins as a step does. Tree-sitter takes the end
+# of a line for white space, so each place where the grammar has a dot is here. It
+# takes two that the reader refuses: a dot at the end of a line in what an `if` asks,
+# where a line cannot end, as in brackets (`dot_after` in `src/scanner.c`).
+DOTS = {
+    "a dot at the end of a line": "let a = event.\nlet b = 2\n",
+    "a dot before a comment": "let a = event. # which\nnow\n",
+    "a dot at the head of a line": "let a = event\n.now\n",
+    "a dot after an element": "let a = [1][0].\nsize\n",
+    "a dot of an event": "on desk.\nknock => open()\n",
+    "a dot before an event": "on desk\n.knock => open()\n",
+    "a dot of the events of lines": "place serve lines agent.\nsaid\n",
+    "a dot of an action": 'action a() {\n  desk.\n  say "m"\n}\n',
+    "a dot before an action": 'action a() {\n  desk\n  .say "m"\n}\n',
+    "a dot of a set": "action a() {\n  let n = {}\n  set n.\n  size = 2\n}\n",
+    "a dot in a set": "action a() {\n  let n = {}\n  set n\n  .size = 2\n}\n",
+    "a dot after a step's word": "action a() {\n  wait.\n  all\n}\n",
+    "a dot apart from a step's word": "action a() {\n  wait .all\n}\n",
+    "a dot below a step's word": "action a() {\n  wait\n  .all\n}\n",
+}
+
+# A word that touches a quote, other than `f` and `re`. The reader refuses it and says so
+# as `BEYOND` has it, and tree-sitter takes these two texts.
+TOUCHES = {
+    "an action that touches a quote": 'action a() {\n  b"hello"\n}\n',
+    "a word of the language that touches a quote": "let a = if b then'c' else\"d\"\n",
+}
+
+# What the reader says of a text that tree-sitter takes: it is written as the grammar has
+# it and is wrong for where it stands or for what it means, or it needs what a parser at
+# version 14 of the ABI has not.
+BEYOND = [
+    re.compile(pattern)
+    for pattern in [
+        r"^`wait` lets time pass, and a function waits for nothing$",
+        r"^`\w+` begins a step that uses an action, and a function uses none$",
+        r"^`\w+` inside a `defer`$",
+        r"^`use` stands at the head of a file, before its other items$",
+        r"^`place` is the first line of a file, before its other items, and stands once$",
+        r"^`place` begins its line, ends on it, and has the line to itself$",
+        r"^--lines \S+: `\S+` is no name of an event: ",
+        r"^the file `.*` cannot be used: ",
+        r"^this number is past the range of an int$",
+        # A step that begins as one of another language does, as `print "x"`.
+        r"^writing is an action of the host: its page names it$",
+        # For tree-sitter it is white space, as every carriage return is.
+        r"^a carriage return without a line feed ends no line$",
+        # Two tokens that touch are two tokens to tree-sitter, whichever they are.
+        r"^`\w+` stands directly before a quote$",
+        r"^`\w+` directly before a quote begins no text of this language$",
+        r"^a text with values is written in double quotes$",
+        # A word that is never a name. At version 14 a parser cannot be told of such.
+        r"^`\w+` is a word of the language, and cannot be ",
+        r"^`(and|else|for|if|in|let|not|or|then|where)` where a value was expected$",
+    ]
+]
+
 # What is held to the reader, and the marks of the reader that say each.
 KINDS = {"Word": "words", "Type": "types", "Comment": "comments", "Pattern": "patterns"}
 
@@ -138,6 +252,9 @@ CAPTURES = [
     (re.compile(r"^comment$"), "comments"),
     (re.compile(r"^string\.regexp$"), "patterns"),
 ]
+
+# The kinds of node that a query may ask for by one name.
+BY_NAME = ["_item", "_step", "_value"]
 
 CAPTURE = re.compile(
     r"^\s+pattern:\s*\d+, capture: \d+ - (\S+), start: \((\d+), (\d+)\), end: \((\d+), (\d+)\)"
@@ -164,7 +281,7 @@ GROUPS = [
     (
         re.compile(
             r"^cotl(Keyword|Control|OperatorWord|Constant|ItemWord|PlaceWord|Step"
-            r"|WaitUntil|Until|RetryWait|UpTo|To|ElsePass|Pass|Each|EachLine|Given|Mode"
+            r"|WaitUntil|Until|RetryWait|UpTo|To|ElsePass|Pass|Each|EachLine|Take|Given|Mode"
             r"|ModeWord|Time)$"
         ),
         "words",
@@ -241,6 +358,11 @@ IN_VIM = [
     "o: # b",
     'gcc: # let greeting = "files"',
     'gcc again: let greeting = "files"',
+    "level: expandtab shiftwidth=2 softtabstop=2",
+    "level of another type: noexpandtab shiftwidth=8 softtabstop=0",
+    "level left alone: noexpandtab shiftwidth=8 softtabstop=0",
+    "level left alone for every type: noexpandtab shiftwidth=8 softtabstop=0",
+    "level of cotl all the same: expandtab shiftwidth=2 softtabstop=2",
 ]
 
 # What VS Code says of them.
@@ -281,6 +403,9 @@ IN_EMACS = [
     "a text with values: font-lock-string-face, and a value in it: nil",
     'comment: # let greeting = "files"',
     'comment taken off: let greeting = "files"',
+    "the name before a mark: b",
+    "a pattern in single quotes with a quote in it: ends",
+    "a text in single quotes that ends with a backslash: ends",
     "eglot: cotl lsp",
     "eglot: connected",
     "diagnostic: eglot-error at 24: cotl [syntax]: `&&` is `and`",
@@ -310,10 +435,14 @@ APART = {
 ROUNDS = 8
 
 # What a text of the tests is cut into, for an end of a line between two pieces of
-# one of its lines: a text in quotes, a comment, a word with its dots, white space,
-# the end of a line, and any other character.
+# one of its lines: a text in quotes, a comment, a dot that a name follows, with the
+# name or the number before it, any other word with its dots, white space, the end
+# of a line, and any other character. The word after a dot is a name whatever it is,
+# and inside brackets also on the next line: so a line is broken after such a dot too,
+# and the text is of the grammar where a bracket is open there.
 PIECE = re.compile(
-    r"""(?:re|f)?"(?:\\.|[^"\\\n])*"?|(?:re)?'[^'\n]*'?|\#[^\n]*|[A-Za-z0-9_.]+|[ \t]+|\n|.""",
+    r"""(?:re|f)?"(?:\\.|[^"\\\n])*"?|(?:re)?'[^'\n]*'?|\#[^\n]*"""
+    r"""|[A-Za-z0-9_]*\.(?=[A-Za-z_])|[A-Za-z0-9_.]+|[ \t]+|\n|.""",
     re.DOTALL,
 )
 
@@ -325,10 +454,46 @@ ENDS = ("\n", " \n", " # c\n", "\n\n", "\r\n")
 BROKEN = ", with the end of a line after "
 
 
+class Text(NamedTuple):
+    """A text of the check.
+
+    It has where it is from, the file that it was written into, and its bytes.
+    """
+
+    origin: str
+    path: str
+    data: bytes
+
+
+class Marked(NamedTuple):
+    """What the reader says of a text, with its marks.
+
+    It says whether the text is of the grammar, and has each of its marks in the order
+    of the text, as (start, end, what) in bytes.
+    """
+
+    of_grammar: bool
+    marks: list[tuple[int, int, str]]
+
+
+class Said(NamedTuple):
+    """What the reader says of a text, with its parts by their kinds.
+
+    It says whether the text is of the grammar, and has the bytes of each part that is
+    held to the reader, as (start, end), by its kind.
+    """
+
+    of_grammar: bool
+    parts: dict[str, set[tuple[int, int]]]
+
+
 def broken(text):
-    """A text once more for each place between two pieces of one of its lines and for
-    each of `ENDS`, with that end of a line there in place of the white space, as
-    (the place, the end, the new text)."""
+    """Yield a text once more for each place where one of its lines can be broken.
+
+    Such a place lies between two pieces of a line. For each place and for each of
+    `ENDS`, the text has that end of a line there in place of the white space, as (the
+    place, the end, the new text).
+    """
     pieces = PIECE.findall(text)
     for at in range(1, len(pieces)):
         before, here = pieces[at - 1], pieces[at]
@@ -342,26 +507,91 @@ def broken(text):
 
 
 def is_loose(origin):
-    """Whether a text is one in which a grammar that reads a line at a time may differ
-    from the reader where the end of a line means nothing: a file of a folder that
-    the command line names, which is told by its whole path, and a text of the tests
-    with an end of a line put into it."""
+    """Tell whether a grammar that reads by lines may differ from the reader in a text.
+
+    It may where the end of a line means nothing, in two kinds of text: a file of a
+    folder that the command line names, which is told by its whole path, and a text of
+    the tests with an end of a line put into it.
+    """
     return os.path.isabs(origin) or BROKEN in origin
 
 
-def texts_of(folders, made):
-    """Every text the check has, as (where it is from, its bytes), each once. `made`
-    is the folder that the files made from the grammar are written into."""
-    found = []
-    listed = subprocess.run(
-        ["git", "-C", REPO, "ls-files", "-co", "--exclude-standard", "*.cotl"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split("\n")
-    for path in filter(None, listed):
+class NotEnded(Exception):
+    """A program that the check started did not end in its time, and was stopped."""
+
+
+def within(home, **more):
+    """Return the environment of a program that the check starts.
+
+    It has the folder that is given as its home, the caller's places to look for
+    programs, and what is named besides.
+    """
+    return {"HOME": home, "PATH": SEARCH, **more}
+
+
+def run(words, *, given=None, text=True, cwd=None, env=None, limit=LIMIT):
+    """Run a program to its end, and say how it ended and what it wrote.
+
+    This is what `subprocess.run` does. The program reads `given` and nothing else, and
+    it has `limit` seconds: a program that has not ended after them is stopped, and
+    `NotEnded` says so. It gets a session of its own, so that what it started is stopped
+    with it, and so it is where the check itself is stopped: a key at the terminal of
+    the check, and a signal to its group, reach no other session.
+    """
+    with subprocess.Popen(
+        words,
+        stdin=subprocess.DEVNULL if given is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=text,
+        cwd=cwd,
+        env=env,
+        start_new_session=True,
+    ) as child:
+        try:
+            out, error = child.communicate(given, timeout=limit)
+        except subprocess.TimeoutExpired:
+            name = os.path.basename(words[0])
+            raise NotEnded(f"{name} did not end within {limit} seconds") from None
+        finally:
+            # Not waited for yet, so its number still names it and its group.
+            if child.returncode is None:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+    return subprocess.CompletedProcess(words, child.returncode, out, error)
+
+
+@contextlib.contextmanager
+def part(name, failures):
+    """Run a part of the check, and go on where a program of it did not end.
+
+    Where a program of the part does not end in its time, the part is left there with a
+    failure, and the parts after it are run all the same.
+    """
+    try:
+        yield
+    except NotEnded as not_ended:
+        failures.append(f"{name}: {not_ended}")
+
+
+def files_of_cotl():
+    """Yield each file `*.cotl` of the repository, as (its path, its bytes).
+
+    They are the files that git tracks and those that it would track.
+    """
+    listed = run(["git", "-C", REPO, "ls-files", "-co", "--exclude-standard", "*.cotl"])
+    if listed.returncode != 0:
+        raise SystemExit(f"check: git did not list the files:\n{listed.stderr[-2000:]}")
+    for path in filter(None, listed.stdout.split("\n")):
         with open(os.path.join(REPO, path), "rb") as file:
-            found.append((path, file.read()))
+            yield path, file.read()
+
+
+def blocks_of_pages():
+    """Yield each block of the pages that is fenced as `cotl` or `text`.
+
+    Each comes as (the page and the number of the block in it, its bytes).
+    """
     for page in PAGES:
         block, number = None, 0
         with open(os.path.join(REPO, page), encoding="utf-8") as file:
@@ -371,38 +601,59 @@ def texts_of(folders, made):
                         block = []
                 elif line.rstrip("\n") == "```":
                     number += 1
-                    found.append((f"{page} block {number}", "".join(block).encode()))
+                    yield f"{page} block {number}", "".join(block).encode()
                     block = None
                 else:
                     block.append(line)
+
+
+def texts_of_tests():
+    """Yield the text of each test of the grammar, as (its file and title, its bytes)."""
     corpus = os.path.join(GRAMMAR, "test/corpus")
     for name in sorted(os.listdir(corpus)):
         with open(os.path.join(corpus, name), "rb") as file:
             parts = re.split(rb"(?m)^=+\r?\n(.*)\r?\n=+\r?\n", file.read())
-        for title, rest in zip(parts[1::2], parts[2::2]):
+        for title, rest in zip(parts[1::2], parts[2::2], strict=True):
             text = rest[: rest.rindex(b"\n---\n") + 1].strip(b"\n") + b"\n"
-            found.append((f"{TEST}{name}: {title.decode()}", text))
-    # Each of these once more as an editor of another system writes it: with a
-    # carriage return before each line feed.
-    for origin, text in list(found):
+            yield f"{TEST}{name}: {title.decode()}", text
+
+
+def with_carriage_returns(found):
+    """Yield each text once more as an editor of another system writes it.
+
+    Such a text has a carriage return before each line feed.
+    """
+    for origin, text in found:
         if origin not in APART and b"\n" in text:
             both = text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-            found.append(
-                (f"{origin}, with a carriage return before each line feed", both)
-            )
-    # Each text of the tests once more with the end of a line where a line of it
-    # could go on: the reader goes on to the next line where an item, a step or a
-    # value is not yet complete, and the grammars are held to it there.
-    for origin, text in list(found):
-        if origin.startswith(TEST) and origin not in APART and BROKEN not in origin:
-            if origin.endswith("before each line feed"):
-                continue
-            for at, end, new in broken(text.decode()):
-                found.append(
-                    (f"{origin}{BROKEN}{at} of its pieces: {end!r}", new.encode())
-                )
+            yield f"{origin}, with a carriage return before each line feed", both
+
+
+def with_lines_ended(found):
+    """Yield each text of the tests once more for each place where a line could go on.
+
+    The end of a line is put there: the reader goes on to the next line where an item,
+    a step or a value is not yet complete, and the grammars are held to it there.
+    """
+    for origin, text in found:
+        if not origin.startswith(TEST) or origin in APART or BROKEN in origin:
+            continue
+        if origin.endswith("before each line feed"):
+            continue
+        for at, end, new in broken(text.decode()):
+            yield f"{origin}{BROKEN}{at} of its pieces: {end!r}", new.encode()
+
+
+def files_of(made, folders):
+    """Yield the files that are made from the grammar, and those of the folders.
+
+    The first are written into `made`, and come under their names; a file of a folder
+    comes under its path.
+    """
     os.mkdir(made)
-    subprocess.run([MAKER, str(MADE), made], check=True, env={"PATH": "/usr/bin:/bin"})
+    ran = run([MAKER, str(MADE), made], env={"PATH": SEARCH})
+    if ran.returncode != 0:
+        raise SystemExit(f"check: no files were made:\n{ran.stderr[-2000:]}")
     for folder in [made, *folders]:
         for name in sorted(os.listdir(folder)):
             path = os.path.join(folder, name)
@@ -413,7 +664,21 @@ def texts_of(folders, made):
                         if folder == made
                         else os.path.abspath(path)
                     )
-                    found.append((origin, file.read()))
+                    yield origin, file.read()
+
+
+def texts_of(folders, made):
+    """Gather every text that the check has, each once.
+
+    A text is (where it is from, its bytes). `made` is the folder that the files made
+    from the grammar are written into. A text that is no UTF-8 is left out.
+    """
+    found = [*files_of_cotl(), *blocks_of_pages(), *texts_of_tests()]
+    found += [(WRONG + title, text.encode()) for title, text in DOTS.items()]
+    found += [(title, text.encode()) for title, text in TOUCHES.items()]
+    found += list(with_carriage_returns(found))
+    found += list(with_lines_ended(found))
+    found += files_of(made, folders)
     seen, texts = set(), []
     for origin, text in found:
         try:
@@ -427,12 +692,12 @@ def texts_of(folders, made):
 
 
 def nothing():
+    """Return an empty set of parts for each kind."""
     return {kind: set() for kind in KINDS.values()}
 
 
 def by_kind(marks):
-    """The parts that are held to the reader among the marks of a text, by their
-    kinds."""
+    """Sort the marks of a text that are held to the reader by their kinds."""
     parts = nothing()
     for start, end, what in marks:
         if what in KINDS:
@@ -441,24 +706,27 @@ def by_kind(marks):
 
 
 def read(home, paths):
-    """What the reader says of each file: whether it is of the grammar, and the bytes
-    of each part that is held to it, by its kind."""
+    """Ask the reader of each file, and return its parts by their kinds.
+
+    Of each file it says whether the file is of the grammar, and it gives the bytes of
+    each part that is held to the reader, by its kind.
+    """
     return {
-        path: (verdict, by_kind(marks))
-        for path, (verdict, marks) in marked(home, paths).items()
+        path: Said(said.of_grammar, by_kind(said.marks))
+        for path, said in marked(home, paths).items()
     }
 
 
 def marked(home, paths):
-    """What the reader says of each file: whether it is of the grammar, and each of
-    its marks in the order of the text, as (start, end, what) in bytes."""
-    ran = subprocess.run(
+    """Ask the reader of each file, and return its marks in their order.
+
+    Of each file it says whether the file is of the grammar, and it gives each of its
+    marks in the order of the text, as (start, end, what) in bytes.
+    """
+    ran = run(
         [READER],
-        check=False,
-        input="".join(path + "\n" for path in paths),
-        capture_output=True,
-        text=True,
-        env={"HOME": home, "PATH": "/usr/bin:/bin"},
+        given="".join(path + "\n" for path in paths),
+        env=within(home),
         cwd=home,
     )
     if ran.returncode != 0:
@@ -467,27 +735,31 @@ def marked(home, paths):
     for line in ran.stdout.split("\n"):
         if line.startswith("  "):
             start, end, what = line.split()
-            said[path][1].append((int(start), int(end), what))
+            said[path].marks.append((int(start), int(end), what))
         elif line:
             path, _, verdict = line.rpartition(": ")
-            said[path] = (verdict == "of the grammar", [])
+            said[path] = Marked(verdict == "of the grammar", [])
     return said
 
 
 def kind_of(name, names):
+    """Return the kind of the first pattern that a name matches, or None."""
     for pattern, kind in names:
         if pattern.match(name):
             return kind
     return None
 
 
-def differing(texts, said, found, failures):
-    """How many of the texts have parts that are not the reader's, with a line for
-    each of the first twenty. `found` gives the parts of a text by its path."""
+def differing(texts, said, found):
+    """Find the texts whose parts are not the reader's.
+
+    Each comes with a line for every kind of part that differs. `found` gives the parts
+    of a text by its path.
+    """
     differ = []
     for origin, path, text in texts:
         lines = []
-        for kind, ours in said[path][1].items():
+        for kind, ours in said[path].parts.items():
             theirs = found(path)[kind]
             if ours != theirs:
                 only = sorted(ours - theirs)[:3], sorted(theirs - ours)[:3]
@@ -505,6 +777,10 @@ def differing(texts, said, found, failures):
 
 
 def tell(differ, failures):
+    """Add the lines of the first twenty texts that differ to the failures.
+
+    One more line says how many texts are left out.
+    """
     for _, lines in differ[:20]:
         failures.extend(lines)
     if len(differ) > 20:
@@ -512,9 +788,12 @@ def tell(differ, failures):
 
 
 def gaps(text, marks):
-    """The ends of lines of a text, each with what stands around it and says
-    nothing: the white space and the comments between the last character of a line
-    and the first one after it, as (start, end) in bytes."""
+    """Find the ends of lines of a text, each with what stands around it.
+
+    What stands around one and says nothing is the white space and the comments between
+    the last character of a line and the first one after it. Each is given as (start,
+    end) in bytes.
+    """
     says_nothing = bytearray(byte in b" \t\r\n" for byte in text)
     for start, end, what in marks:
         if what == "Comment":
@@ -531,8 +810,10 @@ def gaps(text, marks):
 
 
 def sequence(text, marks, *without):
-    """The marks of a text in their order, each as what it is and its bytes, but for
-    the comments that stand in one of the gaps `without`."""
+    """List the marks of a text in their order, each as what it is and its bytes.
+
+    The comments that stand in one of the gaps `without` are left out.
+    """
     return [
         (what, text[start:end])
         for start, end, what in marks
@@ -544,9 +825,10 @@ def sequence(text, marks, *without):
 
 
 def lines_apart(home, name, texts, found, parts_of):
-    """Of texts in which a grammar that reads a line at a time differs from the
-    reader, those in which it differs only where the end of a line means nothing: the
-    places they are from.
+    """Find the texts that differ only where the end of a line means nothing.
+
+    They are sought among the texts in which a grammar that reads a line at a time
+    differs from the reader, and are given by the places they are from.
 
     Such a grammar tells a word that is read by its place where the line of the word
     shows what the word is, and the reader goes on to the next line where an item, a
@@ -560,7 +842,8 @@ def lines_apart(home, name, texts, found, parts_of):
 
     `found` gives the parts of a text as the grammar tells them, by its path, and
     `parts_of` the parts of each of some files that are written here, as (path,
-    text)."""
+    text).
+    """
     folder = os.path.join(home, f"joined-{name}")
     os.mkdir(folder)
     count = 0
@@ -579,7 +862,7 @@ def lines_apart(home, name, texts, found, parts_of):
     first = marked(home, [path for _, path, _ in texts])
     # The texts that still differ, each with its marks and the grammar's parts.
     pending = {
-        origin: (text, first[path][1], found(path)) for origin, path, text in texts
+        origin: (text, first[path].marks, found(path)) for origin, path, text in texts
     }
     apart = set()
     for _ in range(ROUNDS):
@@ -606,9 +889,9 @@ def lines_apart(home, name, texts, found, parts_of):
             nothing_there = [
                 gap
                 for gap, spaced, ended in tries
-                if answers[spaced][0]
-                and not answers[ended][0]
-                and sequence(without(text, gap), answers[spaced][1])
+                if answers[spaced].of_grammar
+                and not answers[ended].of_grammar
+                and sequence(without(text, gap), answers[spaced].marks)
                 == sequence(text, marks, gap)
             ]
             if nothing_there:
@@ -635,12 +918,19 @@ def lines_apart(home, name, texts, found, parts_of):
 
 
 def known_to(differ, origins, loose, failures, by=""):
-    """Tells the texts that differ and that neither `APART` names nor `loose` holds,
-    and those that `APART` names and that do not differ. It gives the words for how
-    many of the texts that differ are known to."""
+    """Tell the texts that differ unexpectedly, and those that `APART` names wrongly.
+
+    A failure names each text that differs and that neither `APART` names nor `loose`
+    holds, and each that `APART` names and that does not differ. What is returned is the
+    words for how many of the texts that differ are known to.
+    """
     known = [origin for origin, _ in differ if origin in APART]
     tell(
-        [entry for entry in differ if entry[0] not in APART and entry[0] not in loose],
+        [
+            (origin, lines)
+            for origin, lines in differ
+            if origin not in APART and origin not in loose
+        ],
         failures,
     )
     for origin in sorted(APART & origins - set(known)):
@@ -651,19 +941,74 @@ def known_to(differ, origins, loose, failures, by=""):
     )
 
 
-def tree_sitter(home, *words):
-    return subprocess.run(
+def tree_sitter(home, *words, at=GRAMMAR):
+    """Run tree-sitter with some words, in the folder of the grammar by default."""
+    return run(
         ["tree-sitter", *words],
-        check=False,
-        cwd=GRAMMAR,
-        capture_output=True,
-        text=True,
-        env={"HOME": home, "PATH": "/usr/bin:/bin"},
+        cwd=at,
+        env=within(home),
     )
 
 
-def for_tree_sitter(home, folder, texts, said, failures):
-    """The grammar of tree-sitter: its parser, its tests, and every text."""
+def trees_made_anew(home):
+    """Have tree-sitter write the trees of `test/corpus` anew, with their fields.
+
+    The files are returned by their names, with how many tests they hold; or the words
+    of the tool where it wrote none.
+
+    The tool holds the fields of a test to its tree only where the tree names a
+    field, and writes them into such a tree alone. So a copy of the grammar has,
+    in the place of the tree of each test, one that names a field and is no tree
+    of the grammar: the tool then writes every tree anew, with its fields.
+    """
+    copy = os.path.join(home, "trees")
+    shutil.copytree(GRAMMAR, copy)
+    corpus = os.path.join(copy, "test/corpus")
+    tests = 0
+    for name in sorted(os.listdir(corpus)):
+        with open(os.path.join(corpus, name), "rb") as file:
+            parts = re.split(rb"(?m)^(=+\r?\n.*\r?\n=+\r?\n)", file.read())
+        for at in range(2, len(parts), 2):
+            text = parts[at][: parts[at].rindex(b"\n---\n") + 5]
+            parts[at] = text + b"\n(a b: (c))\n\n"
+            tests += 1
+        with open(os.path.join(corpus, name), "wb") as file:
+            file.write(b"".join(parts))
+    ran = tree_sitter(home, "test", "--update", at=copy)
+    if ran.returncode != 0:
+        return None, ran.stderr[-2000:]
+    made = {}
+    for name in sorted(os.listdir(corpus)):
+        with open(os.path.join(corpus, name), "rb") as file:
+            made[name] = file.read()
+    return made, tests
+
+
+def found_by_name(home, paths):
+    """Count the nodes that a query finds by each name of `BY_NAME`.
+
+    The texts are those of `paths`. Where tree-sitter does not read the query, its words
+    are returned in place of the counts.
+
+    A name with an underscore before it is no node of a tree. A query may ask
+    for it only where the grammar names it among its `supertypes`: one that
+    is taken out of them is refused here, as no type of a node.
+    """
+    query = os.path.join(home, "kinds.scm")
+    with open(query, "w", encoding="utf-8") as file:
+        file.write("".join(f"({name}) @{name[1:]}\n" for name in BY_NAME))
+    ran = tree_sitter(home, "query", "--captures", query, "--paths", paths)
+    if ran.returncode != 0:
+        return None, ran.stderr[-600:]
+    found = dict.fromkeys(BY_NAME, 0)
+    for line in ran.stdout.split("\n"):
+        if match := CAPTURE.match(line):
+            found["_" + match.group(1)] += 1
+    return found, None
+
+
+def parser_made_anew(home, failures):
+    """Check that the parser under `src/` is what `tree-sitter generate` makes now."""
     made = os.path.join(home, "parser")
     ran = tree_sitter(
         home, "generate", "--abi", "14", "--js-runtime", "native", "-o", made
@@ -680,6 +1025,9 @@ def for_tree_sitter(home, folder, texts, said, failures):
                     f"src/{name} is not what `tree-sitter generate` makes now"
                 )
 
+
+def tests_pass(home, failures):
+    """Check that the tests of `test/corpus` pass."""
     ran = tree_sitter(home, "test")
     if ran.returncode != 0:
         failures.append("the tests of test/corpus fail:\n" + ran.stdout[-2000:])
@@ -687,17 +1035,72 @@ def for_tree_sitter(home, folder, texts, said, failures):
     else:
         print(f"tree-sitter test: {len(re.findall('✓', ran.stdout))} tests pass")
 
-    good = [entry for entry in texts if said[entry[1]][0]]
+
+def trees_name_fields(home, failures):
+    """Check that the tree of each test names its fields as tree-sitter writes them."""
+    made, tests = trees_made_anew(home)
+    if made is None:
+        failures.append(f"`tree-sitter test --update` failed:\n{tests}")
+    else:
+        other = []
+        for name, new in made.items():
+            with open(os.path.join(GRAMMAR, "test/corpus", name), "rb") as kept:
+                if new != kept.read():
+                    other.append(name)
+        for name in other:
+            failures.append(
+                f"{TEST}{name} is not what `tree-sitter test --update` writes where "
+                "each tree names its fields: the tool holds no field to a tree "
+                "that names none"
+            )
+        print(
+            f"{TEST}: the trees of {tests} tests name their fields as tree-sitter "
+            f"writes them, in {len(made) - len(other)} of {len(made)} files"
+        )
+
+
+def not_beyond(path):
+    """Return what the tool says of a file that is not of the grammar, but for `BEYOND`.
+
+    Nothing is returned where each error of its syntax is one of those, and a word where
+    the tool finds no error that says why.
+    """
+    ran = run([TOOL, "check", "--json", path], env={"PATH": SEARCH})
+    lines = [json.loads(line) for line in ran.stdout.split("\n") if line]
+    errors = [line for line in lines if line.get("level") == "error"]
+    beyond = [
+        error
+        for error in errors
+        if any(rule.match(error["message"]) for rule in BEYOND)
+    ]
+    left = [
+        error["message"]
+        for error in errors
+        if error["code"] == "syntax" and error not in beyond
+    ]
+    return left if left or beyond else ["the tool finds no error of the syntax"]
+
+
+def parsed(home, folder, texts, said, failures):
+    """Check that tree-sitter parses each text of the grammar with no error.
+
+    Every other text has one: but for those with the end of a line put into them, and
+    those of `BEYOND`.
+
+    It gives back the texts that it parsed so, and the file that lists their paths.
+    A text that holds U+0000 is not asked of it.
+    """
+    good = [entry for entry in texts if said[entry.path].of_grammar]
     zero = sum(1 for _, _, text in good if b"\0" in text)
     if zero:
         print(
             f"{zero} of the texts of the grammar hold U+0000 and are not asked of tree-sitter"
         )
-    good = [entry for entry in good if b"\0" not in entry[2]]
+    good = [entry for entry in good if b"\0" not in entry.data]
 
     # Each text of the grammar is parsed with no error.
     paths = os.path.join(home, "paths")
-    with open(paths, "w") as file:
+    with open(paths, "w", encoding="utf-8") as file:
         file.write("".join(path + "\n" for _, path, _ in texts))
     ran = tree_sitter(home, "parse", "--quiet", "--paths", paths)
     wrong = {
@@ -710,24 +1113,84 @@ def for_tree_sitter(home, folder, texts, said, failures):
         failures.append(f"{origin}: of the grammar, and tree-sitter says {error}")
     if len(refused) > 20:
         failures.append(f"… and {len(refused) - 20} more texts")
-    taken = sum(1 for _, path, _ in texts if not said[path][0] and path not in wrong)
+    others = [entry for entry in texts if not said[entry.path].of_grammar]
+    taken = [entry for entry in others if entry.path not in wrong]
+    whole = [entry for entry in taken if BROKEN not in entry.origin]
     print(
         f"tree-sitter parse: {len(good) - len(refused)} of {len(good)} without an error; "
-        f"of the {len(texts) - len([e for e in texts if said[e[1]][0]])} texts that are "
-        f"not of the grammar it takes {taken}"
+        f"of the {len(others)} texts that are not of the grammar it takes "
+        f"{len(taken) - len(whole)} where the end of a line was put in, and {len(whole)} "
+        "others"
+    )
+    for entry in whole:
+        if left := not_beyond(entry.path):
+            told = (
+                f"{entry.origin}: not of the grammar, and tree-sitter takes it: "
+                f"{'; '.join(left[:3])}"
+            )
+            if os.path.isabs(entry.origin):
+                print(told)
+            else:
+                failures.append(told)
+    good = [entry for entry in good if entry.path not in wrong]
+    with open(paths, "w", encoding="utf-8") as file:
+        file.write("".join(path + "\n" for _, path, _ in good))
+    return good, paths
+
+
+def highlighted(good, said, ours, failures):
+    """Check that what `highlights.scm` captures in each text is what the reader marks."""
+    captured = {}
+    for path, found in ours.items():
+        captured[path] = nothing()
+        for name, span in found:
+            kind = kind_of(name, CAPTURES)
+            if kind:
+                captured[path][kind].add(span)
+    differ = differing(good, said, lambda path: captured[path])
+    tell(differ, failures)
+    print(
+        f"highlights.scm: {HELD} are the reader's in {len(good) - len(differ)} of "
+        f"{len(good)} texts"
     )
 
+
+def asked_by_name(home, paths, good, failures):
+    """Check that a query may ask for each of the three kinds of node by its name."""
+    found, words = found_by_name(home, paths)
+    if found is None:
+        names = ", ".join(f"`{name}`" for name in BY_NAME)
+        failures.append(
+            f"tree-sitter does not read a query that asks for {names} by their "
+            f"names:\n{words}"
+        )
+    else:
+        for name, count in found.items():
+            if not count:
+                failures.append(
+                    f"a query that asks for `{name}` finds no node in the texts"
+                )
+        print(
+            "a query that asks for a kind of node by its name finds "
+            + ", ".join(f"{count} of `{name}`" for name, count in found.items())
+            + f" in {len(good)} texts"
+        )
+
+
+def for_tree_sitter(home, folder, texts, said, failures):
+    """Check the grammar of tree-sitter: its parser, its tests, and every text."""
+    parser_made_anew(home, failures)
+    tests_pass(home, failures)
+    trees_name_fields(home, failures)
+    good, paths = parsed(home, folder, texts, said, failures)
     # In those texts the parts are the reader's.
-    good = [entry for entry in good if entry[1] not in wrong]
-    with open(paths, "w") as file:
-        file.write("".join(path + "\n" for _, path, _ in good))
     starts = {
         path: [0] + [end.end() for end in re.finditer(rb"\n", text)]
         for _, path, text in good
     }
 
     def captures(query):
-        """What a query captures in each text: the name, and the bytes."""
+        """Return what a query captures in each text: the name, and the bytes."""
         ran = tree_sitter(home, "query", "--captures", query, "--paths", paths)
         if ran.returncode != 0:
             failures.append(f"tree-sitter does not read {query}:\n{ran.stderr[-600:]}")
@@ -742,59 +1205,33 @@ def for_tree_sitter(home, folder, texts, said, failures):
         return found
 
     ours = captures("queries/highlights.scm")
-    captured = {}
-    for path, found in ours.items():
-        captured[path] = nothing()
-        for name, span in found:
-            kind = kind_of(name, CAPTURES)
-            if kind:
-                captured[path][kind].add(span)
-    differ = differing(good, said, lambda path: captured[path], failures)
-    tell(differ, failures)
-    print(
-        f"highlights.scm: {HELD} are the reader's in {len(good) - len(differ)} of "
-        f"{len(good)} texts"
-    )
+    highlighted(good, said, ours, failures)
+    asked_by_name(home, paths, good, failures)
     for_copies(home, good, ours, captures, failures)
 
 
 def for_copies(home, good, ours, captures, failures):
-    """The copies of the queries that `queries.cotl` makes, and the extension of Zed
-    around its copy."""
-    queries_script = os.path.join(HERE, "queries.cotl")
-    zed_highlights = os.path.join(HERE, "zed", "languages", "cotl", "highlights.scm")
-    emacs_el = os.path.join(HERE, "emacs", "cotl-ts-mode.el")
+    """Check the copies of the queries that `queries.cotl` makes.
 
-    chk = subprocess.run(
-        [TOOL, "run", queries_script],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-    )
-    if chk.returncode != 0:
-        for line in (chk.stdout + chk.stderr).splitlines():
-            if line.strip():
-                failures.append(
-                    f"{line.strip()} (run: cotl run editors/queries.cotl --write)"
-                )
-
+    The extension of Zed around its copy is checked with them.
+    """
+    ran = run([TOOL, "run", QUERIES])
+    if ran.returncode != 0:
+        for line in (ran.stdout + ran.stderr).splitlines():
+            failures.append(f"{line}: cotl run editors/queries.cotl --write")
     emacs = os.path.join(home, "emacs.scm")
-    gen = subprocess.run(
-        [TOOL, "run", queries_script, "--emacs-scm", emacs],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-    )
-    if gen.returncode != 0:
-        failures.append(f"queries.cotl --emacs-scm failed:\n{gen.stderr}")
-
+    ran = run([TOOL, "run", QUERIES, "--emacs-scm", emacs])
+    if ran.returncode != 0:
+        failures.append(f"queries.cotl wrote no patterns of Emacs:\n{ran.stderr}")
+        return
     wanted = {
         path: {span for name, span in found if name != "spell"}
         for path, found in ours.items()
     }
-    for name, copy in [("Zed", zed_highlights), ("Emacs", emacs)]:
+    for name, copy in [
+        ("Zed", os.path.join(ZED, "languages", "cotl", "highlights.scm")),
+        ("Emacs", emacs),
+    ]:
         theirs = captures(copy)
         same = sum(
             1 for path in wanted if {span for _, span in theirs[path]} == wanted[path]
@@ -815,7 +1252,7 @@ def for_copies(home, good, ours, captures, failures):
     read = 0
     for name in sorted(os.listdir(language)):
         if name.endswith(".scm"):
-            ran = tree_sitter(home, "query", os.path.join(language, name), good[0][1])
+            ran = tree_sitter(home, "query", os.path.join(language, name), good[0].path)
             if ran.returncode != 0:
                 failures.append(f"zed: tree-sitter does not read {name}")
             else:
@@ -838,7 +1275,7 @@ def for_copies(home, good, ours, captures, failures):
     print(f"zed: tree-sitter reads its {read} queries, and its files name one language")
 
     # The mode of Emacs, where no Emacs is named: its brackets balance.
-    with open(emacs_el, encoding="utf-8") as file:
+    with open(EMACS, encoding="utf-8") as file:
         mode = file.read()
     depth = balance(mode)
     if depth != 0:
@@ -850,8 +1287,11 @@ def for_copies(home, good, ours, captures, failures):
 
 
 def balance(lisp):
-    """How many round brackets of a text of Lisp are left open, outside its texts,
-    its comments and its characters; less than nothing where one closes too early."""
+    """Count the round brackets that a text of Lisp leaves open.
+
+    Those in its texts, its comments and its characters are not counted. The count is
+    less than nothing where a bracket closes too early.
+    """
     depth, at = 0, 0
     while at < len(lisp):
         char = lisp[at]
@@ -876,8 +1316,10 @@ def balance(lisp):
 
 
 def scoped(grammar, text):
-    """The parts of a text that the grammar of TextMate gives a name that is held to
-    the reader, by their kinds."""
+    """Sort the parts that the grammar of TextMate names in a text by their kinds.
+
+    A part counts where its name is one that is held to the reader.
+    """
     parts = nothing()
     for start, end, name in grammar.scopes(text):
         kind = kind_of(name, SCOPES)
@@ -887,9 +1329,11 @@ def scoped(grammar, text):
 
 
 def for_textmate(home, texts, said, failures):
-    """The grammar of TextMate, and the folder that VS Code takes it from. It gives
-    the texts in which the grammar differs only where the end of a line means
-    nothing."""
+    """Check the grammar of TextMate, and the folder that VS Code takes it from.
+
+    It returns the texts in which the grammar differs only where the end of a line means
+    nothing.
+    """
     with open(os.path.join(VSCODE, "package.json"), encoding="utf-8") as file:
         package = json.load(file)
     with open(
@@ -907,14 +1351,18 @@ def for_textmate(home, texts, said, failures):
     if grammar.source["scopeName"] != entry["scopeName"]:
         failures.append("package.json and the grammar of TextMate name two scopes")
 
-    good = [entry for entry in texts if said[entry[1]][0]]
+    good = [entry for entry in texts if said[entry.path].of_grammar]
     parts = {path: scoped(grammar, text) for _, path, text in good}
-    differ = differing(good, said, parts.__getitem__, failures)
+    differ = differing(good, said, parts.__getitem__)
     differing_in = {origin for origin, _ in differ}
     loose = lines_apart(
         home,
         "textmate",
-        [entry for entry in good if is_loose(entry[0]) and entry[0] in differing_in],
+        [
+            entry
+            for entry in good
+            if is_loose(entry.origin) and entry.origin in differing_in
+        ],
         parts.__getitem__,
         lambda entries: {path: scoped(grammar, text) for path, text in entries},
     )
@@ -926,8 +1374,28 @@ def for_textmate(home, texts, said, failures):
     return loose
 
 
+def vim_text(text):
+    """Return a text as Vim writes one between single quotes."""
+    return "'" + text.replace("'", "''") + "'"
+
+
+def lua_text(text):
+    """Return a text as Lua writes one between single quotes."""
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def syntax_first():
+    """Return the command of Vim that puts the folder of the syntax first on its path.
+
+    The path is a list with commas between its folders: a comma of the folder's own
+    gets a backslash before it.
+    """
+    folder = VIM.replace(",", "\\,")
+    return f"let &runtimepath = {vim_text(folder + ',')} . &runtimepath"
+
+
 def shown(home, name):
-    """A folder with the files that an editor is shown."""
+    """Make a folder with the files that an editor is shown."""
     folder = os.path.join(home, name)
     os.mkdir(folder)
     for file_name, content in SHOWN.items():
@@ -937,9 +1405,11 @@ def shown(home, name):
 
 
 def kept(name, path, wanted, failures):
-    """Whether the lines that an editor wrote into a file are the wanted ones, after
-    the line of its version. It prints how many are, with the name and the version
-    of the editor."""
+    """Hold the lines that an editor wrote into a file to the wanted ones.
+
+    The line of its version stands first, and the others are held. It prints how many
+    are the wanted ones, with the name and the version of the editor.
+    """
     try:
         with open(path, encoding="utf-8") as file:
             lines = file.read().split("\n")[:-1]
@@ -961,9 +1431,11 @@ def kept(name, path, wanted, failures):
 
 
 def groups(output, text_of):
-    """The parts that an engine says of each file, by their kinds. Vim and Neovim say
-    groups of the syntax, Emacs says faces, and VS Code says names of the grammar of
-    TextMate."""
+    """Sort the parts that an engine says of each file by their kinds.
+
+    Vim and Neovim say groups of the syntax, Emacs says faces, and VS Code says names of
+    the grammar of TextMate.
+    """
     grouped, path = {}, None
     for line in output.split("\n"):
         if line.startswith("  "):
@@ -981,32 +1453,32 @@ def groups(output, text_of):
 
 
 def for_vim(home, texts, said, failures, vim):
-    """The syntax of Vim, read by the engine of Neovim, and by Vim where one is
-    named, with what that Vim does with a file of cotl."""
-    good = [entry for entry in texts if said[entry[1]][0]]
+    """Check the syntax of Vim as the engine of Neovim reads it.
+
+    Where a Vim is named, it reads the syntax as well, and what that Vim does with a
+    file of cotl is checked.
+    """
+    good = [entry for entry in texts if said[entry.path].of_grammar]
     text_of = {path: text for _, path, text in good}
     listed = os.path.join(home, "vim-paths")
     empty = os.path.join(home, "vim-home")
     os.mkdir(empty)
-    env = {"HOME": empty, "PATH": "/usr/bin:/bin"}
+    env = within(empty)
 
     def neovim(paths, listed):
-        """What Neovim says of the files of a list, which is written first."""
+        """Return what Neovim says of the files of a list, which is written first."""
         with open(listed, "w", encoding="utf-8") as file:
             file.write("".join(path + "\n" for path in paths))
-        return subprocess.run(
+        return run(
             ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n"]
-            + ["--cmd", f"set runtimepath^={VIM}", "-l", os.path.join(HERE, "vim.lua")]
+            + ["--cmd", syntax_first(), "-l", os.path.join(HERE, "vim.lua")]
             + [listed],
-            check=False,
-            capture_output=True,
-            text=True,
             env=env,
             cwd=empty,
         )
 
     def once_more(entries):
-        """The parts of files that are written for the check, as Neovim tells them."""
+        """Return the parts of files written for the check, as Neovim tells them."""
         if not entries:
             return {}
         ran = neovim([path for path, _ in entries], os.path.join(home, "vim-joined"))
@@ -1026,14 +1498,16 @@ def for_vim(home, texts, said, failures, vim):
         # Vim itself, as at a keyboard and with no terminal: the commands of its
         # Normal mode are not taken in its Ex mode.
         def asked(*lets):
-            return subprocess.run(
+            # What Vim writes is for a terminal, and is read as no text.
+            return run(
                 [vim, "-N", "-u", "NONE", "-i", "NONE", "-n", "--not-a-term"]
-                + ["-T", "dumb", "--cmd", f"set runtimepath^={VIM}"]
-                + ["--cmd", " | ".join(f"let g:{name} = '{to}'" for name, to in lets)]
+                + ["-T", "dumb", "--cmd", syntax_first()]
+                + [
+                    "--cmd",
+                    " | ".join(f"let g:{name} = {vim_text(to)}" for name, to in lets),
+                ]
                 + ["-S", os.path.join(HERE, "vim.vim")],
-                check=False,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
+                text=False,
                 env=env,
                 cwd=empty,
             )
@@ -1055,7 +1529,7 @@ def for_vim(home, texts, said, failures, vim):
     loose = set()
     for engine, output in engines:
         grouped = groups(output, text_of)
-        differ = differing(good, said, grouped.__getitem__, failures)
+        differ = differing(good, said, grouped.__getitem__)
         if engine == "Neovim":
             differing_in = {origin for origin, _ in differ}
             loose = lines_apart(
@@ -1064,7 +1538,7 @@ def for_vim(home, texts, said, failures, vim):
                 [
                     entry
                     for entry in good
-                    if is_loose(entry[0]) and entry[0] in differing_in
+                    if is_loose(entry.origin) and entry.origin in differing_in
                 ],
                 grouped.__getitem__,
                 once_more,
@@ -1083,19 +1557,21 @@ def for_vim(home, texts, said, failures, vim):
 
 
 def quick_start():
-    """The lines that the README has for the settings of Neovim: its first block of
-    Lua, with the tool of this build as the program."""
+    """Return the lines that the README has for the settings of Neovim.
+
+    They are its first block of Lua, with the tool of this build as the program.
+    """
     with open(os.path.join(HERE, "README.md"), encoding="utf-8") as file:
         readme = file.read()
     block = readme.split("## Neovim", 1)[1].split("```lua\n", 1)[1].split("```", 1)[0]
     named = "cmd = { 'cotl', 'lsp' }"
     if block.count(named) != 1:
         return None
-    return block.replace(named, f"cmd = {{ '{TOOL}', 'lsp' }}")
+    return block.replace(named, f"cmd = {{ {lua_text(TOOL)}, 'lsp' }}")
 
 
 def for_neovim(home, failures):
-    """Neovim with the lines of the README, and what it has from the server."""
+    """Check Neovim with the lines of the README, and what it has from the server."""
     settings = quick_start()
     if settings is None:
         failures.append("the README has no lines for Neovim that name `cotl lsp`")
@@ -1111,42 +1587,33 @@ def for_neovim(home, failures):
     with open(os.path.join(folder, FAR[0]), "w", encoding="utf-8") as file:
         file.write(FAR[1])
     out = os.path.join(home, "nvim-kept")
-    try:
-        ran = subprocess.run(
-            ["nvim", "--headless", "-u", init, "-i", "NONE", "-n"]
-            + ["--cmd", f"let g:folder = '{folder}' | let g:kept = '{out}'"]
-            + ["-c", "luafile " + os.path.join(HERE, "nvim.lua")],
-            check=False,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            env={"HOME": empty, "PATH": "/usr/bin:/bin"},
-            cwd=empty,
-            timeout=120,
-        )
-    except subprocess.TimeoutExpired:
-        failures.append("Neovim did not end within two minutes")
-        return
+    # Neovim waits here for what a server answers, and for no text of the check: a
+    # server that says nothing is found in two minutes.
+    ran = run(
+        ["nvim", "--headless", "-u", init, "-i", "NONE", "-n"]
+        + ["--cmd", f"let g:folder = {vim_text(folder)} | let g:kept = {vim_text(out)}"]
+        + ["-S", os.path.join(HERE, "nvim.lua")],
+        env=within(empty),
+        cwd=empty,
+        limit=120,
+    )
     kept("Neovim", out, IN_NVIM, failures)
     if ran.returncode != 0:
         failures.append(f"Neovim stopped:\n{ran.stderr[-1000:]}")
 
 
 def for_emacs(home, texts, said, failures, emacs):
-    """The mode of Emacs, in the Emacs that is named."""
+    """Check the mode of Emacs, in the Emacs that is named."""
     empty = os.path.join(home, "emacs-home")
     parsers = os.path.join(empty, ".emacs.d", "tree-sitter")
     os.makedirs(parsers)
     # The parser, compiled as the README says.
     source = os.path.join(GRAMMAR, "src")
-    ran = subprocess.run(
+    ran = run(
         ["cc", "-shared", "-fPIC", "-O2", "-I", source]
         + [os.path.join(source, "parser.c"), os.path.join(source, "scanner.c")]
         + ["-o", os.path.join(parsers, "libtree-sitter-cotl.so")],
-        check=False,
-        capture_output=True,
-        text=True,
-        env={"HOME": empty, "PATH": "/usr/bin:/bin"},
+        env=within(empty),
     )
     if ran.returncode != 0:
         failures.append(f"the parser was not compiled for Emacs:\n{ran.stderr[-600:]}")
@@ -1154,25 +1621,19 @@ def for_emacs(home, texts, said, failures, emacs):
         return
 
     def asked(function, *words):
-        return subprocess.run(
-            [
-                emacs,
-                "--batch",
-                "-Q",
-                "-l",
-                os.path.join(HERE, "emacs", "cotl-ts-mode.el"),
-            ]
+        return run(
+            [emacs, "--batch", "-Q", "-l", EMACS]
             + ["-l", os.path.join(HERE, "emacs.el"), "-f", function, *words],
-            check=False,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            env={"HOME": empty, "PATH": f"{os.path.dirname(TOOL)}:/usr/bin:/bin"},
+            env=within(empty, PATH=os.pathsep.join((os.path.dirname(TOOL), SEARCH))),
             cwd=empty,
         )
 
     # The texts that tree-sitter is asked: of the grammar, and without U+0000.
-    good = [entry for entry in texts if said[entry[1]][0] and b"\0" not in entry[2]]
+    good = [
+        entry
+        for entry in texts
+        if said[entry.path].of_grammar and b"\0" not in entry.data
+    ]
     text_of = {path: text for _, path, text in good}
     listed = os.path.join(home, "emacs-paths")
     with open(listed, "w", encoding="utf-8") as file:
@@ -1185,7 +1646,7 @@ def for_emacs(home, texts, said, failures, emacs):
         return
     with open(out, encoding="utf-8") as file:
         grouped = groups(file.read(), text_of)
-    differ = differing(good, said, grouped.__getitem__, failures)
+    differ = differing(good, said, grouped.__getitem__)
     tell(differ, failures)
     print(
         f"cotl-ts-mode.el in Emacs: {HELD} are the reader's in "
@@ -1213,8 +1674,11 @@ def for_emacs(home, texts, said, failures, emacs):
 
 
 def for_vscode(home, failures):
-    """The folder of VS Code: what its `package.json` names is there, its publisher is
-    an identifier, and the test of its client passes."""
+    """Check the folder of VS Code, and run the test of its client.
+
+    What its `package.json` names is to be there, and its publisher is to be an
+    identifier.
+    """
     with open(os.path.join(VSCODE, "package.json"), encoding="utf-8") as file:
         package = json.load(file)
     # The tool that packs an extension takes letters, digits and hyphens.
@@ -1228,24 +1692,29 @@ def for_vscode(home, failures):
     for name in named:
         if not os.path.isfile(os.path.join(VSCODE, name)):
             failures.append(f"vscode: package.json names {name}, which is not there")
+    # A level is two spaces (RFC 0021): what the editor writes at the Tab key in a
+    # file of cotl is what `cotl fmt` leaves there.
+    level = package["contributes"].get("configurationDefaults", {}).get("[cotl]", {})
+    if level.get("editor.tabSize") != 2 or level.get("editor.insertSpaces") is not True:
+        failures.append("vscode: package.json does not say that a level is two spaces")
+    # The client tells the server of files and of documents that are not saved yet.
+    # Where the files are on no disk, the grammar alone colours the text, and the
+    # editor shows what `package.json` says of that.
+    virtual = package.get("capabilities", {}).get("virtualWorkspaces", {})
+    if virtual.get("supported") != "limited" or not virtual.get("description"):
+        failures.append("vscode: package.json does not say what files on no disk get")
     # The test that runs inside the editor is read by Node, so that a fault of its
     # writing is found where no VS Code is named.
-    read = subprocess.run(
+    read = run(
         ["node", "--check", "inside.js"],
-        check=False,
-        capture_output=True,
-        text=True,
-        env={"HOME": home, "PATH": "/usr/bin:/bin", "TMPDIR": home},
+        env=within(home, TMPDIR=home),
         cwd=VSCODE,
     )
     if read.returncode != 0:
         failures.append(f"vscode: Node does not read inside.js:\n{read.stderr[-1500:]}")
-    ran = subprocess.run(
+    ran = run(
         ["node", "test.js", TOOL],
-        check=False,
-        capture_output=True,
-        text=True,
-        env={"HOME": home, "PATH": "/usr/bin:/bin", "TMPDIR": home},
+        env=within(home, TMPDIR=home),
         cwd=VSCODE,
     )
     if ran.returncode != 0:
@@ -1258,10 +1727,12 @@ def for_vscode(home, failures):
 
 
 def for_code(home, texts, said, failures, code, loose):
-    """The extension in the VS Code that is named. `loose` is the texts in which the
-    grammar of TextMate, read by the check, differs only where the end of a line
-    means nothing: the editor reads the same file."""
-    good = [entry for entry in texts if said[entry[1]][0]]
+    """Check the extension in the VS Code that is named.
+
+    `loose` is the texts in which the grammar of TextMate, read by the check, differs
+    only where the end of a line means nothing: the editor reads the same file.
+    """
+    good = [entry for entry in texts if said[entry.path].of_grammar]
     text_of = {path: text for _, path, text in good}
     listed = os.path.join(home, "code-paths")
     with open(listed, "w", encoding="utf-8") as file:
@@ -1271,7 +1742,9 @@ def for_code(home, texts, said, failures, code, loose):
     os.makedirs(os.path.join(data, "User"))
     os.makedirs(os.path.join(empty, "run"), mode=0o700)
     # The setting of a person, which a folder cannot give: where the tool is.
-    with open(os.path.join(data, "User", "settings.json"), "w") as file:
+    with open(
+        os.path.join(data, "User", "settings.json"), "w", encoding="utf-8"
+    ) as file:
         json.dump({"cotl.path": TOOL}, file)
     out, tokens = os.path.join(home, "code-kept"), os.path.join(home, "code-said")
     # The extension, as the README says a person takes it: its folder, copied into
@@ -1293,7 +1766,7 @@ def for_code(home, texts, said, failures, code, loose):
             },
             file,
         )
-    ran = subprocess.run(
+    ran = run(
         ["unshare", "--user", "--map-current-user", "--net", "--", code]
         + ["--user-data-dir", data]
         + ["--extensions-dir", extensions]
@@ -1302,19 +1775,14 @@ def for_code(home, texts, said, failures, code, loose):
         + ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes"]
         + ["--disable-updates", "--disable-gpu", "--ozone-platform=headless"]
         + [shown(home, "code-shown")],
-        check=False,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        env={
-            "HOME": empty,
-            "PATH": "/usr/bin:/bin",
-            "LANG": "en_US.UTF-8",
-            "XDG_RUNTIME_DIR": os.path.join(empty, "run"),
-            "COTL_CHECK_OUT": out,
-            "COTL_CHECK_LIST": listed,
-            "COTL_CHECK_SAID": tokens,
-        },
+        env=within(
+            empty,
+            LANG="en_US.UTF-8",
+            XDG_RUNTIME_DIR=os.path.join(empty, "run"),
+            COTL_CHECK_OUT=out,
+            COTL_CHECK_LIST=listed,
+            COTL_CHECK_SAID=tokens,
+        ),
         cwd=empty,
     )
     kept("VS Code", out, IN_CODE, failures)
@@ -1324,7 +1792,7 @@ def for_code(home, texts, said, failures, code, loose):
         return
     with open(tokens, encoding="utf-8") as file:
         grouped = groups(file.read(), text_of)
-    differ = differing(good, said, grouped.__getitem__, failures)
+    differ = differing(good, said, grouped.__getitem__)
     known = known_to(
         differ,
         {origin for origin, _, _ in good},
@@ -1339,29 +1807,75 @@ def for_code(home, texts, said, failures, code, loose):
 
 
 def arguments(words):
-    """The programs of the editors that are named, and the folders."""
-    programs, folders = {}, []
-    words = list(words)
-    while words:
-        word = words.pop(0)
-        if word in ("--vim", "--emacs", "--code"):
-            if not words:
-                raise SystemExit(f"check: {word} takes the program of the editor")
-            programs[word[2:]] = words.pop(0)
-        elif word.startswith("--"):
-            raise SystemExit(f"check: {word} is not known")
-        else:
-            folders.append(word)
-    return programs, folders
+    """Read the arguments: the programs of the editors that are named, and folders.
+
+    The programs are `vim`, `emacs` and `code`, each `None` where it is not named, and
+    the folders are `folders`.
+    """
+    parser = argparse.ArgumentParser(
+        prog="check.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    for option, editor in (
+        ("--vim", "Vim"),
+        ("--emacs", "Emacs"),
+        ("--code", "VS Code"),
+    ):
+        parser.add_argument(
+            option,
+            metavar="PROGRAM",
+            help=f"the program of {editor}, which the check then starts",
+        )
+    parser.add_argument(
+        "folders",
+        nargs="*",
+        metavar="FOLDER",
+        help="a folder whose files are asked of the reader as well",
+    )
+    return parser.parse_args(words)
+
+
+def not_found(asked):
+    """Return the programs that this run starts and that are not found.
+
+    They are looked for where the caller's shell looks: tree-sitter, Neovim and Node
+    in every run, and with an editor that is named, what that part starts besides.
+    """
+    names = ["tree-sitter", "nvim", "node", asked.vim, asked.emacs, asked.code]
+    if asked.emacs:
+        names.append("cc")
+    if asked.code:
+        names.append("unshare")
+    return [name for name in names if name and not shutil.which(name, path=SEARCH)]
+
+
+def asked_to_end(number, _frame):
+    """End the check where a signal asks for it, as a key at its terminal does.
+
+    The program that runs is stopped, and the scratch folder is taken away. The status
+    is the one that a shell gives a program that a signal ended.
+    """
+    sys.exit(128 + number)
 
 
 def main():
-    programs, folders = arguments(sys.argv[1:])
+    """Run every part of the check, and print each failure.
+
+    The status is 1 where a part failed, and 0 where everything holds.
+    """
+    asked = arguments(sys.argv[1:])
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, asked_to_end)
     if not (os.path.exists(READER) and os.path.exists(MAKER) and os.path.exists(TOOL)):
         raise SystemExit(
             "check: build the tool and the examples first: cargo build -p cotl --bin "
             "cotl -p cotl-core --example marks -p cotl-made --example files"
         )
+    absent = not_found(asked)
+    if absent:
+        raise SystemExit(f"check: no such program on the PATH: {', '.join(absent)}")
     failures = []
 
     with tempfile.TemporaryDirectory() as home:
@@ -1369,37 +1883,47 @@ def main():
         folder = os.path.join(home, "texts")
         os.mkdir(folder)
         texts = []
-        for number, (origin, text) in enumerate(
-            texts_of(folders, os.path.join(home, "made"))
-        ):
-            path = os.path.join(folder, f"{number:06}.cotl")
-            with open(path, "wb") as file:
-                file.write(text)
-            texts.append((origin, path, text))
-        said = read(home, [path for _, path, _ in texts])
+        try:
+            for number, (origin, text) in enumerate(
+                texts_of(asked.folders, os.path.join(home, "made"))
+            ):
+                path = os.path.join(folder, f"{number:06}.cotl")
+                with open(path, "wb") as file:
+                    file.write(text)
+                texts.append(Text(origin, path, text))
+            said = read(home, [path for _, path, _ in texts])
+        except NotEnded as not_ended:
+            # Without the texts and what the reader says of them, nothing is checked.
+            raise SystemExit(f"check: {not_ended}") from None
         for origin, path, _ in texts:
             if (
                 origin.startswith((TEST, "made from"))
                 and BROKEN not in origin
-                and not said[path][0]
+                and not said[path].of_grammar
             ):
                 failures.append(f"{origin}: this text is not of the grammar")
-        print(
-            f"{len(texts)} texts, {sum(1 for _, path, _ in texts if said[path][0])} of them "
-            f"of the grammar"
-        )
+            if origin.startswith(WRONG) and said[path].of_grammar:
+                failures.append(f"{origin}: this text is of the grammar")
+        of_grammar = sum(1 for entry in texts if said[entry.path].of_grammar)
+        print(f"{len(texts)} texts, {of_grammar} of them of the grammar")
 
-        for_tree_sitter(home, folder, texts, said, failures)
+        with part("tree-sitter", failures):
+            for_tree_sitter(home, folder, texts, said, failures)
         loose = for_textmate(home, texts, said, failures)
-        for_vim(home, texts, said, failures, programs.get("vim"))
-        for_neovim(home, failures)
-        if "emacs" in programs:
-            for_emacs(home, texts, said, failures, programs["emacs"])
+        with part("Vim and Neovim", failures):
+            for_vim(home, texts, said, failures, asked.vim)
+        with part("Neovim with the server", failures):
+            for_neovim(home, failures)
+        if asked.emacs:
+            with part("Emacs", failures):
+                for_emacs(home, texts, said, failures, asked.emacs)
         else:
             print("cotl-ts-mode.el: no Emacs is named, and the mode was not run")
-        for_vscode(home, failures)
-        if "code" in programs:
-            for_code(home, texts, said, failures, programs["code"], loose)
+        with part("the client of VS Code under Node", failures):
+            for_vscode(home, failures)
+        if asked.code:
+            with part("VS Code", failures):
+                for_code(home, texts, said, failures, asked.code, loose)
 
     for failure in failures:
         print(f"FAILED: {failure}")

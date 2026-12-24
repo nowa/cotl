@@ -13,5 +13,5 @@ description: "一门轻量、可嵌入的脚本与自动化语言，面向日常
 2. **三级递进的能力挂载点（`L1 ⊂ L2 ⊂ L3`）。**
    - **Level 1（纯值层）：** 仅允许纯表达式与无副作用函数 `fn`，绝对零副作用且在亚微秒级步数内必然终止。
    - **Level 2（有界步骤与常驻规则层）：** 允许调用宿主动作、`retry`、`defer` 与 `on` 事件规则，但从语法上禁止 `while`、无界流循环与递归——依据 Meyer–Ritchie 有界循环定理，每次触发从语法结构上必然终止；开启 `keeps` 后，等待中的运行状态作为纯数据坐标落盘，宿主重启后无缝续跑。
-   - **Level 3（日常工程脚本层 · `cotl run`）：** 面向开发者手动启动的脚本放开 `while`、流式逐行读取（`file.lines`、`proc.lines`、`script.lines`）与多核并行 `parallel N`，同时完整保留运行前全文件静态检查、`cotl effects` 副作用清单与 `--dry --assume` 空跑预演。
+   - **Level 3（日常工程脚本层 · `cotl run`）：** 面向开发者手动启动的脚本放开 `while`、流式逐行读取（`file.lines`、`proc.lines`、`script.lines`）与多核并行 `parallel N`，同时完整保留运行前全文件静态检查、`cotl effects` 副作用清单与 `--dry-run --assume` 空跑预演。
 3. **单二进制工具链，一页纸读完。** 整门语言浓缩在[单页语言规范](docs/language.md)中，人类工程师与编程 agent 均可快速掌握；单个 `cotl` 二进制完整内置 `run`、`serve`、`check --fix`、`fmt`、`effects`、`try` 与 `lsp`。

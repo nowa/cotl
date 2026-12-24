@@ -19,7 +19,8 @@ class Server {
    * @param {string} program  the tool
    * @param {(method: string, params: any) => void} told  takes what the server tells
    * @param {(line: string) => void} log  takes what it writes beside the protocol
-   * @param {(how: string) => void} ended  is told once, when the process is gone
+   * @param {(how: string, started: boolean) => void} ended  is told once, when the
+   *   process is gone or could not be started, and which of the two it is
    */
   constructor(program, told, log, ended) {
     this.told = told;
@@ -28,22 +29,37 @@ class Server {
     this.held = Buffer.alloc(0);
     this.gone = false;
     this.asked = false; // whether the client asked it to end
+    this.last = undefined; // the wait for its end, once it was sent a signal
     // The server is started where the editor runs, and not in the folder that is
     // open: it names every file by its whole path, and a folder is not searched
     // for the program.
     this.process = spawn(program, ['lsp'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    const end = (how) => {
+    let started = false;
+    this.over = new Promise((resolve) => { this.left = resolve; });
+    this.lost = (how) => {
       if (this.gone) return;
       this.gone = true;
+      clearTimeout(this.last);
       for (const { reject } of this.waiting.values()) reject(new Error(how));
       this.waiting.clear();
-      ended(how);
+      ended(how, started);
+      this.left();
     };
-    this.process.on('error', (error) => end(`it could not be started: ${error.message}`));
+    this.process.once('spawn', () => { started = true; });
+    // Before the process has started, an error says that it could not be. After
+    // that, an error says that a signal did not reach it: the process is still
+    // there, and its end is told when it comes.
+    this.process.on('error', (error) => {
+      if (started) log(`a signal did not reach the server: ${error.message}`);
+      else this.lost(`it could not be started: ${error.message}`);
+    });
     this.process.on('exit', (status, signal) =>
-      end(signal ? `it was ended by ${signal}` : `it ended with the status ${status}`));
-    // A pipe that the server closed gives an error to who writes: the end says the rest.
-    this.process.stdin.on('error', () => {});
+      this.lost(signal ? `it was ended by ${signal}` : `it ended with the status ${status}`));
+    // A pipe that the server closed gives an error to who writes, and one that
+    // fails says no more than the end of the process does: the end says the rest.
+    for (const pipe of [this.process.stdin, this.process.stdout, this.process.stderr]) {
+      pipe.on('error', () => {});
+    }
     this.process.stdout.on('data', (bytes) => this.read(bytes));
     let line = '';
     this.process.stderr.setEncoding('utf8');
@@ -52,9 +68,16 @@ class Server {
       line = lines.pop();
       lines.forEach(log);
     });
+    // The last line of what it wrote may have no end of a line.
+    this.process.stderr.on('end', () => {
+      if (line) log(line);
+      line = '';
+    });
   }
 
   read(bytes) {
+    // What a server that is ended still writes is not read, and not held.
+    if (this.last) return;
     this.held = Buffer.concat([this.held, bytes]);
     for (;;) {
       const head = this.held.indexOf('\r\n\r\n');
@@ -62,7 +85,7 @@ class Server {
       const length = /^content-length:\s*(\d+)\s*$/im.exec(this.held.toString('latin1', 0, head));
       if (!length) {
         // No message can be told from the next after this: the server is ended.
-        this.process.kill();
+        this.end();
         return;
       }
       const end = head + 4 + Number(length[1]);
@@ -73,14 +96,21 @@ class Server {
       try {
         message = JSON.parse(body);
       } catch {
-        this.process.kill();
+        this.end();
         return;
       }
       this.take(message);
+      if (this.last) return;
     }
   }
 
   take(message) {
+    // A message is an object. What else a server sends is of no protocol that the
+    // client reads: the server is ended, as one that sends what is no JSON.
+    if (message === null || typeof message !== 'object') {
+      this.end();
+      return;
+    }
     if (typeof message.method === 'string') {
       if (message.id === undefined) {
         this.told(message.method, message.params);
@@ -120,22 +150,27 @@ class Server {
     });
   }
 
+  /**
+   * Ends the server, and where it has not left by then, ends it with the signal that
+   * no process refuses.
+   */
+  end() {
+    if (this.gone || this.last) return;
+    this.last = setTimeout(() => {
+      // One that no signal reaches is not waited for.
+      if (!this.process.kill('SIGKILL')) this.lost('no signal reaches it');
+    }, LEAVE);
+    this.held = Buffer.alloc(0);
+    this.process.kill();
+  }
+
   /** Asks the server to end, and ends it where it does not. Done when it is gone. */
   leave() {
     this.asked = true;
-    if (this.gone) return Promise.resolve();
-    return new Promise((resolve) => {
-      const late = setTimeout(() => this.process.kill(), LEAVE);
-      this.process.once('exit', () => {
-        clearTimeout(late);
-        resolve();
-      });
-      this.process.once('error', () => {
-        clearTimeout(late);
-        resolve();
-      });
-      this.request('shutdown', null).then(() => this.tell('exit', null), () => {});
-    });
+    if (this.gone) return this.over;
+    const late = setTimeout(() => this.end(), LEAVE);
+    this.request('shutdown', null).then(() => this.tell('exit', null), () => {});
+    return this.over.then(() => clearTimeout(late));
   }
 }
 
@@ -380,28 +415,47 @@ function start(vscode, context) {
   }
 
   function begin() {
-    const program = vscode.workspace.getConfiguration('cotl').get('path') || 'cotl';
-    const mine = new Server(program, told, (line) => output.appendLine(line), (how) => {
-      if (server !== mine) return;
-      server = undefined;
-      withdraw();
-      if (mine.asked) return;
+    // A setting that is no text names no program: the name of the tool stands for it.
+    const set = vscode.workspace.getConfiguration('cotl').get('path');
+    const program = typeof set === 'string' && set !== '' ? set : 'cotl';
+    const log = (line) => output.appendLine(line);
+    // A program that is not there is not there the next time either: it is said
+    // once, and not tried again.
+    const notStarted = (how) => {
       output.appendLine(`${program} lsp: ${how}`);
-      const now = Date.now();
-      ends = ends.filter((time) => now - time < WINDOW);
-      // A program that is not there is not there the next time either.
-      if (how.startsWith('it could not be started')) {
-        vscode.window.showErrorMessage(
-          `cotl: the program \`${program}\` could not be started. The setting \`cotl.path\` names it.`);
-      } else if (ends.length >= AGAIN) {
-        vscode.window.showErrorMessage(
-          'cotl: the server ended again and again, and is not started any more. '
-          + 'The output of cotl has what it wrote; the command "cotl: Restart the server" starts it.');
-      } else {
-        ends.push(now);
-        begin();
-      }
-    });
+      vscode.window.showErrorMessage(
+        `cotl: the program \`${program}\` could not be started. The setting \`cotl.path\` names it.`);
+    };
+    let mine;
+    try {
+      mine = new Server(program, told, log, (how, started) => {
+        if (server !== mine) return;
+        server = undefined;
+        withdraw();
+        if (mine.asked) return;
+        if (!started) {
+          notStarted(how);
+          return;
+        }
+        output.appendLine(`${program} lsp: ${how}`);
+        const now = Date.now();
+        ends = ends.filter((time) => now - time < WINDOW);
+        if (ends.length >= AGAIN) {
+          vscode.window.showErrorMessage(
+            'cotl: the server ended again and again, and is not started any more. '
+            + 'The output of cotl has what it wrote; the command "cotl: Restart the server" starts it.');
+        } else {
+          ends.push(now);
+          begin();
+        }
+      });
+    } catch (error) {
+      // A name that no program can have, as one with the character U+0000 in it, is
+      // refused before anything is started.
+      notStarted(`it could not be started: ${error.message}`);
+      ready = Promise.resolve(undefined);
+      return ready;
+    }
     server = mine;
     const capabilities = {
       general: { positionEncodings: ['utf-16'] },
@@ -428,17 +482,36 @@ function start(vscode, context) {
     return ready;
   }
 
+  // One change of the server at a time. A restart that is asked for while another
+  // is under way waits for it: it would else start a server that the first restart
+  // then forgets, and that runs on with nothing to end it. A change that failed
+  // does not hold the next one back.
+  let turn = Promise.resolve();
+  // Whether the client was told to end: no server is started after that.
+  let stopped = false;
+  function inTurn(change) {
+    turn = turn.then(change, change);
+    return turn;
+  }
+
   async function again() {
-    const old = server;
-    server = undefined;
-    withdraw();
-    ends = [];
-    if (old) await old.leave();
-    await begin();
+    await inTurn(async () => {
+      const old = server;
+      server = undefined;
+      withdraw();
+      ends = [];
+      if (old) await old.leave();
+      // The client may have been told to end, before this or while the server left.
+      if (!stopped) begin();
+    });
+    await ready;
   }
 
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument((document) => ready.then(() => opened(document))),
+    // By the time that the server has started, the document may be closed again.
+    vscode.workspace.onDidOpenTextDocument((document) => ready.then(() => {
+      if (!document.isClosed) opened(document);
+    })),
     vscode.workspace.onDidChangeTextDocument(changed),
     vscode.workspace.onDidCloseTextDocument(closed),
     vscode.workspace.onDidChangeWorkspaceFolders((event) => ready.then(() => {
@@ -454,12 +527,15 @@ function start(vscode, context) {
   begin();
 
   return {
-    /** Ends the server. Done when its process is gone. */
-    async stop() {
-      const old = server;
-      server = undefined;
-      withdraw();
-      if (old) await old.leave();
+    /** Ends the server, and starts none after it. Done when its process is gone. */
+    stop() {
+      stopped = true;
+      return inTurn(async () => {
+        const old = server;
+        server = undefined;
+        withdraw();
+        if (old) await old.leave();
+      });
     },
     /** The server's process and its number, where one runs. For tests. */
     process: () => (server ? server.process : undefined),

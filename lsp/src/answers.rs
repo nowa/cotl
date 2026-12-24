@@ -1,6 +1,8 @@
 //! What stands at a place of a document, and which names may be written there.
 
-use cotl_core::{Entry, FUNCTIONS, Host, Item, Mark, Marks, What, function_named};
+use cotl_core::{Entry, FUNCTIONS, Function, Host, Item, Mark, Marks, What, function_named};
+
+use crate::tables::HashSet;
 
 /// The mark at a byte of a text: the one that holds it, or the one that ends there.
 pub(crate) fn mark_at(marks: &Marks, offset: usize) -> Option<&Mark> {
@@ -55,7 +57,9 @@ fn head_of<'a>(text: &'a str, item: &Item) -> &'a str {
 /// What is told of a mark, as lines: the first is a head, and whether it is one of the
 /// language. Nothing for a mark of which nothing is told.
 fn told(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<(Vec<String>, bool)> {
-    let name = text.get(mark.bytes.0 as usize..mark.bytes.1 as usize)?;
+    // A part of a name whose words stand apart tells of the name whole.
+    let (name, _) = marks.name_of(text, mark)?;
+    let name = name.as_ref();
     let lines = |told: String| told.lines().map(str::to_owned).collect();
     match mark.what {
         What::FunctionOfLanguage => Some((lines(function_named(name)?.described()), false)),
@@ -110,26 +114,72 @@ const MODULE: u32 = 9;
 const CONSTANT: u32 = 21;
 const EVENT: u32 = 23;
 
-/// The names of a place and the functions of the language, each with its kind and
-/// its head.
-fn known(host: &Host) -> Vec<(&str, u32, Option<String>)> {
-    let mut names: Vec<(&str, u32, Option<String>)> = Vec::new();
-    for (entry, name) in host.names() {
-        let kind = match entry {
-            Entry::Fact => VARIABLE,
-            Entry::Action => METHOD,
-            Entry::Event => EVENT,
-        };
-        let head = host
-            .told(entry, name)
-            .and_then(|lines| lines.into_iter().next());
-        names.push((name, kind, head));
+/// A name that a place mounts, or a function of the language.
+#[derive(Clone, Copy)]
+enum Known<'a> {
+    Entry(Entry, &'a str),
+    Function(&'static Function),
+}
+
+impl<'a> Known<'a> {
+    fn name(self) -> &'a str {
+        match self {
+            Self::Entry(_, name) => name,
+            Self::Function(function) => function.name,
+        }
     }
-    for function in FUNCTIONS.iter() {
-        let head = format!("{} gives {}", function.signature(), function.gives);
-        names.push((function.name, FUNCTION, Some(head)));
+
+    /// The kind that the protocol has for it.
+    fn kind(self) -> u32 {
+        match self {
+            Self::Entry(Entry::Fact, _) => VARIABLE,
+            Self::Entry(Entry::Action, _) => METHOD,
+            Self::Entry(Entry::Event, _) => EVENT,
+            Self::Function(_) => FUNCTION,
+        }
     }
-    names
+
+    /// Its head: the first line of what the place tells of it, or how the function
+    /// is called and what it gives.
+    fn head(self, host: &Host) -> Option<String> {
+        match self {
+            Self::Entry(entry, name) => host
+                .told(entry, name)
+                .and_then(|lines| lines.into_iter().next()),
+            Self::Function(function) => {
+                Some(format!("{} gives {}", function.signature(), function.gives))
+            }
+        }
+    }
+}
+
+/// The names of a place, and after them the functions of the language.
+fn known(host: &Host) -> impl Iterator<Item = Known<'_>> {
+    let mounted = host.names().into_iter();
+    mounted
+        .map(|(entry, name)| Known::Entry(entry, name))
+        .chain(FUNCTIONS.iter().map(Known::Function))
+}
+
+/// The names that are offered so far, in the order in which they came.
+#[derive(Default)]
+struct Offered<'a> {
+    labels: HashSet<&'a str>,
+    offers: Vec<Offer>,
+}
+
+impl<'a> Offered<'a> {
+    /// Offers a name where it is not empty and was not offered before. Its detail is
+    /// made only then.
+    fn offer(&mut self, label: &'a str, kind: u32, detail: impl FnOnce() -> Option<String>) {
+        if !label.is_empty() && self.labels.insert(label) {
+            self.offers.push(Offer {
+                label: label.to_owned(),
+                kind,
+                detail: detail(),
+            });
+        }
+    }
 }
 
 /// The names that may be written at a byte of a text, by what stands before it: after
@@ -146,29 +196,27 @@ pub(crate) fn offers(text: &str, marks: &Marks, host: &Host, offset: usize) -> V
         .next()
         .unwrap_or_default();
     let head = begun.rfind('.').map_or("", |dot| &begun[..=dot]);
-    let mut offers: Vec<Offer> = Vec::new();
-    let mut offer = |label: &str, kind: u32, detail: Option<String>| {
-        if !label.is_empty() && !offers.iter().any(|offer| offer.label == label) {
-            offers.push(Offer {
-                label: label.to_owned(),
-                kind,
-                detail,
-            });
-        }
-    };
-    for (name, kind, detail) in known(host) {
-        let Some(rest) = name.strip_prefix(head) else {
+    let mut offered = Offered::default();
+    // Behind the document's own name for another file stand the names of that file, and
+    // none of the place or of the language, which no file is read here to tell.
+    let first = head.split('.').next().unwrap_or_default();
+    let of_file = |item: &Item| matches!(&item.name, Some((What::File, name)) if name == first);
+    if marks.items.iter().any(of_file) {
+        return offered.offers;
+    }
+    for known in known(host) {
+        let Some(rest) = known.name().strip_prefix(head) else {
             continue;
         };
         match rest.split_once('.') {
-            Some((word, _)) => offer(word, MODULE, None),
+            Some((word, _)) => offered.offer(word, MODULE, || None),
             // The `*` of a family stands for any word, so none is offered for it.
             None if rest == "*" => {}
-            None => offer(rest, kind, detail),
+            None => offered.offer(rest, known.kind(), || known.head(host)),
         }
     }
     if !head.is_empty() {
-        return offers;
+        return offered.offers;
     }
     for item in &marks.items {
         let Some((what, name)) = &item.name else {
@@ -181,8 +229,9 @@ pub(crate) fn offers(text: &str, marks: &Marks, host: &Host, offset: usize) -> V
             What::File => MODULE,
             _ => VARIABLE,
         };
-        let detail = (*what != What::File).then(|| head_of(text, item).to_owned());
-        offer(name, kind, detail);
+        offered.offer(name, kind, || {
+            (*what != What::File).then(|| head_of(text, item).to_owned())
+        });
     }
     let holds = |item: &&Item| (item.bytes.0 as usize) <= offset && offset <= item.bytes.1 as usize;
     if let Some(item) = marks.items.iter().find(holds) {
@@ -194,9 +243,9 @@ pub(crate) fn offers(text: &str, marks: &Marks, host: &Host, offset: usize) -> V
         });
         for mark in above {
             if let Some(name) = text.get(mark.bytes.0 as usize..mark.bytes.1 as usize) {
-                offer(name, VARIABLE, None);
+                offered.offer(name, VARIABLE, || None);
             }
         }
     }
-    offers
+    offered.offers
 }

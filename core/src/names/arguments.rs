@@ -55,7 +55,7 @@ impl<'s> Slot<'s> {
     pub(super) fn of_param(param: &'s Param, of_action: bool) -> Self {
         let mut schema = match &param.kind {
             Some((kind, _)) => Some(schema_of(kind)),
-            None if of_action => Some(only(Kinds::STRING)),
+            None if of_action => Some(only(Kinds::TEXT)),
             None => None,
         };
         if let (Some(schema), Some(ValueKind::None)) =
@@ -109,14 +109,21 @@ fn only(kinds: Kinds) -> Schema {
     }
 }
 
-/// The type of a parameter as the schema that a pack would give it.
+/// What a parameter takes by its type. A value that goes from one unit of a file to
+/// another is no JSON on its way, so each type takes its own kind of value alone.
 fn schema_of(kind: &Type) -> Schema {
     match kind {
-        Type::Text => only(Kinds::STRING),
+        Type::Text => only(Kinds::TEXT),
         Type::Int => only(Kinds::INTEGER),
-        Type::Num => only(Kinds::NUMBER),
+        Type::Num => only(Kinds::NUM),
+        Type::Duration => only(Kinds::DURATION),
+        Type::Time => only(Kinds::TIME),
         Type::Bool => only(Kinds::BOOLEAN),
         Type::List => only(Kinds::ARRAY),
+        Type::Words => Schema {
+            items: Some(Box::new(only(Kinds::TEXT))),
+            ..only(Kinds::ARRAY)
+        },
         Type::Record => only(Kinds::OBJECT),
         Type::OneOf(texts) => Schema {
             one_of: Some(
@@ -125,7 +132,7 @@ fn schema_of(kind: &Type) -> Schema {
                     .map(|text| Json::Text(text.to_string()))
                     .collect(),
             ),
-            ..only(Kinds::STRING)
+            ..only(Kinds::TEXT)
         },
     }
 }
@@ -286,18 +293,19 @@ impl<'a> Finder<'a> {
                 continue;
             };
             self.value(default);
-            if let Some(schema) = Slot::of_param(param, of_action).schema {
-                self.fits(
-                    default,
-                    &schema,
-                    &format!("`{}` of {what}", param.name.text),
-                );
+            let slot = Slot::of_param(param, of_action);
+            let Some(schema) = &slot.schema else { continue };
+            let before = self.found.len();
+            self.fits(default, schema, &format!("`{}` of {what}", slot.name));
+            if slot.untyped && self.found.len() > before {
+                self.names_its_type(default, slot.name, what.trim_matches('`'));
             }
         }
     }
 
-    /// Arguments that are taken in order, and by name where they may be left out: those
-    /// of a function and of a fact.
+    /// Arguments that are taken in order, and by name but for a first one that must be
+    /// given: those of a function and of a fact. That one is what the function works
+    /// on, and its place says so.
     pub(super) fn in_order(
         &mut self,
         what: &str,
@@ -342,17 +350,15 @@ impl<'a> Finder<'a> {
                         self.unchecked(std::slice::from_ref(argument));
                         continue;
                     }
-                    // One that must be given is given by its place. Where its name
-                    // stands at that very place, the name alone is too much.
-                    Some(slot) if slots[slot].needed => {
-                        let message = format!(
-                            "`{}` of {what} is given by its place, without its name",
-                            name.text
-                        );
+                    // Where its name stands at that very place, the name alone is too
+                    // much.
+                    Some(slot) if slot == 0 && placed == 0 && slots[slot].needed => {
+                        let message =
+                            format!("`{}` of {what} stands first, without its name", name.text);
                         let mut found =
                             Found::error(Code::BadArguments, name.span, message).hint(shown());
-                        if named.is_none() && slot == placed {
-                            placed += 1;
+                        if named.is_none() {
+                            placed = 1;
                             found.span = Span {
                                 start: name.span.start,
                                 end: start.start,
@@ -429,7 +435,18 @@ impl<'a> Finder<'a> {
                 }
             },
             (Given::Value(value), takes) => {
+                let before = self.found.len();
                 self.value(value);
+                // The name of a function in the place of `x => VALUE`: what is meant is
+                // the call for each element.
+                if takes == Takes::ValueOrFunction
+                    && let ValueKind::Name(name) = &value.kind
+                    && self.names_function(name)
+                    && self.found.len() > before
+                    && let Some(found) = self.found.last_mut()
+                {
+                    found.fix = Some(format!("x => {}(x)", name.text()));
+                }
                 if let Some(schema) = &slot.schema {
                     self.fits(value, schema, &format!("`{}` of {what}", slot.name));
                 }
@@ -443,15 +460,19 @@ impl<'a> Finder<'a> {
                         Takes::ValueOrFunction if slot.name == "by" => {
                             "the name of a field, as a text, or a function".to_owned()
                         }
-                        Takes::ValueOrFunction => format!("{} or a function", kinds.described()),
-                        _ => kinds.described(),
+                        Takes::ValueOrFunction => format!("{kinds} or a function"),
+                        _ => kinds.to_string(),
                     };
                     let message = format!(
                         "`{}` of {what} takes {taken}, and this is {}",
                         slot.name,
                         kind.with_article()
                     );
-                    self.report(Found::error(Code::BadArguments, value.span, message));
+                    let mut found = Found::error(Code::BadArguments, value.span, message);
+                    if let Some(hint) = functions::hint_of(what.trim_matches('`'), slot.name) {
+                        found = found.hint(hint);
+                    }
+                    self.report(found);
                 }
             }
         }
@@ -545,17 +566,22 @@ impl<'a> Finder<'a> {
         if !slot.untyped || self.found.len() == before {
             return;
         }
-        let (kind, written) = match written(value) {
-            Some((_, written @ "a list")) => ("list", written),
-            Some((_, written @ "a record")) => ("record", written),
-            Some((_, written @ "an int")) => ("int", written),
-            Some((_, written @ ("a num" | "a duration"))) => ("num", written),
-            Some((_, written @ "a bool")) => ("bool", written),
+        self.names_its_type(value, slot.name, taker.name);
+    }
+
+    /// Puts to the last finding how the head of the action `of` names the type that a
+    /// written value for its parameter has.
+    fn names_its_type(&mut self, value: &Value, param: &str, of: &str) {
+        let Some((_, written)) = written(value) else {
+            return;
+        };
+        // `an int` is of the type `int`, and so is each of the others.
+        let kind = match written.split_once(' ') {
+            Some((_, kind)) if kind != "text" => kind,
             _ => return,
         };
         let hint = format!(
-            "a parameter of an action that names no type is a text: `{}: {kind}` in the head of `{}` takes {written}",
-            slot.name, taker.name
+            "a parameter of an action that names no type is a text: `{param}: {kind}` in the head of `{of}` takes {written}"
         );
         if let Some(last) = self.found.last_mut() {
             last.hint = Some(hint);
@@ -669,7 +695,7 @@ impl<'a> Finder<'a> {
                     }
                 }
             }
-            ValueKind::Record(fields) if !schema.properties.is_empty() => {
+            ValueKind::Record(fields) if schema.closed || !schema.properties.is_empty() => {
                 let mut whole = true;
                 let mut names: HashSet<&str> = HashSet::default();
                 for field in fields {
@@ -731,16 +757,15 @@ fn written(value: &Value) -> Option<(Kinds, &'static str)> {
         }
         ValueKind::Int(_) => (Kinds::INTEGER, "an int"),
         ValueKind::Num(_) => (Kinds::FRACTION, "a num"),
-        // Between a value and JSON a duration is its seconds, as a number: no int
-        // takes it, as none takes a num.
-        ValueKind::Duration(..) => (Kinds::FRACTION, "a duration"),
-        ValueKind::Text { .. } | ValueKind::TextWith(_) => (Kinds::STRING, "a text"),
+        ValueKind::Duration(..) => (Kinds::DURATION, "a duration"),
+        ValueKind::Text { .. } | ValueKind::TextWith(_) => (Kinds::TEXT, "a text"),
+        ValueKind::Build(build) if build.key.is_some() => (Kinds::OBJECT, "a record"),
         ValueKind::List(_) | ValueKind::Build(_) => (Kinds::ARRAY, "a list"),
         ValueKind::Record(_) => (Kinds::OBJECT, "a record"),
         ValueKind::Negative(inside) => match inside.kind {
             ValueKind::Int(_) => (Kinds::INTEGER, "an int"),
             ValueKind::Num(_) => (Kinds::FRACTION, "a num"),
-            ValueKind::Duration(..) => (Kinds::FRACTION, "a duration"),
+            ValueKind::Duration(..) => (Kinds::DURATION, "a duration"),
             _ => return None,
         },
         ValueKind::Search(search) => match search.quantity {
@@ -761,6 +786,7 @@ fn written_kind(value: &Value) -> Option<Kind> {
         ValueKind::Num(_) => Kind::Num,
         ValueKind::Duration(..) => Kind::Duration,
         ValueKind::Text { .. } | ValueKind::TextWith(_) => Kind::Text,
+        ValueKind::Build(build) if build.key.is_some() => Kind::Record,
         ValueKind::List(_) | ValueKind::Build(_) => Kind::List,
         ValueKind::Record(_) => Kind::Record,
         ValueKind::Negative(inside) => match inside.kind {

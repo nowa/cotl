@@ -2,7 +2,8 @@
 //! host, and the rules that it shows for a plain source are read there with nothing
 //! found. So the place as data and the specification cannot part unseen.
 
-use cotl_core::{Files, Place, Used, check_file};
+use cotl_core::{Files, Place, UseError, Used, check_file};
+use cotl_run::PlaceError;
 
 const RFC_0019: &str = include_str!("../../docs/en/rfcs/0019-cotl-serve-a-host-for-rules.md");
 
@@ -29,8 +30,8 @@ fn blocks(page: &str, kind: &str) -> Vec<(usize, String)> {
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -97,7 +98,11 @@ fn a_plain_source_gives_one_event_beside_those_of_the_clock() {
         "a b",
         "a\"b",
     ] {
-        assert!(cotl_run::lines_pack(name).is_err(), "{name}");
+        let why = cotl_run::lines_pack(name).expect_err(name);
+        // The error is of the whole pack that the name would make.
+        assert_eq!(why.at, "", "{name}");
+        let begins = format!("`{name}` is no name of an event: ");
+        assert!(why.message.starts_with(&begins), "{why}");
     }
     // A place of a file may be of level 3 and leave the limits of work out, and
     // may mount no more.
@@ -107,7 +112,8 @@ fn a_plain_source_gives_one_event_beside_those_of_the_clock() {
     assert!(cotl_run::host_of_rules(Some(wide), Some(&pack), false).is_ok());
     let keeps = wide.replace("\"parallel\": 64", "\"parallel\": 64, \"keeps\": true");
     let why = cotl_run::host_of_rules(Some(&keeps), None, false).expect_err("a place that keeps");
-    assert!(why.contains("--state FOLDER"), "{why}");
+    assert_eq!(why, PlaceError::Keeps);
+    assert!(why.to_string().contains("--state FOLDER"), "{why}");
     // With a folder to keep in, the place keeps, whatever its file says of that.
     for place in [wide, keeps.as_str()] {
         let host = cotl_run::host_of_rules(Some(place), None, true).expect("a place that keeps");
@@ -125,5 +131,19 @@ fn a_plain_source_gives_one_event_beside_those_of_the_clock() {
     );
     let more = wide.replace("\"script.path\"", "\"script.*\"");
     let why = cotl_run::host_of_rules(Some(&more), None, false).expect_err("a place with more");
-    assert!(why.contains("it mounts `script.fail`"), "{why}");
+    let has = |why: &PlaceError, thing: &str| match why {
+        PlaceError::MoreThanServe(more) => more.iter().any(|each| each == thing),
+        _ => false,
+    };
+    assert!(has(&why, "it mounts `script.fail`"), "{why:?}");
+    assert!(!has(&why, "it keeps"), "{why:?}");
+    assert!(why.to_string().contains("it mounts `script.fail`"), "{why}");
+    // A place that keeps and has more beside that is told all that it has more.
+    let both = more.replace("\"parallel\": 64", "\"parallel\": 64, \"keeps\": true");
+    let why = cotl_run::host_of_rules(Some(&both), None, false).expect_err("a place with more");
+    assert!(has(&why, "it mounts `script.fail`"), "{why:?}");
+    assert!(has(&why, "it keeps"), "{why:?}");
+    // What is no place at all is an error of the data, which says where.
+    let why = cotl_run::host_of_rules(Some("{"), None, false).expect_err("no place");
+    assert!(matches!(why, PlaceError::Data(_)), "{why:?}");
 }

@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
 
+use crate::step_files::{Opened, StepFiles};
 use crate::sys::{self, End, Sent};
 
 /// How long a program has after TERM before KILL is sent to it.
@@ -33,9 +34,9 @@ pub(crate) enum To {
     Show,
     /// Nowhere.
     Drop,
-    /// To a file, which is made anew or added to.
-    File { path: PathBuf, append: bool },
-    /// To the step, which gives it as a text.
+    /// Into the file of `to`.
+    File,
+    /// To the step, which gives it as a text, or to the run, which takes its lines.
     Take,
 }
 
@@ -49,6 +50,10 @@ pub(crate) enum Errors {
     /// Of each program before the last of a `pipe`, with its own output: into the
     /// program after it. The last one's is shown.
     Pipe,
+    /// Into the file of `errors_to`.
+    File,
+    /// To the step, which has it as a text beside what it gives.
+    Keep,
 }
 
 /// The standard input of the first program.
@@ -63,6 +68,10 @@ pub(crate) enum Input {
     /// What the host writes, a piece at a time: the end of a pipe that is read, whose
     /// other end the host holds.
     From(io::PipeReader),
+    /// The file of `from`.
+    File,
+    /// What the run writes with `proc.write`, for as long as it leaves the input open.
+    Open,
 }
 
 /// How programs are started, as the arguments of their step say it.
@@ -73,11 +82,23 @@ pub(crate) struct How {
     pub(crate) folder: PathBuf,
     /// Variables beside those of the script: a value, or `None` to take one away.
     pub(crate) env: Vec<(String, Option<String>)>,
+    /// Whether the programs get those of the script at all.
+    pub(crate) inherit_env: bool,
     pub(crate) input: Input,
     pub(crate) output: To,
     pub(crate) errors: Errors,
+    /// The files that the step names, for the three before this.
+    pub(crate) files: StepFiles,
     /// The mask of the programs for the files that they make, where the step gives one.
     pub(crate) mask: Option<u32>,
+}
+
+impl How {
+    /// The name that a message gives what the step runs: that of its last program.
+    pub(crate) fn name(&self) -> &str {
+        let last = self.commands.last().and_then(|words| words.first());
+        last.map_or("", String::as_str)
+    }
 }
 
 /// What a step that runs programs and waits for them was asked for.
@@ -86,7 +107,11 @@ pub(crate) struct Asked {
     pub(crate) how: How,
     /// The statuses that are not a failure.
     pub(crate) ok: Vec<i64>,
-    pub(crate) within: Option<Duration>,
+    /// When the step has waited as long as its `within` lets it.
+    pub(crate) late_at: Option<Instant>,
+    /// Whether the text that the step takes is what it gives, as `proc.read` does, and
+    /// no field beside the status.
+    pub(crate) gives_text: bool,
     /// Whether a text that is taken keeps the line ends at its end.
     pub(crate) raw: bool,
     /// The most bytes of a text that is taken.
@@ -234,8 +259,11 @@ pub(crate) struct Job {
     pub(crate) id: u32,
     programs: Vec<Program>,
     ok: Vec<i64>,
+    gives_text: bool,
     /// What the last program writes, where the step takes it.
     taken: Option<Taken>,
+    /// What the programs write to their standard error, where the step keeps it.
+    errors: Option<Taken>,
     raw: bool,
     /// When the step has waited as long as its `within` lets it.
     late_at: Option<Instant>,
@@ -244,13 +272,127 @@ pub(crate) struct Job {
     ending: Option<(Box<Failure>, Instant)>,
 }
 
-/// The output of a step that is taken as a text.
+/// The output or the errors of a step, taken as a text.
 #[derive(Debug)]
 struct Taken {
     /// The end of the pipe that the programs write into, until they have closed it.
     from: Option<io::PipeReader>,
     bytes: Vec<u8>,
     limit: u64,
+    /// Of the errors, which are for a person: `bytes` holds each byte that is no UTF-8 as
+    /// U+FFFD, and this holds the beginning of a character of which the rest is still to
+    /// come. So the limit is one of the text, also while the programs run, and no more is
+    /// held than it.
+    began: Option<Vec<u8>>,
+}
+
+/// Which of the two texts of a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Which {
+    Output,
+    Errors,
+}
+
+impl Taken {
+    fn new(which: Which, from: io::PipeReader, limit: u64) -> Self {
+        Self {
+            from: Some(from),
+            bytes: Vec::new(),
+            limit,
+            began: (which == Which::Errors).then(Vec::new),
+        }
+    }
+
+    /// Takes what has been written, once the pipe can be read. Whether it is by now more
+    /// than a text may hold: the rest is taken no longer then.
+    fn read(&mut self) -> bool {
+        let Some(from) = &mut self.from else {
+            return false;
+        };
+        let mut room = [0u8; 65536];
+        match from.read(&mut room) {
+            // The last program that wrote has ended, or has closed what it wrote to.
+            Ok(0) => self.is_at_its_end(),
+            Ok(read) => match &mut self.began {
+                Some(began) => {
+                    began.extend_from_slice(&room[..read]);
+                    *began = told(&mut self.bytes, began).to_vec();
+                }
+                None => self.bytes.extend_from_slice(&room[..read]),
+            },
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => self.is_at_its_end(),
+        }
+        let over = self.bytes.len() as u64 > self.limit;
+        if over {
+            self.bytes.truncate(self.limit as usize);
+            self.from = None;
+            self.began = None;
+        }
+        over
+    }
+
+    /// Nothing more comes: a character that only began is none.
+    fn is_at_its_end(&mut self) {
+        self.from = None;
+        for _ in self.began.take().into_iter().flatten() {
+            self.bytes.extend_from_slice(REPLACED);
+        }
+    }
+
+    /// The text that was taken, where it is one. Of one that ends inside a character, as
+    /// that of a program that was ended may, the character is left out.
+    fn text(mut self, raw: bool) -> Option<String> {
+        self.is_at_its_end();
+        self.bytes.truncate(self.limit as usize);
+        if let Err(error) = std::str::from_utf8(&self.bytes)
+            && error.error_len().is_none()
+        {
+            self.bytes.truncate(error.valid_up_to());
+        }
+        Some(cut(String::from_utf8(self.bytes).ok()?, raw))
+    }
+
+    /// Takes what lies in the pipe, and waits for nothing more.
+    fn read_what_is_there(&mut self) {
+        while let Some(from) = &self.from {
+            if !sys::wait(&[from.as_fd()], Some(0))[0] || self.read() {
+                break;
+            }
+        }
+    }
+}
+
+/// A text without the line ends at its end, unless it is taken raw.
+fn cut(mut text: String, raw: bool) -> String {
+    if !raw {
+        let kept = text.trim_end_matches(['\n', '\r']).len();
+        text.truncate(kept);
+    }
+    text
+}
+
+/// U+FFFD, which stands for a byte that is no UTF-8.
+const REPLACED: &[u8] = "\u{fffd}".as_bytes();
+
+/// Adds what was written to a standard error to a text for a person: each byte that is no
+/// UTF-8 as U+FFFD. The beginning of a character at the end of the bytes is given back,
+/// since its rest may come with the next.
+fn told<'b>(text: &mut Vec<u8>, bytes: &'b [u8]) -> &'b [u8] {
+    let mut rest = bytes;
+    for chunk in bytes.utf8_chunks() {
+        text.extend_from_slice(chunk.valid().as_bytes());
+        let wrong = chunk.invalid();
+        rest = &rest[chunk.valid().len() + wrong.len()..];
+        let only_began = || std::str::from_utf8(wrong).is_err_and(|of| of.error_len().is_none());
+        if rest.is_empty() && only_began() {
+            return wrong;
+        }
+        for _ in wrong {
+            text.extend_from_slice(REPLACED);
+        }
+    }
+    rest
 }
 
 fn io_failure(what: &str, error: &io::Error) -> Box<Failure> {
@@ -287,39 +429,6 @@ fn text_as_file(text: &str) -> io::Result<File> {
     Err(io::Error::other("no name is free for a file of input"))
 }
 
-/// The file of a step's `to`. Under a mask of the step, a file that is made here has
-/// the mode that a program with that mask would give it: it is made with no more,
-/// and then given it whole, since the mask of the host takes bits away. A file that
-/// was there keeps its mode.
-fn file_for_output(path: &Path, append: bool, mask: Option<u32>) -> io::Result<File> {
-    let mode = 0o666 & !mask.unwrap_or(0);
-    if mask.is_some() {
-        let made = File::options()
-            .write(true)
-            .append(append)
-            .create_new(true)
-            .mode(mode)
-            .open(path);
-        match made {
-            Ok(file) => {
-                file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-                return Ok(file);
-            }
-            // It is there, or a link stands at the path: opened as without a mask,
-            // and what a link leads to is made with no more than the mode.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    File::options()
-        .create(true)
-        .write(true)
-        .append(append)
-        .truncate(!append)
-        .mode(mode)
-        .open(path)
-}
-
 /// A number that differs from one use to the next, for a name that nothing else has.
 pub(crate) fn nonce() -> u64 {
     use std::hash::{BuildHasher, Hasher};
@@ -340,35 +449,102 @@ fn from_folder(name: &str, folder: &Path) -> Option<PathBuf> {
     std::path::absolute(folder.join(name)).ok()
 }
 
-/// Starts the programs of a step, one after another. With `own_group` they are in a
-/// group of processes of their own, which the first of them leads and which has its
-/// number. What comes back with them is the end of the pipe that the last one writes
-/// into, where the step takes the output.
-///
-/// One that cannot be started fails the step with `no_program`, and those before it
-/// are ended.
-pub(crate) fn spawn(
-    how: &How,
+/// The programs of a step while they are started, one after another. A step that
+/// fails before the last of them is started lets this go, and the programs that were
+/// started with it: they have nothing to write to, so each is ended, and awaited so
+/// that nothing of it is left. In a group of their own, whatever they have started
+/// by then is ended with them: the group's number is its own until its first is
+/// awaited.
+struct Starting {
+    programs: Vec<Program>,
     own_group: bool,
-) -> Fallible<(Vec<Program>, Option<io::PipeReader>)> {
+}
+
+impl Starting {
+    /// The last one is started: the programs are the step's from here on.
+    fn all(mut self) -> Vec<Program> {
+        std::mem::take(&mut self.programs)
+    }
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        if let (true, Some(first)) = (self.own_group, self.programs.first()) {
+            let _ = sys::signal(first.child.id(), sys::KILL, true);
+        }
+        for program in &mut self.programs {
+            program.kill();
+            if !program.left {
+                let _ = program.child.wait();
+            }
+        }
+    }
+}
+
+/// The programs of a step once all of them are started, with the host's ends of what they
+/// read and write.
+pub(crate) struct Spawned {
+    pub(crate) programs: Vec<Program>,
+    /// The end of the pipe that the last one writes into, where the step takes the output.
+    pub(crate) output: Option<io::PipeReader>,
+    /// The end of the pipe that each of them writes its errors into, where the step keeps
+    /// those.
+    pub(crate) errors: Option<io::PipeReader>,
+    /// The end of the pipe that the first one reads, where the run writes to it.
+    pub(crate) input: Option<io::PipeWriter>,
+}
+
+/// Starts the programs of a step, one after another, with the files that it names. With
+/// `own_group` they are in a group of processes of their own, which the first of them
+/// leads and which has its number.
+///
+/// One that cannot be started fails the step with `no_program`. Whatever fails the
+/// step before its last program is started, those before it are ended: see
+/// [`Starting`].
+pub(crate) fn spawn(how: &How, opened: Opened, own_group: bool) -> Fallible<Spawned> {
     let last = how.commands.len() - 1;
+    let pipe = |what: &str| io::pipe().map_err(|error| io_failure(what, &error));
+    let Opened {
+        from,
+        to,
+        errors_to,
+    } = opened;
     // Where the output of the step goes, held once and handed to each program
     // that writes there.
-    let (reader, sink): (Option<io::PipeReader>, Option<Sink>) = match &how.output {
-        To::Show => (None, None),
-        To::Drop => (None, Some(Sink::Null)),
-        To::File { path, append } => {
-            let file = file_for_output(path, *append, how.mask)
-                .map_err(|error| io_failure(&path.display().to_string(), &error))?;
-            (None, Some(Sink::File(file)))
-        }
-        To::Take => {
-            let (reader, writer) =
-                io::pipe().map_err(|error| io_failure("a pipe for the output", &error))?;
+    let (output, sink): (Option<io::PipeReader>, Option<Sink>) = match (&how.output, to) {
+        (To::File, Some(file)) => (None, Some(Sink::File(file))),
+        (To::Show | To::File, _) => (None, None),
+        (To::Drop, _) => (None, Some(Sink::Null)),
+        (To::Take, _) => {
+            let (reader, writer) = pipe("a pipe for the output")?;
             (Some(reader), Some(Sink::Pipe(writer)))
         }
     };
-    let mut programs: Vec<Program> = Vec::with_capacity(how.commands.len());
+    // And where the errors of each go, where that is a place of their own.
+    let (errors, errors_sink) = match (how.errors, errors_to) {
+        (Errors::File, Some(file)) => (None, Some(Sink::File(file))),
+        (Errors::Keep, _) => {
+            let (reader, writer) = pipe("a pipe for the errors")?;
+            (Some(reader), Some(Sink::Pipe(writer)))
+        }
+        _ => (None, None),
+    };
+    // What the first program reads, and the end of it that the run writes into.
+    let (mut first, input): (Option<Stdio>, Option<io::PipeWriter>) = match (&how.input, from) {
+        (Input::File, Some(file)) => (Some(Stdio::from(file)), None),
+        (Input::Open, _) => {
+            let (reader, writer) = pipe("a pipe for the input")?;
+            // The run writes as much as the system takes, and does not wait in a write.
+            sys::no_wait(writer.as_fd())
+                .map_err(|error| io_failure("a pipe for the input", &error))?;
+            (Some(Stdio::from(reader)), Some(writer))
+        }
+        _ => (None, None),
+    };
+    let mut starting = Starting {
+        programs: Vec::with_capacity(how.commands.len()),
+        own_group,
+    };
     // What the program before wrote, for the next one to read.
     let mut previous: Option<Stdio> = None;
     for (at, words) in how.commands.iter().enumerate() {
@@ -383,6 +559,9 @@ pub(crate) fn spawn(
             None => Command::new(&name),
         };
         command.args(&words[1..]).current_dir(&how.folder);
+        if !how.inherit_env {
+            command.env_clear();
+        }
         for (variable, value) in &how.env {
             match value {
                 Some(value) => command.env(variable, value),
@@ -391,17 +570,20 @@ pub(crate) fn spawn(
         }
         if own_group {
             // The first leads a new group, and each one after it joins that group.
-            let group = programs.first().map_or(0, |first| first.child.id());
+            let group = starting
+                .programs
+                .first()
+                .map_or(0, |first| first.child.id());
             command.process_group(i32::try_from(group).unwrap_or(0));
         }
         let failed = |what: &str, error: &io::Error| io_failure(what, error);
         if let Some(mask) = how.mask {
             sys::with_mask(&mut command, mask);
         }
-        let stdin = match (previous.take(), &how.input) {
+        let stdin = match (previous.take().or_else(|| first.take()), &how.input) {
             (Some(before), _) => before,
             (None, Input::Script) => Stdio::inherit(),
-            (None, Input::None) => Stdio::null(),
+            (None, Input::None | Input::File | Input::Open) => Stdio::null(),
             (None, Input::Text(text)) => Stdio::from(
                 text_as_file(text).map_err(|error| failed("the input of the program", &error))?,
             ),
@@ -458,6 +640,9 @@ pub(crate) fn spawn(
             Errors::Output => {
                 out(&sink).map_err(|error| failed("the output of the program", &error))?
             }
+            Errors::File | Errors::Keep => {
+                out(&errors_sink).map_err(|error| failed("the errors of the program", &error))?
+            }
         });
         match command.spawn() {
             Ok(mut child) => {
@@ -465,7 +650,7 @@ pub(crate) fn spawn(
                     Some(reader) => Some(Stdio::from(reader)),
                     None => child.stdout.take().map(Stdio::from),
                 };
-                programs.push(Program {
+                starting.programs.push(Program {
                     name,
                     child,
                     ended: None,
@@ -473,19 +658,6 @@ pub(crate) fn spawn(
                 });
             }
             Err(error) => {
-                // What was started before it has nothing to write to: it is
-                // ended, and awaited so that nothing of it is left. In a group
-                // of its own, whatever it has started by now is ended with it:
-                // the group's number is its own until its first is awaited.
-                if let (true, Some(first)) = (own_group, programs.first()) {
-                    let _ = sys::signal(first.child.id(), sys::KILL, true);
-                }
-                for mut program in programs {
-                    program.kill();
-                    if !program.left {
-                        let _ = program.child.wait();
-                    }
-                }
                 // The system says of a folder that is not there what it says of a
                 // program that is not: the message names the one that it was.
                 let message = if how.folder.is_dir() {
@@ -507,60 +679,82 @@ pub(crate) fn spawn(
             }
         }
     }
-    // The host's own hold on the output is let go with `sink`: the pipe ends when
-    // the last program that writes into it has ended.
-    Ok((programs, reader))
+    // The host's own hold on what the programs write into is let go with `sink` and
+    // `errors_sink`: a pipe ends when the last program that writes into it has ended.
+    Ok(Spawned {
+        programs: starting.all(),
+        output,
+        errors,
+        input,
+    })
 }
 
 impl Job {
-    /// Starts the programs of a step.
-    pub(crate) fn start(id: u32, asked: Asked) -> Fallible<Self> {
-        let (programs, reader) = spawn(&asked.how, false)?;
+    /// Starts the programs of a step, with the files that it names.
+    pub(crate) fn start(id: u32, asked: Asked, opened: Opened) -> Fallible<Self> {
+        let spawned = spawn(&asked.how, opened, false)?;
+        let limit = asked.limit;
         Ok(Self {
             id,
-            programs,
+            programs: spawned.programs,
             ok: asked.ok,
-            taken: reader.map(|from| Taken {
-                from: Some(from),
-                bytes: Vec::new(),
-                limit: asked.limit,
-            }),
+            gives_text: asked.gives_text,
+            taken: (spawned.output).map(|from| Taken::new(Which::Output, from, limit)),
+            errors: (spawned.errors).map(|from| Taken::new(Which::Errors, from, limit)),
             raw: asked.raw,
-            late_at: asked.within.map(|within| Instant::now() + within),
+            late_at: asked.late_at,
             ending: None,
         })
     }
 
-    /// The file to wait on, where the step takes output that has not ended.
-    pub(crate) fn reads(&self) -> Option<BorrowedFd<'_>> {
-        let from = self.taken.as_ref()?.from.as_ref()?;
+    /// The file to wait on, where the step takes this of its programs and it has not
+    /// ended.
+    pub(crate) fn reads(&self, which: Which) -> Option<BorrowedFd<'_>> {
+        let taken = match which {
+            Which::Output => &self.taken,
+            Which::Errors => &self.errors,
+        };
+        let from = taken.as_ref()?.from.as_ref()?;
         Some(from.as_fd())
     }
 
-    /// Takes what has been written, once the file of [`Job::reads`] can be read.
-    pub(crate) fn read(&mut self) {
-        let Some(taken) = &mut self.taken else { return };
-        let Some(from) = &mut taken.from else { return };
-        let mut room = [0u8; 65536];
-        match from.read(&mut room) {
-            // The last program that wrote has ended, or has closed its output.
-            Ok(0) => taken.from = None,
-            Ok(read) => taken.bytes.extend_from_slice(&room[..read]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => taken.from = None,
-        }
-        // A text over the limit of a text ends the programs.
-        let limit = taken.limit;
-        if taken.bytes.len() as u64 > limit {
-            taken.bytes.truncate(limit as usize);
-            taken.from = None;
-            let name = &self.programs[self.programs.len() - 1].name;
-            let failure = Failure::new(
-                FailureCode::Limit,
-                format!("{name} wrote more than a text may hold here, {limit} bytes"),
-            );
+    /// Takes what has been written, once the file of [`Job::reads`] can be read. A text
+    /// over the limit of a text ends the programs.
+    pub(crate) fn read(&mut self, which: Which) {
+        let taken = match which {
+            Which::Output => &mut self.taken,
+            Which::Errors => &mut self.errors,
+        };
+        if taken.as_mut().is_some_and(Taken::read) {
+            let failure = self.over_the_limit(which);
             self.end(failure);
         }
+    }
+
+    /// The name that a message gives what the step runs: that of its last program.
+    fn name(&self) -> &str {
+        &self.programs[self.programs.len() - 1].name
+    }
+
+    /// The failure of a step of which a text would be longer than one may be.
+    fn over_the_limit(&self, which: Which) -> Box<Failure> {
+        let taken = match which {
+            Which::Output => &self.taken,
+            Which::Errors => &self.errors,
+        };
+        let limit = taken.as_ref().map_or(0, |taken| taken.limit);
+        let what = match which {
+            Which::Output => format!("{} wrote more", self.name()),
+            // Each program of a `pipe` writes there.
+            Which::Errors if self.programs.len() > 1 => {
+                "the programs of the step wrote more to the standard error".to_owned()
+            }
+            Which::Errors => format!("{} wrote more to its standard error", self.name()),
+        };
+        Failure::new(
+            FailureCode::Limit,
+            format!("{what} than a text may hold here, {limit} bytes"),
+        )
     }
 
     /// Ends the programs before their end, and makes the step fail with this failure
@@ -615,15 +809,16 @@ impl Job {
             }
             Some(_) => {}
             None if self.late_at.is_some_and(|late_at| now >= late_at) => {
-                let failure = late(&self.programs[self.programs.len() - 1].name);
+                let failure = late(self.name());
                 self.end(failure);
             }
             None => {}
         }
         let running = self.programs.iter().any(Program::runs);
-        // Output that is taken is taken to its end, unless the programs were ended:
-        // something that they started may hold the pipe open for as long as it likes.
-        let reading = self.ending.is_none() && self.reads().is_some();
+        // What is taken is taken to its end, unless the programs were ended: something
+        // that they started may hold the pipe open for as long as it likes.
+        let open = |which| self.reads(which).is_some();
+        let reading = self.ending.is_none() && (open(Which::Output) || open(Which::Errors));
         if running || reading {
             return None;
         }
@@ -633,7 +828,11 @@ impl Job {
     /// What the step gives, now that its programs have ended.
     fn ended(&mut self) -> Reply {
         if let Some((failure, _)) = self.ending.take() {
-            return Reply::Failed(self.with_output(failure));
+            // What the programs wrote on their way out may lie in the pipes still.
+            for taken in [&mut self.taken, &mut self.errors].into_iter().flatten() {
+                taken.read_what_is_there();
+            }
+            return Reply::Failed(self.with_what_was_kept(failure));
         }
         let ends = self.programs.iter().map(|program| {
             let ended = program.ended.expect("a program that has ended");
@@ -641,62 +840,63 @@ impl Job {
         });
         let status = match outcome(ends, &self.ok) {
             Ok(status) => status,
-            Err(failure) => return Reply::Failed(self.with_output(failure)),
+            Err(failure) => return Reply::Failed(self.with_what_was_kept(failure)),
         };
-        match self.text() {
-            Some(Ok(text)) => Reply::Gave(Value::text(text)),
-            Some(Err(failure)) => Reply::Failed(failure),
-            None => {
-                let mut gave = Record::default();
-                gave.set("exit_status".into(), Value::Int(status));
-                Reply::Gave(Value::Record(gave))
-            }
-        }
-    }
-
-    /// The text that the step took, where it takes one: without the line ends at its
-    /// end, unless it is taken raw.
-    fn text(&mut self) -> Option<Fallible<String>> {
-        let taken = self.taken.as_mut()?;
-        let bytes = std::mem::take(&mut taken.bytes);
-        Some(match String::from_utf8(bytes) {
-            Ok(mut text) => {
-                if !self.raw {
-                    let kept = text.trim_end_matches(['\n', '\r']).len();
-                    text.truncate(kept);
-                }
-                Ok(text)
-            }
-            Err(_) => {
-                let name = &self.programs[self.programs.len() - 1].name;
+        let output = match self
+            .taken
+            .take()
+            .map(|taken| String::from_utf8(taken.bytes))
+        {
+            None => None,
+            Some(Ok(text)) => Some(cut(text, self.raw)),
+            Some(Err(_)) => {
                 let mut failure = Failure::new(
                     FailureCode::Other("not_text".into()),
-                    format!("what {name} wrote is not UTF-8"),
+                    format!("what {} wrote is not UTF-8", self.name()),
                 );
                 failure.is_final = true;
-                Err(failure)
+                return Reply::Failed(self.with_what_was_kept(failure));
             }
-        })
+        };
+        if let (true, Some(output)) = (self.gives_text, &output) {
+            return Reply::Gave(Value::text(output));
+        }
+        let errors = self.errors.take().and_then(|taken| taken.text(self.raw));
+        let mut gave = Record::default();
+        gave.set("exit_status".into(), Value::Int(status));
+        for (field, text) in [("output", output), ("errors", errors)] {
+            if let Some(text) = text {
+                gave.set(field.into(), Value::text(text));
+            }
+        }
+        Reply::Gave(Value::Record(gave))
     }
 
-    /// A failure of a step that takes output has the text up to there as `output` in
-    /// its `result`, where that text is one.
-    fn with_output(&mut self, mut failure: Box<Failure>) -> Box<Failure> {
-        if let Some(Ok(text)) = self.text() {
-            let mut result = match std::mem::replace(&mut failure.result, Value::None) {
-                Value::Record(result) => result,
-                _ => Record::default(),
-            };
-            result.set("output".into(), Value::text(text));
-            failure.result = Value::Record(result);
+    /// A failure of a step that takes texts has in its `result` what was taken up to
+    /// there, as `output` where that is a text, and as `errors`.
+    fn with_what_was_kept(&mut self, mut failure: Box<Failure>) -> Box<Failure> {
+        let output = self.taken.take().and_then(|taken| taken.text(self.raw));
+        let errors = self.errors.take().and_then(|taken| taken.text(self.raw));
+        if output.is_none() && errors.is_none() {
+            return failure;
         }
+        let mut result = match std::mem::replace(&mut failure.result, Value::None) {
+            Value::Record(result) => result,
+            _ => Record::default(),
+        };
+        for (field, text) in [("output", output), ("errors", errors)] {
+            if let Some(text) = text {
+                result.set(field.into(), Value::text(text));
+            }
+        }
+        failure.result = Value::Record(result);
         failure
     }
 
     /// The step is given up: what its programs write is taken no longer, so that
     /// none of them waits for a reader on its way out.
     pub(crate) fn let_go_of_output(&mut self) {
-        if let Some(taken) = &mut self.taken {
+        for taken in [&mut self.taken, &mut self.errors].into_iter().flatten() {
             taken.from = None;
         }
     }
@@ -744,10 +944,37 @@ mod tests {
             commands: vec![command.iter().map(|word| (*word).to_owned()).collect()],
             folder: std::env::current_dir().expect("the folder of the tests"),
             env: Vec::new(),
+            inherit_env: true,
             input: Input::None,
             output: To::Drop,
             errors: Errors::Drop,
+            files: StepFiles::default(),
             mask: None,
+        }
+    }
+
+    /// The errors are the same text however the pipe hands them over: each byte that is no
+    /// UTF-8 is U+FFFD, and a character that comes in pieces is that character.
+    #[test]
+    fn a_text_for_a_person_is_the_same_in_any_pieces() {
+        let bytes: &[u8] =
+            b"a\xc3\xa9\xe2\x82\xac\xf0\x9f\x92\xa1\xe2\x82a\xf0\x9f\xff\xc3\xc3\xa9\xed\xa0\x80\xf0\x9f\x92";
+        let mut wanted = String::new();
+        for chunk in bytes.utf8_chunks() {
+            wanted.push_str(chunk.valid());
+            wanted.extend(chunk.invalid().iter().map(|_| '\u{fffd}'));
+        }
+        for size in 1..=bytes.len() {
+            let mut taken = Taken::new(Which::Errors, io::pipe().unwrap().0, 1 << 20);
+            for piece in bytes.chunks(size) {
+                let (reader, mut writer) = io::pipe().unwrap();
+                writer.write_all(piece).unwrap();
+                taken.from = Some(reader);
+                assert!(!taken.read());
+                let began = taken.began.as_ref().expect("more may come");
+                assert!(std::str::from_utf8(&taken.bytes).is_ok() && began.len() < 4);
+            }
+            assert_eq!(taken.text(true).as_deref(), Some(&*wanted), "{size}");
         }
     }
 
@@ -763,7 +990,7 @@ mod tests {
     /// start: see `sys::alone`.
     fn started(command: &[&str]) -> Started {
         let _alone = sys::alone();
-        Started::start(&how(command), false, 1 << 20).expect("it starts")
+        Started::start(&how(command), Opened::default(), false, 1 << 20).expect("it starts")
     }
 
     /// Ends a program of a test for good: the signals reach it again.
@@ -839,16 +1066,17 @@ mod tests {
 
     #[test]
     fn a_step_whose_program_the_system_keeps_from_the_host_ends_and_the_program_is_left() {
-        let asked = |within| Asked {
+        let asked = |within: Option<Duration>| Asked {
             how: how(&["sleep", "30"]),
             ok: vec![0],
-            within,
+            late_at: within.map(|within| Instant::now() + within),
+            gives_text: false,
             raw: false,
             limit: 1 << 20,
         };
         let job = |call, within| {
             let _alone = sys::alone();
-            Job::start(call, asked(within)).expect("it starts")
+            Job::start(call, asked(within), Opened::default()).expect("it starts")
         };
         let mut job_1 = job(1, Some(Duration::ZERO));
         let pid = job_1.programs[0].child.id();
@@ -876,6 +1104,61 @@ mod tests {
         assert!(is_noted(pid));
         ended_for_good(pid);
         let _ = job.programs[0].child.wait();
+    }
+
+    /// Whether a number is that of a process, be it one that has ended and that
+    /// nothing has awaited.
+    fn is_a_process(pid: u32) -> bool {
+        sys::signal(pid, 0, false) != Sent::Gone
+    }
+
+    #[test]
+    fn programs_of_a_step_that_fails_while_they_are_started_are_ended_and_awaited() {
+        let mut how = how(&["sleep", "30"]);
+        how.commands.push(how.commands[0].clone());
+        let programs = {
+            let _alone = sys::alone();
+            spawn(&how, Opened::default(), false)
+                .expect("they start")
+                .programs
+        };
+        let pids: Vec<u32> = programs.iter().map(|program| program.child.id()).collect();
+        assert_eq!(pids.len(), 2);
+        let before = Instant::now();
+        drop(Starting {
+            programs,
+            own_group: false,
+        });
+        assert!(!pids.iter().any(|pid| is_a_process(*pid)));
+        assert!(before.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn what_such_programs_started_in_a_group_of_their_own_is_ended_with_them() {
+        // A shell that starts a program beside itself, says so, and waits for it.
+        // Both write into the pipe of the step.
+        let mut how = how(&["sh", "-c", "sleep 30 & echo started; wait"]);
+        how.output = To::Take;
+        let spawned = {
+            let _alone = sys::alone();
+            spawn(&how, Opened::default(), true).expect("it starts")
+        };
+        let programs = spawned.programs;
+        let mut reader = spawned.output.expect("the output of the step is taken");
+        let mut said = [0u8; 8];
+        reader.read_exact(&mut said).expect("the shell says it");
+        assert_eq!(&said, b"started\n");
+        let before = Instant::now();
+        drop(Starting {
+            programs,
+            own_group: true,
+        });
+        // The pipe ends once nothing holds its other end: neither the shell nor
+        // what the shell started.
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).expect("the pipe ends");
+        assert!(rest.is_empty());
+        assert!(before.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

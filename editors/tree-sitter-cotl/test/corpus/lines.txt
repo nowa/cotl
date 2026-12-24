@@ -12,23 +12,23 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word))
-        (number))
+        value: (number))
       (call
-        (name
+        action: (name
           (word))
-        (number))
+        value: (number))
       (call
-        (name
+        action: (name
           (word))
-        (number))
+        value: (number))
       (call
-        (name
+        action: (name
           (word))))))
 
 ==================
@@ -42,23 +42,23 @@ action b() { one 1 }
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))
       (call
-        (name
+        action: (name
           (word)))))
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word))
-        (number)))))
+        value: (number)))))
 
 ==================
 A line that begins with an operator goes on the line above
@@ -83,49 +83,49 @@ let f = n
 
 (file
   (let
-    (word)
-    (sum
-      (number)
-      (product
-        (number)
-        (number))))
+    name: (word)
+    value: (sum
+      left: (number)
+      right: (product
+        left: (number)
+        right: (number))))
   (let
-    (word)
-    (default
-      (name
+    name: (word)
+    value: (default
+      left: (name
         (word))
-      (name
+      right: (name
         (word))))
   (let
-    (word)
-    (or
-      (and
-        (name
+    name: (word)
+    value: (or
+      left: (and
+        left: (name
           (word))
-        (name
+        right: (name
           (word)))
-      (name
+      right: (name
         (word))))
   (let
-    (word)
-    (test
-      (name
+    name: (word)
+    value: (test
+      left: (name
         (word))
-      (text)))
+      right: (text)))
   (let
-    (word)
-    (test
-      (name
+    name: (word)
+    value: (test
+      left: (name
         (word))
-      (list
+      right: (list
         (number)
         (number))))
   (let
-    (word)
-    (test
-      (name
+    name: (word)
+    value: (test
+      left: (name
         (word))
-      (number))))
+      right: (number))))
 
 ==================
 A value goes on after an operator and inside brackets
@@ -146,19 +146,19 @@ let c = f(
 
 (file
   (let
-    (word)
-    (sum
+    name: (word)
+    value: (sum
+      left: (number)
+      right: (number)))
+  (let
+    name: (word)
+    value: (list
       (number)
       (number)))
   (let
-    (word)
-    (list
-      (number)
-      (number)))
-  (let
-    (word)
-    (function_call
-      (name
+    name: (word)
+    value: (function_call
+      function: (name
         (word))
       (number)
       (number))))
@@ -178,27 +178,27 @@ fn g(x) =
 
 (file
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
+        name: (word)))
     (let
-      (word)
-      (name
+      name: (word)
+      value: (name
         (word)))
-    (negative
+    value: (negative
       (name
         (word))))
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
+        name: (word)))
     (let
-      (word)
-      (name
+      name: (word)
+      value: (name
         (word)))
-    (not
+    value: (not
       (name
         (word)))))
 
@@ -224,48 +224,48 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text)
+        value: (text)
         (argument
-          (word)
-          (text))
+          name: (word)
+          value: (text))
         (argument
-          (word)
-          (true))
+          name: (word)
+          value: (true))
         (retry
-          (number)
-          (duration))
+          times: (number)
+          wait: (duration))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))
           (where
             (test
-              (name
+              left: (name
                 (word))
-              (text)))
+              right: (text)))
           (take
             (number))
           (at_once
             (number)))
         (as
-          (word))
+          name: (word))
         (else
           (block
             (fail
               (name
                 (word))))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text)))))
+        value: (text)))))
 
 ==================
 A comment between the lines of a call
@@ -284,28 +284,28 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text)
+        value: (text)
         (comment)
         (comment)
         (retry
-          (number))
+          times: (number))
         (comment)
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text)))))
+        value: (text)))))
 
 ==================
 A line that begins with take is a step where no each is above it
@@ -323,30 +323,30 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))
           (take
             (number))))
       (call
-        (name
+        action: (name
           (word))
-        (number))
+        value: (number))
       (call
-        (name
+        action: (name
           (word))
-        (number))
+        value: (number))
       (call
-        (name
+        action: (name
           (word))
-        (number)))))
+        value: (number)))))
 
 ==================
 An else on the next line belongs to the step above
@@ -370,31 +370,31 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word))))
-        (if
-          (name
+        else: (if
+          test: (name
             (word))
-          (block
+          then: (block
             (call
-              (name
+              action: (name
                 (word))))
-          (block
+          else: (block
             (call
-              (name
+              action: (name
                 (word))))))
       (wait
-        (name
+        until: (name
           (word))
-        (duration)
+        limit: (duration)
         (else)))))
 
 ==================
@@ -412,28 +412,28 @@ fn h(x) =
 
 (file
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
+        name: (word)))
     (let
-      (word)
-      (name
+      name: (word)
+      value: (name
         (word)))
-    (list
+    value: (list
       (name
         (word))))
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
+        name: (word)))
     (let
-      (word)
-      (name
+      name: (word)
+      value: (name
         (word)))
-    (round
-      (name
+    value: (round
+      value: (name
         (word)))))
 
 ==================
@@ -449,18 +449,18 @@ let a = (
 
 (file
   (let
-    (word)
-    (round
+    name: (word)
+    value: (round
       (let
-        (word)
-        (number))
+        name: (word)
+        value: (number))
       (let
-        (word)
-        (number))
-      (sum
-        (name
+        name: (word)
+        value: (number))
+      value: (sum
+        left: (name
           (word))
-        (name
+        right: (name
           (word))))))
 
 ==================
@@ -481,18 +481,18 @@ let d = 4
 
 (file
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (comment)
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (let
-    (word)
-    (number)))
+    name: (word)
+    value: (number)))
 
 ==================
 Line ends of two characters, and the mark at the head of a file
@@ -505,8 +505,8 @@ let b = 2
 
 (file
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (let
-    (word)
-    (number)))
+    name: (word)
+    value: (number)))

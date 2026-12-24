@@ -3,14 +3,14 @@
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Needs, Pack, Place, Record, Reply,
-    Used, Value, load,
+    UseError, Used, Value, load,
 };
 
 /// A host with one file beside the script, and the desk of the made files as its pack.
 struct OneFile;
 
 impl Files for OneFile {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         if path == "lib.cotl" {
             return Ok(Used {
                 name: "lib.cotl".to_owned(),
@@ -19,7 +19,7 @@ impl Files for OneFile {
                         .to_owned(),
             });
         }
-        Err(format!("no file `{path}`"))
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -176,7 +176,7 @@ fn a_step_inside_a_loop_that_waits_for_nothing_has_its_own_line() {
     assert_eq!(ended, failed("not_there", "main.cotl:3"));
     // The head of a loop inside a block that is done as a whole.
     let (_, ended) = run(
-        "action main() {\n  if true {\n    let a = 1\n    for n in [1][3] {\n      let b = 2\n    }\n  }\n}\n",
+        "action main() {\n  if true {\n    let a = 1\n    for n in [[1]][3] {\n      let b = 2\n    }\n  }\n}\n",
     );
     assert_eq!(ended, failed("not_there", "main.cotl:4"));
 }

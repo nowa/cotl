@@ -15,11 +15,11 @@ let every = all x in xs where x
 
 (file
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (name
         (word))
       (name
@@ -27,56 +27,56 @@ let every = all x in xs where x
       (name
         (word))))
   (let
-    (word)
-    (sum
-      (name
+    name: (word)
+    value: (sum
+      left: (name
         (word))
-      (index
-        (name
+      right: (index
+        base: (name
           (word))
-        (number))))
+        key: (number))))
   (let
-    (word)
-    (sum
-      (function_call
-        (name
+    name: (word)
+    value: (sum
+      left: (function_call
+        function: (name
           (word))
         (name
           (word)))
-      (name
+      right: (name
         (word)
         (word))))
   (let
-    (word)
-    (search
-      (word)
-      (name
+    name: (word)
+    value: (search
+      name: (word)
+      list: (name
         (word))
       (where
         (test
-          (name
+          left: (name
             (word))
-          (number)))))
+          right: (number)))))
   (let
-    (word)
-    (search
-      (word)
-      (name
+    name: (word)
+    value: (search
+      name: (word)
+      list: (name
         (word))))
   (let
-    (word)
-    (search
-      (word)
-      (name
+    name: (word)
+    value: (search
+      name: (word)
+      list: (name
         (word))
       (where
         (name
           (word)))))
   (let
-    (word)
-    (search
-      (word)
-      (name
+    name: (word)
+    value: (search
+      name: (word)
+      list: (name
         (word))
       (where
         (name
@@ -93,37 +93,37 @@ let b = not any x in xs where all y in x where y
 
 (file
   (let
-    (word)
-    (sum
-      (number)
-      (search
-        (word)
-        (default
-          (name
+    name: (word)
+    value: (sum
+      left: (number)
+      right: (search
+        name: (word)
+        list: (default
+          left: (name
             (word))
-          (name
+          right: (name
             (word)))
         (where
           (and
-            (test
-              (name
+            left: (test
+              left: (name
                 (word))
-              (number))
-            (test
-              (name
+              right: (number))
+            right: (test
+              left: (name
                 (word))
-              (number)))))))
+              right: (number)))))))
   (let
-    (word)
-    (not
+    name: (word)
+    value: (not
       (search
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
         (where
           (search
-            (word)
-            (name
+            name: (word)
+            list: (name
               (word))
             (where
               (name
@@ -144,37 +144,194 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word)))
       (call
-        (name
+        action: (name
           (word))
         (argument
-          (word)
-          (number)))
+          name: (word)
+          value: (number)))
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word))
         (argument
-          (word)
-          (number)))
+          name: (word)
+          value: (number)))
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word)))))))
+
+==================
+The word after a dot is a name, also with white space between the two
+==================
+
+action a(event, other = event. if) {
+  let one = event. true + event. false + event. none
+  let two = event. and + event. or + event. not + event. in
+  let three = event. starts + event. ends + event. matches
+  let four = event. if + event. then + event. else + event. for
+  let five = event.	retry + event.  let + event. as + event. when
+  let six = f"{event. let}" + (event. as) + [event. in][0]
+  let seven = {key: event. then, more: {key: event. else}}
+  set one. where = (two). gives + three[0]. if
+}
+
+---
+
+(file
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word))
+      (parameter
+        name: (word)
+        value: (name
+          (word)
+          (word))))
+    steps: (block
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (name
+              (word)
+              (word))
+            right: (name
+              (word)
+              (word)))
+          right: (name
+            (word)
+            (word))))
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (sum
+              left: (name
+                (word)
+                (word))
+              right: (name
+                (word)
+                (word)))
+            right: (name
+              (word)
+              (word)))
+          right: (name
+            (word)
+            (word))))
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (name
+              (word)
+              (word))
+            right: (name
+              (word)
+              (word)))
+          right: (name
+            (word)
+            (word))))
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (sum
+              left: (name
+                (word)
+                (word))
+              right: (name
+                (word)
+                (word)))
+            right: (name
+              (word)
+              (word)))
+          right: (name
+            (word)
+            (word))))
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (sum
+              left: (name
+                (word)
+                (word))
+              right: (name
+                (word)
+                (word)))
+            right: (name
+              (word)
+              (word)))
+          right: (name
+            (word)
+            (word))))
+      (let
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (text_with_values
+              (value_in_text
+                (name
+                  (word)
+                  (word))))
+            right: (round
+              value: (name
+                (word)
+                (word))))
+          right: (index
+            base: (list
+              (name
+                (word)
+                (word)))
+            key: (number))))
+      (let
+        name: (word)
+        value: (record
+          (field
+            key: (word)
+            value: (name
+              (word)
+              (word)))
+          (field
+            key: (word)
+            value: (record
+              (field
+                key: (word)
+                value: (name
+                  (word)
+                  (word)))))))
+      (set
+        name: (word)
+        (word)
+        value: (sum
+          left: (field_access
+            base: (round
+              value: (name
+                (word)))
+            field: (word))
+          right: (field_access
+            base: (index
+              base: (name
+                (word))
+              key: (number))
+            field: (word)))))))
 
 ==================
 A word of the language is a name where the grammar takes none
@@ -191,73 +348,73 @@ action a(mode, to = 1, set: int = 2) {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word))
+        name: (word))
       (parameter
-        (word)
-        (number))
+        name: (word)
+        value: (number))
       (parameter
-        (word)
-        (type)
-        (number)))
-    (block
+        name: (word)
+        type: (type)
+        value: (number)))
+    steps: (block
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word)))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word)))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word)))
         (argument
-          (word)
-          (number))
+          name: (word)
+          value: (number))
         (argument
-          (word)
-          (number))
+          name: (word)
+          value: (number))
         (argument
-          (word)
-          (number)))
+          name: (word)
+          value: (number)))
       (let
-        (word)
-        (record
+        name: (word)
+        value: (record
           (field
-            (word)
-            (number))
+            key: (word)
+            value: (number))
           (field
-            (word)
-            (number))
+            key: (word)
+            value: (number))
           (field
-            (word)
-            (number))))
+            key: (word)
+            value: (number))))
       (let
-        (word)
-        (sum
-          (sum
-            (name
+        name: (word)
+        value: (sum
+          left: (sum
+            left: (name
               (word)
               (word))
-            (name
+            right: (name
               (word)
               (word)))
-          (name
+          right: (name
             (word)
             (word))))
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word))))))
 
 ==================
@@ -277,35 +434,35 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word)))
       (call
-        (name
+        action: (name
           (word)
           (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text))
+        value: (text))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text))
+        value: (text))
       (stop))))
 
 ==================
@@ -322,57 +479,60 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (wait
-        (name
+        for: (name
           (word)))
       (wait
-        (name
+        for: (name
           (word)))
       (comment)
       (wait
-        (name
+        until: (name
           (word))
-        (duration)))))
+        limit: (duration)))))
 
 ==================
 The words of a type are names elsewhere
 ==================
 
-fn f(text: text, list: list = [], int: int = 0) = len(text) + len(list) + int
+fn f(text: text, list: list = [], words: words, int: int = 0) = len(text) + len(list) + int
 
 ---
 
 (file
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)
-        (type))
+        name: (word)
+        type: (type))
       (parameter
-        (word)
-        (type)
-        (list))
+        name: (word)
+        type: (type)
+        value: (list))
       (parameter
-        (word)
-        (type)
-        (number)))
-    (sum
-      (sum
-        (function_call
-          (name
+        name: (word)
+        type: (type))
+      (parameter
+        name: (word)
+        type: (type)
+        value: (number)))
+    value: (sum
+      left: (sum
+        left: (function_call
+          function: (name
             (word))
           (name
             (word)))
-        (function_call
-          (name
+        right: (function_call
+          function: (name
             (word))
           (name
             (word))))
-      (name
+      right: (name
         (word)))))
 
 ==================
@@ -401,129 +561,129 @@ action run(given) {
 
 (file
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (number)
       (number)))
   (let
-    (word)
-    (sum
-      (index
-        (name
+    name: (word)
+    value: (sum
+      left: (index
+        base: (name
           (word))
-        (number))
-      (number)))
+        key: (number))
+      right: (number)))
   (let
-    (word)
-    (conditional
-      (name
+    name: (word)
+    value: (conditional
+      test: (name
         (word))
-      (number)
-      (number)))
+      then: (number)
+      else: (number)))
   (let
-    (word)
-    (search
-      (word)
-      (name
+    name: (word)
+    value: (search
+      name: (word)
+      list: (name
         (word))
       (where
         (test
-          (name
+          left: (name
             (word))
-          (number)))))
+          right: (number)))))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (name
         (word))
       (index
-        (name
+        base: (name
           (word))
-        (number))))
+        key: (number))))
   (let
-    (word)
-    (record
+    name: (word)
+    value: (record
       (field
-        (word)
-        (index
-          (name
+        key: (word)
+        value: (index
+          base: (name
             (word))
-          (number)))))
+          key: (number)))))
   (action
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
-    (block
+        name: (word)))
+    steps: (block
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word)
               (word))
             (argument
-              (word)
-              (text)))))
+              name: (word)
+              value: (text)))))
       (for
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
-        (block
+        steps: (block
           (call
-            (name
+            action: (name
               (word)
               (word))
             (argument
-              (word)
-              (name
+              name: (word)
+              value: (name
                 (word))))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (retry
-          (number)
-          (duration)))
+          times: (number)
+          wait: (duration)))
       (call
-        (name
+        action: (name
           (word)
           (word))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word)))
         (retry
-          (number)))
+          times: (number)))
       (if
-        (not
+        test: (not
           (name
             (word)))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word)))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word))))
       (call
-        (name
+        action: (name
           (word))
-        (name
+        value: (name
           (word))
         (argument
-          (word)
-          (text))))))
+          name: (word)
+          value: (text))))))
 
 ==================
 given is the word of an example before a value, and a name elsewhere on its line
@@ -573,326 +733,326 @@ example double(2) given {
 
 (file
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (name
         (word)))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (number)))
+    gives: (number))
   (example
-    (name
+    value: (name
       (word))
-    (list
+    gives: (list
       (number)
       (number)))
   (example
-    (name
+    value: (name
       (word))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (number)))
+    gives: (number))
   (example
-    (product
-      (number)
+    value: (product
+      left: (number)
+      right: (name
+        (word)))
+    given: (record
+      (field
+        key: (word)
+        value: (number)))
+    gives: (number))
+  (example
+    value: (sum
+      left: (sum
+        left: (number)
+        right: (name
+          (word)))
+      right: (number))
+    given: (record
+      (field
+        key: (word)
+        value: (number)))
+    gives: (number))
+  (example
+    value: (not
       (name
         (word)))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (false)))
+    gives: (true))
   (example
-    (sum
-      (sum
-        (number)
-        (name
+    value: (or
+      left: (and
+        left: (true)
+        right: (name
           (word)))
-      (number))
-    (record
+      right: (false))
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (true)))
+    gives: (true))
   (example
-    (not
-      (name
-        (word)))
-    (record
-      (field
-        (word)
-        (false)))
-    (true))
-  (example
-    (or
-      (and
-        (true)
-        (name
-          (word)))
-      (false))
-    (record
-      (field
-        (word)
-        (true)))
-    (true))
-  (example
-    (and
-      (name
+    value: (and
+      left: (name
         (word))
-      (true))
-    (record
+      right: (true))
+    given: (record
       (field
-        (word)
-        (true)))
-    (true))
+        key: (word)
+        value: (true)))
+    gives: (true))
   (example
-    (test
-      (name
+    value: (test
+      left: (name
         (word))
-      (list
+      right: (list
         (number)
         (number)))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (true))
+        key: (word)
+        value: (number)))
+    gives: (true))
   (example
-    (test
-      (name
+    value: (test
+      left: (name
         (word))
-      (list
+      right: (list
         (number)
         (number)))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (true))
+        key: (word)
+        value: (number)))
+    gives: (true))
   (example
-    (test
-      (name
+    value: (test
+      left: (name
         (word))
-      (text))
-    (record
+      right: (text))
+    given: (record
       (field
-        (word)
-        (text)))
-    (true))
+        key: (word)
+        value: (text)))
+    gives: (true))
   (example
-    (test
-      (name
+    value: (test
+      left: (name
         (word))
-      (text))
-    (record
+      right: (text))
+    given: (record
       (field
-        (word)
-        (text)))
-    (true))
+        key: (word)
+        value: (text)))
+    gives: (true))
   (example
-    (test
-      (name
+    value: (test
+      left: (name
         (word))
-      (pattern
+      right: (pattern
         (pattern_text)))
-    (record
+    given: (record
       (field
-        (word)
-        (text)))
-    (true))
+        key: (word)
+        value: (text)))
+    gives: (true))
   (example
-    (conditional
-      (name
+    value: (conditional
+      test: (name
         (word))
-      (number)
-      (number))
-    (record
+      then: (number)
+      else: (number))
+    given: (record
       (field
-        (word)
-        (true)))
-    (number))
+        key: (word)
+        value: (true)))
+    gives: (number))
   (example
-    (conditional
-      (true)
-      (name
+    value: (conditional
+      test: (true)
+      then: (name
         (word))
-      (number))
-    (record
+      else: (number))
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (number)))
+    gives: (number))
   (example
-    (built_list
-      (name
+    value: (built_list
+      value: (name
         (word))
-      (word)
-      (list
+      name: (word)
+      list: (list
         (number)
         (number)))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (list
+        key: (word)
+        value: (number)))
+    gives: (list
       (number)
       (number)))
   (example
-    (built_list
-      (name
+    value: (built_list
+      value: (name
         (word))
-      (word)
-      (name
+      name: (word)
+      list: (name
         (word))
       (where
         (test
-          (name
+          left: (name
             (word))
-          (number))))
-    (record
+          right: (number))))
+    given: (record
       (field
-        (word)
-        (list
+        key: (word)
+        value: (list
           (number)
           (number))))
-    (list
+    gives: (list
       (number)))
   (example
-    (built_list
-      (name
+    value: (built_list
+      value: (name
         (word))
-      (word)
-      (name
+      name: (word)
+      list: (name
         (word))
       (take
         (number)))
-    (record
+    given: (record
       (field
-        (word)
-        (list
+        key: (word)
+        value: (list
           (number)
           (number))))
-    (list
+    gives: (list
       (number)))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (number))
-    (number))
+    gives: (number))
   (example
-    (index
-      (name
+    value: (index
+      base: (name
         (word))
-      (number))
-    (number))
+      key: (number))
+    gives: (number))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word)
         (word))
       (number))
-    (number))
+    gives: (number))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (number))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (name
+    value: (number)
+    given: (name
       (word))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (sum
-      (name
+    value: (number)
+    given: (sum
+      left: (name
         (word))
-      (number))
-    (number))
+      right: (number))
+    gives: (number))
   (example
-    (number)
-    (and
-      (name
+    value: (number)
+    given: (and
+      left: (name
         (word))
-      (true))
-    (true))
+      right: (true))
+    gives: (true))
   (example
-    (number)
-    (test
-      (name
+    value: (number)
+    given: (test
+      left: (name
         (word))
-      (list
+      right: (list
         (number)))
-    (true))
+    gives: (true))
   (example
-    (number)
-    (record
+    value: (number)
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (number)))
+    gives: (number))
   (example
-    (number)
-    (round
-      (name
+    value: (number)
+    given: (round
+      value: (name
         (word)))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (list
+    value: (number)
+    given: (list
       (number))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (text)
-    (number))
+    value: (number)
+    given: (text)
+    gives: (number))
   (example
-    (number)
-    (text)
-    (number))
+    value: (number)
+    given: (text)
+    gives: (number))
   (example
-    (number)
-    (number)
-    (number))
+    value: (number)
+    given: (number)
+    gives: (number))
   (example
-    (number)
-    (name
+    value: (number)
+    given: (name
       (word))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (list
+    value: (number)
+    given: (list
       (number))
-    (number))
+    gives: (number))
   (example
-    (number)
-    (record
+    value: (number)
+    given: (record
       (field
-        (word)
-        (number)))
-    (number))
+        key: (word)
+        value: (number)))
+    gives: (number))
   (example
-    (number)
-    (record
+    value: (number)
+    given: (record
       (field
-        (word)
-        (text)))
-    (name
+        key: (word)
+        value: (text)))
+    gives: (name
       (word)))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (number))
-    (record
+    given: (record
       (field
-        (word)
-        (number)))
-    (number)))
+        key: (word)
+        value: (number)))
+    gives: (number)))

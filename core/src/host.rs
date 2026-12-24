@@ -8,6 +8,7 @@ use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
 
 use crate::failure::{Failure, FailureCode};
+use crate::head::ActionHead;
 use crate::ops;
 use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits, is_word};
 use crate::value::{Record, Value};
@@ -28,6 +29,25 @@ pub struct Host {
     heads: HashSet<String>,
     /// The most words that the name of a fact has.
     longest_fact: usize,
+    /// What it says of the heads of a file's actions, where it begins them by those.
+    head_rule: Option<HeadRule>,
+}
+
+/// The rule of a host that begins actions by their heads: of the actions of a file, in
+/// their order, those that it could not begin.
+pub type HeadRule = fn(&[ActionHead]) -> Vec<UnfitHead>;
+
+/// An action that a host could not begin by its head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnfitHead {
+    /// The number of the action among those that the host was asked about.
+    pub action: usize,
+    /// The number of the parameter that stands in the way.
+    pub param: usize,
+    /// Why, in one line.
+    pub message: String,
+    /// What to write in its place.
+    pub hint: String,
 }
 
 /// Where a name is among the packs: the pack and the place in its list.
@@ -110,6 +130,26 @@ impl Host {
                 }
             }
         }
+        // Before brackets a name is a fact with arguments or an answer, and one name
+        // cannot be both.
+        for pack in of_place() {
+            let events = pack.events.iter().filter(|event| place.mounts(&event.name));
+            for answer in events.flat_map(|event| &event.answers) {
+                let asked = of_place().find(|pack| {
+                    pack.facts.iter().any(|fact| {
+                        fact.params.is_some()
+                            && fact.name == answer.name
+                            && place.mounts_fact(&pack.name, &fact.name)
+                    })
+                });
+                if let Some(other) = asked {
+                    return fail(format!(
+                        "the pack `{}` has the answer `{}` and the pack `{}` a fact with arguments of that name, and the place `{}` mounts both",
+                        pack.name, answer.name, other.name, place.name
+                    ));
+                }
+            }
+        }
         // A family is mounted whole. A name of `only` that is one name of a family,
         // and fits nothing that is mounted, would mount nothing and tell no one.
         for pack in of_place().filter(|pack| !place.sources.contains(&pack.name)) {
@@ -139,9 +179,10 @@ impl Host {
             for (pack_at, pack) in packs.iter().enumerate() {
                 let of_place = place.packs.contains(&pack.name);
                 for (at, name) in entries(pack).into_iter().enumerate() {
-                    let mounts = match facts {
-                        true => place.mounts_fact(&pack.name, name),
-                        false => place.mounts(name),
+                    let mounts = if facts {
+                        place.mounts_fact(&pack.name, name)
+                    } else {
+                        place.mounts(name)
                     };
                     let entry = Entry {
                         pack: pack_at,
@@ -196,7 +237,21 @@ impl Host {
             events,
             heads,
             longest_fact,
+            head_rule: None,
         })
+    }
+
+    /// The same host with a rule for the heads of a file's actions. An action that it
+    /// names is the warning `unfit_head` of the checker.
+    #[must_use]
+    pub fn with_head_rule(mut self, rule: HeadRule) -> Self {
+        self.head_rule = Some(rule);
+        self
+    }
+
+    /// The rule for the heads of a file's actions, where the host has one.
+    pub(crate) fn head_rule(&self) -> Option<HeadRule> {
+        self.head_rule
     }
 
     /// The place.
@@ -364,7 +419,8 @@ impl Host {
 
     /// A use of an action or of a fact as a file writes it, where only some of its
     /// arguments are written: one that is computed is `…`. A fact has its arguments
-    /// in brackets, in the order of its parameters.
+    /// in brackets, in the order of its parameters: those after one that the use left out
+    /// have their names.
     pub fn written_use(&self, name: &str, with: &Record, computed: &[String]) -> String {
         let one = |out: &mut String, argument: &str| match with.get_str(argument) {
             Some(value) => ops::write(value, out),
@@ -372,23 +428,27 @@ impl Host {
         };
         let mut out = name.to_owned();
         if let Mounted::Here(fact) = self.fact(name) {
-            let names: Vec<&str> = match &fact.params {
-                Some(params) => params.properties.iter().map(|(name, _)| &**name).collect(),
-                None => Vec::new(),
+            let Some(params) = &fact.params else {
+                return out;
             };
-            let given =
-                |name: &&str| with.get_str(name).is_some() || computed.iter().any(|of| of == name);
-            let given: Vec<&str> = names.into_iter().filter(given).collect();
-            if !given.is_empty() {
-                out.push('(');
-                for (at, argument) in given.iter().enumerate() {
-                    if at > 0 {
-                        out.push_str(", ");
-                    }
-                    one(&mut out, argument);
+            out.push('(');
+            let mut first = true;
+            let mut left_out = false;
+            for (argument, _) in &params.properties {
+                if with.get_str(argument).is_none() && !computed.contains(argument) {
+                    left_out = true;
+                    continue;
                 }
-                out.push(')');
+                if !std::mem::take(&mut first) {
+                    out.push_str(", ");
+                }
+                if left_out {
+                    out.push_str(argument);
+                    out.push('=');
+                }
+                one(&mut out, argument);
             }
+            out.push(')');
             return out;
         }
         let main = match self.action(name) {
@@ -464,6 +524,20 @@ impl Host {
             Some(_) => Mounted::NotHere,
             None => Mounted::Nothing,
         }
+    }
+
+    /// The name of the pack that has a fact, by a name that [`Self::fact`] finds.
+    pub(crate) fn pack_of_fact(&self, name: &str) -> Option<&str> {
+        let family = || self.families.get(name.rsplit_once('.')?.0);
+        let entry = self.facts.get(name).filter(|entry| entry.mounted);
+        let entry = entry.or_else(family)?;
+        Some(&self.packs[entry.pack].name)
+    }
+
+    /// The name of the pack that has an event.
+    pub(crate) fn pack_of_event(&self, name: &str) -> Option<&str> {
+        let entry = self.events.get(name)?;
+        Some(&self.packs[entry.pack].name)
     }
 
     /// What an action that the place mounts takes as its arguments: an object, whose

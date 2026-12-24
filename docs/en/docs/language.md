@@ -42,6 +42,7 @@ if c then a else b
 any x in xs where cond      all x in xs where cond      count x in xs where cond
 first x in xs where cond                   # fails with not_there when empty
 [expr for x in xs where cond take n]
+{(key): expr for x in xs where cond}        # a record, with a field for each
 ```
 
 ```cotl
@@ -60,6 +61,7 @@ example 1 == 1.0 gives true
 example "10" == 10 gives false
 example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
 example count x in [1, 2, 3] where x > 1 gives 2
+example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 ```
 
 ### Failure codes and `??`
@@ -94,25 +96,36 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ## Built-in functions
 
 ```text
-len(x)  kind(x)  bool(x)  text(x)  int(x)  num(x)  round(x, digits?)  abs(x)
+len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
+round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
 lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+pad(t, width, left?)
 slice(x, from, to?)
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
-keys(r)  values(r)  merge(r1, r2)  entries(r)  group(list, by)
-path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, q?)  path.normal(p)
+keys(r)  values(r)  merge(r, with)  entries(r)  group(list, by)
+path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  path.normal(p)
 path.ancestors(p)  path.within(p, root)  path.relative(p, root)
 shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
+shell.quote(t)
 json.parse(t)  json.text(x, indent?)
-re.find(t, re)  re.all(t, re)  re.replace(t, re, new)
+re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
 time.parse(t)  time.text(time)
 ```
+
+A parameter marked `?` may be left out. Every parameter may be given by its name, except a first one that must be given: `sort(xs, down=true)`, `replace(t, old="-", new="+")`.
 
 ```cotl
 example entries({a: 1}) gives [{key: "a", value: 1}]
 example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
 example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
+example text(2.5, digits=2) gives "2.50"
+example text(7, whole=3) gives "007"
+example text(255, 16) gives "ff"
+example pad("ab", 4) + "|" gives "ab  |"
+example floor(-2.5) gives -3
+example pow(2, 10) gives 1024
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example re.find("v12", re"v(\d+)").groups gives ["12"]
 ```
@@ -172,6 +185,8 @@ example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
 ```
+
+A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
 
 ```cotl
 # Counts word frequencies in pure computation.

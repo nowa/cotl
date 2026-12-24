@@ -4,7 +4,7 @@
 " The colours of cotl for Vim, and for Neovim where no parser is set up. It reads
 " what the grammar in the form of TextMate reads: comments, texts, patterns and
 " numbers, the words that are never names, and a word that is read by its place
-" where its line shows that. `cotl/editors/check.py` holds it to the reader of the
+" where its line shows that. `editors/check.py` holds it to the reader of the
 " language.
 "
 " Where two rules begin at the same byte, Vim takes the one that is written later:
@@ -40,6 +40,10 @@ syn match cotlConstant /\v%([A-Za-z0-9_.])@1<!%(true|false|none)%([A-Za-z0-9_])@
 
 syn match cotlNumber /\v%([A-Za-z0-9_])@1<![0-9]+%(\.[0-9]+)?%(ms|s|m|h|d)?%([A-Za-z0-9_])@!/
 
+" The word after a dot is a name whatever it is, also where white space stands
+" between the two. It is taken with its dot, so that no rule of a word finds it.
+syn match cotlDotted /\.[ \t]\+[A-Za-z_][A-Za-z0-9_]*/
+
 " Texts, with the values that stand in one, and patterns.
 syn match cotlEscapeWrong /\\./ contained
 syn match cotlEscape /\\\%(["\\nt]\|u{[0-9a-fA-F]\{1,6}}\)/ contained
@@ -57,7 +61,7 @@ syn region cotlPattern start=/\v%([A-Za-z0-9_])@1<!re"/ skip=/\\./ end=/"/ exclu
 " where Vim reads the file with the ends of lines of another system.
 syn match cotlComment /#[^\r]*/ contains=@Spell
 
-syn cluster cotlValues contains=cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlText,cotlTextWithValues,cotlPattern,cotlComment
+syn cluster cotlValues contains=cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlComment
 
 " Words that are read by their place in a step.
 " `given` is the word of an example from `example` at the beginning of a line to
@@ -69,7 +73,8 @@ syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!given%([A-Za-z0-9_])@!%([ \t]+%(and|o
 syn match cotlModeWord /\v%(single|restart|queue|parallel)%([A-Za-z0-9_])@!/ contained
 syn match cotlMode /\v%([A-Za-z0-9_.])@1<!mode%([A-Za-z0-9_])@!%([ \t]+%(single|restart|queue|parallel)%([A-Za-z0-9_])@!)@=/ nextgroup=cotlModeWord skipwhite
 syn match cotlTime /\v%([A-Za-z0-9_.])@1<!%(held|every)%([A-Za-z0-9_])@!%([ \t]+[0-9])@=/
-syn match cotlEachLine /\v%([A-Za-z0-9_.])@1<!%(take|concurrent|parallel)%([A-Za-z0-9_])@!%([ \t]*%(\=%([=>])@!|\+\=|:))@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]+[A-Za-z0-9_"'([{-])@=/
+syn match cotlEachLine /\v%([A-Za-z0-9_.])@1<!%(concurrent|parallel)%([A-Za-z0-9_])@!%([ \t]*%(\=%([=>])@!|\+\=|:))@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]+[A-Za-z0-9_"'([{-])@=/
+syn match cotlTake /\v%([A-Za-z0-9_.])@1<!take%([A-Za-z0-9_])@!%([ \t]*%(\=%([=>])@!|\+\=|:))@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]+[A-Za-z0-9_"'([{-])@=/
 syn match cotlEach /\v%([A-Za-z0-9_.])@1<!each%([A-Za-z0-9_])@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in%([A-Za-z0-9_])@!)@=/
 syn region cotlRetry matchgroup=cotlControl start=/\v%([A-Za-z0-9_.])@1<!retry%([A-Za-z0-9_])@!%([ \t]*:)@!/ excludenl end=/$/ transparent contains=@cotlSteps,@cotlValues,cotlRetryWait
 syn match cotlPass /\vpass%([A-Za-z0-9_.])@!/ contained
@@ -88,7 +93,7 @@ syn region cotlExample matchgroup=cotlItemWord start=/\v%(^%ufeff?[ \t]*)@<=exam
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=on%([ \t]+[A-Za-z_])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=keep%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=use%([ \t]*["'])@=/
-syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|bool|list|record)%([A-Za-z0-9_])@!/ contained
+syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|duration|time|bool|list|words|record)%([A-Za-z0-9_])@!/ contained
 syn region cotlParameters matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlType,cotlBraces,cotlRound,@cotlValues
 syn match cotlItemName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlParameters skipwhite
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=%(fn|action)%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\()@=/ nextgroup=cotlItemName skipwhite
@@ -122,6 +127,7 @@ hi def link cotlElsePass cotlControl
 hi def link cotlPass cotlControl
 hi def link cotlEach cotlControl
 hi def link cotlEachLine cotlControl
+hi def link cotlTake cotlControl
 hi def link cotlKeyword Keyword
 hi def link cotlGiven cotlKeyword
 hi def link cotlMode cotlKeyword

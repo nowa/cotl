@@ -10,8 +10,8 @@
 //! several steps, and must stop where the text stops.
 
 use cotl_core::{
-    Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Used, Value,
-    load,
+    Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, UseError,
+    Used, Value, load,
 };
 
 /// A host with one fact, `words`: a list of texts.
@@ -34,8 +34,8 @@ impl Facts for Words {
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -227,8 +227,8 @@ fn kept(list: list) {
   }
   return [out, last]
 }
-fn to_text() {
-  let out = "a"
+fn to_text(begins) {
+  let out = begins
   set out += ["b"]
   return out
 }
@@ -236,7 +236,7 @@ let all = pushed([1, "two", [3], none, {four: 4}])
 let parts = pushed(split("a b c", " "))
 let given = pushed(words)
 let two = kept([1, 2, 3])
-let no_list = to_text() ?? "a text takes no list"
+let no_list = to_text("a") ?? "a text takes no list"
 let want_all = [1, "two", [3], none, {four: 4}]
 let want_parts = ["a", "b", "c"]
 let want_given = ["x", "y", "x", "z", "x"]
@@ -262,6 +262,50 @@ let want_two = [[1, 2, 3], [1, 2]]
     assert_eq!(
         all[4],
         "WrongKind: `+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are a text and a list"
+    );
+}
+
+#[test]
+fn a_record_that_is_built() {
+    // What a loop with a `set` makes, and what the names of a loop hold while the key
+    // and the value are computed: a function of the file may read them and be used.
+    let source = r#"
+fn same(x) = x
+fn looped(list: list) {
+  let out = {}
+  for w in list {
+    set out[w] = [w]
+  }
+  return out
+}
+fn over(x, list: list) = [{(x): same(x) + "!" for x in list where same(x) != "y"}, x]
+let built = {(w): [w] for w in words}
+let want_built = looped(words)
+let parts = {(same(w)): same(w) for w in split("a b a", " ") take 3}
+let want_parts = {a: "a", b: "b"}
+let inner = over("out", ["x", "y", "z"])
+let want_inner = [{x: "x!", z: "z!"}, "out"]
+let odd = {(w): 1 / (len(w) - 1) for w in ["ab", "a", "c"]} ?? "no"
+let key = {(if w == "y" then 1 else w): w for w in words}
+"#;
+    let names = [
+        "built",
+        "want_built",
+        "parts",
+        "want_parts",
+        "inner",
+        "want_inner",
+        "odd",
+        "key",
+    ];
+    let all = at_every_limit(source, &names, None);
+    for at in [0, 2, 4] {
+        assert_eq!(all[at], all[at + 1], "{}", names[at]);
+    }
+    assert!(all[6].starts_with("OutOfRange: "), "{}", all[6]);
+    assert_eq!(
+        all[7],
+        "WrongKind: a key in round brackets is a text, and this is an int"
     );
 }
 
@@ -306,6 +350,7 @@ let counted_three = counted(["a", "b", "c"], ["a"])
 let counted_four = counted(split("a b c", " "), ["d"]) ?? "taken"
 let named_three = named(["a", "b", "c"], ["a"])
 let named_four = named(split("a b c", " "), ["d"]) ?? "taken"
+let built_three = len({(w): w for w in ["a", "b", "c"]})
 "#;
     let names = [
         "three",
@@ -314,6 +359,7 @@ let named_four = named(split("a b c", " "), ["d"]) ?? "taken"
         "counted_four",
         "named_three",
         "named_four",
+        "built_three",
     ];
     let all = at_every_limit(source, &names, Some(3));
     for at in [0, 2, 4] {
@@ -325,6 +371,7 @@ let named_four = named(split("a b c", " "), ["d"]) ?? "taken"
             all[at + 1]
         );
     }
+    assert_eq!(all[6], format!("{:?}", Value::Int(3)));
 }
 
 #[test]

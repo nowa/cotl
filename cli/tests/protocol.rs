@@ -7,6 +7,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod common;
+
+use common::{Running, Starts, WITHIN, own_time, running_as};
+
 const RFC_0019: &str = include_str!("../../docs/en/rfcs/0019-cotl-serve-a-host-for-rules.md");
 
 /// A folder of one test, which is removed when the test ends.
@@ -116,7 +120,7 @@ const HELLO: &str =
     "say '{\"kind\": \"hello\", \"protocol\": 0, \"pack\": \"guard\", \"version\": 3}'\n";
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 /// The words of the host on a file of rules and a pack, with a shell as its source
@@ -153,21 +157,10 @@ fn term(id: u32) {
 /// Waits for the host to end. A source of these tests waits for the host, and a
 /// rule for the source: where the host does not say what such a source waits for,
 /// neither ends. The host is then ended, and the test fails with what was heard.
-fn awaited(scratch: &Scratch, tool: std::process::Child) -> Output {
-    let id = tool.id();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(tool.wait_with_output()));
-    match receiver.recv_timeout(Duration::from_secs(60)) {
-        Ok(ended) => ended.expect("the tool ends"),
-        Err(_) => {
-            term(id);
-            term(id);
-            panic!(
-                "the host did not end within a minute; the source heard {:#?}",
-                heard(scratch)
-            );
-        }
-    }
+fn awaited(scratch: &Scratch, tool: Running) -> Output {
+    tool.ended_within_or(WITHIN, || {
+        format!("; the source heard {:#?}", heard(scratch))
+    })
 }
 
 /// The host with such a source, to its end: how it ended, and what the source heard.
@@ -185,8 +178,7 @@ fn spoken(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
+        .started();
     let ended = awaited(scratch, tool);
     (ended, heard(scratch))
 }
@@ -206,8 +198,7 @@ fn signalled(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
+        .started();
     let began = Instant::now();
     while heard(scratch).len() < lines {
         assert!(
@@ -217,8 +208,11 @@ fn signalled(
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    term(tool.id());
+    // The time is taken before the signal is sent: the host counts from when the
+    // signal came, which is no earlier, so that what the host waits is never
+    // more than what is measured here.
     let sent = Instant::now();
+    term(tool.id());
     let ended = awaited(scratch, tool);
     (ended, heard(scratch), sent.elapsed())
 }
@@ -229,15 +223,6 @@ fn out(output: &Output) -> String {
 
 fn err(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-/// The programs that run with exactly these words as their command line.
-fn running(words: &str) -> String {
-    let found = Command::new("pgrep")
-        .args(["-axf", words])
-        .output()
-        .expect("pgrep starts");
-    String::from_utf8_lossy(&found.stdout).into_owned()
 }
 
 /// The blocks of the RFC that are fenced as text.
@@ -493,12 +478,11 @@ fn a_source_whose_hello_is_not_that_of_the_pack_is_ended_and_nothing_is_done() {
     // A source that says nothing has five seconds, and is ended then.
     let rules = scratch.file("rules.cotl", rules);
     let pack = scratch.file("pack.json", GUARD);
+    let long = own_time(19);
     let began = Instant::now();
     let ended = cotl()
-        .args(["serve", &rules, "--pack", &pack, "--", "sleep", "37.4719"])
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+        .args(["serve", &rules, "--pack", &pack, "--", "sleep", &long])
+        .ended();
     let took = began.elapsed();
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!(
@@ -509,7 +493,7 @@ fn a_source_whose_hello_is_not_that_of_the_pack_is_ended_and_nothing_is_done() {
         took >= Duration::from_secs(5) && took < Duration::from_secs(9),
         "{took:?}"
     );
-    assert_eq!(running("sleep 37.4719"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -524,6 +508,11 @@ fn the_command_line_takes_one_way_to_take_the_source() {
         "meets.json",
         r#"{"pack": "mine", "version": 1, "actions": [{"name": "proc.run"}], "events": [{"name": "tick"}]}"#,
     );
+    // What the system says of a file that is not there, as the tool hands it on.
+    let no_file = std::fs::read(&no_pack).expect_err("no file of that name is there");
+    let none = format!("cotl serve: {no_pack}: {no_file}\n");
+    let no_text =
+        format!("cotl serve: {wrong}: pack: a string was expected, and this is a number\n");
     for (words, why) in [
         (
             vec![&rules, "--pack", &pack, "--lines", "tick", "--", "true"],
@@ -547,17 +536,18 @@ fn the_command_line_takes_one_way_to_take_the_source() {
         ),
         (
             vec![&rules, "--pack", &no_pack, "--", "true"],
-            "cotl serve: ",
+            none.as_str(),
         ),
-        (vec![&rules, "--pack", &wrong, "--", "true"], "cotl serve: "),
-        (vec![&rules, "--pack", &meets, "--", "true"], "cotl serve: "),
+        (
+            vec![&rules, "--pack", &wrong, "--", "true"],
+            no_text.as_str(),
+        ),
+        (
+            vec![&rules, "--pack", &meets, "--", "true"],
+            "cotl serve: the source: the packs `proc` and `mine` both have `proc.run`, and the place `serve` mounts both\n",
+        ),
     ] {
-        let ended = cotl()
-            .arg("serve")
-            .args(&words)
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool starts");
+        let ended = cotl().arg("serve").args(&words).ended();
         assert_eq!(ended.status.code(), Some(2), "{words:?}");
         assert!(err(&ended).starts_with(why), "{words:?}: {}", err(&ended));
         assert_eq!(out(&ended), "");
@@ -986,13 +976,14 @@ fn a_source_that_does_not_end_at_the_end_of_its_input_is_ended() {
     let rules = "on tick {\n  note.add \"ready\"\n}\n";
     // The source reads to the end of its input, and then stays in a program of its
     // group. The host is asked to end when the source has heard the call.
+    let long = own_time(23);
     let steps = format!(
         r#"{HELLO}hear
 say '{{"kind": "event", "name": "tick"}}'
 hear
 while IFS= read -r line; do :; done
 printf 'the input ended\n' >> "$heard"
-sleep 37.4723
+sleep {long}
 "#
     );
     let (ended, heard, took) = signalled(&scratch, rules, GUARD, &steps, 2);
@@ -1006,7 +997,7 @@ sleep 37.4723
         took >= Duration::from_secs(5) && took < Duration::from_secs(9),
         "{took:?}"
     );
-    assert_eq!(running("sleep 37.4723"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 #[test]
 fn a_value_of_another_type_than_the_pack_says_fails_where_a_rule_uses_it() {
@@ -1390,25 +1381,51 @@ printf 'ended by itself\n' >> "$heard"
 }
 
 #[test]
+fn a_signal_before_the_hello_of_a_source_ends_the_host_with_nothing_said() {
+    let scratch = Scratch::new("early");
+    let rules = "on tick {\n  out.print \"set off\"\n}\n";
+    // The source says that it is there, in the file of what it hears, and says no
+    // `hello`: the host waits for one. It tidies up at TERM, as a program does.
+    let long = own_time(46);
+    let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
+printf 'there\n' >> "$heard"
+sleep LONG &
+wait $!
+"#
+    .replace("LONG", &long);
+    let (ended, heard, took) = signalled(&scratch, rules, GUARD, &steps, 1);
+    // A signal that ends the host is no failure of it, and no source was refused:
+    // the status is 0, and the host says nothing. The source is ended as a program
+    // is, well before the five seconds that a `hello` has.
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!((out(&ended).as_str(), err(&ended).as_str()), ("", ""));
+    assert_eq!(heard, ["there", "tidied up"]);
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
+}
+
+#[test]
 fn a_source_whose_hello_is_wrong_has_its_while_to_end() {
     let scratch = Scratch::new("tidy");
     let rules = "on tick {\n  out.print \"set off\"\n}\n";
     // The source tidies up at TERM, as a program does that made something for its
     // work. The host sends TERM and waits for the group to go: KILL comes only to
     // what is left after a while.
+    let long = own_time(31);
     let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
 say '{"kind": "hello", "protocol": 1, "pack": "guard", "version": 3}'
-sleep 37.4731 &
+sleep LONG &
 wait $!
-"#;
-    let (ended, heard) = spoken(&scratch, &[], rules, GUARD, steps);
+"#
+    .replace("LONG", &long);
+    let (ended, heard) = spoken(&scratch, &[], rules, GUARD, &steps);
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!(
         err(&ended),
         "cotl serve: the source: it speaks the protocol 1, and this host speaks 0\n"
     );
     assert_eq!(heard, ["tidied up"]);
-    assert_eq!(running("sleep 37.4731"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -1428,7 +1445,7 @@ fn the_tool_reads_at_the_place_of_a_file_with_the_pack_of_a_source() {
             "limits": {"text": 20000, "list": 1000}}"#,
     );
     let tool = |words: &[&str]| {
-        let ended = cotl().args(words).output().expect("the tool starts");
+        let ended = cotl().args(words).ended();
         (ended.status.code(), out(&ended), err(&ended))
     };
     assert_eq!(
@@ -1533,7 +1550,7 @@ rest
 "#
     );
     let began = Instant::now();
-    let (ended, heard) = spoken(&scratch, &["--dry"], rules, GUARD, &steps);
+    let (ended, heard) = spoken(&scratch, &["--dry-run"], rules, GUARD, &steps);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(err(&ended), "");
     // The source is told the watches, and that nothing was answered: no call is said
@@ -1610,7 +1627,7 @@ say '{{"kind": "event", "name": "tick", "fields": {{}}}}'
 rest
 "#
     );
-    let (ended, heard) = spoken(&scratch, &["--dry"], rules, pack, &steps);
+    let (ended, heard) = spoken(&scratch, &["--dry-run"], rules, pack, &steps);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(heard[1], r#"{"kind": "answer", "event": "a1"}"#);
     // The use is printed, and the run ends there as failed, as an example and a

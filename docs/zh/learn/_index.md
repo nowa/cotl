@@ -64,7 +64,7 @@ cotl fmt release.cotl
 cotl effects release.cotl
 
 # 4. 注入模拟返回值，零副作用空跑分支逻辑
-cotl run --dry --assume proc.read='" M a.md"' release.cotl /srv/site
+cotl run --dry-run --assume proc.read='" M a.md"' release.cotl /srv/site
 
 # 5. 查看由 action main(...) 自动生成的命令行帮助
 cotl run release.cotl --help

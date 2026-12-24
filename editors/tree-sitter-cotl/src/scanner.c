@@ -2,14 +2,17 @@
 // that comes next (RFC 0017, "The language: its text", under "Lines" and "Words
 // that are read by their place").
 //
-// It gives three tokens of no length, and never a word or a mark:
+// It gives three tokens of no length, and one mark, the dot of a name:
 //
 // - `_end`, where the end of a line ends an item, a step or a `let` at the head of a
 //   value: where the grammar can take an end and the next line that holds something
 //   does not go on with the line above;
 // - `_each_ahead` and `_search_ahead`, before `each`, and before `any`, `all`,
 //   `count` and `first`, where a name and `in` follow the word;
-// - `_until_ahead`, before `until`, where something follows the word on its line.
+// - `_until_ahead`, before `until`, where something follows the word on its line;
+// - `_dot`, `_dot_of_line` and `_dot_joined`, a dot with a word after it. Outside
+//   brackets the word and what stands before the dot are on the line of the dot. The
+//   last of the three has nothing between it and what stands before it.
 //
 // After such a token the grammar takes the word as a word of the language. Without
 // it the word is a name.
@@ -27,10 +30,12 @@ enum Token {
   EACH_AHEAD,
   SEARCH_AHEAD,
   UNTIL_AHEAD,
+  DOT,
+  DOT_OF_LINE,
+  DOT_JOINED,
   TAKE,
   CONCURRENT,
   PARALLEL,
-  PAST_ERROR,
 };
 
 // The longest word that the scanner knows, `concurrent`, and its end.
@@ -46,8 +51,11 @@ static bool is_of_word(int32_t c) { return is_letter(c) || (c >= '0' && c <= '9'
 // a file.
 static bool is_blank(int32_t c) { return c == ' ' || c == '\t' || c == '\r' || c == 0xFEFF; }
 
+// Goes over a character that stands before the token: the token begins after it.
 static void skip(TSLexer *lexer) { lexer->advance(lexer, true); }
 
+// Goes over a character to look at what comes after it. Where the token begins is
+// left as it is, and where it ends is where the scanner marked it.
 static void pass(TSLexer *lexer) { lexer->advance(lexer, false); }
 
 // Goes over what stands between two tokens: white space, the ends of lines among
@@ -161,7 +169,8 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
     }
   }
   // These three may be the names of actions: they go on only where the grammar can
-  // take them, after the list of an `each`.
+  // take them, after the list of an `each`. Past an error tree-sitter says of every
+  // token that it can be taken, so there they go on, whatever is above them.
   if (is(word, "take")) {
     return valid[TAKE];
   }
@@ -199,6 +208,32 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
   return false;
 }
 
+// Goes over the dot that stands here, where it is one of a name: where `in_line` is
+// set, a word follows it on its line.
+static bool dot(TSLexer *lexer, bool in_line) {
+  pass(lexer);
+  lexer->mark_end(lexer);
+  while (in_line && is_blank(lexer->lookahead)) {
+    pass(lexer);
+  }
+  return !in_line || is_letter(lexer->lookahead);
+}
+
+// Takes a dot of a name that is not joined to what stands before it. `over` is set
+// where the end of a line stands between the two.
+static bool dot_after(TSLexer *lexer, const bool *valid, bool over) {
+  // A value ends at the end of a line only outside brackets. Before the block of an
+  // `if`, and wherever else a word or a mark has to follow the value, the line cannot
+  // end either, so there the scanner takes a dot as it does inside brackets. To be told
+  // of those marks as well would make the parser half as large again.
+  bool in_line = valid[DOT_OF_LINE] || valid[END];
+  if ((in_line && over) || !dot(lexer, in_line)) {
+    return false;
+  }
+  lexer->result_symbol = valid[DOT] ? DOT : DOT_OF_LINE;
+  return true;
+}
+
 void *tree_sitter_cotl_external_scanner_create(void) { return NULL; }
 
 void tree_sitter_cotl_external_scanner_destroy(void *payload) { (void)payload; }
@@ -218,6 +253,11 @@ void tree_sitter_cotl_external_scanner_deserialize(void *payload, const char *bu
 
 bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid) {
   (void)payload;
+  // Past an error every token can be taken, and a dot is then one of the other two.
+  if (valid[DOT_JOINED] && !valid[DOT] && !valid[DOT_OF_LINE] && lexer->lookahead == '.') {
+    lexer->result_symbol = DOT_JOINED;
+    return dot(lexer, true);
+  }
   while (is_blank(lexer->lookahead)) {
     skip(lexer);
   }
@@ -225,18 +265,20 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
   if (lexer->lookahead == '\n' && valid[END]) {
     // The token stands before what the next line holds, after the empty lines
     // between them. A comment is a token of its own, so where one comes first the
-    // token stands before it.
+    // token stands before it: from there on the scanner only looks ahead.
     bool comment = false;
     for (;;) {
       if (is_blank(lexer->lookahead) || lexer->lookahead == '\n') {
-        skip(lexer);
-        if (!comment) {
+        if (comment) {
+          pass(lexer);
+        } else {
+          skip(lexer);
           lexer->mark_end(lexer);
         }
       } else if (lexer->lookahead == '#') {
         comment = true;
         while (lexer->lookahead != '\n' && !lexer->eof(lexer)) {
-          skip(lexer);
+          pass(lexer);
         }
       } else {
         break;
@@ -256,8 +298,13 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
   }
 
   // Where no end can be taken, the end of a line is white space.
+  bool over = false;
   while (is_blank(lexer->lookahead) || lexer->lookahead == '\n') {
+    over = over || lexer->lookahead == '\n';
     skip(lexer);
+  }
+  if (lexer->lookahead == '.' && (valid[DOT] || valid[DOT_OF_LINE])) {
+    return dot_after(lexer, valid, over);
   }
   if (!is_letter(lexer->lookahead)) {
     return false;

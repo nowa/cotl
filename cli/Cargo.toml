@@ -2,7 +2,7 @@
 name = "cotl"
 description = "The tool of cotl (RFC 0017, RFC 0018, RFC 0019): it checks files of the language, prints what it finds, describes the language and the places of its hosts, runs a script, serves rules, and is a server for an editor (RFC 0020)."
 version.workspace = true
-# The language is open source (docs/en/handbook/engineering.md#license); both texts are in the folder above.
+# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
 license = "MIT OR Apache-2.0"
 edition.workspace = true
 publish.workspace = true
@@ -11,6 +11,10 @@ publish.workspace = true
 cotl-core = { path = "../core" }
 cotl-lsp = { path = "../lsp" }
 cotl-run = { path = "../run" }
+
+# The tests start the tool with its signals as the system has them.
+[dev-dependencies]
+libc.workspace = true
 
 [lints]
 workspace = true

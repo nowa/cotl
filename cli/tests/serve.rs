@@ -6,6 +6,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod common;
+
+use common::{Printed, Running, Starts, nothing_reads, own_time, running_as};
+
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
 
@@ -31,17 +35,12 @@ impl Drop for Scratch {
 }
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 /// The host with its words, to its end.
 fn served(words: &[&str]) -> Output {
-    cotl()
-        .arg("serve")
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+    cotl().arg("serve").args(words).ended()
 }
 
 /// The host on a file of rules, with a shell as its source, to its end.
@@ -53,24 +52,14 @@ fn with_source(file: &str, lines: &str, source: &str) -> Output {
 /// that has not ended after this while is killed, and the test fails: a run that
 /// a rule with `restart` ends has no time after which it is let go.
 fn with_source_within(file: &str, lines: &str, source: &str, within: Duration) -> Output {
-    let mut tool = cotl()
+    cotl()
         .arg("serve")
         .args([file, "--lines", lines, "--", "sh", "-c", source])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let began = Instant::now();
-    while tool.try_wait().expect("the tool is looked at").is_none() {
-        if began.elapsed() > within {
-            let _ = tool.kill();
-            let _ = tool.wait();
-            panic!("the host did not end within {within:?}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    tool.wait_with_output().expect("the tool ends")
+        .started()
+        .ended_within(within)
 }
 
 /// Starts the host and sends it TERM at each of the times, counted from its start.
@@ -83,8 +72,7 @@ fn signalled(words: &[&str], at: &[u64]) -> (Output, Duration) {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
+        .started();
     for millis in at {
         let left = Duration::from_millis(*millis).saturating_sub(began.elapsed());
         std::thread::sleep(left);
@@ -94,8 +82,31 @@ fn signalled(words: &[&str], at: &[u64]) -> (Output, Duration) {
             .expect("kill starts");
         assert!(sent.success());
     }
-    let ended = tool.wait_with_output().expect("the tool ends");
+    let ended = tool.ended();
     (ended, began.elapsed())
+}
+
+/// The host on a file of rules, with a source that prints `a` and stays, once the
+/// first line that the host prints is read and nothing reads what it prints any
+/// more. The test makes the pipe itself, and looks with the end that is written
+/// into: a host that wrote while something read still would find nothing.
+fn read_no_more(file: &str, long: &str) -> Running {
+    let (reads, writes) = std::io::pipe().expect("a pipe");
+    let tool = cotl()
+        .args(["serve", file, "--lines", "job", "--", "sh", "-c"])
+        .arg(format!("echo a; exec sleep {long}"))
+        .stdin(Stdio::null())
+        .stdout(writes.try_clone().expect("the end a second time"))
+        .stderr(Stdio::piped())
+        .started();
+    let mut output = Printed::of(reads);
+    assert_eq!(output.line(), "line a\n");
+    drop(output);
+    assert!(
+        nothing_reads(&writes),
+        "something reads what the host prints"
+    );
+    tool
 }
 
 fn out(output: &Output) -> String {
@@ -104,15 +115,6 @@ fn out(output: &Output) -> String {
 
 fn err(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-/// The programs that run with exactly these words as their command line.
-fn running(words: &str) -> String {
-    let found = Command::new("pgrep")
-        .args(["-axf", words])
-        .output()
-        .expect("pgrep starts");
-    String::from_utf8_lossy(&found.stdout).into_owned()
 }
 
 #[test]
@@ -254,10 +256,14 @@ fn the_clock_sets_rules_off_while_the_host_serves() {
         "on clock.tick 100ms {\n  out.print kind(event.time)\n}\n\non clock.at \"03:07\" {\n  out.print \"night\"\n}\n",
     );
     // The host serves for as long as the output of its source goes on.
+    // On a busy machine that is longer than the source sleeps, and there is one tick
+    // more for each 100 ms.
+    let began = Instant::now();
     let ended = with_source(&file, "nothing", "sleep 0.75");
+    let most = began.elapsed().as_millis() as usize / 100;
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let ticks = out(&ended).lines().filter(|line| *line == "time").count();
-    assert!((5..=7).contains(&ticks), "{ticks} ticks");
+    assert!((5..=most).contains(&ticks), "{ticks} ticks of {most}");
 
     // The clock alone, until a signal asks the host to end: its status is 0.
     let (ended, took) = signalled(&[&file], &[450]);
@@ -304,9 +310,7 @@ fn a_time_is_shown_in_the_zone_of_the_system() {
         let ended = cotl()
             .args(["serve", &file, "--lines", "job", "--", "sh", "-c", lines])
             .env("TZ", zone)
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(ended.status.code(), Some(0), "{zone}: {}", err(&ended));
         out(&ended)
     };
@@ -337,8 +341,7 @@ fn a_time_is_shown_in_the_zone_of_the_system() {
             .args(["try", &format!("{file}:1"), "--lines", "job", "--event"])
             .arg(format!(r#"{{"at": "{at}"}}"#))
             .env("TZ", zone)
-            .output()
-            .expect("the tool starts")
+            .ended()
     };
     for zone in ["CST-8", "UTC0"] {
         let first = tried(zone, "2026-12-02T01:30:00Z");
@@ -404,17 +407,20 @@ on job every 200ms when flagged() {
 #[test]
 fn at_a_signal_the_host_ends_its_runs_and_its_source() {
     let scratch = Scratch::new("signal");
+    let (of_step, of_source) = (own_time(30), own_time(31));
     let file = scratch.file(
         "rules.cotl",
-        r#"on job {
+        &r#"on job {
   defer { out.print "put off" }
   out.print "begins"
-  proc.run ["sleep", "30.4711"]
+  proc.run ["sleep", "STEP"]
   out.print "never"
 }
-"#,
+"#
+        .replace("STEP", &of_step),
     );
     // The source writes one line and stays, as a program that follows something.
+    let source = format!("echo go; exec sleep {of_source}");
     let words = [
         file.as_str(),
         "--lines",
@@ -422,7 +428,7 @@ fn at_a_signal_the_host_ends_its_runs_and_its_source() {
         "--",
         "sh",
         "-c",
-        "echo go; exec sleep 31.4711",
+        source.as_str(),
     ];
     let (ended, took) = signalled(&words, &[500]);
     // The host did what it was asked: its status is 0, the deferred steps of the run
@@ -431,7 +437,7 @@ fn at_a_signal_the_host_ends_its_runs_and_its_source() {
     assert_eq!(out(&ended), "begins\nput off\n");
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running("sleep 3[01].4711"), "");
+    assert_eq!(running_as(&format!("sleep ({of_step}|{of_source})")), "");
 }
 
 /// Starts the host, and sends it TERM a little after this file is there. What is
@@ -443,8 +449,7 @@ fn signalled_once_there(words: &[&str], there: &std::path::Path) -> (Output, Dur
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
+        .started();
     let began = Instant::now();
     while !there.exists() {
         if began.elapsed() > Duration::from_secs(30) {
@@ -460,7 +465,7 @@ fn signalled_once_there(words: &[&str], there: &std::path::Path) -> (Output, Dur
         .expect("kill starts");
     assert!(sent.success());
     let first = Instant::now();
-    let ended = tool.wait_with_output().expect("the tool ends");
+    let ended = tool.ended();
     (ended, first.elapsed())
 }
 
@@ -486,6 +491,8 @@ fn a_run_that_is_in_its_deferred_steps_at_a_signal_does_that_defer_to_its_end() 
             began.display()
         ),
     );
+    let long = own_time(12);
+    let source = format!("echo go; exec sleep {long}");
     let words = [
         file.as_str(),
         "--lines",
@@ -493,14 +500,14 @@ fn a_run_that_is_in_its_deferred_steps_at_a_signal_does_that_defer_to_its_end() 
         "--",
         "sh",
         "-c",
-        "echo go; exec sleep 31.4712",
+        source.as_str(),
     ];
     let (ended, took) = signalled_once_there(&words, &began);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(out(&ended), "begins\ncleaned\nafter the cleaning\nouter\n");
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(5), "{took:?}");
-    assert_eq!(running("sleep 31.4712"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 /// What a deferred step asked of a started program is awaited still as well, where
@@ -527,6 +534,8 @@ fn a_run_that_waits_for_a_started_program_in_a_defer_at_a_signal_waits_still() {
         .replace("ENDED", &ended_file.display().to_string())
         .replace("BEGAN", &began.display().to_string()),
     );
+    let long = own_time(13);
+    let source = format!("echo go; exec sleep {long}");
     let words = [
         file.as_str(),
         "--lines",
@@ -534,7 +543,7 @@ fn a_run_that_waits_for_a_started_program_in_a_defer_at_a_signal_waits_still() {
         "--",
         "sh",
         "-c",
-        "echo go; exec sleep 31.4713",
+        source.as_str(),
     ];
     let (ended, took) = signalled_once_there(&words, &began);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
@@ -542,7 +551,7 @@ fn a_run_that_waits_for_a_started_program_in_a_defer_at_a_signal_waits_still() {
     assert_eq!(err(&ended), "");
     assert_eq!(std::fs::read_to_string(&ended_file).unwrap(), "ended\n");
     assert!(took < Duration::from_secs(5), "{took:?}");
-    assert_eq!(running("sleep 31.4713"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 /// A rule whose `mode` is `restart` and that is set off again while its run is in
@@ -579,11 +588,12 @@ fn a_run_that_computes_at_a_signal_does_its_deferred_steps() {
     // host takes the signal, and goes into its deferred steps at once. The program
     // that such a step starts is none of what the run had asked before: it is let
     // to its end. A program that another use of the run waited for is given up.
+    let (of_step, of_source) = (own_time(42), own_time(43));
     let file = scratch.file(
         "rules.cotl",
-        r#"action work(n: int) {
+        &r#"action work(n: int) {
   if n == 1 {
-    proc.run ["sleep", "42.4711"]
+    proc.run ["sleep", "STEP"]
   }
   let i = 0
   while true {
@@ -599,13 +609,15 @@ on job {
   out.print "computes"
   work n each n in [1, 2] concurrent 2
 }
-"#,
+"#
+        .replace("STEP", &of_step),
     );
     let place = scratch.file(
         "place.json",
         r#"{"place": "computes", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
             "only": ["clock.*", "env", "file.*", "proc.*", "out.*"], "parallel": 8}"#,
     );
+    let source = format!("echo go; exec sleep {of_source}");
     let words = [
         "--place",
         place.as_str(),
@@ -615,14 +627,14 @@ on job {
         "--",
         "sh",
         "-c",
-        "echo go; exec sleep 43.4711",
+        source.as_str(),
     ];
     let (ended, took) = signalled(&words, &[600]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(out(&ended), "computes\ncleaned\nafter the cleaning\n");
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running("sleep 4[23].4711"), "");
+    assert_eq!(running_as(&format!("sleep ({of_step}|{of_source})")), "");
 }
 
 #[test]
@@ -649,15 +661,18 @@ on clock.tick 150ms, clock.tick 150ms mode parallel 2 {
 #[test]
 fn a_second_signal_ends_the_host_at_once() {
     let scratch = Scratch::new("second");
+    let (of_step, of_source) = (own_time(32), own_time(33));
     let file = scratch.file(
         "rules.cotl",
-        r#"on job {
-  defer { proc.run ["sleep", "32.4711"] }
+        &r#"on job {
+  defer { proc.run ["sleep", "STEP"] }
   out.print "begins"
   wait 1h
 }
-"#,
+"#
+        .replace("STEP", &of_step),
     );
+    let source = format!("echo go; exec sleep {of_source}");
     let words = [
         file.as_str(),
         "--lines",
@@ -665,7 +680,7 @@ fn a_second_signal_ends_the_host_at_once() {
         "--",
         "sh",
         "-c",
-        "echo go; exec sleep 33.4711",
+        source.as_str(),
     ];
     // The first signal ends the run, whose deferred step takes long; the second
     // gives it up.
@@ -673,45 +688,36 @@ fn a_second_signal_ends_the_host_at_once() {
     assert_eq!(ended.status.code(), Some(128 + 15), "{}", err(&ended));
     assert_eq!(out(&ended), "begins\n");
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running("sleep 3[23].4711"), "");
+    assert_eq!(running_as(&format!("sleep ({of_step}|{of_source})")), "");
 }
 
 #[test]
 fn the_host_ends_where_what_reads_its_output_has_gone() {
-    use std::io::{BufRead, BufReader};
-
     let scratch = Scratch::new("pipe");
+    let gone = scratch.0.join("gone");
+    // The run waits for a file before it prints a second time.
     let file = scratch.file(
         "rules.cotl",
-        r#"on job {
+        &r#"on job {
   defer { out.print "put off" }
   out.print f"line {event.line}"
-  proc.run ["sleep", "0.2"]
+  proc.run ["sh", "-c", "while [ ! -e \"$1\" ]; do sleep 0.02; done", "sh", "GONE"]
   out.print f"again {event.line}"
 }
-"#,
+"#
+        .replace("GONE", &gone.display().to_string()),
     );
+    let long = own_time(36);
     let began = Instant::now();
-    let mut tool = cotl()
-        .args(["serve", &file, "--lines", "job", "--", "sh", "-c"])
-        .arg("echo a; exec sleep 36.4711")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
     // The first line is read, and then nothing reads any more.
-    let mut output = BufReader::new(tool.stdout.take().expect("the output"));
-    let mut line = String::new();
-    output.read_line(&mut line).expect("a line");
-    assert_eq!(line, "line a\n");
-    drop(output);
+    let tool = read_no_more(&file, &long);
+    std::fs::write(&gone, "").expect("the file is written");
     // The host ends as PIPE would end it, with its runs and its source.
-    let ended = tool.wait_with_output().expect("the tool ends");
+    let ended = tool.ended();
     assert_eq!(ended.status.code(), Some(128 + 13), "{}", err(&ended));
     assert_eq!(err(&ended), "");
     assert!(began.elapsed() < Duration::from_secs(4));
-    assert_eq!(running("sleep 36.4711"), "");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 /// Once what read the output of the host has gone, what a deferred step prints is
@@ -719,9 +725,8 @@ fn the_host_ends_where_what_reads_its_output_has_gone() {
 /// ends as PIPE would end it.
 #[test]
 fn what_a_deferred_step_prints_to_nobody_is_let_go_and_its_defer_is_done() {
-    use std::io::{BufRead, BufReader};
-
     let scratch = Scratch::new("pipe-defer");
+    let long = own_time(37);
     let mark = scratch.0.join("mark");
     let gone = scratch.0.join("gone");
     // In the first file a step of the run writes to nobody, and the deferred steps
@@ -765,22 +770,10 @@ fn what_a_deferred_step_prints_to_nobody_is_let_go_and_its_defer_is_done() {
                 .replace("GONE", &gone.display().to_string()),
         );
         let began = Instant::now();
-        let mut tool = cotl()
-            .args(["serve", &file, "--lines", "job", "--", "sh", "-c"])
-            .arg("echo a; exec sleep 36.4712")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the tool starts");
         // The first line is read, and then nothing reads any more.
-        let mut output = BufReader::new(tool.stdout.take().expect("the output"));
-        let mut line = String::new();
-        output.read_line(&mut line).expect("a line");
-        assert_eq!(line, "line a\n", "{number}");
-        drop(output);
+        let tool = read_no_more(&file, &long);
         std::fs::write(&gone, "").expect("the file is written");
-        let ended = tool.wait_with_output().expect("the tool ends");
+        let ended = tool.ended();
         assert_eq!(
             ended.status.code(),
             Some(128 + 13),
@@ -790,7 +783,7 @@ fn what_a_deferred_step_prints_to_nobody_is_let_go_and_its_defer_is_done() {
         assert_eq!(err(&ended), "", "{number}");
         assert_eq!(std::fs::read_to_string(&mark).unwrap(), marked, "{number}");
         assert!(began.elapsed() < Duration::from_secs(4), "{number}");
-        assert_eq!(running("sleep 36.4712"), "", "{number}");
+        assert_eq!(running_as(&format!("sleep {long}")), "", "{number}");
     }
 }
 
@@ -827,16 +820,19 @@ on job when event.line == "waits" {
 #[test]
 fn nothing_of_the_source_is_left_when_the_host_has_ended() {
     let scratch = Scratch::new("source");
+    let (left, stubborn) = (own_time(38), own_time(39));
     let file = scratch.file("rules.cotl", "on job {\n  out.print event.line\n}\n");
     // A source that ends and leaves a program of its group behind: that program is
     // ended with the host, and the status is that of the source.
-    let ended = with_source(&file, "job", "sleep 38.4711 > /dev/null & echo a");
+    let source = format!("sleep {left} > /dev/null & echo a");
+    let ended = with_source(&file, "job", &source);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(out(&ended), "a\n");
-    assert_eq!(running("sleep 38.4711"), "");
+    assert_eq!(running_as(&format!("sleep {left}")), "");
 
     // A source that takes no TERM: at a signal the host sends it TERM at once, and
     // KILL after 5 s to what still runs.
+    let source = format!("trap '' TERM; echo b; sleep {stubborn}");
     let words = [
         file.as_str(),
         "--lines",
@@ -844,7 +840,7 @@ fn nothing_of_the_source_is_left_when_the_host_has_ended() {
         "--",
         "sh",
         "-c",
-        "trap '' TERM; echo b; sleep 39.4711",
+        source.as_str(),
     ];
     let (ended, took) = signalled(&words, &[400]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
@@ -853,34 +849,37 @@ fn nothing_of_the_source_is_left_when_the_host_has_ended() {
         took > Duration::from_secs(5) && took < Duration::from_secs(8),
         "{took:?}"
     );
-    assert_eq!(running("sleep 39.4711"), "");
+    assert_eq!(running_as(&format!("sleep {stubborn}")), "");
 }
 
 #[test]
 fn a_started_program_ends_with_its_run_and_not_with_the_host() {
     let scratch = Scratch::new("started");
+    let (ends, stays) = (own_time(34), own_time(35));
     let file = scratch.file(
         "rules.cotl",
-        r#"on job when event.line == "start" {
-  proc.start ["sleep", "34.4711"]
-  proc.start ["sleep", "35.4711"] stay=true
+        &r#"on job when event.line == "start" {
+  proc.start ["sleep", "ENDS"]
+  proc.start ["sleep", "STAYS"] stay=true
   out.print "started"
 }
 
 on job when event.line == "look" {
-  proc.run ["pgrep", "-f", "sleep 34.4711"] ok=[0, 1] output="drop" as gone
-  proc.run ["pgrep", "-f", "sleep 35.4711"] ok=[0, 1] output="drop" as stays
+  proc.run ["pgrep", "-f", "sleep ENDS"] ok=[0, 1] output="drop" as gone
+  proc.run ["pgrep", "-f", "sleep STAYS"] ok=[0, 1] output="drop" as stays
   out.print f"ends: {gone.exit_status}, stays: {stays.exit_status}"
-  proc.run ["pkill", "-f", "sleep 35.4711"]
+  proc.run ["pkill", "-f", "sleep STAYS"]
 }
-"#,
+"#
+        .replace("ENDS", &ends)
+        .replace("STAYS", &stays),
     );
     let ended = with_source(&file, "job", "echo start; sleep 0.6; echo look; sleep 0.3");
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     // The program without `stay` was ended when its run ended, while the host went
     // on; the one with `stay` ran on.
     assert_eq!(out(&ended), "started\nends: 1, stays: 0\n");
-    assert_eq!(running("sleep 3[45].4711"), "");
+    assert_eq!(running_as(&format!("sleep ({ends}|{stays})")), "");
 }
 
 #[test]
@@ -912,7 +911,7 @@ fn nothing_is_started_where_the_files_or_the_command_line_are_wrong() {
     // The command line.
     for (words, said) in [
         (
-            vec![good.as_str(), "--", "true"],
+            vec![good.as_str(), "--", "sh", "-c", touch.as_str()],
             "--lines NAME says what its lines are",
         ),
         (
@@ -920,11 +919,27 @@ fn nothing_is_started_where_the_files_or_the_command_line_are_wrong() {
             "which stands after `--`",
         ),
         (
-            vec![good.as_str(), "--lines", "Job", "--", "true"],
+            vec![
+                good.as_str(),
+                "--lines",
+                "Job",
+                "--",
+                "sh",
+                "-c",
+                touch.as_str(),
+            ],
             "is no name of an event",
         ),
         (
-            vec![good.as_str(), "--lines", "clock.tick", "--", "true"],
+            vec![
+                good.as_str(),
+                "--lines",
+                "clock.tick",
+                "--",
+                "sh",
+                "-c",
+                touch.as_str(),
+            ],
             "both have `clock.tick`",
         ),
         (
@@ -932,7 +947,7 @@ fn nothing_is_started_where_the_files_or_the_command_line_are_wrong() {
             "a program stands after `--`",
         ),
         (
-            vec!["--lines", "job", "--", "true"],
+            vec!["--lines", "job", "--", "sh", "-c", touch.as_str()],
             "cotl serve: no file is named\nusage: cotl serve ",
         ),
         (
@@ -940,7 +955,16 @@ fn nothing_is_started_where_the_files_or_the_command_line_are_wrong() {
             "cotl serve: no option is named --nothing\nusage: cotl serve ",
         ),
         (
-            vec![good.as_str(), "--lines", "job", "--lines=job", "--", "true"],
+            vec![
+                good.as_str(),
+                "--lines",
+                "job",
+                "--lines=job",
+                "--",
+                "sh",
+                "-c",
+                touch.as_str(),
+            ],
             "cotl serve: --lines is given twice\n",
         ),
         (
@@ -951,6 +975,7 @@ fn nothing_is_started_where_the_files_or_the_command_line_are_wrong() {
         let ended = served(&words);
         assert_eq!(ended.status.code(), Some(2), "{words:?}");
         assert!(err(&ended).contains(said), "{words:?}: {}", err(&ended));
+        assert!(!marker.exists(), "{words:?}");
     }
     // A source that cannot be started.
     let ended = served(&[&good, "--lines", "job", "--", "no-such-program-of-cotl"]);
@@ -1018,14 +1043,10 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
     );
     let checked = cotl()
         .args(["check", "--place", "serve", "--lines", "journal", &file])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
     // Without the source, the place has no such event.
-    let checked = cotl()
-        .args(["check", "--place", "serve", &file])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", "--place", "serve", &file]).ended();
     assert_eq!(checked.status.code(), Some(1));
     assert!(out(&checked).contains("no_event"), "{}", out(&checked));
 
@@ -1043,15 +1064,13 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
     for command in ["check", "effects"] {
         let read = cotl()
             .args([command, "--place", &place, "--lines", "journal", &loops])
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(read.status.code(), Some(0), "{command}: {}", err(&read));
     }
     let at = format!("{loops}:1");
     let tried = cotl()
         .args(["try", "--place", &place, "--lines", "journal", &at])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(tried.status.code(), Some(0), "{}", err(&tried));
     assert_eq!(
         out(&tried),
@@ -1061,13 +1080,11 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
     // takes no source.
     let read = cotl()
         .args(["check", "--place", "serve", "--lines", "journal", &loops])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(read.status.code(), Some(1));
     let read = cotl()
         .args(["check", "--place", "run", "--lines", "journal", &loops])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(read.status.code(), Some(2));
     assert!(
         err(&read).contains("the place `run` takes none"),
@@ -1077,8 +1094,7 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
 
     let described = cotl()
         .args(["describe", "--json", "place", "serve"])
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(described.status.code(), Some(0));
     let told = out(&described);
     let place = told.lines().next().unwrap_or_default();
@@ -1183,8 +1199,7 @@ on job when event.n > 1 {
         .args([
             "check", "--json", &bad, "--place", "serve", "--lines", "job",
         ])
-        .output()
-        .expect("the tool starts");
+        .ended();
     // The check ends with its summary, which the host has none of.
     let summary = r#"{"kind": "summary", "files": 1, "errors": 1, "warnings": 0}"#;
     assert_eq!(out(&checked), format!("{said}{summary}\n"));
@@ -1194,6 +1209,95 @@ on job when event.n > 1 {
     assert_eq!(
         err(&ended),
         "{\"kind\": \"host\", \"message\": \"nothing sets a rule of these files off: no rule names an event of the clock, and no source is given\"}\n"
+    );
+}
+
+/// Errors that a step kept and that nobody took: a person reads them before the line of
+/// the failure, and with `--json` that line has them, so that each line stays one of
+/// JSON.
+#[test]
+fn kept_errors_that_nobody_took_are_told_with_the_run() {
+    let scratch = Scratch::new("kept-errors");
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on line when event.line == "short" {
+  proc.run ["sh", "-c", "echo one >&2; echo two >&2; exit 3"] errors="keep"
+}
+on line when event.line == "none" {
+  proc.run ["sh", "-c", "exit 3"] errors="keep"
+}
+on line when event.line == "long" {
+  proc.run ["sh", "-c", "printf 'begin'; head -c 70000 /dev/zero | tr '\\0' e >&2; echo end >&2; exit 3"] errors="keep" output="keep"
+}
+"#,
+    );
+    let says = |line: u32| format!("{file}:{line}: failed: exit: sh ended with status 3\n");
+    let ended = with_source(&file, "line", "echo short");
+    assert_eq!(err(&ended), format!("one\ntwo\n{}", says(2)));
+    let ended = with_source(&file, "line", "echo none");
+    assert_eq!(err(&ended), says(5));
+
+    let json = |event: &str| {
+        let source = format!("echo {event}");
+        let words = [
+            &*file, "--json", "--lines", "line", "--", "sh", "-c", &source,
+        ];
+        err(&served(&words))
+    };
+    let line = |line: u32, more: &str| {
+        format!(
+            "{{\"kind\": \"run\", \"file\": \"{file}\", \"line\": {line}, \"ended\": \"failed\", \"code\": \"exit\", \"message\": \"sh ended with status 3\"{more}}}\n"
+        )
+    };
+    assert_eq!(json("short"), line(2, r#", "errors": "one\ntwo""#));
+    assert_eq!(json("none"), line(5, ""));
+    // Of a long text, the end.
+    let end = format!("{}end", "e".repeat((64 << 10) - 3));
+    assert_eq!(json("long"), line(8, &format!(r#", "errors": "{end}""#)));
+}
+
+/// A rule talks with a program that its run started, hands a `for` over its lines a
+/// time, and starts a script with the tool.
+#[test]
+fn a_rule_talks_with_a_program_and_starts_a_script() {
+    let scratch = Scratch::new("talks");
+    scratch.file(
+        "work.cotl",
+        "action main(name) { out.print f\"worked on {name}\" }\n",
+    );
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on line mode parallel {
+  proc.start ["sh", "-c", "sleep 0.3; tr a-z A-Z"] input_open=true to=f"{script.dir}/{event.line}" as p
+  # More than the pipe holds: other runs go on meanwhile.
+  proc.write p text=join([event.line for _ in range(50000)], "")
+  proc.wait p
+  out.print len(file.read(f"{script.dir}/{event.line}"))
+  proc.run [script.tool, "run", f"{script.dir}/work.cotl", event.line]
+}
+"#,
+    );
+    let place = scratch.file(
+        "place.json",
+        &include_str!("../../run/serve.json").replace("\"level\": 2", "\"level\": 3"),
+    );
+    let words = [
+        &*file,
+        "--place",
+        &place,
+        "--lines",
+        "line",
+        "--",
+        "printf",
+        "aa\\nbb\\n",
+    ];
+    let ended = served(&words);
+    let mut lines: Vec<String> = out(&ended).lines().map(str::to_owned).collect();
+    lines.sort();
+    let wanted = ["100000", "100000", "worked on aa", "worked on bb"];
+    assert_eq!(
+        (lines, err(&ended)),
+        (wanted.map(str::to_owned).to_vec(), String::new())
     );
 }
 
@@ -1218,4 +1322,55 @@ fn an_example_of_a_used_file_that_does_not_hold_starts_no_source() {
     );
     assert_eq!(out(&ended), "");
     assert!(!touched.exists(), "the source was started");
+}
+
+/// A scene of events is played to the rules from a file: the source is `cat`, and what
+/// the actions and the facts would give is assumed.
+#[test]
+fn a_scene_is_played_with_what_is_assumed() {
+    let scratch = Scratch::new("scene");
+    let file = scratch.file(
+        "rules.cotl",
+        "on job when env(\"WHO\") == \"me\" {\n  proc.read [\"date\"] as day\n  out.print f\"{event_name} {event.n} on {day}\"\n}\n",
+    );
+    let scene = scratch.file("scene.jsonl", "{\"n\": 1}\n{\"n\": 2}\n");
+    let played = |options: &[&str]| {
+        cotl()
+            .args(["serve", "--lines", "job"])
+            .args(options)
+            .args([&file, "--", "cat", &scene])
+            .ended()
+    };
+    let ended = played(&[
+        "--dry-run",
+        "--assume",
+        "proc.read=\"a Monday\"",
+        "--assume",
+        "env=\"me\"",
+    ]);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let turn = |n: u32| {
+        format!("{file}:2: proc.read [\"date\"]\n{file}:3: out.print \"job {n} on a Monday\"\n")
+    };
+    assert_eq!(out(&ended), turn(1) + &turn(2));
+
+    for (options, says) in [
+        (
+            &["--dry-run", "--assume", "nope=1"][..],
+            "cotl serve: --assume nope: the place `serve` has no action and no fact of that name",
+        ),
+        (
+            &["--dry-run", "--assume", "env=1", "--assume=env=2"][..],
+            "cotl serve: --assume env is given twice",
+        ),
+        (
+            &["--assume", "env=1"][..],
+            "cotl serve: --assume says what a host with --dry-run assumes",
+        ),
+    ] {
+        let ended = played(options);
+        assert_eq!(ended.status.code(), Some(2), "{options:?}");
+        assert_eq!(out(&ended), "", "{options:?}");
+        assert!(err(&ended).starts_with(says), "{}", err(&ended));
+    }
 }

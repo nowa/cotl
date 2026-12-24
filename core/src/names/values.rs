@@ -1,15 +1,18 @@
 //! The names of a value (RFC 0017, "The language: values" and "functions").
 
 use super::arguments::{Slot, Taker, Written, kind, signature};
-use super::{Finder, Local, Lookup, Unit, listed};
+use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::finding::{Code, Found};
 use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
-use crate::host::{Mounted, nearest_within};
-use crate::pack::{Kinds, is_word};
+use crate::host::{Mounted, nearest, nearest_within};
+use crate::pack::{Answer, Kinds, is_word};
 use crate::parse::NEVER;
 use crate::pattern::Pattern;
 use crate::span::Span;
 use crate::tree::{Argument, Body, Compare, Given, Key, Name, Place, TextPart, Value, ValueKind};
+
+/// The hint where the name of a function stands as a value.
+const NO_VALUE: &str = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
 
 impl<'a> Finder<'a> {
     pub(super) fn value(&mut self, value: &'a Value) {
@@ -62,6 +65,9 @@ impl<'a> Finder<'a> {
                 self.open_with(&build.name, Local::Element);
                 if let Some(filter) = &build.filter {
                     self.value(filter);
+                }
+                if let Some(key) = &build.key {
+                    self.value(key);
                 }
                 self.value(&build.value);
                 self.close();
@@ -252,7 +258,8 @@ impl<'a> Finder<'a> {
             return;
         }
         match found {
-            Lookup::Local | Lookup::Event | Lookup::Failed => {}
+            Lookup::Local | Lookup::EventName | Lookup::Failed => {}
+            Lookup::Event => self.event_field(name),
             // A kept value is of the run that reads it.
             Lookup::Keep => self.binds(|| format!("the kept value `{}`", words[0])),
             Lookup::Used => self.used_name(name, &words),
@@ -324,6 +331,50 @@ impl<'a> Finder<'a> {
         self.report(Found::error(Code::NotHere, span, message).hint(hint));
     }
 
+    /// Whether a function has this name: of the file, of a file that it uses, or of the
+    /// language.
+    pub(super) fn is_function(&self, name: &str) -> bool {
+        self.functions.contains_key(name) || function_named(name).is_some()
+    }
+
+    /// Whether a name is that of a function: of the language, of the file, or of a file
+    /// that is used, as `lib.rank`. An own function of a used file is none here.
+    pub(super) fn names_function(&self, name: &Name) -> bool {
+        let text = name.text();
+        self.is_function(&text)
+            || text.split_once('.').is_some_and(|(file, given)| {
+                self.given_by(file)
+                    .is_some_and(|exports| exports.functions.contains_key(given))
+            })
+    }
+
+    /// A field of `event` that no event of the rule has by its pack. It is a warning:
+    /// a source may send more than its pack says, and nothing holds it to that. One
+    /// event that has the field, or that says no fields, is enough to say nothing.
+    fn event_field(&mut self, name: &'a Name) {
+        let (Some(field), Some(rule), host) = (name.words.get(1), self.rule, self.host) else {
+            return;
+        };
+        let mut known: Vec<&str> = Vec::new();
+        for trigger in &rule.triggers {
+            let Mounted::Here(event) = host.event(&trigger.name.text()) else {
+                return;
+            };
+            if !event.fields.closed || event.fields.property(&field.text).is_some() {
+                return;
+            }
+            known.extend(event.fields.properties());
+        }
+        let near = nearest(&field.text, known.iter().copied());
+        let message = format!("{} not have the field `{}`", self.heard(), field.text);
+        let hint = "a rule fails where it reads a field that is not there, and a `when` then does not hold";
+        self.report(
+            Found::warning(Code::EventField, field.span, message)
+                .hint(hint)
+                .nearest(near),
+        );
+    }
+
     /// A name that is none of what a value may name.
     fn no_name(&mut self, name: &'a Name, words: &[&str]) {
         let text = name.text();
@@ -343,11 +394,10 @@ impl<'a> Finder<'a> {
             self.report(Found::error(Code::NoFact, span, message).hint(hint));
             return;
         }
-        if self.functions.contains_key(text.as_str()) || function_named(&text).is_some() {
+        if self.is_function(&text) {
             let message =
                 format!("`{text}` is a function, and stands with its arguments: `{text}(…)`");
-            let hint = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
-            self.report(Found::error(Code::NoFact, span, message).hint(hint));
+            self.report(Found::error(Code::NoFact, span, message).hint(NO_VALUE));
             return;
         }
         if self.answers.iter().any(|answer| answer.name == text) {
@@ -358,6 +408,7 @@ impl<'a> Finder<'a> {
         }
         let there = match words[0] {
             "event" => Some("`event` is there in a rule, and this is none"),
+            "event_name" => Some("`event_name` is there in a rule, and this is none"),
             "failed" => Some("`failed` is there in the block after `else`, and this is none"),
             _ => None,
         };
@@ -388,22 +439,13 @@ impl<'a> Finder<'a> {
     fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span, stream_here: bool) {
         let text = name.text();
         let what = format!("`{text}`");
-        let first = &*name.words[0].text;
+        let called = self.called(name);
         // The value of a `keep` uses the functions of the language, and no others.
-        let of_file =
-            matches!(name.words.as_slice(), [word] if self.functions.contains_key(&*word.text));
-        let of_used =
-            name.words.len() > 1 && self.uses.contains(&first) && self.local(first).is_none();
-        let is = if of_file {
-            Some("a function of the file")
-        } else if of_used {
-            Some("a function of another file")
-        } else if function_named(&text).is_none()
-            && matches!(self.host.fact(&text), Mounted::Here(_))
-        {
-            Some("a fact")
-        } else {
-            None
+        let is = match called {
+            Called::OfFile(_) => Some("a function of the file"),
+            Called::OfUsed => Some("a function of another file"),
+            Called::Fact(_) | Called::PlainFact(_) => Some("a fact"),
+            _ => None,
         };
         if let Some(is) = is
             && !self.written_out(name.span(), &text, is)
@@ -411,36 +453,34 @@ impl<'a> Finder<'a> {
             self.unchecked(arguments);
             return;
         }
-        if let [word] = name.words.as_slice()
-            && let Some(function) = self.functions.get(&*word.text).copied()
-        {
-            self.reach(Unit::Function(&function.name.text));
-            let callee = self.callee(kind::FUNCTION, function, || {
-                let params = function.params.iter();
-                params.map(|param| Slot::of_param(param, false)).collect()
-            });
-            self.in_order(&what, &callee, arguments, span);
-            return;
-        }
-        if name.words.len() > 1 && self.uses.contains(&first) && self.local(first).is_none() {
-            self.used_function(name, arguments, span);
-            return;
-        }
-        if let Some(function) = function_named(&text) {
-            let callee = self.callee(kind::OF_LANGUAGE, function, || {
-                function.params.iter().map(Slot::of_function).collect()
-            });
-            self.in_order(&what, &callee, arguments, span);
-            return;
-        }
-        let host = self.host;
-        match host.fact(&text) {
-            Mounted::Here(fact) => {
+        match called {
+            Called::OfFile(function) => {
+                self.reach(Unit::Function(&function.name.text));
+                let callee = self.callee(kind::FUNCTION, function, || {
+                    let params = function.params.iter();
+                    params.map(|param| Slot::of_param(param, false)).collect()
+                });
+                self.in_order(&what, &callee, arguments, span);
+            }
+            Called::OfUsed => self.used_function(name, arguments, span),
+            Called::OfLanguage(function) => {
+                let callee = self.callee(kind::OF_LANGUAGE, function, || {
+                    function.params.iter().map(Slot::of_function).collect()
+                });
+                self.in_order(&what, &callee, arguments, span);
+            }
+            Called::Fact(fact) | Called::PlainFact(fact) => {
                 if fact.of_run {
                     self.binds(|| format!("the fact `{text}`"));
                 }
                 match &fact.params {
                     Some(params) => {
+                        self.hides(
+                            &text,
+                            "a fact",
+                            &[self.host.pack_of_fact(&text)],
+                            name.span(),
+                        );
                         let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
                         self.in_order(&what, &callee, arguments, span);
                     }
@@ -463,59 +503,103 @@ impl<'a> Finder<'a> {
                 if fact.stream {
                     self.stream(&text, name.span(), stream_here);
                 }
-                return;
             }
-            Mounted::NotHere => {
+            Called::NotMounted => {
                 let message = format!("the place `{}` does not mount `{text}`", self.place());
                 self.report(Found::error(Code::NotHere, name.span(), message));
                 self.unchecked(arguments);
-                return;
             }
-            Mounted::Nothing => {}
+            Called::Answer(answer) => {
+                self.hides(&text, "an answer", &self.givers(), name.span());
+                self.answered(answer, name, &text, arguments);
+            }
+            Called::Nothing => {
+                self.unchecked(arguments);
+                self.no_function(name, &text, span);
+            }
         }
-        if let Some(answer) = self
-            .answers
-            .iter()
-            .find(|answer| answer.name == text)
-            .copied()
-        {
-            let params = &answer.params;
-            let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
-            let mut values = Vec::new();
-            let mut named = Vec::new();
-            for argument in arguments {
-                match (&argument.name, &argument.value) {
-                    (None, Given::Value(value)) => values.push(value),
-                    (Some(name), Given::Value(value)) => named.push((name, value)),
-                    (_, Given::Function { .. }) => self.unchecked(std::slice::from_ref(argument)),
-                }
+    }
+
+    /// The packs of the events that the rule hears, each of them once.
+    fn givers(&self) -> Vec<Option<&'a str>> {
+        let host = self.host;
+        let triggers = self.rule.iter().flat_map(|rule| &rule.triggers);
+        let mut packs: Vec<Option<&'a str>> = Vec::new();
+        for pack in triggers.map(|trigger| host.pack_of_event(&trigger.name.text())) {
+            if !packs.contains(&pack) {
+                packs.push(pack);
             }
-            let (main, others) = match values.split_first() {
-                Some((main, others)) => (Some(*main), others),
-                None => (None, &[][..]),
-            };
-            let taker = Taker {
-                what: &format!("the answer `{text}`"),
-                name: &text,
-                callee: &callee,
-                closed: answer.params.closed,
-                main: answer.main.as_deref(),
-                of_file: false,
-            };
-            self.by_name(
-                &taker,
-                &Written {
-                    main,
-                    unnamed: others,
-                    named: &named,
-                    at: name.span(),
-                    step: false,
-                },
-            );
+        }
+        packs
+    }
+
+    /// A name of the place that hides a function of the language does not show in the
+    /// file, so the file is told at each use of it.
+    fn hides(&mut self, text: &str, what: &str, packs: &[Option<&str>], span: Span) {
+        if function_named(text).is_none() {
             return;
         }
-        self.unchecked(arguments);
-        self.no_function(name, &text, span);
+        let packs: Vec<String> = packs
+            .iter()
+            .flatten()
+            .map(|pack| format!("`{pack}`"))
+            .collect();
+        let by = match packs.as_slice() {
+            [one] => format!("the pack {one}"),
+            _ => format!("the packs {}", listed(&packs, "and")),
+        };
+        let message = format!(
+            "`{text}` is {what} of the place `{}` here, and hides the function `{text}` of the language",
+            self.place()
+        );
+        let give = if packs.len() == 1 { "gives" } else { "give" };
+        let hint = format!(
+            "{by} {give} the name `{text}`, and what a place gives comes before the language: at this place no file reaches the function"
+        );
+        self.report(Found::warning(Code::HidesFunction, span, message).hint(hint));
+    }
+
+    /// The use of an answer, against what it takes.
+    fn answered(
+        &mut self,
+        answer: &'a Answer,
+        name: &'a Name,
+        text: &str,
+        arguments: &'a [Argument],
+    ) {
+        let params = &answer.params;
+        let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
+        let mut values = Vec::new();
+        let mut named = Vec::new();
+        for argument in arguments {
+            match (&argument.name, &argument.value) {
+                (None, Given::Value(value)) => values.push(value),
+                (Some(name), Given::Value(value)) => named.push((name, value)),
+                (_, Given::Function { .. }) => self.unchecked(std::slice::from_ref(argument)),
+            }
+        }
+        let (main, others) = match values.split_first() {
+            Some((main, others)) => (Some(*main), others),
+            None => (None, &[][..]),
+        };
+        let taker = Taker {
+            what: &format!("the answer `{text}`"),
+            name: text,
+            callee: &callee,
+            closed: answer.params.closed,
+            main: answer.main.as_deref(),
+            of_file: false,
+        };
+        self.by_name(
+            &taker,
+            &Written {
+                main,
+                unnamed: others,
+                named: &named,
+                at: name.span(),
+                step: false,
+            },
+        );
     }
 
     /// A name that a used file gives: `ver.limit`. The words after it are fields.
@@ -541,7 +625,7 @@ impl<'a> Finder<'a> {
             let message = format!(
                 "`{file}.{given}` is a function, and stands with its arguments: `{file}.{given}(…)`"
             );
-            Found::error(Code::NoFact, span, message)
+            Found::error(Code::NoFact, span, message).hint(NO_VALUE)
         } else {
             let known: Vec<String> = exports
                 .lets
@@ -551,7 +635,12 @@ impl<'a> Finder<'a> {
             let wanted = format!("{file}.{given}");
             let near = nearest_within(&wanted, known.iter().map(String::as_str), &mut self.near);
             let message = format!("the file that `{file}` names gives no `{given}`");
-            Found::error(Code::NoFact, span, message).nearest(near)
+            let of_place = matches!(self.host.fact(&wanted), Mounted::Here(_));
+            let mut found = Found::error(Code::NoFact, span, message).nearest(near);
+            if of_place && let Some(hint) = self.hidden_by_use(file, &wanted, true) {
+                found = found.hint(hint);
+            }
+            found
         };
         self.report(found);
     }
@@ -580,6 +669,11 @@ impl<'a> Finder<'a> {
             return;
         }
         self.unchecked(arguments);
+        // `folder.split("/")`, where a name of the steps is that of a used file as well.
+        if self.local(file).is_some() && function_named(&given).is_some() {
+            self.no_function(name, &name.text(), span);
+            return;
+        }
         let found = if given.starts_with('_') {
             let message = format!(
                 "`{given}` is the own function of the file that `{file}` names, and is not taken from it"
@@ -597,9 +691,16 @@ impl<'a> Finder<'a> {
                 .map(|name| format!("{file}.{name}"))
                 .collect();
             let known = known.iter().map(String::as_str);
-            let near = nearest_within(&name.text(), known, &mut self.near);
+            let whole = name.text();
+            let near = nearest_within(&whole, known, &mut self.near);
             let message = format!("the file that `{file}` names gives no function `{given}`");
-            Found::error(Code::NoFunction, name.span(), message).nearest(near)
+            let fact = self.host.fact(&whole);
+            let of_place = matches!(fact, Mounted::Here(fact) if fact.params.is_some());
+            let mut found = Found::error(Code::NoFunction, name.span(), message).nearest(near);
+            if let Some(hint) = self.hidden_by_use(file, &whole, of_place) {
+                found = found.hint(hint);
+            }
+            found
         };
         self.report(found);
     }
@@ -733,15 +834,22 @@ fn written_otherwise(word: &str) -> Option<&'static str> {
 pub(crate) fn taken(kinds: Kinds) -> String {
     let mut words = Vec::new();
     let mut add = |word: &str| words.push(word.to_owned());
-    if kinds.has(Kinds::STRING) {
+    if kinds.has(Kinds::TEXT) {
         add("a text");
     }
-    if kinds.has(Kinds::NUMBER) {
+    if kinds.has(Kinds::NUM) {
         add("a number");
     } else if kinds.has(Kinds::INTEGER) {
         add("an int");
     } else if kinds.meets(Kinds::FRACTION) {
         add("a num");
+    }
+    // A pack's `number` and `string` take these too, and are called what they are.
+    if kinds.has(Kinds::DURATION) && !kinds.has(Kinds::NUM) {
+        add("a duration");
+    }
+    if kinds.has(Kinds::TIME) && !kinds.has(Kinds::TEXT) {
+        add("a time");
     }
     if kinds.has(Kinds::BOOLEAN) {
         add("a bool");

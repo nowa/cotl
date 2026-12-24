@@ -38,7 +38,7 @@
 
       <button type="button" class="ide-btn is-run" id="pg-btn-run" title="{{ if $zh }}静态检查并空跑 (Ctrl/⌘ + Enter){{ else }}Check &amp; Dry-Run (Ctrl/⌘ + Enter){{ end }}">
         <span aria-hidden="true">▶</span>
-        <span>{{ if $zh }}运行 (Dry Run){{ else }}Run (--dry){{ end }}</span>
+        <span>{{ if $zh }}运行 (Dry Run){{ else }}Run (--dry-run){{ end }}</span>
         <kbd>⌘↵</kbd>
       </button>
     </div>
@@ -95,7 +95,7 @@
     <!-- RIGHT: Split Terminal (Top) + IDE Problems & Effects Panel (Bottom) -->
     <section class="ide-right-pane" aria-label="{{ if $zh }}终端与诊断面板{{ else }}Terminal and diagnostics{{ end }}">
 
-      <!-- Top Half: Integrated Terminal ($ cotl check && cotl run --dry) -->
+      <!-- Top Half: Integrated Terminal ($ cotl check && cotl run --dry-run) -->
       <div class="ide-terminal-box">
         <div class="ide-panel-head is-terminal-head">
           <span class="ide-panel-title">TERMINAL · DRY-RUN SANDBOX</span>

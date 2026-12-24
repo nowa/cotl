@@ -8,16 +8,17 @@ use crate::tables::HashMap;
 use std::borrow::Cow;
 
 use super::arguments::Slot;
-use super::{Finder, Local, Lookup, Used};
+use super::{Called, Finder, Local, Lookup, Used};
 use crate::effects;
 use crate::form::{
-    Action, At, Block, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Form, Function, Given,
-    Node, Order, PackAction, Param, Part, PatternUse, Retry, Row, Rule, Step, Trigger,
+    Action, Answered, At, Block, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Form, Function,
+    Given, Node, Order, PackAction, Param, Part, PatternUse, Retry, Row, Rule, Step, Trigger,
 };
-use crate::functions::{self, FUNCTIONS, Run, Takes, function_named};
+use crate::functions::{self, FUNCTIONS, Run, Takes};
 use crate::head::{ActionHead, HeadParam, ParamType};
 use crate::host::{Host, Mounted};
 use crate::ops::{self, Stars};
+use crate::pack::{Answer, Kinds, Schema};
 use crate::pattern::Pattern;
 use crate::span::Span;
 use crate::tree::{
@@ -264,8 +265,11 @@ pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> 
                 None | Some(tree::Type::Text) => ParamType::Text,
                 Some(tree::Type::Int) => ParamType::Int,
                 Some(tree::Type::Num) => ParamType::Num,
+                Some(tree::Type::Duration) => ParamType::Duration,
+                Some(tree::Type::Time) => ParamType::Time,
                 Some(tree::Type::Bool) => ParamType::Bool,
                 Some(tree::Type::List) => ParamType::List,
+                Some(tree::Type::Words) => ParamType::Words,
                 Some(tree::Type::Record) => ParamType::Record,
                 Some(tree::Type::OneOf(texts)) => {
                     ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
@@ -311,10 +315,14 @@ impl<'a> Lower<'a> {
     fn params(&mut self, params: &'a [tree::Param], of_action: bool) -> Vec<Param> {
         params
             .iter()
-            .map(|param| Param {
-                name: Text::new(&*param.name.text),
-                default: param.default.as_ref().map(|value| self.row(value)),
-                schema: Slot::of_param(param, of_action).schema.map(Cow::into_owned),
+            .map(|param| {
+                let slot = Slot::of_param(param, of_action);
+                Param {
+                    name: Text::new(&*param.name.text),
+                    default: param.default.as_ref().map(|value| self.row(value)),
+                    schema: slot.schema.map(Cow::into_owned),
+                    untyped: slot.untyped,
+                }
             })
             .collect()
     }
@@ -383,7 +391,7 @@ impl<'a> Lower<'a> {
     fn rule(&mut self, rule: &'a tree::Rule, span: Span) {
         let host: &'a Host = self.finder.host;
         let number = self.form.rules.len();
-        let mut answers: Option<Vec<&'a crate::pack::Answer>> = None;
+        let mut answers: Option<Vec<&'a Answer>> = None;
         let mut triggers = Vec::with_capacity(rule.triggers.len());
         for trigger in &rule.triggers {
             let name = trigger.name.text();
@@ -392,7 +400,7 @@ impl<'a> Lower<'a> {
                 answers = Some(match answers {
                     None => event.answers.iter().collect(),
                     Some(so_far) => {
-                        let also = |answer: &&crate::pack::Answer| {
+                        let also = |answer: &&Answer| {
                             event.answers.iter().any(|other| other.name == answer.name)
                         };
                         so_far.into_iter().filter(also).collect()
@@ -431,6 +439,9 @@ impl<'a> Lower<'a> {
             }
         }
         let said: Box<str> = said.into();
+        let by: Box<str> = triggers
+            .first()
+            .map_or("".into(), |first| first.event.clone());
         let mut mode = tree::Mode::Single;
         let (mut held, mut every) = (None, None);
         for modifier in &rule.modifiers {
@@ -445,16 +456,16 @@ impl<'a> Lower<'a> {
 
         // The condition: an action that gives its value.
         let when = rule.when.as_ref().map(|when| {
-            self.finder.slots = 1;
+            self.finder.slots = 2;
             self.finder.open();
             let value = self.value(when);
             self.finder.close();
             let block = self.steps(vec![(Step::Return(value), when.span)]);
-            self.of_rule(format!("_when {number}"), span, block)
+            self.of_rule(format!("_when {number}"), &by, span, block)
         });
 
         // What follows.
-        self.finder.slots = 1;
+        self.finder.slots = 2;
         self.finder.named.clear();
         self.finder.open();
         let mut block = match &rule.then {
@@ -526,7 +537,7 @@ impl<'a> Lower<'a> {
             ]);
         }
         self.finder.close();
-        let then = self.of_rule(format!("_rule {number}"), span, block);
+        let then = self.of_rule(format!("_rule {number}"), &by, span, block);
         self.finder.rule = None;
         let answers = self.finder.answers.drain(..).cloned().collect();
         self.form.rules.push(Rule {
@@ -576,36 +587,66 @@ impl<'a> Lower<'a> {
         self.form.blocks.len() as BlockAt - 1
     }
 
-    /// An action of a rule, with the event as its one argument. The slots are those
+    /// An action of a rule, with the event and its name as its arguments. The slots are those
     /// that the part that finds names has counted since the rule's began.
-    fn of_rule(&mut self, name: String, span: Span, block: BlockAt) -> u32 {
+    fn of_rule(&mut self, name: String, by: &str, span: Span, block: BlockAt) -> u32 {
         // An event that is not given, as in an example of a rule on the clock, is one
         // without fields.
         let slots = self.finder.slots;
-        // The event is the name of the first slot, given where the rule begins.
+        // The event and its name have the first two slots, given where the rule begins.
         let names = self.names(Some(span));
         let without = self.form.node(Node::Record(Vec::new()), span);
+        // Where nobody says which event came, it is the first that the rule names.
+        let first = self.form.node(Node::Constant(Value::text(by)), span);
         self.form.actions.push(Action {
             name: name.clone().into(),
             span,
-            params: vec![Param {
-                name: Text::new("event"),
-                default: Some(Row {
-                    value: without,
-                    slots: 0,
-                    kinds: Vec::new(),
-                }),
-                schema: None,
-            }],
+            params: vec![
+                Param {
+                    name: Text::new("event"),
+                    default: Some(Row {
+                        value: without,
+                        slots: 0,
+                        kinds: Vec::new(),
+                    }),
+                    schema: None,
+                    untyped: false,
+                },
+                Param {
+                    name: Text::new("event_name"),
+                    default: Some(Row {
+                        value: first,
+                        slots: 0,
+                        kinds: Vec::new(),
+                    }),
+                    schema: Some(Schema {
+                        kinds: Kinds::TEXT,
+                        ..Schema::any()
+                    }),
+                    untyped: false,
+                },
+            ],
             head: ActionHead {
                 name,
                 description: Vec::new(),
-                params: vec![HeadParam {
-                    name: "event".to_owned(),
-                    kind: ParamType::Record,
-                    default: Some("{}".to_owned()),
-                    or_none: false,
-                }],
+                params: vec![
+                    HeadParam {
+                        name: "event".to_owned(),
+                        kind: ParamType::Record,
+                        default: Some("{}".to_owned()),
+                        or_none: false,
+                    },
+                    HeadParam {
+                        name: "event_name".to_owned(),
+                        kind: ParamType::Text,
+                        default: Some({
+                            let mut written = String::new();
+                            crate::json::write_text(&mut written, by);
+                            written
+                        }),
+                        or_none: false,
+                    },
+                ],
             },
             block,
             slots,
@@ -617,8 +658,8 @@ impl<'a> Lower<'a> {
     }
 
     /// The names of the slots that were given since the names were last taken, by
-    /// their slots. With `event`, the first slot is the event of a rule, given where
-    /// the rule begins.
+    /// their slots. With `event`, the first two slots are the event of a rule and its
+    /// name, given where the rule begins.
     fn names(&mut self, event: Option<Span>) -> Vec<Option<(Box<str>, Span)>> {
         let mut names = vec![None; self.finder.slots as usize];
         for (slot, name, at) in std::mem::take(&mut self.finder.named) {
@@ -626,8 +667,10 @@ impl<'a> Lower<'a> {
                 *of = Some((name.into(), at));
             }
         }
-        if let (Some(at), Some(first)) = (event, names.first_mut()) {
-            *first = Some(("event".into(), at));
+        if let Some(at) = event {
+            for (slot, name) in names.iter_mut().zip(["event", "event_name"]) {
+                *slot = Some((name.into(), at));
+            }
         }
         names
     }
@@ -720,26 +763,22 @@ impl<'a> Lower<'a> {
                 block,
             } => {
                 // The list and the number of `take` are computed once, before any element.
-                let stream = self.is_stream(list);
                 let list = self.value(list);
+                let stream = self.stream(list);
                 let take = take.as_ref().map(|take| self.value(take));
                 self.finder.open();
                 let slot = self.finder.declare(name, Local::Element);
                 let filter = filter.as_ref().map(|filter| self.value(filter));
                 let block = self.block(block);
                 self.finder.close();
-                if stream {
-                    // What stands after `in` was read as a fact with its arguments.
-                    return match &self.form.nodes[list as usize] {
-                        Node::Fact { fact, args } => Step::ForStream {
-                            slot,
-                            fact: *fact,
-                            args: args.clone(),
-                            filter,
-                            take,
-                            block,
-                        },
-                        _ => Step::Unbuilt("a `for` over a stream that is no fact"),
+                if let Some((fact, args)) = stream {
+                    return Step::ForStream {
+                        slot,
+                        fact,
+                        args,
+                        filter,
+                        take,
+                        block,
                     };
                 }
                 Step::For {
@@ -773,16 +812,16 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// Whether the value after the `in` of a `for` is a fact that gives its elements one
-    /// at a time.
-    fn is_stream(&self, value: &tree::Value) -> bool {
-        let host: &Host = self.finder.host;
-        let name = match &value.kind {
-            ValueKind::Name(name) | ValueKind::Call { name, .. } => name,
-            _ => return false,
+    /// The fact after the `in` of a `for`, with its arguments, where it is one that gives
+    /// its elements one at a time. The node says what the name was found to be: a name
+    /// of the file, or of one that it uses, may be that of such a fact as well.
+    fn stream(&self, list: At) -> Option<(u32, Vec<At>)> {
+        let Node::Fact { fact, args } = &self.form.nodes[list as usize] else {
+            return None;
         };
-        self.finder.local(&name.words[0].text).is_none()
-            && matches!(host.fact(&name.text()), Mounted::Here(fact) if fact.stream)
+        let host: &Host = self.finder.host;
+        let name = &self.form.facts[*fact as usize];
+        matches!(host.fact(name), Mounted::Here(fact) if fact.stream).then(|| (*fact, args.clone()))
     }
 
     /// The block after `else`, in which `failed` is there.
@@ -881,7 +920,7 @@ impl<'a> Lower<'a> {
                 args,
             });
         }
-        if !single && self.finder.uses.contains(first) {
+        if !single && self.finder.uses.contains_key(first) {
             // An action that a used file gives: `ver.tag "v2"`.
             let given = given_name(&call.name);
             let exports = self.finder.given_by(first);
@@ -1010,9 +1049,11 @@ impl<'a> Lower<'a> {
                 self.finder.open();
                 let slot = self.finder.declare(&build.name, Local::Element);
                 let filter = build.filter.as_ref().map(|filter| self.value(filter));
+                let key = build.key.as_ref().map(|key| self.value(key));
                 let value = self.value(&build.value);
                 self.finder.close();
                 Node::Build {
+                    key,
                     value,
                     slot,
                     list,
@@ -1260,6 +1301,7 @@ impl<'a> Lower<'a> {
                 (found.unwrap_or(unread), 2.min(words.len()))
             }
             Lookup::Event => (Node::Slot(0), 1),
+            Lookup::EventName => (Node::Slot(1), 1),
             Lookup::Failed => match self.failed.last() {
                 Some(slot) => (Node::Slot(*slot), 1),
                 None => (Node::Unbuilt("`failed`"), 1),
@@ -1295,105 +1337,102 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// A name with brackets after it, read in the order of the part that finds names:
-    /// a function of the file, of a used file, of the language, and a fact.
+    /// A name with brackets after it, which is what the part that finds names says.
     fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span) -> At {
         let text = name.text();
-        let first = &*name.words[0].text;
-        if let [word] = name.words.as_slice()
-            && let Some(function) = self.finder.functions.get(&*word.text).copied()
-        {
-            let names: Vec<&str> = function
-                .params
-                .iter()
-                .map(|param| &*param.name.text)
-                .collect();
-            let args = placed(&names, arguments)
-                .into_iter()
-                .map(|argument| argument.map(|argument| self.argument(Some(argument), span)))
-                .collect();
-            let function = self.function_at.get(&*word.text).copied().unwrap_or(0);
-            let form = self.own;
-            return self.form.node(
-                Node::CallFile {
-                    form,
-                    function,
-                    args,
-                },
-                span,
-            );
-        }
-        if name.words.len() > 1
-            && self.finder.uses.contains(first)
-            && self.finder.local(first).is_none()
-        {
+        match self.finder.called(name) {
+            Called::OfFile(function) => {
+                let params = function.params.iter();
+                let names: Vec<&str> = params.map(|param| &*param.name.text).collect();
+                let of_file = &*function.name.text;
+                let function = self.function_at.get(of_file).copied().unwrap_or(0);
+                self.call_file(self.own, function, &names, arguments, span)
+            }
             // A function that a used file gives: `ver.parse(tag)`.
-            let given = given_name(name);
-            let exports = self.finder.given_by(first);
-            let found = exports.and_then(|exports| {
-                let function = *exports.function_at.get(&given)?;
-                Some((exports.form?, function, exports.functions.get(&given)?))
-            });
-            let Some((form, function, heads)) = found else {
-                let unread = Node::Unbuilt("a function of a file that was not read");
-                return self.form.node(unread, span);
-            };
-            let names: Vec<&str> = heads.iter().map(|head| head.name.as_str()).collect();
-            let args = placed(&names, arguments)
-                .into_iter()
-                .map(|argument| argument.map(|argument| self.argument(Some(argument), span)))
-                .collect();
-            return self.form.node(
-                Node::CallFile {
-                    form,
-                    function,
-                    args,
-                },
-                span,
-            );
+            Called::OfUsed => {
+                let given = given_name(name);
+                let exports = self.finder.given_by(&name.words[0].text);
+                let found = exports.and_then(|exports| {
+                    let function = *exports.function_at.get(&given)?;
+                    Some((exports.form?, function, exports.functions.get(&given)?))
+                });
+                let Some((form, function, heads)) = found else {
+                    let unread = Node::Unbuilt("a function of a file that was not read");
+                    return self.form.node(unread, span);
+                };
+                let names: Vec<&str> = heads.iter().map(|head| head.name.as_str()).collect();
+                self.call_file(form, function, &names, arguments, span)
+            }
+            Called::OfLanguage(function) => self.language(function, arguments, span),
+            Called::Fact(fact) | Called::PlainFact(fact) => {
+                let names: Vec<&str> = fact
+                    .params
+                    .iter()
+                    .flat_map(|params| params.properties.iter().map(|(name, _)| name.as_str()))
+                    .collect();
+                let args = placed(&names, arguments)
+                    .into_iter()
+                    .map(|argument| {
+                        let at = self.argument(argument, span);
+                        if argument.is_none() {
+                            self.form.left_out.push(at);
+                        }
+                        at
+                    })
+                    .collect();
+                let fact = self.fact(&text);
+                self.form.node(Node::Fact { fact, args }, span)
+            }
+            Called::Answer(answer) => self.answer(answer, arguments, span),
+            // A file with such a name has an error, and is not run.
+            Called::NotMounted | Called::Nothing => self
+                .form
+                .node(Node::Unbuilt("a name that is no function"), span),
         }
-        if let Some(function) = function_named(&text) {
-            return self.language(function, arguments, span);
-        }
-        let host: &'a Host = self.finder.host;
-        if let Mounted::Here(fact) = host.fact(&text) {
-            let names: Vec<&str> = fact
-                .params
-                .iter()
-                .flat_map(|params| params.properties.iter().map(|(name, _)| name.as_str()))
-                .collect();
-            let args = placed(&names, arguments)
-                .into_iter()
-                .map(|argument| self.argument(argument, span))
-                .collect();
-            let fact = self.fact(&text);
-            return self.form.node(Node::Fact { fact, args }, span);
-        }
-        self.answer(&text, arguments, span)
+    }
+
+    /// A use of a function of a file, with its arguments in the order of its head.
+    fn call_file(
+        &mut self,
+        form: u32,
+        function: u32,
+        names: &[&str],
+        arguments: &'a [Argument],
+        span: Span,
+    ) -> At {
+        let args = placed(names, arguments)
+            .into_iter()
+            .map(|argument| argument.map(|argument| self.argument(Some(argument), span)))
+            .collect();
+        let node = Node::CallFile {
+            form,
+            function,
+            args,
+        };
+        self.form.node(node, span)
     }
 
     /// An answer of the rule's events: a record with the answer's name in its field
     /// `answer`, and each argument under the name of its parameter.
-    fn answer(&mut self, name: &str, arguments: &'a [Argument], span: Span) -> At {
-        let Some(answer) = self
-            .finder
-            .answers
-            .iter()
-            .copied()
-            .find(|answer| answer.name == name)
-        else {
-            return self.form.node(Node::Unbuilt("an answer of an event"), span);
-        };
-        let said = self.form.node(Node::Constant(Value::text(name)), span);
+    fn answer(&mut self, answer: &'a Answer, arguments: &'a [Argument], span: Span) -> At {
+        let said = Node::Constant(Value::text(answer.name.as_str()));
+        let said = self.form.node(said, span);
         let mut fields = vec![(FieldKey::Name(Text::new("answer")), said)];
         for argument in arguments {
             let key = match (&argument.name, &answer.main) {
-                (Some(name), _) => Text::new(&*name.text),
-                (None, Some(main)) => Text::new(main.as_str()),
+                (Some(name), _) => &*name.text,
+                (None, Some(main)) => main.as_str(),
                 (None, None) => continue,
             };
             let value = self.argument(Some(argument), span);
-            fields.push((FieldKey::Name(key), value));
+            if let Some(schema) = answer.params.property(key) {
+                self.form.answered.push(Answered {
+                    at: value,
+                    kinds: schema.kinds,
+                    what: format!("`{key}` of the answer `{}`", answer.name).into(),
+                });
+            }
+            fields.push((FieldKey::Name(Text::new(key)), value));
         }
         self.form.node(Node::Record(fields), span)
     }

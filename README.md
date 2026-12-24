@@ -4,7 +4,7 @@
 
 Why engineers and coding agents reach for `cotl`:
 
-- **Values and steps never mix (`Value ∩ Step = ∅`).** A value (`let`, `fn`, `when`, `example`) computes and changes nothing. A step invokes a host `action` whose name is written literally in source and never computed dynamically. Because the call graph is closed at compile time, `cotl` checks every name and inline unit test, prints an exact manifest of processes and files a script can touch (`cotl effects`), and dry-runs branches (`--dry --assume`) before executing a single syscall.
+- **Values and steps never mix (`Value ∩ Step = ∅`).** A value (`let`, `fn`, `when`, `example`) computes and changes nothing. A step invokes a host `action` whose name is written literally in source and never computed dynamically. Because the call graph is closed at compile time, `cotl` checks every name and inline unit test, prints an exact manifest of processes and files a script can touch (`cotl effects`), and dry-runs branches (`--dry-run --assume`) before executing a single syscall.
 - **One grammar, three host capability levels (`L1 ⊂ L2 ⊂ L3`).** Mount Level 1 for zero-I/O ~38ns predicates; Level 2 for event and timer rules that structurally guarantee halting; or Level 3 (`cotl run`) for full everyday scripts with `while`, streaming lines, and multicore `parallel N`.
 - **Host-owned time and restart-proof waits.** A waiting Level 2 rule (`held 2m`, `every 15m`, `wait`) serializes as text-anchored data coordinates and resumes cleanly after a daemon or machine restart (`--state`).
 - **Zero host globals, embeddable anywhere.** Hosts declare allowed facts, actions, and events in pure JSON Schema packs (`--pack`), so one self-contained `cotl` binary checks, formats, dry-runs, and serves LSP intelligence for every host.
@@ -73,10 +73,10 @@ release.cotl:9: writes: file.copy … to=…; in main
 release.cotl:11: prints: out.print …; in main; at most 1
 ```
 
-`cotl run --dry` works a run out and does nothing. Each call is printed, and gives what an `--assume` says:
+`cotl run --dry-run` works a run out and does nothing. Each call is printed, and gives what an `--assume` says:
 
 ```text
-$ cotl run --dry --assume proc.read='" M a.md"' release.cotl /srv/site
+$ cotl run --dry-run --assume proc.read='" M a.md"' release.cotl /srv/site
 release.cotl:3: proc.read ["git", "status", "--porcelain"]
 release.cotl:5: script.fail "there are changes that are not committed"
 release.cotl:5: failed: there are changes that are not committed
@@ -110,7 +110,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 
 | Command | What it does |
 |---|---|
-| `cotl run FILE [WORD …]` | Runs a script. With `--dry` the run is worked out and nothing is done, and with `--trace` each call is printed before it is done. |
+| `cotl run FILE [WORD …]` | Runs a script. With `--dry-run` the run is worked out and nothing is done, and with `--trace` each call is printed before it is done. |
 | `cotl serve FILE … [-- PROGRAM …]` | Stays and sets off the rules of the files, by the clock and by the lines of the program. |
 | `cotl check FILE …` | Reads files and prints what it finds. With `--fix` it puts the fixes of the errors into the files. |
 | `cotl fmt FILE …` | Writes files in the one layout of the language: how far each line stands in, and the spaces within it. The lines stay the author's. With `--check` it writes nothing and names the files that are not in the layout. |

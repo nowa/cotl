@@ -8,9 +8,9 @@ use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::functions::is_function_head;
 use crate::json::Json;
 use crate::parse::NEVER;
+use std::fmt::Write as _;
 
 /// A list of facts, actions and events that a host declares.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,12 +65,75 @@ pub struct Fact {
     pub(crate) kind: Schema,
     /// For a fact with arguments, what they are: an object.
     pub(crate) params: Option<Schema>,
-    pub(crate) effect: Vec<String>,
+    pub(crate) effect: Effects,
     /// Whether it gives its elements one at a time, to a `for` at level 3.
     pub(crate) stream: bool,
     /// Whether it reads something that the run holds, as its input: no use of a call
     /// with `parallel` reaches it.
     pub(crate) of_run: bool,
+}
+
+/// What a use of a fact or of an action does or reads outside the file, in the words
+/// of the host.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Effects {
+    /// What every use does.
+    pub(crate) every: Vec<String>,
+    /// What only a use with an argument does: the places of parameters among those of
+    /// the entry, in that order, each with its words. A parameter without such words is
+    /// not here.
+    pub(crate) with: Vec<(u32, Vec<String>)>,
+}
+
+impl Effects {
+    fn read(node: &Node<'_, '_>) -> Read<Self> {
+        let mut with = Vec::new();
+        if let Some(params) = node.get("params")
+            && let Some(properties) = params.get("properties")
+        {
+            for ((_, property), at) in properties.members().zip(0u32..) {
+                let words = property.texts("effect")?;
+                if !words.is_empty() {
+                    with.push((at, words));
+                }
+            }
+        }
+        Ok(Self {
+            every: node.texts("effect")?,
+            with,
+        })
+    }
+
+    /// The words of a use with these arguments, by their names: those of the entry, and
+    /// then those of the arguments in the order of the parameters, each word once.
+    pub(crate) fn of_use<'n>(
+        &self,
+        params: Option<&Schema>,
+        given: impl Iterator<Item = &'n str>,
+    ) -> Vec<String> {
+        let mut words = self.every.clone();
+        let (Some(params), false) = (params, self.with.is_empty()) else {
+            return words;
+        };
+        let given: HashSet<&str> = given.collect();
+        for (at, more) in &self.with {
+            if given.contains(params.properties[*at as usize].0.as_str()) {
+                for word in more {
+                    if !words.contains(word) {
+                        words.push(word.clone());
+                    }
+                }
+            }
+        }
+        words
+    }
+
+    /// The words of a parameter, by its place among those of the entry.
+    pub(crate) fn of_parameter(&self, at: usize) -> &[String] {
+        let mut with = self.with.iter();
+        with.find(|(place, _)| *place as usize == at)
+            .map_or(&[], |(_, words)| words)
+    }
 }
 
 /// Something that a file may use in a step.
@@ -83,7 +146,7 @@ pub struct Action {
     pub(crate) main: Option<String>,
     /// What it gives. With the schema that no value fits, the action always fails.
     pub(crate) gives: Schema,
-    pub(crate) effect: Vec<String>,
+    pub(crate) effect: Effects,
     /// Whether it works on something that the run holds, as a program that the run
     /// started: no action of the file that a call with `parallel` uses reaches it.
     pub(crate) of_run: bool,
@@ -169,8 +232,13 @@ impl Default for Limits {
 }
 
 /// The types of JSON that a value may have by a schema, as a set.
+///
+/// Between a value and JSON a duration is a number and a time is a text, so `number`
+/// and `string` take them as well. A parameter of a head of a file is of the language
+/// alone, and its set is of the values themselves: `num` takes no duration, and `text`
+/// no time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Kinds(u8);
+pub struct Kinds(u16);
 
 impl Kinds {
     /// `null`
@@ -179,16 +247,16 @@ impl Kinds {
     pub const BOOLEAN: Self = Self(1 << 1);
     /// `integer`
     pub const INTEGER: Self = Self(1 << 2);
-    /// `number`, which an integer also is.
-    pub const NUMBER: Self = Self(1 << 3 | 1 << 2);
-    /// `string`
-    pub const STRING: Self = Self(1 << 4);
+    /// `number`, which an integer also is, and a duration as its seconds.
+    pub const NUMBER: Self = Self(1 << 8 | 1 << 3 | 1 << 2);
+    /// `string`, which a time also is as it is written.
+    pub const STRING: Self = Self(1 << 7 | 1 << 4);
     /// `array`
     pub const ARRAY: Self = Self(1 << 5);
     /// `object`
     pub const OBJECT: Self = Self(1 << 6);
     /// Every type.
-    pub const ANY: Self = Self(0x7f);
+    pub const ANY: Self = Self(0x1ff);
     /// No type.
     pub const NONE: Self = Self(0);
 
@@ -199,23 +267,35 @@ impl Kinds {
 
     /// A number with a part after its point, which no `integer` is.
     pub(crate) const FRACTION: Self = Self(1 << 3);
+    /// An `int` or a `num`, and no duration.
+    pub(crate) const NUM: Self = Self(1 << 3 | 1 << 2);
+    /// A text that is no time.
+    pub(crate) const TEXT: Self = Self(1 << 4);
+    /// A time.
+    pub(crate) const TIME: Self = Self(1 << 7);
+    /// A duration.
+    pub(crate) const DURATION: Self = Self(1 << 8);
 
     /// Whether the two sets share a type.
     pub(crate) const fn meets(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 
+    pub(crate) const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
     pub(crate) const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
-    /// The byte that holds the set: how [`crate::ready`] writes a set down.
-    pub(crate) const fn bits(self) -> u8 {
+    /// The number that holds the set: how [`crate::ready`] writes a set down.
+    pub(crate) const fn bits(self) -> u16 {
         self.0
     }
 
-    /// The set that a byte of [`Self::bits`] holds.
-    pub(crate) const fn of_bits(bits: u8) -> Self {
+    /// The set that a number of [`Self::bits`] holds.
+    pub(crate) const fn of_bits(bits: u16) -> Self {
         Self(bits)
     }
 
@@ -464,7 +544,7 @@ impl Fact {
     fn read(node: &Node<'_, '_>) -> Read<Self> {
         let params = node
             .get("params")
-            .map(|params| object_schema(&params))
+            .map(|params| arguments_schema(&params))
             .transpose()?;
         Ok(Self {
             name: node.need("name")?.fact_name()?.to_owned(),
@@ -473,7 +553,7 @@ impl Fact {
                 .get("type")
                 .map_or(Ok(Schema::any()), |kind| Schema::read(&kind))?,
             params,
-            effect: node.texts("effect")?,
+            effect: Effects::read(node)?,
             stream: node
                 .get("stream")
                 .map_or(Ok(false), |stream| stream.bool())?,
@@ -488,7 +568,7 @@ impl Action {
     fn read(node: &Node<'_, '_>) -> Read<Self> {
         let params = node
             .get("params")
-            .map_or(Ok(Schema::nothing()), |params| object_schema(&params))?;
+            .map_or(Ok(Schema::nothing()), |params| arguments_schema(&params))?;
         let main = main_of(node, &params)?;
         Ok(Self {
             name: node.need("name")?.name(true)?.to_owned(),
@@ -498,7 +578,7 @@ impl Action {
             gives: node
                 .get("gives")
                 .map_or(Ok(Schema::any()), |gives| Schema::read(&gives))?,
-            effect: node.texts("effect")?,
+            effect: Effects::read(node)?,
             of_run: node
                 .get("of_run")
                 .map_or(Ok(false), |of_run| of_run.bool())?,
@@ -511,7 +591,7 @@ impl Event {
         let answers = node.each("answers", |answer| {
             let params = answer
                 .get("params")
-                .map_or(Ok(Schema::nothing()), |params| object_schema(&params))?;
+                .map_or(Ok(Schema::nothing()), |params| arguments_schema(&params))?;
             // An answer is a record with its name in the field `answer`.
             if params.property("answer").is_some() {
                 return answer.fail(
@@ -577,6 +657,14 @@ fn object_schema(node: &Node<'_, '_>) -> Read<Schema> {
     Ok(schema)
 }
 
+/// The schema of what an action, an answer or a fact is given. It takes the arguments
+/// that the schema names, so one that names none says that there are none.
+fn arguments_schema(node: &Node<'_, '_>) -> Read<Schema> {
+    let mut schema = object_schema(node)?;
+    schema.closed |= node.get("additionalProperties").is_none();
+    Ok(schema)
+}
+
 /// The argument that may be written first, which must be one of the parameters.
 fn main_of(node: &Node<'_, '_>, params: &Schema) -> Read<Option<String>> {
     let Some(main) = node.get("main") else {
@@ -632,11 +720,7 @@ impl Schema {
             properties.object()?;
             // Each member as it comes: it is not looked for by its name again.
             let mut read = Vec::new();
-            for (name, value) in properties.members() {
-                let property = Node {
-                    value,
-                    from: Some((&properties, Step::Member(name))),
-                };
+            for (name, property) in properties.members() {
                 read.push((name.to_owned(), Self::read(&property)?));
             }
             schema = schema.with_properties(read);
@@ -655,13 +739,11 @@ impl Schema {
                 schema.required.push(text.to_owned());
             }
         }
-        // The arguments of an action are those that its schema names, unless it says
-        // that it takes others.
+        // An object has the members that its schema names, unless it says that it takes
+        // others. One that names none is any record, as the type of a value; for the
+        // arguments of an action see `arguments_schema`.
         schema.closed = match node.get("additionalProperties") {
-            None => {
-                !schema.properties.is_empty()
-                    || schema.kinds == Kinds::OBJECT && node.get("type").is_some()
-            }
+            None => !schema.properties.is_empty(),
             Some(more) => matches!(more.value, Json::Bool(false)),
         };
         if let Some(items) = node.get("items") {
@@ -720,8 +802,7 @@ impl Place {
         let mut limits = Limits::default();
         if let Some(given) = node.get("limits") {
             given.object()?;
-            for (name, _) in given.members() {
-                let limit = given.get(name).expect("a member that was just listed");
+            for (name, limit) in given.members() {
                 match name {
                     "text" => limits.text = limit.count()?,
                     "file" => limits.file = limit.count()?,
@@ -868,7 +949,9 @@ impl<'a, 'p> Node<'a, 'p> {
                     }
                     path.push_str(name);
                 }
-                Step::Entry(at) => path.push_str(&format!("[{at}]")),
+                Step::Entry(at) => {
+                    let _ = write!(path, "[{at}]");
+                }
             }
         }
         path
@@ -896,12 +979,20 @@ impl<'a, 'p> Node<'a, 'p> {
         }
     }
 
-    fn members(&self) -> impl Iterator<Item = (&'a str, &'a Json)> {
+    /// The members of an object, each with its name and as a node that was reached
+    /// from this one. What is no object has none.
+    fn members<'s>(&'s self) -> impl Iterator<Item = (&'a str, Node<'a, 's>)> {
         let fields: &[(String, Json)] = match self.value {
             Json::Object(fields) => fields,
             _ => &[],
         };
-        fields.iter().map(|(name, value)| (name.as_str(), value))
+        fields.iter().map(move |(name, value)| {
+            let member = Node {
+                value,
+                from: Some((self, Step::Member(name))),
+            };
+            (name.as_str(), member)
+        })
     }
 
     fn get<'s>(&'s self, name: &'s str) -> Option<Node<'a, 's>> {
@@ -1047,13 +1138,6 @@ impl<'a, 'p> Node<'a, 'p> {
                 "`{first}` is a word of the language, and cannot begin a name"
             ));
         }
-        // A fact beside the functions has one name, and a family every name: one of
-        // a function that was written wrongly would be a fact of it, and no finding.
-        if is_function_head(first) {
-            return self.fail(format!(
-                "`{first}` begins functions of the language, and cannot begin a family: the name of a function that was written wrongly would be a name of it"
-            ));
-        }
         Ok(text)
     }
 
@@ -1152,7 +1236,7 @@ mod tests {
             (action.name.as_str(), action.main.as_deref()),
             ("log.add", Some("text"))
         );
-        assert_eq!(action.effect, ["writes"]);
+        assert_eq!(action.effect.every, ["writes"]);
         assert_eq!(action.params.required, ["text"]);
         assert!(action.params.closed);
         assert!(
@@ -1170,6 +1254,54 @@ mod tests {
             event.combine,
             Combine::Order(vec!["deny".to_owned(), "allow".to_owned()])
         );
+    }
+
+    /// A parameter has an effect of its own, and a schema further inside it has none.
+    #[test]
+    fn a_use_has_the_effects_of_what_it_gives() {
+        let pack = Pack::from_json(
+            r#"{"pack": "p",
+                "facts": [{"name": "f", "params": {"type": "object", "properties": {
+                    "a": {"type": "string"}, "b": {"type": "string", "effect": ["reads"]}}}}],
+                "actions": [
+                    {"name": "a", "effect": ["starts"], "params": {"type": "object", "properties": {
+                        "one": {"effect": ["writes", "starts"]},
+                        "two": {"type": "object", "properties": {"in": {"type": "string", "effect": ["prints"]}}},
+                        "three": {"effect": ["reads", "writes"]},
+                        "four": true}}},
+                    {"name": "b"}]}"#,
+        )
+        .unwrap();
+        let of = |given: &[&str]| {
+            let action = &pack.actions[0];
+            let given = given.iter().copied();
+            action.effect.of_use(Some(&action.params), given).join(" ")
+        };
+        assert_eq!(of(&[]), "starts");
+        assert_eq!(of(&["two", "four", "in", "none"]), "starts");
+        assert_eq!(of(&["one"]), "starts writes");
+        // In the order of the parameters, whatever that of the use.
+        assert_eq!(of(&["three", "one"]), "starts writes reads");
+        assert_eq!(of(&["three"]), "starts reads writes");
+        let fact = &pack.facts[0];
+        let of = |given: &str| {
+            fact.effect
+                .of_use(fact.params.as_ref(), [given].into_iter())
+        };
+        assert_eq!((of("a").len(), of("b")), (0, vec!["reads".to_owned()]));
+        assert_eq!(pack.actions[1].effect, Effects::default());
+        for (effect, wrong) in [
+            (r#""writes""#, "an array was expected, and this is a string"),
+            ("[1]", "a string was expected, and this is a number"),
+        ] {
+            let text = format!(
+                r#"{{"pack": "p", "actions": [{{"name": "a", "params": {{"type": "object",
+                    "properties": {{"to": {{"type": "string", "effect": {effect}}}}}}}}}]}}"#
+            );
+            let error = Pack::from_json(&text).unwrap_err().to_string();
+            let at = "actions[0].params.properties.to.effect";
+            assert!(error.starts_with(at) && error.ends_with(wrong), "{error}");
+        }
     }
 
     #[test]
@@ -1371,18 +1503,11 @@ mod tests {
             pack_error(r#"{"pack": "p", "facts": [{"name": "in.*"}]}"#),
             "facts[0].name: `in` is a word of the language, and cannot begin a name"
         );
-        // A function of the language that was written wrongly would be a name of a
-        // family that begins as it does. A fact of one name beside them is none.
-        for head in ["path", "json", "re", "shell", "time"] {
-            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{head}.*"}}]}}"#);
-            assert_eq!(
-                pack_error(&text),
-                format!(
-                    "facts[0].name: `{head}` begins functions of the language, and cannot begin a family: the name of a function that was written wrongly would be a name of it"
-                )
-            );
-            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{head}.sep"}}]}}"#);
-            assert!(Pack::from_json(&text).is_ok(), "{head}");
+        // A word that begins functions of the language begins a fact and a family as any
+        // other does: so the language may gain a first word, and no pack is refused.
+        for name in ["path.*", "json.*", "shell.sep"] {
+            let text = format!(r#"{{"pack": "p", "facts": [{{"name": "{name}"}}]}}"#);
+            assert!(Pack::from_json(&text).is_ok(), "{name}");
         }
         assert!(Pack::from_json(r#"{"pack": "p", "facts": [{"name": "a.path.*"}]}"#).is_ok());
         // Only a fact is a family.

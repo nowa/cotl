@@ -8,6 +8,9 @@
 //!
 //! This crate writes texts and knows nothing of what reads them.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
 pub mod steps;
 pub mod values;
 
@@ -100,6 +103,20 @@ pub const DESK: &str = r#"{
        "required": ["bytes"]}}
   ]
 }"#;
+
+/// A list that is written for a parameter of type `words`, of no element to three. Where
+/// it may fail, one of eight elements is no text, and in a way that no reader of the file
+/// sees: the list is refused where it is used, and is counted as any other.
+fn texts(choices: &mut dyn Choices, may_fail: bool) -> String {
+    let count = choices.below(4);
+    let elements = (0..count).map(|_| match choices.below(8) {
+        0 if may_fail => "[1, \"a\"][0]",
+        1 => "[1, \"a\"][1]",
+        2..=4 => "\"b c\"",
+        _ => "\"a\"",
+    });
+    format!("[{}]", elements.collect::<Vec<_>>().join(", "))
+}
 
 #[cfg(test)]
 mod tests {

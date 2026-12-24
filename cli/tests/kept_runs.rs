@@ -3,10 +3,13 @@
 //! down, and goes on when the host is started again, whether the host before was
 //! killed, was ended by a signal, or ended with its source.
 
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
+
+mod common;
+
+use common::{Printed, Running, Starts, own_time, running_as};
 
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
@@ -38,7 +41,7 @@ impl Drop for Scratch {
 }
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 /// A source that gives one event and stays: it writes an empty line each second, which
@@ -56,39 +59,20 @@ fn words<'w>(state: &'w str, file: &'w str, source: &'w str) -> Vec<&'w str> {
 }
 
 /// Starts the host, with what it prints to be read line by line.
-fn started(words: &[&str]) -> (Child, BufReader<ChildStdout>) {
+fn started(words: &[&str]) -> (Running, Printed) {
     let mut host = cotl()
         .arg("serve")
         .args(words)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
-    let printed = BufReader::new(host.stdout.take().expect("its output"));
+        .started();
+    let printed = host.printed();
     (host, printed)
 }
 
 /// The host with its words, to its end.
 fn served(words: &[&str]) -> Output {
-    cotl()
-        .arg("serve")
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
-}
-
-fn line(printed: &mut BufReader<ChildStdout>) -> String {
-    let mut line = String::new();
-    printed.read_line(&mut line).expect("a line");
-    line
-}
-
-/// What the host prints from here to its end.
-fn rest(printed: &mut BufReader<ChildStdout>) -> String {
-    let mut rest = String::new();
-    while printed.read_line(&mut rest).expect("a line") > 0 {}
-    rest
+    cotl().arg("serve").args(words).ended()
 }
 
 fn out(output: &Output) -> String {
@@ -134,21 +118,13 @@ fn written(state: &str) {
 }
 
 /// Ends a host with TERM, and gives its status.
-fn ended(host: &mut Child) -> Option<i32> {
+fn ended(host: &mut Running) -> Option<i32> {
     let sent = Command::new("kill")
         .args(["-TERM", &host.id().to_string()])
         .status()
         .expect("kill starts");
     assert!(sent.success());
-    host.wait().expect("the host ends").code()
-}
-
-fn running(words: &str) -> String {
-    let found = Command::new("pgrep")
-        .args(["-axf", words])
-        .output()
-        .expect("pgrep starts");
-    String::from_utf8_lossy(&found.stdout).into_owned()
+    host.status().code()
 }
 
 const WAITS: &str = r#"on tick when event.line != "" {
@@ -166,21 +142,21 @@ fn a_run_that_waits_goes_on_after_its_host_was_killed() {
     let file = scratch.file("rules.cotl", WAITS);
     let state = scratch.path("state");
     let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins a\n");
+    assert_eq!(printed.line(), "begins a\n");
     let began = Instant::now();
     written(&state);
     // The host is killed while the run waits: it does nothing more, and no deferred
     // step is done.
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
-    assert_eq!(rest(&mut printed), "");
+    host.status();
+    assert_eq!(printed.rest(), "");
     std::thread::sleep(Duration::from_millis(1500));
     // The next host takes the run up where it waited, with its names and with its
     // deferred step still ahead of it.
     let (mut host, mut printed) = started(&words(&state, &file, NO_EVENT));
-    assert_eq!(line(&mut printed), "goes on a\n");
+    assert_eq!(printed.line(), "goes on a\n");
     let took = began.elapsed();
-    assert_eq!(line(&mut printed), "put off\n");
+    assert_eq!(printed.line(), "put off\n");
     // The time that passed while no host ran counts as passed: the wait ends 3 s
     // after it began, and not 3 s after the second host started.
     assert!(
@@ -188,7 +164,7 @@ fn a_run_that_waits_goes_on_after_its_host_was_killed() {
         "{took:?}"
     );
     assert_eq!(ended(&mut host), Some(0));
-    assert_eq!(rest(&mut printed), "");
+    assert_eq!(printed.rest(), "");
     // A run that has gone on is written down no longer.
     assert_eq!(held(&state), ["cotl-state"]);
 }
@@ -209,14 +185,14 @@ fn a_run_that_went_on_from_its_wait_is_lost_with_a_host_that_is_killed() {
     );
     let state = scratch.path("state");
     let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins\n");
-    assert_eq!(line(&mut printed), "goes on\n");
+    assert_eq!(printed.line(), "begins\n");
+    assert_eq!(printed.line(), "goes on\n");
     // What was written of the run was let go before the run used an action: by the
     // time its line is read, the folder holds the run no longer. The program of its
     // step is left behind by a host that is killed, and ends by itself.
     assert!(!is_written(&state));
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     // The next host does none of its steps a second time.
     let second = served(&words(&state, &file, "sleep 0.6"));
     assert_eq!(second.status.code(), Some(0), "{}", err(&second));
@@ -230,37 +206,39 @@ fn at_a_signal_a_run_that_is_written_down_stays_and_another_is_ended() {
     let file = scratch.file("rules.cotl", &WAITS.replace("wait 3s", "wait 1s"));
     let state = scratch.path("state");
     let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins a\n");
+    assert_eq!(printed.line(), "begins a\n");
     written(&state);
     // The run is not ended: its deferred step is not done, and it stays written.
     assert_eq!(ended(&mut host), Some(0));
-    assert_eq!(rest(&mut printed), "");
+    assert_eq!(printed.rest(), "");
     assert!(is_written(&state));
     let (mut host, mut printed) = started(&words(&state, &file, NO_EVENT));
-    assert_eq!(line(&mut printed), "goes on a\n");
-    assert_eq!(line(&mut printed), "put off\n");
+    assert_eq!(printed.line(), "goes on a\n");
+    assert_eq!(printed.line(), "put off\n");
     assert_eq!(ended(&mut host), Some(0));
     assert_eq!(held(&state), ["cotl-state"]);
 
     // A run that started a program holds what no text says: it is not written down,
     // and a signal ends it as it ends a run of a host that keeps nothing.
+    let long = own_time(11);
     let holds = scratch.file(
         "holds.cotl",
-        r#"on tick when event.line != "" {
+        &r#"on tick when event.line != "" {
   defer { out.print "put off" }
-  proc.start ["sleep", "39.4711"]
+  proc.start ["sleep", "LONG"]
   out.print "begins"
   wait 1h
 }
-"#,
+"#
+        .replace("LONG", &long),
     );
     let (mut host, mut printed) = started(&words(&state, &holds, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins\n");
+    assert_eq!(printed.line(), "begins\n");
     std::thread::sleep(Duration::from_millis(300));
     assert!(!is_written(&state));
     assert_eq!(ended(&mut host), Some(0));
-    assert_eq!(rest(&mut printed), "put off\n");
-    assert_eq!(running("sleep 39.4711"), "");
+    assert_eq!(printed.rest(), "put off\n");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -329,13 +307,13 @@ on tick every 400ms when flagged("stays") and rounds < 4 {
     let state = scratch.path("state");
     let (stays, goes) = (scratch.file("stays", ""), scratch.file("goes", ""));
     let (mut host, mut printed) = started(&words(&state, &file, "echo a; exec sleep 3"));
-    assert_eq!(line(&mut printed), "round 1\n");
-    assert_eq!(line(&mut printed), "round 2\n");
+    assert_eq!(printed.line(), "round 1\n");
+    assert_eq!(printed.line(), "round 2\n");
     // The host is killed in the wait after the second round. Its source is left
     // behind, and ends by itself.
     std::thread::sleep(Duration::from_millis(150));
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     std::fs::remove_file(&goes).expect("removed");
     // The next host has no event. The rounds go on from the kept value, each `held`
     // looks at once at what it waits for, and the one that still holds ends when
@@ -361,10 +339,10 @@ fn a_run_whose_file_is_no_longer_the_same_is_let_go() {
     let file = scratch.file("rules.cotl", &text);
     let state = scratch.path("state");
     let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins a\n");
+    assert_eq!(printed.line(), "begins a\n");
     written(&state);
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     // The file has one more line at its end: the run is not taken up, the host says
     // so, and the deferred step of the run is not done.
     scratch.file("rules.cotl", &format!("{text}# One more line.\n"));
@@ -390,22 +368,22 @@ fn a_run_whose_file_is_no_longer_the_same_is_let_go() {
         "use \"lib.cotl\" as lib\n\non tick when event.line != \"\" {\n  out.print \"begins\"\n  lib.rest as gave\n  out.print gave\n}\n",
     );
     let (mut host, mut printed) = started(&words(&state, &uses, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins\n");
+    assert_eq!(printed.line(), "begins\n");
     written(&state);
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     // With the files as they were, the run goes on inside the action of the file
     // that is used.
     let (mut host, mut printed) = started(&words(&state, &uses, NO_EVENT));
-    assert_eq!(line(&mut printed), "rested\n");
+    assert_eq!(printed.line(), "rested\n");
     assert_eq!(ended(&mut host), Some(0));
     assert_eq!(held(&state), ["cotl-state"]);
     // Once more, and the file that is used is another by the time of the next host.
     let (mut host, mut printed) = started(&words(&state, &uses, ONE_EVENT));
-    assert_eq!(line(&mut printed), "begins\n");
+    assert_eq!(printed.line(), "begins\n");
     written(&state);
     host.kill().expect("killed");
-    host.wait().expect("the host has ended");
+    host.status();
     scratch.file(
         "lib.cotl",
         "action rest() {\n  wait 1s\n  return \"other\"\n}\n",

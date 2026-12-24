@@ -1,5 +1,5 @@
 //! Says of each file whether it is of the grammar, and what each of its marks is: what
-//! the grammars for editors are held to (`cotl/editors/check.py`).
+//! the grammars for editors are held to (`editors/check.py`).
 //!
 //! ```text
 //! cargo run -p cotl-core --example marks -- FILE…

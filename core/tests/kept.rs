@@ -2,14 +2,16 @@
 //! language: limits"): what a file reads before anything is set, what a `set` hands the
 //! host, what a value counts as, and whose a kept value is.
 
-// The tables of a test's own host: the fuzzer runs none of them.
-#![allow(clippy::disallowed_types)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tables of a test's own host: the fuzzer runs none of them"
+)]
 
 use std::collections::HashMap;
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
-    Used, Value, check_file, kept_size, load,
+    UseError, Used, Value, check_file, kept_size, load,
 };
 
 const DESK: &str = r#"{
@@ -28,14 +30,14 @@ const DESK: &str = r#"{
 struct Disk(Vec<(&'static str, &'static str)>);
 
 impl Files for Disk {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         let found = self.0.iter().find(|(name, _)| *name == path);
         found
             .map(|(name, text)| Used {
                 name: (*name).to_owned(),
                 text: (*text).to_owned(),
             })
-            .ok_or_else(|| format!("no file `{path}`"))
+            .ok_or_else(|| format!("no file `{path}`").into())
     }
 }
 
@@ -162,7 +164,7 @@ fn ran(loaded: &Loaded, action: &str, args: &[(&str, Value)], store: &mut Store)
             cotl_core::ops::write(&value, &mut written);
             written
         }
-        Needs::Failed(failure) => format!("{}: {}", failure.code.as_str(), failure.message),
+        Needs::Failed(failure) => failure.to_string(),
         other => panic!("the run asked for {other:?}"),
     }
 }
@@ -460,11 +462,13 @@ fn a_rule_reads_and_sets_kept_values() {
     let mut store = store();
     let set_off = |store: &mut Store| -> bool {
         let event = Record::default();
-        let holds = loaded.holds(0, &event, store, &Ahead(0)).expect("the rule");
+        let holds = loaded
+            .holds(0, None, &event, store, &Ahead(0))
+            .expect("the rule");
         if !holds.expect("the condition") {
             return false;
         }
-        let mut run = loaded.set_off(0, event).expect("the rule");
+        let mut run = loaded.set_off(0, None, event).expect("the rule");
         assert!(matches!(run.go(None, store, &Ahead(0)), Needs::Done(_)));
         true
     };
@@ -535,7 +539,7 @@ fn a_host_that_keeps_nothing_refuses_a_set() {
         panic!("a failure");
     };
     assert_eq!(
-        format!("{}: {}", failure.code.as_str(), failure.message),
+        failure.to_string(),
         "refused: this host keeps nothing, and `count` is a kept value"
     );
 }

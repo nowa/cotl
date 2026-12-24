@@ -2,7 +2,7 @@
 name = "cotl-core"
 description = "cotl, a language for rules, steps and scripts (RFC 0017): the reader of its text with its findings, and what a host needs to check a file. It knows nothing of any host."
 version.workspace = true
-# The language is open source (docs/en/handbook/engineering.md#license); both texts are in the folder above.
+# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
 license = "MIT OR Apache-2.0"
 edition.workspace = true
 publish.workspace = true

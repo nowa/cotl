@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use cotl_core::{
-    Files, Finding, GivenAt, Host, Mark, Marks, NotLaidOut, Part, SaidPlace, Used, Value,
+    Files, Finding, GivenAt, Host, LayoutError, Mark, Marks, Part, SaidPlace, UseError, Used, Value,
 };
 
 use crate::answers;
@@ -17,6 +17,7 @@ use crate::json::{
 use crate::lines::{self, Position, Positions};
 use crate::names::{self, Looked, Moves, Other, Text};
 use crate::tokens::{self, MODIFIERS, TYPES};
+use std::fmt::Write as _;
 
 /// What the server asks of the tool that it is a part of. The files of the disk are
 /// the tool's as well: [`Files::used`] hands over a file that no document is.
@@ -146,9 +147,9 @@ struct Open<'a, T> {
 }
 
 impl<T: Tool> Files for Open<'_, T> {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         if self.no_folder == Some(from) {
-            return Err("the document is no file, and has no folder to find it from".to_owned());
+            return Err("the document is no file, and has no folder to find it from".into());
         }
         let wanted = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
         let name = self.tool.known_as(&wanted);
@@ -173,7 +174,7 @@ struct With<'a, F> {
 }
 
 impl<F: Files> Files for With<'_, F> {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let mut used = self.files.used(from, path)?;
         if let Some(text) = self.texts.get(&used.name) {
             used.text.clone_from(text);
@@ -190,7 +191,9 @@ fn uri_of_path(path: &str) -> String {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
                 uri.push(byte as char);
             }
-            _ => uri.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(uri, "%{byte:02X}");
+            }
         }
     }
     uri
@@ -259,10 +262,10 @@ fn diagnostic(finding: &Finding, positions: &Positions) -> Value {
     let (start, end) = (finding.bytes.0 as usize, finding.bytes.1 as usize);
     let mut message = finding.message.clone();
     if let Some(hint) = &finding.hint {
-        message.push_str(&format!("\nhint: {hint}"));
+        let _ = write!(message, "\nhint: {hint}");
     }
     if !finding.nearest.is_empty() {
-        message.push_str(&format!("\nnearest: {}", finding.nearest.join(", ")));
+        let _ = write!(message, "\nnearest: {}", finding.nearest.join(", "));
     }
     object([
         ("range", range(positions.at(start), positions.at(end))),
@@ -1138,12 +1141,12 @@ impl<T: Tool> Server<T> {
         };
         let anew = match cotl_core::laid_out(&open.text) {
             Ok(anew) => anew,
-            Err(NotLaidOut::Refused(_)) => return Ok(Value::list(Vec::new())),
-            Err(NotLaidOut::TooLong) => {
+            Err(LayoutError::Refused(_)) => return Ok(Value::list(Vec::new())),
+            Err(LayoutError::TooLong) => {
                 let why = "the layout of the document is over the limit of a file: its lines stand many levels in";
                 return Err((REQUEST_FAILED, why.to_owned()));
             }
-            Err(NotLaidOut::Fault) => {
+            Err(LayoutError::Fault) => {
                 let why = "what was laid out does not read as the document reads: a fault of cotl, and the document is left as it is";
                 return Err((INTERNAL, why.to_owned()));
             }

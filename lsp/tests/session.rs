@@ -1,15 +1,17 @@
 //! Sessions with the server, message by message, with a tool that holds its files in
 //! memory (RFC 0020).
 
-// The tables of a test's own host: the fuzzer runs none of them.
-#![allow(clippy::disallowed_types)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tables of a test's own host: the fuzzer runs none of them"
+)]
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
-use cotl_core::{Files, Finding, Host, Pack, Place, SaidPlace, Used};
+use cotl_core::{Files, Finding, Host, Pack, Place, SaidPlace, UseError, Used};
 use cotl_lsp::{Server, Tool};
 
 /// A tool whose disk is a table, and whose place is the desk: the one of the file of
@@ -48,7 +50,7 @@ fn known(path: &Path) -> String {
 }
 
 impl Files for Held {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let wanted = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
         let name = known(&wanted);
         match self.files.get(&name) {
@@ -56,7 +58,7 @@ impl Files for Held {
                 name,
                 text: text.clone(),
             }),
-            None => Err("no such file".to_owned()),
+            None => Err("no such file".into()),
         }
     }
 }
@@ -487,6 +489,29 @@ fn a_position_counts_code_units_and_a_document_that_is_no_file_has_no_folder() {
     );
 }
 
+/// A name whose words stand apart has a mark for each part of it: a hover at any of
+/// them tells of the name, and one at the comment between them tells nothing.
+#[test]
+fn a_hover_at_a_part_of_a_name_tells_of_the_name() {
+    let mut session = Session::ready(&[]);
+    let text = "let a = desk. now\nlet b = (desk. # which\n  now)\nlet c = desk . now\n";
+    session.open(A, 1, text);
+    let now = r#""value": "```text\nfact desk.now gives a text\n```\nThe time on the desk.""#;
+    // The diagnostics of the document come before the first answer.
+    let said = session.say(&format!(
+        r#"{{"jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {{"textDocument": {{"uri": "{A}"}}, "position": {{"line": 0, "character": 9}}}}}}"#
+    ));
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(!published(&said[0], A).contains(r#""code""#), "{}", said[0]);
+    assert!(said[1].contains(now), "{}", said[1]);
+    for (line, character) in [(0, 15), (1, 10), (2, 3), (3, 9), (3, 13), (3, 16)] {
+        let said = session.ask("hover", A, line, character);
+        assert!(said.contains(now), "{line}:{character}: {said}");
+    }
+    let said = session.ask("hover", A, 1, 18);
+    assert!(said.contains(r#""result": null"#), "{said}");
+}
+
 #[test]
 fn a_hover_tells_of_a_name_and_a_completion_offers_names() {
     let mut session = Session::ready(&[]);
@@ -623,6 +648,12 @@ fn a_hover_tells_of_a_name_and_a_completion_offers_names() {
         "now 6 fact desk.now gives a text"
     );
     assert_eq!(offered(&mut session, 1, 10)[0], "desk 9");
+    // Behind the document's name for another file stand names of that file alone.
+    let uses = "use \"lib.cotl\" as json\nuse \"lib.cotl\" as desk\nlet a = json.\nlet b = desk.\nlet c = re.\n";
+    session.change(A, 3, uses);
+    assert_eq!(offered(&mut session, 2, 13), Vec::<String>::new());
+    assert_eq!(offered(&mut session, 3, 13), Vec::<String>::new());
+    assert!(!offered(&mut session, 4, 11).is_empty());
     session.change(A, 4, text);
     // Outside the action, its names are not offered.
     let outside = offered(&mut session, 3, 0);
@@ -1221,6 +1252,18 @@ fn a_name_of_another_file_is_no_use() {
         session.given("file:///w/o.cotl", (1, 24)),
         location(LIB, 0, 4, 8)
     );
+    // An item of a file has no dot in its name: no word of a longer name is one that
+    // the file gives, and no argument there names a parameter. With white space at a
+    // dot the words are marks of their own, and the last is none either.
+    let more = "use \"lib.cotl\" as lib\nlet m = lib.double.of(by=1) + lib.size. double(n=1)\naction n() {\n  lib.tell.at text=1\n  lib.size. tell text=1\n}\n";
+    session.open("file:///w/m.cotl", 1, more);
+    session.0.settle();
+    let in_let = [14, 20, 23, 35, 41, 47].map(|at| (1, at));
+    let in_steps = [(3, 7), (3, 12), (3, 15), (4, 7), (4, 13), (4, 18)];
+    for at in in_let.into_iter().chain(in_steps) {
+        assert_eq!(session.given("file:///w/m.cotl", at), "null", "{at:?}");
+    }
+    assert_eq!(session.uses(A, (1, 14), true), locations(&double));
 }
 
 /// A file of the disk is located as an editor holds it: without the mark at its
@@ -1580,7 +1623,10 @@ fn a_rename_outside_the_open_folders_says_that_only_the_documents_are_changed() 
     assert_eq!(session.about("rename", A, (3, 3), new).len(), 1);
     let said = session.about("rename", A, (1, 14), r#", "newName": "size""#);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("error"), "{said:?}");
+    assert_eq!(
+        said[0],
+        r#""error": {"code": -32803, "message": "`size` cannot be the name: lib.cotl:4:4: the name `size` is given twice in this file"}"#
+    );
     // A folder is open, and it is not the one of the file.
     let mut session = Session::new(&files());
     let said = session.say(

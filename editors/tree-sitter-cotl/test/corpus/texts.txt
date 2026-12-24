@@ -11,11 +11,11 @@ let d = "  # no comment, and 'single' quotes  "
 
 (file
   (let
-    (word)
-    (text))
+    name: (word)
+    value: (text))
   (let
-    (word)
-    (text
+    name: (word)
+    value: (text
       (escape)
       (escape)
       (escape)
@@ -23,11 +23,11 @@ let d = "  # no comment, and 'single' quotes  "
       (escape)
       (escape)))
   (let
-    (word)
-    (text))
+    name: (word)
+    value: (text))
   (let
-    (word)
-    (text)))
+    name: (word)
+    value: (text)))
 
 ==================
 A text in single quotes is taken as it is
@@ -41,14 +41,14 @@ let c = 'a "double" quote and a # mark'
 
 (file
   (let
-    (word)
-    (text))
+    name: (word)
+    value: (text))
   (let
-    (word)
-    (text))
+    name: (word)
+    value: (text))
   (let
-    (word)
-    (text)))
+    name: (word)
+    value: (text)))
 
 ==================
 A text goes on over lines
@@ -64,11 +64,11 @@ two'
 
 (file
   (let
-    (word)
-    (text))
+    name: (word)
+    value: (text))
   (let
-    (word)
-    (text)))
+    name: (word)
+    value: (text)))
 
 ==================
 A text with values
@@ -84,43 +84,43 @@ let e = f"# no comment {x} # here"
 
 (file
   (let
-    (word)
-    (text_with_values))
+    name: (word)
+    value: (text_with_values))
   (let
-    (word)
-    (text_with_values
+    name: (word)
+    value: (text_with_values
       (value_in_text
         (name
           (word)))
       (value_in_text
         (sum
-          (name
+          left: (name
             (word))
-          (number)))
+          right: (number)))
       (value_in_text
         (function_call
-          (name
+          function: (name
             (word))
           (name
             (word))))))
   (let
-    (word)
-    (text_with_values
+    name: (word)
+    value: (text_with_values
       (escape)
       (escape)
       (escape)
       (escape)
       (escape)))
   (let
-    (word)
-    (text_with_values
+    name: (word)
+    value: (text_with_values
       (value_in_text
         (field_access
-          (record
+          base: (record
             (field
-              (word)
-              (number)))
-          (word)))
+              key: (word)
+              value: (number)))
+          field: (word)))
       (value_in_text
         (text_with_values
           (value_in_text
@@ -129,8 +129,8 @@ let e = f"# no comment {x} # here"
       (value_in_text
         (text))))
   (let
-    (word)
-    (text_with_values
+    name: (word)
+    value: (text_with_values
       (value_in_text
         (name
           (word))))))
@@ -148,8 +148,8 @@ two {
 
 (file
   (let
-    (word)
-    (text_with_values
+    name: (word)
+    value: (text_with_values
       (value_in_text
         (name
           (word)))
@@ -170,23 +170,23 @@ let d = name matches re""
 
 (file
   (let
-    (word)
-    (pattern
+    name: (word)
+    value: (pattern
       (pattern_text)))
   (let
-    (word)
-    (pattern
+    name: (word)
+    value: (pattern
       (pattern_text)))
   (let
-    (word)
-    (pattern
+    name: (word)
+    value: (pattern
       (pattern_text)))
   (let
-    (word)
-    (test
-      (name
+    name: (word)
+    value: (test
+      left: (name
         (word))
-      (pattern))))
+      right: (pattern))))
 
 ==================
 The words f and re are names
@@ -200,17 +200,17 @@ let g = [f, re]
 
 (file
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (let
-    (word)
-    (sum
-      (name
+    name: (word)
+    value: (sum
+      left: (name
         (word))
-      (number)))
+      right: (number)))
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (name
         (word))
       (name
@@ -227,8 +227,8 @@ let b = -1 - -2
 
 (file
   (let
-    (word)
-    (list
+    name: (word)
+    value: (list
       (number)
       (number)
       (number)
@@ -239,11 +239,11 @@ let b = -1 - -2
       (duration)
       (duration)))
   (let
-    (word)
-    (sum
-      (negative
+    name: (word)
+    value: (sum
+      left: (negative
         (number))
-      (negative
+      right: (negative
         (number)))))
 
 ==================
@@ -260,7 +260,7 @@ let a = 1 # after a value
   (comment)
   (comment)
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (comment)
   (comment))

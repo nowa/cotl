@@ -10,6 +10,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod common;
+
+use common::{Starts, nothing_reads, own_time, running};
+
 const RFC_0018: &str =
     include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md");
 const RFC_0017: &str = include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md");
@@ -44,17 +48,11 @@ impl Drop for Scratch {
 }
 
 fn cotl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cotl"))
+    common::command(env!("CARGO_BIN_EXE_cotl"))
 }
 
 fn run(script: &str, words: &[&str]) -> Output {
-    cotl()
-        .arg("run")
-        .arg(script)
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts")
+    cotl().arg("run").arg(script).args(words).ended()
 }
 
 fn out(output: &Output) -> String {
@@ -207,6 +205,72 @@ fn the_errors_of_a_program_go_into_the_pipe_where_the_step_says_so() {
     );
 }
 
+/// Runs a script with a bound on the files that the tool has open at a time, and
+/// with an end of a pipe as what it reads. The other end comes back with how the
+/// run ended.
+fn run_with_open_files(script: &str, most: libc::rlim_t) -> (Output, std::io::PipeWriter) {
+    use std::os::unix::process::CommandExt;
+    let (reads, writes) = std::io::pipe().expect("a pipe");
+    let mut tool = cotl();
+    tool.args(["run", script]);
+    // SAFETY: what runs between the fork and the start of the program calls
+    // `setrlimit` alone, a call of the system that reads two numbers of the
+    // closure's own and touches no memory of the test.
+    unsafe {
+        tool.pre_exec(move || {
+            let bound = libc::rlimit {
+                rlim_cur: most,
+                rlim_max: most,
+            };
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &bound) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let ended = tool.ended_reading(reads);
+    // The command holds the end that the tool read from until it is let go.
+    drop(tool);
+    (ended, writes)
+}
+
+#[test]
+fn a_step_that_fails_while_its_programs_are_started_leaves_none_of_them() {
+    let scratch = Scratch::new("starting");
+    // With the errors in the pipe, the host makes the pipe between two programs
+    // itself, once the program before them is started: where it may open no file
+    // for that, the step fails with a program of its own started. The first program
+    // of a step reads what the script reads, so one that runs on holds that.
+    let script = scratch.script(
+        r#"proc.run ["sleep", "61.98741"] pipe=[["sleep", "61.98742"], ["sleep", "61.98743"]] errors="pipe" within=100ms"#,
+    );
+    // At which bound the first program starts and the pipe behind it cannot be
+    // made is the system's matter and the standard library's. So every bound of a
+    // range is run, from one at which the tool cannot begin to those at which the
+    // step starts its three programs and is late.
+    let no_file_left = format!("(os error {})", libc::EMFILE);
+    let (mut short, mut whole) = (0, 0);
+    for most in 3..=24 {
+        let began = Instant::now();
+        let (ended, pipe) = run_with_open_files(&script, most);
+        let told = err(&ended);
+        assert!(
+            nothing_reads(&pipe),
+            "with {most} files a program runs on: {told}"
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "with {most} files: {told}"
+        );
+        short += usize::from(told.contains(&no_file_left));
+        whole += usize::from(told.contains(":2: late: "));
+    }
+    assert!(
+        short > 0 && whole > 0,
+        "{short} runs had no file left, {whole} started every program"
+    );
+}
+
 #[test]
 fn a_mask_is_of_the_programs_of_its_step_and_a_mode_of_what_the_host_makes() {
     use std::os::unix::fs::PermissionsExt;
@@ -335,14 +399,12 @@ fn run_where_no_signal_is_let_through(scratch: &Scratch, script: &str) -> Option
             .arg("exec bwrap --dev-bind / / --unshare-pid --die-with-parent --seccomp 9 \"$@\" 9< \"$0\"")
             .arg(&path)
             .args(words)
-            .stdin(Stdio::null())
-            .output()
+            .ended()
     };
-    match sandbox(&["true"]) {
-        Ok(tried) if tried.status.success() => {}
-        _ => return None,
+    if !sandbox(&["true"]).status.success() {
+        return None;
     }
-    Some(sandbox(&[env!("CARGO_BIN_EXE_cotl"), "run", script]).expect("the sandbox starts"))
+    Some(sandbox(&[env!("CARGO_BIN_EXE_cotl"), "run", script]))
 }
 
 #[test]
@@ -362,7 +424,7 @@ fn a_program_that_the_system_keeps_from_the_host_is_named_and_left() {
     );
     let begun = Instant::now();
     let Some(ended) = run_where_no_signal_is_let_through(&scratch, &stop) else {
-        eprintln!("not run: this machine has no bwrap that makes a sandbox");
+        common::not_run("this machine has no bwrap that makes a sandbox");
         return;
     };
     let said = err(&ended);
@@ -491,9 +553,7 @@ fn a_program_named_by_a_path_that_is_not_whole_is_taken_from_where_it_starts() {
         .arg("run")
         .arg(&script)
         .current_dir(&scratch.0)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let said = out(&ended);
     let (links, named) = said
@@ -651,16 +711,14 @@ fn an_output_that_nobody_reads_ends_the_run_as_pipe_would() {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     let head = Command::new("head")
         .args(["-n", "1"])
         .stdin(Stdio::from(tool.stdout.take().unwrap()))
         .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let first = head.wait_with_output().unwrap();
-    let ended = tool.wait_with_output().unwrap();
+        .started();
+    let first = head.ended();
+    let ended = tool.ended();
     assert_eq!(String::from_utf8_lossy(&first.stdout), "0\n");
     assert_eq!(ended.status.code(), Some(141));
     assert_eq!(err(&ended), "");
@@ -685,15 +743,14 @@ fn signalled(script: &str, signal: &str, after: Duration) -> (Output, Duration) 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     std::thread::sleep(after);
     let sent = Command::new("kill")
         .args([&format!("-{signal}"), &tool.id().to_string()])
         .status()
         .unwrap();
     assert!(sent.success());
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (ended, began.elapsed())
 }
 
@@ -728,8 +785,7 @@ fn interrupted(script: &str, at: &[u64]) -> (Output, Duration) {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     for millis in at {
         let left = Duration::from_millis(*millis).saturating_sub(began.elapsed());
         std::thread::sleep(left);
@@ -739,7 +795,7 @@ fn interrupted(script: &str, at: &[u64]) -> (Output, Duration) {
             .unwrap();
         assert!(sent.success());
     }
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (ended, began.elapsed())
 }
 
@@ -755,6 +811,7 @@ fn a_signal_ends_a_run_that_computes() {
     // The deferred steps are done, what was started is ended, and what was made for
     // a while is removed. No `else` and no `??` takes the end of the run.
     let under = scratch.0.to_str().unwrap();
+    let long = own_time(41);
     let script = scratch.file(
         "tidy.cotl",
         &format!(
@@ -763,7 +820,7 @@ fn a_signal_ends_a_run_that_computes() {
 action main() {{
   defer {{ out.print "tidied" }}
   file.temp under="{under}" prefix="made-" as made
-  proc.start ["sleep", "98741"]
+  proc.start ["sleep", "{long}"]
   _spins else {{ out.print "taken" }}
   out.print "never"
 }}
@@ -782,7 +839,7 @@ action _spins() {{
         ("left\ntidied\n".into(), String::new())
     );
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98741"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
     let made = std::fs::read_dir(&scratch.0).unwrap().flatten();
     let made: Vec<_> = made
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("made-"))
@@ -791,12 +848,14 @@ action _spins() {{
 
     // A second signal ends the deferred steps, where they compute as well: those
     // that are left are not done, and the run's end is as ever.
+    let long = own_time(42);
     let script = scratch.script(
-        "defer { out.print \"outer\" }\n  \
-         defer { while true { } }\n  \
-         defer { out.print \"inner\" }\n  \
-         proc.start [\"sleep\", \"98742\"]\n  \
-         while true { }",
+        &"defer { out.print \"outer\" }\n  \
+          defer { while true { } }\n  \
+          defer { out.print \"inner\" }\n  \
+          proc.start [\"sleep\", \"LONG\"]\n  \
+          while true { }"
+            .replace("LONG", &long),
     );
     let (ended, took) = interrupted(&script, &[300, 600]);
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
@@ -805,7 +864,7 @@ action _spins() {{
         ("inner\n".into(), String::new())
     );
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98742"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     // A deferred step that reads a fact of the host before it asks the host for
     // anything is done as any other: the signal that ended the run has not been
@@ -832,18 +891,20 @@ action _spins() {{
 
     // Of uses side by side, the one that computes is ended, and so is the program
     // that another waits for.
+    let long = own_time(43);
     let script = scratch.file(
         "beside.cotl",
-        r#"action main() {
+        &r#"action main() {
   _work n each n in [1, 2] parallel 2
 }
 
 action _work(n: int) {
   defer { out.print f"left {n}" }
   if n == 2 { while true { } }
-  proc.run ["sleep", "98743"]
+  proc.run ["sleep", "LONG"]
 }
-"#,
+"#
+        .replace("LONG", &long),
     );
     let (ended, took) = interrupted(&script, &[400]);
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
@@ -851,7 +912,7 @@ action _work(n: int) {
     left.sort();
     assert_eq!(left, ["left 1", "left 2"], "{}", err(&ended));
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98743"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -863,9 +924,10 @@ fn a_signal_ends_long_work_of_the_host_and_a_file_that_gives_nothing() {
     let fifo = fifo.to_str().unwrap();
 
     // The hash of a file that never ends: the reading is ended between two pieces.
+    let long = own_time(44);
     let script = scratch.script(&format!(
         "defer {{ out.print \"tidied\" }}\n  \
-         proc.start [\"sh\", \"-c\", \"exec yes y98744 > {fifo}\"]\n  \
+         proc.start [\"sh\", \"-c\", \"exec yes y{long} > {fifo}\"]\n  \
          out.print file.sha256(\"{fifo}\")"
     ));
     let (ended, took) = interrupted(&script, &[400]);
@@ -875,13 +937,14 @@ fn a_signal_ends_long_work_of_the_host_and_a_file_that_gives_nothing() {
         ("tidied\n".into(), String::new())
     );
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("yes y98744"), "");
+    assert_eq!(running(&format!("yes y{long}")), "");
 
     // The lines of a file that something still writes: the line that has come is
     // given, and the next is waited for as a program is.
+    let long = own_time(45);
     let script = scratch.script(&format!(
         "defer {{ out.print \"tidied\" }}\n  \
-         proc.start [\"sh\", \"-c\", \"exec 3> {fifo}; echo one >&3; exec sleep 98745\"]\n  \
+         proc.start [\"sh\", \"-c\", \"exec 3> {fifo}; echo one >&3; exec sleep {long}\"]\n  \
          for line in file.lines(\"{fifo}\") {{ out.print line }}"
     ));
     let (ended, took) = interrupted(&script, &[500]);
@@ -891,7 +954,7 @@ fn a_signal_ends_long_work_of_the_host_and_a_file_that_gives_nothing() {
         ("one\ntidied\n".into(), String::new())
     );
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98745"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -924,8 +987,7 @@ fn ended_once_there(script: &str, there: &std::path::Path, again: &[u64]) -> (Ou
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     let began = Instant::now();
     while !there.exists() {
         if began.elapsed() > Duration::from_secs(30) {
@@ -949,7 +1011,7 @@ fn ended_once_there(script: &str, there: &std::path::Path, again: &[u64]) -> (Ou
         std::thread::sleep(Duration::from_millis(*millis).saturating_sub(first.elapsed()));
         term();
     }
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (ended, first.elapsed())
 }
 
@@ -1023,10 +1085,11 @@ fn a_signal_in_the_middle_of_deferred_steps_lets_that_defer_end() {
 
     // A second signal ends the deferred steps as well, and the program of such a
     // step is sent it: nothing more is done.
+    let long = own_time(71);
     let script = scratch.script(&format!(
         "defer {{ out.print \"outer\" }}\n  \
          defer {{\n    \
-         proc.run [\"sh\", \"-c\", \"echo began > {}; exec sleep 98771\"]\n    \
+         proc.run [\"sh\", \"-c\", \"echo began > {}; exec sleep {long}\"]\n    \
          out.print \"after\"\n  }}\n  \
          out.print \"body\"",
         at("began-4").display()
@@ -1035,14 +1098,15 @@ fn a_signal_in_the_middle_of_deferred_steps_lets_that_defer_end() {
     assert_eq!(ended.status.code(), Some(143), "{}", err(&ended));
     assert_eq!((out(&ended), err(&ended)), ("body\n".into(), String::new()));
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98771"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     // The deferred steps have their time, and no longer: a program of such a step
     // that still runs then is ended, and the run is let go.
+    let long = own_time(72);
     let script = scratch.script(&format!(
         "defer {{ out.print \"outer\" }}\n  \
          defer {{\n    \
-         proc.run [\"sh\", \"-c\", \"echo began > {}; exec sleep 98772\"]\n    \
+         proc.run [\"sh\", \"-c\", \"echo began > {}; exec sleep {long}\"]\n    \
          out.print \"after\"\n  }}\n  \
          out.print \"body\"",
         at("began-5").display()
@@ -1052,7 +1116,7 @@ fn a_signal_in_the_middle_of_deferred_steps_lets_that_defer_end() {
     assert_eq!((out(&ended), err(&ended)), ("body\n".into(), String::new()));
     assert!(took >= Duration::from_secs(14), "{took:?}");
     assert!(took < Duration::from_secs(19), "{took:?}");
-    assert_eq!(running("sleep 98772"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 /// Starts the tool on a script with `head -n 1` at its output, and writes the file
@@ -1064,17 +1128,15 @@ fn read_once(script: &str, gone: &std::path::Path) -> (String, Output) {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     let head = Command::new("head")
         .args(["-n", "1"])
         .stdin(Stdio::from(tool.stdout.take().unwrap()))
         .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let first = head.wait_with_output().unwrap();
+        .started();
+    let first = head.ended();
     std::fs::write(gone, "").unwrap();
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     (String::from_utf8_lossy(&first.stdout).into_owned(), ended)
 }
 
@@ -1174,6 +1236,7 @@ action _work(n: int) {
 #[test]
 fn a_run_that_finds_the_word_ends_the_program_of_a_deferred_step_at_once() {
     let scratch = Scratch::new("word-defer");
+    let long = own_time(73);
     let spins = scratch.0.join("spins");
     let script = scratch.file(
         "script.cotl",
@@ -1183,20 +1246,21 @@ fn a_run_that_finds_the_word_ends_the_program_of_a_deferred_step_at_once() {
 
 action _work(n: int) {
   if n == 1 {
-    defer { proc.run ["sleep", "98773"] }
+    defer { proc.run ["sleep", "LONG"] }
   } else {
     file.write "SPINS" text=""
     while true { }
   }
 }
 "#
-        .replace("SPINS", &spins.display().to_string()),
+        .replace("SPINS", &spins.display().to_string())
+        .replace("LONG", &long),
     );
     let (ended, took) = ended_once_there(&script, &spins, &[]);
     assert_eq!(ended.status.code(), Some(143), "{}", err(&ended));
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98773"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 /// A signal that reaches the program of a deferred step itself, as the signal of
@@ -1208,13 +1272,14 @@ fn a_signal_to_the_whole_group_ends_the_program_of_a_deferred_step() {
     use std::os::unix::process::CommandExt;
 
     let scratch = Scratch::new("group-defer");
+    let long = own_time(74);
     let steps = [
         (
-            r#"proc.run ["sh", "-c", "echo began > \"$1\"; exec sleep 98774", "sh", "BEGAN"]"#,
+            r#"proc.run ["sh", "-c", "echo began > \"$1\"; exec sleep LONG", "sh", "BEGAN"]"#,
             "body\nouter\n",
         ),
         (
-            r#"proc.run ["sh", "-c", "echo began > \"$1\"; exec sleep 98774", "sh", "BEGAN"] else { out.print f"{failed.code}" }"#,
+            r#"proc.run ["sh", "-c", "echo began > \"$1\"; exec sleep LONG", "sh", "BEGAN"] else { out.print f"{failed.code}" }"#,
             "body\nsignal\nafter\nouter\n",
         ),
     ];
@@ -1232,6 +1297,7 @@ fn a_signal_to_the_whole_group_ends_the_program_of_a_deferred_step() {
 }
 "#
             .replace("STEP", step)
+            .replace("LONG", &long)
             .replace("BEGAN", &began.display().to_string()),
         );
         let tool = cotl()
@@ -1240,8 +1306,7 @@ fn a_signal_to_the_whole_group_ends_the_program_of_a_deferred_step() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .spawn()
-            .unwrap();
+            .started();
         let from = Instant::now();
         while !began.exists() {
             assert!(from.elapsed() < Duration::from_secs(30), "{number}");
@@ -1255,11 +1320,11 @@ fn a_signal_to_the_whole_group_ends_the_program_of_a_deferred_step() {
             .unwrap();
         assert!(sent.success());
         let sent = Instant::now();
-        let ended = tool.wait_with_output().unwrap();
+        let ended = tool.ended();
         assert_eq!(ended.status.code(), Some(143), "{number}: {}", err(&ended));
         assert_eq!(out(&ended), said, "{number}: {}", err(&ended));
         assert!(sent.elapsed() < Duration::from_secs(3), "{number}");
-        assert_eq!(running("sleep 98774"), "", "{number}");
+        assert_eq!(running(&format!("sleep {long}")), "", "{number}");
     }
 }
 
@@ -1269,9 +1334,10 @@ fn a_program_that_a_step_waits_for_has_a_while_to_end_at_a_signal() {
     let marker = scratch.0.join("cleaned");
     // The program is sent the signal that the host was sent, and ends by it in its
     // own way: what it does at the signal is done.
+    let long = own_time(51);
     let script = scratch.script(&format!(
         "defer {{ out.print \"tidied\" }}\n  \
-         proc.run [\"sh\", \"-c\", \"sleep 98751 & trap 'kill $!; echo yes > {}; exit 0' INT; wait\"]",
+         proc.run [\"sh\", \"-c\", \"sleep {long} & trap 'kill $!; echo yes > {}; exit 0' INT; wait\"]",
         marker.display()
     ));
     let (ended, took) = interrupted(&script, &[400]);
@@ -1282,13 +1348,15 @@ fn a_program_that_a_step_waits_for_has_a_while_to_end_at_a_signal() {
     );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "yes\n");
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98751"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     // One that does not end at the signal is sent KILL after five seconds, and at
     // once where a second signal comes, which ends the deferred steps as well.
+    let long = own_time(52);
     let script = scratch.script(
-        "defer { out.print \"tidied\" }\n  \
-         proc.run [\"sh\", \"-c\", \"trap '' INT; exec sleep 98752\"]",
+        &"defer { out.print \"tidied\" }\n  \
+          proc.run [\"sh\", \"-c\", \"trap '' INT; exec sleep LONG\"]"
+            .replace("LONG", &long),
     );
     let (ended, took) = interrupted(&script, &[400]);
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
@@ -1298,13 +1366,13 @@ fn a_program_that_a_step_waits_for_has_a_while_to_end_at_a_signal() {
     );
     assert!(took >= Duration::from_millis(5300), "{took:?}");
     assert!(took < Duration::from_secs(9), "{took:?}");
-    assert_eq!(running("sleep 98752"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     let (ended, took) = interrupted(&script, &[400, 900]);
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
     assert_eq!((out(&ended), err(&ended)), (String::new(), String::new()));
     assert!(took < Duration::from_secs(3), "{took:?}");
-    assert_eq!(running("sleep 98752"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -1383,11 +1451,7 @@ fn each_call_is_printed_before_it_is_done_with_trace() {
          file.write \"{folder}/out.txt\" text=got append=true\n  \
          proc.run [\"sh\", \"-c\", \"exit 3\"] env={{TOKEN: \"a b\", HOME: none}} input=\"line\\n\\u{{1b}}[31m\""
     ));
-    let ended = cotl()
-        .args(["run", "--trace", &script])
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+    let ended = cotl().args(["run", "--trace", &script]).ended();
     assert_eq!(ended.status.code(), Some(3));
     assert_eq!(out(&ended), "hello\n");
     assert_eq!(
@@ -1439,17 +1503,12 @@ fn the_examples_of_a_file_are_computed_before_it_runs() {
 
     // Every example holds: the file is run, and reads the machine as it is.
     let good = scratch.file("good.cotl", &format!("{functions}{holds}{main}"));
-    let checked = cotl()
-        .args(["check", &good])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &good]).ended();
     assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
     let ended = cotl()
         .args(["run", &good])
         .env("HOME", "/somewhere")
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(
         (ended.status.code(), out(&ended)),
         (Some(0), "/somewhere\n".into())
@@ -1470,10 +1529,7 @@ fn the_examples_of_a_file_are_computed_before_it_runs() {
         "{bad}:12:1: error bad_example: the example fails with `wrong_kind`: `*` takes two \
          numbers, or a duration and a number: these are a text and an int, and was to give 1\n"
     );
-    let checked = cotl()
-        .args(["check", &bad])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &bad]).ended();
     assert_eq!(checked.status.code(), Some(1));
     assert_eq!(
         out(&checked),
@@ -1514,10 +1570,7 @@ fn the_examples_of_an_action_are_worked_out() {
     let counts = "example {path: \"x\", file: {lines: [\"a\", \"b\", \"c\"]}} gives 3\n\
         example {path: \"x\"} gives 0\n";
     let good = scratch.file("good.cotl", &format!("{actions}{holds}{count}{counts}"));
-    let checked = cotl()
-        .args(["check", &good])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &good]).ended();
     assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
 
     let bad = scratch.file(
@@ -1529,10 +1582,7 @@ fn the_examples_of_an_action_are_worked_out() {
              example {{server: \"web1\"}} gives {{version: \"v1\"}}\n"
         ),
     );
-    let checked = cotl()
-        .args(["check", &bad])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &bad]).ended();
     assert_eq!(checked.status.code(), Some(1));
     assert_eq!(
         out(&checked),
@@ -1569,13 +1619,7 @@ fn an_action_is_tried_with_what_is_assumed() {
             marker.display()
         ),
     );
-    let tried = |options: &[&str]| {
-        cotl()
-            .arg("try")
-            .args(options)
-            .output()
-            .expect("the tool starts")
-    };
+    let tried = |options: &[&str]| cotl().arg("try").args(options).ended();
     let head = format!("{file}:2");
     let inside = format!("{file}:5");
     let touch = format!("proc.run [\"touch\", \"{}\"] within=5m", marker.display());
@@ -1685,10 +1729,7 @@ fn a_fact_whose_type_names_its_values_is_the_first_of_them_where_it_is_not_given
          example script.os gives \"linux\"\n\
          example script.arch given {script: {arch: \"aarch64\"}} gives \"aarch64\"\n",
     );
-    let checked = cotl()
-        .args(["check", &file])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &file]).ended();
     assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
     assert!(
         out(&checked).starts_with(&format!(
@@ -1701,8 +1742,7 @@ fn a_fact_whose_type_names_its_values_is_the_first_of_them_where_it_is_not_given
         let ended = cotl()
             .args(["try", &format!("{file}:3")])
             .args(options)
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
         out(&ended)
     };
@@ -1736,10 +1776,7 @@ fn a_call_that_is_tried_says_whether_it_was_put_off() {
          }\n\n\
          action _tidy() {\n  out.print \"c\"\n}\n",
     );
-    let tried = cotl()
-        .args(["try", "--json", &format!("{file}:1")])
-        .output()
-        .expect("the tool starts");
+    let tried = cotl().args(["try", "--json", &format!("{file}:1")]).ended();
     assert_eq!(tried.status.code(), Some(0), "{}", err(&tried));
     // What each call does, its line, and whether it says `deferred`.
     let calls: Vec<(String, u32, bool)> = out(&tried)
@@ -1795,11 +1832,7 @@ fn a_value_that_is_deep_or_holds_more_than_can_be_written_ends_the_tool() {
     );
     let tried = |options: &[&str]| {
         let began = std::time::Instant::now();
-        let ended = cotl()
-            .arg("try")
-            .args(options)
-            .output()
-            .expect("the tool starts");
+        let ended = cotl().arg("try").args(options).ended();
         assert!(began.elapsed() < Duration::from_secs(60), "{options:?}");
         ended
     };
@@ -1846,10 +1879,7 @@ fn a_value_that_is_deep_or_holds_more_than_can_be_written_ends_the_tool() {
     // A run that is worked out ends at the call that it cannot print, as failed with
     // the limit, and does its deferred steps.
     let began = std::time::Instant::now();
-    let ended = cotl()
-        .args(["run", "--dry", &file])
-        .output()
-        .expect("the tool starts");
+    let ended = cotl().args(["run", "--dry-run", &file]).ended();
     assert!(began.elapsed() < Duration::from_secs(60));
     assert_eq!(ended.status.code(), Some(1));
     assert_eq!(out(&ended), format!("{file}:28: out.print \"tidied\"\n"));
@@ -1867,10 +1897,7 @@ fn a_value_that_is_deep_or_holds_more_than_can_be_written_ends_the_tool() {
          example wide(12) gives [wide(12), 2]\n",
     );
     let began = std::time::Instant::now();
-    let checked = cotl()
-        .args(["check", &file])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &file]).ended();
     assert!(began.elapsed() < Duration::from_secs(60));
     assert_eq!(checked.status.code(), Some(1));
     let lines: Vec<String> = out(&checked).lines().map(str::to_owned).collect();
@@ -1923,10 +1950,7 @@ fn the_effects_of_a_file_are_read_from_its_text() {
          \n\
          action _again(n: int) {\n  if n > 0 {\n    file.remove \"/tmp/x\"\n    _again n - 1\n  }\n}\n",
     );
-    let listed = cotl()
-        .args(["effects", &file])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", &file]).ended();
     assert_eq!(listed.status.code(), Some(0), "{}", err(&listed));
     let wanted = [
         "5: removes: file.remove \"/tmp/lock\"; in main; at most 1; deferred",
@@ -1950,10 +1974,7 @@ fn the_effects_of_a_file_are_read_from_its_text() {
         .collect();
     assert_eq!(out(&listed), wanted);
 
-    let listed = cotl()
-        .args(["effects", "--json", &file])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", "--json", &file]).ended();
     let lines: Vec<String> = out(&listed).lines().map(str::to_owned).collect();
     // The last line counts those before it.
     assert_eq!(lines.len(), 11);
@@ -1977,16 +1998,32 @@ fn the_effects_of_a_file_are_read_from_its_text() {
 
     // A file with an error has no list.
     let bad = scratch.file("bad.cotl", "action main() {\n  nothing.here 1\n}\n");
-    let listed = cotl()
-        .args(["effects", &bad])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", &bad]).ended();
     assert_eq!(listed.status.code(), Some(2));
     assert!(
         out(&listed).starts_with(&format!("{bad}:2:")),
         "{}",
         out(&listed)
     );
+}
+
+/// The key and the value of a record that is built are computed for each element.
+#[test]
+fn the_effects_of_a_record_that_is_built_are_those_of_its_key_and_its_value() {
+    let scratch = Scratch::new("effects-built");
+    let file = scratch.file(
+        "built.cotl",
+        "let all = {(file.read(p)): env(p) for p in [\"a\", \"b\"]}\n\
+         action main() {\n  out.print json.text(all)\n}\n",
+    );
+    let listed = cotl().args(["effects", &file]).ended();
+    let listed = out(&listed);
+    for wanted in [
+        "1: reads: file.read(…); in main; at most 2",
+        "1: reads: env(…); in main; at most 2",
+    ] {
+        assert!(listed.contains(wanted), "{wanted}\n{listed}");
+    }
 }
 
 /// A use that is reached in several ways is listed once, with the times of the ways
@@ -2011,10 +2048,7 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     );
     let file = scratch.file("ways.cotl", &text);
     let began = std::time::Instant::now();
-    let listed = cotl()
-        .args(["effects", &file])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", &file]).ended();
     assert!(
         began.elapsed() < Duration::from_secs(5),
         "{:?}",
@@ -2042,10 +2076,7 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     }
     text.push_str("action main() {\n  out.print b20000\n}\n");
     let file = scratch.file("row.cotl", &text);
-    let listed = cotl()
-        .args(["effects", &file])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", &file]).ended();
     assert_eq!(listed.status.code(), Some(0), "{}", err(&listed));
     assert_eq!(
         out(&listed),
@@ -2070,10 +2101,7 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     text.push_str("action main() {\n  out.print text(f0(2))\n}\n");
     let file = scratch.file("ring.cotl", &text);
     let began = std::time::Instant::now();
-    let listed = cotl()
-        .args(["effects", &file])
-        .output()
-        .expect("the tool starts");
+    let listed = cotl().args(["effects", &file]).ended();
     assert!(
         began.elapsed() < Duration::from_secs(5),
         "{:?}",
@@ -2090,7 +2118,7 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     }
 }
 
-/// `--dry` works the run out and does nothing: each call is printed on the standard
+/// `--dry-run` works the run out and does nothing: each call is printed on the standard
 /// output as a file writes it, where a run would do it, and gives `none` or what an
 /// `--assume` says for its action. A fact is read, or is what an `--assume` says. No
 /// time is waited, no program is started and no file is written.
@@ -2113,21 +2141,20 @@ fn a_run_that_is_worked_out_does_nothing() {
     ));
     let dry = |options: &[&str], input: &str| {
         let mut child = cotl()
-            .args(["run", "--dry"])
+            .args(["run", "--dry-run"])
             .args(options)
             .arg(&script)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("the tool starts");
+            .started();
         child
             .stdin
             .take()
             .unwrap()
             .write_all(input.as_bytes())
             .unwrap();
-        child.wait_with_output().unwrap()
+        child.ended()
     };
     let lines = |numbered: &[(u32, &str)]| -> String {
         numbered
@@ -2214,11 +2241,7 @@ fn a_run_that_is_worked_out_does_nothing() {
         "turns.cotl",
         "action main() {\n  while true { out.print \"x\" }\n}\n",
     );
-    let ended = cotl()
-        .args(["run", "--dry", &turns])
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+    let ended = cotl().args(["run", "--dry-run", &turns]).ended();
     assert_eq!(ended.status.code(), Some(1));
     assert_eq!(out(&ended).lines().count(), 10_000);
     assert_eq!(
@@ -2227,36 +2250,30 @@ fn a_run_that_is_worked_out_does_nothing() {
     );
 
     // What is assumed names an action or a fact of the place, is a value as a file
-    // writes one, and is said for a run with `--dry` alone.
+    // writes one, and is said for a run with `--dry-run` alone.
     for (options, says) in [
         (
-            &["--dry", "--assume", "nope=1"][..],
+            &["--dry-run", "--assume", "nope=1"][..],
             "cotl run: --assume nope: the place `run` has no",
         ),
         (
-            &["--dry", "--assume", "proc.read=[1,"][..],
+            &["--dry-run", "--assume", "proc.read=[1,"][..],
             "cotl run: --assume proc.read: ",
         ),
         (
-            &["--dry", "--assume", "proc.read"][..],
+            &["--dry-run", "--assume", "proc.read"][..],
             "cotl run: --assume takes NAME=VALUE",
         ),
         (
-            &["--dry", "--assume", "proc.read=env.HOME"][..],
+            &["--dry-run", "--assume", "proc.read=env.HOME"][..],
             "cotl run: --assume proc.read: ",
         ),
         (
             &["--assume", "proc.read=1"][..],
-            "cotl run: --assume says what a run with --dry",
+            "cotl run: --assume says what a run with --dry-run",
         ),
     ] {
-        let ended = cotl()
-            .arg("run")
-            .args(options)
-            .arg(&script)
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool starts");
+        let ended = cotl().arg("run").args(options).arg(&script).ended();
         assert_eq!(ended.status.code(), Some(2), "{options:?}");
         assert_eq!(out(&ended), "", "{options:?}");
         assert!(
@@ -2279,13 +2296,7 @@ fn a_place_of_a_file_has_less_than_run_and_no_more() {
             "only": ["file.exists", "file.glob", "out.*", "script.*"],
             "parallel": 2, "limits": {"list": 3}}"#,
     );
-    let at = |place: &str, script: &str| {
-        cotl()
-            .args(["run", "--place", place, script])
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool starts")
-    };
+    let at = |place: &str, script: &str| cotl().args(["run", "--place", place, script]).ended();
 
     // A step that the place does not mount: nothing is done, also not the steps
     // before it, and `cotl check` at the same place finds the same.
@@ -2300,10 +2311,7 @@ fn a_place_of_a_file_has_less_than_run_and_no_more() {
     );
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!((out(&ended), err(&ended)), (String::new(), finding.clone()));
-    let checked = cotl()
-        .args(["check", "--place", &less, &starts])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", "--place", &less, &starts]).ended();
     assert_eq!(checked.status.code(), Some(1));
     assert!(out(&checked).starts_with(&finding), "{}", out(&checked));
     let ended = run(&starts, &[]);
@@ -2393,13 +2401,7 @@ fn what_another_walk_of_a_pattern_finds() {
              for path in file.glob(pattern) {{ out.print f\" {{path}}\" }}\n  }}\n}}\n"
         ),
     );
-    let ended = cotl()
-        .arg("run")
-        .arg(&script)
-        .current_dir(&tree)
-        .stdin(Stdio::null())
-        .output()
-        .expect("the tool starts");
+    let ended = cotl().arg("run").arg(&script).current_dir(&tree).ended();
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let found = out(&ended);
     let wanted = &kept[kept.find("pattern ").unwrap()..];
@@ -2417,20 +2419,14 @@ fn a_signal_reaches_the_program_that_a_step_waits_for() {
         "| `proc.run [\"sleep\", \"100\"] each n in [1, 2] parallel 2`, and INT after 1 s | 130, and no `sleep` runs |"
     ));
     let scratch = Scratch::new("sleep");
-    // A time that no other test sleeps for, so that the programs are told apart.
-    let script = scratch.script(r#"proc.run ["sleep", "98765"] each n in [1, 2] parallel 2"#);
+    let long = own_time(65);
+    let script = scratch.script(
+        &r#"proc.run ["sleep", "LONG"] each n in [1, 2] parallel 2"#.replace("LONG", &long),
+    );
     let (ended, took) = signalled(&script, "INT", Duration::from_millis(500));
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
     assert!(took < Duration::from_secs(5), "{took:?}");
-    let left = Command::new("pgrep")
-        .args(["-f", "sleep 98765"])
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&left.stdout),
-        "",
-        "a sleep still runs"
-    );
+    assert_eq!(running(&format!("sleep {long}")), "", "a sleep still runs");
 }
 
 #[test]
@@ -2478,10 +2474,7 @@ fn an_example_of_a_used_file_that_does_not_hold_stops_the_script() {
     assert_eq!(ended.status.code(), Some(2));
     assert!(err(&ended).ends_with(told), "{}", err(&ended));
     assert!(!marker.exists(), "a step was done");
-    let checked = cotl()
-        .args(["check", &script])
-        .output()
-        .expect("the tool starts");
+    let checked = cotl().args(["check", &script]).ended();
     assert_eq!(checked.status.code(), Some(1));
     assert!(out(&checked).contains(told), "{}", out(&checked));
     // With the example put right, the script runs.
@@ -2630,10 +2623,9 @@ fn the_packs_out_script_and_files_do_what_they_say() {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .started();
     tool.stdin.take().unwrap().write_all(b"the input").unwrap();
-    let ended = tool.wait_with_output().unwrap();
+    let ended = tool.ended();
     assert_eq!(
         out(&ended),
         format!(
@@ -2648,10 +2640,160 @@ fn the_packs_out_script_and_files_do_what_they_say() {
     assert_eq!(ended.status.code(), Some(7));
 }
 
-/// The programs that run with these words in their command line, each with its number.
-fn running(words: &str) -> String {
-    let found = Command::new("pgrep").args(["-af", words]).output().unwrap();
-    String::from_utf8_lossy(&found.stdout).into_owned()
+/// A file is not copied onto itself, by its path, by another name of it or by a link
+/// to it, and a folder not to a path in itself: the copy fails with `io`, and nothing
+/// is changed.
+/// Before, the file was left empty and the action was done, and the folder was
+/// copied into itself, a folder in a folder, until a path was too long.
+#[test]
+fn a_copy_onto_itself_or_into_itself_fails_and_changes_nothing() {
+    assert!(RFC_0018.contains(
+        "A file is not copied or moved onto itself, by its path or by another name of the same \
+         file, and a folder is not copied to a path in itself: each is a failure, `io`, and \
+         nothing is changed."
+    ));
+    let scratch = Scratch::new("itself");
+    let folder = scratch.0.to_str().unwrap();
+    scratch.file("one.txt", "twelve bytes");
+    std::fs::hard_link(scratch.0.join("one.txt"), scratch.0.join("other.txt"))
+        .expect("a second name of the file");
+    std::os::unix::fs::symlink("one.txt", scratch.0.join("soft.txt")).expect("a link to the file");
+    std::fs::create_dir_all(scratch.0.join("a/deep")).expect("the folders are made");
+    scratch.file("a/in.txt", "x");
+    std::os::unix::fs::symlink("a", scratch.0.join("link")).expect("a link to the folder");
+    let script = scratch.file(
+        "itself.cotl",
+        &format!(
+            r#"action main() {{
+  let dir = "{folder}"
+  let one = path.join([dir, "one.txt"])
+  let a = path.join([dir, "a"])
+  file.copy one to=one else {{ out.print f"{{failed.code}}: {{failed.message}}" }}
+  file.copy one to=path.join([dir, "other.txt"]) else {{ out.print failed.code }}
+  file.copy path.join([dir, "soft.txt"]) to=one else {{ out.print failed.code }}
+  out.print file.read(one)
+  file.copy a to=path.join([a, "b"]) else {{ out.print f"{{failed.code}}: {{failed.message}}" }}
+  file.copy a to=path.join([a, "deep", "b"]) else {{ out.print failed.code }}
+  file.copy a to=path.join([dir, "link", "b"]) else {{ out.print failed.code }}
+  file.copy path.join([dir, "link", "deep", ".."]) to=path.join([a, "b"]) else {{ out.print failed.code }}
+  file.copy a to="b" else {{ out.print failed.code }}
+  file.copy a to=path.join([dir, "ab"])
+  out.print file.read(path.join([dir, "ab", "in.txt"]))
+}}
+"#
+        ),
+    );
+    // The folder that the tool runs in is the one that is copied: a path without a
+    // folder before its name lies in it.
+    let ended = cotl()
+        .current_dir(scratch.0.join("a"))
+        .args(["run", &script])
+        .ended();
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        out(&ended),
+        format!(
+            "io: {folder}/one.txt is the file {folder}/one.txt itself\nio\nio\ntwelve bytes\n\
+             io: {folder}/a/b lies in {folder}/a, the folder that is copied\nio\nio\nio\nio\n\
+             x\n"
+        )
+    );
+    // Nothing was made in the folder, and a folder beside it whose name begins with
+    // its name is no part of it.
+    let mut held: Vec<_> = std::fs::read_dir(scratch.0.join("a"))
+        .expect("the folder is read")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    held.sort();
+    assert_eq!(held, ["deep", "in.txt"]);
+    assert_eq!(
+        std::fs::read_dir(scratch.0.join("a/deep"))
+            .expect("the folder is read")
+            .count(),
+        0
+    );
+    assert!(scratch.0.join("ab/deep").is_dir());
+}
+
+/// A file is not moved onto itself either. Of a file with two names the system leaves
+/// both and says that it is done, and the action said so as well.
+#[test]
+fn a_move_onto_itself_fails_and_changes_nothing() {
+    let scratch = Scratch::new("onto");
+    let folder = scratch.0.to_str().unwrap();
+    scratch.file("one.txt", "twelve bytes");
+    std::fs::hard_link(scratch.0.join("one.txt"), scratch.0.join("other.txt"))
+        .expect("a second name of the file");
+    let script = scratch.file(
+        "onto.cotl",
+        &format!(
+            r#"action main() {{
+  let one = path.join(["{folder}", "one.txt"])
+  let other = path.join(["{folder}", "other.txt"])
+  file.move one to=other else {{ out.print f"{{failed.code}}: {{failed.message}}" }}
+  file.move one to=one else {{ out.print failed.code }}
+  out.print f"{{file.read(one)}} {{file.read(other)}}"
+  file.move one to=path.join(["{folder}", "ONE.txt"])
+  out.print f"{{file.exists(one)}} {{file.read(path.join(["{folder}", "ONE.txt"]))}}"
+}}
+"#
+        ),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        out(&ended),
+        format!(
+            "io: {folder}/other.txt is the file {folder}/one.txt itself\nio\n\
+             twelve bytes twelve bytes\nfalse twelve bytes\n"
+        )
+    );
+}
+
+/// `file.copy` follows a link at `from`, to a folder as to a file, and copies a link in
+/// a folder as the link that it is. `file.move` moves the link.
+#[test]
+fn a_copy_follows_the_link_that_it_is_given_and_a_move_takes_it() {
+    assert!(RFC_0018.contains(
+        "`file.copy` follows a link at `from`, and copies the file or the folder that it leads \
+         to; `file.move` moves the link itself."
+    ));
+    let scratch = Scratch::new("links");
+    let folder = scratch.0.to_str().unwrap();
+    std::fs::create_dir(scratch.0.join("a")).expect("the folder is made");
+    scratch.file("a/in.txt", "x");
+    let link = |to: &str, at: &str| {
+        std::os::unix::fs::symlink(to, scratch.0.join(at)).expect("a link");
+    };
+    link("in.txt", "a/inner");
+    link("a", "to_folder");
+    link("a/in.txt", "to_file");
+    let script = scratch.file(
+        "links.cotl",
+        &format!(
+            r#"action main() {{
+  file.copy "{folder}/to_folder" to="{folder}/copied"
+  file.copy "{folder}/to_file" to="{folder}/copied.txt"
+  file.move "{folder}/to_folder" to="{folder}/moved"
+  file.move "{folder}/to_file" to="{folder}/moved.txt"
+}}
+"#
+        ),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let kind = |at: &str| {
+        let about = std::fs::symlink_metadata(scratch.0.join(at)).expect("it is there");
+        let kind = about.file_type();
+        (kind.is_dir(), kind.is_file(), kind.is_symlink())
+    };
+    assert_eq!(kind("copied"), (true, false, false));
+    assert_eq!(kind("copied/in.txt"), (false, true, false));
+    assert_eq!(kind("copied/inner"), (false, false, true));
+    assert_eq!(kind("copied.txt"), (false, true, false));
+    assert_eq!(kind("moved"), (false, false, true));
+    assert_eq!(kind("moved.txt"), (false, false, true));
+    assert!(scratch.0.join("a/in.txt").is_file());
 }
 
 #[test]
@@ -2660,38 +2802,39 @@ fn a_started_program_is_ended_with_the_run() {
         "| `proc.start [\"sleep\", \"100\"]`, then the end of the steps | 0, and `sleep` no longer runs |"
     ));
     let scratch = Scratch::new("started");
-    // Times that no other test sleeps for, so that the programs are told apart.
-    let ended = run(&scratch.script(r#"proc.start ["sleep", "98701"]"#), &[]);
+    let long = own_time(1);
+    let script = r#"proc.start ["sleep", "LONG"]"#.replace("LONG", &long);
+    let ended = run(&scratch.script(&script), &[]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
-    assert_eq!(running("sleep 98701"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     // Whatever it started is ended with it: its group is sent the signal.
     assert!(RFC_0018.contains(
         "| `proc.start [\"sh\", \"-c\", \"sleep 100 & wait\"]`, then the end of the steps | 0, and neither `sh` nor `sleep` runs |"
     ));
-    let ended = run(
-        &scratch.script(r#"proc.start ["sh", "-c", "sleep 98702 & wait"]"#),
-        &[],
-    );
+    let long = own_time(2);
+    let script = r#"proc.start ["sh", "-c", "sleep LONG & wait"]"#.replace("LONG", &long);
+    let ended = run(&scratch.script(&script), &[]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
-    assert_eq!(running("sleep 98702"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 
     // Also what a program left in its group when it ended itself, and also when the
     // run has failed. What was started with `stay` runs on: it is given no output of
     // the script here, which it would hold open for as long as it runs.
-    let script = scratch.script(
-        "proc.start [\"sh\", \"-c\", \"sleep 98703 &\"] as launcher\n  \
+    let (left, stays, started) = (own_time(3), own_time(4), own_time(5));
+    let script = scratch.script(&format!(
+        "proc.start [\"sh\", \"-c\", \"sleep {left} &\"] as launcher\n  \
          proc.wait launcher as ended\n  \
          out.print json.text(ended)\n  \
-         proc.start [\"sleep\", \"98704\"] stay=true output=\"drop\" errors=\"drop\"\n  \
-         proc.start [\"sleep\", \"98705\"]\n  \
-         fail \"no\"",
-    );
+         proc.start [\"sleep\", \"{stays}\"] stay=true output=\"drop\" errors=\"drop\"\n  \
+         proc.start [\"sleep\", \"{started}\"]\n  \
+         fail \"no\""
+    ));
     let ended = run(&script, &[]);
     assert_eq!(ended.status.code(), Some(1));
     assert_eq!(out(&ended), "{\"exit_status\": 0}\n");
-    assert_eq!(running("sleep 9870[35]"), "");
-    let stays = running("sleep 98704");
+    assert_eq!(running(&format!("sleep ({left}|{started})")), "");
+    let stays = running(&format!("sleep {stays}"));
     assert_eq!(stays.lines().count(), 1, "{stays}");
     // The number stands first on the line, and on macOS alone on it.
     let pid = stays.split_whitespace().next().unwrap();
@@ -2701,23 +2844,25 @@ fn a_started_program_is_ended_with_the_run() {
 #[test]
 fn a_started_program_is_ended_when_a_signal_ends_the_run() {
     let scratch = Scratch::new("started-int");
-    let script = scratch.script(
-        "proc.start [\"sh\", \"-c\", \"sleep 98706 & wait\"] as server\n  \
-         proc.wait server",
-    );
+    let long = own_time(6);
+    let script = scratch.script(&format!(
+        "proc.start [\"sh\", \"-c\", \"sleep {long} & wait\"] as server\n  \
+         proc.wait server"
+    ));
     let (ended, took) = signalled(&script, "INT", Duration::from_millis(400));
     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
     assert_eq!(err(&ended), "");
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running("sleep 98706"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 #[test]
 fn a_started_program_is_waited_for_and_stopped() {
     let scratch = Scratch::new("stop");
+    let (sleeper, stubborn, both) = (own_time(7), own_time(8), own_time(9));
     let script = scratch.file(
         "stop.cotl",
-        r#"action main() {
+        &r#"action main() {
   proc.start ["sh", "-c", "exit 3"] as three
   proc.wait three else { out.print f"{failed.code} {json.text(failed.result)}" }
   proc.wait three ok=[3] as ended
@@ -2725,7 +2870,7 @@ fn a_started_program_is_waited_for_and_stopped() {
   proc.stop three as stopped
   out.print json.text(stopped)
 
-  proc.start ["sleep", "98707"] as sleeper
+  proc.start ["sleep", "SLEEPER"] as sleeper
   proc.wait sleeper within=100ms else { out.print f"{failed.code}: {failed.message}" }
   proc.stop sleeper signal="INT" as stopped
   out.print json.text(stopped)
@@ -2734,13 +2879,13 @@ fn a_started_program_is_waited_for_and_stopped() {
   proc.wait sleeper else { out.print f"{failed.code} {json.text(failed.result)}" }
 
   # One that does not end at TERM is sent KILL after `within`, with its group.
-  proc.start ["sh", "-c", "trap '' TERM; echo ready; sleep 98708 & wait"] output="read" as stubborn
+  proc.start ["sh", "-c", "trap '' TERM; echo ready; sleep STUBBORN & wait"] output="read" as stubborn
   for line in proc.lines(stubborn) take 1 { out.print line }
   proc.stop stubborn within=300ms as killed
   out.print json.text(killed)
 
   # With a `pipe`, the status is that of the last, and the group is all of them.
-  proc.start ["sh", "-c", "sleep 98709; exit 4"] pipe=[["sh", "-c", "cat; exit 5"]] as both
+  proc.start ["sh", "-c", "sleep BOTH; exit 4"] pipe=[["sh", "-c", "cat; exit 5"]] as both
   proc.stop both as stopped
   out.print json.text(stopped)
 
@@ -2748,7 +2893,10 @@ fn a_started_program_is_waited_for_and_stopped() {
   proc.wait {pid: three.pid + 100000000} else { out.print failed.code }
   proc.stop three signal="NONE" else { out.print failed.code }
 }
-"#,
+"#
+        .replace("SLEEPER", &sleeper)
+        .replace("STUBBORN", &stubborn)
+        .replace("BOTH", &both),
     );
     let began = Instant::now();
     let ended = run(&script, &[]);
@@ -2765,7 +2913,63 @@ fn a_started_program_is_waited_for_and_stopped() {
     );
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert!(began.elapsed() < Duration::from_secs(4));
-    assert_eq!(running("sleep 9870[789]"), "");
+    assert_eq!(running(&format!("sleep ({sleeper}|{stubborn}|{both})")), "");
+}
+
+/// A program of a `pipe` that left the group of its start is not reached by a signal
+/// to the group. The host holds its number, and ends it by that.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_that_left_its_group_is_ended_by_its_own_number() {
+    let scratch = Scratch::new("left-the-group");
+    // `setsid` makes the second program the leader of a group of its own, and the
+    // program says so before the script goes on: a signal that came before it left
+    // would end it with its group. A host that waits for it without an end of its
+    // own is done when the program has slept, so this test ends in either case.
+    let script = scratch.file(
+        "stop.cotl",
+        r#"action main() {
+  proc.start ["sleep", "61.98720"] pipe=[["setsid", "sh", "-c", "echo left; exec sleep 61.98721"]] output="read" as both
+  for line in proc.lines(both) take 1 { out.print line }
+  proc.stop both within=300ms as stopped
+  out.print json.text(stopped)
+}
+"#,
+    );
+    let began = Instant::now();
+    let ended = run(&script, &[]);
+    assert_eq!(
+        out(&ended),
+        "left\n{\"signal\": \"KILL\"}\n",
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        began.elapsed()
+    );
+
+    // The same at the end of a run, which ends what it started: TERM, and KILL
+    // after five seconds.
+    let script = scratch.file(
+        "end.cotl",
+        r#"action main() {
+  proc.start ["sleep", "61.98722"] pipe=[["setsid", "sh", "-c", "echo left; exec sleep 61.98723"]] output="read" as both
+  for line in proc.lines(both) take 1 { out.print line }
+}
+"#,
+    );
+    let began = Instant::now();
+    let ended = run(&script, &[]);
+    assert_eq!(out(&ended), "left\n", "{}", err(&ended));
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert!(
+        began.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        began.elapsed()
+    );
 }
 
 #[test]
@@ -2774,14 +2978,16 @@ fn the_lines_of_a_started_program_are_taken_as_they_come() {
         "| `proc.start [\"yes\"] output=\"read\" as y`, then `for line in proc.lines(y) take 2 { out.print line }` | 0, with two lines `y`, and `yes` no longer runs |"
     ));
     let scratch = Scratch::new("yes-lines");
+    let word = format!("y{}", own_time(10));
     let script = scratch.script(
-        "proc.start [\"yes\", \"y98710\"] output=\"read\" as y\n  \
-         for line in proc.lines(y) take 2 { out.print line }",
+        &"proc.start [\"yes\", \"WORD\"] output=\"read\" as y\n  \
+          for line in proc.lines(y) take 2 { out.print line }"
+            .replace("WORD", &word),
     );
     let ended = run(&script, &[]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
-    assert_eq!(out(&ended), "y98710\ny98710\n");
-    assert_eq!(running("yes y98710"), "");
+    assert_eq!(out(&ended), format!("{word}\n{word}\n"));
+    assert_eq!(running(&format!("yes {word}")), "");
 
     // The build of the specification: the lines of both streams in the order of
     // writing, the status from `proc.wait`, and the failure of the script.
@@ -2811,10 +3017,11 @@ fn the_lines_of_a_started_program_are_taken_as_they_come() {
     // A second `for` goes on where the first left; a line comes when it is written
     // and not when the program ends; after `proc.wait` or `proc.stop` there is none;
     // and a program that the run does not read has no lines.
+    let long = own_time(11);
     let script = scratch.file(
         "lines.cotl",
-        r#"action main() {
-  proc.start ["sh", "-c", "echo a; echo b; echo c; sleep 98711"] output="read" as p
+        &r#"action main() {
+  proc.start ["sh", "-c", "echo a; echo b; echo c; sleep LONG"] output="read" as p
   for line in proc.lines(p) take 1 { out.print line }
   for line in proc.lines(p) take 2 { out.print f"then {line}" }
   proc.stop p
@@ -2838,7 +3045,8 @@ fn the_lines_of_a_started_program_are_taken_as_they_come() {
 action _lines(program: record) {
   for line in proc.lines(program) { out.print line }
 }
-"#,
+"#
+        .replace("LONG", &long),
     );
     let ended = run(&script, &[]);
     assert_eq!(
@@ -2853,7 +3061,7 @@ action _lines(program: record) {
         err(&ended)
     );
     assert_eq!(ended.status.code(), Some(1));
-    assert_eq!(running("sleep 98711"), "");
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -2868,10 +3076,9 @@ fn the_lines_of_a_file_and_of_the_standard_input_are_taken_one_at_a_time() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .started();
         tool.stdin.take().unwrap().write_all(input).unwrap();
-        tool.wait_with_output().unwrap()
+        tool.ended()
     };
     let script = scratch.script("for line in script.lines { out.print line }");
     let ended = with_input(&script, b"a\nb\n");
@@ -2879,6 +3086,16 @@ fn the_lines_of_a_file_and_of_the_standard_input_are_taken_one_at_a_time() {
         (ended.status.code(), out(&ended)),
         (Some(0), "a\nb\n".into())
     );
+
+    // A function of a file that is used is no fact, whatever name the file has here:
+    // the loop goes through the list that it gives.
+    scratch.file("mine.cotl", "fn lines(path) = [path, \"of mine\"]\n");
+    let script = scratch.file(
+        "names.cotl",
+        "use \"mine.cotl\" as file\naction main() {\n  for line in file.lines(\"a\") { out.print line }\n}\n",
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(out(&ended), "a\nof mine\n", "{}", err(&ended));
 
     // The text of the input is what the lines left, and after it there is no line.
     let script = scratch.script(
@@ -2957,8 +3174,7 @@ fn a_signal_ends_a_run_that_waits_for_a_line_or_never_waits() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .started();
         let held_open = tool.stdin.take().unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let sent = Command::new("kill")
@@ -2966,7 +3182,7 @@ fn a_signal_ends_a_run_that_waits_for_a_line_or_never_waits() {
             .status()
             .unwrap();
         assert!(sent.success());
-        let ended = tool.wait_with_output().unwrap();
+        let ended = tool.ended();
         drop(held_open);
         assert_eq!(ended.status.code(), Some(130), "{reads}: {}", err(&ended));
         assert_eq!(
@@ -3000,14 +3216,13 @@ fn a_program_of_uses_side_by_side_has_no_standard_input() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .started();
         tool.stdin
             .take()
             .unwrap()
             .write_all(b"the input\n")
             .unwrap();
-        tool.wait_with_output().unwrap()
+        tool.ended()
     };
     let ended = with_input(&scratch.script(r#"proc.run ["cat"]"#));
     assert_eq!(
@@ -3053,4 +3268,36 @@ fn started_programs_that_have_ended_are_held_up_to_a_number() {
     let ended = run(&script, &[]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(out(&ended), "64\n0 0\n", "{}", err(&ended));
+}
+
+/// `file.stat` tells of a link itself, and with `follow` of what it leads to at last.
+#[test]
+fn what_a_link_leads_to_is_told_where_it_is_followed() {
+    let scratch = Scratch::new("follow");
+    let folder = scratch.0.to_str().unwrap();
+    std::fs::create_dir(scratch.0.join("d")).unwrap();
+    std::fs::write(scratch.0.join("d/f"), "four").unwrap();
+    for (to, name) in [
+        ("d", "to-d"),
+        ("to-d/f", "to-f"),
+        ("to-f", "again"),
+        ("nowhere", "lost"),
+    ] {
+        std::os::unix::fs::symlink(to, scratch.0.join(name)).unwrap();
+    }
+    let script = scratch.script(&format!(
+        "for name in [\"to-d\", \"to-f\", \"again\", \"lost\", \"d/f\", \"none\"] {{\n    \
+           let path = \"{folder}/\" + name\n    \
+           let own = file.stat(path)\n    \
+           let led = file.stat(path, follow=true)\n    \
+           out.print f\"{{name}} {{if own == none then \"-\" else own.kind}} {{if led == none then \"-\" else led.kind}}\"\n  \
+         }}\n  \
+         out.print f\"{{file.stat(\"{folder}/again\", true).size}}\""
+    ));
+    let ended = cotl().args(["run", &script]).ended();
+    assert_eq!(err(&ended), "");
+    assert_eq!(
+        out(&ended),
+        "to-d link dir\nto-f link file\nagain link file\nlost link -\nd/f file file\nnone - -\n4\n"
+    );
 }

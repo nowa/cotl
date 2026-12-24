@@ -16,6 +16,7 @@
 //! as the standard library has the two: a character that is written, and a class that
 //! holds it, take the same characters of a text.
 
+use std::fmt;
 use std::rc::Rc;
 
 use crate::failure::{Fallible, Work};
@@ -39,6 +40,16 @@ pub struct PatternError {
     /// How what was meant is written, where the reader knows what was meant.
     pub hint: Option<&'static str>,
 }
+
+/// What is wrong and the byte at which it is, as `this `)` closes no `(` (at byte
+/// 4)`. The hint is not written.
+impl fmt::Display for PatternError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} (at byte {})", self.message, self.at)
+    }
+}
+
+impl std::error::Error for PatternError {}
 
 /// What other syntaxes of patterns have and this one has not, because a pattern is
 /// matched in one pass over the text: each is told with the way to write it.

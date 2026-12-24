@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 
 pub use crate::json::Json;
 use crate::pack::{
-    Action, Answer, Combine, Event, Fact, Kinds, Limits, Pack, Place, Schema, Written,
+    Action, Answer, Combine, Effects, Event, Fact, Kinds, Limits, Pack, Place, Schema, Written,
 };
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
@@ -115,7 +115,7 @@ fn json_code(value: &Json) -> String {
 
 fn schema_code(of: &Schema) -> String {
     format!(
-        "{HERE}::schema({}u8, {}, {}, {}, {}, {}, {}, {})",
+        "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {})",
         of.kinds.bits(),
         list_code(&of.properties, |(name, of)| format!(
             "({}, {})",
@@ -131,6 +131,17 @@ fn schema_code(of: &Schema) -> String {
     )
 }
 
+fn effects_code(of: &Effects) -> String {
+    format!(
+        "{HERE}::effects({}, {})",
+        texts_code(&of.every),
+        list_code(&of.with, |(at, words)| format!(
+            "({at}u32, {})",
+            texts_code(words)
+        )),
+    )
+}
+
 fn fact_code(of: &Fact) -> String {
     format!(
         "{HERE}::fact({}, {}, {}, {}, {}, {}, {})",
@@ -138,7 +149,7 @@ fn fact_code(of: &Fact) -> String {
         text_code(&of.description),
         schema_code(&of.kind),
         option_code(of.params.as_ref(), schema_code),
-        texts_code(&of.effect),
+        effects_code(&of.effect),
         of.stream,
         of.of_run,
     )
@@ -152,7 +163,7 @@ fn action_code(of: &Action) -> String {
         schema_code(&of.params),
         option_code(of.main.as_deref(), text_code),
         schema_code(&of.gives),
-        texts_code(&of.effect),
+        effects_code(&of.effect),
         of.of_run,
     )
 }
@@ -239,6 +250,13 @@ pub fn pack(
     }
 }
 
+/// What a use of a fact or of an action does: what every use does, and what one with an
+/// argument does, by the place of its parameter.
+#[inline(always)]
+pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>) -> Effects {
+    Effects { every, with }
+}
+
 /// A fact.
 #[inline(always)]
 pub fn fact(
@@ -246,7 +264,7 @@ pub fn fact(
     description: String,
     kind: Schema,
     params: Option<Schema>,
-    effect: Vec<String>,
+    effect: Effects,
     stream: bool,
     of_run: bool,
 ) -> Fact {
@@ -269,7 +287,7 @@ pub fn action(
     params: Schema,
     main: Option<String>,
     gives: Schema,
-    effect: Vec<String>,
+    effect: Effects,
     of_run: bool,
 ) -> Action {
     Action {
@@ -318,7 +336,7 @@ pub fn answer(name: String, params: Schema, main: Option<String>) -> Answer {
 )]
 #[inline(always)]
 pub fn schema(
-    kinds: u8,
+    kinds: u16,
     properties: Vec<(String, Schema)>,
     required: Vec<String>,
     closed: bool,

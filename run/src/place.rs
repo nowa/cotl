@@ -6,9 +6,11 @@
 //! two says and the other leaves out holds. Where both speak they say the same, or the
 //! file is not read: neither wins over the other.
 
+use std::error::Error;
+use std::fmt;
 use std::path::Path;
 
-use cotl_core::{Code, Finding, Part, Said, SaidPlace};
+use cotl_core::{Code, DataError, Finding, Part, Said, SaidPlace};
 
 /// The name by which a line names the place of `cotl run`.
 pub const OF_RUN: &str = "run";
@@ -40,6 +42,64 @@ impl Told {
     /// Whether nothing was told.
     pub fn is_nothing(&self) -> bool {
         self.place.is_none() && self.packs.is_empty() && self.lines.is_none()
+    }
+}
+
+/// Why a place that is written is none that a host of this crate reads a file at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PlaceError {
+    /// The text is no place, or the place does not go with the packs of the host.
+    /// The error says of itself where in the data that is.
+    Data(DataError),
+    /// The place has more than the place `run`: each thing that it has more, in a
+    /// few words.
+    MoreThanRun(Vec<String>),
+    /// The place has more than a place of `cotl serve` may have: each such thing,
+    /// in a few words.
+    MoreThanServe(Vec<String>),
+    /// The place keeps, and that is all that it has more: the host was given no
+    /// folder to keep in.
+    Keeps,
+}
+
+impl fmt::Display for PlaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Data(error) => error.fmt(f),
+            Self::MoreThanRun(more) => {
+                write!(
+                    f,
+                    "the place has more than the place `run`: {}",
+                    more.join("; ")
+                )
+            }
+            Self::MoreThanServe(more) => write!(
+                f,
+                "the place has more than the place `serve` may have: {}",
+                more.join("; ")
+            ),
+            Self::Keeps => f.write_str(
+                "the place keeps, and `cotl serve` keeps where it is given a folder: --state FOLDER",
+            ),
+        }
+    }
+}
+
+impl Error for PlaceError {
+    /// What the error of the data has under it: that error itself is what this one
+    /// says, and is not said twice.
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Data(error) => error.source(),
+            Self::MoreThanRun(_) | Self::MoreThanServe(_) | Self::Keeps => None,
+        }
+    }
+}
+
+impl From<DataError> for PlaceError {
+    fn from(error: DataError) -> Self {
+        Self::Data(error)
     }
 }
 
@@ -194,6 +254,23 @@ mod tests {
             packs: packs.iter().map(|path| (*path).to_owned()).collect(),
             lines: lines.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn an_error_of_a_place_says_each_thing_that_the_place_has_more() {
+        let more = || vec!["it keeps".to_owned(), "it mounts `proc.run`".to_owned()];
+        assert_eq!(
+            PlaceError::MoreThanRun(more()).to_string(),
+            "the place has more than the place `run`: it keeps; it mounts `proc.run`"
+        );
+        assert_eq!(
+            PlaceError::MoreThanServe(more()).to_string(),
+            "the place has more than the place `serve` may have: it keeps; it mounts `proc.run`"
+        );
+        assert_eq!(
+            PlaceError::Keeps.to_string(),
+            "the place keeps, and `cotl serve` keeps where it is given a folder: --state FOLDER"
+        );
     }
 
     #[test]

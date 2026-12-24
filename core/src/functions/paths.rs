@@ -44,7 +44,7 @@ fn parent_of(path: &str) -> &str {
 /// The path of a function, counted as gone through.
 fn path<'a>(given: &Given<'a>, at: usize, work: &mut Work) -> Fallible<&'a Text> {
     let path = given.text(at)?;
-    work.through_text(path.bytes())?;
+    work.through_text(path.len())?;
     Ok(path)
 }
 
@@ -87,7 +87,7 @@ pub(super) fn join(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible
         let Value::Text(part) = part else {
             return Err(given.wrong(0, "a path, or a list of paths"));
         };
-        work.through_text(part.bytes())?;
+        work.through_text(part.len())?;
         if part.as_str().starts_with('/') {
             joined.clear();
         } else if !joined.is_empty() && !joined.ends_with('/') && !part.is_empty() {

@@ -18,8 +18,9 @@ use super::code::{
     ENDS_B, ENDS_C, ENDS_D, Entry, Ins, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
 };
 use crate::fits;
+use crate::flow;
 use crate::form::{At, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
-use crate::kinds::{self, Known};
+use crate::kinds::Known;
 use crate::tree::{Operator, Quantity};
 use crate::value::Value;
 
@@ -34,17 +35,19 @@ const MOST_OWED: u32 = u16::MAX as u32;
 const DEEPEST_CONDITION: u32 = 16;
 
 /// What goes through a list, for the failure of what is no list.
-pub(crate) const WHATS: [&str; 5] = [
+pub(crate) const WHATS: [&str; 6] = [
     "a `for`",
     "a search",
     "a list that is built",
     "`re.replace`",
     "a call for each element",
+    "a record that is built",
 ];
 const WHAT_FOR: u32 = 0;
 const WHAT_SEARCH: u32 = 1;
 const WHAT_BUILD: u32 = 2;
 const WHAT_REPLACE: u32 = 3;
+const WHAT_BUILD_RECORD: u32 = 5;
 
 /// Whether what is known of a value puts it into the file of plain numbers.
 pub(crate) fn is_plain(known: Known) -> bool {
@@ -301,7 +304,7 @@ fn reaches(form: &Form) -> Vec<bool> {
     let mut parts = Vec::new();
     for (at, node) in form.nodes.iter().enumerate() {
         parts.clear();
-        kinds::parts(node, &mut parts);
+        flow::parts(node, &mut parts);
         reaches[at] = matches!(node, Node::CallFile { .. })
             || parts
                 .iter()
@@ -1360,23 +1363,7 @@ impl<'a> Maker<'a> {
                 ins.a = record;
                 self.emit(ins);
                 for (key, value) in fields {
-                    let step = self.mark();
-                    let key = match key {
-                        FieldKey::Name(name) => self.constant(&Value::Text(name.clone())),
-                        FieldKey::Computed(key) => {
-                            let key = self.operand(*key);
-                            let mut ins = Ins::new(Op::KeyText);
-                            ins.b = key.at;
-                            self.emit(ins);
-                            self.steady(key, *value)
-                        }
-                    };
-                    let value = self.operand(*value);
-                    let mut ins = Ins::new(Op::RecordSet);
-                    (ins.a, ins.b, ins.c) = (record, key.at, value.at);
-                    ins.ends = (u8::from(key.temp) * ENDS_B) | (u8::from(value.temp) * ENDS_C);
-                    self.emit(ins);
-                    self.release(step);
+                    self.field(record, key, *value);
                 }
                 let record = Val {
                     at: record,
@@ -1430,16 +1417,10 @@ impl<'a> Maker<'a> {
                 self.owe += 1;
                 self.search(*quantity, *slot, *list, *filter, &mut into)
             }
-            Node::Build {
-                value,
-                slot,
-                list,
-                filter,
-                take,
-            } => {
+            build @ Node::Build { .. } => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
-                self.build(*value, *slot, *list, *filter, *take, v);
+                self.build(build, v);
                 val(v, self)
             }
             Node::Call { function, args, by } => {
@@ -1909,16 +1890,42 @@ impl<'a> Maker<'a> {
         cur
     }
 
-    /// `[v for x in xs where c take n]`
-    fn build(
-        &mut self,
-        value: At,
-        slot: u32,
-        list: At,
-        filter: Option<At>,
-        take: Option<At>,
-        into: u32,
-    ) {
+    /// A field of a record that is put together: its name, which is a text, and its
+    /// value.
+    fn field(&mut self, record: u32, key: &FieldKey, value: At) {
+        let step = self.mark();
+        let key = match key {
+            FieldKey::Name(name) => self.constant(&Value::Text(name.clone())),
+            FieldKey::Computed(key) => {
+                let key = self.operand(*key);
+                let mut ins = Ins::new(Op::KeyText);
+                ins.b = key.at;
+                self.emit(ins);
+                self.steady(key, value)
+            }
+        };
+        let value = self.operand(value);
+        let mut ins = Ins::new(Op::RecordSet);
+        (ins.a, ins.b, ins.c) = (record, key.at, value.at);
+        ins.ends = (u8::from(key.temp) * ENDS_B) | (u8::from(value.temp) * ENDS_C);
+        self.emit(ins);
+        self.release(step);
+    }
+
+    /// `[v for x in xs where c take n]` and `{(k): v for x in xs where c take n}`,
+    /// into a place.
+    fn build(&mut self, build: &Node, into: u32) {
+        let &Node::Build {
+            key,
+            value,
+            slot,
+            list,
+            filter,
+            take,
+        } = build
+        else {
+            return;
+        };
         let held = self.val_temp();
         self.value_into(list, held);
         // The number of `take` is looked at before the list is.
@@ -1926,9 +1933,18 @@ impl<'a> Maker<'a> {
             let take = self.operand(take);
             self.take_int(take)
         });
-        let index = self.list_check(held, WHAT_BUILD);
+        let what = if key.is_some() {
+            WHAT_BUILD_RECORD
+        } else {
+            WHAT_BUILD
+        };
+        let index = self.list_check(held, what);
         let built = self.val_temp();
-        let mut ins = Ins::new(Op::List);
+        let mut ins = Ins::new(if key.is_some() {
+            Op::RecordNew
+        } else {
+            Op::List
+        });
         (ins.a, ins.b, ins.c) = (built, built, 0);
         self.emit(ins);
         let taken = take.map(|_| {
@@ -1948,16 +1964,22 @@ impl<'a> Maker<'a> {
         if let Some(filter) = filter {
             self.cond(filter, head, false, 0);
         }
-        let mut ins = Ins::new(Op::ListRoom);
-        ins.a = built;
-        self.emit(ins);
-        let step = self.mark();
-        let element = self.operand(value);
-        let mut ins = Ins::new(Op::ListPush);
-        (ins.a, ins.b) = (built, element.at);
-        ins.ends = u8::from(element.temp) * ENDS_B;
-        self.emit(ins);
-        self.release(step);
+        if let Some(key) = key {
+            // The record always has room: it gets no more fields than the list has
+            // elements, and a list is never longer than a record may be.
+            self.field(built, &FieldKey::Computed(key), value);
+        } else {
+            let mut ins = Ins::new(Op::ListRoom);
+            ins.a = built;
+            self.emit(ins);
+            let step = self.mark();
+            let element = self.operand(value);
+            let mut ins = Ins::new(Op::ListPush);
+            (ins.a, ins.b) = (built, element.at);
+            ins.ends = u8::from(element.temp) * ENDS_B;
+            self.emit(ins);
+            self.release(step);
+        }
         if let Some(taken) = taken {
             let mut ins = Ins::new(Op::IntAddI);
             (ins.a, ins.b, ins.c) = (taken, taken, 1);

@@ -21,6 +21,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Where the files are on no disk, the text has its colours from its grammar. The server is told of files and of documents that are not saved yet, and of no other."
     }
   },
   "contributes": {
@@ -44,6 +48,12 @@
         "path": "./syntaxes/cotl.tmLanguage.json"
       }
     ],
+    "configurationDefaults": {
+      "[cotl]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    },
     "configuration": {
       "title": "cotl",
       "properties": {

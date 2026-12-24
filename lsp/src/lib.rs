@@ -8,6 +8,7 @@
 //! test hands over texts that it holds.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod answers;
 mod json;

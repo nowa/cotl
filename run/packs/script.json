@@ -18,6 +18,11 @@
       "type": {"type": "string"}
     },
     {
+      "name": "script.tool",
+      "description": "The path of the program that runs the script, which is cotl, as it was when the run began: [script.tool, \"run\", PATH] starts another script with it.",
+      "type": {"type": "string"}
+    },
+    {
       "name": "script.os",
       "description": "The system that the script runs on.",
       "type": {"enum": ["linux", "macos"]}

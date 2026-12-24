@@ -1,5 +1,5 @@
 //! Writes files that are made from the grammar into a folder: what the grammars for
-//! editors are given to read (`cotl/editors/check.py`).
+//! editors are given to read (`editors/check.py`).
 //!
 //! ```text
 //! cargo run -p cotl-made --example files -- COUNT FOLDER

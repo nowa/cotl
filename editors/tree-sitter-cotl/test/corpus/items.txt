@@ -8,7 +8,7 @@ place run
 
 (file
   (place
-    (word)))
+    place: (word)))
 
 ==================
 The place of a host of rules
@@ -20,13 +20,13 @@ place serve pack "hooks.json" pack "more.json" lines agent.said
 
 (file
   (place
-    (word)
+    place: (word)
     (pack
-      (text))
+      file: (text))
     (pack
-      (text))
+      file: (text))
     (lines
-      (name
+      events: (name
         (word)
         (word)))))
 
@@ -40,9 +40,9 @@ place "desk.json" lines line
 
 (file
   (place
-    (text)
+    place: (text)
     (lines
-      (name
+      events: (name
         (word)))))
 
 ==================
@@ -59,17 +59,17 @@ keep seen = {}
 
 (file
   (use
-    (text)
-    (word))
+    file: (text)
+    name: (word))
   (use
-    (text)
-    (word))
+    file: (text)
+    name: (word))
   (let
-    (word)
-    (number))
+    name: (word)
+    value: (number))
   (keep
-    (word)
-    (record)))
+    name: (word)
+    value: (record)))
 
 ==================
 Functions
@@ -90,76 +90,76 @@ fn none_at_all() = none
 
 (file
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)))
-    (product
-      (name
+        name: (word)))
+    value: (product
+      left: (name
         (word))
-      (number)))
+      right: (number)))
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)
-        (type))
+        name: (word)
+        type: (type))
       (parameter
-        (word)
-        (type)
-        (number))
+        name: (word)
+        type: (type)
+        value: (number))
       (parameter
-        (word)
-        (type)
-        (number)))
+        name: (word)
+        type: (type)
+        value: (number)))
     (let
-      (word)
-      (conditional
-        (test
-          (name
+      name: (word)
+      value: (conditional
+        test: (test
+          left: (name
             (word))
-          (name
+          right: (name
             (word)))
-        (name
+        then: (name
           (word))
-        (name
+        else: (name
           (word))))
-    (conditional
-      (test
-        (name
+    value: (conditional
+      test: (test
+        left: (name
           (word))
-        (name
+        right: (name
           (word)))
-      (name
+      then: (name
         (word))
-      (name
+      else: (name
         (word))))
   (function
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)
-        (type)))
-    (block
+        name: (word)
+        type: (type)))
+    steps: (block
       (let
-        (word)
-        (number))
+        name: (word)
+        value: (number))
       (for
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
-        (block
+        steps: (block
           (set
-            (word)
-            (name
+            name: (word)
+            value: (name
               (word)))))
       (return
         (name
           (word)))))
   (function
-    (word)
+    name: (word)
     (parameters)
-    (none)))
+    value: (none)))
 
 ==================
 Actions
@@ -174,32 +174,32 @@ action greet(name: text = "world", loud: bool = false, kind: "a" | "b" = "a") {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block))
+    steps: (block))
   (action
-    (word)
+    name: (word)
     (parameters
       (parameter
-        (word)
-        (type)
-        (text))
+        name: (word)
+        type: (type)
+        value: (text))
       (parameter
-        (word)
-        (type)
-        (false))
+        name: (word)
+        type: (type)
+        value: (false))
       (parameter
-        (word)
-        (type
+        name: (word)
+        type: (type
           (text)
           (text))
-        (text)))
-    (block
+        value: (text)))
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text_with_values
+        value: (text_with_values
           (value_in_text
             (name
               (word))))))))
@@ -227,108 +227,108 @@ on line
 (file
   (rule
     (trigger
-      (name
+      event: (name
         (word))
-      (text))
-    (block
+      asked: (text))
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word))
-      (duration))
+      asked: (duration))
     (trigger
-      (name
+      event: (name
         (word))
-      (duration))
-    (block
+      asked: (duration))
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)
         (word)))
     (trigger
-      (name
+      event: (name
         (word)))
-    (test
-      (name
+    when: (test
+      left: (name
         (word)
         (word))
-      (text))
-    (record
+      right: (text))
+    answer: (record
       (field
-        (word)
-        (text))))
+        key: (word)
+        value: (text))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
     (held
       (duration))
     (every
       (duration))
     (mode)
-    (test
-      (name
+    when: (test
+      left: (name
         (word)
         (word))
-      (number))
-    (block
+      right: (number))
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
     (mode)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
     (mode)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
     (mode
       (number))
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
     (mode
       (number))
-    (true)
-    (block
+    when: (true)
+    steps: (block
       (call
-        (name
+        action: (name
           (word)))))
   (rule
     (trigger
-      (name
+      event: (name
         (word)))
-    (name
+    when: (name
       (word)
       (word))
-    (none)))
+    answer: (none)))
 
 ==================
 Examples
@@ -343,24 +343,24 @@ example clamp(2)
 
 (file
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (number))
-    (number))
+    gives: (number))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (text))
-    (record
+    given: (record
       (field
-        (word)
-        (text)))
-    (none))
+        key: (word)
+        value: (text)))
+    gives: (none))
   (example
-    (function_call
-      (name
+    value: (function_call
+      function: (name
         (word))
       (number))
-    (number)))
+    gives: (number)))

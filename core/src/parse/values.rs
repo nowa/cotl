@@ -5,8 +5,8 @@ use crate::finding::{Code, Found};
 use crate::span::Span;
 use crate::token::{Kind, Mark, UNITS};
 use crate::tree::{
-    Argument, Body, Build, Compare, Field, Given, Key, Operator, Place, Quantity, Search, TextPart,
-    Value, ValueKind, Word,
+    Argument, Body, Build, Compare, Field, Given, Key, Name, Operator, Place, Quantity, Search,
+    TextPart, Value, ValueKind, Word,
 };
 use crate::value::{Duration, Num};
 
@@ -441,11 +441,12 @@ impl Parser<'_> {
         })
     }
 
-    /// The places after the name of a `set`: `set a.b[k] = v`.
+    /// The places after the name of a `set`: `set a.b[k] = v`. A dot stands on the line
+    /// of what it follows, as in a value: a name is written on one line.
     pub(super) fn set_places(&mut self) -> Read<Vec<Place>> {
         let mut places = Vec::new();
         loop {
-            if self.is_mark(0, Mark::Dot) {
+            if self.is_mark(0, Mark::Dot) && self.here() {
                 self.bump();
                 places.push(Place::Field(self.word_after_dot()?));
             } else if self.is_mark(0, Mark::SquareOpen) {
@@ -715,23 +716,7 @@ impl Parser<'_> {
         }
         let first = self.value()?;
         if self.is_word(0, "for") {
-            self.bump();
-            let name = self.word("the name of an element")?;
-            self.keyword("in")?;
-            let list = self.value()?;
-            let filter = self.filter()?;
-            let take = if self.is_word(0, "take") {
-                Some(self.after_word()?)
-            } else {
-                None
-            };
-            return Ok(ValueKind::Build(Box::new(Build {
-                value: first,
-                name,
-                list,
-                filter,
-                take,
-            })));
+            return Ok(ValueKind::Build(Box::new(self.built(None, first)?)));
         }
         let mut all = vec![first];
         while self.is_mark(0, Mark::Comma) {
@@ -743,6 +728,36 @@ impl Parser<'_> {
             all.push(self.value()?);
         }
         Ok(ValueKind::List(all))
+    }
+
+    /// `for NAME in LIST where VALUE take VALUE`, after what is built for each element:
+    /// a value, and before it the name of its field where a record is built.
+    fn built(&mut self, key: Option<Value>, value: Value) -> Read<Build> {
+        self.bump();
+        let name = self.word("the name of an element")?;
+        self.keyword("in")?;
+        let list = self.value()?;
+        let filter = self.filter()?;
+        let take = if self.is_word(0, "take") {
+            Some(self.after_word()?)
+        } else {
+            None
+        };
+        if self.is_word(0, "for") {
+            let span = self.peek().span;
+            let what = if key.is_some() { "record" } else { "list" };
+            return self.stop(Found::syntax(span, format!("a second `for` in a {what}")).hint(
+                format!("a {what} that is made goes through one list; the pairs of two are `flat([[[x, y] for y in b] for x in a])`"),
+            ));
+        }
+        Ok(Build {
+            key,
+            value,
+            name,
+            list,
+            filter,
+            take,
+        })
     }
 
     /// The `where` of a list that is gone through, with its value. An `if` in its
@@ -773,18 +788,110 @@ impl Parser<'_> {
         self.value()
     }
 
-    /// `"{" [ field { "," field } ] "}"`: a record.
+    /// `"{" … "}"`: a written record, or one that is built with `for`.
     fn curly(&mut self) -> Read<Value> {
         let open = self.bump();
         self.open += 1;
-        let fields = self.fields();
+        let inside = self.curly_inside();
         self.open -= 1;
-        let fields = fields?;
+        let kind = inside?;
         let close = self.mark(Mark::CurlyClose, "`}`, or `,` and another field")?;
         Ok(Value {
-            kind: ValueKind::Record(fields),
+            kind,
             span: open.span.to(close.span),
         })
+    }
+
+    fn curly_inside(&mut self) -> Read<ValueKind> {
+        let mut fields = self.fields()?;
+        if !self.is_word(0, "for") {
+            return Ok(ValueKind::Record(fields));
+        }
+        let (Some(Field { key, value }), true) = (fields.pop(), fields.is_empty()) else {
+            let span = self.peek().span;
+            return self.stop(
+                Found::syntax(span, "`for` after more than one field").hint(
+                    "a record that is built has one field for each element: `{(KEY): VALUE for x in xs}`. A list of records is `[{a: x, b: y} for x in xs]`",
+                ),
+            );
+        };
+        // What the key would be without the brackets that it lacks: its text.
+        let (key, bare) = match key {
+            Key::Computed(key) => (key, None),
+            Key::Word(word) => {
+                let name = ValueKind::Name(Name {
+                    words: vec![Word {
+                        text: word.text.clone(),
+                        span: word.span,
+                    }],
+                });
+                let key = Value {
+                    kind: name,
+                    span: word.span,
+                };
+                (key, Some(word))
+            }
+            Key::Text(word) => {
+                let key = Value {
+                    kind: ValueKind::Text {
+                        text: word.text.clone(),
+                        double: true,
+                    },
+                    span: word.span,
+                };
+                (key, Some(word))
+            }
+        };
+        let mut build = self.built(Some(key), value)?;
+        if let Some(bare) = bare {
+            self.same_name(&mut build, &bare);
+        }
+        Ok(ValueKind::Build(Box::new(build)))
+    }
+
+    /// The key of a record that is built, where it has no round brackets: it would be
+    /// the same name for each element. The name that the `for` gives can only be meant
+    /// as a computed one, and gets its brackets.
+    fn same_name(&mut self, build: &mut Build, bare: &Word) {
+        let written = bare.span.of(self.source);
+        let found = Found::syntax(
+            bare.span,
+            format!(
+                "`{written}` is one name for every element: a name that is computed stands in round brackets"
+            ),
+        );
+        if build.name.text == bare.text && !written.starts_with(['"', '\'']) {
+            self.found(found.fix(format!("({written})")));
+            return;
+        }
+        let of = Span {
+            start: build.name.span.start,
+            end: build.list.span.end,
+        };
+        let of = of.of(self.source);
+        self.found(found.hint(format!(
+            "`{{({written}): … for {of}}}` computes the name of each field, and `[{{{written}: …}} for {of}]` is a list of records"
+        )));
+        // No name is looked for that the text may not mean.
+        build.key = Some(Value {
+            kind: ValueKind::Text {
+                text: bare.text.clone(),
+                double: true,
+            },
+            span: bare.span,
+        });
+    }
+
+    /// Whether a name of a field that is computed begins here without its round
+    /// brackets: a text with values, or a word with a part or with arguments after it.
+    fn bare_key(&self) -> bool {
+        match self.peek().kind {
+            Kind::TextOpen => true,
+            Kind::Word => [Mark::Dot, Mark::RoundOpen, Mark::SquareOpen]
+                .into_iter()
+                .any(|mark| self.is_mark(1, mark)),
+            _ => false,
+        }
     }
 
     fn fields(&mut self) -> Read<Vec<Field>> {
@@ -792,6 +899,21 @@ impl Parser<'_> {
         while !self.is_mark(0, Mark::CurlyClose) {
             let token = self.peek();
             let key = match token.kind {
+                _ if self.bare_key() => {
+                    // A comparison would take the `=` of `{p.id = 1}` for its own.
+                    self.open += 1;
+                    let key = self.default();
+                    self.open -= 1;
+                    let key = key?;
+                    if !(self.is_mark(0, Mark::Colon) || self.is_mark(0, Mark::Is)) {
+                        return self.expected("`:` after the name of a field");
+                    }
+                    self.found(
+                        Found::syntax(key.span, "a name that is computed stands in round brackets")
+                            .fix(format!("({})", key.span.of(self.source))),
+                    );
+                    Key::Computed(key)
+                }
                 Kind::Word => {
                     self.bump();
                     Key::Word(Word {

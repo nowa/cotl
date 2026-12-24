@@ -1,12 +1,13 @@
 //! The way from a command line to the arguments of a script (RFC 0018, "The command
 //! line").
 //!
-//! The words after the file become the arguments of the entry by eight rules, which
+//! The words after the file become the arguments of the entry by nine rules, which
 //! the comments below name by their numbers. What does not fit the head is told in one
 //! line, and the host prints the usage after it. Nothing here reads a file or starts
 //! anything: the same words and the same head give the same outcome.
 
-use cotl_core::{ActionHead, Ahead, HeadParam, Limits, ParamType, Record, Value, Work};
+use cotl_core::{ActionHead, Ahead, HeadParam, Limits, ParamType, Record, UnfitHead, Value, Work};
+use std::fmt::Write as _;
 
 /// What the words of a command line are for an entry.
 #[derive(Debug)]
@@ -64,6 +65,17 @@ fn shown(word: &str) -> String {
     shown
 }
 
+/// The duration that a word is: a number with its unit and at most a `-` before it, and
+/// nothing beside them, as white space or a comment of a file would be.
+fn duration(word: &str) -> Option<Value> {
+    let number = word.strip_prefix('-').unwrap_or(word);
+    let is_plain = number.starts_with(|first: char| first.is_ascii_digit())
+        && number
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.');
+    is_plain.then(|| cotl_core::written_value(word))?
+}
+
 /// The value that a word is for a parameter, or why it is none (rule 6).
 fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
     let by = |function: &str| {
@@ -79,7 +91,7 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
         ))
     };
     match &param.kind {
-        ParamType::Text | ParamType::List => Ok(Value::text(word)),
+        ParamType::Text | ParamType::List | ParamType::Words => Ok(Value::text(word)),
         ParamType::Int => match by("int") {
             Ok(value @ Value::Int(_)) => Ok(value),
             _ => no("int"),
@@ -87,6 +99,15 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
         ParamType::Num => match by("num") {
             Ok(value @ Value::Num(_)) => Ok(value),
             _ => no("num"),
+        },
+        // As a file writes it, so with its unit: a number alone says none.
+        ParamType::Duration => match duration(word) {
+            Some(value @ Value::Duration(_)) => Ok(value),
+            _ => no("duration, as `90s` or `1.5h`"),
+        },
+        ParamType::Time => match by("time.parse") {
+            Ok(value @ Value::Time(_)) => Ok(value),
+            _ => no("time of RFC 3339, as `2026-11-30T09:05:00Z`"),
         },
         ParamType::Record => match by("json.parse") {
             Ok(value @ Value::Record(_)) => Ok(value),
@@ -104,20 +125,135 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
     }
 }
 
+/// The parameter that keeps a command line from starting an action by its head, with
+/// why and with what to write (rule 9). A parameter of type `words` takes every word
+/// from the one at which the parameters before it have their values. So nothing may
+/// stand behind it, and of those before it each takes one word and needs it: of any
+/// other, nothing would say whether a word is still for it.
+fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
+    let params = &head.params;
+    let of = params
+        .iter()
+        .position(|param| param.kind == ParamType::Words)?;
+    let args = &params[of].name;
+    if let Some(behind) = params.get(of + 1) {
+        return Some((
+            of + 1,
+            format!(
+                "`{args}` of type `words` takes every word that is left, and none comes to `{}`",
+                behind.name
+            ),
+            "a parameter of type `words` is the last of the head".to_owned(),
+        ));
+    }
+    let stands = params[..of].iter().position(|param| {
+        param.default.is_some() || matches!(param.kind, ParamType::Bool | ParamType::List)
+    })?;
+    let param = &params[stands];
+    let what = match param.kind {
+        ParamType::Bool => "is a `bool`",
+        ParamType::List => "is a `list`",
+        _ => "may be left out",
+    };
+    Some((
+        stands,
+        format!(
+            "nothing says whether a word is for `{}`, which {what}, or for `{args}` of type `words`",
+            param.name
+        ),
+        "a parameter before one of type `words` has no value after `=`, and is no `bool` and no `list`"
+            .to_owned(),
+    ))
+}
+
+/// The entries of a file that no command line could start (rule 9): of `main` alone
+/// where the file has it, and else of each action whose name does not begin with `_`.
+pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
+    let has_main = heads.iter().any(|head| head.name == "main");
+    let is_entry = |head: &ActionHead| {
+        if has_main {
+            head.name == "main"
+        } else {
+            !head.name.starts_with('_')
+        }
+    };
+    let entries = heads.iter().enumerate().filter(|(_, head)| is_entry(head));
+    entries
+        .filter_map(|(action, head)| {
+            let (param, why, hint) = unfit(head)?;
+            Some(UnfitHead {
+                action,
+                param,
+                message: format!("no command line can start `{}`: {why}", head.name),
+                hint,
+            })
+        })
+        .collect()
+}
+
+/// Gives a word that is no option to the first parameter that has no value yet, passing
+/// over those of type `bool` (rule 5). `next` is the first that may have none.
+fn placed(
+    params: &[HeadParam],
+    got: &mut [Got],
+    next: &mut usize,
+    word: &str,
+) -> Result<(), String> {
+    let free = |at: usize| match (&got[at], &params[at].kind) {
+        (_, ParamType::Bool) => false,
+        (Got::Nothing, _) => true,
+        (Got::Several(_, by_option), _) => !by_option,
+        (Got::One(_), _) => false,
+    };
+    while *next < params.len() && !free(*next) {
+        *next += 1;
+    }
+    let Some(param) = params.get(*next) else {
+        return Err(format!("no parameter is left for {}", shown(word)));
+    };
+    let value = read(param, word)?;
+    match (&mut got[*next], &param.kind) {
+        (Got::Several(elements, _), _) => elements.push(value),
+        (_, ParamType::List) => got[*next] = Got::Several(vec![value], false),
+        _ => got[*next] = Got::One(value),
+    }
+    Ok(())
+}
+
 /// The arguments that the words of a command line give an entry.
 pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
-    let params = &head.params;
+    let wrong = |why: String| Words::Wrong(why);
+    if let Some((_, why, _)) = unfit(head) {
+        return wrong(why);
+    }
+    // A parameter of type `words` is the last, and has no option (rule 9).
+    let hands_on = head
+        .params
+        .last()
+        .is_some_and(|param| param.kind == ParamType::Words);
+    let params = &head.params[..head.params.len() - usize::from(hands_on)];
     let at = |name: &str| params.iter().position(|param| param.name == name);
     let mut got: Vec<Got> = params.iter().map(|_| Got::Nothing).collect();
     let mut plain: Vec<&str> = Vec::new();
-    let wrong = |why: String| Words::Wrong(why);
+    let mut next = 0;
 
     // Rules 1 to 4 and 7: the options, from left to right. What is read first decides.
     let mut words = words.iter().map(String::as_str);
     let mut options_ended = false;
-    while let Some(word) = words.next() {
+    loop {
+        // Rule 9: from here on each word is an element as it is.
+        if hands_on && got.iter().all(|got| !matches!(got, Got::Nothing)) {
+            break;
+        }
+        let Some(word) = words.next() else { break };
         if options_ended || !is_option(word) {
-            plain.push(word);
+            if hands_on {
+                if let Err(why) = placed(params, &mut got, &mut next, word) {
+                    return wrong(why);
+                }
+            } else {
+                plain.push(word);
+            }
             continue;
         }
         if word == "--" {
@@ -156,7 +292,14 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
                     params[meant].name,
                     option_of(&params[meant].name)
                 ),
-                None => String::new(),
+                // Most scripts that take such a word hand it on to a program.
+                None => match params.last() {
+                    Some(last) if last.kind == ParamType::List => format!(
+                        ": a `list` takes no word that begins with `-`, and `{}: words` in the head takes every word that is left",
+                        last.name
+                    ),
+                    _ => String::new(),
+                },
             };
             return wrong(format!("{} names no parameter{hint}", shown(written)));
         };
@@ -191,38 +334,33 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
 
     // Rule 5: each word that is no option goes to the first parameter that has no value
     // yet, passing over those of type `bool`, and a `list` takes every word that is left.
-    let mut next = 0;
     for word in plain {
-        let free = |at: usize| match (&got[at], &params[at].kind) {
-            (_, ParamType::Bool) => false,
-            (Got::Nothing, _) => true,
-            (Got::Several(_, by_option), _) => !by_option,
-            (Got::One(_), _) => false,
-        };
-        while next < params.len() && !free(next) {
-            next += 1;
+        if let Err(why) = placed(params, &mut got, &mut next, word) {
+            return wrong(why);
         }
-        let Some(param) = params.get(next) else {
-            return wrong(format!("no parameter is left for {}", shown(word)));
-        };
-        let value = match read(param, word) {
-            Ok(value) => value,
-            Err(why) => return wrong(why),
-        };
-        match (&mut got[next], &param.kind) {
-            (Got::Several(elements, _), _) => elements.push(value),
-            (_, ParamType::List) => got[next] = Got::Several(vec![value], false),
-            _ => got[next] = Got::One(value),
-        }
+    }
+    if hands_on {
+        let rest: Vec<Value> = words.map(Value::text).collect();
+        got.push(if rest.is_empty() {
+            Got::Nothing
+        } else {
+            Got::Several(rest, false)
+        });
     }
 
     // Rule 8: a parameter without a value after `=` must have got one.
     let mut arguments = Record::default();
-    for (param, got) in params.iter().zip(got) {
+    for (param, got) in head.params.iter().zip(got) {
         let value = match got {
             Got::One(value) => value,
             Got::Several(elements, _) => Value::list(elements),
             Got::Nothing if param.default.is_some() => continue,
+            Got::Nothing if param.kind == ParamType::Words => {
+                return wrong(format!(
+                    "`{0}` takes one word at the least: with `{0}: words = []` in the head it takes none as well",
+                    param.name
+                ));
+            }
             Got::Nothing => return wrong(format!("`{}` is not given", param.name)),
         };
         arguments.set(param.name.as_str().into(), value);
@@ -238,7 +376,7 @@ fn taken(param: &HeadParam) -> String {
         (ParamType::Bool, Some("false")) => option,
         (ParamType::Bool, Some("true")) => format!("--no-{}", param.name.replace('_', "-")),
         (ParamType::Bool, _) => format!("{option}|--no-{}", param.name.replace('_', "-")),
-        (ParamType::List, _) => format!("{} …", param.name.to_uppercase()),
+        (ParamType::List | ParamType::Words, _) => format!("{} …", param.name.to_uppercase()),
         _ => param.name.to_uppercase(),
     }
 }
@@ -250,7 +388,7 @@ fn taken(param: &HeadParam) -> String {
 pub fn usage(script: &str, entry: Option<&str>, head: &ActionHead) -> String {
     let mut first = format!("usage: {script}");
     if let Some(entry) = entry {
-        first.push_str(&format!(" {entry}"));
+        let _ = write!(first, " {entry}");
     }
     let shown: Vec<String> = head.params.iter().map(taken).collect();
     for (param, shown) in head.params.iter().zip(&shown) {
@@ -271,7 +409,7 @@ pub fn usage(script: &str, entry: Option<&str>, head: &ActionHead) -> String {
         let pad = " ".repeat(width - shown.chars().count());
         let mut line = format!("  {shown}{pad}  {}", param.kind.written());
         if let Some(default) = &param.default {
-            line.push_str(&format!(", {default} without it"));
+            let _ = write!(line, ", {default} without it");
         }
         lines.push(line);
     }

@@ -22,6 +22,8 @@ use crate::time::Zone;
 use crate::value::{Kind, List, Value};
 pub(crate) use data::json_bytes;
 use given::Given;
+pub(crate) use numbers::BASE_AND_DIGITS;
+use std::fmt::{self, Write as _};
 
 /// How a function of the language is run.
 #[derive(Clone, Copy, Debug)]
@@ -67,12 +69,16 @@ fn run_of(name: &str) -> Option<Run> {
         "lines" => Plain(texts::lines),
         "replace" => Plain(texts::replace),
         "slice" => Plain(texts::slice),
+        "pad" => Plain(texts::pad),
         "text" => Plain(texts::text),
         "int" => Plain(numbers::int),
         "num" => Plain(numbers::num),
         "bool" => Plain(numbers::bool),
         "round" => Plain(numbers::round),
+        "floor" => Plain(numbers::floor),
+        "ceil" => Plain(numbers::ceil),
         "abs" => Plain(numbers::abs),
+        "pow" => Plain(numbers::pow),
         "min" => Keyed(min),
         "max" => Keyed(max),
         "sum" => Plain(lists::sum),
@@ -101,6 +107,7 @@ fn run_of(name: &str) -> Option<Run> {
         "shell.flag" => Plain(shell::flag),
         "shell.option" => Plain(shell::option),
         "shell.options" => Plain(shell::options),
+        "shell.quote" => Plain(shell::quote),
         "json.parse" => Plain(data::parse),
         "json.text" => Plain(data::text),
         "time.parse" => Plain(data::time_parse),
@@ -111,7 +118,7 @@ fn run_of(name: &str) -> Option<Run> {
 }
 
 /// What an argument of a function may be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Takes {
     /// A value.
     Value,
@@ -121,8 +128,9 @@ pub enum Takes {
     ValueOrFunction,
 }
 
-/// Kinds of value, as a set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Kinds of value, as a set. It is written as a message says it: `a text or a list`,
+/// `a number`, `any value`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct KindSet(u16);
 
 impl KindSet {
@@ -138,6 +146,32 @@ impl KindSet {
         Self(set)
     }
 
+    /// No kind.
+    pub(crate) const EMPTY: Self = Self(0);
+
+    pub(crate) const fn one(kind: Kind) -> Self {
+        Self(1 << kind as u16)
+    }
+
+    /// The kinds of the two sets.
+    pub(crate) const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// The kinds that both sets have.
+    pub(crate) const fn and(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    pub(crate) const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// Whether the two sets share a kind.
+    pub(crate) const fn meets(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
     /// Whether the set holds a kind.
     pub const fn has(self, kind: Kind) -> bool {
         self.0 & (1 << kind as u16) != 0
@@ -147,30 +181,39 @@ impl KindSet {
     pub fn kinds(self) -> impl Iterator<Item = Kind> {
         Kind::ALL.into_iter().filter(move |kind| self.has(*kind))
     }
+}
 
-    /// The set as a message says it: `a text or a list`, `a number`, `any value`.
-    pub fn described(self) -> String {
-        if self == Self::ANY {
-            return "any value".to_owned();
+impl fmt::Display for KindSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Self::ANY {
+            return f.write_str("any value");
         }
+        // An `int` and a `num` together are said as one: a number.
         let number = self.has(Kind::Int) && self.has(Kind::Num);
-        let mut named: Vec<&str> = Vec::new();
-        for kind in self.kinds() {
-            match kind {
-                Kind::Int if number => named.push("a number"),
-                Kind::Num if number => {}
-                kind => named.push(kind.with_article()),
+        let mut named = self
+            .kinds()
+            .filter_map(|kind| match kind {
+                Kind::Int if number => Some("a number"),
+                Kind::Num if number => None,
+                kind => Some(kind.with_article()),
+            })
+            .peekable();
+        let mut first = true;
+        while let Some(name) = named.next() {
+            if !first {
+                // A comma between the names, and `or` before the last.
+                f.write_str(if named.peek().is_some() { ", " } else { " or " })?;
             }
+            f.write_str(name)?;
+            first = false;
         }
-        match named.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-            _ => named.concat(),
-        }
+        Ok(())
     }
 }
 
 const TEXT: KindSet = KindSet::of(&[Kind::Text]);
 const INT: KindSet = KindSet::of(&[Kind::Int]);
+const BOOL: KindSet = KindSet::of(&[Kind::Bool]);
 const NUMBER: KindSet = KindSet::of(&[Kind::Int, Kind::Num]);
 const LIST: KindSet = KindSet::of(&[Kind::List]);
 const RECORD: KindSet = KindSet::of(&[Kind::Record]);
@@ -196,7 +239,8 @@ const CALL: KindSet = KindSet::of(&[Kind::List, Kind::Record]);
 /// A parameter of a function of the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Param {
-    /// Its name. One that may be left out may also be given by this name.
+    /// Its name, by which it may be given: but for a first one that must be given,
+    /// which is what the function works on, and is given by its place alone.
     pub name: &'static str,
     /// Whether it may be left out.
     pub optional: bool,
@@ -335,16 +379,27 @@ pub static FUNCTIONS: &[Function] = &[
         "The part of a text or of a list from the place `from` up to the place `to`, or to the end. A place past either end is that end.",
     ),
     function(
+        "pad",
+        &[needs("t", TEXT), needs("width", INT), may("left", BOOL)],
         "text",
-        &[needs("x", SHOWN)],
+        "A text with spaces behind it until it has `width` characters, or before it where `left` is true. A text of so many characters or more is given as it is.",
+    ),
+    function(
         "text",
-        "A value as a text: a number in decimal, `true` or `false`, a duration as the language writes it, and a time as RFC 3339 does. `none`, a list and a record fail: `json.text` writes them.",
+        &[
+            needs("x", SHOWN),
+            may("base", INT),
+            may("digits", INT),
+            may("whole", INT),
+        ],
+        "text",
+        "A value as a text: a number in decimal, `true` or `false`, a duration as the language writes it, and a time as RFC 3339 does. `none`, a list and a record fail: `json.text` writes them. With `base`, from 2 to 36, an int in the digits of that base, with `a` to `z` for 10 to 35. With `digits`, a number with exactly so many digits after its point, rounded as `round` does it; with `whole`, a number with zeros before it until so many digits stand before its point.",
     ),
     function(
         "int",
-        &[needs("x", NUMBER_OR_TEXT)],
+        &[needs("x", NUMBER_OR_TEXT), may("base", INT)],
         "int",
-        "A value as an int. A num is cut at its point; a text is read as a number, and one that is no number fails.",
+        "A value as an int. A num is cut at its point; a text is read as a number, and one that is no number fails. With `base`, from 2 to 36, a text is read as the digits of that base, the letters in either case, with a sign before them or not.",
     ),
     function(
         "num",
@@ -360,10 +415,28 @@ pub static FUNCTIONS: &[Function] = &[
         "A number rounded to the nearest whole number, as an int; with `digits`, to so many digits after its point, as what it was. A half goes away from 0.",
     ),
     function(
+        "floor",
+        &[needs("x", NUMBER)],
+        "int",
+        "The greatest whole number that is not above a number, as an int.",
+    ),
+    function(
+        "ceil",
+        &[needs("x", NUMBER)],
+        "int",
+        "The least whole number that is not below a number, as an int.",
+    ),
+    function(
         "abs",
         &[needs("x", NUMBER_OR_DURATION)],
         "int, num or duration",
         "A number or a duration without its sign.",
+    ),
+    function(
+        "pow",
+        &[needs("x", NUMBER), needs("power", INT)],
+        "int or num",
+        "A number at a whole power. An int at a power that is not below 0 gives an int. A num gives a num, multiplied out by squares, and at a power below 0 a number gives 1 divided by its power without the sign, as a num.",
     ),
     function(
         "min",
@@ -433,9 +506,9 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "merge",
-        &[needs("r1", RECORD), needs("r2", RECORD)],
+        &[needs("r", RECORD), needs("with", RECORD)],
         "record",
-        "A record with the fields of both, the second winning.",
+        "A record with the fields of both, where a field of `with` wins over the one of the same name.",
     ),
     function(
         "group",
@@ -469,9 +542,9 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "path.join",
-        &[needs("p", TEXT_OR_LIST), may("q", TEXT)],
+        &[needs("p", TEXT_OR_LIST), may("after", TEXT)],
         "text",
-        "Paths as one, with `/` between them: `p` and `q`, or the paths of a list `p`, and `q` after them where it is given. A path that begins at `/` stands in place of those before it.",
+        "Paths as one, with `/` between them: `p` and `after`, or the paths of a list `p`, and `after` behind them where it is given. A path that begins at `/` stands in place of those before it.",
     ),
     function(
         "path.normal",
@@ -513,7 +586,7 @@ pub static FUNCTIONS: &[Function] = &[
         "shell.seen",
         &[needs("t", TEXT)],
         "list",
-        "Every call whose words are written in a text, however the text is built. It never fails, and it can miss a call that the text computes.",
+        "Every call whose words are written in a text, however the text is built. The lines of a here-document are no calls, unless a shell may run them. It never fails, and it can miss a call that the text computes.",
     ),
     function(
         "shell.flag",
@@ -534,6 +607,12 @@ pub static FUNCTIONS: &[Function] = &[
         "Every value of an option of a call, in their order: for an option that is given several times.",
     ),
     function(
+        "shell.quote",
+        &[needs("t", TEXT)],
+        "text",
+        "A text as one word of a command line, in single quotes, so that a shell of POSIX reads exactly that text and computes nothing in it. It fails on U+0000.",
+    ),
+    function(
         "json.parse",
         &[needs("t", TEXT)],
         "any",
@@ -547,19 +626,19 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "re.find",
-        &[needs("t", TEXT), pattern("re")],
+        &[needs("t", TEXT), pattern("pattern")],
         "record",
         "`{text, groups}` of the first match of a pattern, with `none` for a group that took no part. It fails without one.",
     ),
     function(
         "re.all",
-        &[needs("t", TEXT), pattern("re")],
+        &[needs("t", TEXT), pattern("pattern")],
         "list",
         "`{text, groups}` of every match of a pattern.",
     ),
     function(
         "re.replace",
-        &[needs("t", TEXT), pattern("re"), by("new", false)],
+        &[needs("t", TEXT), pattern("pattern"), by("new", false)],
         "text",
         "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`.",
     ),
@@ -583,6 +662,17 @@ pub(crate) const LONGEST_NAME: usize = 2;
 /// The function of that name, if the language has it.
 pub fn function_named(name: &str) -> Option<&'static Function> {
     FUNCTIONS.iter().find(|function| function.name == name)
+}
+
+/// What a finding says beside the kinds that an argument takes, where another function
+/// is most likely meant.
+pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
+    match (function, param) {
+        ("pad", "left") => Some(
+            "`pad(t, width, left=true)` puts spaces before the text, and spaces alone. Zeros before a number are `text(n, whole=3)`",
+        ),
+        _ => None,
+    }
 }
 
 /// The functions whose names are nearest to one that the language does not have, the
@@ -679,7 +769,7 @@ impl Function {
                     "a value, or a function written where it is given: x => VALUE"
                 }
             };
-            text.push_str(&format!("\n    {}: {takes}", param.name));
+            let _ = write!(text, "\n    {}: {takes}", param.name);
         }
         text
     }
@@ -725,24 +815,13 @@ impl Function {
     }
 }
 
-/// The first words of the functions that have a dot in their name: `path`, `shell`, `json`,
-/// `re` and `time`. No file's name for another file may be one of them.
-pub(crate) fn is_function_head(word: &str) -> bool {
-    FUNCTIONS.iter().any(|function| {
-        function
-            .name
-            .split_once('.')
-            .is_some_and(|(head, _)| head == word)
-    })
-}
-
 #[cfg(test)]
 mod table {
     use super::*;
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 51);
+        assert_eq!(FUNCTIONS.len(), 56);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]
@@ -773,7 +852,6 @@ mod table {
             );
         }
         assert!(function_named("path.name").is_some() && function_named("name").is_none());
-        assert!(is_function_head("shell") && !is_function_head("len"));
     }
 
     #[test]
@@ -792,18 +870,21 @@ mod table {
         );
         let find = function_named("re.find").unwrap().to_json();
         assert!(
-            find.contains("{\"name\": \"re\", \"optional\": false, \"takes\": \"pattern\"}"),
+            find.contains("{\"name\": \"pattern\", \"optional\": false, \"takes\": \"pattern\"}"),
             "{find}"
         );
-        assert_eq!(NUMBER_OR_TEXT.described(), "a number or a text");
+        assert_eq!(NUMBER_OR_TEXT.to_string(), "a number or a text");
         assert_eq!(
-            SHOWN.described(),
+            SHOWN.to_string(),
             "a bool, a number, a duration, a time or a text"
         );
         assert_eq!(
-            (TEXT.described(), ANY.described()),
+            (TEXT.to_string(), ANY.to_string()),
             ("a text".to_owned(), "any value".to_owned())
         );
+        // A set of no kind is written as nothing, and a kind as its name.
+        assert_eq!(KindSet::of(&[]).to_string(), "");
+        assert_eq!(Kind::Duration.to_string(), "duration");
         assert_eq!(functions_near("pathname"), ["path.name"]);
         assert_eq!(functions_near("name"), ["path.name"]);
     }

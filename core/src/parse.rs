@@ -239,9 +239,25 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// The word after a dot, which is a name whatever it is.
+    /// The word after the dot that was taken last, which is a name whatever it is.
+    ///
+    /// It stands on the line of its dot. The end of a line means nothing inside
+    /// brackets, and a value goes on over it after an operator, a comma or a word that
+    /// needs something after it (RFC 0017, "Lines"): a dot is none of these. So a word
+    /// on the next line is what it is at the head of any line, and the name above it
+    /// is half written.
     fn word_after_dot(&mut self) -> Read<Word> {
+        let dot = self.tokens[self.at.saturating_sub(1)];
         let token = self.peek();
+        if self.open == 0 && token.kind != Kind::End && token.line != dot.line {
+            return self.stop(
+                Found::syntax(
+                    dot.span,
+                    "the end of the line where a name after the dot was expected",
+                )
+                .hint("the word after a dot stands on the line of its dot, or inside brackets"),
+            );
+        }
         match self.word_ahead(0) {
             Some(text) => {
                 self.bump();
@@ -257,7 +273,7 @@ impl<'a> Parser<'a> {
     /// A name with its dots.
     fn name(&mut self, what: &str) -> Read<Name> {
         let mut words = vec![self.word(what)?];
-        while self.is_mark(0, Mark::Dot) && self.ahead(1).kind == Kind::Word && self.here() {
+        while self.is_mark(0, Mark::Dot) && self.here() {
             self.bump();
             words.push(self.word_after_dot()?);
         }

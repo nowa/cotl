@@ -1,7 +1,7 @@
 //! cotl, a language for rules, steps and scripts.
 //!
 //! The language is specified in RFC 0017 of cotty (`docs/en/rfcs/0017-a-language-for-rules-and-steps.md`),
-//! and how this implementation is built in `docs/en/architecture/cotl.md`. This crate
+//! and how this implementation is built in `https://nowa.im/cotty/architecture/cotl/`. This crate
 //! knows nothing of any host: it reaches no file, no clock and no thread. A host gives it
 //! the text of a file and takes what it finds.
 //!
@@ -13,6 +13,10 @@
 //! and [`Loaded::start`] begins a [`Run`] of an action, which goes on until it ends or
 //! needs its host.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod ahead;
 mod apart;
 mod check;
 mod describe;
@@ -22,6 +26,7 @@ mod examples;
 mod failure;
 mod finding;
 mod fits;
+mod flow;
 mod form;
 pub mod functions;
 mod head;
@@ -51,17 +56,19 @@ mod tree;
 mod uses;
 mod value;
 
+use std::fmt;
+
 pub use apart::{Sent, SentFailure, UseApart};
 pub use describe::Entry;
 pub use effects::{Effect, Piece};
 pub use examples::{Call, Condition, READS, Tried};
 pub use failure::{Failure, FailureCode, Fallible, NOT_ASKED, Work};
-pub use finding::{Code, Finding, Level};
+pub use finding::{Code, Finding, Fixed, Level};
 pub use functions::{FUNCTIONS, Function, KindSet, Param, Takes, function_named, functions_near};
 pub use head::{ActionHead, HeadParam, ParamType};
-pub use host::{Host, nearest, nearest_within};
-pub use layout::{NotLaidOut, laid_out, laid_out_checked};
-pub use marks::{GivenAt, Item, Mark, Marks, What, is_word, marks, marks_checked};
+pub use host::{HeadRule, Host, UnfitHead, nearest, nearest_within};
+pub use layout::{LayoutError, laid_out, laid_out_checked};
+pub use marks::{GivenAt, Item, Mark, Marks, MarksError, What, is_word, marks, marks_checked};
 pub use opens::{OpenElement, Outside};
 pub use pack::{
     Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, Pack, Place, Schema,
@@ -75,8 +82,8 @@ pub use said::{Part, Said, SaidPlace, said, said_checked};
 pub use shell::{ShellCode, shell_code};
 pub use span::{Origin, Position};
 pub use time::{Ahead, Zone};
-pub use uses::{Files, Used};
-pub use value::{Duration, Kind, List, Num, Record, Text, Time, Truth, Value};
+pub use uses::{Files, UseError, Used};
+pub use value::{Duration, Kind, List, Num, Record, RecordIter, Text, Time, Truth, Value};
 
 /// The version of the language that this crate reads (RFC 0017, "Stability and version").
 pub const LANGUAGE: u32 = 0;
@@ -88,7 +95,7 @@ pub const FILE_LIMIT: usize = 1 << 20;
 /// order of the text.
 ///
 /// Nothing is looked for by its name: a fact, an action or a function that does not
-/// exist is not found here. [`check`] reads a file at a place.
+/// exist is not found here. [`check()`] reads a file at a place.
 pub fn read_text(source: &str) -> Vec<Finding> {
     let lines = span::Lines::new(source);
     let parsed = parse::parse(source, FILE_LIMIT);
@@ -148,7 +155,7 @@ pub fn check(source: &str, host: &Host) -> Vec<Finding> {
     read_at("", source, host, None)
 }
 
-/// Reads a file as [`check`] does, with the files that it uses, which the host hands
+/// Reads a file as [`check()`] does, with the files that it uses, which the host hands
 /// over through `files`. Each is read at the same place, and an error in one is an error
 /// of the file that uses it, told where its `use` stands.
 ///
@@ -205,7 +212,7 @@ pub struct Loaded {
 /// host that reads many placeholders of one text reads the text once.
 ///
 /// What stands before the `}` is not said to be a value: [`read_text`] and
-/// [`check`] say that of it.
+/// [`check()`] say that of it.
 pub fn closing_brace(text: &str) -> Option<usize> {
     token::closes(text)
 }
@@ -214,15 +221,40 @@ pub fn closing_brace(text: &str) -> Option<usize> {
 /// `--assume NAME=VALUE` is: a text in quotes, a number, a list, a record, `none`, or
 /// a use of the language's functions. It is read at a place that mounts nothing, so
 /// it names no fact, and it is one value on its own.
-pub fn read_value(written: &str) -> Result<Value, String> {
-    let loaded = value_alone(written)?;
+///
+/// # Errors
+///
+/// Where the text is not one value so written, and where computing the value fails.
+pub fn read_value(written: &str) -> Result<Value, ValueError> {
+    let loaded = value_alone(written).map_err(ValueError::NotWritten)?;
     let computed = loaded
         .compute("it", &mut Nothing, &Ahead(0))
-        .ok_or("this is no value")?;
-    computed
-        .value
-        .map_err(|failure| format!("{}: {}", failure.code.as_str(), failure.message))
+        .ok_or_else(|| ValueError::NotWritten("this is no value".to_owned()))?;
+    computed.value.map_err(ValueError::Failed)
 }
+
+/// Why [`read_value`] gave no value.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum ValueError {
+    /// The text is not one value as a file writes one: what is wrong with it, in a
+    /// sentence.
+    NotWritten(String),
+    /// The text is a value, and computing it failed.
+    Failed(Box<Failure>),
+}
+
+/// The sentence, or the failure as it writes itself.
+impl fmt::Display for ValueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotWritten(why) => f.write_str(why),
+            Self::Failed(failure) => fmt::Display::fmt(failure, f),
+        }
+    }
+}
+
+impl std::error::Error for ValueError {}
 
 /// Reads a value that is written whole, and computes nothing: a text, a number, a
 /// duration, `true`, `false` or `none`, or a list or a record of such values. `None`
@@ -243,8 +275,8 @@ pub fn written_value(written: &str) -> Option<Value> {
 struct Nothing;
 
 impl Files for Nothing {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("a value uses no file, and this names `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("a value uses no file, and this names `{path}`").into())
     }
 }
 
@@ -305,6 +337,25 @@ pub fn load(
     loaded(name, source, uses::Reader::new(host, Some(files)), host)
 }
 
+/// Reads a file as [`load`] does, and takes one whose values are of kinds that are never
+/// taken where they are used: `bad_kind` and what `bad_arguments` says of a computed
+/// value. Such a use fails while the file runs. It is here for what makes files by chance
+/// and runs them, and for nothing that a person runs.
+///
+/// # Errors
+///
+/// The findings of a file with any other error.
+#[doc(hidden)]
+pub fn load_of_any_kinds(
+    name: &str,
+    source: &str,
+    host: &Host,
+    files: &mut dyn Files,
+) -> Result<Loaded, Vec<Finding>> {
+    let reader = uses::Reader::new(host, Some(files)).of_any_kinds();
+    loaded(name, source, reader, host)
+}
+
 /// The work that [`load`] spends on the nearest names to names that are nothing, for
 /// one text: pairs of characters held against each other. Past it a finding has no
 /// nearest names.
@@ -357,6 +408,30 @@ fn loaded(
         None => Err(findings),
     }
 }
+
+/// Why [`Loaded::resume`] made no run of what a host wrote down, in a few words:
+/// the text has no such rule, step or name any more, or what was written is not
+/// what this crate writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResumeError {
+    message: String,
+}
+
+impl ResumeError {
+    /// What is wrong, in a few words.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for ResumeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ResumeError {}
 
 impl Loaded {
     /// The file itself, which stands after those that it uses.
@@ -502,6 +577,13 @@ impl Loaded {
         examples::try_action(self, line, given, source, host, zone)
     }
 
+    /// Why the `event_name` in what a trial is given names no event of the rule on that
+    /// line, in a sentence, or nothing where it is not given or the rule names it. A
+    /// tool asks before [`Loaded::try_action`], and tells it as a wrong use.
+    pub fn no_event_on(&self, line: u32, given: &Record) -> Option<String> {
+        examples::no_event_on(self, line, given)
+    }
+
     /// The number of a `let` of the file among its `let`s, by its name. The names
     /// are put in a table at the first question, so that a host that computes many
     /// values of one file, as the conditions of a key are, does not look through
@@ -544,6 +626,7 @@ impl Loaded {
     /// It is computed by the engine. Where a build checks itself, the reference
     /// computes it as well, with what the host answered the first time, and the two
     /// are held against each other.
+    #[must_use]
     pub fn compute(&self, name: &str, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed> {
         if cfg!(debug_assertions) {
             return self.compute_checked(name, facts, zone);
@@ -704,6 +787,7 @@ impl Loaded {
     /// the reference does the run as well, with what the host answered the first
     /// time, and the two are held against each other each time the run needs its
     /// host.
+    #[must_use = "nothing is done until `Run::go` does the steps"]
     pub fn start(&self, action: &str, args: Record) -> Option<Run> {
         self.started(action, args, true, cfg!(debug_assertions))
     }
@@ -735,9 +819,13 @@ impl Loaded {
     /// gives and the limits of the place. A rule without a `when` holds. A condition
     /// that fails does not hold: its failure is given, for the host to keep for the
     /// person. `None` where the file has no such rule.
+    ///
+    /// `by` is the name of the event, which the rule reads as `event_name`. Without
+    /// it, that is the first event that the rule names.
     pub fn holds(
         &self,
         rule: usize,
+        by: Option<&str>,
         event: &Record,
         facts: &mut dyn Facts,
         zone: &dyn Zone,
@@ -745,7 +833,7 @@ impl Loaded {
         let Some(when) = self.main().rules.get(rule)?.when else {
             return Some(Ok(true));
         };
-        let mut run = self.of_rule(when, event.clone());
+        let mut run = self.of_rule(when, by, event.clone());
         Some(match run.go(None, facts, zone) {
             Needs::Done(value) => Ok(value.holds()),
             Needs::Failed(failure) => Err(failure),
@@ -767,19 +855,21 @@ impl Loaded {
     ///
     /// Whether the rule is set off is the host's to say before: by [`Loaded::holds`],
     /// and by the `mode` of the rule.
-    pub fn set_off(&self, rule: usize, event: Record) -> Option<Run> {
+    /// `by` is the name of the event, as [`Loaded::holds`] takes it.
+    pub fn set_off(&self, rule: usize, by: Option<&str>, event: Record) -> Option<Run> {
         let then = self.main().rules.get(rule)?.then;
-        Some(self.of_rule(then, event))
+        Some(self.of_rule(then, by, event))
     }
 
-    /// A run of an action of a rule, by its number, with the event as its argument.
-    fn of_rule(&self, action: u32, event: Record) -> Run {
+    /// A run of an action of a rule, by its number, with the event and its name as its
+    /// arguments.
+    fn of_rule(&self, action: u32, by: Option<&str>, event: Record) -> Run {
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         let beside = cfg!(debug_assertions).then(counts);
         Run::new(
             self.held(true),
             action,
-            rules::given(event),
+            rules::given(by, event),
             counts(),
             beside,
         )
@@ -792,7 +882,17 @@ impl Loaded {
     /// such rule, step or name any more, or what was written is not what this
     /// crate writes. A host then lets the run go, as RFC 0017 says of a run whose
     /// file is no longer the same.
-    pub fn resume(&self, written: &Record) -> Result<Run, String> {
+    ///
+    /// # Errors
+    ///
+    /// Where the run is not made again, for either of the two reasons.
+    pub fn resume(&self, written: &Record) -> Result<Run, ResumeError> {
+        self.resumed(written)
+            .map_err(|message| ResumeError { message })
+    }
+
+    /// The run of [`Self::resume`], or what is wrong in a few words.
+    fn resumed(&self, written: &Record) -> Result<Run, String> {
         let main = self.main();
         let count = |name: &str| match written.get_str(name) {
             Some(Value::Int(count)) => {
@@ -875,11 +975,10 @@ impl Loaded {
     }
 
     fn started(&self, action: &str, args: Record, rows: bool, checked: bool) -> Option<Run> {
-        let given = self.actions().any(|name| name == action);
-        let actions = self.main().actions.iter();
-        let at = actions
-            .into_iter()
-            .position(|of| given && &*of.name == action)?;
+        // An action whose name begins with `_` is the file's own, which no host
+        // begins ([`Self::heads`]). The number of an action counts those too.
+        let mut actions = self.main().actions.iter();
+        let at = actions.position(|of| &*of.name == action && !of.head.name.starts_with('_'))?;
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         let beside = checked.then(counts);
         Some(Run::new(self.held(rows), at as u32, args, counts(), beside))

@@ -3,16 +3,15 @@
 //! Of a value it is known that it is an `int`, a `bool` or a `num`, or nothing is known
 //! of it. That follows from what the text writes into a name, from the head of a
 //! function or an action of the file, whose arguments are held to it at each use, and
-//! from what an operation and a function of the language give. It says what a value is where it is one: an operation of ints may
-//! fail, and gives no other kind of value.
+//! from what an operation and a function of the language give. It says what a value is
+//! where it is one: an operation of ints may fail, and gives no other kind of value.
 //!
-//! A name is written in more than one place, and a function may use itself, so the
-//! kinds are worked out by going through the file until nothing changes. What is known
-//! only grows less: from nothing written yet, to one kind, to any value. The nodes are
-//! gone through in the order of their numbers, in which a part stands before the node
-//! that holds it, so nothing here calls itself for as long as a chain of a file is.
+//! The engine is made from this, so nothing here takes the word of a pack: a host that
+//! gives another kind of value than its pack says must not lead a run astray. How what
+//! is known goes on from one value to the next is [`crate::flow`].
 
-use crate::form::{At, BlockAt, Body, Else, FieldKey, Form, Node, Param, Part, Step};
+use crate::flow::{Domain, Flow, Write};
+use crate::form::{At, Form, Node, Param};
 use crate::functions::FUNCTIONS;
 use crate::pack::Kinds as Types;
 use crate::tree::{Operator, Quantity};
@@ -70,240 +69,68 @@ fn arithmetic(operator: Operator, left: SoFar, right: SoFar) -> SoFar {
     })
 }
 
-/// The value nodes that a node holds.
-pub(crate) fn parts(node: &Node, into: &mut Vec<At>) {
-    match node {
-        Node::Constant(_) | Node::Slot(_) | Node::FileLet { .. } | Node::Unbuilt(_) => {}
-        Node::Fact { args, .. } => into.extend(args),
-        Node::Kept { begins, .. } => into.push(*begins),
-        Node::Index {
-            base: one,
-            key: other,
-        }
-        | Node::Default {
-            first: one,
-            second: other,
-            ..
-        }
-        | Node::And {
-            first: one,
-            second: other,
-        }
-        | Node::Or {
-            first: one,
-            second: other,
-        }
-        | Node::Equal {
-            left: one,
-            right: other,
-            ..
-        }
-        | Node::Order {
-            left: one,
-            right: other,
-            ..
-        }
-        | Node::In {
-            left: one,
-            right: other,
-            ..
-        }
-        | Node::Starts {
-            left: one,
-            right: other,
-            ..
-        }
-        | Node::StarsOf {
-            left: one,
-            right: other,
-        }
-        | Node::Arithmetic {
-            left: one,
-            right: other,
-            ..
-        } => into.extend([*one, *other]),
-        Node::Not { value: one, .. }
-        | Node::Stars { left: one, .. }
-        | Node::Matches { left: one, .. }
-        | Node::Negative(one) => into.push(*one),
-        Node::If {
-            test,
-            then,
-            otherwise,
-        } => into.extend([*test, *then, *otherwise]),
-        Node::List(elements) => into.extend(elements),
-        Node::Record(fields) => {
-            for (key, value) in fields {
-                if let FieldKey::Computed(key) = key {
-                    into.push(*key);
-                }
-                into.push(*value);
-            }
-        }
-        Node::TextWith(parts) => {
-            for part in parts {
-                if let Part::Value(value) = part {
-                    into.push(*value);
-                }
-            }
-        }
-        Node::Search { list, filter, .. } => {
-            into.push(*list);
-            into.extend(filter);
-        }
-        Node::Build {
-            value,
-            list,
-            filter,
-            take,
-            ..
-        } => {
-            into.extend([*value, *list]);
-            into.extend(filter);
-            into.extend(take);
-        }
-        Node::Let { value, then, .. } => into.extend([*value, *then]),
-        Node::Call { args, by, .. } => {
-            into.extend(args);
-            into.extend(by.map(|given| given.value));
-        }
-        Node::CallFile { args, .. } => into.extend(args.iter().flatten()),
-        Node::Pattern {
-            text, new, each, ..
-        } => {
-            into.push(*text);
-            into.extend(new);
-            into.extend(each.map(|given| given.value));
-        }
+/// What a parameter holds, by its head: a value of the type that the head writes. The
+/// value after its `=` is held to that type where it is used, as an argument is.
+fn of_param(param: &Param) -> Known {
+    match &param.schema {
+        Some(schema) if schema.kinds == Types::INTEGER => Known::Int,
+        Some(schema) if schema.kinds == Types::BOOLEAN => Known::Bool,
+        _ => Known::Any,
     }
 }
 
-/// What has names of its own: a `let` of the file, the value after `=` of a parameter,
-/// a function, or an action.
-struct Unit<'a> {
-    /// The value that it gives, or its steps.
-    body: Body,
-    /// The parameters of its head, which have its first slots.
-    params: &'a [Param],
-    /// The function whose `return`s these are, where it is one with steps.
-    function: Option<usize>,
-    slots: u32,
-}
-
-/// The units of a file, in a fixed order.
-fn units(form: &Form) -> Vec<Unit<'_>> {
-    let mut units = Vec::new();
-    let row = |row: &crate::form::Row| Unit {
-        body: Body::Value(row.value),
-        params: &[],
-        function: None,
-        slots: row.slots,
-    };
-    for (_, of) in &form.lets {
-        units.push(row(of));
-    }
-    for (at, function) in form.functions.iter().enumerate() {
-        units.extend(
-            function
-                .params
-                .iter()
-                .filter_map(|param| param.default.as_ref().map(row)),
-        );
-        units.push(Unit {
-            body: function.body,
-            params: &function.params,
-            function: Some(at),
-            slots: function.slots,
-        });
-    }
-    for action in &form.actions {
-        units.extend(
-            action
-                .params
-                .iter()
-                .filter_map(|param| param.default.as_ref().map(row)),
-        );
-        units.push(Unit {
-            body: Body::Steps(action.block),
-            params: &action.params,
-            function: None,
-            slots: action.slots,
-        });
-    }
-    units
-}
-
-struct Pass<'a> {
+/// What the engine may count on.
+struct Counted<'a> {
     /// The files that this one uses, whose kinds are worked out.
     earlier: &'a [Form],
-    form: &'a Form,
-    /// The unit that each node stands in, whose slots its names are.
-    unit_of: Vec<u32>,
-    nodes: Vec<SoFar>,
-    /// The slots of each unit.
-    slots: Vec<Vec<SoFar>>,
-    /// What each function of the file gives.
-    gives: Vec<SoFar>,
     /// The number of `range` among the functions of the language.
     range: Option<u32>,
-    changed: bool,
 }
 
-impl<'a> Pass<'a> {
-    /// Something is written into a slot.
-    fn write(&mut self, unit: usize, slot: u32, known: SoFar) {
-        let Some(held) = self.slots[unit].get_mut(slot as usize) else {
-            return;
-        };
-        let now = either(*held, known);
-        if now != *held {
-            *held = now;
-            self.changed = true;
-        }
-    }
-
+impl Counted<'_> {
     /// What is known of each element of a list that a `for` or a search goes through.
-    fn element(&self, list: At) -> SoFar {
-        match &self.form.nodes[list as usize] {
+    fn element(&self, flow: &Flow<'_>, of: &[SoFar], list: At) -> SoFar {
+        match &flow.form.nodes[list as usize] {
             Node::Constant(Value::List(list)) => list.iter().fold(None, |known, element| {
                 either(known, Some(Known::of(element)))
             }),
             Node::List(elements) => elements
                 .iter()
-                .fold(None, |known, at| either(known, self.nodes[*at as usize])),
+                .fold(None, |known, at| either(known, of[*at as usize])),
             Node::Call { function, .. } if Some(*function) == self.range => Some(Known::Int),
             _ => Some(Known::Any),
         }
     }
+}
 
-    /// What is known of a `let` or of what a function gives, in this file or in one
-    /// that it uses.
-    fn of_file(&self, form: u32, own: SoFar, of: impl Fn(&Form) -> Known) -> SoFar {
-        match self.earlier.get(form as usize) {
-            Some(earlier) => Some(of(earlier)),
-            None => own,
-        }
+impl Domain for Counted<'_> {
+    type Of = SoFar;
+    const NOTHING: SoFar = None;
+
+    fn either(&self, one: SoFar, other: SoFar) -> SoFar {
+        either(one, other)
     }
 
-    /// What is known of a node, from what is known of its parts.
-    fn node(&self, at: At) -> SoFar {
-        let known = |at: &At| self.nodes[*at as usize];
-        let unit = self.unit_of[at as usize] as usize;
-        match &self.form.nodes[at as usize] {
+    fn node(&self, flow: &Flow<'_>, of: &[SoFar], at: At) -> SoFar {
+        let form = flow.form;
+        let known = |at: &At| of[*at as usize];
+        match &form.nodes[at as usize] {
             Node::Constant(value) => Some(Known::of(value)),
-            Node::Slot(slot) => self.slots[unit].get(*slot as usize).copied().flatten(),
-            Node::FileLet { form, number } => {
-                let own = self.form.lets.get(*number as usize);
-                let own = own.and_then(|(_, row)| self.nodes[row.value as usize]);
-                self.of_file(*form, own, |earlier| {
+            Node::Slot(slot) => match flow.name(at, *slot) {
+                Some(name) => of[name as usize],
+                None => Some(Known::Any),
+            },
+            Node::FileLet { form: file, number } => match self.earlier.get(*file as usize) {
+                Some(earlier) => {
                     let row = &earlier.lets[*number as usize].1;
-                    earlier
-                        .kinds
-                        .get(row.value as usize)
-                        .copied()
-                        .unwrap_or_default()
-                })
-            }
+                    let kind = earlier.kinds.get(row.value as usize);
+                    Some(kind.copied().unwrap_or_default())
+                }
+                None => {
+                    let own = form.lets.get(*number as usize);
+                    own.and_then(|(_, row)| of[row.value as usize])
+                }
+            },
             Node::Default { first, second, .. }
             | Node::And { first, second }
             | Node::Or { first, second } => either(known(first), known(second)),
@@ -340,12 +167,17 @@ impl<'a> Pass<'a> {
                 "num" => Known::Num,
                 _ => Known::Any,
             }),
-            Node::CallFile { form, function, .. } => {
-                let own = self.gives.get(*function as usize).copied().flatten();
-                self.of_file(*form, own, |earlier| {
-                    earlier.functions[*function as usize].gives
-                })
-            }
+            Node::CallFile {
+                form: file,
+                function,
+                ..
+            } => match self.earlier.get(*file as usize) {
+                Some(earlier) => Some(earlier.functions[*function as usize].gives),
+                None if (*function as usize) < form.functions.len() => {
+                    of[flow.function(*function) as usize]
+                }
+                None => Some(Known::Any),
+            },
             // A kept value is what a run set, of whatever kind.
             Node::Kept { .. } => Some(Known::Any),
             Node::Fact { .. }
@@ -359,322 +191,42 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// What a node writes into a name of its own.
-    fn names_of_node(&mut self, at: At) {
-        let unit = self.unit_of[at as usize] as usize;
-        let any = Some(Known::Any);
-        match &self.form.nodes[at as usize] {
-            Node::Let { slot, value, .. } => self.write(unit, *slot, self.nodes[*value as usize]),
-            Node::Search { slot, list, .. } | Node::Build { slot, list, .. } => {
-                self.write(unit, *slot, self.element(*list));
+    fn write(&self, flow: &Flow<'_>, of: &[SoFar], write: Write<'_>) -> SoFar {
+        match write {
+            Write::Value(value) => of[value as usize],
+            Write::Element(list) => self.element(flow, of, list),
+            Write::Param(param) => Some(of_param(param)),
+            Write::Add { held, value } => {
+                arithmetic(Operator::Add, of[held as usize], of[value as usize])
             }
-            // What a function that is written is given is not followed.
-            Node::Call {
-                by: Some(given), ..
-            }
-            | Node::Pattern {
-                each: Some(given), ..
-            } => self.write(unit, given.slot, any),
-            _ => {}
-        }
-    }
-
-    /// What the steps of a block write into the names of their unit, and what they
-    /// return where they are those of a function.
-    fn block(&mut self, unit: usize, function: Option<usize>, block: BlockAt) {
-        let form = self.form;
-        let any = Some(Known::Any);
-        for step in &form.blocks[block as usize].steps {
-            match step {
-                Step::Let { slot, value } => self.write(unit, *slot, self.nodes[*value as usize]),
-                Step::Set {
-                    slot,
-                    places,
-                    add,
-                    value,
-                } => {
-                    // A `set` of a place leaves the name a list or a record, which
-                    // it was.
-                    if places.is_empty() {
-                        let value = self.nodes[*value as usize];
-                        let held = self.slots[unit].get(*slot as usize).copied().flatten();
-                        let now = if *add {
-                            arithmetic(Operator::Add, held, value)
-                        } else {
-                            value
-                        };
-                        self.write(unit, *slot, now);
-                    }
-                }
-                Step::If { arms, otherwise } => {
-                    for (_, block) in arms {
-                        self.block(unit, function, *block);
-                    }
-                    if let Some(block) = otherwise {
-                        self.block(unit, function, *block);
-                    }
-                }
-                Step::For {
-                    slot, list, block, ..
-                } => {
-                    self.write(unit, *slot, self.element(*list));
-                    self.block(unit, function, *block);
-                }
-                Step::ForStream { slot, block, .. } => {
-                    self.write(unit, *slot, any);
-                    self.block(unit, function, *block);
-                }
-                Step::While { block, .. } | Step::Defer(block) => {
-                    self.block(unit, function, *block);
-                }
-                Step::WaitUntil { otherwise, .. } => self.otherwise(unit, function, *otherwise),
-                Step::Call(call) => {
-                    if let Some(each) = &call.each {
-                        self.write(unit, each.slot, self.element(each.list));
-                    }
-                    if let Some(slot) = call.result {
-                        self.write(unit, slot, any);
-                    }
-                    self.otherwise(unit, function, call.otherwise);
-                }
-                Step::Return(value) => {
-                    if let Some(function) = function {
-                        let now = either(self.gives[function], self.nodes[*value as usize]);
-                        if now != self.gives[function] {
-                            self.gives[function] = now;
-                            self.changed = true;
-                        }
-                    }
-                }
-                Step::Keep { .. }
-                | Step::Wait(_)
-                | Step::Every(_)
-                | Step::Stop
-                | Step::Break
-                | Step::Continue
-                | Step::Fail(_)
-                | Step::Unbuilt(_) => {}
+            // A `set` of a place leaves the name a list or a record, which it was.
+            Write::Inside => None,
+            // The end of steps without a `return` gives `none`.
+            Write::End | Write::Stream(_) | Write::Gave(_) | Write::Failed | Write::Any => {
+                Some(Known::Any)
             }
         }
-    }
-
-    fn otherwise(&mut self, unit: usize, function: Option<usize>, otherwise: Option<Else>) {
-        if let Some(Else::Steps { block, failed }) = otherwise {
-            self.write(unit, failed, Some(Known::Any));
-            self.block(unit, function, block);
-        }
-    }
-
-    /// Whether the steps of a block never come to its end: its last step returns or
-    /// fails, or is an `if` with an `else` whose blocks all do.
-    fn never_ends(&self, block: BlockAt) -> bool {
-        match self.form.blocks[block as usize].steps.last() {
-            Some(Step::Return(_) | Step::Fail(_)) => true,
-            Some(Step::If {
-                arms,
-                otherwise: Some(otherwise),
-            }) => {
-                arms.iter().all(|(_, block)| self.never_ends(*block)) && self.never_ends(*otherwise)
-            }
-            _ => false,
-        }
-    }
-
-    /// The value nodes of the steps of a block, and of the blocks inside it.
-    fn values_of(&self, block: BlockAt, into: &mut Vec<At>) {
-        let form = self.form;
-        let otherwise = |otherwise: &Option<Else>, into: &mut Vec<At>| {
-            if let Some(Else::Steps { block, .. }) = otherwise {
-                self.values_of(*block, into);
-            }
-        };
-        for step in &form.blocks[block as usize].steps {
-            match step {
-                Step::Let { value, .. }
-                | Step::Wait(value)
-                | Step::Every(value)
-                | Step::Return(value)
-                | Step::Fail(value) => into.push(*value),
-                Step::Set { places, value, .. } | Step::Keep { places, value, .. } => {
-                    into.extend(places);
-                    into.push(*value);
-                }
-                Step::If { arms, otherwise } => {
-                    for (test, block) in arms {
-                        into.push(*test);
-                        self.values_of(*block, into);
-                    }
-                    if let Some(block) = otherwise {
-                        self.values_of(*block, into);
-                    }
-                }
-                Step::For {
-                    list,
-                    filter,
-                    take,
-                    block,
-                    ..
-                } => {
-                    into.push(*list);
-                    into.extend(filter);
-                    into.extend(take);
-                    self.values_of(*block, into);
-                }
-                Step::ForStream {
-                    args,
-                    filter,
-                    take,
-                    block,
-                    ..
-                } => {
-                    into.extend(args);
-                    into.extend(filter);
-                    into.extend(take);
-                    self.values_of(*block, into);
-                }
-                Step::While { test, block } => {
-                    into.push(*test);
-                    self.values_of(*block, into);
-                }
-                Step::WaitUntil {
-                    test,
-                    limit,
-                    otherwise: after,
-                } => {
-                    into.extend([*test, *limit]);
-                    otherwise(after, into);
-                }
-                Step::Defer(block) => self.values_of(*block, into),
-                Step::Call(call) => {
-                    match &call.action {
-                        crate::form::Callee::OfPack { args, .. } => {
-                            into.extend(args.iter().map(|(_, value)| *value));
-                        }
-                        crate::form::Callee::OfFile { args, .. } => {
-                            into.extend(args.iter().flatten());
-                        }
-                    }
-                    if let Some(retry) = &call.retry {
-                        if let crate::form::Tries::Value(times) = retry.times {
-                            into.push(times);
-                        }
-                        into.extend(retry.wait);
-                    }
-                    if let Some(each) = &call.each {
-                        into.push(each.list);
-                        into.extend(each.filter);
-                        into.extend(each.take);
-                        into.extend(each.most);
-                    }
-                    otherwise(&call.otherwise, into);
-                }
-                Step::Stop | Step::Break | Step::Continue | Step::Unbuilt(_) => {}
-            }
-        }
-    }
-
-    /// Notes the unit of every node that a unit reaches.
-    fn claim(&mut self, unit: usize, body: Body) {
-        let mut open = Vec::new();
-        match body {
-            Body::Value(value) => open.push(value),
-            Body::Steps(block) => self.values_of(block, &mut open),
-        }
-        while let Some(at) = open.pop() {
-            self.unit_of[at as usize] = unit as u32;
-            parts(&self.form.nodes[at as usize], &mut open);
-        }
-    }
-}
-
-/// What a parameter holds, by its head: a value of the type that the head writes. The
-/// value after its `=` is held to that type where it is used, as an argument is.
-fn of_param(param: &Param) -> Known {
-    match &param.schema {
-        Some(schema) if schema.kinds == Types::INTEGER => Known::Int,
-        Some(schema) if schema.kinds == Types::BOOLEAN => Known::Bool,
-        _ => Known::Any,
     }
 }
 
 /// Works out the kinds of a file, with those of the files that it uses, which stand
 /// before it among those that are loaded together.
 pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
-    let (nodes, gives, slots) = {
-        let form = &*form;
-        let units = units(form);
-        let range = FUNCTIONS
-            .iter()
-            .position(|function| function.name == "range");
-        let mut pass = Pass {
-            earlier,
-            form,
-            unit_of: vec![0; form.nodes.len()],
-            nodes: vec![None; form.nodes.len()],
-            slots: units
-                .iter()
-                .map(|unit| vec![None; unit.slots as usize])
-                .collect(),
-            gives: vec![None; form.functions.len()],
-            range: range.map(|at| at as u32),
-            changed: true,
-        };
-        for (at, unit) in units.iter().enumerate() {
-            pass.claim(at, unit.body);
-        }
-        // A function with steps that may come to its end gives `none` there.
-        for unit in &units {
-            if let (Some(function), Body::Steps(block)) = (unit.function, unit.body)
-                && !pass.never_ends(block)
-            {
-                pass.gives[function] = Some(Known::Any);
-            }
-        }
-        while std::mem::take(&mut pass.changed) {
-            for (at, unit) in units.iter().enumerate() {
-                for (slot, param) in unit.params.iter().enumerate() {
-                    pass.write(at, slot as u32, Some(of_param(param)));
-                }
-            }
-            for at in 0..form.nodes.len() as At {
-                let now = either(pass.nodes[at as usize], pass.node(at));
-                if now != pass.nodes[at as usize] {
-                    pass.nodes[at as usize] = now;
-                    pass.changed = true;
-                }
-                pass.names_of_node(at);
-            }
-            for (at, unit) in units.iter().enumerate() {
-                match (unit.body, unit.function) {
-                    (Body::Steps(block), function) => pass.block(at, function, block),
-                    (Body::Value(value), Some(function)) => {
-                        let now = either(pass.gives[function], pass.nodes[value as usize]);
-                        if now != pass.gives[function] {
-                            pass.gives[function] = now;
-                            pass.changed = true;
-                        }
-                    }
-                    (Body::Value(_), None) => {}
-                }
-            }
-        }
-        let nodes: Vec<Known> = pass
-            .nodes
-            .iter()
-            .map(|known| known.unwrap_or_default())
-            .collect();
-        let gives: Vec<Known> = pass
-            .gives
-            .iter()
-            .map(|known| known.unwrap_or_default())
-            .collect();
-        let slots: Vec<Vec<Known>> = pass
-            .slots
-            .iter()
-            .map(|unit| unit.iter().map(|known| known.unwrap_or_default()).collect())
-            .collect();
-        (nodes, gives, slots)
+    let range = FUNCTIONS
+        .iter()
+        .position(|function| function.name == "range");
+    let counted = Counted {
+        earlier,
+        range: range.map(|at| at as u32),
     };
+    let flow = Flow::of(form);
+    let of = flow.work_out(&counted);
+    let known: Vec<Known> = of.iter().map(|known| known.unwrap_or_default()).collect();
+    let slots: Vec<Vec<Known>> = flow.slots(&known).map(<[Known]>::to_vec).collect();
+    let gives: Vec<Known> = (0..form.functions.len())
+        .map(|at| known[flow.function(at as u32) as usize])
+        .collect();
+    let nodes = known[..form.nodes.len()].to_vec();
     form.kinds = nodes;
     for (function, gives) in form.functions.iter_mut().zip(gives) {
         function.gives = gives;
@@ -707,7 +259,7 @@ pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
 mod tests {
     use super::*;
     use crate::uses::Reader;
-    use crate::{Files, Host, Pack, Place, Used};
+    use crate::{Files, Host, Pack, Place, UseError, Used};
 
     const LIB: &str =
         "let limit = 3\nlet name = \"lib\"\nfn double(n: int) = n * 2\nfn half(n: int) = n / 2\n";
@@ -715,13 +267,13 @@ mod tests {
     struct Folder;
 
     impl Files for Folder {
-        fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+        fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
             match path {
                 "lib.cotl" => Ok(Used {
                     name: path.to_owned(),
                     text: LIB.to_owned(),
                 }),
-                _ => Err(format!("no file `{path}`")),
+                _ => Err(format!("no file `{path}`").into()),
             }
         }
     }
@@ -737,7 +289,10 @@ mod tests {
     /// The file itself, as it is loaded at that place.
     fn form(source: &str) -> Form {
         let host = host();
-        let (found, forms) = Reader::new(&host, Some(&mut Folder)).load("kinds.cotl", source);
+        // What is known of a use that cannot go well counts as well.
+        let mut folder = Folder;
+        let mut reader = Reader::new(&host, Some(&mut folder)).of_any_kinds();
+        let (found, forms) = reader.load("kinds.cotl", source);
         let mut forms = forms.unwrap_or_else(|| panic!("{source}\n{found:#?}"));
         forms.pop().expect("the file itself")
     }

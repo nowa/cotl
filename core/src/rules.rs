@@ -1,7 +1,7 @@
 //! The rules of a file, as a host sets them off.
 //!
 //! RFC 0017, "The language: rules". The form holds a rule as two actions that no text
-//! can name, each with the event as its one argument: one gives the value of its
+//! can name, each with the event and its name as its arguments: one gives the value of its
 //! `when`, and one does what follows, with the waits of `held` and of `every` around
 //! it. So a run of a rule is a run as any other, and asks of its host what the run of
 //! an action asks. What is the host's alone is said here: which events a rule names,
@@ -92,9 +92,12 @@ pub(crate) fn heads(form: &Form) -> Vec<RuleHead> {
         .collect()
 }
 
-/// The arguments of an action of a rule: the event.
-pub(crate) fn given(event: Record) -> Record {
+/// The arguments of an action of a rule: the event, and its name where the host says it.
+pub(crate) fn given(by: Option<&str>, event: Record) -> Record {
     let mut args = Record::default();
+    if let Some(name) = by {
+        args.set(Text::new("event_name"), Value::text(name));
+    }
     args.set(Text::new("event"), Value::Record(event));
     args
 }
@@ -116,9 +119,10 @@ pub(crate) fn taken(rule: &Rule, gave: &Value) -> Fallible<()> {
         _ => None,
     };
     let Some((record, name)) = named else {
-        return match rule.answers.is_empty() {
-            true => Ok(()),
-            false => answer_of(gave).map(|_| ()),
+        return if rule.answers.is_empty() {
+            Ok(())
+        } else {
+            answer_of(gave).map(|_| ())
         };
     };
     let Some(answer) = rule.answers.iter().find(|answer| answer.name == name) else {
@@ -139,9 +143,10 @@ pub(crate) fn taken(rule: &Rule, gave: &Value) -> Fallible<()> {
             .iter()
             .map(|answer| format!("`{}`", answer.name))
             .collect();
-        let takes = match takes.is_empty() {
-            true => "no answer".to_owned(),
-            false => listed(&takes, "and"),
+        let takes = if takes.is_empty() {
+            "no answer".to_owned()
+        } else {
+            listed(&takes, "and")
         };
         return Err(bad_arguments(format!(
             "{heard} not take the answer `{name}`: {they} {takes}"

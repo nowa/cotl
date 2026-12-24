@@ -5,7 +5,7 @@
 // `a_num_is_laid_out_as_another_language_lays_it_out` of `src/ops.rs` reads it. A
 // number is given by its bits, so that nothing is rounded on the way.
 //
-//     node cotl/core/tests/nums.js > cotl/core/tests/nums.jsonl
+//     node core/tests/nums.js > core/tests/nums.jsonl
 
 "use strict";
 

@@ -193,6 +193,38 @@ fn what_another_language_writes_is_put_right_by_its_fix() {
         fixed("let a = {[ f\"k{n}\" ]: 1}\n"),
         "let a = {(f\"k{n}\"): 1}\n"
     );
+    // A key that can only be a computed one, without its brackets.
+    for (key, brackets) in [
+        ("p.id", "(p.id)"),
+        ("p.id[0]", "(p.id[0])"),
+        ("lower(p)", "(lower(p))"),
+        ("p[0]", "(p[0])"),
+        ("f\"a{p}\"", "(f\"a{p}\")"),
+    ] {
+        assert_eq!(
+            fixed(&format!("let a = {{b: 1, {key}: 2}}\n")),
+            format!("let a = {{b: 1, {brackets}: 2}}\n")
+        );
+        assert_eq!(
+            fixed(&format!("let a = {{{key}: p for p in ps}}\n")),
+            format!("let a = {{{brackets}: p for p in ps}}\n")
+        );
+    }
+    // With `=` behind it, both are told, and the two fixes stand side by side.
+    let source = "let a = {p.id = 1, b: 2}\n";
+    let mut text = source.to_owned();
+    let mut found = findings(source);
+    found.sort_by_key(|found| std::cmp::Reverse(found.span.start));
+    assert_eq!(found.len(), 2, "{found:#?}");
+    for found in found {
+        let fix = found.fix.expect("a fix");
+        text.replace_range(found.span.start as usize..found.span.end as usize, &fix);
+    }
+    assert_eq!(text, "let a = {(p.id): 1, b: 2}\n");
+    assert_eq!(
+        fixed("let a = {k: 0 for k in ks where k != \"\" take 2}\n"),
+        "let a = {(k): 0 for k in ks where k != \"\" take 2}\n"
+    );
     let found = finding("let a = {[1, 2]: 3}\n");
     assert_eq!(found.fix, None);
     assert!(
@@ -246,6 +278,48 @@ fn what_another_language_writes_is_put_right_by_its_fix() {
         fixed("action a() {\n  y x as got for x in xs\n}\n"),
         "action a() {\n  y x each x in xs as got\n}\n"
     );
+    // A key that would be the same name for each element may be meant in two ways, and
+    // the hint has both.
+    for key in ["name", "\"name\"", "\"x\""] {
+        let found = finding(&format!("let a = {{{key}: x for x in b.c where x > 1}}\n"));
+        assert_eq!(found.fix, None, "{key}");
+        let hint = found.hint.expect("a hint");
+        let shown: Vec<&str> = hint.split('`').skip(1).step_by(2).collect();
+        assert_eq!(
+            shown,
+            [
+                format!("{{({key}): … for x in b.c}}"),
+                format!("[{{{key}: …}} for x in b.c]")
+            ]
+        );
+        for form in shown {
+            let source = format!("let a = {}\n", form.replace('…', "1"));
+            assert!(findings(&source).is_empty(), "{source}");
+        }
+    }
+    // A record that is built has one field, and what it goes through is one list.
+    let found = finding("let a = {b: 1, (x): 2 for x in xs}\n");
+    assert_eq!(found.message, "`for` after more than one field");
+    assert_eq!(
+        finding("let a = {for x in xs}\n").message,
+        "`x` where `:` after the name of a field was expected"
+    );
+    let found = finding("let a = {(x): y for x in xs for y in ys}\n");
+    assert_eq!(found.message, "a second `for` in a record");
+    // A list has one `for`, with a `where` before the second or without. What the hint
+    // says to write is read without an error.
+    for between in ["", " where x > 1", " take 2"] {
+        let found = finding(&format!(
+            "let a = [[x, y] for x in a{between} for y in b]\n"
+        ));
+        assert_eq!(found.message, "a second `for` in a list");
+        let hint = found.hint.expect("a hint");
+        let shown = hint.split('`').nth(1).expect("a form in the hint");
+        assert!(
+            findings(&format!("let a = {shown}\n")).is_empty(),
+            "{shown}"
+        );
+    }
     // A `for` with no block is read in two ways, and the finding names both.
     let found = finding("action a() {\n  y 1\n  for x in xs\n  z x\n}\n");
     assert_eq!(found.fix, None);
@@ -261,6 +335,47 @@ fn what_another_language_writes_is_put_right_by_its_fix() {
     );
     // Elsewhere `each` is a name as any other.
     steps("let each = 1\ny each\nfor each in xs { y each }");
+}
+
+/// One finding, and none that comes of it: what stands around the word is read.
+#[test]
+fn a_word_that_touches_a_quote_is_told_once() {
+    // A word of the grammar: a space was left out.
+    assert_eq!(
+        fixed("let a = cwd starts\"/srv/\"\n"),
+        "let a = cwd starts \"/srv/\"\n"
+    );
+    assert_eq!(
+        fixed("action a() {\n  fail'no'\n}\n"),
+        "action a() {\n  fail 'no'\n}\n"
+    );
+    assert_eq!(
+        fixed("on command when event.command in[\"ls\"] and\"x\" == cwd => none\n"),
+        "on command when event.command in[\"ls\"] and \"x\" == cwd => none\n"
+    );
+    // Any other: nothing is put right by itself.
+    for source in [
+        "let p = r\"abc\"\n",
+        "let p = t matches r'\\d+'\n",
+        "let p = f'abc'\n",
+        "let xs = [\n  \"a\",\n  u\"b\",\n  \"c\"\n]\n",
+        "let xs = join(b\"a\", \", \")\n",
+        "let xs = {a: b\"x\"}\n",
+        "let t = f\"{r\"a\"}\"\n",
+        "action a() {\n  b\"hello\"\n}\n",
+        "action a() { b'hello' }\n",
+        "action a() {\n  out.print\"hello\" end=\"\"\n}\n",
+        "action a() {\n  out.print u\"hello\"\n}\n",
+    ] {
+        let found = finding(source);
+        assert_eq!(found.code, Code::Syntax, "{source}");
+        assert!(found.fix.is_none() && found.hint.is_some(), "{source}");
+    }
+    // Of `f` the finding says which quotes it takes.
+    assert_eq!(
+        finding("let p = f'abc'\n").message,
+        "a text with values is written in double quotes"
+    );
 }
 
 #[test]
@@ -286,6 +401,93 @@ fn a_line_that_begins_with_minus_or_not_is_a_new_one() {
     assert_eq!(found.message, "`-` where a step was expected");
     let steps = steps("let a = b\nnotify not a");
     assert_eq!(steps.len(), 2);
+}
+
+#[test]
+fn a_name_is_written_on_one_line() {
+    // A dot is no operator that a value goes on after. The word on the next line is
+    // what it is at the head of any line, and the name above it is half written:
+    // the finding is at the dot, whatever the next line begins with.
+    for text in [
+        "let a = event.\nlet b = 2\n",
+        "let a = event.\nnow\n",
+        "let a = event. # which\nnow\n",
+        "let a = event.\n\nnow\n",
+        "let a = event.now.\nhour\n",
+        "let a = [1][0].\nsize\n",
+        "let a = event.\n\"x\"\n",
+        "on desk.\nknock => open()\n",
+        "action a() {\n  desk.\n  say \"m\"\n}\n",
+        "action a() {\n  let n = {}\n  set n.\n  size = 2\n}\n",
+        "action a() {\n  seen.\n  count = 1\n}\n",
+        // What stands on the next line is no word.
+        "on desk.\n\"m\" => open()\n",
+        "action a() {\n  desk.\n  \"m\"\n}\n",
+        "action a() {\n  desk.\n}\n",
+    ] {
+        let found = findings(text).remove(0);
+        let message = "the end of the line where a name after the dot was expected";
+        assert_eq!(found.message, message, "{text}");
+        assert_eq!(found.span.of(text), ".", "{text}");
+        assert!(
+            found
+                .hint
+                .is_some_and(|hint| hint.contains("on the line of its dot")),
+            "{text}"
+        );
+    }
+    // The line after it is read as a line of its own: a whole item there has no
+    // finding, so the one at the dot is the only one.
+    for text in [
+        "let a = event.\nlet b = 2\n",
+        "action a() {\n  desk.\n  say \"m\"\n}\n",
+    ] {
+        finding(text);
+    }
+    // A dot at the head of a line goes on with nothing: not in a value, not in the
+    // name of a call, and not in the places of a `set`.
+    for (text, message) in [
+        (
+            "let a = event\n.now\n",
+            "`.` where an item of a file was expected",
+        ),
+        (
+            "action a() {\n  desk\n  .say \"m\"\n}\n",
+            "`.` where a step was expected",
+        ),
+        (
+            "action a() {\n  let n = {}\n  set n\n  .size = 2\n}\n",
+            "`.` where `=` or `+=` was expected",
+        ),
+    ] {
+        assert_eq!(findings(text).remove(0).message, message, "{text}");
+    }
+    // Inside brackets the end of a line means nothing, and on the line of the dot
+    // white space may stand on either side of it.
+    for text in [
+        "let a = (event.\n  now)\n",
+        "let a = (event\n  .now)\n",
+        "let a = [event. # which\n  now]\n",
+        "let a = {key: event.\n  now}\n",
+        "let a = f\"{event.\n  now}\"\n",
+        "let a = event. now\n",
+        "let a = event .now\n",
+        "let a = event . now\n",
+        "action a() {\n  let n = {}\n  set n . size = 2\n  desk . say \"m\"\n}\n",
+    ] {
+        tree(text);
+    }
+    // At the end of the text there is no line after the dot.
+    for text in [
+        "let a = event.\n",
+        "let a = event.",
+        "on desk.\n",
+        "on desk.",
+    ] {
+        let found = finding(text);
+        let message = "the end of the file where a name after the dot was expected";
+        assert_eq!(found.message, message, "{text}");
+    }
 }
 
 #[test]
@@ -630,7 +832,7 @@ fn steps_that_are_not_whole() {
     );
     assert_eq!(
         fixed("action a() {\n  return\n}\n"),
-        "action a() {\n  stop\n}\n"
+        "action a() {\n  return none\n}\n"
     );
     assert_eq!(
         fixed("fn f() {\n  return\n}\n"),

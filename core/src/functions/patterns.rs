@@ -58,7 +58,7 @@ fn names() -> (Text, Text) {
     (Text::new("text"), Text::new("groups"))
 }
 
-/// `re.find(t, re)`: `{text, groups}` of the first match. It fails without one.
+/// `re.find(t, pattern)`: `{text, groups}` of the first match. It fails without one.
 pub fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
     let text = text_of(text, "`re.find`")?.as_str();
     match pattern.first_in(text, work)? {
@@ -97,7 +97,7 @@ impl Matches {
     }
 }
 
-/// `re.all(t, re)`: `{text, groups}` of every match, one after another.
+/// `re.all(t, pattern)`: `{text, groups}` of every match, one after another.
 pub fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
     Matches::of(text, pattern, work)?.values(text, pattern, work)
 }
@@ -130,7 +130,7 @@ fn replaced(
     Ok(Value::text(made))
 }
 
-/// `re.replace(t, re, new)` with a text: the text with every match replaced by it, as
+/// `re.replace(t, pattern, new)` with a text: the text with every match replaced by it, as
 /// it is. What a group took is put in with a function: `m => m.groups[0]`.
 pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value> {
     let text = text_of(text, "`re.replace`")?.as_str();
@@ -150,7 +150,7 @@ pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) ->
     })
 }
 
-/// `re.replace(t, re, m => VALUE)`: the text with every match replaced by what the
+/// `re.replace(t, pattern, m => VALUE)`: the text with every match replaced by what the
 /// function gave for it, written as `text` writes it. `new` holds that for each match,
 /// in their order: what runs a file finds the matches, computes `new` from their
 /// values, and hands both over here.

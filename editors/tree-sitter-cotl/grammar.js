@@ -29,19 +29,28 @@ module.exports = grammar({
     $._each_ahead,
     $._search_ahead,
     $._until_ahead,
+    // The dot of a name. The end of a line stands on neither side of it outside
+    // brackets, and means nothing inside them: `_dot` is the one of a value, which may
+    // stand in brackets, `_dot_of_line` that of a name which never does, and
+    // `_dot_joined` the one that stands right after the word that begins a step.
+    $._dot,
+    $._dot_of_line,
+    $._dot_joined,
     // The scanner never gives these three. They stand here so that it is told where
     // the grammar can take them: there, a line that begins with one goes on the
     // step above it, and elsewhere it is a step of its own.
     'take',
     'concurrent',
     'parallel',
-    // Never in a rule: where it can be taken, tree-sitter is past an error.
-    $._past_error,
   ],
 
   extras: $ => [/[ \t\r\n\uFEFF]/, $.comment],
 
   word: $ => $.word,
+
+  // The three kinds that a query may ask for by one name: what stands in a
+  // file, what stands in a block, and a whole value where one is taken.
+  supertypes: $ => [$._item, $._step, $._value],
 
   rules: {
     file: $ => seq(
@@ -71,7 +80,7 @@ module.exports = grammar({
 
     pack: $ => seq('pack', field('file', $.text)),
 
-    lines: $ => seq('lines', field('events', $.name)),
+    lines: $ => seq('lines', field('events', alias($._name_of_line, $.name))),
 
     use: $ => seq('use', field('file', $.text), 'as', field('name', $.word)),
 
@@ -105,8 +114,11 @@ module.exports = grammar({
       'text',
       'int',
       'num',
+      'duration',
+      'time',
       'bool',
       'list',
+      'words',
       'record',
       seq($.text, repeat(seq('|', $.text))),
     ),
@@ -120,7 +132,7 @@ module.exports = grammar({
     ),
 
     trigger: $ => seq(
-      field('event', $.name),
+      field('event', alias($._name_of_line, $.name)),
       optional(field('asked', choice($.text, $.number, $.duration))),
     ),
 
@@ -172,7 +184,7 @@ module.exports = grammar({
     ),
 
     call: $ => seq(
-      field('action', choice($.name, alias($._name_after_step_word, $.name))),
+      field('action', choice(alias($._name_of_line, $.name), alias($._name_after_step_word, $.name))),
       optional(field('value', $._value)),
       repeat($.argument),
       optional($.retry),
@@ -181,15 +193,23 @@ module.exports = grammar({
       optional($.else),
     ),
 
-    // A word that begins a step is a name where a dot follows it: `wait.all` is the
+    // A word that begins a step is a name where a dot is joined to it: `wait.all` is the
     // action `all` of what is mounted at `wait`.
     _name_after_step_word: $ => seq(
       alias(
         choice('set', 'while', 'wait', 'defer', 'return', 'stop', 'break', 'continue', 'fail'),
         $.word,
       ),
-      repeat1(seq('.', $.word)),
+      alias($._dot_joined, '.'),
+      $.word,
+      repeat(seq(alias($._dot_of_line, '.'), $.word)),
     ),
+
+    // A name that never stands in brackets: of an event, of events, of an action.
+    _name_of_line: $ => prec.right(seq(
+      $.word,
+      repeat(seq(alias($._dot_of_line, '.'), $.word)),
+    )),
 
     argument: $ => seq(field('name', $.word), '=', field('value', $._value)),
 
@@ -223,7 +243,7 @@ module.exports = grammar({
     set: $ => seq(
       'set',
       field('name', $.word),
-      repeat(choice(seq('.', $.word), seq('[', $._value, ']'))),
+      repeat(choice(seq(alias($._dot_of_line, '.'), $.word), seq('[', $._value, ']'))),
       choice('=', '+='),
       field('value', $._value),
     ),
@@ -278,7 +298,9 @@ module.exports = grammar({
     // Values. Each kind of value stands below the kinds that hold it, in the order
     // of the RFC, and that order says how the operators bind. The one number that
     // the rules carry says another thing: where a value could end or go on, as the
-    // list and the `where` of a search can, it goes on.
+    // list and the `where` of a search can, it goes on. The two sides of an
+    // operation are its `left` and its `right`. What an index or a field is taken
+    // of is its `base`, and what stands in the brackets of an index its `key`.
 
     _body: $ => seq(repeat(seq($.let, choice($._end, ';'))), field('value', $._value)),
 
@@ -295,11 +317,11 @@ module.exports = grammar({
 
     _or: $ => choice($.or, $._and),
 
-    or: $ => prec.left(1, seq($._or, 'or', $._and)),
+    or: $ => prec.left(1, seq(field('left', $._or), 'or', field('right', $._and))),
 
     _and: $ => choice($.and, $._not),
 
-    and: $ => prec.left(1, seq($._and, 'and', $._not)),
+    and: $ => prec.left(1, seq(field('left', $._and), 'and', field('right', $._not))),
 
     _not: $ => choice($.not, $._test),
 
@@ -308,7 +330,7 @@ module.exports = grammar({
     _test: $ => choice($.test, $._default),
 
     test: $ => prec.left(1, seq(
-      $._default,
+      field('left', $._default),
       field('compare', choice(
         '==',
         '!=',
@@ -322,20 +344,28 @@ module.exports = grammar({
         'ends',
         'matches',
       )),
-      $._default,
+      field('right', $._default),
     )),
 
     _default: $ => choice($.default, $._sum),
 
-    default: $ => prec.left(1, seq($._default, '??', $._sum)),
+    default: $ => prec.left(1, seq(field('left', $._default), '??', field('right', $._sum))),
 
     _sum: $ => choice($.sum, $._product),
 
-    sum: $ => prec.left(1, seq($._sum, choice('+', '-'), $._product)),
+    sum: $ => prec.left(1, seq(
+      field('left', $._sum),
+      choice('+', '-'),
+      field('right', $._product),
+    )),
 
     _product: $ => choice($.product, $._unary),
 
-    product: $ => prec.left(1, seq($._product, choice('*', '/', '%'), $._unary)),
+    product: $ => prec.left(1, seq(
+      field('left', $._product),
+      choice('*', '/', '%'),
+      field('right', $._unary),
+    )),
 
     _unary: $ => choice($.negative, $._piece),
 
@@ -347,9 +377,13 @@ module.exports = grammar({
     // is never a name alone.
     _piece_but_name: $ => choice($.field_access, $.index, $._atom_but_name),
 
-    field_access: $ => prec.left(1, seq($._piece_but_name, '.', field('field', $.word))),
+    field_access: $ => prec.left(1, seq(
+      field('base', $._piece_but_name),
+      alias($._dot, '.'),
+      field('field', $.word),
+    )),
 
-    index: $ => prec.left(1, seq($._piece, '[', $._value, ']')),
+    index: $ => prec.left(1, seq(field('base', $._piece), '[', field('key', $._value), ']')),
 
     _atom_but_name: $ => choice(
       $.function_call,
@@ -364,6 +398,7 @@ module.exports = grammar({
       $.list,
       $.built_list,
       $.record,
+      $.built_record,
       $.search,
       $.round,
     ),
@@ -406,6 +441,20 @@ module.exports = grammar({
 
     record: $ => seq('{', optional(listed($.field)), '}'),
 
+    built_record: $ => seq(
+      '{',
+      field('key', seq('(', $._value, ')')),
+      ':',
+      field('value', $._value),
+      'for',
+      field('name', $.word),
+      'in',
+      field('list', $._value),
+      optional($.where),
+      optional($.take),
+      '}',
+    ),
+
     field: $ => seq(
       field('key', choice($.word, $.text, seq('(', $._value, ')'))),
       ':',
@@ -426,7 +475,7 @@ module.exports = grammar({
     round: $ => seq('(', $._body, ')'),
 
     // A dot after a name goes on the name.
-    name: $ => prec.right(seq($.word, repeat(seq('.', $.word)))),
+    name: $ => prec.right(seq($.word, repeat(seq(alias($._dot, '.'), $.word)))),
 
     word: _ => /[A-Za-z_][A-Za-z0-9_]*/,
 

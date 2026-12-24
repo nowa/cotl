@@ -4,6 +4,10 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+mod common;
+
+use common::Starts;
+
 /// A folder of one test, which is removed when the test ends.
 struct Scratch(PathBuf);
 
@@ -77,8 +81,7 @@ fn tool(scratch: &Scratch, command: &[&str], words: &[&str]) -> Output {
         .args(command)
         .args(["--pack", &pack, "--place", &place])
         .args(words)
-        .output()
-        .expect("the tool starts")
+        .ended()
 }
 
 fn out(output: &Output) -> String {
@@ -201,8 +204,7 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
             .env_clear()
             .args(["try", &at, "--place", "serve", "--lines", "job"])
             .args(["--event", event])
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(err(&tried), "");
         out(&tried)
     };
@@ -236,8 +238,7 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
         .args(["try", &format!("{file}:1"), "--json"])
         .args(["--place", "serve", "--lines", "job"])
         .args(["--event", r#"{"line": "q"}"#])
-        .output()
-        .expect("the tool starts");
+        .ended();
     let said = out(&json);
     let value = said
         .lines()
@@ -279,8 +280,7 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
         Command::new(env!("CARGO_BIN_EXE_cotl"))
             .env_clear()
             .args(all)
-            .output()
-            .expect("the tool starts")
+            .ended()
     };
     // The condition on one line, without its comment and with the text that has a
     // `#` in it as it is written. The kept value is what its `keep` says. What stands
@@ -396,8 +396,7 @@ fn the_summary_of_a_trial_says_the_modifiers_that_would_have_waited() {
             .args(["try", "--json", &format!("{file}:{line}")])
             .args(["--place", "serve", "--lines", "job"])
             .args(["--event", r#"{"state": "blocked"}"#])
-            .output()
-            .expect("the tool starts");
+            .ended();
         assert_eq!(tried.status.code(), Some(0), "{}", err(&tried));
         let said = out(&tried);
         said.lines().last().expect("a last line").to_owned()
@@ -566,5 +565,40 @@ fn the_examples_of_a_rule_are_worked_out_when_its_file_is_read() {
             ":11:1: error bad_example: the example gives {answer: \"respond\", status: 200, text: \"in place\"}, and not {status: 500}"
         ),
         "{said}"
+    );
+}
+
+/// A trial says which event came: the first of the rule, or the one that is assumed,
+/// and one that the rule does not name is a wrong use.
+#[test]
+fn a_trial_says_which_event_came() {
+    let scratch = Scratch::new("which");
+    let file = scratch.file(
+        "clock.cotl",
+        "on clock.tick 1h, clock.at \"09:00\" {\n  out.print event_name\n}\n",
+    );
+    let at = format!("{file}:1");
+    let tried = |assume: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cotl"))
+            .env_clear()
+            .args(["try", &at, "--place", "serve"])
+            .args(assume)
+            .ended()
+    };
+    assert!(out(&tried(&[])).contains(":2: out.print \"clock.tick\"\n"));
+    let other = tried(&["--assume", "event_name=\"clock.at\""]);
+    assert!(
+        out(&other).contains(":2: out.print \"clock.at\"\n"),
+        "{}",
+        err(&other)
+    );
+    let wrong = tried(&["--assume", "event_name=\"job\""]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(
+        err(&wrong).starts_with(
+            "cotl try: `event_name` is \"job\", and the rule is one on `clock.tick` and `clock.at`"
+        ),
+        "{}",
+        err(&wrong)
     );
 }

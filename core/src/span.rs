@@ -16,7 +16,8 @@ pub struct Origin {
 
 /// A part of a text: from the byte where it begins up to the byte past its end.
 ///
-/// A file of cotl is 1 MiB at most, so 32 bits hold every offset.
+/// 32 bits hold every offset: of a text that has more bytes than [`Span::MOST`]
+/// nothing is read, whatever limit a place sets for a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Span {
     pub(crate) start: u32,
@@ -24,6 +25,9 @@ pub(crate) struct Span {
 }
 
 impl Span {
+    /// The most bytes of a text of which a span tells a part.
+    pub(crate) const MOST: usize = u32::MAX as usize;
+
     pub(crate) const fn new(start: usize, end: usize) -> Self {
         Self {
             start: start as u32,
@@ -60,6 +64,13 @@ pub struct Position {
     pub line: u32,
     /// The column in characters, from 1.
     pub column: u32,
+}
+
+/// The line and the column with a colon between them, as `3:7`.
+impl std::fmt::Display for Position {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.line, self.column)
+    }
 }
 
 /// The starts of the lines of a text, to turn an offset into a line and a column.

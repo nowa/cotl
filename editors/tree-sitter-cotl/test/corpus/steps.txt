@@ -20,108 +20,108 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text))
+        value: (text))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text)
+        value: (text)
         (argument
-          (word)
-          (text))
+          name: (word)
+          value: (text))
         (argument
-          (word)
-          (name
+          name: (word)
+          value: (name
             (word))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (list
+        value: (list
           (text)
           (text))
         (as
-          (word)))
+          name: (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (argument
-          (word)
-          (text_with_values
+          name: (word)
+          value: (text_with_values
             (value_in_text
               (name
                 (word)))
             (escape)))
         (else))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (else
           (block
             (return
               (none)))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (negative
+        value: (negative
           (number)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (index
-          (list
+        value: (index
+          base: (list
             (number))
-          (number)))
+          key: (number)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (field_access
-          (record
+        value: (field_access
+          base: (record
             (field
-              (word)
-              (number)))
-          (word)))
+              key: (word)
+              value: (number)))
+          field: (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (product
-          (round
-            (sum
-              (number)
-              (number)))
-          (number)))
+        value: (product
+          left: (round
+            value: (sum
+              left: (number)
+              right: (number)))
+          right: (number)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (sum
-          (function_call
-            (name
+        value: (sum
+          left: (function_call
+            function: (name
               (word))
             (name
               (word)))
-          (number))))))
+          right: (number))))))
 
 ==================
 Calls that are used again
@@ -139,78 +139,78 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (retry
-          (number)))
+          times: (number)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (retry
-          (sum
-            (name
+          times: (sum
+            left: (name
               (word))
-            (number))
-          (duration))
+            right: (number))
+          wait: (duration))
         (as
-          (word)))
+          name: (word)))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text_with_values
+        value: (text_with_values
           (value_in_text
             (name
               (word))))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (text_with_values
+        value: (text_with_values
           (value_in_text
             (name
               (word))))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))
           (where
             (test
-              (name
+              left: (name
                 (word))
-              (text)))
+              right: (text)))
           (take
             (number))
           (at_once
             (number)))
         (as
-          (word))
+          name: (word))
         (else))
       (call
-        (name
+        action: (name
           (word)
           (word))
-        (name
+        value: (name
           (word))
         (retry
-          (number))
+          times: (number))
         (each
-          (word)
-          (name
+          name: (word)
+          list: (name
             (word))
           (at_once
             (number)))))))
@@ -231,32 +231,32 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (let
-        (word)
-        (number))
+        name: (word)
+        value: (number))
       (set
-        (word)
-        (sum
-          (name
+        name: (word)
+        value: (sum
+          left: (name
             (word))
-          (number)))
+          right: (number)))
       (set
-        (word)
-        (number))
+        name: (word)
+        value: (number))
       (set
-        (word)
+        name: (word)
         (word)
         (number)
         (word)
-        (text))
+        value: (text))
       (set
-        (word)
+        name: (word)
         (name
           (word))
-        (number)))))
+        value: (number)))))
 
 ==================
 Conditions and loops
@@ -275,97 +275,97 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word)))))
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word))))
-        (block
+        else: (block
           (call
-            (name
+            action: (name
               (word)))))
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (call
-            (name
+            action: (name
               (word))))
-        (if
-          (name
+        else: (if
+          test: (name
             (word))
-          (block
+          then: (block
             (call
-              (name
+              action: (name
                 (word))))
-          (if
-            (name
+          else: (if
+            test: (name
               (word))
-            (block
+            then: (block
               (call
-                (name
+                action: (name
                   (word))))
-            (block
+            else: (block
               (call
-                (name
+                action: (name
                   (word)))))))
       (for
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
-        (block
+        steps: (block
           (call
-            (name
+            action: (name
               (word))
-            (name
+            value: (name
               (word)))))
       (for
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
         (where
           (test
-            (name
+            left: (name
               (word))
-            (number)))
+            right: (number)))
         (take
           (number))
-        (block
+        steps: (block
           (call
-            (name
+            action: (name
               (word))
-            (name
+            value: (name
               (word)))))
       (while
-        (test
-          (name
+        test: (test
+          left: (name
             (word))
-          (number))
-        (block
+          right: (number))
+        steps: (block
           (set
-            (word)
-            (sum
-              (name
+            name: (word)
+            value: (sum
+              left: (name
                 (word))
-              (number)))
+              right: (number)))
           (if
-            (test
-              (name
+            test: (test
+              left: (name
                 (word))
-              (number))
-            (block
+              right: (number))
+            then: (block
               (break)))
           (continue))))))
 
@@ -385,34 +385,34 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (wait
-        (duration))
+        for: (duration))
       (wait
-        (product
-          (name
+        for: (product
+          left: (name
             (word))
-          (number)))
+          right: (number)))
       (wait
-        (function_call
-          (name
+        until: (function_call
+          function: (name
             (word)
             (word))
           (name
             (word)))
-        (duration))
+        limit: (duration))
       (wait
-        (name
+        until: (name
           (word))
-        (name
+        limit: (name
           (word))
         (else))
       (wait
-        (name
+        until: (name
           (word))
-        (name
+        limit: (name
           (word))
         (else
           (block
@@ -436,22 +436,22 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (defer
-        (block
+        steps: (block
           (call
-            (name
+            action: (name
               (word)
               (word))
-            (name
+            value: (name
               (word)))))
       (for
-        (word)
-        (name
+        name: (word)
+        list: (name
           (word))
-        (block
+        steps: (block
           (break)
           (continue)))
       (return
@@ -479,27 +479,27 @@ action a() {
 
 (file
   (action
-    (word)
+    name: (word)
     (parameters)
-    (block
+    steps: (block
       (if
-        (name
+        test: (name
           (word))
-        (block
+        then: (block
           (for
-            (word)
-            (name
+            name: (word)
+            list: (name
               (word))
-            (block
+            steps: (block
               (if
-                (name
+                test: (name
                   (word))
-                (block
+                then: (block
                   (call
-                    (name
+                    action: (name
                       (word)
                       (word))
-                    (name
+                    value: (name
                       (word))
                     (else
                       (block

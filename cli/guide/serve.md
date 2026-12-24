@@ -33,7 +33,7 @@ alike, with no option.
 ## The command line
 
 ```text
-cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
+cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE]...] [--place FILE] [--state FOLDER]
            [--lines NAME | --pack FILE] FILE ... [-- PROGRAM [ARGUMENT ...]]
 
 --lines NAME     the program is a plain source: each line that it writes is an event of this name
@@ -42,7 +42,8 @@ cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
 --place FILE     the place of a file, which may have less than `serve`, and the level 3
 --trace          prints each rule when a run of it begins, and each call before it is done
 --json           what the host says on the standard error, as lines of JSON
---dry            works every run out and does nothing: prints each call and each answer
+--dry-run        works every run out and does nothing: prints each call and each answer
+--assume NAME=VALUE   what an action or a fact gives in a dry run, as with `cotl run`
 ```
 
 - The program after `--` is started as an element of a command is: by its name, with each
@@ -63,8 +64,9 @@ cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
   each day, in the zone of the system. `event.time` is the time. A time that passed while the
   host did not run is not made up for.
 - **A plain source,** with `lines NAME`. A line that is a JSON object is the fields of the
-  event, and any other line is the event `{line: TEXT}`. The name may have dots. Such an event
-  takes no answer.
+  event, and any other line is the event `{line: TEXT}`. The name is words of small letters,
+  digits and `_`, each beginning with a letter, with dots between them. Such an event takes no
+  answer.
 - **A source with a pack,** with `pack "FILE"`. The pack names its events, what a rule may ask
   each for, the answers that each takes, and the actions of the source. They are used as the
   host's own are.
@@ -73,7 +75,8 @@ cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
 
 - This place is of level 2: no `while`, no `for` over a stream, and no action or function that
   reaches itself. A run has 10,000,000 units of work between two waits and 10,000 calls, and
-  fails with `limit` past either. A service that reads a stream in a rule asks for level 3,
+  fails with `limit` past either. A call is a use of an action of a pack; to read a fact is
+  none. A service that reads a stream in a rule asks for level 3,
   with `--place FILE`.
 - The steps use the facts and the actions of `cotl run`, with the same failures, but for
   four: `script.input`, `script.lines` and `script.terminal` are not here, as a rule has no
@@ -84,14 +87,15 @@ cotl serve [--trace] [--json] [--dry] [--place FILE] [--state FOLDER]
   option of the program. For a program that takes no `--`, let the `when` look at the text
   first: `when not (event.unit starts "-")`.
 - A run that fails ends no other run and does not end the host. It is one line on the standard
-  error, `FILE:LINE: failed: CODE: MESSAGE`.
+  error, `FILE:LINE: failed: CODE: MESSAGE`. Where the step that failed kept the errors of its
+  program, with `errors="keep"`, they stand before it, and with `--json` in the field `errors`.
 - A `when` that fails does not hold, and the host says so.
 - The runs take turns at their steps, and what they wait for goes on side by side. A `set` of
   a kept value is whole before another run goes on.
 - `mode` says what an event does that comes while a run of its rule goes on: nothing without
   it, `restart`, `queue N`, `parallel N`.
 - A program that a run began with `proc.start` is ended when that run ends. A program that a
-  run starts has no standard input.
+  run starts has no standard input, unless `input=`, `from=` or `input_open=true` gives it one.
 - `out.print` writes on the host's standard output, and `out.error` on its standard error.
 
 ## A source that takes answers
@@ -158,6 +162,11 @@ example {event: {headers: {}, json: {ref: "refs/heads/main"}}, env: "t"} gives [
 cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
 ```
 
+- **A type** in a pack is a JSON Schema, of which cotl reads `type`, `properties`, `required`,
+  `additionalProperties`, `items`, `enum`, `const`, `anyOf`, `oneOf`, `format` and
+  `description`, and of a parameter itself `effect`: the words that a use has only with that
+  argument, as `cotl effects` lists them. It passes over the rest, also a bound as `maximum`: the
+  source looks at what it is given.
 - **What an event is asked for** stands after its name: `on http.post "/hooks/deploy"`. What
   the value means is the pack's.
 - **An answer** is written as a function is, with the answer's first parameter without its
@@ -217,8 +226,12 @@ cotl check hooks.cotl                                     # reads the files and 
 cotl effects build.cotl                                   # what each rule may start, write and read
 cotl try hooks.cotl:10 --assume env='"t"' \
     --event '{"headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}'
-                                                          # works the rule of that line out with an event
-cotl serve --dry ...                                      # takes the events of the source and does nothing
+                                                          # works the rule of that line out with an event;
+                                                          # a rule on several events takes the first, or the
+                                                          # one of --assume event_name='"clock.at"'
+cotl serve --dry-run ...                                  # takes the events of the source and does nothing
+cotl serve --dry-run --lines job --assume proc.read='"v1"' hooks.cotl -- cat scene.jsonl
+                                                          # plays a scene: each line of the file is an event
 ```
 
 ```text

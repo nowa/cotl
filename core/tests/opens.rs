@@ -2,7 +2,7 @@
 //! ([`Loaded::open_elements`]): a parameter of an action that the file gives, and a
 //! fact that the host names.
 
-use cotl_core::{Files, Host, Loaded, OpenElement, Outside, Pack, Place, Used, load};
+use cotl_core::{Files, Host, Loaded, OpenElement, Outside, Pack, Place, UseError, Used, load};
 
 /// A pack with three actions that take a command, each in one of the ways that a
 /// call writes one, and with facts of which the tests name two as values from
@@ -48,14 +48,14 @@ let branch = "main"
 struct OneFile;
 
 impl Files for OneFile {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         if path == "lib.cotl" {
             return Ok(Used {
                 name: "lib.cotl".to_owned(),
                 text: LIB.to_owned(),
             });
         }
-        Err(format!("no file `{path}`"))
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -137,6 +137,16 @@ fn what_stands_after_two_dashes_or_behind_the_code_of_a_shell_is_no_option() {
     // The program itself is not judged, and the code of a shell is an element that
     // the shell may read as an option.
     assert_eq!(opens(source), ["3:34 log(what)", "5:32 log(code)"]);
+}
+
+#[test]
+fn an_element_of_a_list_of_words_is_from_outside_as_one_of_any_list() {
+    let source = r#"action log(files: words = [], n: int = 1) {
+  tab.new command=["nvim", files[0]]
+  tab.new command=["nvim", n]
+}
+"#;
+    assert_eq!(opens(source), ["2:28 log(files)"]);
 }
 
 #[test]
@@ -338,10 +348,10 @@ action _quiet(ref) {
 
 #[test]
 fn a_parameter_of_an_action_of_the_file_takes_what_its_type_lets_begin_an_option() {
-    let source = r#"action log(what) {
-  _count what
-  _show what
-  _loud what
+    let source = r#"action log(what: record) {
+  _count what.n
+  _show what.ref
+  _loud what.loud
 }
 
 action _count(n: int) {

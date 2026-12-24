@@ -5,6 +5,10 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
+use common::{Starts, unread};
+
 /// The tool with what stands on its standard input. Nothing of the environment of the
 /// one who runs the tests reaches it.
 fn cotl(arguments: &[&str], input: &str) -> Output {
@@ -14,14 +18,13 @@ fn cotl(arguments: &[&str], input: &str) -> Output {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("the tool starts");
+        .started();
     let mut stdin = tool.stdin.take().expect("a pipe");
     stdin
         .write_all(input.as_bytes())
         .expect("the input is written");
     drop(stdin);
-    tool.wait_with_output().expect("the tool ends")
+    tool.ended()
 }
 
 /// What the tool printed, what it said, and its status.
@@ -338,9 +341,7 @@ fn a_word_that_is_no_option_leaves_every_file_as_it_is() {
             .env_clear()
             .current_dir(&scratch.0)
             .args(arguments)
-            .stdin(Stdio::null())
-            .output()
-            .expect("the tool runs");
+            .ended();
         said(&done)
     };
     assert_eq!(
@@ -424,16 +425,14 @@ fn the_files_are_laid_out_where_nobody_reads_what_is_printed() {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("the tool starts")
+            .started()
     };
     // An output that takes nothing: the files are written, and the failure is said.
     let full = std::fs::OpenOptions::new()
         .write(true)
         .open("/dev/full")
         .expect("the device is there");
-    let done = tool(full.into(), &files[..20]);
-    let done = done.wait_with_output().expect("the tool ends");
+    let done = tool(full.into(), &files[..20]).ended();
     assert_eq!(laid_out(&files[..20]), 20);
     assert_eq!(done.status.code(), Some(2));
     let said_of = String::from_utf8(done.stderr).expect("UTF-8");
@@ -442,10 +441,9 @@ fn the_files_are_laid_out_where_nobody_reads_what_is_printed() {
         "{said_of}"
     );
     assert_eq!(said_of.lines().count(), 1, "{said_of}");
-    // A reader that goes away: nothing is said, and the files are written all the same.
-    let mut done = tool(Stdio::piped(), &files[20..]);
-    drop(done.stdout.take());
-    let done = done.wait_with_output().expect("the tool ends");
+    // A reader that has gone away: nothing is said, and the files are written all
+    // the same.
+    let done = tool(unread().into(), &files[20..]).ended();
     assert_eq!(laid_out(&files[20..]), 20);
     assert_eq!(done.status.code(), Some(0));
     assert_eq!(String::from_utf8(done.stderr).expect("UTF-8"), "");
@@ -490,8 +488,7 @@ fn what_is_no_plain_file_is_not_written_and_a_long_name_is() {
         .env_clear()
         .arg("fmt")
         .arg(std::ffi::OsStr::from_bytes(b"\xff.cotl"))
-        .output()
-        .expect("the tool starts");
+        .ended();
     assert_eq!(done.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&done.stderr),

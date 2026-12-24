@@ -15,7 +15,7 @@ description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推�
 
 1. **`cotl check`** 静态诊断与内联 **`example`** 验算；
 2. **`cotl effects`** 线性时间外部副作用上界集合提取；
-3. **`cotl try`** 与 **`--dry --assume`** 零副作用控制流推演；
+3. **`cotl try`** 与 **`--dry-run --assume`** 零副作用控制流推演；
 4. **`cotl lsp`** 语义高亮、悬停类型、查找引用与跨文件重命名；
 5. **20 字节寄存器字节码引擎（`Engine`）**与**树遍历参考解释器（`Reference`）**。
 

@@ -4,8 +4,11 @@
 //! file: where it stands, a code that stays the same, a message, a hint, and the text of
 //! the fix where the fix is mechanical (RFC 0017, "The tool").
 
+use std::fmt;
+
 use crate::json;
 use crate::span::{Lines, Position, Span};
+use std::fmt::Write as _;
 
 /// How much a finding weighs: a file with an error is not loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +26,13 @@ impl Level {
             Self::Error => "error",
             Self::Warning => "warning",
         }
+    }
+}
+
+/// The word of the level, [`Level::as_str`].
+impl fmt::Display for Level {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -45,6 +55,10 @@ pub enum Code {
     NoAction,
     /// A wrong number of arguments, or a wrong kind that shows in the text.
     BadArguments,
+    /// An operation, or a step, is given a kind of value that it never takes, which is
+    /// known when the file is read. While a file runs the same is the failure
+    /// `wrong_kind`.
+    BadKind,
     /// The event does not take this answer.
     BadAnswer,
     /// An example does not hold.
@@ -63,6 +77,16 @@ pub enum Code {
     Polling,
     /// A step that begins with a word of the language which is also an action of the file.
     StepWord,
+    /// An answer or a fact with arguments of the place that has the name of a function of
+    /// the language.
+    HidesFunction,
+    /// The record of an example gives a kept value or a parameter what an action that
+    /// begins with its name gives.
+    HidesAction,
+    /// A field of `event` that no event of the rule has.
+    EventField,
+    /// An action that the host could not begin by its head.
+    UnfitHead,
     /// A written command for a shell, with `-c` and then a text with values in it.
     ShellPlaceholder,
 }
@@ -78,6 +102,7 @@ impl Code {
             Self::NoEvent => "no_event",
             Self::NoAction => "no_action",
             Self::BadArguments => "bad_arguments",
+            Self::BadKind => "bad_kind",
             Self::BadAnswer => "bad_answer",
             Self::BadExample => "bad_example",
             Self::Cycle => "cycle",
@@ -87,8 +112,19 @@ impl Code {
             Self::DeferLast => "defer_last",
             Self::Polling => "polling",
             Self::StepWord => "step_word",
+            Self::HidesFunction => "hides_function",
+            Self::HidesAction => "hides_action",
+            Self::EventField => "event_field",
+            Self::UnfitHead => "unfit_head",
             Self::ShellPlaceholder => "shell_placeholder",
         }
+    }
+}
+
+/// The code as it is printed, [`Code::as_str`].
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -260,14 +296,46 @@ pub struct Finding {
     pub fix: Option<String>,
 }
 
+/// The finding as one line without the name of its file: where it begins, its level,
+/// its code and its message, as `3:7: error no_fact: nothing is named `sesion``. The
+/// hint, the nearest names and the fix are not written.
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.line(f, self.level.as_str())
+    }
+}
+
 impl Finding {
     /// Whether the file is not loaded because of it.
     pub fn is_error(&self) -> bool {
         self.level == Level::Error
     }
 
+    /// The line of the finding, with a word where its level stands.
+    fn line(&self, f: &mut impl fmt::Write, word: &str) -> fmt::Result {
+        write!(f, "{}: {word} {}: {}", self.start, self.code, self.message)
+    }
+
+    /// The line of a finding whose fix a tool put in: as the finding is written,
+    /// with `fixed` where its level stands, as `3:7: fixed raw_escape: …`.
+    pub fn fixed_line(&self) -> String {
+        let mut line = String::new();
+        let _ = self.line(&mut line, "fixed");
+        line
+    }
+
     /// The finding as one line of JSON, an object with `kind` as `finding`.
     pub fn to_json(&self, file: &str) -> String {
+        self.json(file, false)
+    }
+
+    /// The line of JSON of a finding whose fix a tool put in: the object of
+    /// [`Finding::to_json`], with `fixed` as `true` after its other fields.
+    pub fn to_json_fixed(&self, file: &str) -> String {
+        self.json(file, true)
+    }
+
+    fn json(&self, file: &str, fixed: bool) -> String {
         let mut out = String::from("{\"kind\": \"finding\", \"file\": ");
         json::write_text(&mut out, file);
         for (name, number) in [
@@ -276,11 +344,11 @@ impl Finding {
             ("end_line", self.end.line),
             ("end_column", self.end.column),
         ] {
-            out.push_str(&format!(", \"{name}\": {number}"));
+            let _ = write!(out, ", \"{name}\": {number}");
         }
         let text = |out: &mut String, name: &str, text: Option<&str>| {
             if let Some(text) = text {
-                out.push_str(&format!(", \"{name}\": "));
+                let _ = write!(out, ", \"{name}\": ");
                 json::write_text(out, text);
             }
         };
@@ -299,6 +367,9 @@ impl Finding {
             out.push(']');
         }
         text(&mut out, "fix", self.fix.as_deref());
+        if fixed {
+            out.push_str(", \"fixed\": true");
+        }
         out.push('}');
         out
     }
@@ -342,11 +413,66 @@ impl Finding {
         text.push_str(&source[done..]);
         (text, put_in)
     }
+
+    /// How many times [`Finding::fixed_through`] reads a text again after it put
+    /// fixes in. A fix may show what stood behind an error, so one reading is not
+    /// enough; and a fix that brought its own finding back would otherwise go on
+    /// without end.
+    pub const FIX_ROUNDS: usize = 8;
+
+    /// The text with the fixes of its errors put in, through as many readings as
+    /// that takes: the fixes of the errors that a reading finds are put in
+    /// ([`Finding::fixed_all`]) and the text is read again, until a reading has no
+    /// error with a fix, and [`Finding::FIX_ROUNDS`] times at most. `read` is the
+    /// reading, which is the check of a text at its place, with the most bytes that a
+    /// file of that place may have: the caller knows the place. The fix of a warning is
+    /// not put in, and none of a reading is where the text would then be longer than
+    /// its place takes: it would not be read.
+    pub fn fixed_through(source: &str, mut read: impl FnMut(&str) -> (Vec<Self>, u64)) -> Fixed {
+        let mut text = source.to_owned();
+        let (mut found, _) = read(&text);
+        let mut put_in = Vec::new();
+        for _ in 0..Self::FIX_ROUNDS {
+            let errors: Vec<&Self> = found.iter().filter(|one| one.is_error()).collect();
+            let (fixed, done) = Self::fixed_all(&text, &errors);
+            if done.is_empty() {
+                break;
+            }
+            let (after, most) = read(&fixed);
+            if fixed.len() as u64 > most {
+                break;
+            }
+            put_in.extend(done.into_iter().cloned());
+            text = fixed;
+            found = after;
+        }
+        Fixed {
+            text,
+            put_in,
+            found,
+        }
+    }
+}
+
+/// A text with the fixes of its errors put in ([`Finding::fixed_through`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fixed {
+    /// The text after the last fix: the text that was given, where no fix was put in.
+    pub text: String,
+    /// The findings whose fixes were put in, in the order in which they were: those
+    /// of a reading in the order of its text. Each has its place in the text that
+    /// its reading read.
+    pub put_in: Vec<Finding>,
+    /// What the last reading found, in the text that is given back.
+    pub found: Vec<Finding>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The most bytes of a file at the place of [`reading`].
+    const LONGEST: usize = 1000;
 
     #[test]
     fn a_finding_is_a_line_of_json() {
@@ -360,6 +486,30 @@ mod tests {
              \"message\": \"`&&` is `and`\", \"fix\": \"and\"}"
         );
         assert_eq!(finding.fixed(source).as_deref(), Some("let a = b and c\n"));
+        // A finding whose fix a tool put in says so after its other fields, and in
+        // its line where its level stands.
+        assert_eq!(
+            finding.to_json_fixed("a.cotl"),
+            "{\"kind\": \"finding\", \"file\": \"a.cotl\", \"line\": 1, \"column\": 11, \
+             \"end_line\": 1, \"end_column\": 13, \"level\": \"error\", \"code\": \"syntax\", \
+             \"message\": \"`&&` is `and`\", \"fix\": \"and\", \"fixed\": true}"
+        );
+        assert_eq!(finding.to_string(), "1:11: error syntax: `&&` is `and`");
+        assert_eq!(finding.fixed_line(), "1:11: fixed syntax: `&&` is `and`");
+        // So does one whose fix ends as an object does, and one without a fix.
+        let braces = Found::syntax(Span::new(8, 9), "a record").fix("{}");
+        let braces = braces.place(&Lines::new(source));
+        assert!(
+            braces
+                .to_json_fixed("a.cotl")
+                .ends_with("\"message\": \"a record\", \"fix\": \"{}\", \"fixed\": true}")
+        );
+        let plain = Found::syntax(Span::new(8, 9), "nothing to put in").place(&Lines::new(source));
+        assert!(
+            plain
+                .to_json_fixed("a.cotl")
+                .ends_with("\"message\": \"nothing to put in\", \"fixed\": true}")
+        );
     }
 
     fn found(source: &str, start: usize, end: usize, fix: Option<&str>) -> Finding {
@@ -411,6 +561,99 @@ mod tests {
         ];
         let all: Vec<&Finding> = findings.iter().collect();
         assert_eq!(Finding::fixed_all(source, &all).0, source);
+    }
+
+    /// A reading for the tests: each `from` in the text is an error whose fix is
+    /// `to`, and each `!` is a warning whose fix takes it away. A file may have as many
+    /// bytes as [`LONGEST`].
+    fn reading(
+        steps: &'static [(&'static str, &'static str)],
+    ) -> impl FnMut(&str) -> (Vec<Finding>, u64) {
+        move |text: &str| {
+            let mut findings = Vec::new();
+            for (from, to) in steps {
+                for (at, _) in text.match_indices(from) {
+                    findings.push(found(text, at, at + from.len(), Some(to)));
+                }
+            }
+            for (at, _) in text.match_indices('!') {
+                let warning = Found::warning(Code::Syntax, Span::new(at, at + 1), "something");
+                findings.push(warning.fix("").place(&Lines::new(text)));
+            }
+            (findings, LONGEST as u64)
+        }
+    }
+
+    #[test]
+    fn the_fixes_of_a_text_are_put_in_until_a_reading_has_none() {
+        // The fix of the first reading shows what the second finds, and so on: three
+        // readings put fixes in, and the fourth finds the warning alone.
+        let source = "a a!\n";
+        let fixed = Finding::fixed_through(source, reading(&[("a", "b"), ("b", "c"), ("c", "d")]));
+        assert_eq!(fixed.text, "d d!\n");
+        let put_in: Vec<(u32, Option<&str>)> = fixed
+            .put_in
+            .iter()
+            .map(|finding| (finding.bytes.0, finding.fix.as_deref()))
+            .collect();
+        assert_eq!(
+            put_in,
+            [
+                (0, Some("b")),
+                (2, Some("b")),
+                (0, Some("c")),
+                (2, Some("c")),
+                (0, Some("d")),
+                (2, Some("d")),
+            ]
+        );
+        // The fix of a warning is not put in, and the warning is what is left.
+        assert_eq!(fixed.found.len(), 1);
+        assert!(!fixed.found[0].is_error());
+        assert_eq!(fixed.found[0].bytes, (3, 4));
+        // A text without an error with a fix is given back as it is, read once.
+        let mut readings = 0;
+        let fixed = Finding::fixed_through("x!\n", |text| {
+            readings += 1;
+            reading(&[("a", "b")])(text)
+        });
+        assert_eq!((fixed.text.as_str(), fixed.put_in.len()), ("x!\n", 0));
+        assert_eq!((fixed.found.len(), readings), (1, 1));
+    }
+
+    #[test]
+    fn a_fix_that_brings_its_finding_back_is_put_in_a_bounded_number_of_times() {
+        let mut readings = 0;
+        let fixed = Finding::fixed_through("a\n", |text| {
+            readings += 1;
+            reading(&[("a", "aa")])(text)
+        });
+        // Every reading doubles each `a`: one, and one more for each time that fixes
+        // were put in.
+        assert_eq!(readings, Finding::FIX_ROUNDS + 1);
+        assert_eq!(
+            fixed.text,
+            format!("{}\n", "a".repeat(1 << Finding::FIX_ROUNDS))
+        );
+        assert_eq!(fixed.put_in.len(), (1 << Finding::FIX_ROUNDS) - 1);
+        // What the last reading found is of the text that is given back.
+        assert_eq!(fixed.found.len(), 1 << Finding::FIX_ROUNDS);
+    }
+
+    #[test]
+    fn no_fix_makes_a_text_longer_than_its_place_takes() {
+        let text = |length: usize| format!("a{}\n", " ".repeat(length - 2));
+        // The fix makes the text one byte longer: up to the limit, and past it.
+        let source = text(LONGEST - 1);
+        let fixed = Finding::fixed_through(&source, reading(&[("a", "bb")]));
+        assert_eq!((fixed.text.len(), fixed.put_in.len()), (LONGEST, 1));
+        assert_eq!(fixed.found.len(), 0);
+        let source = text(LONGEST);
+        let fixed = Finding::fixed_through(&source, reading(&[("a", "bb")]));
+        assert_eq!((fixed.text == source, fixed.put_in.len()), (true, 0));
+        // The finding is still told, with its fix.
+        assert_eq!(fixed.found.len(), 1);
+        assert_eq!(fixed.found[0].fix.as_deref(), Some("bb"));
     }
 
     #[test]

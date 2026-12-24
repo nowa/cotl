@@ -5,7 +5,9 @@
 //! error in it is an error of the file that uses it, and two files must not use one
 //! another, by any chain.
 
+use crate::ahead::{self, Gives};
 use crate::tables::HashMap;
+use std::fmt;
 use std::rc::Rc;
 
 use crate::finding::{Code, Found, Level};
@@ -19,9 +21,63 @@ use crate::tree::ItemKind;
 /// The files that a file takes with `use`, as its host finds them.
 pub trait Files {
     /// The file that `path` names where the file `from` writes it: the path is taken
-    /// from the folder of `from`. What is wrong is told in a few words, as a file that
-    /// is not there.
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String>;
+    /// from the folder of `from`.
+    ///
+    /// # Errors
+    ///
+    /// Where the host hands no such file over, with the reason in a few words, as a
+    /// file that is not there: the finding at the `use` says them after the path.
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError>;
+}
+
+/// Why a host hands no file over for a `use`, in a few words: [`Files::used`].
+///
+/// A text becomes one with `into` or with `?`, and so does an error of
+/// [`std::io`], by what it says of itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UseError {
+    message: String,
+}
+
+impl UseError {
+    /// An error with its reason.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// The reason, in a few words.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for UseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for UseError {}
+
+impl From<String> for UseError {
+    fn from(message: String) -> Self {
+        Self { message }
+    }
+}
+
+impl From<&str> for UseError {
+    fn from(message: &str) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<std::io::Error> for UseError {
+    fn from(error: std::io::Error) -> Self {
+        Self::new(error.to_string())
+    }
 }
 
 /// A file that another uses.
@@ -53,10 +109,12 @@ pub(crate) struct Reader<'h, 'f> {
     /// The files that are being read, each inside the one before it.
     open: Vec<String>,
     read: HashMap<String, Rc<Read>>,
-    /// Whether the forms that are run are made, of the file and of those that it uses.
-    build: bool,
     /// The forms of the used files that were made, each before any file that uses it.
     forms: Vec<Form>,
+    /// Which kinds of value each of those files gives, by the number of its form.
+    gives: Vec<Gives<'h>>,
+    /// Whether a file is loaded whatever kinds its values have.
+    any_kinds: bool,
     /// The work that is left for the nearest names, where a host has one amount of
     /// it for several files. Without it each text has its own.
     near: Option<&'f mut u64>,
@@ -69,10 +127,17 @@ impl<'h, 'f> Reader<'h, 'f> {
             files,
             open: Vec::new(),
             read: HashMap::default(),
-            build: false,
             forms: Vec::new(),
+            gives: Vec::new(),
+            any_kinds: false,
             near: None,
         }
+    }
+
+    /// Loads a file whose values are of kinds that are never taken where they are used.
+    pub(crate) const fn of_any_kinds(mut self) -> Self {
+        self.any_kinds = true;
+        self
     }
 
     /// Spends, for the nearest names, what is left of the work that a host has for
@@ -93,9 +158,8 @@ impl<'h, 'f> Reader<'h, 'f> {
     /// where it has no error: those of the files that it uses, each before any file
     /// that uses it, and its own last.
     pub(crate) fn load(&mut self, name: &str, source: &str) -> (Vec<Found>, Option<Vec<Form>>) {
-        self.build = true;
         let (found, _, form) = self.read_file(name, source);
-        let forms = form.map(|mut form| {
+        let forms = form.map(|(mut form, _)| {
             let mut forms = std::mem::take(&mut self.forms);
             crate::kinds::work_out(&mut form, &forms);
             forms.push(form);
@@ -104,7 +168,13 @@ impl<'h, 'f> Reader<'h, 'f> {
         (found, forms)
     }
 
-    fn read_file(&mut self, name: &str, source: &str) -> (Vec<Found>, Exports, Option<Form>) {
+    /// Reads one file, with the files that it uses. Where it has no error its form comes
+    /// with it, and which kinds of value it gives.
+    fn read_file(
+        &mut self,
+        name: &str,
+        source: &str,
+    ) -> (Vec<Found>, Exports, Option<(Form, Gives<'h>)>) {
         let limit = usize::try_from(self.host.place().limits().file).unwrap_or(usize::MAX);
         let parsed = parse::parse(source, limit);
         // Names are looked for once the text is of the grammar.
@@ -148,19 +218,41 @@ impl<'h, 'f> Reader<'h, 'f> {
         }
         self.open.pop();
         let near = self.near.as_deref_mut();
-        let (found, held, of_run) =
+        let (mut found, held, of_run) =
             names::find(&parsed.file, source, self.host, &used, found, near);
+        let fine = |found: &[Found]| found.iter().all(|found| found.level != Level::Error);
         // A file with an error is not loaded. Its form is the next of those that are
         // made: the files that it uses have theirs.
-        let fine = self.build && found.iter().all(|found| found.level != Level::Error);
         let own = self.forms.len() as u32;
-        let form = fine.then(|| {
-            let mut form = names::lower::lower(&parsed.file, source, self.host, &used, own);
-            form.name = name.into();
-            form.uses = uses;
-            form.line_starts = crate::span::Lines::new(source).starts();
-            form
-        });
+        let mut form = None;
+        if fine(&found) {
+            let mut made = names::lower::lower(&parsed.file, source, self.host, &used, own);
+            made.name = name.into();
+            made.uses = uses;
+            made.line_starts = crate::span::Lines::new(source).starts();
+            if cfg!(debug_assertions) {
+                made.ahead = ahead::of_nodes(&made, own);
+            }
+            // Which kinds a value may have is looked at once every name is something:
+            // not where a file that is used was not read.
+            let read = |(_, exports): &Given<'_>| {
+                exports
+                    .as_ref()
+                    .is_some_and(|exports| exports.form.is_some())
+            };
+            let mut gives = Gives::default();
+            if used.iter().all(read) {
+                let told;
+                (told, gives) = ahead::look(&made, self.host, &self.forms, &self.gives, found);
+                found = told;
+            }
+            if self.any_kinds {
+                found.retain(|found| found.level != Level::Error);
+            }
+            if fine(&found) {
+                form = Some((made, gives));
+            }
+        }
         let mut exports = names::exports(&parsed.file);
         exports.held = held;
         exports.of_run = of_run;
@@ -194,10 +286,11 @@ impl<'h, 'f> Reader<'h, 'f> {
             Some(read) => Rc::clone(read),
             None => {
                 let (inside, mut exports, form) = self.read_file(&file.name, &file.text);
-                exports.form = form.map(|mut form| {
+                exports.form = form.map(|(mut form, gives)| {
                     // Each file has its kinds before any file that uses it.
                     crate::kinds::work_out(&mut form, &self.forms);
                     self.forms.push(form);
+                    self.gives.push(gives);
                     self.forms.len() as u32 - 1
                 });
                 let lines = Lines::new(&file.text);
@@ -246,13 +339,13 @@ mod tests {
     struct Folder(Vec<(&'static str, &'static str)>);
 
     impl Files for Folder {
-        fn used(&mut self, _from: &str, path: &str) -> Result<Used, String> {
+        fn used(&mut self, _from: &str, path: &str) -> Result<Used, UseError> {
             match self.0.iter().find(|(name, _)| *name == path) {
                 Some((name, text)) => Ok(Used {
                     name: (*name).to_owned(),
                     text: (*text).to_owned(),
                 }),
-                None => Err("no file is there".to_owned()),
+                None => Err("no file is there".into()),
             }
         }
     }
@@ -369,6 +462,132 @@ mod tests {
             &mut Folder(vec![("ver.cotl", VER)]),
         );
         assert_eq!(near[0].nearest, ["ver.parse"]);
+    }
+
+    #[test]
+    fn a_files_name_for_another_may_begin_names_of_the_place() {
+        // The place has a fact and an action behind the same first word.
+        let pack = r#"{"pack": "p",
+            "facts": [{"name": "ver.limit", "type": {"type": "string"}}, {"name": "ver.now"}],
+            "actions": [{"name": "ver.tag"}, {"name": "notify", "main": "text",
+              "params": {"type": "object", "properties": {"text": {"type": "string"}}}}]}"#;
+        let place = r#"{"place": "rules", "level": 2, "packs": ["p"], "units": 1000, "calls": 10}"#;
+        let packs = vec![Pack::from_json(pack).unwrap()];
+        let host = Host::new(Place::from_json(place).unwrap(), packs).unwrap();
+        let found = |source: &str| -> Vec<String> {
+            let mut files = Folder(vec![("ver.cotl", VER)]);
+            let found = check_file("main.cotl", source, &host, &mut files);
+            let shown = found.iter().map(|finding| {
+                let (line, code) = (finding.start.line, finding.code);
+                format!("{line} {code} {}", finding.message)
+            });
+            shown.collect()
+        };
+        // Without a `use` they are the place's.
+        assert_eq!(
+            found("let a = upper(ver.limit)\naction a() { ver.tag }\n"),
+            Vec::<String>::new()
+        );
+        // With one they are the file's: `limit` is an int, and `tag` takes a name.
+        assert_eq!(
+            found(
+                "use \"ver.cotl\" as ver\naction a() { ver.tag \"v2\" }\nexample ver.limit gives 3\n"
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            found("use \"ver.cotl\" as ver\nlet a = ver.now\n"),
+            ["2 no_fact the file that `ver` names gives no `now`"]
+        );
+        // So it is with a word that begins functions of the language.
+        assert_eq!(
+            found(
+                "use \"ver.cotl\" as json\nlet a = json.parse(\"1.2\", strict=true)\naction b() { json.tag \"v2\" }\nexample json.limit gives 3\n"
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn what_a_files_name_for_another_hides_is_told_with_its_file() {
+        let pack = r#"{"pack": "p",
+            "facts": [{"name": "ver.now"}, {"name": "ver.of", "params": {"type": "object",
+              "properties": {"t": {"type": "string"}}, "required": ["t"]}}],
+            "actions": [{"name": "ver.push"}, {"name": "notify", "main": "text",
+              "params": {"type": "object", "properties": {"text": {"type": "string"}}}}]}"#;
+        let place = r#"{"place": "rules", "level": 2, "packs": ["p"], "units": 1000, "calls": 10}"#;
+        let packs = vec![Pack::from_json(pack).unwrap()];
+        let host = Host::new(Place::from_json(place).unwrap(), packs).unwrap();
+        let hint = |source: &str| -> Option<String> {
+            let mut files = Folder(vec![("ver.cotl", VER)]);
+            let mut found = check_file("main.cotl", source, &host, &mut files);
+            assert_eq!(found.len(), 1, "{found:?}");
+            found.remove(0).hint
+        };
+        let hides = |name: &str, whole: &str, whose: &str| {
+            Some(format!(
+                "`{name}` is this file's name for `ver.cotl`, which hides `{whole}` of {whose}: with another name after `as`, this file has both"
+            ))
+        };
+        let of_place = "the place `rules`";
+        assert_eq!(
+            hint("use \"ver.cotl\" as json\nlet a = json.text(1)\n"),
+            hides("json", "json.text", "the language")
+        );
+        assert_eq!(
+            hint("use \"ver.cotl\" as ver\nlet a = ver.of(\"x\")\n"),
+            hides("ver", "ver.of", of_place)
+        );
+        assert_eq!(
+            hint("use \"ver.cotl\" as ver\nlet a = ver.now\n"),
+            hides("ver", "ver.now", of_place)
+        );
+        assert_eq!(
+            hint("use \"ver.cotl\" as ver\naction a() { ver.push }\n"),
+            hides("ver", "ver.push", of_place)
+        );
+        // What nobody has is hidden from nobody.
+        assert_eq!(hint("use \"ver.cotl\" as ver\nlet a = ver.gone(1)\n"), None);
+        assert_eq!(
+            hint("use \"ver.cotl\" as json\nlet a = json.gone(1)\n"),
+            None
+        );
+        // A function of the language behind a parameter that has the name.
+        assert_eq!(
+            hint("use \"ver.cotl\" as ver\nfn f(ver) = ver.split(\"/\")\n").as_deref(),
+            Some("`split(ver, \"/\")`")
+        );
+    }
+
+    /// A value is not called, so a parameter does not stand between brackets and the
+    /// function of a used file. Before, the function of the language was used.
+    #[test]
+    fn a_parameter_hides_no_function_of_a_used_file() {
+        struct NoFacts;
+        impl crate::Facts for NoFacts {
+            fn fact(&mut self, name: &str, _: &[crate::Value]) -> crate::Fallible<crate::Value> {
+                panic!("no fact is asked for, and `{name}` was")
+            }
+        }
+        for source in [
+            "use \"ver.cotl\" as json\nfn decode(json: text) = json.parse(json)\nlet it = decode(\"1.2\")\n",
+            "use \"ver.cotl\" as json\nlet it = [json.parse(json) for json in [\"1.2\"]][0]\n",
+            "use \"ver.cotl\" as json\nlet it = (let json = \"1.2\"\n  json.parse(json))\n",
+        ] {
+            let mut files = Folder(vec![("ver.cotl", VER)]);
+            let loaded = crate::load("main.cotl", source, &host(), &mut files).expect("the file");
+            for by_reference in [false, true] {
+                let (facts, ahead) = (&mut NoFacts, &crate::Ahead(0));
+                let computed = if by_reference {
+                    loaded.compute_by_reference("it", facts, ahead)
+                } else {
+                    loaded.compute("it", facts, ahead)
+                };
+                let mut shown = String::new();
+                crate::ops::write(&computed.unwrap().value.unwrap(), &mut shown);
+                assert_eq!(shown, r#"["1", "2"]"#, "{source}");
+            }
+        }
     }
 
     #[test]
@@ -498,13 +717,13 @@ mod tests {
     struct Made(HashMap<String, String>);
 
     impl Files for Made {
-        fn used(&mut self, _from: &str, path: &str) -> Result<Used, String> {
+        fn used(&mut self, _from: &str, path: &str) -> Result<Used, UseError> {
             match self.0.get(path) {
                 Some(text) => Ok(Used {
                     name: path.to_owned(),
                     text: text.clone(),
                 }),
-                None => Err("no file is there".to_owned()),
+                None => Err("no file is there".into()),
             }
         }
     }

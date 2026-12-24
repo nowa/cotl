@@ -4,45 +4,9 @@
 
 use cotl_core::{
     Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Pack, Place, Time,
-    Used, Value, check, load, read_text,
+    UseError, Used, Value, check, load, read_text,
 };
 
-const RFC_0016: &str = r####"
-```text
-# Choose a project and open it in a tab.
-action project() {
-  ask.pick title="Project" command=["zoxide", "query", "--list"] as dir else { stop }
-  tab.new folder=dir
-}
-```
-
-```text
-'nvim' in job or 'vim' in job
-state in ['prompt', 'input'] and not alt_screen
-cwd starts "/srv/" and path.ext(var.file) in ["rs", "toml"]
-any p in job where p matches re"^n?vim$"
-```
-
-### Examples and test vectors
-
-Conditions, with `[conditions]` holding `editor = "'nvim' in job or 'vim' in job"`:
-
-| Condition | Holds |
-|---|---|
-| `'nvim' in job` | true |
-| `program == 'nvim'` | false |
-| `not editor` | false |
-| `'emacs' not in job` | true |
-| `pane.left` | false |
-| `panes == 2 and not zoomed` | true |
-| `var.in_editor` | false: the text is empty |
-| `state in ['prompt', 'input']` | false |
-| `programme == 'nvim'` | an error, `no_fact`, with `nearest` holding `program` |
-| `'vi' in program` | false: `program` is `zsh`, and `in` with a text on its right tests for a part of it |
-| `'sh' in program` | true |
-| `panes > 1` | true |
-| `any p in job where p matches re"^n?vim$"` | true |
-"####;
 const RFC_0017: &str = include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md");
 const RFC_0018: &str =
     include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md");
@@ -115,15 +79,9 @@ fn every_block_of_cotl_in_rfc_0017_is_read() {
     assert_eq!(read_blocks("RFC 0017", RFC_0017), 14);
 }
 
-/// RFC 0016 has one file of cotl, the action of its proposal.
-#[test]
-fn every_block_of_cotl_in_rfc_0016_is_read() {
-    assert_eq!(read_blocks("RFC 0016", RFC_0016), 1);
-}
-
 #[test]
 fn every_block_of_cotl_in_rfc_0018_is_read() {
-    assert_eq!(read_blocks("RFC 0018", RFC_0018), 9);
+    assert_eq!(read_blocks("RFC 0018", RFC_0018), 10);
 }
 
 /// A page shows the language as `cotl fmt` lays it out (RFC 0021): each block that is
@@ -133,7 +91,6 @@ fn every_block_of_cotl_in_rfc_0018_is_read() {
 fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
     let mut held = 0;
     for (name, page) in [
-        ("RFC 0016", RFC_0016),
         ("RFC 0017", RFC_0017),
         ("RFC 0018", RFC_0018),
         ("RFC 0019", RFC_0019),
@@ -150,7 +107,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
             held += 1;
         }
     }
-    assert_eq!(held, 1 + 14 + 9 + 3);
+    assert_eq!(held, 14 + 10 + 3);
 }
 
 /// The vectors of RFC 0021: each row of its table is a text of one line with its
@@ -208,11 +165,7 @@ fn place(level: u8) -> Host {
 fn every_block_of_cotl_finds_its_names_at_its_level() {
     let (cotty, scripts) = (place(2), place(3));
     let mut counts = [0, 0];
-    for (name, page) in [
-        ("RFC 0016", RFC_0016),
-        ("RFC 0017", RFC_0017),
-        ("RFC 0018", RFC_0018),
-    ] {
+    for (name, page) in [("RFC 0017", RFC_0017), ("RFC 0018", RFC_0018)] {
         for (line, block) in blocks(page) {
             if !is_cotl(&block) {
                 continue;
@@ -231,7 +184,7 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
             counts[usize::from(script)] += 1;
         }
     }
-    assert_eq!(counts, [13, 11]);
+    assert_eq!(counts, [12, 12]);
 }
 
 /// A script of the RFCs is refused where a place of cotty would read it: the loops and
@@ -293,7 +246,7 @@ fn no_text_that_is_made_of_the_blocks_makes_the_reader_fail() {
             }
         }
     }
-    assert_eq!(read, 23 * 200 * 3);
+    assert_eq!(read, 24 * 200 * 3);
 }
 
 /// The values of the table of test vectors of RFC 0017: the first cell of each row.
@@ -317,21 +270,32 @@ fn vectors() -> Vec<&'static str> {
 #[test]
 fn every_value_of_the_test_vectors_is_read() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 52);
+    assert_eq!(vectors.len(), 71);
     for value in vectors {
         let source = format!("let it = {value}\n");
         let errors = errors(&source);
-        if value == "program == \"nvim\" && zoomed" {
-            // The one row that is an error of the grammar, with its fix.
-            assert_eq!(errors.len(), 1, "{value}: {errors:#?}");
-            assert_eq!(errors[0].code, Code::Syntax);
-            assert_eq!(errors[0].fix.as_deref(), Some("and"));
-            assert_eq!(
-                errors[0].fixed(&source).as_deref(),
-                Some("let it = program == \"nvim\" and zoomed\n")
+        // The rows that are an error of the grammar, each with the text that its fix
+        // gives, or with none.
+        let fixed = match value {
+            "program == \"nvim\" && zoomed" => Some("let it = program == \"nvim\" and zoomed\n"),
+            "cwd starts\"/srv/\"" => Some("let it = cwd starts \"/srv/\"\n"),
+            "cwd matches r\"^/srv/\"" => None,
+            "{w: len(w) for w in job}" => Some("let it = {(w): len(w) for w in job}\n"),
+            _ => {
+                assert!(errors.is_empty(), "{value}: {errors:#?}");
+                continue;
+            }
+        };
+        assert_eq!(errors.len(), 1, "{value}: {errors:#?}");
+        assert_eq!(errors[0].code, Code::Syntax);
+        assert_eq!(errors[0].fixed(&source).as_deref(), fixed);
+        if fixed.is_none() {
+            assert!(
+                errors[0]
+                    .hint
+                    .as_deref()
+                    .is_some_and(|hint| hint.contains("re\"…\""))
             );
-        } else {
-            assert!(errors.is_empty(), "{value}: {errors:#?}");
         }
     }
 }
@@ -392,8 +356,8 @@ impl Facts for Session {
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -521,111 +485,6 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
             computed += 1;
         }
     }
-    // Of the 52 rows, five fail and three are errors of their file.
-    assert_eq!(computed, 44);
-}
-
-/// cotty's place `condition` with the facts that the conditions of RFC 0016 read.
-fn condition_of_a_key() -> Host {
-    let cotty = r#"{"pack": "cotty", "facts": [
-        {"name": "job", "type": {"type": "array", "items": {"type": "string"}}},
-        {"name": "program", "type": {"type": "string"}},
-        {"name": "state", "type": {"type": "string"}},
-        {"name": "alt_screen", "type": {"type": "boolean"}},
-        {"name": "cwd", "type": {"type": "string"}},
-        {"name": "var.*", "type": {"type": "string"}},
-        {"name": "panes", "type": {"type": "integer"}},
-        {"name": "pane.left", "type": {"type": "boolean"}},
-        {"name": "zoomed", "type": {"type": "boolean"}}]}"#;
-    let place = r#"{"place": "condition", "level": 1, "packs": ["cotty"], "units": 10000}"#;
-    let pack = Pack::from_json(cotty).expect("the pack");
-    Host::new(Place::from_json(place).expect("the place"), vec![pack]).expect("the host")
-}
-
-/// The session of RFC 0016's table of conditions: a script that zsh runs and that
-/// started `nvim`, in the state `running`, in a tab with two panes and none to the
-/// left, not zoomed, with no variable set.
-struct InFront;
-
-impl Facts for InFront {
-    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
-        Ok(match name {
-            "job" => Value::list(vec![Value::text("zsh"), Value::text("nvim")]),
-            "program" => Value::text("zsh"),
-            "state" => Value::text("running"),
-            "cwd" => Value::text("/srv/app/api"),
-            "var.file" | "var.in_editor" => Value::text(""),
-            "panes" => Value::Int(2),
-            "alt_screen" | "pane.left" | "zoomed" => Value::bool(false),
-            other => {
-                return Err(Failure::new(
-                    FailureCode::NotThere,
-                    format!("no fact `{other}`"),
-                ));
-            }
-        })
-    }
-}
-
-/// The conditions of RFC 0016. Each line of its block of conditions is a value that the
-/// place `condition` reads with nothing found. Each row of its table holds or does not,
-/// as its second cell says, with the facts that the table states and its one condition
-/// with a name, or is the error that the cell names.
-#[test]
-fn every_condition_of_rfc_0016_holds_as_its_table_says() {
-    let host = condition_of_a_key();
-    let blocks = blocks(RFC_0016);
-    let (line, block) = blocks
-        .iter()
-        .find(|(_, block)| block.starts_with("'nvim' in job or "))
-        .expect("the block of conditions");
-    assert_eq!(block.lines().count(), 4);
-    for condition in block.lines() {
-        let found = check(&format!("let it = {condition}\n"), &host);
-        assert!(
-            found.is_empty(),
-            "the block at line {line}: {found:#?}\n{condition}"
-        );
-    }
-
-    // The table `[conditions]` of the vectors, as a file of cotl has a name for a value.
-    let named = "'nvim' in job or 'vim' in job";
-    assert!(RFC_0016.contains(&format!("`editor = \"{named}\"`")));
-    let start = RFC_0016
-        .find("### Examples and test vectors")
-        .expect("the section of the test vectors");
-    let rows = RFC_0016[start..]
-        .lines()
-        .skip_while(|line| !line.starts_with("| Condition | Holds |"))
-        .skip(2);
-    let (mut held, mut not_held, mut errors) = (0, 0, 0);
-    for row in rows.take_while(|line| line.starts_with('|')) {
-        let row = row.strip_prefix("| `").expect("a condition in code ticks");
-        let (condition, says) = row.split_once("` | ").expect("the two cells of a row");
-        let source = format!("let editor = {named}\nlet it = {condition}\n");
-        match load("keys.cotl", &source, &host, &mut NoFiles) {
-            Ok(loaded) => {
-                let computed = loaded
-                    .compute("it", &mut InFront, &Ahead(0))
-                    .expect("the `let` of the row");
-                // A condition whose value fails does not hold.
-                let holds = computed.value.is_ok_and(|value| value.holds());
-                assert!(
-                    says.starts_with(if holds { "true" } else { "false" }),
-                    "{condition} holds: {holds}, and the table says {says}"
-                );
-                *(if holds { &mut held } else { &mut not_held }) += 1;
-            }
-            Err(findings) => {
-                // The cell names the code and the name that is nearest.
-                let names: Vec<&str> = says.split('`').skip(1).step_by(2).collect();
-                assert!(says.starts_with("an error, `"), "{condition}: {says}");
-                assert_eq!(findings.len(), 1, "{condition}: {findings:#?}");
-                assert_eq!([findings[0].code.as_str(), "nearest"], names[..2]);
-                assert_eq!(findings[0].nearest, names[2..], "{condition}");
-                errors += 1;
-            }
-        }
-    }
-    assert_eq!((held, not_held, errors), (6, 6, 1));
+    // The other rows fail or are errors of their file.
+    assert_eq!(computed, 54);
 }

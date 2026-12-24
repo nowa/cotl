@@ -320,12 +320,14 @@ impl Walk<'_> {
                             // those with one are asked for. What stands in the
                             // `else` of the step is gone through all the same.
                             let listed = match self.host.action(name) {
-                                Mounted::Here(of) if self.every || !of.effect.is_empty() => {
-                                    Some(of)
+                                Mounted::Here(of) => {
+                                    let given = args.iter().map(|(name, _)| name.as_str());
+                                    Some(of.effect.of_use(Some(&of.params), given))
                                 }
                                 _ => None,
                             };
-                            if let Some(of) = listed {
+                            let listed = listed.filter(|effect| self.every || !effect.is_empty());
+                            if let Some(effect) = listed {
                                 let mut with = Record::default();
                                 let mut computed = Vec::new();
                                 for (argument, at) in args {
@@ -339,7 +341,7 @@ impl Walk<'_> {
                                     line,
                                     within: String::new(),
                                     name: name.to_owned(),
-                                    effect: of.effect.clone(),
+                                    effect,
                                     with,
                                     computed,
                                     deferred: tried.deferred,
@@ -455,14 +457,22 @@ impl Walk<'_> {
         let Mounted::Here(of) = self.host.fact(name) else {
             return;
         };
-        if of.effect.is_empty() {
+        // The arguments of a fact stand in the order of its parameters, and one that
+        // the use leaves out has its place among them.
+        let names = of.params.as_ref().map(|params| &params.properties);
+        let given = names.into_iter().flatten().zip(args);
+        let given = given.filter(|(_, at)| !form.leaves_out(**at));
+        let given = given.map(|((name, _), _)| name.as_str());
+        let effect = of.effect.of_use(of.params.as_ref(), given);
+        if effect.is_empty() {
             return;
         }
-        // The arguments of a fact stand in the order of its parameters.
-        let names = of.params.as_ref().map(|params| &params.properties);
         let mut with = Record::default();
         let mut computed = Vec::new();
         for (number, at) in args.iter().enumerate() {
+            if form.leaves_out(*at) {
+                continue;
+            }
             let name = names
                 .and_then(|names| names.get(number))
                 .map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
@@ -476,7 +486,7 @@ impl Walk<'_> {
             line,
             within: String::new(),
             name: name.to_owned(),
-            effect: of.effect.clone(),
+            effect,
             with,
             computed,
             deferred: around.deferred,
@@ -567,6 +577,7 @@ impl Walk<'_> {
                 }
             }
             Node::Build {
+                key,
                 value,
                 list,
                 filter,
@@ -575,7 +586,7 @@ impl Walk<'_> {
             } => {
                 self.value(form_at, *list, around);
                 let each = around.times(most(form, *list, *take));
-                for node in [Some(*value), *filter, *take].into_iter().flatten() {
+                for node in [*key, Some(*value), *filter, *take].into_iter().flatten() {
                     self.value(form_at, node, each);
                 }
             }

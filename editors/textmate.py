@@ -45,6 +45,7 @@ class Oniguruma:
     GROUPS = 256
 
     def __init__(self):
+        """Load the library, and say what its functions take and give."""
         name = ctypes.util.find_library("onig")
         if name is None:
             raise OSError("no library Oniguruma (libonig) on this machine")
@@ -69,7 +70,7 @@ class Oniguruma:
         self.region = lib.onig_region_new()
 
     def pattern(self, source):
-        """A pattern that the library has read."""
+        """Have the library read a pattern, and return it."""
         text = source.encode("utf-8")
         held = ctypes.create_string_buffer(text)
         start = ctypes.addressof(held)
@@ -92,9 +93,11 @@ class Oniguruma:
         return pattern
 
     def search(self, pattern, line, length, start):
-        """Where a pattern is found first in a line from `start` on: the bytes of each
-        of its groups, the whole of it first, and (-1, -1) for a group that took no
-        part. None where it is not found."""
+        """Find where a pattern stands first in a line from `start` on.
+
+        It returns the bytes of each of its groups, the whole of it first, and (-1, -1)
+        for a group that took no part; None where the pattern is not found.
+        """
         found = self.lib.onig_search(
             pattern, line, line + length, line + start, line + length, self.region, 0
         )
@@ -110,6 +113,7 @@ class Rule:
     """A rule that takes a part of a line."""
 
     def __init__(self, entry, onig):
+        """Read a rule from its entry in the file of a grammar."""
         self.name = entry.get("name")
         self.first = onig.pattern(entry.get("match") or entry["begin"])
         self.end = onig.pattern(entry["end"]) if "begin" in entry else None
@@ -119,12 +123,15 @@ class Rule:
 
 
 def named(captures):
+    """Return the groups of some captures with their names, as (group, name)."""
     return [(int(group), entry["name"]) for group, entry in (captures or {}).items()]
 
 
 def lines(text):
-    """The lines of a text as an editor gives them to a grammar: each with where it
-    begins, and with one end of a line as its last character."""
+    """Yield the lines of a text as an editor gives them to a grammar.
+
+    Each comes with where it begins, and with one end of a line as its last character.
+    """
     at = 0
     for end in re.finditer(rb"\r\n|\r|\n", text):
         yield at, text[at : end.start()] + b"\n"
@@ -136,6 +143,7 @@ class Grammar:
     """A grammar of TextMate, from its file."""
 
     def __init__(self, path):
+        """Read a grammar from its file, and every pattern of it."""
         with open(path, encoding="utf-8") as file:
             self.source = json.load(file)
         self.onig = Oniguruma()
@@ -148,8 +156,10 @@ class Grammar:
         self.top = self.listed(self.source["patterns"])
 
     def every(self, part):
-        """Reads the patterns of every rule of the file, so that one that Oniguruma
-        does not read is told when the grammar is read."""
+        """Read the patterns of every rule of the file.
+
+        So a pattern that Oniguruma does not read is told when the grammar is read.
+        """
         if isinstance(part, dict):
             if "match" in part or "begin" in part:
                 self.rules[id(part)] = Rule(part, self.onig)
@@ -160,7 +170,7 @@ class Grammar:
                 self.every(inner)
 
     def of(self, entry):
-        """The rules that one entry comes to."""
+        """Return the rules that one entry comes to."""
         if "include" in entry:
             name = entry["include"]
             if not name.startswith("#"):
@@ -171,7 +181,7 @@ class Grammar:
         return self.listed(entry["patterns"])
 
     def listed(self, patterns):
-        """The rules that a list comes to, in its order."""
+        """Return the rules that a list comes to, in its order."""
         if id(patterns) not in self.lists:
             self.lists[id(patterns)] = found = []
             for entry in patterns:
@@ -179,8 +189,11 @@ class Grammar:
         return self.lists[id(patterns)]
 
     def scopes(self, text):
-        """The parts of a text that a rule gives a name, as (start, end, name) in
-        bytes. A part that is open at the end of the text ends there."""
+        """Return the parts of a text that a rule gives a name.
+
+        Each is (start, end, name) in bytes. A part that is open at the end of the text
+        ends there.
+        """
         found = []
         # The rules that are open, each with where its part began.
         open_ = []
@@ -227,13 +240,14 @@ class Line:
     """A line that the patterns are asked of, with where it begins in its text."""
 
     def __init__(self, onig, start, line):
+        """Keep a line for the library, with where it begins in its text."""
         self.onig, self.start, self.length = onig, start, len(line)
         self.held = ctypes.create_string_buffer(line)
         # What each pattern gave on this line, and from where it was asked.
         self.asked = {}
 
     def search(self, pattern, at):
-        """Where a pattern is found first from `at` on."""
+        """Find where a pattern stands first from `at` on."""
         before = self.asked.get(pattern.value)
         # What was found at or after here is still the first from here on, and what
         # was not found is not found further on.
@@ -245,7 +259,7 @@ class Line:
         return before[1]
 
     def named(self, captures, hit):
-        """The groups of what was found that have a name, as parts of the text."""
+        """Return the named groups of what was found, as parts of the text."""
         return [
             (self.start + hit[group][0], self.start + hit[group][1], name)
             for group, name in captures

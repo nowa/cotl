@@ -2,6 +2,7 @@
 //! that use them. They need no pack.
 
 use crate::{Choices, Numbers};
+use std::fmt::Write as _;
 
 struct Maker<'a> {
     choices: &'a mut dyn Choices,
@@ -27,7 +28,7 @@ impl Maker<'_> {
             let kept = ["k0", "len(k1)", "(k0 + 1)", "k1"];
             return kept[self.choices.below(kept.len())].to_owned();
         }
-        let choice = self.choices.below(if room == 0 { 9 } else { 34 });
+        let choice = self.choices.below(if room == 0 { 9 } else { 36 });
         let inner = |maker: &mut Self| maker.value(names, room.saturating_sub(1));
         // What stands in a hole of a text: a name, or a number where there is none.
         let hole = |maker: &mut Self| match names.len() {
@@ -122,8 +123,57 @@ impl Maker<'_> {
                 let function = ["len", "upper", "lower", "trim", "lines"][self.choices.below(5)];
                 format!("{function}(f\"{{{}}} \")", hole(self))
             }
-            _ => match self.choices.below(3) {
+            // A list and a record that are built, as the text of them, which holds the
+            // names in their order.
+            33 | 34 => {
+                let name = format!("e{}", self.fresh());
+                let list = ["range(3)", "[2, \"a\", 2]", "split(\"a b a\", \" \")"];
+                let list = list[self.choices.below(list.len())];
+                let mut with: Vec<String> = names.to_vec();
+                with.push(name.clone());
+                let value = self.value(&with, room.saturating_sub(1));
+                let filter = match self.choices.below(3) {
+                    0 => format!(" where {}", self.value(&with, room.saturating_sub(1))),
+                    _ => String::new(),
+                };
+                let take = match self.choices.below(3) {
+                    0 => format!(" take {}", self.choices.below(4)),
+                    _ => String::new(),
+                };
+                let key = [
+                    format!("text({name})"),
+                    "\"k\"".to_owned(),
+                    name.clone(),
+                    format!("f\"{{{}}}\"", hole(self)),
+                ];
+                match self.choices.below(key.len() + 1) {
+                    0 => format!("json.text([{value} for {name} in {list}{filter}{take}])"),
+                    at => format!(
+                        "json.text({{({}): {value} for {name} in {list}{filter}{take}}})",
+                        key[at - 1]
+                    ),
+                }
+            }
+            _ => match self.choices.below(5) {
                 0 => format!("kind({})", inner(self)),
+                3 => {
+                    let left = ["", ", left=true", ", left=1 < 2"][self.choices.below(3)];
+                    format!(
+                        "pad(f\"{{{}}}\", {}{left})",
+                        hole(self),
+                        self.choices.below(9)
+                    )
+                }
+                4 => {
+                    let (digits, whole) = (self.choices.below(5) as i64 - 1, self.choices.below(5));
+                    let more = match self.choices.below(4) {
+                        0 => format!("digits={digits}"),
+                        1 => format!("whole={whole}"),
+                        2 => format!("2, whole={whole}"),
+                        _ => format!("whole={whole}, digits={digits}"),
+                    };
+                    format!("text({}, {more})", hole(self))
+                }
                 1 => format!("len(split(f\"{{{}}} b\", \" \"))", hole(self)),
                 _ => format!("join([{}, {}], \",\")", inner(self), inner(self)),
             },
@@ -141,26 +191,26 @@ impl Maker<'_> {
                 let key = ["\"c\"", "\"a\"", "1"][self.choices.below(3)];
                 let default = ["0", "0", "0.5", "\"x\"", "none"][self.choices.below(5)];
                 let more = ["1", "1", "n", "0.5"][self.choices.below(4)];
-                out.push_str(&format!("  let c{number} = {{}}\n"));
-                out.push_str(&format!(
-                    "  for w in [\"a\", \"b\", \"a\", {key}] {{ set c{number}[w] = (c{number}[w] ?? {default}) + {more} }}\n"
-                ));
+                let _ = writeln!(out, "  let c{number} = {{}}");
+                let _ = writeln!(
+                    out,
+                    "  for w in [\"a\", \"b\", \"a\", {key}] {{ set c{number}[w] = (c{number}[w] ?? {default}) + {more} }}"
+                );
                 names.push(format!("c{number}"));
             }
             1 => {
                 let last = ["3", "\"a\"", "n", "[n]"][self.choices.below(4)];
-                out.push_str(&format!("  let o{number} = []\n"));
-                out.push_str(&format!(
-                    "  for x in [1, 2, {last}] {{ set o{number} += [x] }}\n"
-                ));
+                let _ = writeln!(out, "  let o{number} = []");
+                let _ = writeln!(out, "  for x in [1, 2, {last}] {{ set o{number} += [x] }}");
                 names.push(format!("o{number}"));
             }
             2 => {
                 let last = ["\"c\"", "\"c\"", "1"][self.choices.below(3)];
-                out.push_str(&format!("  let s{number} = \"\"\n"));
-                out.push_str(&format!(
-                    "  for w in [\"a\", \"b\", {last}] {{ set s{number} += w }}\n"
-                ));
+                let _ = writeln!(out, "  let s{number} = \"\"");
+                let _ = writeln!(
+                    out,
+                    "  for w in [\"a\", \"b\", {last}] {{ set s{number} += w }}"
+                );
                 names.push(format!("s{number}"));
             }
             3 => {
@@ -168,22 +218,22 @@ impl Maker<'_> {
                 let at = self.choices.below(6) as i64 - 2;
                 let same = ["==", "!="][self.choices.below(2)];
                 let word = ["\"b\"", "\"c\"", "2", "none"][self.choices.below(4)];
-                out.push_str(&format!("  let p{number} = split({whole}, \" \")\n"));
-                out.push_str(&format!(
-                    "  if p{number}[{at}] {same} {word} {{ set {changed} = 1 }}\n"
-                ));
+                let _ = writeln!(out, "  let p{number} = split({whole}, \" \")");
+                let _ = writeln!(
+                    out,
+                    "  if p{number}[{at}] {same} {word} {{ set {changed} = 1 }}"
+                );
                 names.push(format!("p{number}"));
             }
             4 => {
                 let kind = ["\"k\"", "n", "none"][self.choices.below(3)];
                 let field = [".name", ".kind", ".missing", "[\"kind\"]"][self.choices.below(4)];
                 let same = ["==", "!="][self.choices.below(2)];
-                out.push_str(&format!(
-                    "  let d{number} = {{name: \"x\", kind: {kind}}}\n"
-                ));
-                out.push_str(&format!(
-                    "  if d{number}{field} {same} \"k\" {{ set {changed} = 2 }}\n"
-                ));
+                let _ = writeln!(out, "  let d{number} = {{name: \"x\", kind: {kind}}}");
+                let _ = writeln!(
+                    out,
+                    "  if d{number}{field} {same} \"k\" {{ set {changed} = 2 }}"
+                );
                 names.push(format!("d{number}"));
             }
             _ => {}
@@ -197,7 +247,7 @@ impl Maker<'_> {
         let mut lets = Vec::new();
         for _ in 0..1 + self.choices.below(3) {
             let name = format!("v{}", self.fresh());
-            out.push_str(&format!("  let {name} = {}\n", self.value(&names, 1)));
+            let _ = writeln!(out, "  let {name} = {}", self.value(&names, 1));
             names.push(name.clone());
             lets.push(name);
         }
@@ -222,7 +272,7 @@ impl Maker<'_> {
             out.push_str(&line);
         }
         if self.choices.below(4) > 0 {
-            out.push_str(&format!("  return {}\n", self.value(&names, 1)));
+            let _ = writeln!(out, "  return {}", self.value(&names, 1));
         }
     }
 }
@@ -247,18 +297,19 @@ fn made(choices: &mut dyn Choices, keeps: bool) -> String {
     };
     let mut out = String::new();
     if keeps {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "keep k0 = {}\nkeep k1 = [1, 2]\n",
             maker.choices.below(6)
-        ));
+        );
     }
     for function in 0..1 + maker.choices.below(4) {
         if maker.choices.below(2) == 0 {
-            out.push_str(&format!("fn f{function}(n: int) {{\n"));
+            let _ = writeln!(out, "fn f{function}(n: int) {{");
             maker.steps(&mut out);
             out.push_str("}\n");
         } else {
-            let names = ["n".to_owned(), "x".to_owned(), "m".to_owned()];
+            let names = ["n", "x", "m", "w"].map(str::to_owned);
             let default = maker.value(&[], 0);
             // A parameter with a type, whose value after `=` is computed, and is
             // of that type or of another: it is held to the type where it is used.
@@ -266,17 +317,19 @@ fn made(choices: &mut dyn Choices, keeps: bool) -> String {
                 0 => format!("(0 + {})", maker.value(&[], 1)),
                 _ => format!("(1 + {})", maker.choices.below(4)),
             };
+            let texts = crate::texts(maker.choices, true);
             let value = maker.value(&names, 3);
-            out.push_str(&format!(
-                "fn f{function}(n: int, x = {default}, m: int = {typed}) = {value}\n"
-            ));
+            let _ = writeln!(
+                out,
+                "fn f{function}(n: int, x = {default}, m: int = {typed}, w: words = {texts}) = {value}"
+            );
         }
         maker.functions += 1;
     }
     let mut names = Vec::new();
     for at in 0..2 + maker.choices.below(4) {
         let value = maker.value(&names, 3);
-        out.push_str(&format!("let r{at} = {value}\n"));
+        let _ = writeln!(out, "let r{at} = {value}");
         names.push(format!("r{at}"));
     }
     out

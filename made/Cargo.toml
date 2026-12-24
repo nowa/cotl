@@ -2,7 +2,7 @@
 name = "cotl-made"
 description = "Files of cotl made from the grammar by choices, for the tests of the language and for the fuzzer: by a number, or by the bytes of an input. It depends on nothing."
 version.workspace = true
-# The language is open source (docs/en/handbook/engineering.md#license); both texts are in the folder above.
+# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
 license = "MIT OR Apache-2.0"
 edition.workspace = true
 publish.workspace = true

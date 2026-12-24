@@ -1,14 +1,15 @@
 //! The names of steps (RFC 0017, "The language: steps").
 
 use super::arguments::{Slot, Taker, Written, kind};
-use super::{Finder, Local, PUT_OFF, Unit};
+use super::{Called, Finder, Local, PUT_OFF, Unit};
 use crate::finding::{Code, Found};
-use crate::functions::function_named;
 use crate::host::{Mounted, nearest_within};
 use crate::parse::other_language;
 use crate::shell::{ShellCode, shell_code};
 use crate::span::Span;
-use crate::tree::{Block, Call, Else, Place, Step, StepKind, TextPart, Value, ValueKind, Word};
+use crate::tree::{
+    Block, Call, Else, Name, Place, Step, StepKind, TextPart, Value, ValueKind, Word,
+};
 
 impl<'a> Finder<'a> {
     pub(super) fn block(&mut self, block: &'a Block) {
@@ -283,7 +284,7 @@ impl<'a> Finder<'a> {
                 },
                 &written,
             );
-        } else if !single && self.uses.contains(&first) {
+        } else if !single && self.uses.contains_key(first) {
             self.used_action(call, &written);
         } else {
             match host.action(&text) {
@@ -313,7 +314,7 @@ impl<'a> Finder<'a> {
                     self.unchecked_call(&written);
                 }
                 Mounted::Nothing => {
-                    self.no_action(&text, at);
+                    self.no_action(&call.name);
                     self.unchecked_call(&written);
                 }
             }
@@ -473,7 +474,12 @@ impl<'a> Finder<'a> {
             let known = known.iter().map(String::as_str);
             let near = nearest_within(&text, known, &mut self.near);
             let message = format!("the file that `{file}` names gives no action `{given}`");
-            Found::error(Code::NoAction, written.at, message).nearest(near)
+            let of_place = matches!(self.host.action(&text), Mounted::Here(_));
+            let mut found = Found::error(Code::NoAction, written.at, message).nearest(near);
+            if of_place && let Some(hint) = self.hidden_by_use(file, &text, true) {
+                found = found.hint(hint);
+            }
+            found
         };
         self.report(found);
     }
@@ -491,35 +497,38 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// A step that names no action.
-    fn no_action(&mut self, text: &str, at: Span) {
-        let host = self.host;
+    /// A step that names no action. Where the name gives a value, it is what the name
+    /// is before brackets, which is what the hint writes.
+    fn no_action(&mut self, name: &'a Name) {
+        let (text, at) = (name.text(), name.span());
+        let text = &*text;
         // A word that another language begins a step with says more than a missing name.
         if let Some(other) = other_language(text) {
             return self.report(Found::syntax(at, other));
         }
-        let gives_a_value = if self.functions.contains_key(text) || function_named(text).is_some() {
-            Some("a function")
-        } else if matches!(host.fact(text), Mounted::Here(_)) {
-            Some("a fact")
-        } else if self.answers.iter().any(|answer| answer.name == text) {
-            Some("an answer")
-        } else {
-            None
+        let named = |form: String| {
+            format!("`let NAME = {form}` names its value, and an argument may hold it")
         };
-        if let Some(kind) = gives_a_value {
+        let gives_a_value = match self.called(name) {
+            Called::OfFile(_) | Called::OfLanguage(_) => {
+                Some(("a function", named(format!("{text}(…)"))))
+            }
+            Called::Fact(_) => Some(("a fact", named(format!("{text}(…)")))),
+            Called::PlainFact(_) => Some(("a fact", named(text.to_owned()))),
+            Called::Answer(_) => {
+                let hint = format!("a rule gives its answer with `return {text}(…)`");
+                Some(("an answer", hint))
+            }
+            Called::OfUsed | Called::NotMounted | Called::Nothing => None,
+        };
+        if let Some((kind, hint)) = gives_a_value {
             let message =
                 format!("`{text}` is {kind}: it gives a value, and a step uses an action");
-            let hint = if kind == "an answer" {
-                format!("a rule gives its answer with `return {text}(…)`")
-            } else {
-                format!("`let NAME = {text}(…)` names its value, and an argument may hold it")
-            };
             self.report(Found::error(Code::NoAction, at, message).hint(hint));
             return;
         }
         let of_file = self.actions.keys().copied();
-        let known = of_file.chain(host.actions().map(|action| action.name.as_str()));
+        let known = of_file.chain(self.host.actions().map(|action| action.name.as_str()));
         let near = nearest_within(text, known, &mut self.near);
         let message = format!("no action is named `{text}`");
         self.report(Found::error(Code::NoAction, at, message).nearest(near));

@@ -20,13 +20,21 @@
 //! the other through the pipe, and in an order that the other reads it in: no thread
 //! is woken and finds nothing, on a machine that lets a write be seen late as well.
 
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the calls of the system are made in this module and in no other of the crate"
+)]
 
 use std::cell::Cell;
-use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::ffi::CString;
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 /// The most threads that take signals: the loop of the host, and 64 that do uses
 /// apart, which is the most uses that the place `run` lets go on at a time.
@@ -34,10 +42,10 @@ pub(crate) const SEATS: usize = 65;
 
 /// What a thread that takes signals has of them.
 struct Seat {
-    /// The end of the pipe that the handlers write into, or -1 before there is one.
+    /// The number of the end of the pipe that the handler writes into, or -1 before
+    /// there is a pipe. The handler reads this number and nothing else of the pipe:
+    /// the pipe itself is in [`PIPE_OF`].
     wake: AtomicI32,
-    /// The end that the thread of the seat reads, or -1 before there is one.
-    read: AtomicI32,
     /// How many signals that end a run have come and were not taken by the loop of
     /// the thread yet.
     not_taken: AtomicI32,
@@ -56,7 +64,6 @@ struct Seat {
 static SEAT_OF: [Seat; SEATS] = [const {
     Seat {
         wake: AtomicI32::new(-1),
-        read: AtomicI32::new(-1),
         not_taken: AtomicI32::new(0),
         stop: AtomicBool::new(false),
         told: AtomicI32::new(0),
@@ -64,13 +71,55 @@ static SEAT_OF: [Seat; SEATS] = [const {
     }
 }; SEATS];
 
+/// The pipe of a seat: the end that the thread of the seat reads, and the end that
+/// the handler and the other threads write into. Neither end blocks, and no program
+/// that is started gets one.
+#[derive(Debug)]
+struct Pipe {
+    read: io::PipeReader,
+    wake: io::PipeWriter,
+}
+
+impl Pipe {
+    fn new() -> io::Result<Self> {
+        let (read, wake) = io::pipe()?;
+        no_wait(read.as_fd())?;
+        no_wait(wake.as_fd())?;
+        Ok(Self { read, wake })
+    }
+}
+
+/// The pipe of each seat that has one. A pipe is made once and is never closed, so
+/// that the number which the handler writes by names that pipe for as long as the
+/// process lives.
+static PIPE_OF: [OnceLock<Pipe>; SEATS] = [const { OnceLock::new() }; SEATS];
+
+/// Gives a seat its pipe, and the handler the number to write by. What is given
+/// back is the pipe of the seat.
+fn seated(seat: usize, pipe: Pipe) -> &'static Pipe {
+    let pipe = PIPE_OF[seat].get_or_init(|| pipe);
+    SEAT_OF[seat]
+        .wake
+        .store(pipe.wake.as_raw_fd(), Ordering::Release);
+    pipe
+}
+
 /// How many seats have a pipe. They get one in their order, and keep it: the handler
 /// writes into each of them, also into one that no thread sits on.
 static SEATED: AtomicUsize = AtomicUsize::new(0);
 
 /// The seats that a thread gave back when it ended, each with its pipe. One of them
 /// is taken before a further seat is.
-static FREE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static FREE: Mutex<Vec<(usize, &'static Pipe)>> = Mutex::new(Vec::new());
+
+/// Whether the signals of this process are with a host. One has them at a time: a
+/// process has one set of handlers, and one pipe of the first seat.
+static WITH_A_HOST: AtomicBool = AtomicBool::new(false);
+
+/// The number of the process that took the signals. The handler works for that
+/// process alone: one that is forked from it has the handler, and the pipes of the
+/// seats, until the system starts its program there.
+static HOST: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     /// The seat of this thread: the first, unless the thread took another.
@@ -114,7 +163,32 @@ pub(crate) struct Taken {
 
 /// The handler of every signal that the host takes: two bytes into the pipe of each
 /// seat, the signal's number and whether a process sent it.
+///
+/// A program that is started is for a moment a copy of the host, with this handler
+/// and the pipes: from when the host is forked until the system starts the program
+/// there. A signal of the terminal goes to the copy and to the host at once, and
+/// what the copy wrote would be read by the host as a second signal, which ends the
+/// deferred steps of a run as well. So the handler writes nothing in any process but
+/// the one that took the signals. There it does with one of [`ENDS`] what the program
+/// would do that is to start: it ends the copy. The terminal sends it once, and the
+/// host sends no signal of the terminal on, so a copy that passed over it would start
+/// a program that nothing has told to end.
 extern "C" fn taken(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+    // SAFETY: `getpid` is one of the functions that a handler may call. It takes
+    // nothing and touches no memory.
+    let here = unsafe { libc::getpid() };
+    if u32::try_from(here) != Ok(HOST.load(Ordering::Acquire)) {
+        if ENDS.contains(&signal) {
+            // SAFETY: `signal` and `raise` are of the functions that a handler may
+            // call, and touch no memory. The signal that is raised waits until the
+            // handler returns, and does then what it does without a handler.
+            unsafe {
+                libc::signal(signal, libc::SIG_DFL);
+                libc::raise(signal);
+            }
+        }
+        return;
+    }
     let seated = SEATED.load(Ordering::Acquire).min(SEATS);
     if seated == 0 {
         return;
@@ -230,16 +304,10 @@ pub(crate) fn stop_again() {
 
 /// Wakes the thread of a seat, which finds no signal: it looks at what it was handed.
 pub(crate) fn nudge(seat: usize) {
-    let fd = SEAT_OF[seat].wake.load(Ordering::Acquire);
-    if fd < 0 {
-        return;
-    }
-    let bytes = [0u8; 2];
-    // SAFETY: `write` reads the two bytes that it is given, into a pipe that is never
-    // closed and does not block. A full pipe loses them: its thread has that much to
-    // read, and looks at what it was handed once it has.
-    unsafe {
-        libc::write(fd, bytes.as_ptr().cast(), bytes.len());
+    if let Some(pipe) = PIPE_OF[seat].get() {
+        // The pipe does not block. A full pipe loses the two bytes: its thread has
+        // that much to read, and looks at what it was handed once it has.
+        let _ = (&pipe.wake).write(&[0u8; 2]);
     }
 }
 
@@ -290,40 +358,119 @@ fn now() -> u64 {
 /// that a host of rules has going on.
 #[derive(Debug)]
 pub(crate) struct Signals {
-    /// The end of the pipe of the seat that is read. The pipe is open for as long as
-    /// the host lives: the handlers write into it.
-    read: RawFd,
+    /// The pipe of the seat, of which these signals read their end. It is open for
+    /// as long as the process lives: the handler writes into it.
+    pipe: &'static Pipe,
     /// The seat.
     seat: usize,
     /// A byte that came without the one after it, until that comes.
     half: Cell<Option<u8>>,
+    /// The signals of the process, where these are those of the host that took
+    /// them: they are given back when these are let go. None for the signals of a
+    /// thread, and for those of a host that takes no signal. Nothing reads it: it
+    /// is kept for what its end does.
+    _held: Option<Held>,
 }
 
-/// A pipe for a seat: no program that is started gets it, and neither end blocks.
-/// What is given is the end that is read, and the end that is written.
-fn pipe() -> io::Result<(RawFd, RawFd)> {
-    let mut ends = [0 as RawFd; 2];
-    // Where the system makes a pipe with its flags at once, no program that another
-    // thread starts meanwhile gets an end of it.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    // SAFETY: `pipe2` fills the two numbers that it is given room for.
-    let made = unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    // SAFETY: `pipe` fills the two numbers that it is given room for.
-    let made = unsafe { libc::pipe(ends.as_mut_ptr()) };
-    if made != 0 {
+/// What a signal did before a host took it.
+struct Before {
+    signal: i32,
+    action: libc::sigaction,
+}
+
+impl fmt::Debug for Before {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The action is the system's, and says nothing of itself.
+        f.debug_struct("Before")
+            .field("signal", &self.signal)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The signals of the process, for as long as a host has them: from when it took
+/// them until this is let go. Then each signal does again what it did before, and
+/// another host may take them.
+#[derive(Debug)]
+struct Held(Vec<Before>);
+
+impl Held {
+    /// Takes the signals of [`TAKEN`], unless a host of the process has them.
+    fn take() -> io::Result<Self> {
+        if WITH_A_HOST.swap(true, Ordering::AcqRel) {
+            return Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                "another host of this process has them",
+            ));
+        }
+        // The handler asks which process it is in, so the number is there before
+        // a handler is.
+        HOST.store(std::process::id(), Ordering::Release);
+        let mut held = Self(Vec::with_capacity(TAKEN.len()));
+        for signal in TAKEN {
+            // Where one cannot be taken, those that were are given back as what
+            // holds them goes.
+            held.0.extend(handled(signal)?);
+        }
+        Ok(held)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        for before in &self.0 {
+            // SAFETY: the action is the one that the system gave for this signal
+            // when it was taken, and is read. The call fails for no signal that
+            // was set a while ago, and nothing could be done where it did.
+            unsafe {
+                libc::sigaction(before.signal, &before.action, std::ptr::null_mut());
+            }
+        }
+        WITH_A_HOST.store(false, Ordering::Release);
+    }
+}
+
+/// Sets the handler of the host for a signal, and gives what the signal did before.
+/// None for a signal that ends a run and is ignored: it is left as it is.
+fn handled(signal: i32) -> io::Result<Option<Before>> {
+    // SAFETY: an action of zeroes is one that `sigaction` may fill.
+    let mut before: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: with no new action the call fills the old one, and sets nothing.
+    if unsafe { libc::sigaction(signal, std::ptr::null(), &mut before) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    for end in ends {
-        // SAFETY: `fcntl` on a file that is open, with flags and no pointer.
-        unsafe {
-            libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC);
-            let flags = libc::fcntl(end, libc::F_GETFL);
-            libc::fcntl(end, libc::F_SETFL, flags | libc::O_NONBLOCK);
-        }
+    if ENDS.contains(&signal) && before.sa_sigaction == libc::SIG_IGN {
+        return Ok(None);
     }
-    Ok((ends[0], ends[1]))
+    // SAFETY: the action is zeroed and then filled as `sigaction` reads it: a
+    // handler that takes the facts of the signal, an empty mask, and calls of the
+    // system that go on after the handler where they can. The handler calls
+    // nothing but `write`.
+    let set = unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = taken as *const () as usize;
+        action.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        libc::sigaction(signal, &action, std::ptr::null_mut())
+    };
+    if set != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Some(Before {
+        signal,
+        action: before,
+    }))
+}
+
+/// The pipe of the first seat, which the first host of the process makes. Of two
+/// threads that each make one, the seat takes one pipe and both threads are given
+/// it: neither waits at a pipe that no handler writes into.
+fn first_seat() -> io::Result<&'static Pipe> {
+    let pipe = match PIPE_OF[0].get() {
+        Some(pipe) => pipe,
+        None => seated(0, Pipe::new()?),
+    };
+    SEATED.fetch_max(1, Ordering::AcqRel);
+    Ok(pipe)
 }
 
 impl Signals {
@@ -333,33 +480,29 @@ impl Signals {
     /// sits down on it with [`Signals::sit`].
     pub(crate) fn seat_for_a_thread() -> io::Result<Self> {
         let free = FREE.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        if let Some(seat) = free {
+        if let Some((seat, pipe)) = free {
             let signals = Self {
-                read: SEAT_OF[seat].read.load(Ordering::Acquire),
+                pipe,
                 seat,
                 half: Cell::new(None),
+                _held: None,
             };
             // What came for the thread that sat here before is not for the next.
             let _ = signals.came();
             return Ok(signals);
         }
-        let (read, write) = pipe()?;
+        let pipe = Pipe::new()?;
         let seat = SEATED.fetch_add(1, Ordering::AcqRel);
         if seat == 0 || seat >= SEATS {
             SEATED.fetch_sub(1, Ordering::AcqRel);
-            // SAFETY: the two ends were made here and given to no one.
-            unsafe {
-                libc::close(read);
-                libc::close(write);
-            }
+            // The pipe was given to no one, and is closed as it goes.
             return Err(io::Error::other("no seat is free for a thread"));
         }
-        SEAT_OF[seat].read.store(read, Ordering::Release);
-        SEAT_OF[seat].wake.store(write, Ordering::Release);
         Ok(Self {
-            read,
+            pipe: seated(seat, pipe),
             seat,
             half: Cell::new(None),
+            _held: None,
         })
     }
 
@@ -378,56 +521,33 @@ impl Signals {
     /// whose signals are another's, as a test and the fuzzer are. Nothing comes for
     /// it but what another host of the process takes.
     pub(crate) fn quiet() -> io::Result<Self> {
-        // One thread at a time makes the pipe of the first seat.
-        let making = FREE.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut read = SEAT_OF[0].read.load(Ordering::Acquire);
-        if read < 0 {
-            let (made, write) = pipe()?;
-            read = made;
-            SEAT_OF[0].read.store(read, Ordering::Release);
-            SEAT_OF[0].wake.store(write, Ordering::Release);
-        }
-        SEATED.fetch_max(1, Ordering::AcqRel);
-        drop(making);
         Ok(Self {
-            read,
+            pipe: first_seat()?,
             seat: 0,
             half: Cell::new(None),
+            _held: None,
         })
     }
 
-    /// Takes the signals of [`TAKEN`] from now on. A process has one set of handlers:
-    /// the host takes them once, before it starts anything.
+    /// Takes the signals of [`TAKEN`] from now on, before the host starts anything,
+    /// and gives them back when what is given here is let go: each signal does again
+    /// what it did before. A process has one set of handlers, so one host has the
+    /// signals at a time, and one that asks while another has them is refused.
+    ///
+    /// A signal that ends a run and is ignored at that moment stays ignored.
+    /// Whoever started the host said so, as `nohup` does, and a shell for what it
+    /// starts behind `&`: the host does not end at the signal, and the programs that
+    /// it starts have it ignored as well, which a signal with a handler would not
+    /// give them.
     pub(crate) fn take() -> io::Result<Self> {
-        // A host that runs a second script in one process has the pipe of the first.
-        let mut read = SEAT_OF[0].read.load(Ordering::Acquire);
-        if read < 0 {
-            let (made, write) = pipe()?;
-            read = made;
-            SEAT_OF[0].read.store(read, Ordering::Release);
-            SEAT_OF[0].wake.store(write, Ordering::Release);
-        }
-        SEATED.fetch_max(1, Ordering::AcqRel);
-        for signal in TAKEN {
-            // SAFETY: the action is zeroed and then filled as `sigaction` reads it: a
-            // handler that takes the facts of the signal, an empty mask, and calls of
-            // the system that go on after the handler where they can. The handler
-            // calls nothing but `write`.
-            let set = unsafe {
-                let mut action: libc::sigaction = std::mem::zeroed();
-                action.sa_sigaction = taken as *const () as usize;
-                action.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
-                libc::sigemptyset(&mut action.sa_mask);
-                libc::sigaction(signal, &action, std::ptr::null_mut())
-            };
-            if set != 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
+        // The pipe is there before a handler is, which writes into it. A host that
+        // runs a second script in one process has the pipe of the first.
+        let pipe = first_seat()?;
         let signals = Self {
-            read,
+            pipe,
             seat: 0,
             half: Cell::new(None),
+            _held: Some(Held::take()?),
         };
         // What came for a run before this one is not for this one.
         let _ = signals.came();
@@ -436,9 +556,7 @@ impl Signals {
 
     /// The file to wait on: it can be read once a signal has come.
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        // SAFETY: the pipe of a seat is never closed, so the number names an open
-        // file for as long as anything lives.
-        unsafe { BorrowedFd::borrow_raw(self.read) }
+        self.pipe.read.as_fd()
     }
 
     /// The signals that have come since they were last asked for. With them the
@@ -480,19 +598,13 @@ impl Signals {
                     told: false,
                 });
             }
-            // SAFETY: `read` fills at most the room that it is given, of a file that
-            // is open and does not block.
-            let read = unsafe {
-                libc::read(
-                    self.read.as_raw_fd(),
-                    bytes.as_mut_ptr().cast(),
-                    bytes.len(),
-                )
+            // The pipe does not block: with nothing in it, the read fails at once.
+            let mut pipe = &self.pipe.read;
+            let read = match pipe.read(&mut bytes) {
+                Ok(read) if read > 0 => read,
+                Ok(_) | Err(_) => return (came, word),
             };
-            if read <= 0 {
-                return (came, word);
-            }
-            for &byte in &bytes[..read as usize] {
+            for &byte in &bytes[..read] {
                 match self.half.take() {
                     None => self.half.set(Some(byte)),
                     Some(signal) => {
@@ -512,12 +624,13 @@ impl Signals {
 
 impl Drop for Signals {
     /// The seat of a thread is given back, with its pipe, for the next thread. The
-    /// first seat is that of the loop of the host for as long as the process lives.
+    /// first seat is that of the loop of a host for as long as the process lives,
+    /// and the signals that a host took are given back as what holds them goes.
     fn drop(&mut self) {
         if self.seat != 0 {
             FREE.lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(self.seat);
+                .push((self.seat, self.pipe));
         }
     }
 }
@@ -546,8 +659,10 @@ pub(crate) fn next_at(hour: u32, minute: u32, after: i64) -> Option<i64> {
         at.tm_isdst = -1;
         // SAFETY: `mktime` reads the `tm` and puts its numbers in their ranges.
         let made = unsafe { libc::mktime(&mut at) };
-        // What the system counts a time in is narrower on some systems.
-        #[allow(clippy::useless_conversion)]
+        #[allow(
+            clippy::useless_conversion,
+            reason = "what the system counts a time in is narrower on some systems, and is an `i64` on others"
+        )]
         let made = i64::from(made);
         if made != -1 && made > after {
             return Some(made);
@@ -577,33 +692,69 @@ pub(crate) fn ahead_at(moment: i64) -> i32 {
 /// until the time has passed, and says for each file whether it is so. Without a time
 /// it waits for as long as it takes. A signal that the host takes ends the wait through
 /// its pipe, which is one of the files.
-pub(crate) fn wait(files: &[BorrowedFd<'_>], millis: Option<u64>) -> io::Result<Vec<bool>> {
+pub(crate) fn wait(files: &[BorrowedFd<'_>], millis: Option<u64>) -> Vec<bool> {
     wait_for(files, &[], millis)
 }
 
 /// Makes a file one whose reads and writes do not wait: a write gives what could be
 /// written at once, and an error where nothing could.
 pub(crate) fn no_wait(file: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: `fcntl` on a file that is open for as long as its borrow lives, with
-    // flags and no pointer.
-    let set = unsafe {
-        let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
-        libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK)
-    };
+    // SAFETY: `fcntl` on a file that is open for as long as its borrow lives, which
+    // asks for the flags and takes no pointer.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    if flags == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: as above, with the flags that the file has and one more.
+    let set = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
     match set {
         -1 => Err(io::Error::last_os_error()),
         _ => Ok(()),
     }
 }
 
+/// The longest that a wait which the system refused sleeps before it looks again.
+const REFUSED: Duration = Duration::from_millis(10);
+
+/// Asks the system once which of the files are ready, for so long at most: no
+/// time for a time of nothing, and as long as it takes for one below nothing.
+fn polled(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
+    #[cfg(test)]
+    if asked.len() > 1 && REFUSES.get() {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    // SAFETY: `poll` reads and writes the entries that it is given the count of,
+    // and each names a file that is open for as long as its borrow lives.
+    let ready = unsafe { libc::poll(asked.as_mut_ptr(), asked.len() as libc::nfds_t, timeout) };
+    match ready {
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the system refuses a test of this thread every wait for more
+    /// than one file, as it does where the files are more than the process
+    /// may have open.
+    static REFUSES: Cell<bool> = const { Cell::new(false) };
+}
+
 /// As [`wait`], with files that are waited for until they can be written, or until
 /// what reads them has gone. What is given says it of the files that are read, and
 /// then of those that are written.
+///
+/// A wait does not fail. The system refuses one for want of memory, or where the
+/// files are more than the process may have open by a limit that was lowered
+/// since they were opened. Then each file is looked at alone and without a wait,
+/// and where none is ready the wait sleeps for [`REFUSED`] at most before it looks
+/// again, or gives the caller its turn where the wait has a time. So a host whose
+/// wait is refused goes on, more slowly, and hears its signals still.
 pub(crate) fn wait_for(
     reads: &[BorrowedFd<'_>],
     writes: &[BorrowedFd<'_>],
     millis: Option<u64>,
-) -> io::Result<Vec<bool>> {
+) -> Vec<bool> {
     let asked = |events: libc::c_short| {
         move |file: &BorrowedFd<'_>| libc::pollfd {
             fd: file.as_raw_fd(),
@@ -618,22 +769,31 @@ pub(crate) fn wait_for(
         .collect();
     let timeout = millis.map_or(-1, |millis| i32::try_from(millis).unwrap_or(i32::MAX));
     loop {
-        // SAFETY: `poll` reads and writes the entries that it is given the count of,
-        // and each names a file that is open for as long as its borrow lives.
-        let ready = unsafe { libc::poll(asked.as_mut_ptr(), asked.len() as libc::nfds_t, timeout) };
-        if ready >= 0 {
-            return Ok(asked.iter().map(|file| file.revents != 0).collect());
+        match polled(&mut asked, timeout) {
+            Ok(()) => break,
+            // A signal ended the call: its handler has written into the pipe, so the
+            // next call returns at once, and with a time the caller looks at its clock.
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                let mut ready = false;
+                for file in &mut asked {
+                    // One that is refused alone too is not ready: nothing was written
+                    // into its entry.
+                    let _ = polled(std::slice::from_mut(file), 0);
+                    ready |= file.revents != 0;
+                }
+                if ready {
+                    break;
+                }
+                let most = millis.map_or(REFUSED, Duration::from_millis);
+                std::thread::sleep(most.min(REFUSED));
+            }
         }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-        // A signal ended the call: its handler has written into the pipe, so the
-        // next call returns at once, and with a time the caller looks at its clock.
         if millis.is_some() {
-            return Ok(vec![false; asked.len()]);
+            break;
         }
     }
+    asked.iter().map(|file| file.revents != 0).collect()
 }
 
 /// What became of a signal that the host sent.
@@ -741,6 +901,16 @@ pub(crate) fn signal(pid: u32, signal: i32, group: bool) -> Sent {
 pub(crate) fn may_signal(pid: u32) -> bool {
     // The signal 0 sends nothing: the call says whether something could be sent.
     signal(pid, 0, false) != Sent::Refused
+}
+
+/// Whether the system lets this host make something in a folder.
+pub(crate) fn may_make_in(folder: &Path) -> io::Result<()> {
+    let folder = CString::new(folder.as_os_str().as_bytes())?;
+    // SAFETY: the path ends with its zero, and the call only reads it.
+    match unsafe { libc::access(folder.as_ptr(), libc::W_OK | libc::X_OK) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// Gives a program that is about to be started a mask for the files that it makes:
@@ -886,6 +1056,10 @@ pub(crate) const KILL: i32 = libc::SIGKILL;
 mod tests {
     use super::*;
 
+    /// One test at a time looks at what the pipes of the seats hold, or sets what a
+    /// signal does: a handler of the host writes into the pipe of every seat.
+    static ONE: Mutex<()> = Mutex::new(());
+
     #[test]
     fn the_next_time_of_day_is_after_the_moment_and_shows_that_time() {
         // Moments of several years, at several times of the day. Half past eight is
@@ -914,8 +1088,224 @@ mod tests {
         }
     }
 
+    /// What a signal does now, as the system says it.
+    fn does(signal: i32) -> libc::sighandler_t {
+        // SAFETY: an action of zeroes is one that `sigaction` may fill.
+        let mut now: libc::sigaction = unsafe { std::mem::zeroed() };
+        // SAFETY: with no new action the call fills the old one, and sets nothing.
+        let read = unsafe { libc::sigaction(signal, std::ptr::null(), &mut now) };
+        assert_eq!(read, 0);
+        now.sa_sigaction
+    }
+
+    /// A handler of a program that a host is a part of. It does nothing.
+    extern "C" fn theirs(_: libc::c_int) {}
+
+    /// What a signal did before a test set it, which is put back when this goes.
+    struct Was(i32, libc::sighandler_t);
+
+    impl Was {
+        /// Sets what a signal does, until what is given goes.
+        fn set(signal: i32, to: libc::sighandler_t) -> Self {
+            // SAFETY: `signal` with the number of a signal, and with the word of
+            // the system for one that is ignored or a handler that does nothing.
+            Self(signal, unsafe { libc::signal(signal, to) })
+        }
+    }
+
+    impl Drop for Was {
+        fn drop(&mut self) {
+            // SAFETY: as in `set`, with what the system gave for the signal there.
+            unsafe { libc::signal(self.0, self.1) };
+        }
+    }
+
+    #[test]
+    fn the_signals_are_one_hosts_at_a_time_and_are_given_back() {
+        // HUP is ignored, as whoever starts a host with `nohup` has it, and TERM has
+        // a handler, as in a program that takes TERM itself and runs scripts. This
+        // is the one test of the process that sets what a signal does.
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let handler = theirs as *const () as libc::sighandler_t;
+        let _hup = Was::set(libc::SIGHUP, libc::SIG_IGN);
+        let _term = Was::set(libc::SIGTERM, handler);
+        let before = TAKEN.map(does);
+        let ours = taken as *const () as libc::sighandler_t;
+        let signals = Signals::take().expect("the signals are taken");
+        // A signal that ends a run stays ignored where it was. Any other is the
+        // host's, and CHLD in any case: the host waits for its programs by it.
+        assert_eq!(does(libc::SIGHUP), libc::SIG_IGN);
+        assert_eq!(does(libc::SIGTERM), ours);
+        assert_eq!(does(libc::SIGCHLD), ours);
+        // A second host of the process is refused while the first has them, and
+        // what the first took stays its own.
+        let refused = Signals::take().expect_err("another host has them");
+        assert_eq!(refused.kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(does(libc::SIGTERM), ours);
+        // Let go, each signal does what it did, which for TERM is no default of
+        // the system, and the next host takes them.
+        drop(signals);
+        assert_eq!(TAKEN.map(does), before);
+        assert_eq!(does(libc::SIGTERM), handler);
+        drop(Signals::take().expect("the signals are taken again"));
+        assert_eq!(TAKEN.map(does), before);
+    }
+
+    #[test]
+    fn a_process_that_is_forked_from_the_host_tells_the_host_no_signal() {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        // The copy holds what this process holds, until it ends.
+        let _alone = alone();
+        let ignored = does(libc::SIGTERM) == libc::SIG_IGN;
+        let signals = Signals::take().expect("the signals are taken");
+        // SAFETY: the process that is made is a copy of this thread alone. It calls
+        // `getpid`, `kill` and `_exit`, which a handler of a signal may call, and
+        // nothing else: it takes no lock and no memory.
+        let copy = unsafe { libc::fork() };
+        assert!(copy >= 0, "{}", io::Error::last_os_error());
+        if copy == 0 {
+            // SAFETY: as above. Each signal goes to the copy alone, which has one
+            // thread, so its handler has run when `kill` returns. CHLD has the
+            // handler of the host in any case, and TERM unless it is ignored.
+            unsafe {
+                let own = libc::getpid();
+                libc::kill(own, libc::SIGCHLD);
+                libc::kill(own, libc::SIGTERM);
+                libc::_exit(7);
+            }
+        }
+        let mut status = 0;
+        // SAFETY: `waitpid` waits for the process that was made above, which no one
+        // else awaits, and fills the number that it is given.
+        let awaited = unsafe { libc::waitpid(copy, &raw mut status, 0) };
+        assert_eq!(awaited, copy, "{}", io::Error::last_os_error());
+        // One of the signals that end a run ends the copy, as it would end the program
+        // that was to start there. CHLD does not.
+        if ignored {
+            assert!(libc::WIFEXITED(status), "{status}");
+            assert_eq!(libc::WEXITSTATUS(status), 7);
+        } else {
+            assert!(libc::WIFSIGNALED(status), "{status}");
+            assert_eq!(libc::WTERMSIG(status), libc::SIGTERM);
+        }
+        // What the copy sent itself came to its own handler, which wrote nothing
+        // into the pipe that the host reads: a handler that writes there has
+        // written before the copy ends. What the host may have by now is the end
+        // of the copy, which the system told it, and no signal that a process sent.
+        for taken in signals.came() {
+            assert_eq!((taken.signal, taken.by_a_process), (libc::SIGCHLD, false));
+        }
+    }
+
+    /// The flags of a file as the system has them: those of what is open, and those
+    /// of the descriptor.
+    fn flags(file: BorrowedFd<'_>) -> (libc::c_int, libc::c_int) {
+        // SAFETY: `fcntl` on a file that is open for as long as its borrow lives,
+        // which asks for flags and takes no pointer.
+        let open = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+        // SAFETY: as above.
+        let descriptor = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
+        (open, descriptor)
+    }
+
+    #[test]
+    fn the_pipe_of_a_seat_waits_for_nothing_and_goes_to_no_program() {
+        let pipe = Pipe::new().expect("a pipe");
+        // The flags are looked at before anything is read: an end that waited would
+        // hold this test for good.
+        for end in [pipe.read.as_fd(), pipe.wake.as_fd()] {
+            let (open, descriptor) = flags(end);
+            assert_ne!(open & libc::O_NONBLOCK, 0);
+            assert_ne!(descriptor & libc::FD_CLOEXEC, 0);
+        }
+        // With nothing in it a read fails at once, and what is written is read.
+        let mut bytes = [0u8; 4];
+        let empty = (&pipe.read).read(&mut bytes).expect_err("nothing is there");
+        assert_eq!(empty.kind(), io::ErrorKind::WouldBlock);
+        (&pipe.wake).write_all(&[7, 1]).expect("two bytes");
+        assert_eq!((&pipe.read).read(&mut bytes).expect("two bytes"), 2);
+        assert_eq!(bytes[..2], [7, 1]);
+    }
+
+    /// The end of a program, as the handler writes it. A program of a test beside may
+    /// end while one of the tests above has the signals. The handler then runs in
+    /// some thread, and where that thread is put aside it writes a while later, when
+    /// the signals were given back: into each seat that there is by then. So a test
+    /// of a seat may find this there, and passes over it.
+    const AN_END: [u8; 2] = [libc::SIGCHLD as u8, 0];
+
+    /// The signals that have come to a seat, but for the end of a program.
+    fn came_to(signals: &Signals) -> Vec<Taken> {
+        let mut came = signals.came();
+        came.retain(|taken| [taken.signal as u8, u8::from(taken.by_a_process)] != AN_END);
+        came
+    }
+
+    /// What waits in the pipe of a seat, but for the end of a program. Each that
+    /// writes there writes two bytes at once.
+    fn waits_in(mut pipe: &io::PipeReader) -> Vec<[u8; 2]> {
+        let mut waits = Vec::new();
+        let mut two = [0u8; 2];
+        loop {
+            match pipe.read(&mut two) {
+                Ok(read) => assert_eq!(read, 2),
+                Err(error) => {
+                    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+                    return waits;
+                }
+            }
+            if two != AN_END {
+                waits.push(two);
+            }
+        }
+    }
+
+    #[test]
+    fn a_seat_has_a_pipe_of_its_own_and_the_handler_its_number() {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        // The first seat is that of the loop of a host, with its pipe.
+        let first = first_seat().expect("the pipe of the first seat");
+        let signals = Signals::seat_for_a_thread().expect("a seat");
+        let seat = signals.seat();
+        let pipe = PIPE_OF[seat].get().expect("the seat has a pipe");
+        // The signals read one end of that pipe, which is not the pipe of the first
+        // seat, and the handler writes by the number of the other end.
+        assert_ne!(pipe.read.as_raw_fd(), first.read.as_raw_fd());
+        assert_eq!(signals.fd().as_raw_fd(), pipe.read.as_raw_fd());
+        assert_eq!(
+            SEAT_OF[seat].wake.load(Ordering::Acquire),
+            pipe.wake.as_raw_fd()
+        );
+        // A thread that is woken has two bytes to read, and none once it has asked
+        // what came.
+        nudge(seat);
+        assert_eq!(waits_in(&pipe.read), [[0, 0]]);
+        nudge(seat);
+        let _ = signals.came();
+        assert_eq!(waits_in(&pipe.read), [[0u8; 2]; 0]);
+        // What the handler writes is taken as a signal: its number, and whether a
+        // process sent it.
+        let number = u8::try_from(TERM).expect("the number of a signal is small");
+        (&pipe.wake).write_all(&[number, 1]).expect("two bytes");
+        assert_eq!(
+            came_to(&signals),
+            vec![Taken {
+                signal: TERM,
+                by_a_process: true,
+                ends: true,
+                told: false,
+            }]
+        );
+        // Whichever seat the next thread is given, it reads the pipe of that seat.
+        drop(signals);
+        let next = Signals::seat_for_a_thread().expect("a seat");
+        let pipe = PIPE_OF[next.seat()].get().expect("the seat has a pipe");
+        assert_eq!(next.fd().as_raw_fd(), pipe.read.as_raw_fd());
+    }
+
     #[test]
     fn a_seat_that_a_thread_gave_back_is_taken_again() {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         // More seats than there are, a few at a time: each that is let go is the
         // next one's, with its pipe, and with nothing of the one before in it.
         let mut numbers = std::collections::BTreeSet::new();
@@ -933,8 +1323,81 @@ mod tests {
             // A seat that was told and is taken again has nothing to take.
             drop(seats);
             let again = Signals::seat_for_a_thread().expect("a seat");
-            assert_eq!(again.came(), Vec::new());
+            assert_eq!(came_to(&again), Vec::new());
         }
         assert!(numbers.len() <= 8, "{numbers:?}");
+    }
+
+    /// A wait says which of its files are ready, those that are read and then those
+    /// that are written, and one whose other end was closed is ready. With a time
+    /// it ends where none is.
+    #[test]
+    fn a_wait_says_which_of_its_files_are_ready() {
+        let (quiet, held) = io::pipe().expect("a pipe");
+        let (ready, mut wrote) = io::pipe().expect("a pipe");
+        wrote.write_all(b"x").expect("written");
+        let reads = [quiet.as_fd(), ready.as_fd()];
+        assert_eq!(wait(&reads, None), [false, true]);
+        assert_eq!(
+            wait_for(&reads, &[wrote.as_fd()], Some(0)),
+            [false, true, true]
+        );
+        assert_eq!(wait(&[quiet.as_fd()], Some(1)), [false]);
+        drop(held);
+        assert_eq!(wait(&[quiet.as_fd()], None), [true]);
+    }
+
+    /// The system refuses the waits of this thread for more than one file until
+    /// this goes.
+    struct Refused;
+
+    impl Refused {
+        fn new() -> Self {
+            REFUSES.set(true);
+            Self
+        }
+    }
+
+    impl Drop for Refused {
+        fn drop(&mut self) {
+            REFUSES.set(false);
+        }
+    }
+
+    /// A wait that the system refuses goes on by itself. It looks at each file
+    /// alone, and says which are ready. Where none is, it sleeps a short while and
+    /// no longer than its time, and gives the caller its turn; without a time it
+    /// looks again until a file is ready.
+    #[test]
+    fn a_wait_that_the_system_refuses_looks_at_each_file_alone() {
+        use std::time::Instant;
+        let (quiet, held) = io::pipe().expect("a pipe");
+        let (ready, mut wrote) = io::pipe().expect("a pipe");
+        let reads = [quiet.as_fd(), ready.as_fd()];
+        let _refused = Refused::new();
+        // Nothing is ready: a wait of a minute has slept the short while, and no
+        // longer than that by much.
+        let before = Instant::now();
+        assert_eq!(wait(&reads, Some(60_000)), [false, false]);
+        let slept = before.elapsed();
+        assert!(slept >= REFUSED, "{slept:?}");
+        assert!(slept < Duration::from_secs(20), "{slept:?}");
+        assert_eq!(wait(&reads, Some(0)), [false, false]);
+        // A file is ready: the wait says so at once, of what is written too.
+        wrote.write_all(b"x").expect("written");
+        assert_eq!(wait(&reads, Some(60_000)), [false, true]);
+        assert_eq!(
+            wait_for(&reads, &[wrote.as_fd()], None),
+            [false, true, true]
+        );
+        // Without a time, a file that is ready later is waited for.
+        let (later, other) = io::pipe().expect("a pipe");
+        let closes = std::thread::spawn(move || {
+            std::thread::sleep(3 * REFUSED);
+            drop(held);
+            other
+        });
+        assert_eq!(wait(&[quiet.as_fd(), later.as_fd()], None), [true, false]);
+        drop(closes.join().expect("the thread ends"));
     }
 }

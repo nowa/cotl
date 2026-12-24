@@ -14,10 +14,16 @@ pub enum ParamType {
     Int,
     /// `num`
     Num,
+    /// `duration`
+    Duration,
+    /// `time`
+    Time,
     /// `bool`
     Bool,
     /// `list`
     List,
+    /// `words`: a list whose elements are all texts.
+    Words,
     /// `record`
     Record,
     /// Texts with `|` between them: the parameter is one of them.
@@ -31,8 +37,11 @@ impl ParamType {
             Self::Text => "text".to_owned(),
             Self::Int => "int".to_owned(),
             Self::Num => "num".to_owned(),
+            Self::Duration => "duration".to_owned(),
+            Self::Time => "time".to_owned(),
             Self::Bool => "bool".to_owned(),
             Self::List => "list".to_owned(),
+            Self::Words => "words".to_owned(),
             Self::Record => "record".to_owned(),
             Self::OneOf(texts) => {
                 let texts: Vec<String> = texts

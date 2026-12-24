@@ -1,8 +1,10 @@
 //! The steps of a file as a run does them: what it asks of its host and in which
 //! order, how it ends, and what it counts.
 
-// The tables of a test's own host: the fuzzer runs none of them.
-#![allow(clippy::disallowed_types)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tables of a test's own host: the fuzzer runs none of them"
+)]
 
 #[path = "steps/storm.rs"]
 mod storm;
@@ -11,8 +13,8 @@ use std::collections::HashMap;
 
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, NEAR_WORK,
-    Needs, Pack, Place, Record, Reply, Run, Used, Value, Work, action_heads, function_named, load,
-    load_within,
+    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, Work, action_heads,
+    function_named, load, load_within,
 };
 
 /// A pack as a host with a desk would have it, for these tests and for the files
@@ -22,8 +24,8 @@ const DESK: &str = cotl_made::DESK;
 struct NoFiles;
 
 impl Files for NoFiles {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
-        Err(format!("no file `{path}`"))
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -31,13 +33,13 @@ impl Files for NoFiles {
 struct Folder<'a>(&'a [(&'a str, &'a str)]);
 
 impl Files for Folder<'_> {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         match self.0.iter().find(|(name, _)| *name == path) {
             Some((name, text)) => Ok(Used {
                 name: (*name).to_owned(),
                 text: (*text).to_owned(),
             }),
-            None => Err(format!("no file `{path}`")),
+            None => Err(format!("no file `{path}`").into()),
         }
     }
 }
@@ -502,7 +504,8 @@ action own() {
   echo 1 else { fail "no echo" }
   fail {code: "no_luck", message: "none today", result: [1], final: true}
 }
-action wrong() { fail 7 }
+fn same(value) = value
+action wrong() { fail same(7) }
 action nested() {
   boom "outer" else {
     boom "inner" else { say failed.code }
@@ -612,7 +615,8 @@ action each() {
   flaky f"k{x}" times=x retry 1 each x in [0, 1, 2, 3] as all else { say f"failed: {failed.message}" }
   say json.text(all)
 }
-action not_a_list() { echo x each x in 3 }
+fn same(value) = value
+action not_a_list() { echo x each x in same(3) }
 "#;
     assert_ran(
         &ran(source, "each", &[]),
@@ -1010,8 +1014,9 @@ fn arguments_that_do_not_fit() {
     let source = r#"
 action picky(level) { say "x" level=level }
 action typed(n: int, t = "x", way: "up" | "down" = "up") { say f"{n} {t} {way}" }
-action passes(v) { typed n=v }
-action list_of(v) { typed 1 way=v }
+action passes(v) { typed n=same(v) }
+action list_of(v) { typed 1 way=same(v) }
+fn same(value) = value
 "#;
     let rows: [(&str, Given<'_>, &str); 9] = [
         // Of an action of a pack, at use.
@@ -1114,6 +1119,109 @@ fn the_units_of_steps() {
         let ran = ran(&source, "counted", &[]);
         assert!(ran.how.starts_with("done"), "{steps}: {}", ran.how);
         assert_eq!(ran.units, units + of_list, "{steps}");
+    }
+}
+
+/// A list that is given to a parameter of type `words` is gone through, at each use and
+/// for the value after `=` too, and one of another kind of element fails the use.
+#[test]
+fn a_list_for_words_counts_its_elements() {
+    let source = |kind: &str| {
+        format!(
+            "fn size(args: {kind}) = len(args)\naction inner(args: {kind} = [\"a\", \"b\", \"c\"]) {{ return size(args) }}\naction main(args: {kind}, times: int = 1) {{\n  let sum = 0\n  for at in range(times) {{\n    inner args as n\n    set sum += n\n  }}\n  inner as n\n  return sum + n\n}}\n"
+        )
+    };
+    let texts = |count: usize| Value::list(vec![Value::text("a"); count]);
+    for (count, times) in [(0, 1), (5, 1), (100, 1), (100, 4)] {
+        let args = [("args", texts(count)), ("times", Value::Int(times))];
+        let list = ran(&source("list"), "main", &args);
+        let words = ran(&source("words"), "main", &args);
+        assert_eq!(words.how, list.how);
+        // `main` is given the list once, and `inner` and `size` each time. The three
+        // of the value after `=` go through `inner` and `size` once.
+        let through = count as u64 * (1 + 2 * times as u64) + 2 * 3;
+        assert_eq!(words.units, list.units + through, "{count} {times}");
+    }
+    // The work of a loop that hands on a long list is held to the limit.
+    let args = [("args", texts(500)), ("times", Value::Int(1000))];
+    let held = ran_at(&source("words"), ", \"units\": 100000", "main", &args);
+    assert_eq!(
+        held.how,
+        "failed limit: the work passed the limit of 100000 units"
+    );
+    let held = ran_at(&source("list"), ", \"units\": 100000", "main", &args);
+    assert!(held.how.starts_with("done"), "{}", held.how);
+    // What is no text is refused at the use, and where a host begins the action.
+    let mixed = Value::list(vec![Value::text("a"), Value::Int(1)]);
+    let given = ran(&source("words"), "main", &[("args", mixed.clone())]);
+    assert_eq!(
+        given.how,
+        "failed bad_arguments: an element of `args` of `main` takes a text, and this is an int"
+    );
+    let source = "action to(args: words) { stop }\naction main(args: list) {\n  to args else { return failed.message }\n}\n";
+    let used = ran(source, "main", &[("args", mixed)]);
+    assert!(
+        used.how
+            .contains("an element of `args` of `to` takes a text, and this is an int"),
+        "{}",
+        used.how
+    );
+}
+
+/// The elements are counted before they are looked at: which of them does not fit
+/// changes nothing, at a use whose failure is taken and where a host begins the action.
+#[test]
+fn a_list_for_words_counts_alike_where_an_element_does_not_fit() {
+    let bad = |count: usize, at: usize| {
+        let element = |n: usize| {
+            if n == at {
+                Value::Int(1)
+            } else {
+                Value::text("a")
+            }
+        };
+        Value::list((0..count).map(element).collect())
+    };
+    let used = |kind: &str, args: Value| {
+        let source = format!(
+            "action to(args: {kind}) {{ stop }}\naction main(r: record) {{\n  to r.args else {{ return failed.code }}\n}}\n"
+        );
+        ran(
+            &source,
+            "main",
+            &[("r", Value::Record(record(&[("args", args)])))],
+        )
+    };
+    let begun = |kind: &str, args: Value| {
+        ran(
+            &format!("action main(args: {kind}) {{ stop }}"),
+            "main",
+            &[("args", args)],
+        )
+    };
+    for count in [1, 4, 300] {
+        for at in [0, count / 2, count - 1] {
+            // A list for an `int` is refused by its kind, and counts nothing for that.
+            let (words, int) = (used("words", bad(count, at)), used("int", bad(count, at)));
+            assert_eq!(words.how, int.how);
+            assert!(words.how.contains("bad_arguments"), "{}", words.how);
+            assert_eq!(
+                words.units,
+                int.units + count as u64,
+                "a use, {at} of {count}"
+            );
+            let (words, int) = (begun("words", bad(count, at)), begun("int", bad(count, at)));
+            assert!(
+                words.how.starts_with("failed bad_arguments: an element"),
+                "{}",
+                words.how
+            );
+            assert_eq!(
+                words.units,
+                int.units + count as u64,
+                "a host, {at} of {count}"
+            );
+        }
     }
 }
 
@@ -1226,8 +1334,9 @@ action waits() {
   wait until ticks >= 1000 up to 2s
   say "never"
 }
-action no_time() { wait 3 }
-action no_limit() { wait until true up to "1s" }
+fn same(value) = value
+action no_time() { wait same(3) }
+action no_limit() { wait until true up to same("1s") }
 "#;
     assert_ran(
         &ran(source, "waits", &[]),
@@ -2009,9 +2118,55 @@ action given(n: int = 5s) { say "x" }
         ]
     );
     assert!(found[2].starts_with("5 bad_arguments "), "{}", found[2]);
-    // A `num` takes one, as a number of JSON does.
-    let timed = "action timed(d: num = 5s) { wait d }";
+    let timed = "action timed(d: duration = 5s) { wait d }";
     assert_ran(&ran(timed, "timed", &[]), &["wait 5000ms"], "done null");
+    // A host has its arguments from JSON, which has no durations: a number is seconds.
+    for seconds in [Value::Int(90), Value::num(90.0).unwrap()] {
+        let given = ran(timed, "timed", &[("d", seconds)]);
+        assert_ran(&given, &["wait 90000ms"], "done null");
+    }
+}
+
+#[test]
+fn a_head_tells_a_number_from_a_duration_and_a_text_from_a_time() {
+    let source = r#"
+fn next(x: num) = x + 1
+fn loud(s: text) = upper(s)
+fn year(t: time) = t.year
+fn twice(d: duration) = d * 2
+action main() {
+  say f"{next(5m)}"
+  say f"{loud("a")}"
+  say f"{year("2026-12-24T00:00:00Z")}"
+  say f"{twice(5)}"
+  say f"{next(2.5)} {year(time.parse("2026-12-24T00:00:00Z"))} {twice(90s)}"
+}
+action untyped(limit = 5m) { say limit }
+"#;
+    assert_eq!(
+        refused(source),
+        [
+            "7 bad_arguments `x` of `next` takes a number, and this is a duration",
+            "9 bad_arguments `t` of `year` takes a time, and this is a text",
+            "10 bad_arguments `d` of `twice` takes a duration, and this is an int",
+            "13 bad_arguments `limit` of `untyped` takes a text, and this is a duration",
+        ]
+    );
+    // What a function of the language gives is known as well, once the rest holds.
+    let loud = "fn loud(s: text) = upper(s)\naction a() { say loud(time.parse(\"2026-12-24T00:00:00Z\")) }";
+    assert_eq!(
+        refused(loud),
+        ["2 bad_arguments `s` of `loud` takes a text, and this is a time"]
+    );
+    let moment = "action at(t: time) { say f\"{t.year}\" }";
+    let given = ran(moment, "at", &[("t", Value::text("2026-12-24T00:00:00Z"))]);
+    assert_ran(&given, &["say text=\"2026\""], "done null");
+    let given = ran(moment, "at", &[("t", Value::text("soon"))]);
+    assert!(
+        given.how.contains("takes a time, and this is a text"),
+        "{}",
+        given.how
+    );
 }
 
 const LIB: &str = r#"
@@ -2402,11 +2557,12 @@ action few(most: int) {
   echo n each n in [1, 2] concurrent most as got else { say failed.code }
   return got
 }
-action text_of() { echo n each n in [1, 2] concurrent "2" }
+fn same(value) = value
+action text_of() { echo n each n in [1, 2] concurrent same("2") }
 action no_list() {
-  echo n each n in 7 concurrent 2 as got else { say failed.code }
-  echo n each n in 7 as got else { say failed.code }
-  echo n each n in [1] take "1" else { say failed.code }
+  echo n each n in same(7) concurrent 2 as got else { say failed.code }
+  echo n each n in same(7) as got else { say failed.code }
+  echo n each n in [1] take same("1") else { say failed.code }
 }
 "#;
     for most in [0, -3] {
@@ -3280,14 +3436,15 @@ action goes_on() {
 fn a_value_after_the_equals_sign_of_a_parameter_is_held_to_its_type() {
     let source = r#"
 let word = "x"
-action typed(n: int = len(word), t: int = word) { return n + t }
+fn same(value) = value
+action typed(n: int = len(word), t: int = same(word)) { return n + t }
 action uses() {
   typed t=2 as two
   typed as got else { say failed.code }
   return [two, got]
 }
 "#;
-    // A value that is computed is checked where it is used.
+    // A value whose kind is not known ahead is checked where it is used.
     assert_ran(
         &ran(source, "uses", &[]),
         &[r#"say text="bad_arguments""#],

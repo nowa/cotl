@@ -15,7 +15,7 @@ All five tools project directly from the exact same Form so no two subcommands c
 
 1. **`cotl check`** & inline **`example`** verification;
 2. **`cotl effects`** linear-time static side-effect upper-bound analysis;
-3. **`cotl try`** & **`--dry --assume`** zero-side-effect trace simulation;
+3. **`cotl try`** & **`--dry-run --assume`** zero-side-effect trace simulation;
 4. **`cotl lsp`** semantic tokens, hover types, references, and cross-file rename;
 5. **The 20-byte register VM (`Engine`)** and **the tree-walking `Reference` interpreter**.
 

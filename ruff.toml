@@ -1,0 +1,9 @@
+# The Python of cotl is checked and formatted by ruff: with its own rules and style,
+# with the lints of flake8-bugbear, and with every docstring in the shape of PEP 257.
+target-version = "py312"
+
+[lint]
+extend-select = ["B", "D"]
+
+[lint.pydocstyle]
+convention = "pep257"

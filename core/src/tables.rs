@@ -13,9 +13,15 @@ pub(crate) type Keys = std::hash::RandomState;
 pub(crate) type Keys = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 
 /// A table from keys to values.
-#[allow(clippy::disallowed_types)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "this is the one place that names the table of the standard library, with the keys of the build"
+)]
 pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, Keys>;
 
 /// A set of values.
-#[allow(clippy::disallowed_types)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "this is the one place that names the set of the standard library, with the keys of the build"
+)]
 pub(crate) type HashSet<T> = std::collections::HashSet<T, Keys>;

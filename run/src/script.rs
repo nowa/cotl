@@ -15,26 +15,29 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure, Time, UseApart,
-    Used, Value, Waiting, Zone, load, ops,
+    UseError, Used, Value, Waiting, Zone, load, ops,
 };
 use cotl_std::Standard;
 
 use crate::apart::{self, Again, Handed, Inbox, Report, Shared, Threads, Workers};
 use crate::lines::Lines;
 use crate::processes::Processes;
-use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To};
-use crate::started::{self, HELD, Started};
+use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
+use crate::started::{self, HELD, Started, Wrote};
 use crate::state::State;
+use crate::step_files::{Opened, Opening, StepFiles};
 use crate::sys::{self, Signals};
 use crate::told;
 use crate::wire::{self, Frames, ToProcess};
 use crate::words::{self, Words};
 use crate::{Named, Told, files, host};
+use std::fmt::Write as _;
 
 /// The options of `cotl run` that stand before the file.
 #[derive(Clone, Debug, Default)]
@@ -106,10 +109,9 @@ impl Disk {
 }
 
 impl Files for Disk {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let wanted = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
-        let bytes = std::fs::read(&wanted).map_err(|error| error.to_string())?;
-        let text = String::from_utf8(bytes).map_err(|_| "the file is not UTF-8".to_owned())?;
+        let text = crate::read::text_of(&wanted)?;
         Ok(Used {
             name: Self::known_as(&wanted),
             text,
@@ -124,7 +126,7 @@ impl Files for Disk {
 struct Kept(Vec<((String, String), Used)>);
 
 impl Files for Kept {
-    fn used(&mut self, from: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let used = Disk.used(from, path)?;
         self.0
             .push(((from.to_owned(), path.to_owned()), used.clone()));
@@ -135,24 +137,30 @@ impl Files for Kept {
 /// A finding as lines for a person: where it is and what it says, then its hint, the
 /// nearest names and its fix.
 pub fn shown(file: &str, finding: &Finding) -> String {
-    let mut text = format!(
-        "{file}:{}:{}: {} {}: {}",
-        finding.start.line,
-        finding.start.column,
-        finding.level.as_str(),
-        finding.code.as_str(),
-        finding.message
-    );
+    with_the_rest(format!("{file}:{finding}"), finding)
+}
+
+/// The lines of a finding whose fix `cotl check --fix` put in: as the finding is
+/// shown, with `fixed` where its level stands.
+pub fn shown_fixed(file: &str, finding: &Finding) -> String {
+    with_the_rest(format!("{file}:{}", finding.fixed_line()), finding)
+}
+
+/// The first line of a finding with the lines of its hint, its nearest names and
+/// its fix after it.
+fn with_the_rest(mut text: String, finding: &Finding) -> String {
     if let Some(hint) = &finding.hint {
-        text.push_str(&format!("\n    hint: {hint}"));
+        let _ = write!(text, "\n    hint: {hint}");
     }
     if !finding.nearest.is_empty() {
-        text.push_str(&format!("\n    nearest: {}", finding.nearest.join(", ")));
+        let _ = write!(text, "\n    nearest: {}", finding.nearest.join(", "));
     }
     match finding.fix.as_deref() {
         Some("") => text.push_str("\n    fix: take it away"),
         Some("\n") => text.push_str("\n    fix: a line feed"),
-        Some(fix) => text.push_str(&format!("\n    fix: {fix}")),
+        Some(fix) => {
+            let _ = write!(text, "\n    fix: {fix}");
+        }
         None => {}
     }
     text
@@ -166,18 +174,21 @@ pub const WRITTEN: usize = 64 << 20;
 /// `cotl run FILE [WORD …]`: runs a script, and gives the status that the tool ends
 /// with.
 ///
-/// A process has one run at a time. It may run one script after another, and the
-/// signals of the process, with the pipe through which they wake a run, are those of
-/// the run that goes on: two runs that went on side by side would take them from
-/// each other.
+/// A process has one run at a time, and may run one script after another. A run
+/// takes the signals CHLD, INT, TERM and HUP of the process, with the pipe through
+/// which they wake it, and gives them back when it has ended: each signal does
+/// again what it did before. A run that is begun while another goes on, or while
+/// [`serve`](crate::serve) does, is not started and gives the status 2: the two
+/// would take the signals from each other.
+///
+/// One of INT, TERM and HUP that is ignored when the run begins stays ignored, for
+/// the run and for the programs that it starts. Whoever started the process said
+/// so, as `nohup` does.
 pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     // A script says lines, whatever a host of rules of this process was told.
     crate::told::as_json(false);
-    let text = match std::fs::read(file) {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => text,
-            Err(_) => return not_started(&format!("cotl run: {file}: the file is not UTF-8")),
-        },
+    let text = match crate::read::text_of(file) {
+        Ok(text) => text,
         Err(error) => return not_started(&format!("cotl run: {file}: {error}")),
     };
     // Where the script is read: what its first line says, with what the command
@@ -194,8 +205,12 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     let host = match &named {
         None => host(),
         Some(path) => {
-            let read = std::fs::read_to_string(path).map_err(|error| error.to_string());
-            match read.and_then(|text| Ok((crate::host_at(&text)?, text))) {
+            let read = crate::read::text_of(path).map_err(|error| error.to_string());
+            let taken = read.and_then(|text| {
+                let host = crate::host_at(&text).map_err(|error| error.to_string())?;
+                Ok((host, text))
+            });
+            match taken {
                 Ok((host, text)) => {
                     place = Some(text);
                     host
@@ -222,13 +237,8 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     }
     // A run that is worked out has a limit of units and of calls at every place.
     let host = if options.dry { host.worked_out() } else { host };
-    for (name, _) in &options.assume {
-        if !host.has(name) {
-            return not_started(&format!(
-                "cotl run: --assume {name}: the place `{}` has no action and no fact of that name",
-                host.place().name()
-            ));
-        }
+    if let Some(why) = assumes_nothing(&host, &options.assume) {
+        return not_started(&format!("cotl run: {why}"));
     }
     let known = Disk::known_as(Path::new(file));
     let mut kept = Kept::default();
@@ -562,11 +572,49 @@ enum Waits {
         kill_at: Instant,
         killed: bool,
     },
-    /// The next line of a stream.
-    Line { stream: u32 },
+    /// The next line of a stream. One with a time gives `none` at `idle_at`, where no
+    /// line has come by then.
+    Line {
+        stream: u32,
+        idle_at: Option<Instant>,
+    },
+    /// `proc.write`: until the system has taken the whole text for the standard input
+    /// of a started program, of which it has `wrote` bytes by now.
+    Write {
+        program: usize,
+        text: Value,
+        wrote: usize,
+        close: bool,
+        late_at: Option<Instant>,
+    },
+    /// A step that starts programs, of which a file is a pipe with a name: until the
+    /// other end of that is opened. The programs are started then.
+    Files {
+        opening: Opening,
+        then: Box<Then>,
+        late_at: Option<Instant>,
+    },
     /// An action that this host does not do itself: the loop above it has asked the
     /// source of its events for it, and answers when the source has.
     Outside,
+}
+
+/// What a step does once the files that it names are open.
+#[derive(Debug)]
+enum Then {
+    /// `proc.run` and `proc.read`.
+    Job(Asked),
+    /// `proc.start`, and whether the program stays.
+    Start(How, bool),
+}
+
+impl Then {
+    fn how(&self) -> &How {
+        match self {
+            Self::Job(asked) => &asked.how,
+            Self::Start(how, _) => how,
+        }
+    }
 }
 
 /// Something that the run asked and that is answered later.
@@ -589,8 +637,12 @@ enum Source {
     /// every `for`, so the next one goes on where this one left.
     Input,
     /// `proc.lines`: a started program, by its place among those of the run, which
-    /// holds what was read of its output in the same way.
-    Program(usize),
+    /// holds what was read of its output in the same way. With `idle` a `for` that has
+    /// waited so long for a line is given `none`.
+    Program {
+        program: usize,
+        idle: Option<Duration>,
+    },
     /// What a run that is worked out assumes for a stream: its elements, of which
     /// the next is always there.
     Given(VecDeque<Value>),
@@ -628,12 +680,15 @@ enum Starts {
 /// What can be read once a wait has ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reads {
-    Job(usize),
+    /// One of the texts that a step takes of its programs.
+    Job(usize, Which),
     Input,
     Program(usize),
     /// The file of a stream, by the stream's number: one that gives its bytes as
     /// something writes them, as a pipe with a name.
     File(u32),
+    /// The word that the files of a step are open, by the number of what was asked.
+    Files(u32),
 }
 
 /// The state of the host while a script runs.
@@ -727,6 +782,16 @@ fn bad(message: String) -> Box<Failure> {
     Failure::new(FailureCode::BadArguments, message)
 }
 
+/// Why something that is assumed is assumed for nothing: the place has no action and no
+/// fact of its name.
+pub(crate) fn assumes_nothing(host: &Host, assume: &[(String, Value)]) -> Option<String> {
+    let (name, _) = assume.iter().find(|(name, _)| !host.has(name))?;
+    Some(format!(
+        "--assume {name}: the place `{}` has no action and no fact of that name",
+        host.place().name()
+    ))
+}
+
 /// A text among the arguments of an action.
 fn text<'r>(args: &'r Record, name: &str) -> Option<&'r str> {
     match args.get_str(name) {
@@ -740,8 +805,19 @@ fn flag(args: &Record, name: &str) -> bool {
 }
 
 /// A duration among the arguments: as one, or as its seconds.
-fn duration(args: &Record, name: &str) -> Fallible<Option<Duration>> {
-    let seconds = match args.get_str(name) {
+fn duration(given: Option<&Value>, name: &str) -> Fallible<Option<Duration>> {
+    let seconds = seconds(given, name)?;
+    // A time of nothing or less is no time, and one past `LONG` is that.
+    Ok(seconds.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, LONG))))
+}
+
+/// The seconds of a duration that is as long as any: a hundred years. A clock may hold
+/// no more than some hundreds.
+const LONG: f64 = 3_153_600_000.0;
+
+/// The seconds of a duration, which is given as one or as its seconds.
+fn seconds(given: Option<&Value>, name: &str) -> Fallible<Option<f64>> {
+    Ok(Some(match given {
         None | Some(Value::None) => return Ok(None),
         Some(Value::Duration(duration)) => duration.0 as f64 / 1e6,
         Some(Value::Int(seconds)) => *seconds as f64,
@@ -752,9 +828,7 @@ fn duration(args: &Record, name: &str) -> Fallible<Option<Duration>> {
                 other.kind().with_article()
             )));
         }
-    };
-    // A time of nothing or less is no time, and one past what a clock holds is long.
-    Ok(Some(Duration::from_secs_f64(seconds.clamp(0.0, 1e12))))
+    }))
 }
 
 /// The statuses that are no failure: those of `ok`, or 0 alone.
@@ -799,6 +873,49 @@ fn command(value: &Value, what: &str) -> Fallible<Vec<String>> {
     Ok(words)
 }
 
+/// The path of the program of this process, as the system gave it at first.
+static TOOL: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// Asks the system for the path of the tool, for files that read `script.tool`, before a
+/// run of theirs begins: an update may move the tool away meanwhile and put another file
+/// there, and the system then names the one that was moved.
+pub(crate) fn note_the_tool(loaded: &Loaded) {
+    if loaded.facts().any(|fact| fact == "script.tool") {
+        TOOL.get_or_init(|| std::env::current_exe().ok());
+    }
+}
+
+/// What the standard error is told of a run that ends by a failure which nobody took,
+/// before the line of the failure: the errors of the step's programs, which the step
+/// kept with `errors="keep"` and showed nowhere (RFC 0018, "The pack proc").
+pub(crate) fn kept_errors(failure: &Failure) -> Option<&str> {
+    // The failures of such a step. A record of a file's own that `fail` was handed has
+    // `errors` of its own meaning.
+    if !matches!(
+        failure.code.as_str(),
+        "exit" | "signal" | "late" | "limit" | "not_text"
+    ) {
+        return None;
+    }
+    let Value::Record(result) = &failure.result else {
+        return None;
+    };
+    match result.get_str("errors") {
+        Some(Value::Text(errors)) if !errors.as_str().is_empty() => Some(errors.as_str()),
+        _ => None,
+    }
+}
+
+/// Writes such errors as the programs wrote them, from the beginning of a line to the
+/// end of one.
+pub(crate) fn tell_errors(errors: &str) {
+    let mut out = io::stderr().lock();
+    let _ = out.write_all(errors.as_bytes());
+    if !errors.ends_with('\n') {
+        let _ = out.write_all(b"\n");
+    }
+}
+
 /// The folder that the process works in, as the system gives it now.
 pub(crate) fn working_folder() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
@@ -815,6 +932,7 @@ impl<'a> Script<'a> {
         cwd: PathBuf,
     ) -> Self {
         let limits = host.place().limits();
+        note_the_tool(loaded);
         Self {
             options,
             host,
@@ -891,11 +1009,12 @@ impl<'a> Script<'a> {
         self
     }
 
-    /// Under a loop that works every run out and does nothing (`cotl serve --dry`):
-    /// each call of the run is printed and gives `none`, no time is waited, and the
-    /// steps of an `every` are done once.
-    pub(crate) fn worked_out(mut self, dry: bool) -> Self {
+    /// Under a loop that works every run out and does nothing (`cotl serve --dry-run`):
+    /// each call of the run is printed and gives `none` or what is assumed for it, no
+    /// time is waited, and the steps of an `every` are done once.
+    pub(crate) fn worked_out(mut self, dry: bool, assume: &[(String, Value)]) -> Self {
         self.options.dry = dry;
+        self.options.assume = assume.to_vec();
         self
     }
 
@@ -1134,11 +1253,15 @@ impl<'a> Script<'a> {
         }
         for ask in std::mem::take(&mut self.asks) {
             let reply = match ask.waits {
-                Waits::Line { stream } => {
+                Waits::Line { stream, .. } => {
                     self.streams.retain(|(number, _)| *number != stream);
                     Reply::Ended
                 }
-                Waits::End { .. } | Waits::Stop { .. } | Waits::Outside => given_up(),
+                Waits::End { .. }
+                | Waits::Stop { .. }
+                | Waits::Write { .. }
+                | Waits::Files { .. }
+                | Waits::Outside => given_up(),
             };
             self.answers.push_back((ask.id, reply));
         }
@@ -1199,7 +1322,7 @@ impl<'a> Script<'a> {
         // The started programs, the latest first.
         for mut started in std::mem::take(&mut self.started).into_iter().rev() {
             if started.stay {
-                started.unread();
+                started.part_with();
                 started.look();
                 if started.has_ended() {
                     started.let_go();
@@ -1260,7 +1383,7 @@ impl<'a> Script<'a> {
         if let Some((signal, _)) = self.ending {
             return apart::How::Signal(signal);
         }
-        let did = match args.value() {
+        let did = match args.into_value() {
             Value::Record(args) => self.call(0, action, &args, true),
             _ => Did::Waits,
         };
@@ -1529,9 +1652,10 @@ impl<'a> Script<'a> {
                         Err(failure) => run.go(Some((id, Reply::Failed(failure))), self, &zone),
                         Ok(Some(reply)) => run.go(Some((id, reply)), self, &zone),
                         Ok(None) => {
+                            let idle_at = self.idle(stream).map(|idle| Instant::now() + idle);
                             self.asks.push(Ask {
                                 id,
-                                waits: Waits::Line { stream },
+                                waits: Waits::Line { stream, idle_at },
                             });
                             run.go(None, self, &zone)
                         }
@@ -1691,7 +1815,7 @@ impl<'a> Script<'a> {
             }
             // The end of a program wakes the wait through the signals.
             let millis = left.as_micros().div_ceil(1000) as u64;
-            let _ = sys::wait(&[self.signals.fd()], Some(millis));
+            sys::wait(&[self.signals.fd()], Some(millis));
             let came = self.signals.came();
             let before = self.early.len();
             // What the host told a thread says that the run is being ended, which
@@ -1753,11 +1877,15 @@ impl<'a> Script<'a> {
         for ask in std::mem::take(&mut self.asks) {
             let reply = match ask.waits {
                 // The stream is over, for the run and for the host.
-                Waits::Line { stream } => {
+                Waits::Line { stream, .. } => {
                     self.streams.retain(|(number, _)| *number != stream);
                     Reply::Ended
                 }
-                Waits::End { .. } | Waits::Stop { .. } | Waits::Outside => given_up(),
+                Waits::End { .. }
+                | Waits::Stop { .. }
+                | Waits::Write { .. }
+                | Waits::Files { .. }
+                | Waits::Outside => given_up(),
             };
             self.answers.push_back((ask.id, reply));
         }
@@ -1911,8 +2039,16 @@ impl<'a> Script<'a> {
                 path: path.as_str().to_owned(),
             },
             ("script.lines", []) => Source::Input,
-            ("proc.lines", [program]) => match self.program(program) {
-                Some(at) if self.started[at].is_read() => Source::Program(at),
+            ("proc.lines", [program, idle @ ..]) => match self.program(program) {
+                Some(program) if self.started[program].is_read() => {
+                    let idle = duration(idle.first(), "idle")?;
+                    // A `for` that never waits would be a loop that does nothing else. A
+                    // time that is less than a clock counts is none either.
+                    if idle.is_some_and(|idle| idle.is_zero()) {
+                        return Err(bad("`idle` takes a time of more than nothing".to_owned()));
+                    }
+                    Source::Program { program, idle }
+                }
                 _ => {
                     return Err(Failure::new(
                         FailureCode::NotThere,
@@ -1949,8 +2085,7 @@ impl<'a> Script<'a> {
                 }
                 // A file on a disk can always be read. One that has nothing yet, as
                 // a pipe with a name, is waited for with everything else.
-                let ready = sys::wait(&[file.as_fd()], Some(0));
-                if !ready.is_ok_and(|ready| ready[0]) {
+                if !sys::wait(&[file.as_fd()], Some(0))[0] {
                     break None;
                 }
                 if let Err(failure) = read_more(file, lines, path) {
@@ -1958,7 +2093,7 @@ impl<'a> Script<'a> {
                 }
             },
             Source::Input => self.stdin.next("the standard input"),
-            Source::Program(program) => self.started[*program].line(),
+            Source::Program { program, .. } => self.started[*program].line(),
             Source::Given(given) => Some(given.pop_front().map_or(Reply::Ended, Reply::Gave)),
         };
         // A stream whose end or whose failure was told is over.
@@ -1966,6 +2101,33 @@ impl<'a> Script<'a> {
             self.streams.remove(at);
         }
         reply
+    }
+
+    /// How long a `for` over a stream waits for a line before it is given `none`, where
+    /// the stream has such a time.
+    fn idle(&self, stream: u32) -> Option<Duration> {
+        let source = self.streams.iter().find(|(number, _)| *number == stream);
+        match source {
+            Some((_, Source::Program { idle, .. })) => *idle,
+            _ => None,
+        }
+    }
+
+    /// A `for` that has waited as long as its stream lets it is given `none`, unless a
+    /// line has come that the host has not read yet: with much else to do it may come
+    /// here late.
+    fn idles(&mut self, stream: u32) -> Option<Reply> {
+        let source = self.streams.iter().find(|(number, _)| *number == stream);
+        if let Some((_, Source::Program { program, .. })) = source {
+            let started = &mut self.started[*program];
+            let there = started
+                .reads()
+                .is_some_and(|from| sys::wait(&[from], Some(0))[0]);
+            if there {
+                started.read();
+            }
+        }
+        Some(self.line(stream).unwrap_or(Reply::Gave(Value::None)))
     }
 
     /// The started program that a value names: what `proc.start` gave in this run,
@@ -2054,44 +2216,34 @@ impl<'a> Script<'a> {
                 } else {
                     Starts::Run
                 };
-                let started = self.asked(starts, args, beside).and_then(|asked| {
-                    // What the script has written so far stands before what the
-                    // program writes.
-                    let _ = io::stdout().flush();
-                    Job::start(id, asked)
-                });
-                match started {
-                    Ok(job) => {
-                        self.jobs.push(job);
-                        Did::Waits
-                    }
+                match self.asked(starts, args, beside) {
+                    Ok(asked) => self.starts(id, Then::Job(asked)),
                     Err(failure) => Did::Gave(Reply::Failed(failure)),
                 }
             }
-            "proc.start" => {
-                let started = self.how(Starts::Start, args, beside).and_then(|how| {
-                    let _ = io::stdout().flush();
-                    Started::start(&how, flag(args, "stay"), self.limits.text)
-                });
-                match started {
-                    Ok(started) => {
-                        let given = started.given();
-                        self.started.push(started);
-                        Did::Gave(Reply::Gave(given))
-                    }
-                    Err(failure) => Did::Gave(Reply::Failed(failure)),
+            "proc.start" => match self.how(Starts::Start, args, beside) {
+                Ok(how) => self.starts(id, Then::Start(how, flag(args, "stay"))),
+                Err(failure) => Did::Gave(Reply::Failed(failure)),
+            },
+            "proc.write" => match self.writes_to(args) {
+                Ok(waits) => {
+                    self.asks.push(Ask { id, waits });
+                    Did::Waits
                 }
-            }
+                Err(failure) => Did::Gave(Reply::Failed(failure)),
+            },
             "proc.wait" => {
                 let asked = self.program_of(args).and_then(|program| {
-                    let within = duration(args, "within")?;
+                    let within = duration(args.get_str("within"), "within")?;
                     Ok((program, within.map(|within| Instant::now() + within)))
                 });
                 match asked {
                     Ok((program, late_at)) => {
                         // What the program wrote and no `for` took is let go, so
-                        // that the program never waits for a reader.
+                        // that the program never waits for a reader. Nor does it wait
+                        // for more to read: the run writes nothing while it waits here.
                         self.started[program].drop_written();
+                        self.started[program].close_input();
                         self.asks.push(Ask {
                             id,
                             waits: Waits::End {
@@ -2112,13 +2264,14 @@ impl<'a> Script<'a> {
                         Some(name) => sys::number(name)
                             .ok_or_else(|| bad("`signal` names no signal".to_owned()))?,
                     };
-                    let within = duration(args, "within")?.unwrap_or(GRACE);
+                    let within = duration(args.get_str("within"), "within")?.unwrap_or(GRACE);
                     Ok((program, signal, Instant::now() + within))
                 });
                 match asked {
                     Ok((program, signal, kill_at)) => {
                         let started = &mut self.started[program];
                         started.drop_written();
+                        started.close_input();
                         if let Some(refused) = started.stop(signal) {
                             return Did::Gave(refused);
                         }
@@ -2150,6 +2303,92 @@ impl<'a> Script<'a> {
                 format!("{other} is not built in this host yet"),
             ))),
         }
+    }
+
+    /// Opens the files that a step names and starts its programs, or waits first for a
+    /// file that is a pipe with a name.
+    fn starts(&mut self, id: u32, then: Then) -> Did {
+        let files = &then.how().files;
+        if files.may_wait() {
+            let late_at = match &then {
+                Then::Job(asked) => asked.late_at,
+                Then::Start(..) => None,
+            };
+            return match Opening::begin(files.clone()) {
+                Ok(opening) => {
+                    let then = Box::new(then);
+                    self.asks.push(Ask {
+                        id,
+                        waits: Waits::Files {
+                            opening,
+                            then,
+                            late_at,
+                        },
+                    });
+                    Did::Waits
+                }
+                Err(failure) => Did::Gave(Reply::Failed(failure)),
+            };
+        }
+        match files.open() {
+            Ok(opened) => self.start(id, then, opened),
+            Err(failure) => Did::Gave(Reply::Failed(failure)),
+        }
+    }
+
+    /// Starts the programs of a step, whose files are open.
+    fn start(&mut self, id: u32, then: Then, opened: Opened) -> Did {
+        // What the script has written so far stands before what the program writes.
+        let _ = io::stdout().flush();
+        let started = match then {
+            Then::Job(asked) => match Job::start(id, asked, opened) {
+                Ok(job) => {
+                    self.jobs.push(job);
+                    return Did::Waits;
+                }
+                Err(failure) => Err(failure),
+            },
+            Then::Start(how, stay) => Started::start(&how, opened, stay, self.limits.text),
+        };
+        match started {
+            Ok(started) => {
+                let given = started.given();
+                self.started.push(started);
+                Did::Gave(Reply::Gave(given))
+            }
+            Err(failure) => Did::Gave(Reply::Failed(failure)),
+        }
+    }
+
+    /// What `proc.write` was asked for, from its arguments.
+    fn writes_to(&self, args: &Record) -> Fallible<Waits> {
+        let program = self.program_of(args)?;
+        let within = duration(args.get_str("within"), "within")?;
+        let close = flag(args, "close");
+        let text = match args.get_str("text") {
+            // A text that holds nothing is one: a loop may come to it.
+            Some(text @ Value::Text(_)) => text.clone(),
+            _ if close => Value::text(""),
+            _ => {
+                return Err(bad(
+                    "proc.write takes a `text`, or `close=true`, or both".to_owned()
+                ));
+            }
+        };
+        if self.started[program].input().is_none() {
+            return Err(bad(format!(
+                "the standard input of {} is not open: proc.start opens it with \
+                 `input_open=true`, and `close=true`, proc.wait and proc.stop close it",
+                self.started[program].name()
+            )));
+        }
+        Ok(Waits::Write {
+            program,
+            text,
+            wrote: 0,
+            close,
+            late_at: within.map(|within| Instant::now() + within),
+        })
     }
 
     /// The actions that the run asked for and that this host does not do itself,
@@ -2196,10 +2435,21 @@ impl<'a> Script<'a> {
 
     /// What `proc.run` or `proc.read` was asked for, from its arguments.
     fn asked(&self, starts: Starts, args: &Record, beside: bool) -> Fallible<Asked> {
+        let how = self.how(starts, args, beside)?;
+        let keeps = matches!(how.output, To::Take) || how.errors == Errors::Keep;
+        if !keeps && !matches!(args.get_str("raw"), None | Some(Value::None)) {
+            return Err(bad(
+                "`raw` is of the texts that the step gives, and this one keeps none: \
+                 `output=\"keep\"` and `errors=\"keep\"` keep them"
+                    .to_owned(),
+            ));
+        }
+        let within = duration(args.get_str("within"), "within")?;
         Ok(Asked {
-            how: self.how(starts, args, beside)?,
+            how,
             ok: statuses(args),
-            within: duration(args, "within")?,
+            late_at: within.map(|within| Instant::now() + within),
+            gives_text: starts == Starts::Read,
             raw: flag(args, "raw"),
             limit: self.limits.text,
         })
@@ -2242,46 +2492,81 @@ impl<'a> Script<'a> {
         }
         let output = match (text(args, "to"), text(args, "output")) {
             _ if starts == Starts::Read => To::Take,
-            (Some(path), None) => To::File {
-                path: PathBuf::from(path),
-                append: flag(args, "append"),
-            },
+            (Some(_), None) => To::File,
             (Some(_), Some(_)) => {
                 return Err(bad(
                     "`to` stands in place of `output`: one of the two".to_owned()
                 ));
             }
             (None, Some("drop")) => To::Drop,
+            // The step gives it beside the status.
+            (None, Some("keep")) if starts == Starts::Run => To::Take,
             // The run takes it, line by line, with `proc.lines`.
             (None, Some("read")) if starts == Starts::Start => To::Take,
             (None, _) => To::Show,
         };
+        let errors = match (text(args, "errors_to"), text(args, "errors")) {
+            (Some(_), None) => Errors::File,
+            (Some(_), Some(_)) => {
+                return Err(bad(
+                    "`errors_to` stands in place of `errors`: one of the two".to_owned(),
+                ));
+            }
+            (None, Some("drop")) => Errors::Drop,
+            (None, Some("output")) => Errors::Output,
+            (None, Some("keep")) if starts != Starts::Start => Errors::Keep,
+            (None, Some("pipe")) if commands.len() > 1 => Errors::Pipe,
+            (None, Some("pipe")) => {
+                return Err(bad(
+                    "`errors=\"pipe\"` sends what a program writes to its standard error into \
+                     the program after it, and this step has no `pipe`"
+                        .to_owned(),
+                ));
+            }
+            (None, _) => Errors::Show,
+        };
+        let input = match (
+            text(args, "input"),
+            text(args, "from"),
+            flag(args, "input_open"),
+        ) {
+            (Some(text), None, false) => Input::Text(text.to_owned()),
+            (None, Some(_), false) => Input::File,
+            (None, None, true) => Input::Open,
+            // The script's own, for a program that is run and shown: unless the script
+            // reads its input itself, and unless the program is one of several that go
+            // on side by side.
+            (None, None, false) if starts == Starts::Run && !self.reads_input && !beside => {
+                Input::Script
+            }
+            (None, None, false) => Input::None,
+            _ => {
+                return Err(bad(
+                    "`input`, `from` and `input_open` each say what the program reads: one of them"
+                        .to_owned(),
+                ));
+            }
+        };
+        let mask = text(args, "mask").map(files::mask_of).transpose()?;
+        let path = |name: &str| text(args, name).map(PathBuf::from);
         Ok(How {
-            folder: text(args, "folder").map_or_else(|| self.cwd.clone(), PathBuf::from),
+            folder: path("folder").unwrap_or_else(|| self.cwd.clone()),
             env,
-            input: match text(args, "input") {
-                Some(text) => Input::Text(text.to_owned()),
-                // The script's own, for a program that is run and shown: unless
-                // the script reads its input itself, and unless the program is one
-                // of several that go on side by side.
-                None if starts == Starts::Run && !self.reads_input && !beside => Input::Script,
-                None => Input::None,
+            inherit_env: match args.get_str("inherit_env") {
+                None | Some(Value::None) => true,
+                Some(inherit) => inherit.holds(),
             },
+            input,
             output,
-            errors: match text(args, "errors") {
-                Some("drop") => Errors::Drop,
-                Some("output") => Errors::Output,
-                Some("pipe") if commands.len() > 1 => Errors::Pipe,
-                Some("pipe") => {
-                    return Err(bad(
-                        "`errors=\"pipe\"` sends what a program writes to its standard error into \
-                         the program after it, and this step has no `pipe`"
-                            .to_owned(),
-                    ));
-                }
-                _ => Errors::Show,
+            errors,
+            files: StepFiles {
+                from: path("from"),
+                to: path("to"),
+                errors_to: path("errors_to"),
+                append: flag(args, "append"),
+                mask,
             },
-            mask: text(args, "mask").map(files::mask_of).transpose()?,
+            mask,
             commands,
         })
     }
@@ -2313,6 +2598,7 @@ impl<'a> Script<'a> {
                 // has passed when the wait ends.
                 (left.as_micros().div_ceil(1000)) as u64
             });
+            let writes = self.writes();
             let mut waited: Vec<BorrowedFd<'_>> = vec![self.signals.fd()];
             let mut readers = Vec::new();
             for from in self.reads() {
@@ -2326,9 +2612,9 @@ impl<'a> Script<'a> {
             if let Some(workers) = &self.workers {
                 waited.extend(workers.links());
             }
-            let ready = sys::wait(&waited, millis).unwrap_or_else(|_| vec![false; waited.len()]);
+            let ready = sys::wait_for(&waited, &writes, millis);
             let signalled = ready[0];
-            let told = ready[links..].to_vec();
+            let told = ready[links..waited.len()].to_vec();
             let ready: Vec<Reads> = readers
                 .into_iter()
                 .zip(&ready[1..links])
@@ -2361,6 +2647,7 @@ impl<'a> Script<'a> {
     }
 
     fn next_ready(&mut self, now: Instant) -> Option<(u32, Reply)> {
+        self.start_what_is_open(now);
         if let Some((id, reply)) = self.answers.pop_front() {
             self.reported.retain(|told| *told != id);
             return Some((id, reply));
@@ -2389,6 +2676,44 @@ impl<'a> Script<'a> {
         Some((timer.id, timer.reply))
     }
 
+    /// Starts the programs of each step whose files are open by now, and gives up those
+    /// whose time has passed.
+    fn start_what_is_open(&mut self, now: Instant) {
+        let mut at = 0;
+        while let Some(ask) = self.asks.get_mut(at) {
+            let Waits::Files {
+                opening,
+                then,
+                late_at,
+            } = &mut ask.waits
+            else {
+                at += 1;
+                continue;
+            };
+            let opened = match opening.taken() {
+                Some(opened) => opened,
+                None if late_at.is_some_and(|late_at| now >= late_at) => {
+                    Err(programs::late(then.how().name()))
+                }
+                None => {
+                    at += 1;
+                    continue;
+                }
+            };
+            let Ask { id, waits } = self.asks.remove(at);
+            let Waits::Files { then, .. } = waits else {
+                continue;
+            };
+            let did = match opened {
+                Ok(opened) => self.start(id, *then, opened),
+                Err(failure) => Did::Gave(Reply::Failed(failure)),
+            };
+            if let Did::Gave(reply) = did {
+                self.answers.push_back((id, reply));
+            }
+        }
+    }
+
     /// Whether the run waits for nothing that this loop answers: no program, no
     /// time, and nothing that was asked of a started program or of a stream.
     fn awaits_nothing(&self) -> bool {
@@ -2409,29 +2734,38 @@ impl<'a> Script<'a> {
                     kill_at,
                     killed,
                 } => Some(self.started[*program].stopping_due(now, *kill_at, *killed)),
-                Waits::Line { .. } | Waits::Outside => None,
+                Waits::Line { idle_at, .. } => *idle_at,
+                Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
+                Waits::Outside => None,
             }))
             .chain(self.ending.map(|(_, until)| until))
             .chain(self.kill_at.filter(|_| !self.dying.is_empty()))
             .min()
     }
 
-    /// What is read while the run waits: the output that a step takes, the standard
-    /// input and the output of a started program where a `for` waits for a line of
-    /// it, and the output of a started program that is let go as it comes.
+    /// What is read while the run waits: the output and the errors that a step takes,
+    /// the standard input and the output of a started program where a `for` waits for a
+    /// line of it, the output of a started program that is let go as it comes, and the
+    /// word that the files of a step are open.
     pub(crate) fn reads(&self) -> Vec<Reads> {
         let mut reads: Vec<Reads> = Vec::new();
         for at in 0..self.jobs.len() {
-            reads.push(Reads::Job(at));
+            reads.push(Reads::Job(at, Which::Output));
+            reads.push(Reads::Job(at, Which::Errors));
         }
         for ask in &self.asks {
-            let Waits::Line { stream } = ask.waits else {
-                continue;
+            let stream = match ask.waits {
+                Waits::Line { stream, .. } => stream,
+                Waits::Files { .. } => {
+                    reads.push(Reads::Files(ask.id));
+                    continue;
+                }
+                _ => continue,
             };
             let source = self.streams.iter().find(|(number, _)| *number == stream);
             let from = match source {
                 Some((_, Source::Input)) => Reads::Input,
-                Some((_, Source::Program(program))) => Reads::Program(*program),
+                Some((_, Source::Program { program, .. })) => Reads::Program(*program),
                 Some((_, Source::File { .. })) => Reads::File(stream),
                 // What is given is never waited for.
                 Some((_, Source::Given(_))) | None => continue,
@@ -2455,7 +2789,7 @@ impl<'a> Script<'a> {
         stdin: &'s io::Stdin,
     ) -> Option<BorrowedFd<'s>> {
         match from {
-            Reads::Job(at) => self.jobs[at].reads(),
+            Reads::Job(at, which) => self.jobs[at].reads(which),
             Reads::Input if self.stdin.has_ended() => None,
             Reads::Input => Some(stdin.as_fd()),
             Reads::Program(at) => self.started[at].reads(),
@@ -2466,22 +2800,51 @@ impl<'a> Script<'a> {
                     Source::File { file, .. } if *number == stream => Some(file.as_fd()),
                     _ => None,
                 }),
+            Reads::Files(id) => self.asks.iter().find_map(|ask| match &ask.waits {
+                Waits::Files { opening, .. } if ask.id == id => Some(opening.file()),
+                _ => None,
+            }),
         }
+    }
+
+    /// The files that are waited for until more can be written to them: the standard
+    /// input of each started program that a step has more to write to. The next turn
+    /// asks the step for its answer, which writes.
+    pub(crate) fn writes(&self) -> Vec<BorrowedFd<'_>> {
+        let mut programs: Vec<usize> = Vec::new();
+        for ask in &self.asks {
+            if let Waits::Write { program, .. } = ask.waits
+                && !programs.contains(&program)
+            {
+                programs.push(program);
+            }
+        }
+        let input = |program: usize| self.started[program].input();
+        programs.into_iter().filter_map(input).collect()
     }
 
     /// Takes what one of those gives, once its file can be read.
     pub(crate) fn take(&mut self, from: Reads, stdin: &io::Stdin) {
         match from {
-            Reads::Job(at) => self.jobs[at].read(),
+            Reads::Job(at, which) => self.jobs[at].read(which),
             Reads::Input => self.read_input(stdin),
             Reads::Program(at) => self.started[at].read(),
-            // The next turn asks the stream for its line, which reads.
-            Reads::File(_) => {}
+            // The next turn asks the stream for its line, which reads, and the files of
+            // the step.
+            Reads::File(_) | Reads::Files(_) => {}
         }
     }
 
     /// The answer to something that was asked, where there is one by now.
     fn answer(&mut self, at: usize, now: Instant) -> Option<Reply> {
+        // Of several steps that write to one program, the first writes its text whole
+        // before the next begins.
+        let turn = match self.asks[at].waits {
+            Waits::Write { program, .. } => !self.asks[..at].iter().any(
+                |ask| matches!(ask.waits, Waits::Write { program: other, .. } if other == program),
+            ),
+            _ => true,
+        };
         match &mut self.asks[at].waits {
             Waits::End {
                 program,
@@ -2503,12 +2866,48 @@ impl<'a> Script<'a> {
                 kill_at,
                 killed,
             } => self.started[*program].stopping(now, *kill_at, killed),
-            Waits::Line { stream } => {
-                let stream = *stream;
-                self.line(stream)
+            Waits::Line { stream, idle_at } => {
+                let (stream, idle_at) = (*stream, *idle_at);
+                let line = self.line(stream);
+                match idle_at {
+                    Some(idle_at) if line.is_none() && now >= idle_at => self.idles(stream),
+                    _ => line,
+                }
             }
-            // The loop above this host answers it.
-            Waits::Outside => None,
+            Waits::Write {
+                program,
+                text: Value::Text(text),
+                wrote,
+                close,
+                late_at,
+            } => {
+                let started = &mut self.started[*program];
+                let gone = |started: &Started, why: &str| {
+                    let name = started.name();
+                    Reply::Failed(files::io_failure(format!("the input of {name}: {why}")))
+                };
+                if started.input().is_none() {
+                    return Some(gone(started, "another step has closed it"));
+                }
+                if turn {
+                    match started.write(&text.as_str().as_bytes()[*wrote..]) {
+                        Ok(Wrote::All) => {
+                            if *close {
+                                started.close_input();
+                            }
+                            return Some(Reply::Gave(Value::None));
+                        }
+                        Ok(Wrote::Some(more)) => *wrote += more,
+                        Ok(Wrote::Gone) => return Some(gone(started, "the program reads no more")),
+                        Err(error) => return Some(gone(started, &error.to_string())),
+                    }
+                }
+                let late = late_at.is_some_and(|late_at| now >= late_at);
+                late.then(|| Reply::Failed(programs::late(started.name())))
+            }
+            // The programs of the step are started once its files are open, and the
+            // loop above this host answers what it was asked.
+            Waits::Write { .. } | Waits::Files { .. } | Waits::Outside => None,
         }
     }
 
@@ -2572,8 +2971,8 @@ impl<'a> Script<'a> {
                 self.reported.push(id);
             }
             let reply = match how {
-                apart::How::Gave(gave) => Reply::Gave(gave.value()),
-                apart::How::Failed(failure) => Reply::Failed(failure.failure()),
+                apart::How::Gave(gave) => Reply::Gave(gave.into_value()),
+                apart::How::Failed(failure) => Reply::Failed(failure.into_failure()),
                 apart::How::Stopped => Reply::Stopped,
                 apart::How::Signal(signal) => {
                     self.met(signal);
@@ -2629,7 +3028,7 @@ impl<'a> Script<'a> {
             if let Some(workers) = &self.workers {
                 waited.extend(workers.links());
             }
-            let ready = sys::wait(&waited, Some(millis)).unwrap_or_default();
+            let ready = sys::wait(&waited, Some(millis));
             if let (Some(workers), Some(told)) = (&mut self.workers, ready.get(1..)) {
                 let told = told.to_vec();
                 workers.read(&told);
@@ -2691,6 +3090,9 @@ impl<'a> Script<'a> {
             Ended::Signal(signal) => return 128u8.saturating_add(signal as u8),
             Ended::Failed(failure) => failure,
         };
+        if let Some(errors) = kept_errors(&failure) {
+            tell_errors(errors);
+        }
         let field = |name: &str| match &failure.result {
             Value::Record(result) => result.get_str(name).cloned(),
             _ => None,
@@ -2708,11 +3110,11 @@ impl<'a> Script<'a> {
         if !failure.message.is_empty() && !quiet {
             let mut line = String::new();
             if let Some(at) = &failure.at {
-                line.push_str(&format!("{}:{}: ", self.told(&at.file), at.line));
+                let _ = write!(line, "{}:{}: ", self.told(&at.file), at.line);
             } else {
-                line.push_str(&format!("{}: ", self.file));
+                let _ = write!(line, "{}: ", self.file);
             }
-            line.push_str(&format!("{}: ", failure.code.as_str()));
+            let _ = write!(line, "{}: ", failure.code.as_str());
             // The message stays one line, whatever a program or a file put into it.
             for c in failure.message.chars() {
                 if c.is_control() {
@@ -2750,7 +3152,7 @@ impl<'a> Script<'a> {
             // The input is waited for together with the signals, so that a person
             // can end a script that waits for what they type.
             let waited = [self.signals.fd(), stdin.as_fd()];
-            let ready = sys::wait(&waited, None).unwrap_or_else(|_| vec![false, true]);
+            let ready = sys::wait(&waited, None);
             if ready[0] {
                 let (came, word) = self.signals.came_with_word();
                 let ends = came.into_iter().find(|taken| taken.ends);
@@ -2832,7 +3234,7 @@ fn next_use(
         if let Some(handed) = handed {
             return handed;
         }
-        let _ = sys::wait(&[signals.fd()], None);
+        sys::wait(&[signals.fd()], None);
         for taken in signals.came() {
             if taken.ends && ending.is_none() {
                 *ending = Some((taken.signal, Instant::now() + TIDY));
@@ -2855,7 +3257,7 @@ pub(crate) fn serve(
     signals.sit();
     let host = match &shared.place {
         None => Ok(host()),
-        Some(place) => crate::host_at(place),
+        Some(place) => crate::host_at(place).map_err(|error| error.to_string()),
     };
     let loaded =
         host.and_then(
@@ -3111,7 +3513,12 @@ impl Facts for Script<'_> {
         let path = |path: &Path| Value::text(path.to_string_lossy().into_owned());
         Ok(match name {
             "file.is_dir" => files::is_dir(one()?),
-            "file.stat" => files::stat(one()?)?,
+            "file.stat" => match args {
+                [Value::Text(path), follow @ ..] => {
+                    files::stat(path.as_str(), follow.first().is_some_and(Value::holds))?
+                }
+                _ => return one().map(|_| Value::None),
+            },
             "file.glob" => files::glob(one()?, self.limits)?,
             "file.sha256" => files::sha256(one()?)?,
             "proc.which" => which(one()?),
@@ -3128,6 +3535,14 @@ impl Facts for Script<'_> {
             } else {
                 "x86_64"
             }),
+            "script.tool" => match TOOL.get().and_then(Option::as_ref) {
+                Some(tool) => path(tool),
+                None => {
+                    return Err(files::io_failure(
+                        "the system does not say which program runs the script".to_owned(),
+                    ));
+                }
+            },
             "script.terminal" => Value::bool(io::stdout().is_terminal()),
             "script.input" => self.input()?,
             other => {

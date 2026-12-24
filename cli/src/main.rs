@@ -3,40 +3,49 @@
 //! It has the two hosts, `cotl run` and `cotl serve`; `cotl check`, `cotl effects` and
 //! `cotl try`, which read files at a place and print what they find, what the files
 //! may do, and what one action or rule would do; `cotl describe`, which prints the
-//! version and the functions, or a place with what it mounts; and `cotl guide`, which
-//! prints the pages of the guide; and `cotl lsp`, the tool as a server for an editor
-//! (RFC 0020). Where no pack and no place is named, the place is `run`, that of the
+//! version and the functions, a place with what it mounts, or one entry of a place;
+//! `cotl guide`, which prints the pages of the guide; and `cotl lsp`, the tool as a
+//! server for an editor (RFC 0020). Where no pack and no place is named, the place is `run`, that of the
 //! host for scripts which the tool carries.
+
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "a macro that prints ends the tool with a panic where its stream cannot \
+              be written: `tell` and `Printed` write, and the tool keeps its status"
+)]
 
 mod args;
 mod lsp;
 
 use std::cell::Cell;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
 use args::{Failed, Word, Words};
 
 use cotl_core::{
-    Ahead, Code, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, Limits, NotLaidOut,
-    Pack, Place, Record, Value, Work,
+    Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
+    Limits, Pack, Place, Record, SaidPlace, Value, Work,
 };
-use cotl_run::{Disk, Named, Options, Parallel, Serve, Told, shown};
+use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
+use std::fmt::{self, Write as _};
 
 /// The commands of the tool, in the order in which the usage names them: each by its
 /// name, with the lines of its use and with what it does.
 const COMMANDS: [(&str, &str, &str); 11] = [
     (
         "run",
-        "cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+        "cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--parallel threads|processes|turns] FILE [WORD …]",
         "run runs a script: the words after the file are the arguments of its action main, or
 name another of its actions. The options stand before the file, and every word after
 it is the script's. With --trace, each call is printed before it is done. With
 --place, the script is read and run at the place of a file, which may have less than
 the place of `cotl run` and nothing more; the first line of the script may name that
-file in place of the option, as `place \"FILE\"`. With --dry, the run is worked out
+file in place of the option, as `place \"FILE\"`. With --dry-run, the run is worked out
 and nothing is done: each call is printed, and gives none or the value of an --assume
 for its action; a fact is read, or is the value of an --assume, which is given once
 for a name. A value is written as a file writes one, a text in quotes:
@@ -48,8 +57,9 @@ and with --parallel turns they take turns in the run, as those of a call with
     ),
     (
         "serve",
-        "cotl serve [--dry] [--trace] [--json] [--place FILE] [--state FOLDER]
-           [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]",
+        "cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+           [--state FOLDER] [--lines NAME | --pack FILE] FILE …
+           [-- PROGRAM [ARGUMENT …]]",
         "serve stays and sets off the rules of the files: by the events of the clock, and by
 the lines that the program after -- writes, each an event of the name of --lines, with
 the fields of the line where it is an object of JSON and with the field line
@@ -67,11 +77,12 @@ the line of another file is an error: nothing is started. With --state, the plac
 keeps: a file may have `keep`, and what its rules set of such a value is written in
 the folder, for this host and for the one that is started next. A run that waits for a
 time is written there too: it is not ended with the host, and the host that is started
-next goes on with it. One host uses a folder at a time. With --dry, every run is
+next goes on with it. One host uses a folder at a time. With --dry-run, every run is
 worked out and nothing is done: each call is printed on the standard output and gives
-none, no time is waited, the answer to an event is printed as the line that the
-program would be told, and the program is told that nothing was answered. A folder of
---state is read then, and not written. With --json, what the host says on the standard
+none or the value of an --assume for its action, as with cotl run, no time is waited,
+the answer to an event is printed as the line that the program would be told, and the
+program is told that nothing was answered. A folder of --state is read then, and not
+written. With --json, what the host says on the standard
 error is lines of JSON, each an object with kind: finding, host, rule, call or run.",
     ),
     (
@@ -112,15 +123,20 @@ it prints each call that would be made, and what the run would give. An
 that is written as a file writes one, a text in quotes; it is given once for a name.
 Of a rule it says first whether the rule would be set off, with the event of --event,
 an object of JSON, and then the condition of the rule and each fact and kept value
-that the condition read. Its status is 0 where the action would end as done, and where
-the rule would be set off.",
+that the condition read. A rule on several events is worked out with the first of
+them, or with the one that --assume event_name='\"NAME\"' says. Its status is 0
+where the action would end as done, and where the rule would be set off.",
     ),
     (
         "describe",
         "cotl describe [--json] [function [NAME]]
-cotl describe [--json] place [NAME]",
+cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…",
         "describe prints the version of the language and its functions, or one of them;
-describe place prints a place and what it mounts. The places are run and serve.",
+describe place prints a place and what it mounts. The places are run and serve, and
+with --place and --pack it is the place that check reads at with the same options.
+describe fact, describe action and describe event print one entry of a place by its
+name, or every one of the kind, of run where no option names another place.",
     ),
     (
         "guide",
@@ -195,6 +211,13 @@ status is the same.";
 fn used<'a>(lines: impl Iterator<Item = &'a str>) -> String {
     let lines: Vec<&str> = lines.flat_map(str::lines).collect();
     format!("usage: {}", lines.join("\n       "))
+}
+
+/// Writes a line to the standard error. Where that cannot be written, as with a
+/// reader that has gone away or a disk that is full, nobody is there to be told,
+/// and the tool goes on to the status that it ends with.
+fn tell(line: impl std::fmt::Display) {
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
 }
 
 /// The whole usage: the lines of every command, what each does, and what holds for
@@ -281,7 +304,7 @@ fn main() -> ExitCode {
         .collect();
     let Some((command, rest)) = arguments.split_first() else {
         // No word at all is the usage alone.
-        eprintln!("{}", usage());
+        tell(usage());
         return ExitCode::from(USE);
     };
     // Whether the command read `--json` among its words.
@@ -337,68 +360,125 @@ fn main() -> ExitCode {
             text(&failed.sentence())
         );
     } else {
-        eprintln!("{}", said_of(&failed));
+        tell(said_of(&failed));
     }
     ExitCode::from(USE)
 }
 
 /// The text of a file, or why it cannot be had.
 fn text_of(path: &str) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("cotl: {path}: {error}"))?;
-    String::from_utf8(bytes).map_err(|_| format!("cotl: {path}: the file is not UTF-8"))
+    cotl_run::text_of(path).map_err(|error| format!("cotl: {path}: {error}"))
+}
+
+/// Why [`host_of`] built no host.
+#[derive(Debug)]
+enum Unbuilt {
+    /// The file of a pack cannot be taken as one: its path as it was named, and why.
+    Pack { path: String, why: String },
+    /// The file of a place cannot be taken as one: its path as it was named, and why.
+    Place { path: String, why: String },
+    /// What was named does not go together, or is nothing that the tool takes: the
+    /// sentence, without the name of the tool.
+    Other(String),
+}
+
+/// The line of a command that named the same: the name of the tool, the file where
+/// the error is of one, and why.
+impl fmt::Display for Unbuilt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pack { path, why } | Self::Place { path, why } => {
+                write!(f, "cotl: {path}: {why}")
+            }
+            Self::Other(why) => write!(f, "cotl: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Unbuilt {}
+
+/// A command says the error as its line, and the lines of no use after it.
+impl From<Unbuilt> for Failed {
+    fn from(error: Unbuilt) -> Self {
+        Self::Other(error.to_string())
+    }
 }
 
 /// The place that is named with its packs, or the place `run` where neither is named
 /// or the place is named so. The place `serve` has the pack of a source beside its
 /// own: the event of a plain source, by its name, or the one pack that is named.
-fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result<Host, String> {
+fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result<Host, Unbuilt> {
+    host_that(packs, place, lines, true)
+}
+
+/// The same, with whether the place `serve` keeps: it does where the host is given a
+/// folder.
+fn host_that(
+    packs: &[String],
+    place: Option<&str>,
+    lines: Option<&str>,
+    keeps: bool,
+) -> Result<Host, Unbuilt> {
+    let pack_of = |path: &String| {
+        let unread = |why: String| Unbuilt::Pack {
+            path: path.clone(),
+            why,
+        };
+        let text = cotl_run::text_of(path).map_err(|error| unread(error.to_string()))?;
+        Pack::from_json(&text).map_err(|error| unread(error.to_string()))
+    };
+    let of_place = |path: &str, why: String| Unbuilt::Place {
+        path: path.to_owned(),
+        why,
+    };
+    let place_of =
+        |path: &str| cotl_run::text_of(path).map_err(|error| of_place(path, error.to_string()));
     // The host of rules: its place by its name, or the file of a place with the
     // name of the lines of a source, as `cotl serve --place FILE --lines NAME` has it.
     if place == Some(SERVE) || (lines.is_some() && place != Some(RUN)) {
         let source = match (lines, packs) {
             (None, []) => None,
             (Some(name), []) => Some(
-                cotl_run::lines_pack(name).map_err(|why| format!("cotl: --lines {name}: {why}"))?,
+                cotl_run::lines_pack(name)
+                    .map_err(|why| Unbuilt::Other(format!("--lines {name}: {why}")))?,
             ),
-            (None, [path]) => Some(
-                Pack::from_json(&text_of(path)?)
-                    .map_err(|error| format!("cotl: {path}: {error}"))?,
-            ),
+            (None, [path]) => Some(pack_of(path)?),
             _ => {
-                return Err(format!(
-                    "cotl: the place `{SERVE}` takes one source: the event of --lines, or the one pack of --pack"
-                ));
+                return Err(Unbuilt::Other(format!(
+                    "the place `{SERVE}` takes one source: the event of --lines, or the one pack of --pack"
+                )));
             }
-        };
-        let (written, of) = match place {
-            Some(path) if path != SERVE => (Some(text_of(path)?), path.to_owned()),
-            _ => (None, format!("the place `{SERVE}`")),
         };
         // A file is read as `cotl serve --state` reads it: whether the host is given
         // a folder to keep in is a matter of its start, and none of the file.
-        return cotl_run::host_of_rules(written.as_deref(), source.as_ref(), true)
-            .map_err(|why| format!("cotl: {of}: {why}"));
+        return match place {
+            Some(path) if path != SERVE => {
+                let written = place_of(path)?;
+                cotl_run::host_of_rules(Some(&written), source.as_ref(), true)
+                    .map_err(|why| of_place(path, why.to_string()))
+            }
+            _ => cotl_run::host_of_rules(None, source.as_ref(), keeps)
+                .map_err(|why| Unbuilt::Other(format!("the place `{SERVE}`: {why}"))),
+        };
     }
     if lines.is_some() {
-        return Err(format!(
-            "cotl: --lines names the events of a source of `cotl serve`, and the place `{RUN}` takes none"
-        ));
+        return Err(Unbuilt::Other(format!(
+            "--lines names the events of a source of `cotl serve`, and the place `{RUN}` takes none"
+        )));
     }
     if place.is_none_or(|place| place == RUN) {
         if packs.is_empty() {
             return Ok(cotl_run::host());
         }
         if place.is_some() {
-            return Err(format!(
-                "cotl: the place `{RUN}` has its own packs, and takes no --pack"
-            ));
+            return Err(Unbuilt::Other(format!(
+                "the place `{RUN}` has its own packs, and takes no --pack"
+            )));
         }
     }
     let mut read = Vec::new();
     for path in packs {
-        let pack =
-            Pack::from_json(&text_of(path)?).map_err(|error| format!("cotl: {path}: {error}"))?;
-        read.push(pack);
+        read.push(pack_of(path)?);
     }
     // A place with no pack named beside it is a place of this tool, as `cotl run
     // --place` takes one: its packs are those of `cotl run`.
@@ -407,9 +487,9 @@ fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result
     }
     let place = match place {
         Some(path) => {
-            let text = text_of(path)?;
+            let text = place_of(path)?;
             let place =
-                Place::from_json(&text).map_err(|error| format!("cotl: {path}: {error}"))?;
+                Place::from_json(&text).map_err(|error| of_place(path, error.to_string()))?;
             // The file of a place that mounts more than the one pack that is named
             // is a place of `cotl serve`, and the pack is that of its source: as
             // `cotl serve --place FILE --pack FILE` takes the two.
@@ -418,7 +498,7 @@ fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result
                 && place.packs().iter().any(|name| name != source.name())
             {
                 return cotl_run::host_of_rules(Some(&text), Some(source), true)
-                    .map_err(|why| format!("cotl: {path}: {why}"));
+                    .map_err(|why| of_place(path, why.to_string()));
             }
             place
         }
@@ -432,10 +512,10 @@ fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result
                 "{{\"place\": \"check\", \"level\": 3, \"packs\": [{}], \"keeps\": true}}",
                 names.join(", ")
             );
-            Place::from_json(&place).map_err(|error| format!("cotl: {error}"))?
+            Place::from_json(&place).map_err(|error| Unbuilt::Other(error.to_string()))?
         }
     };
-    Host::new(place, read).map_err(|error| format!("cotl: {error}"))
+    Host::new(place, read).map_err(|error| Unbuilt::Other(error.to_string()))
 }
 
 /// What a command line says of where the files are read: a place by the name of one
@@ -470,7 +550,7 @@ fn host_said_by<H>(
     file: &str,
     source: &str,
     told: &Told,
-    build: impl FnOnce(&[String], Option<&str>, Option<&str>) -> Result<H, String>,
+    build: impl FnOnce(&[String], Option<&str>, Option<&str>) -> Result<H, Unbuilt>,
 ) -> Result<Option<H>, Box<Finding>> {
     let Some(said) = cotl_core::said(source) else {
         return Ok(None);
@@ -504,39 +584,37 @@ fn host_said_by<H>(
     match build(&both.packs, place.as_deref(), both.lines.as_deref()) {
         Ok(host) => Ok(Some(host)),
         // What the line names cannot be taken. The message is the one of a command
-        // line that names the same, without the name of the tool and the usage, and
-        // it stands at the pack that it is about, or at the place.
-        Err(message) => {
-            let message = message.lines().next().unwrap_or_default();
-            let message = ["cotl check: ", "cotl: "]
-                .iter()
-                .find_map(|head| message.strip_prefix(head))
-                .unwrap_or(message);
-            let of_pack = said
-                .packs
-                .iter()
-                .zip(&both.packs)
-                .find(|(_, path)| message.starts_with(&format!("{path}: ")));
-            let of_place = match (&said.place, &place) {
-                (cotl_core::SaidPlace::File(part), Some(path)) => message
-                    .strip_prefix(&format!("{path}: "))
-                    .map(|why| (part, why)),
-                _ => None,
-            };
-            let finding = match (of_pack, of_place) {
-                (Some((part, path)), _) => part.error(
-                    Code::NotHere,
-                    format!(
-                        "the file `{}` cannot be taken as a pack: {}",
-                        part.text,
-                        &message[path.len() + 2..]
-                    ),
-                ),
-                (None, Some((part, why))) => part.error(
-                    Code::NotHere,
-                    format!("the file `{}` cannot be taken as a place: {why}", part.text),
-                ),
-                (None, None) => said.place.part().error(Code::NotHere, message),
+        // line that names the same, without the name of the tool, and it stands at
+        // the pack that it is about, or at the place.
+        Err(unbuilt) => {
+            let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
+            let at_place = |message: String| said.place.part().error(Code::NotHere, message);
+            let finding = match &unbuilt {
+                Unbuilt::Pack { path, why } => {
+                    let named = said.packs.iter().zip(&both.packs);
+                    match named.into_iter().find(|(_, of)| *of == path) {
+                        Some((part, _)) => {
+                            let why = first(why);
+                            let message = format!(
+                                "the file `{}` cannot be taken as a pack: {why}",
+                                part.text
+                            );
+                            part.error(Code::NotHere, message)
+                        }
+                        // A pack that the command line names, and the line of the file does not.
+                        None => at_place(first(&format!("{path}: {why}"))),
+                    }
+                }
+                Unbuilt::Place { path, why } => match &said.place {
+                    SaidPlace::File(part) => {
+                        let why = first(why);
+                        let message =
+                            format!("the file `{}` cannot be taken as a place: {why}", part.text);
+                        part.error(Code::NotHere, message)
+                    }
+                    SaidPlace::Name(_) => at_place(first(&format!("{path}: {why}"))),
+                },
+                Unbuilt::Other(why) => at_place(first(why)),
             };
             Err(Box::new(finding))
         }
@@ -564,7 +642,21 @@ fn assumed<'a>(words: &mut Words<'a>, behind: Option<&'a str>) -> Result<(&'a st
     }
 }
 
-/// `cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+/// Takes an `--assume` of a command whose runs are worked out: each name once.
+fn assumes<'a>(
+    words: &mut Words<'a>,
+    behind: Option<&'a str>,
+    assume: &mut Vec<(String, Value)>,
+) -> Result<(), Failed> {
+    let (name, value) = assumed(words, behind)?;
+    if assume.iter().any(|(given, _)| given == name) {
+        return Err(words.wrong(format!("--assume {name} is given twice")));
+    }
+    assume.push((name.to_owned(), value));
+    Ok(())
+}
+
+/// `cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
 /// [--parallel threads|processes|turns] FILE [WORD …]`: the options stand before the
 /// file, and every word after it is the script's. `cotl run --serve` is what the tool
 /// starts for `--parallel processes`, and is no command for a person.
@@ -578,16 +670,12 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
                 words.alone("--trace", behind)?;
                 options.trace = true;
             }
-            Some(Word::Option("--dry", behind)) => {
-                words.alone("--dry", behind)?;
+            Some(Word::Option("--dry-run", behind)) => {
+                words.alone("--dry-run", behind)?;
                 options.dry = true;
             }
             Some(Word::Option("--assume", behind)) => {
-                let (name, value) = assumed(&mut words, behind)?;
-                if options.assume.iter().any(|(given, _)| given == name) {
-                    return Err(words.wrong(format!("--assume {name} is given twice")));
-                }
-                options.assume.push((name.to_owned(), value));
+                assumes(&mut words, behind, &mut options.assume)?;
             }
             Some(Word::Option("--serve", None)) => {
                 return Ok(ExitCode::from(cotl_run::serve_process()));
@@ -616,7 +704,7 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
         }
     };
     if !options.dry && !options.assume.is_empty() {
-        return Err(words.wrong("--assume says what a run with --dry assumes"));
+        return Err(words.wrong("--assume says what a run with --dry-run assumes"));
     }
     let script: Vec<String> = words.rest().cloned().collect();
     Ok(ExitCode::from(cotl_run::run(options, file, &script)))
@@ -646,9 +734,12 @@ fn serve(arguments: &[String]) -> Result<ExitCode, Failed> {
                 words.alone("--trace", behind)?;
                 options.trace = true;
             }
-            Word::Option("--dry", behind) => {
-                words.alone("--dry", behind)?;
+            Word::Option("--dry-run", behind) => {
+                words.alone("--dry-run", behind)?;
                 options.dry = true;
+            }
+            Word::Option("--assume", behind) => {
+                assumes(&mut words, behind, &mut options.assume)?;
             }
             Word::Option("--json", behind) => {
                 words.alone("--json", behind)?;
@@ -680,6 +771,9 @@ fn serve(arguments: &[String]) -> Result<ExitCode, Failed> {
     }
     if files.is_empty() {
         return Err(words.wrong("no file is named"));
+    }
+    if !options.dry && !options.assume.is_empty() {
+        return Err(words.wrong("--assume says what a host with --dry-run assumes"));
     }
     Ok(ExitCode::from(cotl_run::serve(&options, &files, source)))
 }
@@ -755,11 +849,6 @@ fn sources_of(files: &[&str]) -> Result<Vec<String>, Failed> {
     Ok(sources.collect::<Result<Vec<String>, String>>()?)
 }
 
-/// How many times `cotl check --fix` reads a file again after it put fixes in. A fix
-/// may show what stood behind an error, so one reading is not enough; and a fix that
-/// brought its own finding back would otherwise go on without end.
-const FIX_ROUNDS: usize = 8;
-
 /// Writes a file whole: a new file beside it, with the same permissions, which then
 /// takes its name, so that no reader finds half a file. A link is followed. What is no
 /// plain file is not written: a pipe or a device has no file beside it to take its name.
@@ -808,17 +897,17 @@ fn fault(file: &str) -> String {
 /// What `cotl fmt` prints of a text that is left as it is for what it is: the errors
 /// of the grammar, as `check` shows them, or that its layout is over the limit of a
 /// file. A fault of the tool is no such thing, and is what the tool says of itself.
-fn left_as_it_is(file: &str, why: NotLaidOut) -> Result<Vec<String>, String> {
+fn left_as_it_is(file: &str, why: LayoutError) -> Result<Vec<String>, String> {
     match why {
-        NotLaidOut::Refused(errors) => {
+        LayoutError::Refused(errors) => {
             let lines = errors.iter().map(|finding| shown(file, finding));
             Ok(lines.collect())
         }
-        NotLaidOut::TooLong => Ok(vec![format!(
+        LayoutError::TooLong => Ok(vec![format!(
             "{file}: error: the layout of the file is over the limit of {FILE_LIMIT} bytes: \
              its lines stand many levels in"
         )]),
-        NotLaidOut::Fault => Err(fault(file)),
+        LayoutError::Fault => Err(fault(file)),
     }
 }
 
@@ -875,7 +964,10 @@ impl Printed {
             // are JSON: the standard output is what cannot be written.
             if error.kind() != std::io::ErrorKind::BrokenPipe {
                 let tool = if self.command.is_empty() { "" } else { " " };
-                eprintln!("cotl{tool}{}: the standard output: {error}", self.command);
+                tell(format_args!(
+                    "cotl{tool}{}: the standard output: {error}",
+                    self.command
+                ));
             }
             self.ended = Some(error.kind());
         }
@@ -941,7 +1033,7 @@ fn fmt(arguments: &[String]) -> Result<ExitCode, Failed> {
             }
             Err(why) => {
                 failed += 1;
-                eprintln!("{why}");
+                tell(why);
             }
         }
     }
@@ -979,16 +1071,20 @@ fn fmt(arguments: &[String]) -> Result<ExitCode, Failed> {
 /// `cotl fmt -`: the standard input in the layout, on the standard output. What is
 /// said of it goes to the standard error, so that the output is the text or nothing.
 fn fmt_input(check: bool) -> Result<ExitCode, String> {
-    let mut source = String::new();
-    std::io::stdin()
-        .read_to_string(&mut source)
-        .map_err(|error| format!("cotl fmt: the standard input: {error}"))?;
+    let input = std::io::stdin().lock();
+    let source = cotl_run::text_within(input, cotl_run::READ).map_err(|error| match error {
+        NotRead::Over(most) => {
+            format!("cotl fmt: the standard input is over {most} bytes, the most that is read")
+        }
+        NotRead::NotUtf8 => "cotl fmt: the standard input is not UTF-8".to_owned(),
+        error => format!("cotl fmt: the standard input: {error}"),
+    })?;
     match cotl_core::laid_out(&source) {
         Ok(anew) if check => {
             if anew == source {
                 return Ok(ExitCode::SUCCESS);
             }
-            eprintln!("-: not in the layout");
+            tell("-: not in the layout");
             Ok(ExitCode::from(1))
         }
         Ok(anew) => {
@@ -1004,22 +1100,11 @@ fn fmt_input(check: bool) -> Result<ExitCode, String> {
         }
         Err(why) => {
             for line in left_as_it_is("-", why)? {
-                eprintln!("{line}");
+                tell(line);
             }
             Ok(ExitCode::from(USE))
         }
     }
-}
-
-/// The line of a finding whose fix `cotl check --fix` put in: as the finding is
-/// shown, with `fixed` where its level stands.
-fn shown_fixed(file: &str, finding: &Finding) -> String {
-    let line = shown(file, finding);
-    let head = format!("{file}:{}:{}: ", finding.start.line, finding.start.column);
-    let rest = line
-        .get(head.len() + finding.level.as_str().len()..)
-        .unwrap_or_default();
-    format!("{head}fixed{rest}")
 }
 
 /// `cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`
@@ -1060,34 +1145,32 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     for (file, mut source) in files.iter().copied().zip(sources) {
         let known = Disk::known_as(Path::new(file));
         // A file is read at the place that its first line says, and where it says
-        // none, at that of the command line.
-        let read = |source: &str| match host_said(file, source, &told) {
-            Ok(Some(own)) => cotl_core::check_file(&known, source, &own, &mut Disk),
-            Ok(None) => cotl_core::check_file(&known, source, &host, &mut Disk),
-            Err(finding) => vec![*finding],
+        // none, at that of the command line. The place says how long a file may be.
+        let at = |host: &Host, source: &str| {
+            let found = cotl_core::check_file(&known, source, host, &mut Disk);
+            (found, host.place().limits().file)
         };
-        let mut found = read(&source);
+        let read = |source: &str| match host_said(file, source, &told) {
+            Ok(Some(own)) => at(&own, source),
+            Ok(None) => at(&host, source),
+            Err(finding) => (vec![*finding], u64::MAX),
+        };
         // With --fix, the fixes of the errors are put in and the text is read again,
         // until a reading has no error with a fix; the file is written once, after.
-        let mut put_in = Vec::new();
-        for _ in 0..if fix { FIX_ROUNDS } else { 0 } {
-            let with_fix: Vec<&Finding> = found.iter().filter(|one| one.is_error()).collect();
-            let (text, done) = Finding::fixed_all(&source, &with_fix);
-            if done.is_empty() {
-                break;
-            }
-            put_in.extend(done.into_iter().cloned());
-            source = text;
-            found = read(&source);
-        }
+        let (found, put_in) = if fix {
+            let fixed = Finding::fixed_through(&source, read);
+            source = fixed.text;
+            (fixed.found, fixed.put_in)
+        } else {
+            (read(&source).0, Vec::new())
+        };
         if !put_in.is_empty() {
             rewrite(file, &source).map_err(|error| format!("cotl: {file}: {error}"))?;
         }
         fixed += put_in.len();
         for finding in &put_in {
             let line = if json {
-                let line = finding.to_json(file);
-                format!("{}, \"fixed\": true}}", line.trim_end_matches('}'))
+                finding.to_json_fixed(file)
             } else {
                 shown_fixed(file, finding)
             };
@@ -1370,6 +1453,9 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             return Ok(ExitCode::from(out.status(USE)));
         }
     };
+    if let Some(message) = loaded.no_event_on(line, &given) {
+        return Err(words.wrong(message));
+    }
     let Some(tried) = loaded.try_action(line, &given, &source, &host, &Ahead(0)) else {
         return Err(Failed::Other(format!(
             "cotl try: no rule and no action stands on line {line} of {file}"
@@ -1492,7 +1578,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 )
             } else {
                 let at = at.map_or(String::new(), |(file, line)| format!("{file}:{line}: "));
-                format!("{at}{}: {}", failure.code.as_str(), failure.message)
+                format!("{at}{failure}")
             };
             (line, 1)
         }
@@ -1511,7 +1597,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             if let Some(time) = time {
                 let mut written = String::new();
                 cotl_core::ops::write(&Value::Duration(time), &mut written);
-                waits.push_str(&format!(", \"{name}\": {}", text(&written)));
+                let _ = write!(waits, ", \"{name}\": {}", text(&written));
             }
         }
         out.line(&format!(
@@ -1541,11 +1627,11 @@ fn condition_said(
         for (at, (name, value)) in condition.read.iter().enumerate() {
             let value = json_most(value).ok_or_else(too_long)?;
             let comma = if at == 0 { "" } else { ", " };
-            line.push_str(&format!("{comma}{}: {value}", text(name)));
+            let _ = write!(line, "{comma}{}: {value}", text(name));
         }
         line.push('}');
         if condition.more > 0 {
-            line.push_str(&format!(", \"more\": {}", condition.more));
+            let _ = write!(line, ", \"more\": {}", condition.more);
         }
         line.push('}');
         return Ok(vec![line]);
@@ -1578,10 +1664,16 @@ fn event_of(written: &str) -> Result<Record, Failed> {
     }
 }
 
-/// `cotl describe [--json] [function [NAME]]`, and `cotl describe [--json] place [NAME]`
+/// Where the text of a place says what is not of the place.
+const OF_LANGUAGE: &str = "    beside these: the steps of the language, as `wait 5s`, `retry`, `each` and `defer`, and its functions: see `cotl guide language`";
+
+/// `cotl describe [--json] [function [NAME]]`,
+/// `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`, and
+/// `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`
 fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut json = false;
     let mut named = Vec::new();
+    let (mut place, mut packs) = (None, Vec::new());
     let mut words = Words::new("describe", arguments);
     while let Some(word) = words.word()? {
         match word {
@@ -1591,42 +1683,79 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
                 json = true;
                 asked.set(true);
             }
+            Word::Option("--place", behind) => {
+                let takes = "the file of a place, or `run` or `serve`";
+                place = Some(words.once("--place", behind, takes)?);
+            }
+            Word::Option("--pack", behind) => {
+                packs.push(
+                    words
+                        .value("--pack", behind, "the file of a pack")?
+                        .to_owned(),
+                );
+            }
             Word::Option(name, _) => return Err(words.no_option(name)),
             Word::Input => return Err(words.no_input()),
             Word::Plain(word) => named.push(word),
         }
     }
-    if let ["place", name @ ..] = named.as_slice() {
-        return match name {
-            [] | [RUN] | [SERVE] => {
-                let host = match name {
-                    [SERVE] => cotl_run::host_of_rules(None, None, false)
-                        .map_err(|why| format!("cotl: the place `{SERVE}`: {why}"))?,
-                    _ => cotl_run::host(),
-                };
-                if !json {
-                    return printed(host.described());
-                }
-                // The last line counts what the place mounts, by what it is.
-                let mut lines = host.described_json();
-                let count = |kind: &str| {
-                    let head = format!("{{\"kind\": \"{kind}\"");
-                    lines.iter().filter(|line| line.starts_with(&head)).count()
-                };
-                let summary = format!(
-                    "{{\"kind\": \"summary\", \"facts\": {}, \"actions\": {}, \"events\": {}}}",
-                    count("fact"),
-                    count("action"),
-                    count("event")
-                );
-                lines.push(summary);
-                printed(lines)
-            }
-            [name] => Err(Failed::Other(format!(
-                "cotl: no place is named `{name}`\n    nearest: {RUN}, {SERVE}"
-            ))),
-            _ => Err(words.wrong("one place at a time")),
+    let kind = match named.first() {
+        Some(&"fact") => Some(Entry::Fact),
+        Some(&"action") => Some(Entry::Action),
+        Some(&"event") => Some(Entry::Event),
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        let name = match named[1..] {
+            [] => None,
+            [name] => Some(name),
+            _ => return Err(words.wrong(format!("one {} at a time", kind.as_str()))),
         };
+        let host = host_that(&packs, place, None, false)?;
+        return entries(&host, kind, name, json);
+    }
+    if let ["place", name @ ..] = named.as_slice() {
+        match (name, place) {
+            ([], _) => {}
+            ([name @ (RUN | SERVE)], None) => place = Some(name),
+            ([_], Some(_)) => {
+                return Err(words.wrong("the place is given by its name and by --place"));
+            }
+            ([name], None) => {
+                return Err(Failed::Other(format!(
+                    "cotl: no place is named `{name}`\n    nearest: {RUN}, {SERVE}"
+                )));
+            }
+            _ => return Err(words.wrong("one place at a time")),
+        }
+        let host = host_that(&packs, place, None, false)?;
+        if !json {
+            // The place says what the host gives. That `wait` is no action of it does
+            // not mean that a script cannot wait.
+            let mut lines = host.described();
+            let head = lines.iter().position(String::is_empty);
+            lines.insert(head.unwrap_or(lines.len()), OF_LANGUAGE.to_owned());
+            return printed(lines);
+        }
+        // The last line counts what the place mounts, by what it is.
+        let mut lines = host.described_json();
+        let count = |kind: &str| {
+            let head = format!("{{\"kind\": \"{kind}\"");
+            lines.iter().filter(|line| line.starts_with(&head)).count()
+        };
+        let summary = format!(
+            "{{\"kind\": \"summary\", \"facts\": {}, \"actions\": {}, \"events\": {}}}",
+            count("fact"),
+            count("action"),
+            count("event")
+        );
+        lines.push(summary);
+        return printed(lines);
+    }
+    if place.is_some() || !packs.is_empty() {
+        return Err(words.wrong(
+            "--place and --pack name a place, and go with `place`, `fact`, `action` or `event`",
+        ));
     }
     let (version, functions): (bool, Vec<&Function>) = match named.as_slice() {
         [] => (true, FUNCTIONS.iter().collect()),
@@ -1648,7 +1777,7 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
         ["function", ..] => return Err(words.wrong("one function at a time")),
         [other, ..] => {
             return Err(words.wrong(format!(
-                "describes the language, `function` or `place`, and `{other}` is neither"
+                "describes `function`, `place`, `fact`, `action` or `event`, and `{other}` is none of them"
             )));
         }
     };
@@ -1670,6 +1799,56 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
     }
     if json {
         lines.push(format!("{{\"kind\": \"summary\", \"functions\": {count}}}"));
+    }
+    printed(lines)
+}
+
+/// The entries of one kind of a place, or the one of a name.
+fn entries(host: &Host, kind: Entry, name: Option<&str>, json: bool) -> Result<ExitCode, Failed> {
+    let what = kind.as_str();
+    if let Some(name) = name
+        && host.told(kind, name).is_none()
+    {
+        let of_kind = host.names().into_iter().filter(|(of, _)| *of == kind);
+        let near = cotl_core::nearest(name, of_kind.map(|(_, name)| name));
+        // It may be there as something else.
+        let others = [Entry::Fact, Entry::Action, Entry::Event];
+        let other = others.iter().find(|of| host.told(**of, name).is_some());
+        let hint = if let Some(other) = other {
+            format!(
+                "\n    it is there: `cotl describe {} {name}`",
+                other.as_str()
+            )
+        } else if cotl_core::function_named(name).is_some() {
+            format!("\n    it is a function: `cotl describe function {name}`")
+        } else if near.is_empty() {
+            String::new()
+        } else {
+            format!("\n    nearest: {}", near.join(", "))
+        };
+        return Err(Failed::Other(format!(
+            "cotl: the place `{}` has no {what} `{name}`{hint}",
+            host.place().name()
+        )));
+    }
+    if json {
+        let mut lines = host.told_json(kind, name);
+        let count = lines.len();
+        lines.push(format!("{{\"kind\": \"summary\", \"{what}s\": {count}}}"));
+        return printed(lines);
+    }
+    if let Some(name) = name {
+        return printed(host.told(kind, name).unwrap_or_default());
+    }
+    let mut lines = Vec::new();
+    for (_, name) in host.names().into_iter().filter(|(of, _)| *of == kind) {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(host.told(kind, name).unwrap_or_default());
+    }
+    if lines.is_empty() {
+        lines.push(format!("the place `{}` has no {what}", host.place().name()));
     }
     printed(lines)
 }

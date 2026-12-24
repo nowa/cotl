@@ -2,7 +2,7 @@
 -- the README as its settings: a line for each thing, into a file.
 --
 --   nvim --headless -u SETTINGS -i NONE -n \
---     --cmd "let g:folder = 'FOLDER' | let g:kept = 'FILE'" -c 'luafile nvim.lua'
+--     --cmd "let g:folder = 'FOLDER' | let g:kept = 'FILE'" -S nvim.lua
 local folder, out = vim.g.folder, {}
 
 local function say(line)

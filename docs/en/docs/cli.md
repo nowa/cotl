@@ -12,21 +12,22 @@ Every capability of the language and its two standard hosts lives inside one bin
 ### `cotl run`
 
 ```text
-cotl run [--dry [--assume NAME=VALUE]…] [--trace] [--place FILE]
+cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--parallel threads|processes|turns] FILE [WORD …]
 ```
 
 Runs `FILE` as a Level 3 script ([RFC 0018](../rfcs/0018-cotl-run-a-host-for-everyday-scripts.md)). Options before `FILE` belong to `cotl run`; every word after `FILE` is parsed against the parameters of `action main(...)` (or selects a named public action when `main` is omitted).
 
-- `--dry`: evaluates the control flow without executing external actions; mocked values come from `--assume` (written as `cotl` literals, e.g. `--assume proc.read='"v1.2"'`).
+- `--dry-run`: evaluates the control flow without executing external actions; mocked values come from `--assume` (written as `cotl` literals, e.g. `--assume proc.read='"v1.2"'`).
 - `--trace`: prints `FILE:LINE: CALL` to stderr before each host call executes.
 - `--place FILE`: restricts the script to a custom JSON place that mounts a subset of `run`.
 
 ### `cotl serve`
 
 ```text
-cotl serve [--dry] [--trace] [--json] [--place FILE] [--state FOLDER]
-           [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]
+cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+           [--state FOLDER] [--lines NAME | --pack FILE] FILE …
+           [-- PROGRAM [ARGUMENT …]]
 ```
 
 Stays running and triggers rules in `FILE …` from clock events and from the standard output of `PROGRAM` ([RFC 0019](../rfcs/0019-cotl-serve-a-host-for-rules.md)).
@@ -71,7 +72,7 @@ Works out the single action or rule starting on `LINE` without executing externa
 
 ### `cotl describe`, `cotl guide`, `cotl lsp`
 
-- `cotl describe [--json] [function [NAME] | place (run | serve | FILE)]`: inspects language version, built-in function schemas, or mounted place definitions.
+- `cotl describe [--json] [function [NAME] | place [run | serve] | fact NAME | action NAME | event NAME]`: inspects language version, built-in function schemas, or mounted place definitions.
 - `cotl guide [language | run | serve | moving]`: prints the embedded Markdown guides.
 - `cotl lsp`: starts the Language Server Protocol server on stdin/stdout ([RFC 0020](../rfcs/0020-cotl-in-an-editor.md)).
 

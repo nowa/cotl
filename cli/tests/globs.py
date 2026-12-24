@@ -9,7 +9,7 @@ comparison: the test `what_another_walk_of_a_pattern_finds` of `run.rs` reads it
 Left out is what the two read differently by design: `**` at the end of a pattern,
 where Python also gives the folder itself, and links, which Python's `**` follows.
 
-    python3 cotl/cli/tests/globs.py > cotl/cli/tests/globs.txt
+    python3 cli/tests/globs.py > cli/tests/globs.txt
 """
 
 import glob
@@ -27,7 +27,7 @@ PARTS = [
 
 
 def tree():
-    """Makes the folders and the files below the folder that the program is in."""
+    """Make the folders and the files below the folder that the program is in."""
     folders = [""]
     files = []
     for _ in range(160):
@@ -45,8 +45,11 @@ def tree():
 
 
 def stays(parts):
-    """Whether a pattern stays in the tree: `..` only goes back out of a folder that a
-    part before it went into. `**` may be no folder, and `.` is none."""
+    """Tell whether a pattern stays in the tree.
+
+    `..` only goes back out of a folder that a part before it went into. `**` may be
+    no folder, and `.` is none.
+    """
     depth = 0
     for part in parts:
         if part == "..":
@@ -59,6 +62,7 @@ def stays(parts):
 
 
 def patterns(count):
+    """Make `count` patterns, each once, that stay in the tree and end with no `**`."""
     made = []
     while len(made) < count:
         parts = [random.choice(PARTS) for _ in range(random.randint(1, 5))]
@@ -69,6 +73,7 @@ def patterns(count):
 
 
 def main():
+    """Print the tree, and each pattern with the paths that Python's `glob` finds."""
     with tempfile.TemporaryDirectory() as root:
         os.chdir(root)
         folders, files = tree()
@@ -85,4 +90,5 @@ def main():
         os.chdir("/")
 
 
-main()
+if __name__ == "__main__":
+    main()

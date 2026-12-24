@@ -2,7 +2,7 @@
 //! `run` with the packs of this host, and nothing is found in it. So the packs as data
 //! and the specification cannot part unseen.
 
-use cotl_core::{Files, Used, check_file};
+use cotl_core::{Files, UseError, Used, check_file};
 
 const RFC_0018: &str =
     include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md");
@@ -43,7 +43,7 @@ fn is_cotl(block: &str) -> bool {
 struct Shown;
 
 impl Files for Shown {
-    fn used(&mut self, _: &str, path: &str) -> Result<Used, String> {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
         if path == "lib/pictures.cotl" {
             return Ok(Used {
                 name: path.to_owned(),
@@ -51,7 +51,7 @@ impl Files for Shown {
                     .to_owned(),
             });
         }
-        Err(format!("no file `{path}`"))
+        Err(format!("no file `{path}`").into())
     }
 }
 
@@ -71,7 +71,7 @@ fn every_script_of_the_specification_is_read_at_the_place() {
         read += 1;
     }
     // The number is written down, so that a block that is passed over is seen.
-    assert_eq!(read, 9);
+    assert_eq!(read, 10);
 }
 
 /// The rows of the table "How a run ends": the steps of an entry, each read as the
@@ -106,5 +106,5 @@ fn every_row_of_the_endings_is_read_at_the_place() {
         assert!(found.is_empty(), "{row}: {found:#?}\n{source}");
         read += 1;
     }
-    assert_eq!(read, 26);
+    assert_eq!(read, 42);
 }
