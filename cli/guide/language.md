@@ -147,7 +147,8 @@ kind. Beside `+`, `-`, `*`, `/` or `%` it needs brackets: `(a ?? 0) + 1`, or `a 
 `cotl check` follows the kinds of values through names, functions, loops, facts and what actions
 give, and tells of a use that no kind of the value fits, before anything runs: `wait 5` for
 `wait 5s`, `xs.length` for `len(xs)`, `for` over a text, `"n: " + 3` for `f"n: {3}"`. It is
-`bad_kind`, or `bad_arguments` for an argument. A value that may fit is passed.
+`bad_kind`, or `bad_arguments` for an argument. A value that may fit is passed. An element that
+a list has for certain is looked at too: `let cmd = ["head", 3]` before `proc.run cmd` is told.
 
 The `when` of a rule that fails does not hold, and the host says so. An `if` and a `where`
 are no such conditions: where their value fails, the step or the value fails with it. Write
@@ -196,8 +197,9 @@ path.within(p, root)  path.relative(p, root)
 shell.words(t)           # one command line as its words, with the quotes read
 shell.calls(t)           # a command line as a list of {program, words, text}; it fails unless
                          # t is only plain calls joined by && || ; |
-shell.seen(t)            # every call that is written in t, however t is built; it never fails.
-                         # the lines of a here-document are calls only where a shell may run them
+shell.seen(t)            # the calls that are found in t, however t is built; it fails with
+                         # `limit` alone. The lines of a here-document, and what `echo` and
+                         # `printf` write, are calls only where a shell may run them
 shell.flag(call, long, short?)     # whether an option of a call is given, as --force, or f in -rf
 shell.option(call, long, short?)   # its value, as main in --base main or --base=main, or none
 shell.options(call, long, short?)  # every value of an option that is given several times

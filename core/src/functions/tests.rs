@@ -1265,26 +1265,311 @@ fn every_call_that_is_written_in_a_text() {
         calls("shell.seen", "echo $(git push"),
         "git push | echo $(git push"
     );
-    // A text that runs texts inside one another is looked into eight deep.
-    let mut nested = "git push".to_owned();
-    for _ in 0..12 {
-        nested = format!(
-            "sh -c {}",
-            written(&Value::text(nested.as_str())).replace('$', "\\$")
-        );
-    }
-    let found = calls("shell.seen", &nested);
-    assert_eq!(found.matches(" | ").count(), 8);
-    let mut nested = "git push".to_owned();
-    for _ in 0..12 {
-        nested = format!("env -S {}", written(&Value::text(nested.as_str())));
-    }
-    let found = calls("shell.seen", &nested);
-    assert!(!found.ends_with("| git push") && found.matches(" | ").count() <= 9);
     // Brackets and quotes may be open as deep as the text is long.
     let deep = format!("echo {}", "\"$(".repeat(100_000));
-    assert!(calls("shell.seen", &deep).contains(" | echo $("));
+    assert_eq!(calls("shell.seen", &deep), "limit");
     assert_eq!(calls("shell.calls", &deep), "bad_input");
+}
+
+/// A text that runs texts inside one another is looked into eight deep. Where one stands
+/// deeper, the function fails: a rule that refuses would let through what it did not see.
+#[test]
+fn a_text_that_is_too_deep_is_no_text_without_a_call() {
+    let quoted = |text: &str| written(&Value::text(text)).replace('$', "\\$");
+    let ways: [&dyn Fn(&str) -> String; 9] = [
+        &|text| format!("sh -c {}", quoted(text)),
+        &|text| format!("env -S {}", quoted(text)),
+        &|text| format!("eval {}", quoted(text)),
+        &|text| format!("trap {} EXIT", quoted(text)),
+        &|text| format!("echo $({text})"),
+        &|text| format!("echo ${{ {text}; }}"),
+        &|text| format!("cat <({text})"),
+        &|text| format!("echo {} | sh", quoted(text)),
+        &|text| format!("sudo env nice timeout 10 sh -c {}", quoted(text)),
+    ];
+    for way in ways {
+        let mut nested = "git push".to_owned();
+        for deep in 1..=12 {
+            nested = way(&nested);
+            let found = calls("shell.seen", &nested);
+            if deep <= 8 {
+                let parts: Vec<&str> = found.split(" | ").collect();
+                assert!(parts.contains(&"git push"), "{deep}: {found}");
+            } else {
+                assert_eq!(found, "limit", "{deep}");
+            }
+        }
+    }
+    // Backticks are deeper in one another with more backslashes before each.
+    let mut nested = "git push".to_owned();
+    for deep in 1..=9 {
+        let marks = ["\\", "`"];
+        let kept = marks.iter().fold(nested.clone(), |text, mark| {
+            text.replace(mark, &format!("\\{mark}"))
+        });
+        nested = format!("echo `{kept}`");
+        let found = calls("shell.seen", &nested);
+        assert_eq!(
+            found.starts_with("git push | "),
+            deep <= 8,
+            "{deep}: {found}"
+        );
+        assert_eq!(found == "limit", deep > 8, "{deep}");
+    }
+    // The programs before a command are words of one text and no depth of it. Many of them
+    // are not gone through one by one.
+    assert_eq!(
+        calls(
+            "shell.seen",
+            "sudo env nice nohup setsid time stdbuf -oL command exec git push"
+        )
+        .split(" | ")
+        .last(),
+        Some("git push")
+    );
+    assert!(
+        calls("shell.seen", &format!("{}git push", "sudo ".repeat(16))).ends_with("| git push")
+    );
+    assert_eq!(
+        calls("shell.seen", &format!("{}git push", "sudo ".repeat(17))),
+        "limit"
+    );
+    let words = format!("{}{}", "sudo ".repeat(16), "a ".repeat(100_000));
+    assert_eq!(calls("shell.seen", &words), "limit");
+    assert_eq!(calls("shell.seen", &"sudo ".repeat(100_000)), "limit");
+    assert_eq!(
+        calls("shell.seen", &"find . -exec ".repeat(100_000)),
+        "limit"
+    );
+    // What a word before them holds is found once.
+    assert_eq!(
+        calls("shell.seen", "sudo env ls $(pwd)"),
+        "pwd | sudo env ls $(pwd) | env ls $(pwd) | ls $(pwd)"
+    );
+}
+
+/// What `echo` and `printf` write is a command line where the text calls a shell.
+#[test]
+fn what_is_written_for_a_shell_is_read() {
+    // What is found behind the calls that the text itself holds.
+    let handed = |write: &str| {
+        let found = calls("shell.seen", &format!("{write} | sh"));
+        let (_, handed) = found.split_once(" | sh").expect("the call of the shell");
+        handed.strip_prefix(" | ").unwrap_or(handed).to_owned()
+    };
+    for (write, found) in [
+        ("echo git push", "git push"),
+        ("echo 'git push'", "git push"),
+        ("echo 'cd x; git push'", "cd x | git push"),
+        ("echo -n 'git push'", "git push"),
+        ("echo -neE -e 'git push'", "git push"),
+        ("echo -nx git push", "-nx git push"),
+        ("echo - git push", "- git push"),
+        ("echo", ""),
+        // A backslash is read in one shell, and kept in another.
+        ("echo -e 'git\\x20push'", "gitx20push | git push"),
+        ("echo -e 'a\\ngit push'", "angit push | a | git push"),
+        (
+            "echo 'echo \"\\\\\"; git push'",
+            "echo \\ | git push | echo \"; git push |  | ; git push",
+        ),
+        ("echo 'git push\\c; ls'", "git pushc | ls | git push"),
+        ("echo '\\0147it push'", "0147it push | git push"),
+        ("echo '\\147it push'", "147it push"),
+        // A format has the words in its places, as often as there are words.
+        ("printf '%s\\n' 'git push'", "git push"),
+        ("printf '%s ' git push -f", "git push -f"),
+        ("printf 'git %s -f\\n' push", "git push -f"),
+        ("printf 'git %s\\n' push pull", "git push | git pull"),
+        ("printf '%s %s\\n' git push git", "git push | git"),
+        ("printf 'git push\\n' ls", "git push"),
+        ("printf -- 'git push'", "git push"),
+        ("printf -v x 'git push'", "git push"),
+        ("printf -vx 'git push'", "git push"),
+        ("printf", ""),
+        ("printf -v x", ""),
+        // A backslash is read in the format and in a word for `%b`, and in no other.
+        (
+            "printf '%s\\n' 'echo \"\\\\\"; git push'",
+            "echo \\ | git push | ",
+        ),
+        ("printf '%b' 'git\\x20push\\n'", "git push"),
+        ("printf '%b' '\\147it \\0160ush'", "git push"),
+        ("printf '%b ls' 'git push\\c'", "git push"),
+        ("printf '\\147it \\x70ush \\\"-f\\\"'", "git push -f"),
+        ("printf 'git \\u0070ush'", "git push"),
+        ("printf 'g\\0it push'", "git push"),
+        // Each kind of place.
+        ("printf '%5s%-9s-f' git ' push'", "git push -f"),
+        ("printf '%*s %-*s-f' 5 git 6 push", "git push -f"),
+        ("printf '%*s%s' -5 git push", "git push"),
+        ("printf '%.3s %.*s' gitx 4 pushx", "git push"),
+        ("printf '%c%c%c push' gx ix tx", "git push"),
+        ("printf 'git %q' 'a; b' 'it'\\''s'", "git a; bgit it's"),
+        ("printf 'git %q'", "git "),
+        (
+            "printf 'git -%x %d %o %+i %#x %.3d' 15 0x1f 8 7 16 5",
+            "git -f 31 10 +7 0x10 005",
+        ),
+        (
+            "printf 'git %d %d %u %d' -017 \\'a -1 x",
+            "git -15 97 18446744073709551615 0",
+        ),
+        ("printf 'git %.1f' 1.5", "git 1.5"),
+        ("printf 'git 5%%'", "git 5%"),
+        ("printf 'git push%n' x", "git push"),
+        ("printf '%(git push)T' -1", "git push"),
+        // It stops at a place that is none.
+        ("printf 'git push %z' x", "git push"),
+        ("printf 'git push %'", "git push"),
+        ("printf 'git push %é'", "git push"),
+        // A format that the shell computes may have a place for one word or for all.
+        ("printf \"$x\" git push", "$x | git | push | git push"),
+        (
+            "printf \"$x\" 'git push' ls",
+            "$x | git push | ls | git push ls",
+        ),
+    ] {
+        assert_eq!(handed(write), found, "{write}");
+    }
+    // Where no shell is called, nothing runs it.
+    assert_eq!(calls("shell.seen", "echo 'git push' >f"), "echo git push");
+    for text in [
+        "eval \"$(echo git push)\"",
+        "sh -c \"$(printf 'git %s' push)\"",
+        ". <(echo git push)",
+        "echo git push >f; bash f",
+        "command echo git push | sudo sh",
+        "/usr/bin/printf 'git push' | ssh host",
+        "echo 'echo \"git push\" | sh' | sh",
+        "bash <<'EOF'\necho git push | sh\nEOF",
+    ] {
+        let found = calls("shell.seen", text);
+        assert!(
+            found.split(" | ").any(|call| call == "git push"),
+            "{text}: {found}"
+        );
+    }
+    // A text that writes itself, and one that writes more than a text may have.
+    assert!(
+        calls(
+            "shell.seen",
+            "printf '%s | sh' \"$0\" | sh; echo 'echo x | sh' | sh"
+        )
+        .contains("sh")
+    );
+    let many = format!(
+        "printf '{}%s' {}| sh",
+        "ls; ".repeat(20_000),
+        "a ".repeat(20_000)
+    );
+    assert_eq!(calls("shell.seen", &many), "limit");
+    // Also where the number is about the last that a machine of 32 bits counts to.
+    for place in [
+        "%999999999999999999999s",
+        "%.999999999999d",
+        "%4294967290s",
+        "%.4294967290d",
+        "%4294967296s",
+        "%.4294967296x",
+        "%-9223372036854775807s",
+    ] {
+        let text = format!("printf '{place}' x | sh");
+        assert_eq!(calls("shell.seen", &text), "limit", "{text}");
+    }
+    for (place, number) in [
+        ("%*s", "4294967290"),
+        ("%*s", "-4294967290"),
+        ("%.*d", "4294967296"),
+    ] {
+        let text = format!("printf '{place}' {number} 1 | sh");
+        assert_eq!(calls("shell.seen", &text), "limit", "{text}");
+    }
+    // A precision below 0 is none, and one of a text cuts it where it is longer.
+    for text in [
+        "printf '%.*d' -9999999999 1 | sh",
+        "printf '%.9999999999s' 1 | sh",
+    ] {
+        assert!(calls("shell.seen", text).ends_with("| 1"), "{text}");
+    }
+    let nothing = format!(
+        "printf '%{}.0s' {}| sh",
+        "-".repeat(20_000),
+        "a ".repeat(20_000)
+    );
+    assert_eq!(calls("shell.seen", &nothing), "limit");
+    // Each of these is short enough, and all of them are not.
+    let one = |at| {
+        format!(
+            "printf '%s{}{at}' {}| sh; ",
+            "x".repeat(300),
+            "a ".repeat(300)
+        )
+    };
+    assert!(calls("shell.seen", &one(0)).contains("sh"));
+    let all: String = (0..20).map(one).collect();
+    assert_eq!(calls("shell.seen", &all), "limit");
+}
+
+/// The first word of `trap` is a command line that is run later.
+#[test]
+fn what_a_trap_runs_is_read() {
+    for (text, found) in [
+        ("trap 'git push' EXIT", "trap git push EXIT | git push"),
+        ("trap -- 'git push' 0", "trap -- git push 0 | git push"),
+        (
+            "trap 'ls; git push' INT TERM",
+            "trap ls; git push INT TERM | ls | git push",
+        ),
+        ("trap 'git push'", "trap git push"),
+        ("trap - EXIT", "trap - EXIT"),
+        ("trap -- - EXIT", "trap -- - EXIT"),
+        ("trap '' EXIT", "trap  EXIT"),
+        ("trap -p 'git push' EXIT", "trap -p git push EXIT"),
+        ("trap -l", "trap -l"),
+        ("trap", "trap"),
+    ] {
+        assert_eq!(calls("shell.seen", text), found, "{text}");
+    }
+}
+
+/// Between backticks a shell takes some backslashes away before it reads the text.
+#[test]
+fn backticks_stand_in_backticks() {
+    for (text, found) in [
+        ("echo `echo \\`git push\\``", "git push | echo `git push`"),
+        (
+            "echo `echo \\`echo \\\\\\`git push\\\\\\`\\``",
+            "git push | echo `git push` | echo `echo \\`git push\\``",
+        ),
+        ("echo `echo \\$(git push)`", "git push | echo $(git push)"),
+        // A backslash before a `"` goes away directly in double quotes alone.
+        ("echo \"`echo \\\"; git push\\\"`\"", "echo ; git push"),
+        ("echo `echo \\\"; git push`", "echo \" | git push"),
+        ("echo \"${x:-`echo \\\"; git push`}\"", "echo \" | git push"),
+        // bash passes over quotes in a quoted value here, and not in another.
+        (
+            "echo \"${x:-\"`echo \\\"; git push`\"}\"",
+            "echo \" | git push",
+        ),
+        (
+            "echo ${x:-\"`echo \\\"; git push\\\"`\"}",
+            "echo ; git push",
+        ),
+        (
+            "echo \"$(ls `echo \\\"; git push`)\"",
+            "echo \" | git push | ls",
+        ),
+        (
+            "cat <<E\n`echo \\\"; git push`\nE",
+            "cat | echo \" | git push",
+        ),
+        // Two lines are joined before a `'` is read.
+        ("echo `echo 'a\\\nb'`", "echo ab"),
+    ] {
+        let seen = calls("shell.seen", text);
+        assert!(seen.starts_with(found), "{text}: {seen}");
+    }
 }
 
 #[test]
@@ -2213,6 +2498,202 @@ fn the_lines_of_a_here_document_are_no_calls() {
             "[ -f x ] && cat <<EOF\nit's\nEOF\ngit push",
             "[ -f x ] | git push",
         ),
+        // The quotes of a value close inside it, whatever stands in them.
+        ("echo \"${x%'\"'}\"; git push", "git push"),
+        ("echo \"${x:-\"it's\"}\"; git push", "git push"),
+        ("echo ${x:-'a } b'}; git push", "git push"),
+        ("echo ${x:-a; b}; git push", "git push"),
+        ("echo \"${x%$'\"'}\"; git push", "git push"),
+        ("echo ${x:-a\\}b\"}\"}; git push", "git push"),
+        ("cat <<< \"${x:-\"it's\"}\"; git push", "git push"),
+        ("x=$(echo \"${y%'\"'}\"); git push", "git push"),
+        ("x=$(echo ${y:-)}); git push", "git push"),
+        // A `'` of `"${x:-…}"` is a character in one shell, and a quote in another.
+        ("echo \"${x:-it's}\"; git push", "git push"),
+        ("echo \"${x:-'\"'}\"; git push", "git push"),
+        ("echo \"${x:-${y:-it's}}\"; git push", "git push"),
+        ("echo \"${a[1]:-it's}\"; git push", "git push"),
+        ("echo \"${a[1]:-it's}\"; git push; echo 'x}\"", "git push"),
+        ("echo \"${?-it's}\"; git push", "git push"),
+        ("echo \"${x-it's${a[0]%'\"'}}\"; git push", "git push"),
+        (
+            "echo \"$(rm x; echo \"${x:-it's}\"; git push)\"",
+            "rm x | git push",
+        ),
+        (
+            "rm x; echo \"${x+it's}\"; rm x; git push",
+            "rm x | rm x | git push",
+        ),
+        // What it holds is run, however deep it stands.
+        ("echo ${x:-$(rm x)}; git push", "rm x | git push"),
+        ("echo \"${x:-\"`rm x`\"}\"; git push", "rm x | git push"),
+        ("echo \"${x:-${y:-$(rm x)}$(rm y)}\"", "rm x | rm y"),
+        ("cat ${x:-<(rm x)}; git push", "rm x | git push"),
+        ("echo \"${x%<(rm x)}\"; git push", "rm x | git push"),
+        ("echo \"${x:-<(}\"; git push", "git push"),
+        ("echo ${x:-$((1<<2))}\ngit push\n2))}", "git push | 2"),
+        // `${ …; }` holds commands, as `$(…)` does.
+        ("echo ${ rm x; }; git push", "rm x | git push"),
+        (
+            "echo \"${ rm x; echo \"it's }\"; }\"; git push",
+            "rm x | git push",
+        ),
+        (
+            "echo \"${| { rm x; }; rm y; }\"; git push",
+            "rm x | rm y | git push",
+        ),
+        (
+            "echo \"${ case x in x) rm x '\"'; esac; }\"; git push",
+            "rm x \" | git push",
+        ),
+        ("echo \"${ echo a}'\"'; }\"; git push", "git push"),
+        // A curly bracket is one only where a command may begin.
+        ("echo \"${ echo {; }\"; git push", "git push"),
+        ("echo \"${ echo }'\"'; }\"; git push", "git push"),
+        ("echo \"${ echo }; echo '\"'; }\"; git push", "git push"),
+        (
+            "echo \"${ echo $(rm x)}'\"'; }\"; git push",
+            "rm x | git push",
+        ),
+        ("echo \"${ >f echo }'\"'; }\"; git push", "git push"),
+        ("echo \"${ echo >& }'\"'; }\"; git push", "git push"),
+        ("echo \"${ a=(}); echo }'\"'; }\"; git push", "git push"),
+        (
+            "echo \"${ [[ a == } ]] }\"; git push",
+            "[[ a == } | git push",
+        ),
+        ("echo \"${ {x }'\"'; }\"; git push", "{x }\" | git push"),
+        (
+            "echo \"${ a |time }; echo '\"'; }\"; git push",
+            "a | time } | } | git push",
+        ),
+        (
+            "echo \"${ a || time { rm x; }; }\"; git push",
+            "a | time | rm x | git push",
+        ),
+        ("echo \"${ { rm x; } }\"; git push", "rm x | git push"),
+        ("echo \"${ {(rm x)} }\"; git push", "rm x | git push"),
+        (
+            "echo \"${ if { rm x; } then rm y; fi }\"; git push",
+            "rm x | rm y | git push",
+        ),
+        (
+            "echo \"${ f() { rm x; } }\"; git push",
+            "f | rm x | git push",
+        ),
+        (
+            "echo \"${ function f { rm x; } }\"; git push",
+            "rm x | git push",
+        ),
+        (
+            "echo \"${ i\\\nf true; then { rm x; } fi }\"; git push",
+            "true | rm x | git push",
+        ),
+        ("echo \"${ rm x; #}'\n}\"; git push", "rm x | git push"),
+        // The shells differ in what `time -p` is.
+        (
+            "echo \"${ time -p }'\"'; }\"; git push",
+            "time -p | time -p }\" | }\" | git push",
+        ),
+        (
+            "echo \"${ time -p { rm x; }; }\"; git push",
+            "time -p | rm x | git push",
+        ),
+        (
+            "echo \"${ time -x }'\"'; }\"; git push",
+            "time -x }\" | }\" | git push",
+        ),
+        // One that is an argument is a word of its call, as any other.
+        ("git push } -f", "git push } -f"),
+        ("{ git push { -f; }", "git push { -f"),
+        (">f git push } -f", "git push } -f"),
+        ("git push > } -f", "git push -f"),
+        ("git push ]] -f", "git push ]] -f"),
+        ("git push then -f", "git push then -f"),
+        ("[[ a ]] && git push } -f", "[[ a | git push } -f"),
+        // A command may stand directly behind any word of the shell that ends a part.
+        ("if [[ a ]] then git push; fi", "[[ a | git push"),
+        (
+            "if [[ a && ( b || c )\n]] then git push; fi",
+            "[[ a | b | c | git push",
+        ),
+        (
+            "if if rm x; then rm y; fi then git push; fi",
+            "rm x | rm y | git push",
+        ),
+        (
+            "if case a in a) rm x;; esac then git push; fi",
+            "rm x | git push",
+        ),
+        ("if case a\nin\nesac then git push; fi", "git push"),
+        ("for x do git push; done", "git push"),
+        (
+            "while for x in }; do rm x; done do git push; done",
+            "rm x | git push",
+        ),
+        (
+            "function f while git push; do rm x; done",
+            "git push | rm x",
+        ),
+        (
+            "coproc N while git push; do rm x; done",
+            "N | git push | rm x",
+        ),
+        ("time if git push; then rm x; fi", "time | git push | rm x"),
+        (
+            "case [[ in a) ;; [[) git push ]] -f;; esac",
+            "[[ | git push ]] -f",
+        ),
+        (">[[ git push ]] -f", "git push ]] -f"),
+        (
+            "echo \"${ a |\ntime }; echo '\"'; }\"; git push",
+            "a | time } | } | git push",
+        ),
+        ("echo \"${ a}'\"'; }\"; git push", "a}\" | git push"),
+        ("echo \"${ a=(1) }'\"'; }\"; git push", "1 | }\" | git push"),
+        (
+            "echo \"${ [[ a =~ (case|x|in|y) ]]; echo '\"'; }\"; git push",
+            "[[ a =~ | x | y | git push",
+        ),
+        // The bracket behind the patterns of a `case` closes nothing.
+        (
+            "echo \"$(a=(case x in y); echo ')\"')\"; git push",
+            "git push",
+        ),
+        ("echo \"$(case a) it's\"; git push", "git push"),
+        (
+            "echo \"$(case a in a) echo '\"';; esac)\"; git push",
+            "git push",
+        ),
+        (
+            "echo \"$(case a in (b|c) rm x;; a) echo '\"' ;& *) esac)\"; git push",
+            "b | c | rm x | a | * | git push",
+        ),
+        (
+            "echo \"$(case a in\n# it's\na) case b in b) echo '\"';; esac; esac)\"; git push",
+            "a | git push",
+        ),
+        (
+            "echo \"$(echo case a in; echo ')\"')\"; git push",
+            "git push",
+        ),
+        (
+            "echo \"$(case a in a) ;; esac; echo ')\"')\"; git push",
+            "git push",
+        ),
+        (
+            "echo \"$(for case in a; do echo ')\"'; done)\"; git push",
+            "git push",
+        ),
+        ("echo $(case a); git push", "git push"),
+        ("echo $(( 2*(1<<2) ))\ngit push\n2))", "2* | git push | 2"),
+        (
+            "cat <<EOF\nit's ${ rm x; }\nEOF\ngit push",
+            "rm x | git push",
+        ),
+        // One that does not close hides nothing.
+        ("echo ${x\ngit push", "git push"),
+        ("echo ${x \"${y\ngit push\"; rm x", "rm x"),
         // Without a line that ends it, what follows is read as calls, and as its lines.
         ("cat <<EOF\ngit push", "git push"),
         (
@@ -2221,7 +2702,7 @@ fn the_lines_of_a_here_document_are_no_calls() {
         ),
         (
             "bash <<'EOF'\necho \"it's\"\ngit push '",
-            "bash | git push  | git push ",
+            "bash | git push  | its",
         ),
         ("cat <<\ngit push", "git push"),
     ] {
@@ -2397,7 +2878,7 @@ fn an_input_that_a_shell_may_run_is_a_command_line() {
     for (text, wanted) in [
         (
             "bash <<'EOF'\necho \"it's\"\ngit push\nEOF",
-            "bash | git push",
+            "bash | git push | its",
         ),
         (
             "cat <<'EOF' | sudo sh\ngit push\nEOF",
@@ -2434,11 +2915,11 @@ fn an_input_that_a_shell_may_run_is_a_command_line() {
     );
 }
 
-/// The texts of `tests/shell.jsonl`, each with the calls of `git` that bash made when it
+/// The texts of `tests/shell.jsonl`, each with the numbers that bash gave to `git` when it
 /// ran it (`tests/shell.py`). More may be seen than was run, and never less.
 #[test]
 fn every_call_that_a_shell_makes_is_seen() {
-    let (mut texts, mut missed) = (0, Vec::new());
+    let (mut texts, mut too_deep, mut missed) = (0, 0, Vec::new());
     for line in include_str!("../../tests/shell.jsonl").lines() {
         let Value::Record(case) = value(line) else {
             panic!("{line}")
@@ -2450,33 +2931,43 @@ fn every_call_that_a_shell_makes_is_seen() {
         };
         texts += 1;
         let seen = calls("shell.seen", text.as_str());
-        let seen: Vec<&str> = seen.split(" | ").collect();
-        for number in ran.iter() {
-            // A text may have put more words behind its number.
-            let call = format!("git {}", written(number));
-            let is_it = |seen: &str| {
-                let rest = seen.strip_prefix(call.as_str());
-                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-            };
-            if !seen.iter().any(|seen| is_it(seen)) {
-                missed.push(format!("{call} of\n{text}", text = text.as_str()));
+        if seen == "limit" {
+            too_deep += 1;
+            continue;
+        }
+        let given: Vec<u64> = seen
+            .split(" | ")
+            .filter(|call| call.starts_with("git "))
+            .flat_map(|call| call.split(' '))
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        for number in ran.iter().map(written) {
+            if !given.contains(&number.parse().expect("a number")) {
+                missed.push(format!("{number} of\n{text}\n{seen}", text = text.as_str()));
             }
         }
     }
-    assert!(texts > 900, "{texts}");
+    assert!(texts > 2500 && too_deep < 20, "{texts}, {too_deep}");
     assert!(
         missed.is_empty(),
-        "{} calls are not seen: {}",
+        "{} arguments are not seen: {}",
         missed.len(),
         missed[0]
     );
 }
 
-/// A text of a megabyte with many here-documents that nothing ends, or that hold one
+/// A text with many here-documents or many `${…}` that nothing ends, or that hold one
 /// another, is read at once: looking for each end by itself would take minutes.
 #[test]
-fn many_here_documents_are_read_in_one_pass() {
-    let shapes: [&dyn Fn(usize) -> String; 12] = [
+fn what_nothing_ends_is_read_in_one_pass() {
+    let shapes: [&dyn Fn(usize) -> String; 31] = [
+        // What a shell may get, once for each of many calls or in one another.
+        &|_| "echo 'echo a\\\\n' | sh; ".to_owned(),
+        &|_| "printf '%s %s\\n' a b c | sh; ".to_owned(),
+        &|_| "printf \"$x\" a b c | sh; ".to_owned(),
+        &|at| if at == 0 { "sh; echo " } else { "a\\\\b " }.to_owned(),
+        &|at| if at == 0 { "sh; printf '%s' " } else { "a " }.to_owned(),
+        &|_| "trap a 0; sudo `a`; ".to_owned(),
         &|at| format!("a <<w{at}\n"),
         &|_| "a <<w\n".to_owned(),
         &|_| "a <<w ".to_owned(),
@@ -2506,6 +2997,26 @@ fn many_here_documents_are_read_in_one_pass() {
             1..50_000 => "a <<w ".to_owned(),
             50_000 => "\n".to_owned(),
             _ => "w ( )\n".to_owned(),
+        },
+        // Values that nothing closes, and that hold one another, quotes and commands.
+        &|_| "${".to_owned(),
+        &|_| "\"${x:-".to_owned(),
+        &|_| "\"${x:-'".to_owned(),
+        &|_| "${a[".to_owned(),
+        &|_| "${x:-$(".to_owned(),
+        &|_| "\"${x:-it's}\"; ".to_owned(),
+        &|at| if at < 50_000 { "${x:-" } else { "}" }.to_owned(),
+        // Words and commands in a bracket: one word with many brackets, and many a
+        // `case` and many groups, which nothing ends or which one bracket ends.
+        &|at| if at == 0 { "$(" } else { "a=()" }.to_owned(),
+        &|at| if at == 0 { "$(" } else { "a=(" }.to_owned(),
+        &|at| if at == 0 { "${ " } else { "{ " }.to_owned(),
+        &|at| if at < 50_000 { "${ { " } else { "}" }.to_owned(),
+        &|_| "$(case a in a) ".to_owned(),
+        &|at| match at {
+            0 => "$(".to_owned(),
+            1..99_999 => "case a in a) ".to_owned(),
+            _ => ")".to_owned(),
         },
     ];
     for (number, shape) in shapes.iter().enumerate() {

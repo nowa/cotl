@@ -143,7 +143,7 @@ fn what_stands_after_two_dashes_or_behind_the_code_of_a_shell_is_no_option() {
 fn an_element_of_a_list_of_words_is_from_outside_as_one_of_any_list() {
     let source = r#"action log(files: words = [], n: int = 1) {
   tab.new command=["nvim", files[0]]
-  tab.new command=["nvim", n]
+  tab.new command=["nvim", text(n)]
 }
 "#;
     assert_eq!(opens(source), ["2:28 log(files)"]);

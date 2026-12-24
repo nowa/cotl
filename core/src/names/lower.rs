@@ -1429,6 +1429,7 @@ impl<'a> Lower<'a> {
                 self.form.answered.push(Answered {
                     at: value,
                     kinds: schema.kinds,
+                    items: schema.items.as_ref().map(|items| items.kinds),
                     what: format!("`{key}` of the answer `{}`", answer.name).into(),
                 });
             }

@@ -270,7 +270,7 @@ fn vectors() -> Vec<&'static str> {
 #[test]
 fn every_value_of_the_test_vectors_is_read() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 71);
+    assert_eq!(vectors.len(), 72);
     for value in vectors {
         let source = format!("let it = {value}\n");
         let errors = errors(&source);
@@ -486,5 +486,5 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
         }
     }
     // The other rows fail or are errors of their file.
-    assert_eq!(computed, 54);
+    assert_eq!(computed, 55);
 }

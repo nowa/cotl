@@ -10,16 +10,19 @@
 //! written however the text is built.
 
 mod here;
+mod said;
 
 use self::here::{Here, Lines};
 use super::given::{Given, push};
-use crate::failure::{FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::tables::HashSet;
 use crate::time::Zone;
 use crate::value::{List, Record, Text, Value};
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 /// A word of a command line.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Word {
     /// What a program would get: the word with its quotes and backslashes read.
     text: String,
@@ -33,15 +36,61 @@ struct Word {
     run: Vec<Run>,
 }
 
-/// A text inside another that the shell would run: `$(…)`, or what stands between
-/// backticks.
+/// A text inside another that the shell would run: `$(…)`, `${ …; }`, or what stands
+/// between backticks.
 #[derive(Clone, Copy, Debug)]
 struct Run {
     from: usize,
     to: usize,
-    /// Whether it stands in brackets. The one that closes is a part of it, since a line
-    /// with that bracket may end a here-document.
-    brackets: bool,
+    within: Within,
+}
+
+/// What stands around a text that the shell would run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Within {
+    /// Round brackets. The one that closes is a part of the text, since a line with that
+    /// bracket may end a here-document.
+    Round,
+    /// The curly brackets of `${ …; }`.
+    Curly,
+    Backticks {
+        /// Whether they stand in double quotes, with no bracket between the two, where a
+        /// shell reads a backslash before a `"` before it reads the text.
+        quoted: bool,
+    },
+}
+
+impl Run {
+    /// The text as the shell has it that runs it. Between backticks a backslash before a
+    /// backtick, a `\` or a `$` is taken away first, also in what a `'` quotes, and so
+    /// backticks may stand in backticks. In double quotes one before a `"` is too.
+    fn text<'a>(&self, source: &'a str) -> Cow<'a, str> {
+        let text = &source[self.from..self.to];
+        let Within::Backticks { quoted } = self.within else {
+            return Cow::Borrowed(text);
+        };
+        if !text.contains('\\') {
+            return Cow::Borrowed(text);
+        }
+        let mut read = String::with_capacity(text.len());
+        let mut rest = text.chars();
+        while let Some(next) = rest.next() {
+            if next != '\\' {
+                read.push(next);
+                continue;
+            }
+            match rest.next() {
+                Some('\n') => {}
+                Some(kept @ ('`' | '\\' | '$')) => read.push(kept),
+                Some('"') if quoted => read.push('"'),
+                kept => {
+                    read.push('\\');
+                    read.extend(kept);
+                }
+            }
+        }
+        Cow::Owned(read)
+    }
 }
 
 impl Word {
@@ -66,10 +115,13 @@ enum Join {
 #[derive(Debug)]
 enum Piece {
     Word(Word),
+    /// A word of the shell behind which a command may begin, as `then`, where the shell
+    /// reads it as its own.
+    Own(Word),
     /// `&&`, `||`, `|`, `;` and the end of a line.
     Join(Join),
     /// A mark that ends a call and that plain calls do not have: `&`, `|&`, `;;`,
-    /// round brackets, and curly brackets that stand alone.
+    /// round brackets, and the curly brackets of a group.
     Break,
     /// `>`, `<` and their kin. The word after it is where it leads, and no argument.
     Redirect,
@@ -124,6 +176,26 @@ impl Marks {
     fn end(&self, count: usize) -> usize {
         self.ends[count - 1]
     }
+
+    /// Whether they open a text that the shell would run: `$(`, and `${` before a blank
+    /// or a `|`, and outside double quotes `<(` and `>(` too.
+    fn run(&self, quoted: bool) -> bool {
+        match self.bytes {
+            [b'$', b'(', _] | [b'$', b'{', b' ' | b'\t' | b'\n' | b'|'] => true,
+            [b'<' | b'>', b'(', _] => !quoted,
+            _ => false,
+        }
+    }
+
+    /// Where the text begins that they open and that the shell would run. A bracket of
+    /// arithmetic is a part of it, and the `|` of `${|` is none.
+    fn inside(&self) -> usize {
+        match self.bytes[2] {
+            b'(' => self.end(3) - 1,
+            b'|' if self.bytes[1] == b'{' => self.end(3),
+            _ => self.end(2),
+        }
+    }
 }
 
 /// What `$'…'` says whose first quote stands at `at`, and where it is over. A
@@ -134,69 +206,38 @@ fn ansi_quote(source: &str, at: usize) -> (String, usize) {
     // last is itself, and takes no quote.
     let end = closes(source.as_bytes(), at);
     let bytes = &source.as_bytes()[..end];
-    // The number that is written with at most so many digits.
-    let number = |from: usize, base: u32, most: usize| {
-        let digits = bytes.iter().skip(from).take(most);
-        let count = digits
-            .take_while(|byte| char::from(**byte).is_digit(base))
-            .count();
-        let written = source.get(from..from + count).unwrap_or("");
-        (u32::from_str_radix(written, base).ok(), from + count)
-    };
     let (mut said, mut at) = (Vec::new(), at + 1);
-    // A character 0 ends the text, and the quote goes on.
-    let mut ended = false;
     while let Some(byte) = bytes.get(at) {
-        let mut one = [0; 4];
         let kept = bytes.get(at + 1).copied().filter(|_| *byte == b'\\');
-        let (text, after): (&[u8], usize) = match kept {
-            None => (&bytes[at..=at], at + 1),
-            Some(b'\\' | b'\'' | b'"' | b'?') => (&bytes[at + 1..at + 2], at + 2),
-            Some(b'a') => (b"\x07", at + 2),
-            Some(b'b') => (b"\x08", at + 2),
-            Some(b'e' | b'E') => (b"\x1b", at + 2),
-            Some(b'f') => (b"\x0c", at + 2),
-            Some(b'n') => (b"\n", at + 2),
-            Some(b'r') => (b"\r", at + 2),
-            Some(b't') => (b"\t", at + 2),
-            Some(b'v') => (b"\x0b", at + 2),
-            Some(letter @ (b'0'..=b'7' | b'x' | b'u' | b'U')) => {
-                let (from, base, most) = match letter {
-                    b'x' => (at + 2, 16, 2),
-                    b'u' => (at + 2, 16, 4),
-                    b'U' => (at + 2, 16, 8),
-                    _ => (at + 1, 8, 3),
-                };
-                let (number, after) = number(from, base, most);
-                let is_byte = most < 4;
-                match number {
-                    None => (&bytes[at..at + 2], at + 2),
-                    Some(number) if is_byte => {
-                        one[0] = number.to_le_bytes()[0];
-                        (&one[..1], after)
-                    }
-                    Some(number) => {
-                        let character = char::from_u32(number).unwrap_or('\u{fffd}');
-                        (character.encode_utf8(&mut one).as_bytes(), after)
-                    }
-                }
-            }
+        if kept.is_some()
+            && let Some(after) = said::escaped(bytes, at, Some(at + 1), &mut said)
+        {
+            at = after;
+            continue;
+        }
+        let (one, after) = match kept {
+            None => (*byte, at + 1),
+            Some(kept @ (b'\'' | b'"' | b'?')) => (kept, at + 2),
             Some(b'c') => match &bytes[at + 2..] {
-                [] => (&bytes[at..], at + 2),
+                [] => {
+                    said.push(b'\\');
+                    (b'c', at + 2)
+                }
                 [byte, behind @ ..] => {
-                    one[0] = if *byte == b'?' { 0x7f } else { byte & 0x1f };
                     // `\c\\` is one character.
                     let two = *byte == b'\\' && behind.first() == Some(byte);
-                    (&one[..1], at + 3 + usize::from(two))
+                    let one = if *byte == b'?' { 0x7f } else { byte & 0x1f };
+                    (one, at + 3 + usize::from(two))
                 }
             },
-            Some(_) => (&bytes[at..=at], at + 1),
+            Some(_) => (*byte, at + 1),
         };
-        ended |= text == b"\0";
-        if !ended {
-            said.extend_from_slice(text);
-        }
+        said.push(one);
         at = after;
+    }
+    // A character 0 ends the text, and the quote goes on.
+    if let Some(end) = said.iter().position(|byte| *byte == 0) {
+        said.truncate(end);
     }
     let said = String::from_utf8_lossy(&said).into_owned();
     (said, (end + 1).min(source.len()))
@@ -212,41 +253,237 @@ fn closes(bytes: &[u8], at: usize) -> usize {
     end.min(bytes.len())
 }
 
-/// What is open while the end of a `$(…)` is looked for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Which of two ways of reading is taken where the shells differ, since a text does not
+/// say which one it is for: a `'` in a `${x:-…}` that stands in double quotes, and `-p`
+/// behind `time`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Reading {
+    /// Whether it is that of POSIX: the `'` is a character like another, and the `-p` an
+    /// argument of a program `time`. In bash the `'` begins a quote, which the next one
+    /// closes, and a command may begin behind the `-p`.
+    plain: bool,
+    /// Whether the text has one of them, so that the other reading may find other calls.
+    met: bool,
+}
+
+/// What is open while the end of a `$(…)` or of a `${…}` is looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Open {
     /// Double quotes.
     Quotes,
-    /// A round bracket.
-    Bracket,
-    /// A round bracket of arithmetic, `$((` or `((`, where `<<` moves bits.
-    Arithmetic,
+    /// Commands, or numbers in the place of them: what is around them, what their next
+    /// word is, and how much of it was read.
+    Commands(Around, Next, Begun),
+    /// The curly bracket of `${…}` around a name.
+    Value {
+        /// Whether it stands in double quotes, itself or the one around it.
+        quoted: bool,
+        part: Part,
+    },
 }
 
-/// Where the round bracket closes that was opened before `from`, or the end of the
-/// text. What a shell does not read as a bracket is stepped over: brackets inside it,
-/// quotes with the brackets inside them, backslashes, comments and the lines of
-/// here-documents, in which a quote opens nothing. What is open is kept in a list and
-/// not in calls inside one another, since a text may open as many as it has
-/// characters.
-fn closing<'a>(source: &'a str, from: usize, lines: &mut Lines<'a>) -> usize {
+impl Open {
+    /// Commands of which nothing was read.
+    const fn commands(around: Around) -> Self {
+        Self::Commands(around, Next::Command, Begun::Nothing)
+    }
+}
+
+/// What stands around commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Around {
+    /// `$(…)`, `<(…)`, `>(…)`, `(…)`, and the brackets of a list or of a pattern.
+    Round,
+    /// `$((…))` and `((…))`, where `<<` moves bits.
+    Arithmetic,
+    /// `${ …; }` and `{ …; }`.
+    Curly,
+    /// `case … esac`, in which a `)` closes nothing but the patterns before it.
+    Case,
+}
+
+/// How much was read of a word among commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begun {
+    /// Nothing: a word may begin, and a `#` begins a comment.
+    Nothing,
+    /// A part, which is no word of the shell's own if something is open in it.
+    Plain,
+    Mixed,
+}
+
+/// What the next word among commands is. A shell reads `{`, `}`, `case` and their kin as
+/// its own only where a command may begin, and as words like others behind that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    /// The first word of a command.
+    Command,
+    /// That, behind a `|`, where `time` is a program like others.
+    Piped,
+    /// That, or an option of `time`, which stands before it.
+    Timed,
+    /// That, or the name of a `coproc`, behind which a command may begin.
+    Coproc,
+    /// The name behind `function`, `for` or `select`.
+    Name,
+    /// A word behind the first of a command.
+    Argument,
+    /// What a `case` looks at.
+    Subject,
+    /// The `in` of a `case`.
+    In,
+    /// The first pattern of a `case`, or its `esac`.
+    Pattern,
+    /// More of the patterns, up to their `)`.
+    Patterns,
+    /// A word of `[[ … ]]`.
+    Test,
+    /// An element of `a=(…)`, or a part of a pattern in round brackets.
+    Element,
+}
+
+/// Whether a word is one of the shell's own that a command may stand behind.
+fn leads(word: &str) -> bool {
+    matches!(
+        word,
+        "if" | "then"
+            | "elif"
+            | "else"
+            | "fi"
+            | "while"
+            | "until"
+            | "do"
+            | "done"
+            | "esac"
+            | "{"
+            | "}"
+            | "!"
+    )
+}
+
+impl Next {
+    /// Whether a command may begin here.
+    const fn begins(self) -> bool {
+        matches!(
+            self,
+            Self::Command | Self::Piped | Self::Timed | Self::Coproc
+        )
+    }
+
+    /// Whether a mark between commands, as `;` or the end of a line, is one here.
+    const fn ends(self) -> bool {
+        self.begins() || matches!(self, Self::Name | Self::Argument)
+    }
+
+    /// What stands behind one character of a mark between commands: the end of a line,
+    /// `;`, `&` or `|`. Two of the last are no pipe.
+    const fn past_mark(self, byte: u8) -> Self {
+        match (byte, self) {
+            _ if !self.ends() => self,
+            (b'\n' | b'&', Self::Piped) => Self::Piped,
+            (b'|', Self::Piped) => Self::Command,
+            (b'|', _) => Self::Piped,
+            _ => Self::Command,
+        }
+    }
+
+    /// What stands behind a word, as it is written.
+    fn behind(self, word: &str, reading: &mut Reading) -> Self {
+        match self {
+            Self::Timed if word.starts_with('-') => {
+                reading.met = true;
+                match word {
+                    _ if reading.plain => Self::Argument,
+                    "-p" => Self::Timed,
+                    "--" => Self::Command,
+                    _ => Self::Argument,
+                }
+            }
+            Self::Command | Self::Piped | Self::Timed | Self::Coproc => match word {
+                _ if leads(word) => Self::Command,
+                "case" => Self::Subject,
+                "time" if self != Self::Piped => Self::Timed,
+                "coproc" => Self::Coproc,
+                "function" | "for" | "select" => Self::Name,
+                "[[" => Self::Test,
+                _ if self == Self::Coproc => Self::Command,
+                _ => Self::Argument,
+            },
+            Self::Name => Self::Command,
+            Self::Subject => Self::In,
+            Self::In if word == "in" => Self::Pattern,
+            Self::Pattern => Self::Patterns,
+            Self::Test if word == "]]" => Self::Command,
+            _ => self,
+        }
+    }
+}
+
+/// How far a `${…}` was read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// Nothing of it. The first character is one of the name, whichever it is, but bash
+    /// reads what stands behind the names `$?` and `$-` as a word as well.
+    First,
+    Name,
+    /// The key of an array, in square brackets.
+    Key,
+    /// The word that stands in for the value, behind `-`, `=`, `+` or `?`.
+    Word,
+    /// Anything else, as the pattern behind `%`.
+    Rest,
+}
+
+impl Part {
+    /// The part in which the next character stands.
+    const fn next(self, byte: u8) -> Self {
+        match (self, byte) {
+            (Self::First | Self::Name, b'-' | b'=' | b'+' | b'?') => Self::Word,
+            (Self::First, _) | (Self::Key, b']') => Self::Name,
+            (Self::Name, b'[') => Self::Key,
+            (Self::Name, b':' | b'_' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z') => Self::Name,
+            (Self::Name, _) => Self::Rest,
+            (part, _) => part,
+        }
+    }
+}
+
+/// Where the bracket closes that was opened before `from`, or the end of the text. What
+/// a shell does not read as a bracket is stepped over: brackets inside it, quotes with
+/// the brackets inside them, backslashes, comments and the lines of here-documents, in
+/// which a quote opens nothing. What is open is kept in a list and not in calls inside
+/// one another, since a text may open as many as it has characters.
+///
+/// Where the bracket is that of a value, `runs` gains the texts inside it that the shell
+/// would run.
+fn closing<'a>(
+    source: &'a str,
+    from: usize,
+    first: Open,
+    lines: &mut Lines<'a>,
+    reading: &mut Reading,
+    runs: &mut Vec<Run>,
+) -> usize {
     let bytes = source.as_bytes();
     // A bracket directly behind another is arithmetic, and so are those inside it, up
     // to the next `$(`.
-    let opened = |at: usize, inside: Open| {
-        if Marks::at(bytes, at).are(b"((") {
-            Open::Arithmetic
+    let opened = |at: usize, around: Around| {
+        Open::commands(if Marks::at(bytes, at).are(b"((") {
+            Around::Arithmetic
         } else {
-            inside
-        }
+            around
+        })
     };
     // What is open, the last of it last.
-    let mut open = vec![opened(from - 1, Open::Bracket)];
+    let mut open = vec![first];
+    // The text that the shell would run which is being stepped over: how many are open
+    // around it, and where it begins.
+    let mut running = matches!(first, Open::Commands(..)).then_some((0, from));
     // The here-documents whose lines are still to come.
     let mut begun = VecDeque::new();
     let mut subscripts = Subscripts::default();
-    // Whether a word may begin here: there a `#` begins a comment.
-    let mut begins = true;
+    // Where the word among commands begins that is being read.
+    let mut word = from;
     let mut at = from;
     while at < bytes.len() {
         let joined = past_joins(bytes, at);
@@ -255,124 +492,295 @@ fn closing<'a>(source: &'a str, from: usize, lines: &mut Lines<'a>) -> usize {
             continue;
         }
         let byte = bytes[at];
-        if open.last() == Some(&Open::Quotes) {
-            match byte {
-                b'\\' => at += 1,
-                b'`' => at = closes(bytes, at),
-                b'"' => {
-                    open.pop();
-                    begins = false;
-                }
-                b'$' if Marks::at(bytes, at).are(b"$(") => {
-                    at = Marks::at(bytes, at).end(2) - 1;
-                    open.push(opened(at, Open::Bracket));
-                    begins = true;
-                }
-                _ => {}
-            }
-        } else {
-            subscripts.read(bytes, at, begins);
-            match byte {
-                b'\\' => at += 1,
-                b'`' => at = closes(bytes, at),
-                b'\'' => {
-                    at = bytes[at + 1..]
-                        .iter()
-                        .position(|byte| *byte == b'\'')
-                        .map_or(bytes.len(), |end| at + 1 + end)
-                }
-                b'$' if Marks::at(bytes, at).are(b"$'") => {
-                    at = ansi_quote(source, Marks::at(bytes, at).end(2) - 1).1 - 1;
-                }
-                b'"' => open.push(Open::Quotes),
-                b'#' if begins => {
-                    // The rest of the line, whose end is read as any other.
-                    at = bytes[at..]
-                        .iter()
-                        .position(|byte| *byte == b'\n')
-                        .map_or(bytes.len(), |end| at + end);
-                    continue;
-                }
-                b'<' if Marks::at(bytes, at).are(b"<<<") => at = Marks::at(bytes, at).end(3) - 1,
-                b'<' if Marks::at(bytes, at).are(b"<<") => {
-                    let moves_bits =
-                        open.last() == Some(&Open::Arithmetic) || subscripts.are_open();
-                    let behind = Marks::at(bytes, at).end(2);
-                    if let Some((here, end)) = Here::read(source, behind).filter(|_| !moves_bits) {
-                        begun.push_back(here);
-                        begins = false;
-                        at = end;
+        let marks = Marks::at(bytes, at);
+        let mut closed = false;
+        let Some(top) = open.last_mut() else { break };
+        match top {
+            Open::Commands(around, next, read) => {
+                let ends_word = matches!(
+                    byte,
+                    b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
+                );
+                if marks.run(true) {
+                    // What it gives is a part of the word.
+                    *read = Begun::Mixed;
+                    running.get_or_insert((open.len(), marks.inside()));
+                    at = marks.end(2) - 1;
+                    open.push(if marks.bytes[1] == b'{' {
+                        Open::commands(Around::Curly)
+                    } else {
+                        opened(at, Around::Round)
+                    });
+                } else if ends_word && *read != Begun::Nothing {
+                    // A word that holds brackets may come here once for each of them.
+                    let written = if *read == Begun::Plain {
+                        source[word..at].replace("\\\n", "")
+                    } else {
+                        String::new()
+                    };
+                    let written = written.as_str();
+                    // `a=(…)` and `@(…)` are one word, and the brackets are a part of it.
+                    let goes_on = byte == b'('
+                        && *around != Around::Arithmetic
+                        && !(next.begins() && written == "!")
+                        && source[word..at]
+                            .trim_end_matches("\\\n")
+                            .ends_with(['=', '?', '*', '+', '@', '!']);
+                    if goes_on {
+                        *read = Begun::Mixed;
+                        open.push(Open::Commands(Around::Round, Next::Element, Begun::Nothing));
+                        at += 1;
                         continue;
                     }
-                    at = behind - 1;
-                }
-                b'\n' if !begun.is_empty() => {
-                    at = lines.past(&mut begun, at + 1, true, |_, _, _| {});
-                    begins = true;
+                    *read = Begun::Nothing;
+                    let of_case = *around == Around::Case;
+                    if of_case && written == "esac" && (next.begins() || *next == Next::Pattern) {
+                        open.pop();
+                        continue;
+                    }
+                    let begins = next.begins();
+                    *next = next.behind(written, reading);
+                    if begins && written == "case" {
+                        *next = Next::Command;
+                        open.push(Open::Commands(Around::Case, Next::Subject, Begun::Nothing));
+                    } else if begins
+                        && written == "{"
+                        && matches!(around, Around::Curly | Around::Case)
+                    {
+                        open.push(Open::commands(Around::Curly));
+                    }
+                    // The mark itself is read as one that no word stands before.
                     continue;
-                }
-                b'(' => {
-                    let mut before = &bytes[..at];
-                    while let Some(rest) = before.strip_suffix(b"\\\n") {
-                        before = rest;
+                } else {
+                    subscripts.read(bytes, at, *read == Begun::Nothing);
+                    if !ends_word && !(byte == b'#' && *read == Begun::Nothing) {
+                        // A curly bracket that closes is one whatever stands behind it.
+                        if byte == b'}' && *read == Begun::Nothing && next.begins() {
+                            closed = *around == Around::Curly;
+                            *next = Next::Command;
+                        } else if *read == Begun::Nothing {
+                            (*read, word) = (Begun::Plain, at);
+                        }
                     }
-                    let begins_anew = matches!(before.last(), Some(b'$' | b'<' | b'>'));
-                    let around = open.last().copied().filter(|_| !begins_anew);
-                    open.push(opened(at, around.unwrap_or(Open::Bracket)));
-                }
-                b')' => {
-                    open.pop();
-                    if open.is_empty() {
-                        return at;
+                    match byte {
+                        b'\\' => at += 1,
+                        b'`' => at = closes(bytes, at),
+                        b'\'' => at = past_quote(source, at) - 1,
+                        b'$' if marks.are(b"$'") => at = past_quote(source, at) - 1,
+                        b'$' if marks.are(b"${") => {
+                            *read = Begun::Mixed;
+                            at = marks.end(2) - 1;
+                            open.push(Open::Value {
+                                quoted: false,
+                                part: Part::First,
+                            });
+                        }
+                        b'"' => {
+                            *read = Begun::Mixed;
+                            open.push(Open::Quotes);
+                        }
+                        b'#' if *read == Begun::Nothing => {
+                            // The rest of the line, whose end is read as any other.
+                            at = bytes[at..]
+                                .iter()
+                                .position(|byte| *byte == b'\n')
+                                .map_or(bytes.len(), |end| at + end);
+                            continue;
+                        }
+                        b'<' | b'>' => {
+                            // The word behind it is a file, and those behind that are
+                            // arguments.
+                            if next.ends() {
+                                *next = Next::Argument;
+                            }
+                            if marks.are(b"<<<") {
+                                at = marks.end(3) - 1;
+                            } else if marks.are(b"<<") {
+                                let behind = marks.end(2);
+                                let moves_bits =
+                                    *around == Around::Arithmetic || subscripts.are_open();
+                                let here = Here::read(source, behind).filter(|_| !moves_bits);
+                                if let Some((here, end)) = here {
+                                    begun.push_back(here);
+                                    at = end;
+                                    continue;
+                                }
+                                at = behind - 1;
+                            } else if matches!(marks.bytes[1], b'&' | b'|') {
+                                at = marks.end(2) - 1;
+                            }
+                        }
+                        b'\n' | b';' | b'&' | b'|' => {
+                            *next = next.past_mark(byte);
+                            // The commands behind a pattern are over: `;;`, `;&`, `;;&`.
+                            let over = marks.are(b";;") || marks.are(b";&");
+                            if *around == Around::Case && over {
+                                *next = Next::Pattern;
+                                at = marks.end(if marks.are(b";;&") { 3 } else { 2 }) - 1;
+                            }
+                            if byte == b'\n' && !begun.is_empty() {
+                                at = lines.past(&mut begun, at + 1, true, |_, _, _| {});
+                                continue;
+                            }
+                        }
+                        // The one before the patterns of a `case`, which may be left out.
+                        b'(' if *next == Next::Pattern => *next = Next::Patterns,
+                        b'(' => {
+                            let inside = match around {
+                                _ if !next.ends() => {
+                                    Open::Commands(Around::Round, Next::Element, Begun::Nothing)
+                                }
+                                Around::Arithmetic => Open::commands(Around::Arithmetic),
+                                _ => opened(at, Around::Round),
+                            };
+                            open.push(inside);
+                        }
+                        b')' if *next == Next::Patterns => *next = Next::Command,
+                        b')' => match around {
+                            Around::Round | Around::Arithmetic => closed = true,
+                            Around::Curly => *next = Next::Command,
+                            // A `case` that has no end, which the bracket around it has.
+                            Around::Case => {
+                                open.pop();
+                                continue;
+                            }
+                        },
+                        _ => {}
                     }
                 }
-                _ => {}
             }
-            begins = matches!(
-                byte,
-                b' ' | b'\t' | b'\r' | b'\n' | b';' | b'&' | b'|' | b'(' | b')'
-            );
+            _ => {
+                let (value, quoted, either) = match top {
+                    Open::Value { quoted, part } => {
+                        *part = part.next(byte);
+                        (true, *quoted, *quoted && *part == Part::Word)
+                    }
+                    _ => (false, true, false),
+                };
+                let single = value && (byte == b'\'' || marks.are(b"$'"));
+                reading.met |= single && either;
+                match byte {
+                    b'\\' => at += 1,
+                    b'`' => {
+                        let end = closes(bytes, at);
+                        // bash takes the quotes in a quoted `${x:-"…"}` for none here.
+                        let around = open.iter().rev().nth(1);
+                        let quoted =
+                            !value && !matches!(around, Some(Open::Value { quoted: true, .. }));
+                        if running.is_none() {
+                            runs.push(Run {
+                                from: (at + 1).min(end),
+                                to: end,
+                                within: Within::Backticks { quoted },
+                            });
+                        }
+                        at = end;
+                    }
+                    b'"' if value => open.push(Open::Quotes),
+                    b'"' => closed = true,
+                    b'}' if value => closed = true,
+                    b'\'' | b'$' if single => {
+                        if !(either && reading.plain) {
+                            at = past_quote(source, at) - 1;
+                        }
+                    }
+                    b'$' | b'<' | b'>' if marks.run(!value) => {
+                        running.get_or_insert((open.len(), marks.inside()));
+                        at = marks.end(2) - 1;
+                        open.push(if marks.bytes[1] == b'{' {
+                            Open::commands(Around::Curly)
+                        } else {
+                            opened(at, Around::Round)
+                        });
+                    }
+                    b'$' if marks.are(b"${") => {
+                        at = marks.end(2) - 1;
+                        open.push(Open::Value {
+                            quoted,
+                            part: Part::First,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if closed {
+            let last = open.pop();
+            let Some(top) = open.last_mut() else {
+                return at;
+            };
+            // Behind a group of commands another may begin. Any other bracket is a part
+            // of the word that it stands in.
+            if let Open::Commands(_, next, Begun::Nothing) = top
+                && next.ends()
+            {
+                *next = Next::Command;
+            }
+            if let Some((_, from)) = running.filter(|(around, _)| *around == open.len()) {
+                let within = match last {
+                    Some(Open::Commands(Around::Curly, ..)) => Within::Curly,
+                    _ => Within::Round,
+                };
+                runs.push(Run {
+                    from,
+                    to: at + usize::from(within == Within::Round),
+                    within,
+                });
+                running = None;
+            }
         }
         at += 1;
     }
     bytes.len()
 }
 
-/// How many square brackets behind a name and `${` are open on a line, as in
-/// `a[1<<2]=x`: what stands in them is arithmetic, and `<<` moves bits there.
-#[derive(Default)]
-struct Subscripts {
-    /// Those of a name. A blank ends them: `a[b <<EOF` is a word and a here-document.
-    names: usize,
-    /// Those of `${…}`, and the `${` itself.
-    values: usize,
+/// Where the quote is over that begins at `at`: `'…'`, or `$'…'`, in which a backslash
+/// keeps a quote from closing.
+fn past_quote(source: &str, at: usize) -> usize {
+    let bytes = source.as_bytes();
+    if bytes[at] == b'$' {
+        return ansi_quote(source, Marks::at(bytes, at).end(2) - 1).1;
+    }
+    bytes[at + 1..]
+        .iter()
+        .position(|byte| *byte == b'\'')
+        .map_or(bytes.len(), |end| at + end + 2)
 }
+
+/// How many square brackets behind a name are open on a line, as in `a[1<<2]=x`: what
+/// stands in them is arithmetic, and `<<` moves bits there. A blank ends them:
+/// `a[b <<EOF` is a word and a here-document.
+#[derive(Default)]
+struct Subscripts(usize);
 
 impl Subscripts {
     /// Reads one character outside quotes. A `[` that begins a word is the program of
     /// that name.
     fn read(&mut self, bytes: &[u8], at: usize, begins: bool) {
         match bytes[at] {
-            b'[' if self.values > 0 => self.values += 1,
-            b'[' if !begins => self.names += 1,
-            b'{' if at > 0 && bytes[at - 1] == b'$' => self.values += 1,
-            b']' if self.names > 0 => self.names -= 1,
-            b']' | b'}' => self.values = self.values.saturating_sub(1),
-            b' ' | b'\t' => self.names = 0,
-            b'\n' => *self = Self::default(),
+            b'[' if !begins => self.0 += 1,
+            b']' => self.0 = self.0.saturating_sub(1),
+            b' ' | b'\t' | b'\n' => self.0 = 0,
             _ => {}
         }
     }
 
-    fn are_open(&self) -> bool {
-        self.names + self.values > 0
+    const fn are_open(&self) -> bool {
+        self.0 > 0
     }
 }
 
-/// What stands in the text at `$(`, `<(`, `>(` or a backtick: the text inside it, which
-/// the shell would run, and where it is over. Of arithmetic, `$((…))`, the text inside
-/// keeps the first bracket as well: two say what it is.
-fn inside<'a>(source: &'a str, at: usize, lines: &mut Lines<'a>) -> (Run, usize) {
+/// What stands in the text at `$(`, `${ `, `<(`, `>(` or a backtick: the text inside it,
+/// which the shell would run, and where it is over. Of arithmetic, `$((…))`, the text
+/// inside keeps the first bracket as well: two say what it is. `quoted` says whether it
+/// stands in double quotes, with no bracket between the two.
+fn inside<'a>(
+    source: &'a str,
+    at: usize,
+    quoted: bool,
+    lines: &mut Lines<'a>,
+    reading: &mut Reading,
+) -> (Run, usize) {
     let bytes = source.as_bytes();
     let past = |end: usize| (end + 1).min(bytes.len());
     if bytes[at] == b'`' {
@@ -380,42 +788,106 @@ fn inside<'a>(source: &'a str, at: usize, lines: &mut Lines<'a>) -> (Run, usize)
         let run = Run {
             from: (at + 1).min(end),
             to: end,
-            brackets: false,
+            within: Within::Backticks { quoted },
         };
         return (run, past(end));
     }
     let marks = Marks::at(bytes, at);
-    let from = marks.end(2);
-    let after = past(closing(source, from, lines));
-    let run = Run {
-        from: from - usize::from(marks.bytes[2] == b'('),
-        to: after,
-        brackets: true,
+    let first = match marks.bytes {
+        [_, b'{', _] => Around::Curly,
+        [_, _, b'('] => Around::Arithmetic,
+        _ => Around::Round,
     };
-    (run, after)
+    let within = match first {
+        Around::Curly => Within::Curly,
+        _ => Within::Round,
+    };
+    let first = Open::commands(first);
+    let end = closing(source, marks.end(2), first, lines, reading, &mut Vec::new());
+    let run = Run {
+        from: marks.inside().min(end),
+        to: match within {
+            Within::Round => past(end),
+            _ => end,
+        },
+        within,
+    };
+    (run, past(end))
+}
+
+/// Where the reading of a command line stands among its commands, as far as that says
+/// which of its words are the shell's own.
+struct Place {
+    next: Next,
+    /// How many round brackets are open in a `[[ … ]]`, where one has begun. In a shell
+    /// that has none, commands stand behind its marks, and so they are read as such.
+    test: Option<usize>,
+}
+
+impl Place {
+    /// Reads a word as it is written, and says whether it is one of the shell's own that a
+    /// command may stand behind.
+    fn word(&mut self, written: &str) -> bool {
+        let ends = match written {
+            "]]" => self.test.take().is_some(),
+            "esac" => self.next == Next::Pattern,
+            _ => false,
+        };
+        if ends {
+            self.next = Next::Command;
+            return true;
+        }
+        let own = self.next.begins() && (leads(written) || written == "coproc");
+        self.next = self.next.behind(written, &mut Reading::default());
+        if self.next == Next::Test {
+            (self.next, self.test) = (Next::Argument, Some(0));
+        }
+        own
+    }
+
+    /// Reads one character of a mark.
+    fn mark(&mut self, byte: u8) {
+        match (byte, &mut self.test) {
+            (b'(', Some(open)) => *open += 1,
+            (b')', Some(open)) if *open > 0 => *open -= 1,
+            (b')' | b';', test) => *test = None,
+            _ => {}
+        }
+        self.next = match (byte, self.next) {
+            (b'(', Next::Pattern) => Next::Patterns,
+            // A `;` ends all, also a `case` that is none.
+            (b')' | b';', _) => Next::Command,
+            (b'<' | b'>', next) if next.ends() => Next::Argument,
+            (b'(', next) if next.ends() => Next::Command,
+            (b'\n' | b'&' | b'|', next) => next.past_mark(byte),
+            (_, next) => next,
+        };
+    }
 }
 
 /// Reads a command line into its pieces, and says whether a quote or a backslash at
 /// its end was left open. `brackets` says that it is the text of a `$(…)`.
-fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
+fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Piece>, bool) {
     let bytes = source.as_bytes();
     let (mut pieces, mut open) = (Vec::new(), false);
     let mut word: Option<Word> = None;
+    let mut place = Place {
+        next: Next::Command,
+        test: None,
+    };
     let mut at = 0;
     // Ends the word that is being read, if there is one.
-    fn end(source: &str, word: &mut Option<Word>, at: usize, pieces: &mut Vec<Piece>) {
+    let end = |word: &mut Option<Word>, at: usize, place: &mut Place, pieces: &mut Vec<Piece>| {
         if let Some(mut word) = word.take() {
             word.to = at;
-            // A curly bracket that stands alone opens or closes a group of calls.
-            let written = source[word.from..at].trim_end_matches("\\\n");
-            let alone = matches!(written, "{" | "}");
-            pieces.push(if alone {
-                Piece::Break
-            } else {
-                Piece::Word(word)
+            let written = source[word.from..at].replace("\\\n", "");
+            pieces.push(match (place.word(&written), written.as_str()) {
+                (true, "{" | "}") => Piece::Break,
+                (true, _) => Piece::Own(word),
+                (false, _) => Piece::Word(word),
             });
         }
-    }
+    };
     // What stands in the text from `$(`, `<(`, `>(` or a backtick to where it closes:
     // it is kept as it is written, and what is inside is noted as a text that the shell
     // would run.
@@ -423,14 +895,43 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
         source: &'a str,
         word: &mut Word,
         at: usize,
+        quoted: bool,
         lines: &mut Lines<'a>,
+        reading: &mut Reading,
     ) -> usize {
-        let (text, after) = inside(source, at, lines);
+        let (text, after) = inside(source, at, quoted, lines, reading);
         word.computed = true;
         word.run.push(text);
         word.text.push_str(&source[at..after]);
         after
     }
+    // A `$` that begins no text to run and no quote: `${…}` is kept as it is written, up
+    // to where it closes. Where none closes, the `$` is a character, and what stands
+    // behind it is read as if it stood outside: a shell runs nothing of such a text, and
+    // the writer may have meant another end. `closed` is false from then on, so that a
+    // text with many of them is not gone through once for each.
+    let mut closed = true;
+    let mut value =
+        |word: &mut Word, at: usize, quoted: bool, lines: &mut Lines<'a>, reading: &mut Reading| {
+            word.computed = true;
+            let marks = Marks::at(bytes, at);
+            if closed && marks.are(b"${") {
+                let mut runs = Vec::new();
+                let first = Open::Value {
+                    quoted,
+                    part: Part::First,
+                };
+                let end = closing(source, marks.end(2), first, lines, reading, &mut runs);
+                closed = end < bytes.len();
+                if closed {
+                    word.run.append(&mut runs);
+                    word.text.push_str(&source[at..=end]);
+                    return end + 1;
+                }
+            }
+            word.text.push('$');
+            at + 1
+        };
     let mut lines = Lines::of(source);
     // The here-documents whose lines are still to come, and what says that `<<` begins
     // none: how many brackets of arithmetic are open, and those behind a name.
@@ -447,11 +948,12 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
         subscripts.read(bytes, at, word.is_none());
         match character {
             ' ' | '\t' | '\r' => {
-                end(source, &mut word, at, &mut pieces);
+                end(&mut word, at, &mut place, &mut pieces);
                 at += 1;
             }
             '\n' => {
-                end(source, &mut word, at, &mut pieces);
+                end(&mut word, at, &mut place, &mut pieces);
+                place.mark(b'\n');
                 pieces.push(Piece::Join(Join::Line));
                 at = lines.past(&mut begun, at + 1, brackets, |here, from, to| {
                     pieces.push(Piece::Lines(here, from, to));
@@ -465,7 +967,7 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                 pieces.push(Piece::Comment);
             }
             '&' | '|' | ';' | '(' | ')' => {
-                end(source, &mut word, at, &mut pieces);
+                end(&mut word, at, &mut place, &mut pieces);
                 let marks = Marks::at(bytes, at);
                 match character {
                     '(' if arithmetic > 0 || marks.are(b"((") => arithmetic += 1,
@@ -481,6 +983,9 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                     [b';', ..] => (Piece::Join(Join::End), 1),
                     _ => (Piece::Break, 1),
                 };
+                for byte in &marks.bytes[..width] {
+                    place.mark(*byte);
+                }
                 pieces.push(piece);
                 at = marks.end(width);
             }
@@ -491,7 +996,7 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                     from: at,
                     ..Word::default()
                 });
-                at = substitution(source, word, at, &mut lines);
+                at = substitution(source, word, at, false, &mut lines, reading);
             }
             '<' | '>' => {
                 // Digits that stand directly before it say which stream it leads, and
@@ -505,8 +1010,9 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                 if number {
                     word = None;
                 } else {
-                    end(source, &mut word, at, &mut pieces);
+                    end(&mut word, at, &mut place, &mut pieces);
                 }
+                place.mark(bytes[at]);
                 let marks = Marks::at(bytes, at);
                 if marks.are(b"<<<") {
                     pieces.push(Piece::Input);
@@ -578,15 +1084,13 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                                     at += 2;
                                 }
                                 '\\' if bytes.get(at + 1) == Some(&b'\n') => at += 2,
-                                '`' => at = substitution(source, word, at, &mut lines),
-                                '$' if Marks::at(bytes, at).are(b"$(") => {
-                                    at = substitution(source, word, at, &mut lines)
+                                '`' => {
+                                    at = substitution(source, word, at, true, &mut lines, reading)
                                 }
-                                '$' => {
-                                    word.computed = true;
-                                    word.text.push('$');
-                                    at += 1;
+                                '$' if Marks::at(bytes, at).run(true) => {
+                                    at = substitution(source, word, at, true, &mut lines, reading)
                                 }
+                                '$' => at = value(word, at, true, &mut lines, reading),
                                 inside => {
                                     word.text.push(inside);
                                     at += inside.len_utf8();
@@ -594,9 +1098,9 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                             }
                         }
                     }
-                    '`' => at = substitution(source, word, at, &mut lines),
-                    '$' if Marks::at(bytes, at).are(b"$(") => {
-                        at = substitution(source, word, at, &mut lines)
+                    '`' => at = substitution(source, word, at, false, &mut lines, reading),
+                    '$' if Marks::at(bytes, at).run(false) => {
+                        at = substitution(source, word, at, false, &mut lines, reading)
                     }
                     // `$'…'` and `$"…"` are quotes, and their `$` is no part of the
                     // word. A shell that does not know them has another word there.
@@ -610,7 +1114,8 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
                         word.computed = true;
                         at += 1;
                     }
-                    '$' | '*' | '?' | '[' | '{' | '}' => {
+                    '$' => at = value(word, at, false, &mut lines, reading),
+                    '*' | '?' | '[' | '{' | '}' => {
                         word.computed = true;
                         word.text.push(character);
                         at += 1;
@@ -635,7 +1140,7 @@ fn pieces(source: &str, brackets: bool) -> (Vec<Piece>, bool) {
             }
         }
     }
-    end(source, &mut word, at.min(bytes.len()), &mut pieces);
+    end(&mut word, at.min(bytes.len()), &mut place, &mut pieces);
     (pieces, open)
 }
 
@@ -664,7 +1169,8 @@ const NO_PROGRAM: [&str; 8] = [
     "for", "case", "select", "function", "fi", "done", "esac", "in",
 ];
 
-/// A call that was found: its words, and where it stands in its text.
+/// A call that was found: its words, and the text that it is.
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Call {
     words: Vec<String>,
     text: String,
@@ -702,7 +1208,7 @@ impl Call {
 
 /// The plain calls of a command line, or why it is more than plain calls.
 fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
-    let (pieces, open) = pieces(source, false);
+    let (pieces, open) = pieces(source, false, &mut Reading::default());
     if open {
         return Err("a quote is left open".to_owned());
     }
@@ -744,6 +1250,12 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
                 words.push(word);
                 needs_call = false;
             }
+            Piece::Own(word) => {
+                return Err(format!(
+                    "`{}` is a word of the shell, and no program",
+                    word.text
+                ));
+            }
             Piece::Join(Join::Line) if words.is_empty() => {}
             Piece::Join(join) => {
                 if words.is_empty() && (join == Join::Both || needs_call) {
@@ -774,8 +1286,13 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
     Ok(calls)
 }
 
-/// How deep texts that run inside one another are looked into.
+/// How deep texts that run inside one another are looked into. What stands deeper fails
+/// the function: a rule that refuses must not take it for a text without a call.
 const DEEPEST: u32 = 8;
+
+/// How many programs that run a command may stand before one, as in `sudo env nice ls`.
+/// They are words of one text, and each is a call of its own with all words behind it.
+const MOST_BEFORE: u32 = 16;
 
 /// The shells that run a text given after `-c`.
 const SHELLS: [&str; 7] = ["sh", "bash", "zsh", "dash", "ksh", "fish", "ash"];
@@ -865,6 +1382,9 @@ const RUNNERS: [Runner; 15] = [
 
 /// `ssh`: after its options the host stands, and then a command line of the host.
 const SSH: Runner = runner("ssh", "BbcDEeFIiJLlmOopQRSWw", &[], 1);
+
+/// `trap`: after its options a command line stands, and then when it is run.
+const TRAP: Runner = runner("trap", "", &[], 0);
 
 /// An option that a program was given.
 struct Opt<'a> {
@@ -959,19 +1479,62 @@ impl<'a> Head<'a> {
 /// What `shell.seen` has found so far.
 struct Seen<'w> {
     calls: Vec<Call>,
-    /// The inputs of calls that the text writes: the lines of each here-document and
-    /// the word behind each `<<<`, with how deep each stands.
-    inputs: Vec<(String, u32)>,
+    /// How many words the calls have. All of them are held to the length of one list,
+    /// since each program before a command is a call with all the words behind it.
+    words: usize,
+    /// The inputs of calls that the text writes, with how deep each stands.
+    inputs: Vec<(Input, u32)>,
     /// Whether a call may run its input as a command line.
     runs_input: bool,
+    /// The calls found so far, once the inputs are read: one that an input has again is
+    /// not given again.
+    found: Option<HashSet<Call>>,
+    reading: Reading,
     work: &'w mut Work,
+}
+
+/// What a call may get as its input.
+enum Input {
+    /// The lines of a here-document, or the word behind `<<<`.
+    Text(String),
+    /// What `echo` writes, with the words behind its name.
+    Echo(Vec<Word>),
+    /// What `printf` writes.
+    Printf(Vec<Word>),
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self::Text(String::new())
+    }
+}
+
+impl Input {
+    /// The texts of which one is the input.
+    fn texts(self, work: &mut Work) -> Fallible<Vec<String>> {
+        match self {
+            Self::Text(text) => Ok(vec![text]),
+            Self::Echo(words) => Ok(said::echo(&words)),
+            Self::Printf(words) => said::printf(&words, work),
+        }
+    }
+}
+
+/// Fails where a text stands too deep to be looked into.
+fn looked_into(depth: u32) -> Fallible<()> {
+    if depth <= DEEPEST {
+        return Ok(());
+    }
+    let message = format!("the text runs texts inside one another over {DEEPEST} deep");
+    Err(Failure::new(FailureCode::Limit, message))
 }
 
 /// Every call that is written in a text, which is that of a `$(…)` where `brackets`
 /// says so.
 fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
     seen.work.through_text(source.len())?;
-    let (pieces, _) = pieces(source, brackets);
+    looked_into(depth)?;
+    let (pieces, _) = pieces(source, brackets, &mut seen.reading);
     let mut words: Vec<Word> = Vec::new();
     // Whether the next word is where a stream leads, and whether it is an input itself.
     let mut target = None;
@@ -983,13 +1546,13 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) -> 
                     seen_inside(source, &word, depth, seen)?;
                     if is_input {
                         seen.work.through_text(word.text.len())?;
-                        seen.inputs.push((word.text, depth));
+                        seen.inputs.push((Input::Text(word.text), depth));
                     }
                 } else {
                     words.push(word);
                 }
             }
-            Piece::Join(_) | Piece::Break => {
+            Piece::Join(_) | Piece::Break | Piece::Own(_) => {
                 target = None;
                 seen_call(source, &std::mem::take(&mut words), depth, seen)?;
             }
@@ -999,24 +1562,28 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) -> 
             Piece::Lines(here, from, to) => {
                 let lines = here.lines(&source[from..to]);
                 seen.work.through_text(lines.len())?;
-                if !here.quoted && depth < DEEPEST {
-                    for run in here::run_among(&lines) {
-                        seen_calls(&lines[run.from..run.to], run.brackets, depth + 1, seen)?;
+                if !here.quoted {
+                    for run in here::run_among(&lines, &mut seen.reading) {
+                        seen_run(&lines, run, depth, seen)?;
                     }
                 }
-                seen.inputs.push((lines, depth));
+                seen.inputs.push((Input::Text(lines), depth));
             }
         }
     }
     seen_call(source, &words, depth, seen)
 }
 
+/// The calls of a text inside another that the shell would run.
+fn seen_run(source: &str, run: Run, depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
+    let brackets = run.within == Within::Round;
+    seen_calls(&run.text(source), brackets, depth + 1, seen)
+}
+
 /// The calls in the texts that a word would run.
 fn seen_inside(source: &str, word: &Word, depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
-    if depth < DEEPEST {
-        for run in &word.run {
-            seen_calls(&source[run.from..run.to], run.brackets, depth + 1, seen)?;
-        }
+    for run in &word.run {
+        seen_run(source, *run, depth, seen)?;
     }
     Ok(())
 }
@@ -1026,23 +1593,44 @@ fn seen_call(source: &str, words: &[Word], depth: u32, seen: &mut Seen<'_>) -> F
     for word in words {
         seen_inside(source, word, depth, seen)?;
     }
+    seen_program(source, words, depth, 0, seen)
+}
+
+/// The call of a program, and what the program runs. What its words hold was looked into.
+/// `before` is how many programs of the same command stand before it.
+fn seen_program(
+    source: &str,
+    words: &[Word],
+    depth: u32,
+    before: u32,
+    seen: &mut Seen<'_>,
+) -> Fallible<()> {
     // What stands before the program: variables that are set, and words of the shell.
-    let before = words
+    let set = words
         .iter()
         .take_while(|word| assigns(source, word) || BEFORE_A_CALL.contains(&word.text.as_str()))
         .count();
-    let words = &words[before..];
+    let words = &words[set..];
     let Some(first) = words.first() else {
         return Ok(());
     };
     if NO_PROGRAM.contains(&first.text.as_str()) {
         return Ok(());
     }
-    seen.work.list_fits(seen.calls.len() + 1)?;
+    if before > MOST_BEFORE {
+        let message = format!("over {MOST_BEFORE} programs that run a command stand before one");
+        return Err(Failure::new(FailureCode::Limit, message));
+    }
+    seen.words += words.len();
+    seen.work.list_fits(seen.words)?;
     seen.work.count(1)?;
-    seen.calls.push(Call::of(source, words));
-    if depth >= DEEPEST {
-        return Ok(());
+    let call = Call::of(source, words);
+    let is_new = match &mut seen.found {
+        Some(found) => found.insert(call.clone()),
+        None => true,
+    };
+    if is_new {
+        seen.calls.push(call);
     }
     // A program that runs a command: the command is a call as well.
     let program = first.named();
@@ -1059,41 +1647,56 @@ fn seen_call(source: &str, words: &[Word], depth: u32, seen: &mut Seen<'_>) -> F
         if let Some(text) = option.and_then(|at| rest.get(at + 1)) {
             seen_calls(&text.text, false, depth + 1, seen)?;
         }
-    } else if program == "eval" {
-        seen_joined(rest, depth, seen)?;
-    } else if program == "ssh" {
-        // After the options and the host, the words are a command line of the host.
-        let command = Head::of(rest, &SSH).rest;
-        seen_joined(command.get(SSH.before..).unwrap_or(&[]), depth, seen)?;
-    } else if program == "find" {
-        // What stands after `-exec` and its kin, up to `;` or `+`, is a command.
-        let mut at = 0;
-        while at < rest.len() {
-            at += 1;
-            let runs = matches!(
-                rest[at - 1].text.as_str(),
-                "-exec" | "-execdir" | "-ok" | "-okdir"
-            );
-            if runs {
-                let command = &rest[at..];
-                let length = command
-                    .iter()
-                    .position(|word| matches!(word.text.as_str(), ";" | "+"))
-                    .unwrap_or(command.len());
-                seen_call(source, &command[..length], depth + 1, seen)?;
-                at += length;
+        return Ok(());
+    }
+    match program {
+        "eval" => seen_calls(&said::joined(rest), false, depth + 1, seen)?,
+        "ssh" => {
+            // After the options and the host, the words are a command line of the host.
+            let command = Head::of(rest, &SSH).rest;
+            let command = command.get(SSH.before..).unwrap_or(&[]);
+            seen_calls(&said::joined(command), false, depth + 1, seen)?;
+        }
+        "trap" => {
+            // With an option it lists what is set. Before the name of a signal, `-` stands
+            // for what the shell does by itself.
+            let head = Head::of(rest, &TRAP);
+            if let ([command, _, ..], []) = (head.rest, head.given.as_slice())
+                && command.text != "-"
+            {
+                seen_calls(&command.text, false, depth + 1, seen)?;
             }
         }
-    } else if let Some(runner) = RUNNERS.iter().find(|runner| runner.name == program) {
-        seen_command(source, runner, rest, depth, seen)?;
+        // What they write may be the input of a shell.
+        "echo" => seen.inputs.push((Input::Echo(rest.to_vec()), depth)),
+        "printf" => seen.inputs.push((Input::Printf(rest.to_vec()), depth)),
+        "find" => {
+            // What stands after `-exec` and its kin, up to `;` or `+`, is a command.
+            let mut at = 0;
+            while at < rest.len() {
+                at += 1;
+                let runs = matches!(
+                    rest[at - 1].text.as_str(),
+                    "-exec" | "-execdir" | "-ok" | "-okdir"
+                );
+                if runs {
+                    let command = &rest[at..];
+                    let length = command
+                        .iter()
+                        .position(|word| matches!(word.text.as_str(), ";" | "+"))
+                        .unwrap_or(command.len());
+                    seen_program(source, &command[..length], depth, before + 1, seen)?;
+                    at += length;
+                }
+            }
+        }
+        _ => {
+            if let Some(runner) = RUNNERS.iter().find(|runner| runner.name == program) {
+                seen_command(source, runner, rest, depth, before + 1, seen)?;
+            }
+        }
     }
     Ok(())
-}
-
-/// The calls of words that a shell is handed as one text.
-fn seen_joined(words: &[Word], depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
-    let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
-    seen_calls(&text.join(" "), false, depth + 1, seen)
 }
 
 /// The command that a program runs after its own options, and the calls that it holds.
@@ -1103,6 +1706,7 @@ fn seen_command(
     runner: &Runner,
     words: &[Word],
     depth: u32,
+    before: u32,
     seen: &mut Seen<'_>,
 ) -> Fallible<()> {
     let head = Head::of(words, runner);
@@ -1118,16 +1722,17 @@ fn seen_command(
                 text.push_str(&word.text);
             }
             seen.work.through_text(text.len())?;
-            if depth >= DEEPEST {
-                return Ok(());
-            }
-            let words: Vec<Word> = (pieces(&text, false).0.into_iter())
+            looked_into(depth + 1)?;
+            let words: Vec<Word> = (pieces(&text, false, &mut seen.reading).0.into_iter())
                 .filter_map(|piece| match piece {
-                    Piece::Word(word) => Some(word),
+                    Piece::Word(word) | Piece::Own(word) => Some(word),
                     _ => None,
                 })
                 .collect();
-            return seen_command(&text, runner, &words, depth + 1, seen);
+            for word in &words {
+                seen_inside(&text, word, depth + 1, seen)?;
+            }
+            return seen_command(&text, runner, &words, depth + 1, before, seen);
         }
         // A dash alone, which is `-i`, and variables that are set for the command stand
         // before it.
@@ -1140,9 +1745,9 @@ fn seen_command(
     let command = command.get(runner.before..).unwrap_or(&[]);
     if runner.name == "watch" && head.option("x", "exec").is_none() {
         // Without `-x`, `watch` hands its words to a shell as one text.
-        return seen_joined(command, depth, seen);
+        return seen_calls(&said::joined(command), false, depth + 1, seen);
     }
-    seen_call(source, command, depth + 1, seen)
+    seen_program(source, command, depth, before, seen)
 }
 
 /// `shell.words`: one call as its words, with the quotes and the backslashes read.
@@ -1222,32 +1827,61 @@ pub(super) fn calls(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     Ok(Value::list(list))
 }
 
-/// `shell.seen`: every call whose words are written in the text.
+/// `shell.seen`: every call whose words are written in the text. Where the shells read it
+/// in two ways, those that the second finds and the first did not come last.
 pub(super) fn seen(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
-    let mut seen = Seen {
-        calls: Vec::new(),
-        inputs: Vec::new(),
-        runs_input: false,
-        work,
-    };
-    seen_calls(text.as_str(), false, 0, &mut seen)?;
-    // Where a call may run its input, each input is a command line too. The call may be
-    // anywhere: an input goes through pipes and files.
-    let mut at = 0;
-    while seen.runs_input && at < seen.inputs.len() {
-        let (input, depth) = std::mem::take(&mut seen.inputs[at]);
-        if depth < DEEPEST {
-            seen_calls(&input, false, depth + 1, &mut seen)?;
-        }
-        at += 1;
+    let (mut calls, reading) = seen_as(text.as_str(), false, work)?;
+    if reading.met {
+        let found: HashSet<Call> = calls.iter().cloned().collect();
+        let (more, _) = seen_as(text.as_str(), true, work)?;
+        calls.extend(more.into_iter().filter(|call| !found.contains(call)));
     }
-    let calls = seen.calls;
     let mut list = Vec::with_capacity(calls.len());
     for call in calls {
         list.push(call.value(work)?);
     }
     Ok(Value::list(list))
+}
+
+/// Every call of a text in one of the two ways to read it.
+fn seen_as(text: &str, plain: bool, work: &mut Work) -> Fallible<(Vec<Call>, Reading)> {
+    let mut seen = Seen {
+        calls: Vec::new(),
+        words: 0,
+        inputs: Vec::new(),
+        runs_input: false,
+        found: None,
+        reading: Reading { plain, met: false },
+        work,
+    };
+    seen_calls(text, false, 0, &mut seen)?;
+    if !seen.runs_input {
+        return Ok((seen.calls, seen.reading));
+    }
+    // Where a call may run its input, each input is a command line too. The call may be
+    // anywhere: an input goes through pipes and files.
+    seen.found = Some(seen.calls.iter().cloned().collect());
+    // Each text once: what `echo` writes may hold an `echo` that was found already, and
+    // `printf` may write the text that it stands in.
+    let (mut read, mut written) = (HashSet::default(), 0);
+    let mut at = 0;
+    while at < seen.inputs.len() {
+        let (input, depth) = std::mem::take(&mut seen.inputs[at]);
+        let is_written = !matches!(input, Input::Text(_));
+        for text in input.texts(seen.work)? {
+            // `printf` may write more than the text has, and all of it is held to the
+            // length of one text.
+            written += if is_written { text.len() } else { 0 };
+            seen.work.text_fits(written)?;
+            if !read.contains(&text) {
+                seen_calls(&text, false, depth + 1, &mut seen)?;
+                read.insert(text);
+            }
+        }
+        at += 1;
+    }
+    Ok((seen.calls, seen.reading))
 }
 
 /// The words of a call: of the record that `shell.calls` and `shell.seen` give, or of a
@@ -1399,9 +2033,13 @@ pub(super) fn quote(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
             "the text holds the character U+0000, which no word of a command line can hold",
         ));
     }
-    // A single quote cannot stand between single quotes: those close, it is written
-    // with a backslash, and they open again.
     work.make_text(text.len() + 2 + 3 * text.matches('\'').count())?;
+    Ok(Value::text(quoted(text)))
+}
+
+/// A text as one word of a command line. A single quote cannot stand between single
+/// quotes: those close, it is written with a backslash, and they open again.
+fn quoted(text: &str) -> String {
     let kept = text.replace('\'', "'\\''");
-    Ok(Value::text(format!("'{kept}'")))
+    format!("'{kept}'")
 }
