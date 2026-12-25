@@ -1,0 +1,124 @@
+---
+title: "语法"
+weight: 10
+description: "cotl 的完整文法：行与步骤怎样结束，文本、名称和数字怎样书写，哪些写法会被拒绝。"
+---
+
+```text
+file      = [ place ] { item }
+place     = "place" ( word | text ) { "pack" text } [ "lines" name ]
+item      = use | let | function | kept | action | rule | example
+use       = "use" text "as" word
+let       = "let" word "=" value
+function  = "fn" word "(" [ param { "," param } ] ")" ( "=" body | block )
+kept      = "keep" word "=" value
+action    = "action" word "(" [ param { "," param } ] ")" block
+param     = word [ ":" type ] [ "=" value ]
+type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | text { "|" text }
+rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )
+trigger   = name [ text | number | duration ]
+modifier  = "held" duration | "every" duration
+          | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
+example   = "example" value [ "given" value ] "gives" value
+
+block     = "{" { step end } "}"
+step      = call
+          | "let" word "=" value
+          | "set" word { "[" value "]" | "." word } ( "=" | "+=" ) value
+          | "if" value block { "else" "if" value block } [ "else" block ]
+          | "for" word "in" value [ "where" value ] [ "take" value ] block
+          | "while" value block
+          | "wait" value
+          | "wait" "until" value "up" "to" value [ "else" ( block | "pass" ) ]
+          | "defer" block
+          | "return" value | "stop" | "break" | "continue" | "fail" value
+call      = name [ value ] { word "=" value } [ "retry" value [ "wait" value ] ] [ each ]
+            [ "as" word ] [ "else" ( block | "pass" ) ]
+each      = "each" word "in" value [ "where" value ] [ "take" value ]
+            [ ( "concurrent" | "parallel" ) value ]
+end       = line-end | ";"
+
+body      = { "let" word "=" value end } value
+value     = "if" value "then" value "else" value | or
+or        = and { "or" and }
+and       = not { "and" not }
+not       = "not" not | test
+test      = default [ compare default ]
+compare   = "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not" "in" | "starts" | "ends" | "matches"
+default   = sum { "??" sum }
+sum       = product { ( "+" | "-" ) product }
+product   = unary { ( "*" | "/" | "%" ) unary }
+unary     = [ "-" ] piece
+piece     = atom { "." word | "[" value "]" }
+atom      = name
+          | name "(" [ argument { "," argument } ] ")"
+          | text | ftext | pattern | number | duration | "true" | "false" | "none"
+          | "[" [ value { "," value } ] "]"
+          | "[" value "for" word "in" value [ "where" value ] [ "take" value ] "]"
+          | "{" [ field { "," field } ] "}"
+          | "{" "(" value ")" ":" value "for" word "in" value [ "where" value ] [ "take" value ] "}"
+          | ( "any" | "all" | "count" | "first" ) word "in" default [ "where" value ]
+          | "(" body ")"
+argument  = [ word "=" ] ( value | word "=>" value )
+field     = ( word | text | "(" value ")" ) ":" value
+name      = word { "." word }
+word      = ( letter | "_" ) { letter | digit | "_" }
+letter    = "a" … "z" | "A" … "Z"
+digit     = "0" … "9"
+number    = digit { digit } [ "." digit { digit } ]
+duration  = number ( "ms" | "s" | "m" | "h" | "d" )
+text      = '"' characters '"' | "'" characters "'"
+ftext     = "f" '"' characters '"'
+pattern   = "re" text
+```
+
+## 行与换行
+
+- **换行与语句边界。** 步骤、顶层声明项以及值表达式前导的 `let` 绑定，均在语法结构首次完整的行尾或显式分号 `;` 处结束。因此，值表达式在以下情形会自动跨行延续：行尾停在二元运算符、逗号或需要后续成分的关键字之后（即表达式尚未完整）；位于圆括号、方括号或花括号内部（括号内换行视为普通空白）；或者下一行以必须接左操作数的中缀运算符开头——包括 `+`、`*`、`/`、`%`、`??`、`and`、`or` 以及除 `not in` 之外的比较运算符（任何步骤、顶层声明或独立值表达式都不会以这些符号打头）。反之，以 `-` 或 `not` 开头的新行一律视为新语句，因为值表达式本身可以由二者作为一元前缀起始。带点的名称必须写在同一行内：点号之后的词与点号同行，点号也与它前面的成分同行，中间可以有空白，也可以没有。因此，以点号结尾的行意味着名称没有写完，解析器在点号处报错，并把下一行当作独立的一行来解析；在括号内部，名称各部分之间的换行同样视为普通空白。换到下一行书写的 `else` 仍归属上一行的步骤；动作调用若在后续行以命名参数（标识符加同一行上的 `=`，中间可有或无空格）、`retry`、`each` 或 `as` 开头，也自动视为同一调用的续行。以 `for` 开头的行始终解析为独立的循环步骤，正因如此，动作调用上的逐元素批量子句专门采用独立关键字 `each`。代码块末尾最后一个语句后的分隔符 `end` 可以省略。注释以 `#` 起始直至行尾。行以换行符结束，换行符之前可以有一个回车符。在引号字符串之外，其后不跟换行符的回车符属于语法错误，其 `fix` 为换行符：编辑器会在此处显示换行，而语言并不把它当作行尾。
+
+## 文本与模式
+
+- **双引号字符串** 仅解析 `\"`、`\\`、`\n`、`\t` 与 `\u{HEX}` 五种转义序列，不支持其他转义。
+- **单引号字符串** 为原样字面字符串，不解析反斜杠转义，且内部不能包含单引号。若单引号字符串的内容完全由字面 `\n` 或 `\t` 组成（如 `'\n'`），检查器会报 `raw_escape` 警告并附带改用双引号的 `hint`；包含更多字符的长字符串则不告警，以便直接书写正则表达式、其他语言代码片段或 Windows 路径。
+- **插值字符串（`f"..."`）** 由前缀字母 `f` 紧贴双引号字符串构成，支持与普通双引号字符串相同的转义序列，并将 `{VALUE}` 展开为表达式对应的文本形式；字面花括号写作 `{{` 与 `}}`。花括号内部按完整值表达式语法解析，可自由嵌套单双引号字符串。若花括号内求值结果为列表、记录或 `none`，运行时将报错失败（需序列化复合结构时应显式调用 `json.text`）。
+- **正则字面量（`re"..."` / `re'...'`）** 由前缀 `re` 紧贴单引号或双引号字符串构成。引号内文本按原样交给正则引擎，仅用反斜杠保护紧随其后的引号字符：`\"` 不会提前闭合 `re"…"`，`\'` 也不会提前闭合单引号正则，二者在正则引擎中均还原为对应引号字符本身。由于合法正则表达式不可能以孤立反斜杠结尾，这一规则不会损失任何表达能力。
+- **多行字符串。** 普通单双引号字符串与 `f"..."` 插值字符串均允许直接跨越多行，行尾换行符按源码原样保留；正则字面量则必须在起始行内闭合。未闭合的字符串或正则字面量在起始引号处报 `syntax` 错误。
+- **单词与引号之间须留空格。** 只有 `f`（后接双引号）与 `re` 可以紧贴引号，其他单词紧贴引号时一律报 `syntax`。语言自身的关键字紧贴引号只可能是漏了空格，因此附带补一个空格的 `fix`，如 `then"a"` 改为 `then "a"`。其余单词有两种可能：调用动作时漏了空格，或者误用了其他语言的字符串前缀。因此 `b"hello"` 与 `r"\d+"` 没有 `fix`，由 `hint` 列出两种改法：补一个空格，或者改用单引号与 `re`。`f'…'` 也没有 `fix`，由 `hint` 提示改用双引号。这样，日后的版本若让新的前缀像 `f` 一样紧贴引号，不会影响任何已有文件。
+
+## 名称与数字
+
+- **标识符名称** 仅允许使用大小写英文字母 `a`–`z`、十进制数字与下划线 `_`，不允许其他字符——这避免了视觉近似的同形异义字符混淆，且日后若有需要可无损放宽而不会破坏既有文件。字符串字面量与注释内部可包含任意 Unicode 字符。
+- **数值与时长。** 数值一律按十进制书写：不含小数点的为 64 位有符号整数 `int`，含小数点的为 64 位浮点数 `num`。时长字面量由数值紧贴单位后缀（`ms`、`s`、`m`、`h`、`d`）构成。
+
+## 保留字
+
+- **全局保留字（绝不可用作标识符）：** `and`、`or`、`not`、`in`、`if`、`then`、`else`、`for`、`where`、`let`、`as`、`when`、`gives`、`starts`、`ends`、`matches`、`true`、`false`、`none` 与 `retry`。但紧跟在点号 `.` 之后的任何词都视为字段名（如 `event.as`）。
+- **上下文关键字（按语法位置识别）。** 语法中的其余词汇仅在对应语法槽位充当关键字，在其他位置均可正常用作标识符（例如参数可命名为 `to`、`set` 或 `on`，宿主事实可命名为 `mode`）。有三处上下文边界由以下消歧规则固定：第一，在步骤起始位置，`set`、`wait`、`while`、`return`、`stop`、`break`、`continue`、`fail` 与 `defer` 固定识别为语言内置步骤关键字，因此同名的自定义动作无法在步骤中直接调用；不过文件仍可定义这些名称的动作供快捷键绑定或命令行调用，若同一文件内出现了以该词开头的步骤，则按语言关键字解析并触发 `step_word` 警告。第二，在动作调用的参数列表之后，若出现 `each` 后跟标识符与 `in`，则固定识别为该调用的逐元素批量子句（即使另起一行也会续接到上一行的调用上；由于 `in` 是全局保留字，不存在其他语法结构会以此打头）。第三，在值表达式起始位置，若 `any`、`all`、`count` 或 `first` 后紧跟标识符与 `in`，则固定识别为列表检索表达式。
+
+## 被拒绝的写法与修复建议
+
+下列来自其他语言的写法在读取文件时就会报错，错误信息会说明 cotl 中的写法。
+
+| 其他语言的写法 | cotl 的写法 | 错误码 | `--fix` 能否改正 |
+|---|---|---|---|
+| `&&`、`\|\|`、`!x` | `and`、`or`、`not x` | `syntax` | 能 |
+| `null`、`nil`、`None`、`undefined` | `none` | `no_fact` | 能 |
+| `True`、`False` | `true`、`false` | `no_fact` | 能 |
+| `def f(x)`、`function f(x)` | `fn f(x)` | `syntax` | 能 |
+| `{a = 1}` | `{a: 1}` | `syntax` | 能 |
+| `n += 1` | `set n += 1` | `syntax` | 能 |
+| `x = 1` | `let x = 1`、`set x = 1` | `syntax` | 否 |
+| `c ? a : b` | `if c then a else b` | `syntax` | 否 |
+| `xs.len()` | `len(xs)` | `no_function` | 否 |
+| `"n: " + 1` | `f"n: {1}"` | `bad_kind` | 否 |
+| `0x1f` | `31` | `syntax` | 否 |
+| `wait 5` | `wait 5s` | `bad_kind` | 否 |
+| `try { }` | `else { }`、`defer { }` | `syntax` | 否 |
+| `throw "x"`、`raise "x"` | `fail "x"` | `syntax` | 否 |
+| `import "x"` | `use "x.cotl" as x` | `syntax` | 否 |
+| `let r = proc.read ["ls"]` | `proc.read ["ls"] as r` | `no_fact` | 否 |
+| `proc.run "ls -l"` | `proc.run ["ls", "-l"]` | `bad_arguments` | 否 |
+| `["sh", "-c", f"rm {t}"]` | `["sh", "-c", "rm \"$1\"", "sh", t]` | `shell_placeholder` | 否 |
+
+- **外来语法报错与机械自动修复（`fix` / `hint`）。** 解析器遇到不符合上述语法的文本时，必须以 `syntax` 错误拒绝加载。若用户误写了其他主流语言表达同类语义的关键字或符号，诊断项必须直接附带可机械替换的 `fix`：`&&` 改为 `and`，`||` 改为 `or`，`!` 改为 `not`，`null` 与 `nil` 改为 `none`，`elif` 改为 `else if`，`True` 与 `False` 改为 `true` 与 `false`，`def` 与 `function` 改为 `fn`。遇到 `try`、`catch` 与 `finally` 时，附带提示改用步骤后 `else` 与 `defer` 的 `hint`。遇到漏写前置 `set` 的增量赋值 `NAME += VALUE`（含带下标或字段路径的左值，如 `counts[k] += 1`），附带补上 `set` 的 `fix`（即 `set counts[k] += 1`）；遇到其他复合赋值运算符（如 `n -= 1`），附带展开为完整赋值的 `fix`（即 `set n = n - 1`）。动作调用中若将 `retry` 写在了 `each` 或 `as` 之后，或将 `each` 写在了 `as` 之后，附带调整为标准语序的 `fix`。在动作调用的 `each` 槽位误写 `for`（包括另起一行书写但后接 `concurrent`、`parallel` 或 `as` 从而能明确归属上一行调用的情形），附带将 `for` 改为 `each` 的 `fix`；若某行 `for` 既缺少 `{` 代码块，又没有上述后续标记，则存在“漏写 `{` 的独立循环”与“上一行调用的批量子句”两种可能，诊断 `hint` 会同时列出这两种改法。在列表推导、记录推导、列表检索、`for` 循环及调用的 `each` 子句中将过滤条件 `where` 误写为 `if` 时，附带改为 `where` 的 `fix`。记录字面量中将动态计算键写成单元素方括号 `{[k]: v}` 时，附带改为圆括号 `{(k): v}` 的 `fix`。键只可能是计算得出、却漏写了圆括号时，同样附带补上圆括号的 `fix`：由多个单词组成的键 `{p.id: v}`，取元素 `{p[0]: v}`，函数调用 `{lower(p): v}`，带内插的文本 `{f"a{k}": v}`，以及在记录推导中直接写 `for` 所绑定的名称 `{k: v for k in xs}`。记录推导中其他不带圆括号的键一律拒绝，因为它对每个元素都是同一个字段名；这时 `hint` 同时给出两种可能的本意，即补上圆括号的 `{(name): v for x in xs}`，与由记录组成的列表 `[{name: v} for x in xs]`。链式大小比较（如 `0 <= x < 10`）当两侧均为大小比较运算符且中间项为简单标识符、标识符上的字段/下标路径或数字字面量时，附带展开为 `0 <= x and x < 10` 的 `fix`；其他复杂中间表达式则仅给出 `hint`（因为直接展开会导致含计算开销的中间表达式被求值两次）。将 `??` 与算术运算符 `+`、`-`、`*`、`/`、`%` 无括号混写时直接拒绝，并在 `hint` 中同时展示两种加括号方式——例如 `a + b ?? c` 存在两种优先级理解，其中 `(a + b) ?? c` 会在 `b` 缺失时悄无声息地把 `a` 一并丢弃（值前的一元负号 `-` 不受此限）。无参动作调用误带空括号 `name()` 时，附带删去空括号的 `fix`。动作调用在首个位置参数之后继续传入未写参数名的位置参数时，只要能根据动作签名确定目标形参（文件自定义动作取按序下一个形参，能力包动作取唯一尚未传入的必填形参），即附带补全参数名前缀的 `fix`。规则修饰符误写在 `when` 之后时，附带移至 `when` 之前的 `fix`（语法强制单一固定顺序）。列表、记录、函数实参列表或声明形参列表在闭合括号前留有尾随逗号时，同样拒绝并附带删去尾逗号的 `fix`。单独写 `return` 而不带值时，附带改为 `return none` 的 `fix`：它只结束当前动作；不得改为 `stop`，因为 `stop` 结束的是整次运行。在内置函数需要 `x => VALUE` 的位置直接写函数名时，附带写成调用形式的 `fix`，内置函数、文件自定义函数和 `use` 引入的函数都是如此：`by=len` 改为 `by=x => len(x)`，`by=lib.rank` 改为 `by=x => lib.rank(x)`。
+- **双引号普通字符串内疑似漏写 `f` 的花括号：** 若普通双引号字符串内含形如 `"{cwd}"` 的合法标识符花括号，检查器会发出 `plain_braces` 警告，附带在引号前补上 `f` 的 `fix`。

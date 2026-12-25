@@ -1,0 +1,53 @@
+---
+title: "Releases"
+linkTitle: "Releases"
+weight: 50
+description: "What changed in cotl, version by version."
+---
+
+cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
+
+## 0.1.0-alpha.21
+
+25 December 2026.
+
+### Changed
+
+- **The elements of a list are checked before a run.** `let cmd = ["echo", [1, 2]]` and then `proc.run cmd` is an error when the file is read. It failed at the step before.
+- **`shell.seen` fails with `limit`** for a text with more than 8 texts inside one another that a shell runs. It passed over the calls that lay deeper.
+
+### Mended
+
+- `shell.seen` finds more of the calls that a text holds: those behind `"${x%'"'}"` and behind the `)` of a `case`, those in backticks within backticks, what `echo` and `printf` write where the text calls a shell, and what `trap` runs later. A rule that refuses `git push -f` let these through.
+
+## 0.1.0-alpha.16
+
+25 December 2026.
+
+### Changed
+
+- **`--dry` is now `--dry-run`,** for `cotl run` and `cotl serve`. The tool refuses the old name.
+- **More is refused before a run.** `cotl check` follows the kinds of values through names, functions, loops, facts and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`. A file with such a mistake was loaded before, and failed when it came to that line.
+
+### New in the language
+
+- `words`, a type for a list of texts. As the last parameter of an action it takes every word that is left on the command line, also those that begin with a dash.
+- `{(key): value for x in xs}` builds a record from a list.
+- `floor`, `ceil`, `pow`, `pad` and `shell.quote`; `digits` and `whole` for `text`, and a base for `int`.
+- Every parameter of a built-in function but a first one that must be given may be given by its name: `replace(t, old="-", new="+")`.
+- `event_name` says which event set off a rule that names several.
+
+### New in the hosts
+
+- `proc.run` takes `from`, `errors_to`, `inherit_env`, and `output="keep"` with `errors="keep"`.
+- `proc.write` writes to a program that was started with `input_open=true`, and `proc.lines` takes `idle`.
+- `script.tool`, and `follow` for `file.stat`.
+- `cotl serve --dry-run` takes `--assume`.
+
+### Mended
+
+- `shell.seen` finds the calls behind a here-document.
+
+## 0.1.0-alpha.1
+
+21 December 2026. The first public version: the language, `cotl run`, `cotl serve`, `cotl check`, `cotl fmt`, `cotl effects`, `cotl try`, `cotl lsp`, and support for Neovim, VS Code, Zed, Vim and Emacs.

@@ -1,0 +1,41 @@
+---
+title: "Embed cotl in your program"
+linkTitle: "Embedding"
+weight: 40
+description: "How a host declares what a file may read, do and hear, and the two ways to give your own program scripts and rules."
+---
+
+The language has no input or output of its own. The program that runs a file, its **host**, says what the file may read, do and hear, and it says so as data:
+
+1. **A pack** lists facts that a file reads, actions that it uses, and events that set off its rules. Each has a type, and each action says what it touches: `starts`, `writes`, `reads`, `removes` and so on.
+2. **A place** says which packs and names a file gets, which level of the language applies, whether runs outlast a restart, and how much work a run may do.
+
+Because both are data, one `cotl` checks, lays out, dry-runs and lists the effects of files for every host, and serves an editor for them. The form of both is on [Pack and place format](../reference/packs.md).
+
+## Beside your program, in any language
+
+Write a pack for the events and actions of your program, and start `cotl serve --pack pack.json rules.cotl -- your-program`. The two exchange one JSON object on each line; [`cotl serve`](../reference/serve.md#the-protocol) has the messages. Your users then have:
+
+- `cotl check --pack pack.json` and `cotl lsp --pack pack.json`, which know the names and types of your pack;
+- `cotl effects` and `cotl try`, to see what a rule may do and what it would do;
+- runs that outlast a restart, with `--state`.
+
+This way needs no Rust, and a rule that fails cannot take your program down.
+
+## Inside a Rust program
+
+`cotl-core` reads a file, checks it and works it out. It has no dependencies, uses no `unsafe`, and does nothing on its own: each action of a run is handed to your code, which does it and gives back the result.
+
+1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`.
+2. Make a `Host` of them, and read a file with `cotl_core::load`.
+3. Compute a value with `loaded.compute`, list the effects with `loaded.effects`, or go through a run step by step with `run.go`.
+
+The playground of this site is such a program, built for WebAssembly. The Rust interface may change with each release of `0.x`, so name one commit in your manifest.
+
+## Hosts today
+
+| Host | Runs | Level |
+|---|---|---|
+| [`cotl run`](../reference/run.md) | Scripts and tasks | 3 |
+| [`cotl serve`](../reference/serve.md) | Rules for clocks and for events of a program | 2 |
+| [cotty](https://nowa.im/cotty/) | Conditions of keys and a person's actions, in a terminal | 1 and 2 |

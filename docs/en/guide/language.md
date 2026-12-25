@@ -1,0 +1,232 @@
+---
+title: "cotl on one page"
+linkTitle: "cotl on one page"
+weight: 10
+description: "The complete cotl language reference on a single page, written for both engineers and coding agents—every example is checked by cotl check."
+---
+
+This page is the whole of the language. The names of facts, actions, and events are not on it: they come from the program that runs a file, the host. [`cotl run`](scripts.md) and [`cotl serve`](rules.md) are the two built-in hosts of the `cotl` tool, and `cotl describe place run` lists every name mounted at a place.
+
+`cotl check FILE` reads a file and says what is wrong in it, with the line, a code, and often a mechanical fix. `cotl check --fix FILE` puts the fixes of errors into the file; `cotl fmt FILE` writes a file in the single canonical layout of the language.
+
+A file holds actions, functions, named values, kept values, rules, and examples, and may import other files with `use`. Comments begin with `#`.
+
+Reserved words (usable only as field names, as in `event.as` or `{if: 1}`):
+`and`, `or`, `not`, `in`, `if`, `then`, `else`, `for`, `where`, `let`, `as`, `when`, `gives`, `starts`, `ends`, `matches`, `true`, `false`, `none`, `retry`.
+
+## Two sorts of thing
+
+- A **value** is computed and changes nothing: `folder`, `len(xs) > 2`, `lower(name)`. Functions and parameterized facts are called with parentheses: `f(a, b)`.
+- A **step** acts through an action, written like a command without parentheses or commas: `file.copy from=a to=b`.
+
+A value never uses an action, and a step never stands inside a value. Run the step first, bind its result with `as name`, and use `name` in subsequent values.
+
+## Values
+
+```text
+"a text, with \n \t \" \\ \u{1F600}"     'raw text: no backslash escapes'
+f"a text with {name} and {len(xs) + 1} inside"     # {{ and }} write literal braces
+re"^git\s+push"                                    # RE2 pattern for matches and re.*
+12   0.5   true   false   none   200ms   30s   10m   2h   1d
+[1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
+a + b   a - b   a * b   a / b   a % b      # + also joins two texts or two lists; / gives a num
+a == b   a != b   a < b   a <= b   a > b   a >= b
+a and b   a or b   not a                   # `a or b` evaluates to a when a holds, else b
+x in xs   x not in xs                      # list membership, record key, or substring
+t starts "ab"   t ends ".rs"   words starts ["git", "push"]
+t matches "*.env"                          # glob: * within a segment, ** across /, ? one char
+t matches re"\bgh\s+pr"                    # regular expression match anywhere in t
+a ?? b                                     # b when a is none or fails with not_there / bad_input
+if c then a else b
+
+any x in xs where cond      all x in xs where cond      count x in xs where cond
+first x in xs where cond                   # fails with not_there when empty
+[expr for x in xs where cond take n]
+{(key): expr for x in xs where cond}        # a record, with a field for each
+```
+
+```cotl
+example 7 / 2 gives 3.5
+example int(7 / 2) gives 3
+example -1 % 5 gives 4
+example "ab" + "c" gives "abc"
+example [1] + [2] gives [1, 2]
+example 90m + 30m gives 2h
+example 2h / 30m gives 4.0
+example "src/a.rs" matches "src/*.rs" gives true
+example "src/x/a.rs" matches "src/**" gives true
+example "git push -f" matches re"\bpush\b" gives true
+example "" or "none given" gives "none given"
+example 1 == 1.0 gives true
+example "10" == 10 gives false
+example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
+example count x in [1, 2, 3] where x > 1 gives 2
+example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
+```
+
+### Failure codes and `??`
+
+```text
+not_there     missing field, index, element, or file; none passed where a value is required
+bad_input     invalid number, malformed JSON, or invalid RFC 3339 timestamp
+wrong_kind    incompatible runtime value kind
+out_of_range  division by zero or integer overflow
+refused       refused by the host
+limit         evaluation unit, call, or size limit exceeded
+```
+
+`a ?? b` evaluates to `b` when `a` is `none` or fails with `not_there` or `bad_input`, and propagates every other error (`wrong_kind`, `out_of_range`, `limit`).
+
+```cotl
+example {a: 1}.b ?? 0 gives 0
+example int("x") ?? -1 gives -1
+example (none ?? 2) + 1 gives 3
+example json.parse("{") ?? {} gives {}
+```
+
+### Inline lambdas for built-in higher-order functions
+
+Functions are not first-class values, so call graphs stay static. Built-in collection and regex functions accept inline `x => VALUE` projections directly at the call site:
+
+```cotl
+example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
+example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
+```
+
+## Built-in functions
+
+```text
+len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
+round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
+lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+pad(t, width, left?)
+slice(x, from, to?)
+min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+keys(r)  values(r)  merge(r, with)  entries(r)  group(list, by)
+path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  path.normal(p)
+path.ancestors(p)  path.within(p, root)  path.relative(p, root)
+shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
+shell.quote(t)
+json.parse(t)  json.text(x, indent?)
+re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
+time.parse(t)  time.text(time)
+```
+
+A parameter marked `?` may be left out. Every parameter may be given by its name, except a first one that must be given: `sort(xs, down=true)`, `replace(t, old="-", new="+")`.
+
+```cotl
+example entries({a: 1}) gives [{key: "a", value: 1}]
+example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
+example path.stem("a/b.tar.gz") gives "b.tar"
+example path.ext("a/b.tar.gz") gives "gz"
+example text(2.5, digits=2) gives "2.50"
+example text(7, whole=3) gives "007"
+example text(255, 16) gives "ff"
+example pad("ab", 4) + "|" gives "ab  |"
+example floor(-2.5) gives -3
+example pow(2, 10) gives 1024
+example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
+example re.find("v12", re"v(\d+)").groups gives ["12"]
+```
+
+## Steps, retries, cleanup, and batching
+
+```text
+ACTION [VALUE] [NAME=VALUE ...] [retry N [wait 2s]] [each NAME in LIST ...] [as NAME] [else { STEPS } | else pass]
+let NAME = VALUE
+set NAME = VALUE   |   set NAME += VALUE   |   set NAME[KEY] = VALUE   |   set NAME.FIELD = VALUE
+if VALUE { } else if VALUE { } else { }
+for NAME in VALUE [where VALUE] [take N] { }
+while VALUE { }                             # Level 3 only
+wait 10s
+wait until VALUE up to 5m [else { STEPS } | else pass]
+defer { STEPS }                             # LIFO cleanup when leaving the enclosing block
+return VALUE   |   stop   |   fail "why"
+```
+
+```cotl
+action main(tries: int = 2) {
+  proc.read ["git", "status", "--porcelain"] as changes
+  if changes != "" { fail "commit the changes first" }
+  file.temp dir=true as scratch
+  defer { out.print f"{scratch} goes with the run" }
+  proc.run ["make", "build"] folder=script.dir
+    retry tries wait 10s
+    else {
+      out.error f"the build failed: {failed.code}: {failed.message}"
+      fail failed
+    }
+  proc.read ["git", "describe", "--tags"] as tag else pass
+  out.print f"built {tag ?? "without a tag"}"
+}
+```
+
+Batching across elements supports `concurrent N` (cooperative I/O turns inside one run) and `parallel N` (isolated runs across CPU cores):
+
+```cotl
+action main(files: list) {
+  proc.run ["gzip", "-k", f] each f in files where f ends ".log" parallel 4
+  proc.read ["wc", "-l", f] each f in files concurrent 8 as counts
+  out.print f"{len(counts)} files counted"
+}
+```
+
+## File items, examples, and rules
+
+```text
+place serve lines NAME
+use "lib/git.cotl" as git
+let NAME = VALUE
+fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
+keep NAME = VALUE
+action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
+on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
+on EVENT [when VALUE] => VALUE
+```
+
+A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
+
+```cotl
+# Counts word frequencies in pure computation.
+fn counts(t) {
+  let seen = {}
+  for w in split(lower(t)) {
+    set seen[w] = (seen[w] ?? 0) + 1
+  }
+  return seen
+}
+example counts("a b a") gives {a: 2, b: 1}
+```
+
+Action and rule examples verify control-flow traces without executing external commands:
+
+```cotl
+place serve lines door
+
+keep opened = 0
+
+on door held 5m when event.state == "open" {
+  set opened += 1
+  proc.run ["notify-send", f"the door is open: {opened} times now"]
+}
+example {event: {state: "open"}, opened: 2} gives ["proc.run"]
+example {event: {state: "closed"}} gives []
+```
+
+## Mechanical fixes for habits from other languages
+
+`cotl check --fix` automatically repairs foreign syntax habits:
+
+```text
+&&  ||  !            ->  and  or  not
+null  nil            ->  none
+True  False          ->  true  false
+elif                 ->  else if
+def  function        ->  fn
+n += 1               ->  set n += 1
+t.split(",")         ->  split(t, ",")
+[x for x in xs if c] ->  [x for x in xs where c]
+"{name}"             ->  f"{name}"   (warning)
+```

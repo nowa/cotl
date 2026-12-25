@@ -1,0 +1,181 @@
+---
+title: "cotl serve"
+weight: 130
+description: "How a host of rules reads events from a program, answers them and keeps its state."
+---
+
+## The command line
+
+`cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE …]] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]`
+
+| Option | Does |
+|---|---|
+| `--lines NAME` | Takes the source as a plain source, whose lines are events of this name. |
+| `--pack FILE` | Takes the source as one that speaks the protocol and gives the pack of this file. |
+| `--state FOLDER` | Makes the place keep, with what it keeps in this folder. |
+| `--place FILE` | Takes the place from a file, with the packs of this host. It may have less than the place `serve` and nothing more, but that its level may be 3 and that it may leave out `units` and `calls`. |
+| `--trace` | Prints each call on the standard error before it is done, as `cotl run --trace` does, and each rule when a run of it begins: `FILE:LINE:` and its head. |
+| `--json` | Writes what the host says on the standard error as lines of JSON, each with `kind`. |
+| `--dry-run` | Works every run out and uses no action, as `cotl run --dry-run` does. Each call and each answer is printed on the standard output. An `--assume NAME=VALUE` says what an action or a fact of the place or of the source gives, as with `cotl run`. |
+
+- A program after `--` needs `--lines` or `--pack`, and each of the two needs a program. Otherwise nothing is done, and the status is 2. The first line of a file may say either in place of the option, and the file of a place in place of `--place`, as [The files](#the-files) have it.
+- With no `--`, the host serves the clock's events alone. Where no rule of the files names one of them either, nothing could set a rule off: nothing is done, and the status is 2.
+- An option stands before the files or after them, and before `--`: what follows `--` is the source's.
+- The program is started as an element of a command of [`proc.run`](standard-packs.md#the-pack-proc) is: by its name, found on `PATH`, with each argument as it is.
+
+With `--json`, each thing that the host says on the standard error is an object of JSON on one line:
+
+| `kind` | Its fields | What it says |
+|---|---|---|
+| `finding` | Those of `cotl check --json` | An error of a file. The host does not start. |
+| `host` | `message`, and `file` and `line` where it is of a rule | Something of the host itself: why it did not start, what it passed over or refused, what it could not write. |
+| `rule` | `file`, `line`, `rule` | With `--trace`: a run of the rule begins. With `goes_on` as `true`, a run that waited goes on. |
+| `call` | `file`, `line`, `call` | With `--trace`: a call, before it is done. |
+| `run` | `file`, `line`, `event`, `ended`, `code`, `message`, `errors` | A run that ended as failed and a condition that failed, with `ended` as `failed`, and with `errors` where the step that failed kept those of its program. A run that waited and is let go, with `ended` as `let go` and no `code`. `event` is what the source calls the event, where it does. |
+
+What a rule writes with `out.error`, and what a program that it starts writes on its standard error, is not the host's, and stays as it is written.
+
+## The files
+
+- Each file is read as every file of the language, at the place below. Where one has an error, each finding is written as `cotl check` writes it, nothing is started, and the status is 2.
+- The order of the files is that of their names, whatever the order of the command line: the name of a file is the last part of its path, and of two files with one name the path as it was written decides. A file that is named twice is read once.
+- A file may hold actions, functions and `let`s beside its rules, and may use other files, as a script does. The host starts no action by itself.
+- A file may say its place in its first line, as every [file that says its place](files.md#a-file-that-says-its-place) does: `place serve`, or `place "FILE"` for the file of a place as `--place FILE` gives one, and after it `pack "FILE"` for the pack that the source gives or `lines NAME` for the name of its lines. The host takes from the lines of its files what the command line leaves out: where `hooks.cotl` begins with `place serve pack "hooks.json"`, the command `cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080` is whole.
+- The files of one host are read at one place, so what the line of one file says holds for the others. A line that says otherwise than the command line or than the line of another of the files, that names `run` or a place that this host does not have, that names more than one source, or that names a file which cannot be taken as a place or as a pack, is `not_here` at that part of the line: the finding is written as `cotl check` writes it, nothing is started, and the status is 2. So it is with a line that names a source where no program stands after `--`, which the host says in a line of its own.
+
+## The place
+
+```json
+{"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+ "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
+ "limits": {"text": 67108864, "list": 1000000}}
+```
+
+- The packs are those of [`cotl run`](run.md#the-place), and `clock` with its two events. The standard input is not mounted, nor `script.fail`: a rule fails with `fail`.
+- The time of day of `clock.at` is of the zone of the system. On a day whose clock passes over that time, the event comes at the time that the system puts in its place.
+- A time is shown in the zone of the system as well: its fields, and its text, as `2026-12-02T09:00:00+08:00`. What is worked out, by an example and by `cotl try`, shows a time in UTC, so that it is the same on every machine.
+- What a rule asks the clock for is looked at before anything is started: `clock.tick` a duration of more than nothing, and `clock.at` a time of day as `"08:30"`. Another value is an error of the file, and the status is 2. The first event of `clock.tick` comes one such duration after the host began.
+- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started.
+- With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
+- With `--state`, `keeps` is true.
+- `script.path` and `script.dir` are of the file in which the rule stands.
+- At this place the uses of a call with `parallel` take turns in the run: a place that sets `units` or `calls` counts them in the one run.
+
+## The source
+
+- The host starts the source after the files are read, as `proc.start` starts a program: in a process group of its own, with a pipe to its standard input and one from its standard output. Its standard error is the host's.
+- A plain source's standard input is closed.
+- The host says of a line that it passes over, and of an event that it refuses, once in a minute for each kind of such a thing: a source that writes many of them does not fill the standard error.
+- When the source's output ends, the host takes no more of its events. Each run that goes on has its turns until it ends or waits, and so has each run that waits its turn by the `mode` of its rule. Then the host ends: a run that waits for a time stays written down where the place keeps ([State](#state)), and is ended as stopped otherwise, with its deferred steps.
+- When the output of a source that speaks the protocol has ended, a call of it that a run waits for fails with `refused`, and so does each call that is made after. Its input stays open until the host ends: what the rules answer to its last events is written still.
+- When the host ends, it closes the source's input, and after 5 s sends TERM to the source's process group, and KILL after 5 s more to what still runs. What the source has not read yet of what the host wrote is written first, for as long as the source reads, and until TERM is sent at the latest. What the source writes until then is read and let go, so that a source which writes on its way out is not held by a pipe that is full. A plain source has no input that could be closed: where a signal ends the host, it is sent TERM at once.
+
+## A plain source
+
+- A line is the bytes up to a line feed, without it and without a carriage return before it. The last line needs no line feed.
+- A line that is a JSON object is the fields of the event. Any other line is the event `{line: TEXT}`.
+- A line that is not UTF-8, or that is longer than a text of the place may be, is no event, and the host says so.
+
+## The protocol
+
+Each line is one JSON object in UTF-8 with a field `kind`, a text. A reader ignores a field that it does not know. A line of a kind that it does not know, and a line that is no such object, is passed over, and the host says so.
+
+From the source:
+
+| `kind` | Fields | Meaning |
+|---|---|---|
+| `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. |
+| `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
+| `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
+| `failed` | `call`, `code`, `message`, `final` | The call failed: a code, a message, and whether the same call would fail again. |
+
+From the host:
+
+| `kind` | Fields | Meaning |
+|---|---|---|
+| `watches` | `watches` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. |
+| `answer` | `event`, `answer`, `with` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. |
+| `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+
+- The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
+- The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
+- A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text.
+- An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
+- A source that ends an event before its answer came need say nothing. The host's answer is then passed over by the source.
+- The watches are numbered from 1, in the order in which the rules name them: that of the files and of the lines. Two rules ask an event for the same where the two values are equal.
+- An event that names a watch which the host did not write, or a watch of another event, counts for its other watches, and the host says so. An event that takes an answer and says no `event` sets its rules off and cannot be answered, and the host says so. A line `event` whose `event` is neither a text nor a whole number is passed over.
+- A time in a line of the host is written in UTC, whatever the zone of the system: a line is the same on every machine.
+- The host does not hold what the source says to the schemas of its pack: the fields of an event, and what a call gives. A value of another type than the pack says fails where a rule uses it: in a `when`, which then does not hold, or in a step.
+- In `failed`, the code is `failed` where none is written, and the message is empty where none is. The failure is the one that a `fail` makes of such a record: without `final`, it is final where its code says so, and a record of which `fail` makes no failure, as one with the code `limit`, fails the call with `wrong_kind`.
+- A `done` or a `failed` whose call no run waits for is passed over. The host says so where it never made that call.
+- The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Past that the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
+- While the host ends at a signal it goes on reading the lines of the source, for what they say of calls: a deferred step may use an action of the source. An event that comes then is refused, and is answered with nothing where it takes an answer.
+
+## Events and rules
+
+- The host takes the events in the order in which their lines came, and looks at each when it comes: for each rule that names one of the event's watches, in the order of the files and of the lines, it works out the `when`, and sets the rule off by its `mode`.
+- A `when` that fails does not hold. The host says so, once for each rule and each code of failure in a minute.
+- An event of the clock is looked at as an event of a source is. One whose time passed while the host did not run, or while it did a turn, is not made up for. Once the source's output has ended, the clock sets nothing off either.
+- With `restart`, of several events that come before the run that is being ended has ended, the last has the next run.
+- A rule that names one event twice, with the same value asked, is set off by it once.
+- **The answer** of an event that takes one is written when it is known: with `combine` a list, when a rule gave the answer that stands first in the list, or when every run that the event set off has ended; with `"first"`, when the first rule in the order of the files and the lines that answers has answered and every rule before it has ended; and at the event's `within` whatever came. An answer that comes after that is dropped.
+- Of several rules that give the answer which is written, the first in the order of the files and the lines counts, among those that have given it by then. So with a list, a rule that gives the answer which stands first in it is not held back by a rule before it that takes longer.
+- A run has answered when it has ended, with its deferred steps.
+- A rule that is not set off because of its `mode`, and one that waits in a `queue` past the time of the event, has answered nothing. With `restart`, a run that is ended for the next event has answered nothing, and so has an event whose turn another event took.
+- A run that an event set off goes on after the answer was written. Its steps are not ended by the event's time.
+
+## The run
+
+- A run does its steps as a run of [`cotl run`](run.md#the-run-and-its-end) does: the same actions with the same failures, the same end of a program at its `within`, and the same end of what `proc.start` began.
+- A program that a run began with `proc.start` without `stay` is ended when that run ends, as at the end of a script, and not when the host ends. With `stay` it is ended neither with the run nor with the host.
+- A program that the host was to end and that the system keeps it from ending runs on, as [a program that the host cannot end](run.md#the-run-and-its-end) does: a `proc.stop` of it fails with `refused`, and the end of its run waits for it no longer than is said there. As soon as the host finds that such a program runs on, it says a line for it on its standard error, `cotl serve: NAME, process NUMBER runs on: the system does not let this host signal it`. The status of the host stays that of its own end, as it does where a run has failed: a host that stays has no run whose 0 would hide the program.
+- A run that ends as failed, and a condition that failed, is one line on the standard error: `FILE:LINE: failed: CODE: MESSAGE`. With `--json` it is `{"kind": "run", "file": …, "line": …, "event": …, "ended": "failed", "code": …, "message": …}`. Where the failure is that of a step with `errors="keep"` and there were errors, they are written before that line, as [`cotl run`](run.md#the-run-and-its-end) writes them. With `--json` they are the field `errors` of the object instead, at most their last 64 KiB, so that each line stays one of JSON.
+- `out.print` writes on the host's standard output, and `out.error` on its standard error. A program that a run starts has no standard input unless `input`, `from` or `input_open=true` gives it one.
+- Where what reads the host's standard output has gone, the host ends as at a signal, and its status is 128 and the number of PIPE, as `cotl run` has it.
+- A call of an action of the source waits for its `done` or `failed`. Where the run is ended before, the call is awaited no longer, and what the source says of it later is passed over.
+- With `--dry-run`, a run is worked out as `cotl run --dry-run` works one out. Each call is printed on the standard output as a line of `--trace` is, and gives `none`, or what an `--assume` says for its action; a call of an action whose `gives` is `false` fails, as every use of one does. A fact is read as in a run, or is what an `--assume` says for it. No time is waited: a `wait` has passed, a `wait until` is at its limit, a `held` has held, and the steps of an `every` are done once. A call of an action of the source is printed as any other, and is not said to the source.
+- With `--dry-run`, the answer to an event is printed on the standard output, as the line that a host which does its runs writes to the source. The source is told that nothing was answered, once the answer is known: it waits for nothing, and does what it does where no rule answers.
+
+## State
+
+- The folder of `--state` is made where it is not there, for the user alone. It holds a file `cotl-state` of one line, `cotl state 0`, which says the form of the folder, and which the host holds locked for as long as it runs. One host uses a folder at a time: a second one that is given the same folder ends with status 2.
+- A folder that holds other things and no `cotl-state` is none of a host's: nothing is written there, and the status is 2. An empty folder becomes a host's.
+- For each file the host writes there its kept values and its runs that wait, as a [place that keeps](packs.md#places) does, within the [limit](limits.md) for one file. Beside `cotl-state` stands one file for each file of cotl of which something is kept, named by the SHA-256 of the path under which that file is known. Toward the limit, each kept value that was set counts as its name and the bytes of its JSON, and each run that waits as the bytes of its JSON.
+- What is written is the host's own form, with a number for the form. It holds every value that a run can make, each as the kind that it is: a duration that was kept is a duration when it is read again. A host that does not read the form of a folder, or one of its files, ends with status 2, and changes nothing there.
+- What a run set of its kept values is in the folder before any run uses an action, before the host says an answer to its source, and before the host waits for anything. So the order of a `set` and a call in the text is their order for a host that is killed between the two: a rule that sets and then calls has kept by the time it calls, and one that calls and then sets has called by the time it keeps. And an answer is never ahead of what stands behind it: a source that has read an answer finds, with the host that is started next, what the rule had set when it gave that answer.
+- Between two of those the host writes the folder once, for all that was set. It takes the lines that its source wrote a few at a time, 64 at most, does the turns that they set off, writes the folder, and then says the answers, in the order in which they were given. So a rule that sets and answers is written once for the events that came together, and a rule that uses an action after each `set` is written at each. How many lines are taken together is the host's own, and nothing may count on it. A host that is killed before that writing has lost what the rules set for those lines, and has answered none of them: for the source, these are events without an answer.
+- A run is written down when it begins to wait for a time and for nothing else: in a `wait`, in a `wait until`, in the `held` or the `every` of its rule, and between two tries of a call with `retry` and `wait`. It is written once for each such wait: a `wait until` that looks again is not written anew.
+- What is written of a run is: the rule by its line and column; each use of an action of a file that the run is inside, with the names of the text and their values, and what is open in it by the line and column of each step; and what the run has counted. A column counts the bytes of its line, from 1. With it stand the SHA-256 of the text of the rule's file and of each file that it uses, and the time of the system at which the wait ends.
+- A run is written into the file of state of its rule's file, with the kept values of that file: what the run set there and where it waits are written as one. A run that would pass the limit fails with `limit` at the step where it would have waited.
+- A run is not written down where it waits for more than a time: for a program, for an action, for a stream, or with uses side by side. Nor is a run that is being ended, nor one for which the host holds something that ends with the run: a program that the run started with `proc.start`, or a file that `file.temp` made. Such a run ends with its host.
+- A run that goes on after its wait is written down no longer, and the folder says so before anything is done for the run. A host that is killed after that has lost the run, and does none of its steps a second time. What a run only computed and set between two waits is written with the second wait, or not at all.
+- Two files of the folder are not written as one. The files of the command line are written first, in their order, and then the files that they use. So a run is written before the kept values of a file that it uses: a host that is killed between the two has the run at its new wait, and has lost what an action of the used file set on the way there.
+- When the host starts, it takes up the runs that are written for its files. A run whose file, or a file that it uses, has another hash, and a run that the host cannot make again from the text, is let go: none of its deferred steps is done, and the host says so on the standard error, with the line of the rule. A run that is taken up waits on. Its wait ends at the time that was written, and at once where that time has passed. A `wait until` and a `held` look at once at what they wait for, and then have what is left of their limit. With `--trace` the host says of each run that it takes up.
+- A run that was taken up is a run of its rule for the `mode`. What it gives answers no event: the event that set it off was of the host before.
+- When the host ends, at a signal or with its source, a run that is written down is not ended. It stays written, none of its deferred steps is done, and the next host takes it up. The events that waited their turn behind it by the `mode` of its rule are let go: a host takes up runs, and no events.
+- A file of the folder is written as a whole beside the one that is there, made sure of on the disk, and then put in its place. The one that is there is whole whenever the host or the machine ends.
+- Where the folder cannot be written, the host says so once, goes on with what it keeps in memory, and writes when it next can.
+- With `--dry-run`, the host reads the folder and writes nothing. It makes no folder, and one that is not there keeps nothing. It takes the folder from no host, so a host that runs may use it at the same time, and it takes up no run that waits there. What a run sets is there for the runs after it, until the host ends.
+
+## The end and the status
+
+| Status | When |
+|---|---|
+| 0 | The source's output ended and the source ended with status 0, or still ran after its 5 s and was ended by the host; or a signal asked the host to end, and it ended as below. |
+| 1 | The source ended with another status, or by a signal that the host did not send. |
+| 2 | Nothing was done: a file has an error, the command line does not fit, nothing could set a rule off, the source could not be started, or its `hello` was not as it must be. |
+| 128 and the signal's number | A second signal ended the host before its runs and its source had ended. |
+
+- At the signals INT, TERM and HUP the host takes no more events, ends each run as [`cotl run`](run.md#the-run-and-its-end) ends one at a signal, with the same time for the deferred steps, ends the source, and ends. A run that is written down where it waits is not ended: it stays so ([State](#state)). At a second signal it ends at once: the deferred steps that were left are not done, and the status is 128 and the number of that signal, as `cotl run` has it.
+- How a run ended is no part of the status.
+
+## The tool
+
+- `cotl check`, `cotl effects` and `cotl try` with `--place serve` read at the place above. `--lines NAME` and `--pack FILE` add the pack of a source, as they do for `cotl serve`. A file whose first line says the same, as `place serve lines journal`, is read so without the options.
+- `cotl describe place serve` prints the place and what it mounts, as it does for `run`.
+- `cotl guide serve` prints the page of this host: a topic of the guide beside `language`, `run` and `moving`. `cotl guide` without a topic has it after the page of `run`. Each block of cotl of the page is one that `cotl check` accepts at this place, with the source that the block names, and the tests check each. What the page shows of `cotl try` is what the tool prints, and a test holds that as well.
+- With `--lines NAME` and the file of a place, the three read at that place as `cotl serve --place FILE --lines NAME` does. So they do with one `--pack FILE` and the file of a place that mounts other packs than that one: at that place as `cotl serve --place FILE --pack FILE` takes it. The file of a place that mounts that pack alone is a place of its own, with that pack.
+- The examples of a rule, the effects of a rule and `cotl try` with `--event JSON` are those of [the tool](cli.md): the JSON is the record `event`.
+- The three read a file at the place as `--state` makes it, with `keeps`: whether a host is given a folder is a matter of its start, and none of the file.
+- An example and `cotl try` are given a kept value under its name, as they are given a fact; one that is not given is what its `keep` says. `cotl try` prints each kept value that the run would set, as it then is: `keeps NAME = VALUE`, and with `--json` a line of the kind `keeps` with `name` and `value`. A kept value that the condition of the rule read stands among what the condition read, `read NAME = VALUE`, as a fact does.

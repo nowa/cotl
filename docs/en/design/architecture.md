@@ -1,0 +1,52 @@
+---
+title: "Compiler and virtual machine"
+linkTitle: "Engine"
+weight: 30
+description: "How cotl-core parses once into a flat IR, infers static kinds, runs 20-byte register bytecode alongside a reference interpreter, and serializes waiting continuations."
+---
+
+`cotl` is implemented across six clean Rust crates (`cotl-core`, `cotl-std`, `cotl-run`, `cotl-lsp`, `cotl-made`, and `cotl`), plus `cotl-wasm` for the browser playground. Everything in `cotl-core` and `cotl-lsp` forbids `unsafe` and performs zero I/O.
+
+## One reading, five projections
+
+Every file is parsed once by a hand-written recursive-descent reader (bounded to nesting depth `64` and file size `1 MiB`) into a flat executable intermediate representation (**Form**). Name resolution against mounted JSON packs, cycle detection across `fn`/`action`/`use` graphs, level validation (`1`, `2`, or `3`), and fixed-point static kind inference (`int`, `bool`, `num`, or dynamic `Value`) happen once while constructing that Form.
+
+All five tools project directly from the exact same Form so no two subcommands can ever interpret a symbol differently:
+
+1. **`cotl check`** & inline **`example`** verification;
+2. **`cotl effects`** linear-time static side-effect upper-bound analysis;
+3. **`cotl try`** & **`--dry-run --assume`** zero-side-effect trace simulation;
+4. **`cotl lsp`** semantic tokens, hover types, references, and cross-file rename;
+5. **The 20-byte register VM (`Engine`)** and **the tree-walking `Reference` interpreter**.
+
+## Fixed-width 20-byte register instructions and unboxed slots
+
+Each pure expression (`let`, `fn`, parameter defaults) and each non-waiting step compiles into a contiguous **Row** of 20-byte instructions (an opcode plus four 32-bit operand slots).
+
+- **Two register files:** Values statically inferred as `int` or `bool` execute directly in an unboxed `i64` register array with overflow checking; all other values occupy 16-byte `Value` slots (`text`, `list`, and `record` share heap storage via cycle-free reference counting with copy-on-write in-place `set` optimization when `strong_count == 1`).
+- **Heap-allocated continuations (`Run`):** A `Row` never blocks. Whenever an action reaches a host call or a timer `wait`, the VM yields a pure data structure holding active lexical bindings and block/loop cursors—consuming zero native C/Rust call stack frames.
+- **Deterministic source-level unit accounting:** Evaluation units are defined on the [source grammar](../reference/limits.md), never on internal VM opcodes. Even when the bytecode compiler fuses or elides instructions, `Owed units` charge the exact grammar cost at branch, call, and host boundaries—guaranteeing identical `limit` behavior across versions and matching the `Reference` interpreter to the unit.
+
+## Dual-engine differential fuzzing (`Engine ≡ Reference`)
+
+Beside the register VM sits `reference`, a concise AST/Form evaluator written to mirror the prose specification line for line. Under debug builds and coverage-guided differential fuzzing:
+
+1. Every generated or mutated program runs on both `Engine` and `Reference`.
+2. Both must produce the exact same value or failure code, query host facts and actions in the exact same sequence, and count the exact same evaluation units.
+3. On 6 of 7 microbenchmarks with full integer overflow checks and unit accounting enabled, the safe-Rust register VM outperforms the faster of CPython 3.14 and Lua 5.4 by **7% to 27%**.
+
+## Text-anchored continuation persistence (`keeps`)
+
+When a Level 2 host with `--state FOLDER` suspends a run at `wait`, `wait until`, `held`, `every`, or a retry delay, `Run::written` exports a JSON record in terms of **source text coordinates** `(line, column, variable bindings, file SHA-256)`—never internal bytecode offsets. After a daemon upgrade or machine reboot, `Loaded::resume` verifies file hashes and reconstructs the exact waiting continuation even if internal VM opcodes changed between releases.
+
+## Crate map
+
+| Crate | Role | `unsafe` | External deps |
+|---|---|---|---|
+| `cotl-core` | Lexer, parser, diagnostics & mechanical fixes, `cotl fmt` layout, Form IR, kind inference, `effects`, `examples`, 20-byte VM, `Reference` interpreter | Forbidden (`0`) | `0` |
+| `cotl-std` | Standard JSON packs (`clock`, `env`, `file`) and read-only fact providers | Forbidden (`0`) | `0` |
+| `cotl-lsp` | Transport-independent Language Server Protocol state machine | Forbidden (`0`) | `0` |
+| `cotl-run` | `cotl run` (Level 3) and `cotl serve` (Level 2) hosts, process groups, signal multiplexing, `--state` persistence | 1 Unix `sys` module | `libc` |
+| `cotl-made` | Grammar-driven program generator for property tests and differential fuzzing | Forbidden (`0`) | `0` |
+| `cotl-wasm` | Safe buffered WebAssembly linear-memory bridge powering `cotl.dev` | `0` unsafe blocks | `0` |
+| `cotl` | Unified CLI binary (`run`, `serve`, `check`, `fmt`, `effects`, `try`, `describe`, `guide`, `lsp`) | Forbidden (`0`) | via `cotl-run` |

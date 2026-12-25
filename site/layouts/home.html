@@ -48,7 +48,7 @@
             <span class="btn-disc-icon" aria-hidden="true">▶</span>
             <span>{{ if $zh }}打开 Playground{{ else }}Open Playground{{ end }}</span>
           </a>
-          <a class="btn-pill" href="{{ ("docs/language/" | relLangURL) }}">
+          <a class="btn-pill" href="{{ ("guide/language/" | relLangURL) }}">
             {{ if $zh }}1 页语法{{ else }}1-Page Spec{{ end }}
           </a>
         </div>
@@ -128,13 +128,13 @@
     <header class="frame-head">
       <h2 class="tone-h2" id="usecases-heading">
         {{ if $zh }}
-          一套语法，按场景分三级放开能力。<span class="tone-muted">从纳秒级应用内嵌到日常主力脚本。</span>
+          一套语法，按场景分三级放开能力。<span class="tone-muted">从应用中的一个条件到日常脚本。</span>
         {{ else }}
-          One syntax, unlocked across three levels. <span class="tone-muted">From nanosecond app hooks to CLI scripts.</span>
+          One syntax, unlocked across three levels. <span class="tone-muted">From a condition in an application to everyday scripts.</span>
         {{ end }}
       </h2>
 
-      <a class="arrow-link" href="{{ ("learn/levels/" | relLangURL) }}">
+      <a class="arrow-link" href="{{ ("design/levels/" | relLangURL) }}">
         {{ if $zh }}三级能力详解 →{{ else }}Explore the 3 levels →{{ end }}
       </a>
     </header>
@@ -242,7 +242,7 @@ action thumbnails(folder = "photos", width: int = 800) {
           How can you see every side effect before it runs? <span class="tone-muted">Three language-level guarantees.</span>
         {{ end }}
       </h2>
-      <a class="arrow-link" href="{{ ("why/" | relLangURL) }}">{{ if $zh }}10,000+ 样本实测 →{{ else }}10,000+ repo study →{{ end }}</a>
+      <a class="arrow-link" href="{{ ("design/" | relLangURL) }}">{{ if $zh }}10,000+ 样本实测 →{{ else }}10,000+ repo study →{{ end }}</a>
     </header>
 
     <div class="pillars-grid">

@@ -1,0 +1,105 @@
+---
+title: "Pack and place format"
+weight: 90
+description: "The JSON with which a host declares its facts, actions, events and places."
+---
+
+## Packs
+
+A pack is a JSON object. It says what a host has, and nothing of how the host does it.
+
+```json
+{
+  "pack": "guard",
+  "version": 1,
+  "facts": [
+    {"name": "branch", "type": {"type": "string"}, "description": "The branch of the folder the agent works in."}
+  ],
+  "actions": [
+    {"name": "log.add", "description": "Adds a line to the log.", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "tool.use", "description": "An agent is about to use a tool.", "within": 0.05,
+     "fields": {"type": "object", "properties": {"tool": {"type": "string"}, "command": {"type": "string"}}},
+     "answers": [
+       {"name": "deny", "main": "text",
+        "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+       {"name": "allow"}
+     ],
+     "combine": ["deny", "allow"]}
+  ]
+}
+```
+
+| Of | Field | Meaning |
+|---|---|---|
+| A pack | `pack`, `version` | Its name, a word, and a number that the host raises when an entry changes its meaning. |
+| A fact | `name`, `description` | Its name, with dots where wanted, and what it says. A name that ends with `.*` is a family of facts: see below. |
+| | `type` | A JSON Schema, draft 2020-12, of its value. |
+| | `params` | For a fact with arguments, a JSON Schema of them: an object. |
+| | `effect` | See below. |
+| | `stream` | With `true`, the fact gives its elements one at a time, to a `for` at level 3. |
+| | `of_run` | With `true`, the fact is of one run, and no other run can have it. See below. |
+| An action | `name`, `description`, `params` | Its name, what it does, and a JSON Schema of the object of its arguments. |
+| | `main` | The argument that may be written first without its name. |
+| | `gives` | A JSON Schema of what it gives. Without it, anything. With `false`, the action always fails: see below. |
+| | `effect` | See below. |
+| | `of_run` | With `true`, the action is of one run, as the fact above. |
+| An event | `name`, `description`, `fields` | Its name and when it comes; `fields` is a JSON Schema of the object. |
+| | `asked_for` | A JSON Schema of the written value that a rule may put after the event's name. Without it, none. |
+| | `answers` | The answers it takes, each with `name`, and with `params` and `main` as an action has them. No parameter of an answer is named `answer`: an answer is a record with its name in that field. Without it, the event takes none. |
+| | `combine` | How the answers of several rules are joined: `"first"`, the first rule's; or a list of the answers' names, in which the one that stands earliest wins, and among rules that give that one, the first. With a list, a host may join the answers once a rule has given the answer that stands first in it, before the other rules have answered: the first is then the first of the rules that have given it by then. |
+| | `within` | The seconds for which the host waits for answers. A run that has not answered by then answers nothing. Without it, the host waits. |
+
+- **`effect`** is a list of words of the host's that say what a use does or reads outside the file. A checker lists every use of a name that has one. It gives the words no meaning. A parameter of a fact or of an action may have an `effect` too, a field of its schema beside its `type`, for what only a use with that argument does. A use that writes the argument, whatever its value, has the words of the entry and then those of its arguments, in the order of the parameters and each word once. So `cotl effects` lists `proc.run ["make"] to="log.txt"` of [`cotl run`](standard-packs.md#the-pack-proc) with `starts` and `writes`, and `proc.run ["make"]` with `starts` alone. Only a parameter itself has the field: in a schema further inside it is passed over.
+- **An action whose `gives` is `false`,** the schema that no value fits, never ends as done: every use of it fails, and the failure is final. An example and a run that is worked out end at such a use, as failed, where no `else` follows it. The use stands in the list of the actions that are used. In an `else` after it, `failed` is there `{code: "failed", message: MESSAGE, final: true}`, where the message is the text of the action's main argument, and empty where it has none or that is no text.
+- **`of_run`** marks what a run has and no other run can have, as the one standard input of a script and a program that the run started. No action of the file that a call with `parallel` uses reaches it, by [The language: steps](steps.md).
+- **A family of facts** is an entry whose name ends with `.*`, as `var.*`. It is every name that has one word in place of the `*`: a file reads `var.file` or `var.in_editor`, and the host is asked for the name as the file writes it. What the entry says holds of each of them, so they have one type. The `*` is the last word of the name and stands after one word or more, and only a fact is a family. A fact of the words before the `*`, as `var` beside `var.*`, is a fact of its own.
+- A schema that names its values with `enum` or `const` and writes no `type` has the types of those values: a fact of `{"enum": ["linux", "macos"]}` is a text, and never `none`.
+- **An object that names no fields.** An object whose schema has no `properties`, or empty ones, and no `additionalProperties` is any record where it is the type of a value: of a fact, an argument, an element, a field, what an action gives, and the `fields` of an event. As the `params` of a fact, an action or an answer it says that there are no arguments. An object that names `properties` takes no other field unless it has an `additionalProperties` that is not `false`, and one with `additionalProperties` as `false` takes none but those. A checker and a host hold a record to its type alike.
+- **What is read of a schema** is `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `anyOf`, `oneOf`, `format` and `description`, and of a parameter also `effect`, which is no word of JSON Schema. Any other word is passed over, also a bound such as `maximum`: what does the action holds its arguments to that.
+- A reader ignores a field it does not know.
+- The names of two packs that a place mounts must not meet. A pack's name is not part of the names in it. A family has each of its names: no other fact of its pack has one of them, and a name of another pack that is one of them meets it.
+- An answer and a fact with arguments that one place mounts must not have the same name. A host should give neither the name of a function of the language, and should have no family with arguments that holds one, as `json.*` would: the host's name comes first, and the files of that place lose the function.
+
+## Places
+
+A place is a JSON object:
+
+```json
+{"place": "guard", "level": 1, "packs": ["guard"], "only": ["branch", "tool.use"], "units": 10000}
+```
+
+| Field | Meaning |
+|---|---|
+| `place` | Its name, a word. |
+| `level` | 1, 2 or 3. |
+| `packs` | The packs that are mounted, by name. The functions are always there. |
+| `only` | The names of those packs that are mounted, each a name or a beginning with `*` after it, as `pane.*`. Without it, all. A family of facts is mounted whole: `var.*` mounts it with every other name that begins with `var.`, and a shorter beginning does so as well. A name of `only` that is one name of a family, as `var.file`, and fits nothing that is mounted, is refused. |
+| `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+| `units`, `calls` | The limits of work of [The language: limits](limits.md). A place of level 3 may leave either out, and then has no such limit. |
+| `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
+| `limits` | The first four limits, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
+
+- **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
+- **Level 2** takes steps as well: everything but what is of level 3.
+- **Level 3** takes everything: `while`, a `for` over a stream, and a function or an action that reaches itself. At a level below, each of the three is an error when the file is read: `not_here` for the first two, and `cycle` for the third.
+- A place that mounts no event takes no rule, and a place that does not keep takes no `keep`. Each is `not_here` there, whatever it names.
+- A name of a pack that the place does not mount is `not_here`, with the place's name.
+- A host may refuse a use of a fact or of an action by its arguments. The use then fails with `refused`.
+
+## What a host does
+
+A host of cotl must:
+
+1. read the files of a place by this specification, and load a file only if it has no error;
+2. give each fact it mounts a value or a failure, do each action and give what it gave or a failure with a code and a message, marked final where the same call would fail again, and offer each event with its fields;
+3. where it takes level 2, keep the time of `held`, `every` and `wait`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
+4. hold every value and every run to the limits, and give a failure with the code `limit` for those alone;
+5. take the answers of the rules of an event, join them as the pack says, and act on what is left;
+6. keep, for the person to see, each condition that failed and how each run ended;
+7. where it ends a run, do the run's deferred steps first, within a time that it states;
+8. where it does the uses of a call with `parallel` apart, do each as a run of its own at the same place, with the same files and with nothing of the run that asked but the arguments, give that run what the use gave or its failure, and end each when it ends the run.
+
+A host that begins actions by their heads, as [`cotl run`](run.md#the-command-line) does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, which says of the parameter why.

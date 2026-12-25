@@ -22,7 +22,6 @@
     {{- with site.GetPage . }}
       {{- $isCurrentSec := or (eq $.Section .Section) (eq $.RelPermalink .RelPermalink) -}}
       {{- $pages := .RegularPages.ByWeight -}}
-      {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end -}}
       {{- $isSingleSec := eq (len $pages) 0 -}}
 
       <details class="sidebar-details"{{ if $isCurrentSec }} open{{ end }}>
@@ -52,7 +51,7 @@
             {{- $isPageActive := eq $.RelPermalink $p.RelPermalink -}}
             <li>
               <a href="{{ $p.RelPermalink }}"{{ if $isPageActive }} aria-current="page"{{ end }}>
-                {{- with $p.Params.rfc }}RFC {{ printf "%04d" . }}: {{ end }}{{ $p.LinkTitle -}}
+                {{- $p.LinkTitle -}}
               </a>
               {{- if and $isPageActive $hasHeadings }}
                 <div class="sidebar-subtoc">

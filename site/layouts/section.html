@@ -20,13 +20,9 @@
 
       {{- if .RegularPages }}
       {{- $pages := .RegularPages.ByWeight }}
-      {{- if eq .Section "rfcs" }}{{ $pages = sort .RegularPages "Params.rfc" }}{{ end }}
       <div class="cards-2" style="margin-top:1.75rem">
         {{- range $p := $pages }}
           <div class="surface-panel card-pad">
-            {{- with $p.Params.rfc }}
-              <div class="card-kicker is-blue">RFC {{ printf "%04d" . }}{{ with $p.Params.status }} · {{ . }}{{ end }}</div>
-            {{- end }}
             <h3><a href="{{ $p.RelPermalink }}" style="text-decoration:none">{{ $p.Title }}</a></h3>
             {{- with $p.Description }}
               <p>{{ . }}</p>

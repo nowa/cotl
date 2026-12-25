@@ -9,12 +9,6 @@
           <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a>
           <span aria-hidden="true">/</span>
         {{- end }}
-        {{- with .Params.rfc }}
-          <span class="status-badge">RFC {{ printf "%04d" . }}</span>
-        {{- end }}
-        {{- with .Params.status }}
-          <span class="status-badge">{{ . }}</span>
-        {{- end }}
         {{- with .OutputFormats.Get "markdown" }}
           <a href="{{ .RelPermalink }}" style="margin-left:auto">{{ T "raw_markdown" }}</a>
         {{- end }}

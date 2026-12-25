@@ -144,16 +144,17 @@ The tool is `target/release/cotl`. It is built for Linux, and its tests pass on 
 | `cotl-wasm` | The WebAssembly analysis and dry-run engine of [cotl.dev](https://cotl.dev), with zero `unsafe` blocks. |
 | `cotl` | The tool. |
 
-## The design
+## Documentation
 
-- The language: [RFC 0017](docs/en/rfcs/0017-a-language-for-rules-and-steps.md).
-- `cotl run`: [RFC 0018](docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md).
-- `cotl serve`: [RFC 0019](docs/en/rfcs/0019-cotl-serve-a-host-for-rules.md).
-- `cotl lsp` and the editors: [RFC 0020](docs/en/rfcs/0020-cotl-in-an-editor.md).
-- `cotl fmt`: [RFC 0021](docs/en/rfcs/0021-cotl-fmt-one-layout-for-a-file.md).
-- How it is built: [Architecture & Crates](docs/en/docs/architecture.md).
+| Part | Holds |
+|---|---|
+| [Learn](docs/en/learn/_index.md) | A first script, a first rule, and how scripts of other languages are moved. |
+| [Guide](docs/en/guide/_index.md) | The language on one page, scripts, rules, tests, and the editors. |
+| [Reference](docs/en/reference/_index.md) | Every form, function, step, fact and action, the command line, and the packs. |
+| [Design](docs/en/design/_index.md) | Why the language is as it is, how it is built, and how an application takes it. |
+| [Releases](docs/en/releases/_index.md) | What each version changed, and what is still to come. |
 
-`cotl run` is built whole, as RFC 0018 says it, `cotl serve` as RFC 0019 says it for its version 0, `cotl lsp` as RFC 0020 says it, and `cotl fmt` as RFC 0021 says it. The language is at its version 0: what a file may say can still change, each time with a line in the revisions of its RFC.
+The language is at its version 0: what a file may say can still change, and each change is told in [the releases](docs/en/releases/_index.md).
 
 ## License
 

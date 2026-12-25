@@ -144,16 +144,17 @@ cargo build --release -p cotl
 | `cotl-wasm` | [cotl.dev](https://cotl.dev/zh/) 的 WebAssembly 静态分析与空跑引擎，零 `unsafe` 代码块。 |
 | `cotl` | 命令行工具。 |
 
-## 设计文档
+## 文档
 
-- 语言：[RFC 0017](docs/zh/rfcs/0017-a-language-for-rules-and-steps.md)。
-- `cotl run`：[RFC 0018](docs/zh/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md)。
-- `cotl serve`：[RFC 0019](docs/zh/rfcs/0019-cotl-serve-a-host-for-rules.md)。
-- `cotl lsp` 与编辑器：[RFC 0020](docs/zh/rfcs/0020-cotl-in-an-editor.md)。
-- `cotl fmt`：[RFC 0021](docs/zh/rfcs/0021-cotl-fmt-one-layout-for-a-file.md)。
-- 实现方式：[架构与 Crate 组织](docs/zh/docs/architecture.md)。
+| 部分 | 内容 |
+|---|---|
+| [入门](docs/zh/learn/_index.md) | 第一个脚本、第一条规则，以及如何改写其他语言的脚本。 |
+| [指南](docs/zh/guide/_index.md) | 一页读完的语言概览、脚本、规则、测试与编辑器。 |
+| [参考](docs/zh/reference/_index.md) | 全部语法、函数、步骤、事实与动作，命令行和能力包。 |
+| [设计](docs/zh/design/_index.md) | 语言为何如此设计、如何实现、应用如何嵌入。 |
+| [版本](docs/zh/releases/_index.md) | 每个版本改了什么，接下来还要做什么。 |
 
-`cotl run` 已按 RFC 0018 完整实现，`cotl serve` 已按 RFC 0019 对版本 0 的规定实现，`cotl lsp` 已按 RFC 0020 实现，`cotl fmt` 已按 RFC 0021 实现。语言目前处于版本 0：文件的写法仍可能变化，每次变化都会在对应 RFC 的修订记录中留下一行。
+语言目前处于版本 0：文件的写法仍可能变化，每次变化都会写进[版本说明](docs/zh/releases/_index.md)。
 
 ## 许可证
 

@@ -1,0 +1,133 @@
+---
+title: "Command line"
+linkTitle: "Command line"
+weight: 105
+description: "Complete reference for all subcommands, flags, JSON outputs, and exit codes of the cotl binary."
+---
+
+Every capability of the language and its two standard hosts lives inside one binary, `cotl`.
+
+## Subcommands
+
+### `cotl run`
+
+```text
+cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
+         [--parallel threads|processes|turns] FILE [WORD …]
+```
+
+Runs `FILE` as a Level 3 script. Options before `FILE` belong to `cotl run`; every word after `FILE` is parsed against the parameters of `action main(...)` (or selects a named public action when `main` is omitted).
+
+- `--dry-run`: evaluates the control flow without executing external actions; mocked values come from `--assume` (written as `cotl` literals, e.g. `--assume proc.read='"v1.2"'`).
+- `--trace`: prints `FILE:LINE: CALL` to stderr before each host call executes.
+- `--place FILE`: restricts the script to a custom JSON place that mounts a subset of `run`.
+
+### `cotl serve`
+
+```text
+cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+           [--state FOLDER] [--lines NAME | --pack FILE] FILE …
+           [-- PROGRAM [ARGUMENT …]]
+```
+
+Stays running and triggers rules in `FILE …` from clock events and from the standard output of `PROGRAM`.
+
+- `--lines NAME`: treats each output line of `PROGRAM` as an event named `NAME` (parsed as JSON fields if an object, else `{line: TEXT}`).
+- `--pack FILE`: speaks the bidirectional JSON-lines pack protocol with `PROGRAM`.
+- `--state FOLDER`: enables `keeps`, persisting `keep` values and mid-wait continuations across restarts.
+
+### `cotl check`
+
+```text
+cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+```
+
+Checks grammar, name resolution against each file's declared `place` (or CLI options), and inline `example` assertions. `--fix` applies mechanical error fixes in up to eight rounds without touching files that have warnings only.
+
+Exit status: 0 without errors; 1 with.
+
+**`cotl check --fix`** puts into each file that is named the `fix` of each of its errors that has one, and reads the text again, since a fix may show what stood behind an error: until a reading has no error with a fix, and up to 8 times. Where the part of a finding begins before the end of a part that was changed in the same reading, or where that part began, its fix is left, and the finding is found again where it still holds. The fixes of a reading are left as well where the file would then have more bytes than its place takes, since it would not be read. The file is then written whole and once, by a new file with its permissions that takes its name, and a link is followed; a file in which nothing was fixed is not written, and only the files that are named are. Every file that is named is read before one is written, so a file that cannot be read ends the command with no file changed. The fix of a warning is not put in. A file without errors is loaded, and the fix of a warning changes what such a file does: `f` before `"{cwd}"` makes a text that was written as it stands read a value. So `--fix` changes no file that is loaded. Each fix that was put in is printed before the findings that are left: as its finding with `fixed` where the level stands, at the place that it had in the reading that found it, and with `--json` as the object of its finding with `fixed`. The last line counts them after the errors and the warnings, as `, 3 fixed`. The status is that of the findings that are left.
+
+### `cotl fmt`
+
+```text
+cotl fmt [--check] FILE …
+cotl fmt [--check] -
+```
+
+Rewrites files into the one canonical indentation and spacing layout. `--check` exits with `1` when any file differs from canonical layout and `2` on syntax errors.
+
+### `cotl effects`
+
+```text
+cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+```
+
+Prints every external effect (`starts`, `writes`, `reads`, `removes`, `prints`, etc.) reachable from each public action and rule, with written literal arguments, maximum call multiplicity (`at most N`), and `deferred` status.
+
+Lists, for each action that a file gives, each use of a name that has an effect. An action whose name begins with `_` is listed where one of those reaches it.
+
+Exit status: 0; 2 where a file has an error, whose findings stand in the place of its list.
+
+### `cotl try`
+
+```text
+cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
+         [--event JSON] [--assume NAME=VALUE]… FILE:LINE
+```
+
+Works out the single action or rule starting on `LINE` without executing external actions, printing rule trigger status, read facts, call sequence, updated `keep` bindings, and return value or failure.
+
+Works out the rule or the action that stands on that line, with the facts and what the actions give as assumed, and prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, and what it would give or how it would fail. The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; `event_name` gives the event that sets a rule off, which is the first that the rule names where it is not given, and one that the rule does not name is a wrong use; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments.
+
+Exit status: For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, and for a line on which neither stands.
+
+### `cotl describe`, `cotl guide`, `cotl lsp`
+
+- `cotl describe [--json] [function [NAME]]`: prints the version of the language and its functions, or one of them.
+- `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`: prints a place, `run` or `serve`, and what it mounts. With `--place` and `--pack` it is the place that `cotl check` reads at with the same options.
+- `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`: prints one entry of a place, or every one of the kind where no name is given. Without an option it is the place `run`.
+- `cotl guide [language | run | serve | moving]`: prints the embedded Markdown guides.
+- `cotl lsp [--stdio]`: starts the Language Server Protocol server on stdin/stdout.
+
+## How the words are read
+
+Every command reads its words in one way, the way of [a script's own words](run.md#the-command-line). An option begins with `--` and stands before the files or after them. Its value is the next word, whatever that word begins with, or stands behind `=` in the same word, as `--place=FILE`. An option of one value is given once, and `--pack` once for each pack. A word of one dash and more is no file: `-h` is `--help`, any other is refused, and a file of that name is written `./-name` or stands after `--`, behind which every word is a file. In `serve` the words after `--` are the source, [a program with its own words](serve.md#the-command-line), and a `--` that is the value of an option ends nothing. `--help` takes no value. An argument that is not UTF-8 names nothing that the tool reads, and ends it with the status 2 before a command reads the words. A word that a command does not take ends it with the status 2 before it reads or writes a file, and the lines of that command's use follow what is said. The status 1 is the answer of a command that is no: `check` found an error, `cotl fmt --check` a file that is not in [the layout](formatting.md), and `try` a rule that would not be set off or an action that would fail. `serve` ends with 1 where its source [did not end as done](serve.md#the-end-and-the-status). The status 2 says that a command could not do what it was asked: a wrong use, a file that cannot be read or written, and a file with an error that `effects`, `try`, `fmt`, `run` or `serve` was to read. A reader of the standard output that goes away ends what is printed, and nothing else: the files are written and the status is the same. An output that cannot be written is said on the standard error, and the status is 2.
+
+### Without a place
+
+Without `--pack` and `--place`, they read each file at the place that its first line says, and a file without that line at the place `run`. `--place run` says the same of a file without the line, and a file whose line says another place is then not read. With `--place FILE` and no `--pack`, the packs are those of this host.
+
+## What the commands print
+
+Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred. The use is written as a file writes it, with `…` for an argument that is computed. `cotl try` prints each call as `FILE:LINE: CALL`, and then `gives VALUE`, or the line of the failure as a host prints it. Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\u{d}`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
+
+A tool writes 64 MiB of one call or of one value at most. A value that holds its parts in several places is as long, written, as all that it holds, which may be more than any memory. `cotl try` says on the standard error that it does not write such a value, and ends with 2.
+
+### With `--json`
+
+Each line is an object with `kind`:
+
+| `kind` | From | Fields |
+|---|---|---|
+| `cotl` | `describe`, first | `version`, that of the tool, and `language`, the version of the language |
+| `function` | `describe function` | `name`, `params`, `gives`, `description` |
+| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
+| `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `with`, the arguments that are written, `computed`, the names of those that are not, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
+| `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
+| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
+| `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
+| `gives` | `try` | `value`, what the run would give |
+| `failure` | `try` | `code`, `message`, and `file` and `line` where the failure has a place: how the run would fail |
+| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; for `describe`, `functions`, and of a place `facts`, `actions` and `events`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
+| `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
+
+## Exit statuses
+
+| Status | Meaning |
+|---|---|
+| `0` | Success (`check` clean, `fmt --check` formatted, `run` / `try` completed). |
+| `1` | Finding or runtime failure (`check` found errors, `fmt --check` saw unformatted files, `try` rule not set off, or unhandled `fail`). |
+| `2` | Usage, CLI flag, or pre-run load error—nothing was executed or modified. |
+| `1..255` | Propagated exit code of a failed child command in `cotl run`. |
+| `128 + N` | Terminated by Unix signal `N`. |
