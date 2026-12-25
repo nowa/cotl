@@ -113,9 +113,9 @@ example cargo_prefix(none, none, false) gives ["cargo"]
 fn find_cotl(root) {
   let from_env = env("COTL_BIN") ?? ""
   if from_env != "" and file.exists(from_env) { return from_env }
-  for rel in ["target/release/cotl", "target/debug/cotl"] {
-    let p = path.join(root, rel)
-    if file.exists(p) { return p }
-  }
+  # Of the two builds the newer: the older may not know what the files here use.
+  let paths = [path.join(root, rel) for rel in ["target/release/cotl", "target/debug/cotl"]]
+  let built = [p for p in paths where file.exists(p)]
+  if built != [] { return max(built, by=p => file.stat(p).modified) }
   return proc.which("cotl")
 }

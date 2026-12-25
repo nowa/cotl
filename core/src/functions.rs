@@ -81,6 +81,12 @@ fn run_of(name: &str) -> Option<Run> {
         "ceil" => Plain(numbers::ceil),
         "abs" => Plain(numbers::abs),
         "pow" => Plain(numbers::pow),
+        "bit.and" => Plain(numbers::bit_and),
+        "bit.or" => Plain(numbers::bit_or),
+        "bit.xor" => Plain(numbers::bit_xor),
+        "bit.not" => Plain(numbers::bit_not),
+        "bit.left" => Plain(numbers::bit_left),
+        "bit.right" => Plain(numbers::bit_right),
         "min" => Keyed(min),
         "max" => Keyed(max),
         "sum" => Plain(lists::sum),
@@ -444,6 +450,42 @@ pub static FUNCTIONS: &[Function] = &[
         &[needs("x", NUMBER), needs("power", INT)],
         "int or num",
         "A number at a whole power. An int at a power that is not below 0 gives an int. A num gives a num, multiplied out by squares, and at a power below 0 a number gives 1 divided by its power without the sign, as a num.",
+    ),
+    function(
+        "bit.and",
+        &[needs("x", INT), needs("with", INT)],
+        "int",
+        "The bits that both numbers have. An int is its 64 bits, the highest of which is set where it is below 0.",
+    ),
+    function(
+        "bit.or",
+        &[needs("x", INT), needs("with", INT)],
+        "int",
+        "The bits that one of the two numbers has, or both.",
+    ),
+    function(
+        "bit.xor",
+        &[needs("x", INT), needs("with", INT)],
+        "int",
+        "The bits that one of the two numbers has and the other has not.",
+    ),
+    function(
+        "bit.not",
+        &[needs("x", INT)],
+        "int",
+        "The bits that a number has not: `bit.not(0)` has all 64 of them, and is -1.",
+    ),
+    function(
+        "bit.left",
+        &[needs("x", INT), needs("places", INT)],
+        "int",
+        "A number with its bits so many places higher, from 0 to 63, and zeros behind them: `bit.left(1, 4)` is 16. The 64 bits are moved as they are, and those that go past the highest are gone: `bit.left(1, 63)` is the highest bit alone, which is the least int.",
+    ),
+    function(
+        "bit.right",
+        &[needs("x", INT), needs("places", INT)],
+        "int",
+        "A number with its bits so many places lower, from 0 to 63. Those that fall off are gone, and the sign stays: `bit.right(-8, 1)` is -4, and `bit.and(bit.right(x, 56), 0xff)` has the highest 8 bits as a number of 0 or more.",
     ),
     function(
         "min",
@@ -858,7 +900,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 61);
+        assert_eq!(FUNCTIONS.len(), 67);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

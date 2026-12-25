@@ -1,5 +1,5 @@
-//! The functions of numbers: `int`, `num`, `bool`, `round`, `floor`, `ceil`, `abs` and
-//! `pow`, and `text` where it writes a number in a base or with so many digits.
+//! The functions of numbers: `int`, `num`, `bool`, `round`, `floor`, `ceil`, `abs`,
+//! `pow` and those of `bit`, and `text` where it writes a number in a base or with so many digits.
 
 use super::given::Given;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -478,4 +478,47 @@ pub(super) fn pow(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Val
         _ => (1.0 / num_at(base, size / 2)) / num_at(base, size - size / 2),
     })
     .ok_or_else(past)
+}
+
+/// Two numbers, bit by bit.
+fn bits(given: &Given<'_>, of: fn(i64, i64) -> i64) -> Fallible<Value> {
+    Ok(Value::Int(of(given.int(0)?, given.int(1)?)))
+}
+
+pub(super) fn bit_and(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    bits(given, |x, with| x & with)
+}
+
+pub(super) fn bit_or(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    bits(given, |x, with| x | with)
+}
+
+pub(super) fn bit_xor(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    bits(given, |x, with| x ^ with)
+}
+
+pub(super) fn bit_not(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    Ok(Value::Int(!given.int(0)?))
+}
+
+/// How many places the bits of a number go: fewer than it has.
+fn places(given: &Given<'_>) -> Fallible<u32> {
+    match given.int(1)? {
+        places @ 0..=63 => Ok(places as u32),
+        _ => Err(given.fail(
+            FailureCode::OutOfRange,
+            "an int has 64 bits, and `places` is from 0 to 63",
+        )),
+    }
+}
+
+/// A number with its bits so many places higher and zeros behind them. The 64 bits are
+/// moved as they are: one that goes past the highest is gone, and it is no failure.
+pub(super) fn bit_left(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    Ok(Value::Int(given.int(0)? << places(given)?))
+}
+
+/// A number with its bits so many places lower, and its sign as it was.
+pub(super) fn bit_right(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+    Ok(Value::Int(given.int(0)? >> places(given)?))
 }

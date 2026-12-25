@@ -616,6 +616,51 @@ fn a_text_of_a_width() {
 }
 
 #[test]
+fn the_bits_of_a_number() {
+    const LEAST: &str = "-9223372036854775808";
+    const MOST: &str = "9223372036854775807";
+    for (name, x, with, bits) in [
+        ("bit.and", "12", "10", "8"),
+        ("bit.or", "12", "10", "14"),
+        ("bit.xor", "12", "10", "6"),
+        ("bit.and", "-1", "255", "255"),
+        ("bit.or", LEAST, MOST, "-1"),
+        ("bit.xor", "-1", MOST, LEAST),
+        ("bit.left", "1", "0", "1"),
+        ("bit.left", "1", "4", "16"),
+        ("bit.left", "-3", "2", "-12"),
+        // The 64 bits are moved as they are: the highest is reached, and what goes past
+        // it is gone.
+        ("bit.left", "1", "63", LEAST),
+        ("bit.left", "3", "63", LEAST),
+        ("bit.left", "2", "63", "0"),
+        ("bit.left", MOST, "1", "-2"),
+        ("bit.left", LEAST, "1", "0"),
+        ("bit.right", "9", "2", "2"),
+        ("bit.right", "9", "63", "0"),
+        // The sign stays.
+        ("bit.right", "-8", "1", "-4"),
+        ("bit.right", "-1", "63", "-1"),
+        ("bit.right", LEAST, "63", "-1"),
+    ] {
+        assert_eq!(gives(name, &[x, with]), bits, "{name}({x}, {with})");
+    }
+    assert_eq!(gives("bit.not", &["0"]), "-1");
+    assert_eq!(gives("bit.not", &[MOST]), LEAST);
+    for name in ["bit.left", "bit.right"] {
+        for places in ["-1", "64", "4294967296", LEAST, MOST] {
+            assert_eq!(gives(name, &["0", places]), "out_of_range", "{places}");
+        }
+    }
+    // A num has no bits that a file could ask for, nor has a truth.
+    for name in ["bit.and", "bit.or", "bit.xor", "bit.left", "bit.right"] {
+        assert_eq!(gives(name, &["1.0", "1"]), "wrong_kind", "{name}");
+        assert_eq!(gives(name, &["1", "1.0"]), "wrong_kind", "{name}");
+    }
+    assert_eq!(gives("bit.not", &["true"]), "wrong_kind");
+}
+
+#[test]
 fn a_number_in_a_base_is_counted() {
     let units = |name: &str, args: &[Value]| {
         let mut work = free();

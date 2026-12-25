@@ -5,7 +5,7 @@ use crate::tables::HashSet;
 use super::{Parser, Read, Stop, other_language};
 use crate::finding::Found;
 use crate::span::Span;
-use crate::token::{Kind, Mark};
+use crate::token::{Kind, Mark, whole};
 use crate::tree::{
     Action, Example, File, Function, FunctionBody, Item, ItemKind, Mode, Modifier, ModifierKind,
     Param, PlaceLine, PlaceOf, Rule, Then, Trigger, Type, Value, ValueKind, Word,
@@ -537,8 +537,8 @@ impl Parser<'_> {
                 self.bump();
                 let most = if self.peek().kind == Kind::Int && self.here() {
                     let number = self.bump();
-                    match self.text_of(number).parse::<u32>() {
-                        Ok(most) if most >= 1 => Some(most),
+                    match whole(self.text_of(number)).and_then(|most| u32::try_from(most).ok()) {
+                        Some(most) if most >= 1 => Some(most),
                         _ => {
                             return self.stop(Found::syntax(
                                 number.span,

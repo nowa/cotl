@@ -7,6 +7,16 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.24
+
+2026 年 12 月 25 日。
+
+### 语言新增
+
+- **其他进制的数字。** 整数可以写成 `0xff`、`0o755`、`0b1010`，相邻两位数字之间可以用 `_` 隔开，例如 `1_000_000`。
+- **位运算。** `bit.and`、`bit.or`、`bit.xor`、`bit.not`、`bit.left`、`bit.right` 处理 `int` 的 64 个二进制位；`bit.left` 移出最高位的部分会被舍弃。
+- **`leading_zero` 警告。** 用于 `0755` 这样的数字：它的值是 755，与 shell 的读法不同。
+
 ## 0.1.0-alpha.23
 
 2026 年 12 月 25 日。

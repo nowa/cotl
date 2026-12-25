@@ -270,7 +270,7 @@ fn vectors() -> Vec<&'static str> {
 #[test]
 fn every_value_of_the_test_vectors_is_read() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 82);
+    assert_eq!(vectors.len(), 89);
     for value in vectors {
         let source = format!("let it = {value}\n");
         let errors = errors(&source);
@@ -308,6 +308,12 @@ fn the_warning_of_the_vectors_that_the_grammar_gives() {
     assert!(!findings[0].is_error());
     assert_eq!((findings[0].start.line, findings[0].start.column), (1, 20));
     assert_eq!((findings[0].end.line, findings[0].end.column), (1, 24));
+    let findings = read_text("let it = 0755\n");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].code, Code::LeadingZero);
+    assert!(!findings[0].is_error());
+    assert_eq!((findings[0].start.line, findings[0].start.column), (1, 10));
+    assert_eq!((findings[0].end.line, findings[0].end.column), (1, 14));
 }
 
 /// cotty's place `condition`, as the table of test vectors has it: a place of level 1
@@ -486,5 +492,5 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
         }
     }
     // The other rows fail or are errors of their file.
-    assert_eq!(computed, 62);
+    assert_eq!(computed, 68);
 }

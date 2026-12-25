@@ -2989,12 +2989,32 @@
       "value": "[A-Za-z_][A-Za-z0-9_]*"
     },
     "number": {
-      "type": "PATTERN",
-      "value": "[0-9]+(\\.[0-9]+)?"
+      "type": "TOKEN",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "PATTERN",
+            "value": "[0-9]+(_[0-9]+)*(\\.[0-9]+(_[0-9]+)*)?"
+          },
+          {
+            "type": "PATTERN",
+            "value": "0x[0-9A-Fa-f]+(_[0-9A-Fa-f]+)*"
+          },
+          {
+            "type": "PATTERN",
+            "value": "0o[0-7]+(_[0-7]+)*"
+          },
+          {
+            "type": "PATTERN",
+            "value": "0b[01]+(_[01]+)*"
+          }
+        ]
+      }
     },
     "duration": {
       "type": "PATTERN",
-      "value": "[0-9]+(\\.[0-9]+)?(ms|s|m|h|d)"
+      "value": "[0-9]+(_[0-9]+)*(\\.[0-9]+(_[0-9]+)*)?(ms|s|m|h|d)"
     },
     "text": {
       "type": "CHOICE",

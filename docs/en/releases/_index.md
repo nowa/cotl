@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.24
+
+25 December 2026.
+
+### New in the language
+
+- **Numbers in other bases.** `0xff`, `0o755` and `0b1010` are whole numbers, and `_` may stand between digits: `1_000_000`.
+- **Bits.** `bit.and`, `bit.or`, `bit.xor`, `bit.not`, `bit.left` and `bit.right` work on the 64 bits of an `int`. A bit that `bit.left` moves past the highest is gone.
+- **The warning `leading_zero`** for a number such as `0755`, which is 755 and not what a shell reads.
+
 ## 0.1.0-alpha.23
 
 25 December 2026.

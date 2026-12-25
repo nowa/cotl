@@ -575,3 +575,22 @@ let a = [true, false, none]
       (true)
       (false)
       (none))))
+
+==================
+A number in each base
+==================
+
+let a = [1_000, 0xff_FF, 0o755, 0b1010, 0.000_1, 1_000ms]
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (list
+      (number)
+      (number)
+      (number)
+      (number)
+      (number)
+      (duration))))

@@ -6,6 +6,7 @@
 
 use crate::finding::{Code, Found, Kept, Level};
 use crate::span::Span;
+use std::borrow::Cow;
 
 /// A mark of the language, or one of another language that a finding names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,6 +410,9 @@ impl Lexer<'_> {
     }
 
     fn number(&mut self, start: usize) {
+        if self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'o' | b'b' | b'X' | b'O' | b'B') {
+            return self.in_a_base(start);
+        }
         self.digits();
         let mut kind = Kind::Int;
         if self.peek(0) == b'.' && self.peek(1).is_ascii_digit() {
@@ -422,6 +426,9 @@ impl Lexer<'_> {
         }
         let after = &self.source[unit..self.at];
         if after.is_empty() {
+            if kind == Kind::Int {
+                self.leading_zero(start);
+            }
             self.push(kind, start);
         } else if UNITS.iter().any(|&(name, _)| name == after) {
             self.push(Kind::Duration, start);
@@ -431,11 +438,8 @@ impl Lexer<'_> {
                 format!("`{after}` directly after a number is no unit of a duration"),
             );
             let found = match after.as_bytes()[0] {
-                b'_' => found.hint("a number is written without `_`: 1000000"),
+                b'_' => found.hint("a `_` in a number stands between two digits: 1_000_000"),
                 b'e' | b'E' => found.hint("a number is written in decimal, without an exponent"),
-                b'x' | b'b' | b'o' if &self.source[start..unit] == "0" => {
-                    found.hint("a number is written in decimal")
-                }
                 _ => found.hint("the units are ms, s, m, h and d: 200ms, 30s, 10m, 2h, 1d"),
             };
             self.found(found);
@@ -445,10 +449,68 @@ impl Lexer<'_> {
         }
     }
 
+    /// Digits, with a `_` between two of them or not.
     fn digits(&mut self) {
-        while self.peek(0).is_ascii_digit() {
+        while self.peek(0).is_ascii_digit()
+            || (self.peek(0) == b'_' && self.peek(1).is_ascii_digit())
+        {
             self.at += 1;
         }
+    }
+
+    /// A whole number in sixteens, in eights or in twos: `0xff`, `0o755`, `0b1010`.
+    fn in_a_base(&mut self, start: usize) {
+        while matches!(self.peek(0), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_') {
+            self.at += 1;
+        }
+        let (span, end) = (Span::new(start, self.at), self.at);
+        let written = span.of(self.source);
+        if based(written).is_none() {
+            let small = written.to_ascii_lowercase();
+            let found = Found::syntax(span, format!("`{written}` is no number"));
+            self.found(if small[1..2] != written[1..2] && based(&small).is_some() {
+                found
+                    .hint("the letter that says the base of a number is a small one")
+                    .fix(format!("0{}{}", &small[1..2], &written[2..]))
+            } else {
+                found.hint("behind `0x` stand the digits 0 to 9 and a to f, behind `0o` 0 to 7, and behind `0b` 0 and 1, with a `_` between two of them or not")
+            });
+            // What goes on with the text is given a number that can be read.
+            self.at = start + 1;
+        }
+        self.push(Kind::Int, start);
+        self.at = end;
+    }
+
+    /// Warns of a whole number with a 0 before it, which is read in tens here and in
+    /// eights where the shell and C read it. A number that is nothing but zeros is the
+    /// same in both.
+    fn leading_zero(&mut self, start: usize) {
+        let span = Span::new(start, self.at);
+        let written = span.of(self.source);
+        let rest = written.trim_start_matches(['0', '_']);
+        if !written.starts_with('0') || rest.is_empty() {
+            return;
+        }
+        let found = Found::warning(
+            Code::LeadingZero,
+            span,
+            format!(
+                "`{written}` is the number {rest}: a 0 before a number says nothing of its base"
+            ),
+        );
+        self.found(
+            if rest
+                .bytes()
+                .all(|digit| matches!(digit, b'0'..=b'7' | b'_'))
+            {
+                found.hint(format!(
+                    "in eights it is written `0o{rest}`, and in tens `{rest}`"
+                ))
+            } else {
+                found.hint(format!("it is written `{rest}`"))
+            },
+        );
     }
 
     /// A text in single quotes, taken as it is.
@@ -822,7 +884,12 @@ impl Lexer<'_> {
                     Found::syntax(span, format!("`{c}` is no quote of the language")).fix("'")
                 }
                 '&' => Found::syntax(span, "`&` is no mark of the language")
-                    .hint("`and` joins two conditions"),
+                    .hint("`and` joins two conditions, and `bit.and(a, b)` has the bits of both numbers"),
+                '^' => Found::syntax(span, "`^` is no mark of the language").hint(
+                    "`pow(x, 2)` is a power, and `bit.xor(a, b)` has the bits of one of two numbers",
+                ),
+                '~' => Found::syntax(span, "`~` is no mark of the language")
+                    .hint("`bit.not(x)` has the bits that a number has not"),
                 '?' => Found::syntax(span, "`?` is no mark of the language")
                     .hint("`a ?? b` gives b when a is none or fails; `if c then a else b` chooses"),
                 '$' => Found::syntax(span, "`$` is no mark of the language")
@@ -922,6 +989,45 @@ pub(crate) const WORDS: [&str; 52] = [
 
 /// The other words of the language, which stand where a value does.
 pub(crate) const VALUE_WORDS: [&str; 5] = ["none", "any", "all", "count", "first"];
+
+/// The base that the first two characters of a number say, and its digits.
+fn split_base(written: &str) -> Option<(u32, &str)> {
+    let base = match written.get(..2)? {
+        "0x" => 16,
+        "0o" => 8,
+        "0b" => 2,
+        _ => return None,
+    };
+    Some((base, &written[2..]))
+}
+
+/// The digits of a number that says its base, without the `_` between them, where it
+/// has one or more and all of them are of the base.
+fn based(written: &str) -> Option<(u32, String)> {
+    let (base, digits) = split_base(written)?;
+    let sound = digits
+        .split('_')
+        .all(|group| !group.is_empty() && group.chars().all(|digit| digit.is_digit(base)));
+    sound.then(|| (base, digits.replace('_', "")))
+}
+
+/// A whole number as a file writes it, in whichever base, where 64 bits hold it. The
+/// sign before it is no part of it.
+pub(crate) fn whole(written: &str) -> Option<u64> {
+    match based(written) {
+        Some((base, digits)) => u64::from_str_radix(&digits, base).ok(),
+        None => plain(written).parse().ok(),
+    }
+}
+
+/// A number without the `_` between its digits.
+pub(crate) fn plain(written: &str) -> Cow<'_, str> {
+    if written.contains('_') {
+        Cow::Owned(written.replace('_', ""))
+    } else {
+        Cow::Borrowed(written)
+    }
+}
 
 /// Whether a text in single quotes is nothing but `\n` and `\t`.
 fn is_raw_escape(text: &str) -> bool {
@@ -1059,6 +1165,98 @@ mod tests {
                 End
             ]
         );
+    }
+
+    #[test]
+    fn a_whole_number_says_its_base() {
+        for (written, size) in [
+            ("0", 0),
+            ("0_0", 0),
+            ("1_000_000", 1_000_000),
+            ("0x0", 0),
+            ("0xff", 255),
+            ("0xFf", 255),
+            ("0x00ff", 255),
+            ("0o755", 493),
+            ("0b1010", 10),
+            ("0xffff_ffff", 0xffff_ffff),
+            ("0b1111_0000", 240),
+            ("0xffff_ffff_ffff_ffff", u64::MAX),
+            ("18446744073709551615", u64::MAX),
+        ] {
+            let lexed = lex(written);
+            assert_eq!(kinds(written), [Kind::Int, Kind::End], "{written}");
+            assert!(lexed.findings.is_empty(), "{written}: {:?}", lexed.findings);
+            assert_eq!(whole(written), Some(size), "{written}");
+        }
+        assert_eq!(whole("0x1_0000_0000_0000_0000"), None);
+        assert_eq!(whole("18446744073709551616"), None);
+        // A number with a point, and a duration, take `_` as well, and no base.
+        assert_eq!(kinds("1_000.000_5"), [Kind::Num, Kind::End]);
+        assert_eq!(kinds("1_000ms"), [Kind::Duration, Kind::End]);
+    }
+
+    #[test]
+    fn what_is_no_number_is_one_token_with_a_finding() {
+        // Each with its fix, where nothing else can be meant.
+        for (written, fix) in [
+            ("0x", None),
+            ("0b", None),
+            ("0xg", None),
+            ("0o8", None),
+            ("0b2", None),
+            ("0x_ff", None),
+            ("0xff_", None),
+            ("0xf__f", None),
+            ("0b10s", None),
+            ("0X", None),
+            ("0Xgg", None),
+            ("0XFF", Some("0xFF")),
+            ("0O755", Some("0o755")),
+            ("0B1_0", Some("0b1_0")),
+        ] {
+            let lexed = lex(written);
+            let kinds: Vec<Kind> = lexed.tokens.iter().map(|token| token.kind).collect();
+            assert_eq!(kinds, [Kind::Int, Kind::End], "{written}");
+            assert_eq!(lexed.findings.len(), 1, "{written}");
+            let found = &lexed.findings[0];
+            assert_eq!(found.code, Code::Syntax, "{written}");
+            assert_eq!(found.fix.as_deref(), fix, "{written}");
+            assert_eq!(
+                (found.span.start, found.span.end),
+                (0, written.len() as u32)
+            );
+        }
+        for written in ["1_", "1__0", "1_x", "0.5_", "1e5", "00x1f"] {
+            let lexed = lex(written);
+            assert_eq!(lexed.findings.len(), 1, "{written}");
+            assert_eq!(lexed.findings[0].code, Code::Syntax, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_zero_before_a_whole_number_is_warned_of() {
+        let hint = |written: &str| {
+            let lexed = lex(written);
+            assert_eq!(lexed.tokens[0].kind, Kind::Int, "{written}");
+            assert_eq!(lexed.findings.len(), 1, "{written}");
+            assert_eq!(lexed.findings[0].code, Code::LeadingZero);
+            assert_eq!(lexed.findings[0].level, Level::Warning);
+            lexed.findings[0].hint.clone().expect("a hint")
+        };
+        assert_eq!(
+            hint("0755"),
+            "in eights it is written `0o755`, and in tens `755`"
+        );
+        assert_eq!(
+            hint("00_7"),
+            "in eights it is written `0o7`, and in tens `7`"
+        );
+        assert_eq!(hint("08"), "it is written `8`");
+        assert_eq!(whole("0755"), Some(755));
+        for written in ["0", "00", "0_0", "0.5", "00.5", "05s", "0s", "0x07", "10"] {
+            assert!(lex(written).findings.is_empty(), "{written}");
+        }
     }
 
     #[test]
