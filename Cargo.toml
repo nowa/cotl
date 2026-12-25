@@ -6,7 +6,7 @@ members = ["core", "std", "run", "lsp", "cli", "made", "wasm"]
 exclude = ["editors"]
 
 [workspace.package]
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.32"
 edition = "2024"
 publish = false
 

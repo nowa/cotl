@@ -587,11 +587,12 @@ impl Beside {
         let Going::Strand(machine) = &mut self.uses[at].going else {
             return Turned::Waits;
         };
-        // What is computed after it is of the use that the call stands in.
-        let (form, depth) = (cx.form, cx.depth);
+        // What is computed after it is of the use that the call stands in: of its file,
+        // by the text of that file and by its rows.
+        let (form, form_at, depth) = (cx.form, cx.form_at, cx.depth);
         let needs = machine.go(cx, counts, answer);
         let (stopped, reached) = (machine.stopped, machine.reached);
-        (cx.form, cx.depth) = (form, depth);
+        (cx.form, cx.form_at, cx.depth) = (form, form_at, depth);
         match needs {
             Needs::Answers => Turned::Waits,
             Needs::Done(_) if stopped => self.ended(around, cx, counts, at, Err(Fell::Stopped)),
