@@ -1,7 +1,7 @@
 ---
-title: "从 Shell、Lua、justfile 或 Python 迁移到 cotl"
-linkTitle: "语言迁移对照指南"
-weight: 20
+title: "从 Shell、Lua、justfile 或 Python 迁移"
+linkTitle: "迁移到 cotl"
+weight: 30
 description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以及胶水 Python 脚本改写为 cotl 的完整语法映射表与实践准则。"
 ---
 
@@ -35,6 +35,19 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
+| `cmd < file`、`cmd 2> file` | `from=file`；`errors_to=file` |
+| `env -i A=1 cmd` | `env={A: "1"} inherit_env=false` |
+| `mkdir -m 700 dir` | `file.mkdir dir mode="700"` |
+| `set -x` | `cotl run --trace` |
+| `export NAME=value` | 用 `let` 定义一个记录，在需要它的调用上写 `env=` |
+| `cd folder` | 在需要的调用上写 `folder=` |
+| `cp a dir/`、`mv a dir/` | `file.copy "a" to=path.join(dir, "a")`（注意 `to` 必须是完整目标文件路径，不能只传目录） |
+| `while read -r line; do …; done < file` | `for line in file.lines(file) { }`；读取标准输入则用 `script.lines` |
+| `cmd \| while read -r line` | 先 `proc.start ["cmd"] output="read" as p`，再 `for line in proc.lines(p) { }` |
+| 用 `coproc` 或 `mkfifo` 与程序对话 | 先 `proc.start ["cmd"] output="read" input_open=true as p`，再用 `proc.write` 与 `proc.lines` |
+| `while [ … ]`、`until` | `while VALUE { }`；若循环仅用于失败重试或等待条件成立，优先用 `retry` 与 `wait until` |
+| `source lib.sh`、`. lib.sh` | `use "lib.cotl" as lib` |
+| `exit 2` | `script.fail "why" status=2`（语言内置的 `fail "msg"` 固定以状态码 `1` 退出） |
 
 完整改写对照：
 
@@ -73,48 +86,38 @@ action main(tag) {
 | 内嵌 Lua 写法 | `cotl`（Level 1 & Level 2）写法 |
 |---|---|
 | 高频热路径判定函数 `function(ctx) return … end` | **Level 1** 纯表达式 `let` 或 `fn`（零 I/O，支持内联 `example` 单测） |
-| 事件监听回调 `app.on("agent", function(ev) … end)` | **Level 2** 规则 `on agent when … { … }`（从语法结构上保证每次触发必停） |
+| 事件监听回调 `app.on("line", function(ev) … end)` | **Level 2** 规则 `on log when … { … }`（从语法结构上保证每次触发必停） |
 | 越权系统调用 `os.execute(…)` / `io.popen(…)` | 宿主在 JSON Schema `--pack` 中显式声明的白名单动作（运行前可由 `cotl effects` 审计） |
 | 手写防抖计时器与状态表 | 规则头部直接声明 `held 2m every 15m` 与 `mode queue 20` |
 | 模块级可变变量 `local count = 0` | `keep count = 0` 与 `set count += 1`（开启状态持久化时跨宿主重启自动保留） |
 | 阻塞式 `sleep` 或轮询 `while` 循环 | 非阻塞等待 `wait until COND up to 30s` 或 `retry 3 wait 2s` |
 
-将一段内嵌 Lua 扩展改写为受沙箱保护的 Level 2 `cotl` 规则：
+下面的回调会在日志中每出现一次错误时发出通知，后面是用 `cotl serve` 规则写出的同一功能：
 
 ```lua
-local notified = 0
+local failed = 0
 
-app.register_command("rename_tab", function()
-  local chosen = app.prompt("Name of the tab", app.basename(app.cwd()))
-  if not chosen then return end
-  app.rename_tab(chosen)
-end)
-
-app.on("agent", function(ev)
-  if app.agent_state() == "blocked" and app.session() ~= ev.session then
-    os.execute("sleep 120 && notify-send '" .. app.agent_app() .. "' 'needs decision'")
-    notified = notified + 1
+app.on("line", function(ev)
+  if ev.line:match("^ERROR") then
+    failed = failed + 1
+    os.execute("notify-send 'error " .. failed .. "' '" .. ev.line .. "'")
   end
 end)
 ```
 
 ```cotl
-place cotty
+place serve lines log
 
-keep notified = 0
+keep failed = 0
 
-# Prompts for a tab title and exits cleanly on Esc.
-action rename_tab() {
-  ask.text title="Name of the tab" initial=path.name(cwd) as chosen else { stop }
-  tab.rename name=chosen
-}
-
-# Alerts when a background agent stays blocked for 2 minutes uninterrupted.
-on agent held 2m every 15m when agent.state == "blocked" and session != event.session {
-  set notified += 1
-  notice.show text=f"{agent.app} in {path.name(cwd)} needs your decision (#{notified})"
+# 日志中每出现一次错误就发出通知，并说明是第几次。
+on log mode queue 20 when event.line starts "ERROR" {
+  set failed += 1
+  proc.run ["notify-send", "--", f"error {failed}", event.line]
 }
 ```
+
+在回调中，日志行只要含有 `'`，其后的内容就可能被当作命令执行；在规则中，无论这一行含有什么，它都只是一个参数。
 
 ## `justfile` → `cotl run`
 
@@ -149,3 +152,14 @@ action serve(port: int = 8000) {
 | `[f(x) for x in xs if cond]` | `[f(x) for x in xs where cond]` |
 | `os.environ.get("K", "d")` | `env("K") ?? "d"` |
 | `sys.exit(2)` | `script.fail "why" status=2` |
+| `subprocess.run([…], capture_output=True)` | `proc.run […] output="keep" errors="keep" as r`，并在 `ok` 中列出不算失败的状态码 |
+| `[sys.executable, other]` | `[script.tool, "run", other]` |
+| `argparse` | `main` 动作的参数声明 |
+| `d[k] = v`、`xs.append(x)`、`n += 1` | `set d[k] = v`、`set xs += [x]`、`set n += 1` |
+| `for line in f:`、`for line in sys.stdin:` | `for line in file.lines(path) { }`、`for line in script.lines { }` |
+| `pool.map(work, xs)` | `work x each x in xs parallel 4 as results` |
+| `ThreadPoolExecutor(8).map(fetch, urls)`、`asyncio.gather(…)` | `fetch u each u in urls concurrent 8 as pages` |
+| `sys.path.insert(…)` 配合 `import lib` | `use "../lib/lib.cotl" as lib` |
+| 对文件字节流计算 `hashlib.sha256(…)` | `file.sha256(path)` |
+| `class` 类定义，以及把函数赋给变量传递 | 不支持：用 `record` 表示结构化数据，直接调用文件顶层定义的函数 |
+| `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |

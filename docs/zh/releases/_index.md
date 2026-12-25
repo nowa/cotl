@@ -1,0 +1,53 @@
+---
+title: "版本"
+linkTitle: "版本"
+weight: 50
+description: "cotl 各版本的变化。"
+---
+
+cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
+
+## 0.1.0-alpha.21
+
+2026 年 12 月 25 日。
+
+### 变更
+
+- **列表元素的类型在运行前检查。** 先写 `let cmd = ["echo", [1, 2]]`，再写 `proc.run cmd`，读取文件时就会报错；此前要到执行这一步时才失败。
+- **`shell.seen` 会以 `limit` 失败：** 文本中由 shell 执行的内容嵌套超过 8 层时不再继续解析。此前它会直接漏掉更深处的调用，而且不作提示。
+
+### 修复
+
+- `shell.seen` 能找到更多调用：位于 `"${x%'"'}"` 或 `case` 分支的 `)` 之后的调用，反引号中嵌套的反引号里的调用，文本调用了 shell 时由 `echo` 与 `printf` 输出的命令，以及由 `trap` 稍后执行的命令。此前，拒绝 `git push -f` 的规则会放过这些写法。
+
+## 0.1.0-alpha.16
+
+2026 年 12 月 25 日。
+
+### 变更
+
+- **`--dry` 改名为 `--dry-run`，** `cotl run` 与 `cotl serve` 均已更改，工具不再接受旧名称。
+- **运行前能发现更多错误。** `cotl check` 会沿着变量、函数、循环、事实和返回值推断类型，并报告不可能成立的用法，例如把 `wait 5s` 写成 `wait 5`。以前这样的文件可以加载，执行到那一行才失败。
+
+### 语言新增
+
+- 类型 `words`，表示元素全是文本的列表。它作为动作的最后一个参数时，会接收命令行上剩下的所有词，包括以短横线开头的词。
+- `{(key): value for x in xs}`，由列表生成记录。
+- 函数 `floor`、`ceil`、`pow`、`pad` 与 `shell.quote`；`text` 增加 `digits` 与 `whole` 参数，`int` 可以指定进制。
+- 内置函数的参数除必填的首个参数外，都可以按名称传入：`replace(t, old="-", new="+")`。
+- `event_name`，在监听多个事件的规则中说明触发它的是哪一个事件。
+
+### 宿主新增
+
+- `proc.run` 增加 `from`、`errors_to`、`inherit_env`，以及 `output="keep"` 与 `errors="keep"`。
+- `proc.write` 向以 `input_open=true` 启动的程序写入内容，`proc.lines` 增加 `idle` 参数。
+- 事实 `script.tool`，以及 `file.stat` 的 `follow` 参数。
+- `cotl serve --dry-run` 支持 `--assume`。
+
+### 修复
+
+- `shell.seen` 能够找到 here-document 之后的调用。
+
+## 0.1.0-alpha.1
+
+2026 年 12 月 21 日。首个公开版本，包括语言本身、`cotl run`、`cotl serve`、`cotl check`、`cotl fmt`、`cotl effects`、`cotl try`、`cotl lsp`，以及对 Neovim、VS Code、Zed、Vim 和 Emacs 的支持。

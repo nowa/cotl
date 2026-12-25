@@ -1,7 +1,7 @@
 ---
-title: "Get Started with cotl"
+title: "Get started with cotl"
 linkTitle: "Learn"
-weight: 20
+weight: 10
 description: "Install cotl, write your first everyday script and durable event rule, inspect static side effects, and simulate runs with --dry-run."
 ---
 

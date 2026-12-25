@@ -1,0 +1,84 @@
+---
+title: "编写规则"
+linkTitle: "编写规则"
+weight: 30
+description: "以 Level 2 结构性必停保证运行定时规则、日志流监听与双向 JSON-lines 外部事件源，并支持状态与等待现场跨重启恢复。"
+---
+
+`cotl serve FILE … [-- PROGRAM …]` 作为常驻的 Level 2 规则守护进程运行。每次事件触发的规则均受语法结构与步数/调用配额（`10,000,000` 步、`10,000` 次调用）双重保护而必然结束；单条规则运行失败只会打印一行诊断，绝不波及宿主或其他正在运行的规则。
+
+## 1. 纯文本或 JSON 行流事件源（`place serve lines NAME`）
+
+任何按行向标准输出打印内容的现成程序（如 `journalctl -f -o json`、`inotifywait -m`）无需任何改造即可作为事件源：JSON 对象行自动展开为 `event` 的字段，普通文本行映射为 `{line: TEXT}`：
+
+```cotl
+place serve lines journal
+
+# Shows desktop alerts for priority 0..3 journal entries (up to 20 queued).
+on journal mode queue 20 when event.PRIORITY in ["0", "1", "2", "3"] {
+  proc.run ["notify-send", "--", event.SYSLOG_IDENTIFIER ?? "journal", event.MESSAGE]
+}
+
+# Logs an hourly heartbeat.
+on clock.tick 1h {
+  out.print f"{clock.now}: watching the journal"
+}
+```
+
+```sh
+cotl check journal.cotl
+cotl serve --state ~/.local/state/journal journal.cotl -- journalctl -f -o json
+```
+
+## 2. 时钟事件与跨重启状态持久化（`--state FOLDER`）
+
+- `on clock.tick 5m`：自启动起每满 `5m` 触发一次。
+- `on clock.at "08:30"`：每天按系统本地时区在 `08:30` 定点触发。
+- 指定 `--state FOLDER` 后，`keep NAME = VALUE` 持久状态以及停留在 `wait`、`wait until`、`held` 或 `every` 中的运行续体会自动原子落盘，宿主重启后原地恢复计时。
+
+```cotl
+place serve lines build
+
+keep failures = 0
+
+on build mode restart {
+  proc.run ["make", "site"] within=5m else {
+    set failures += 1
+    if failures >= 3 { proc.run ["notify-send", f"the build failed {failures} times"] }
+    fail failed
+  }
+  set failures = 0
+}
+example {event: {branch: "main"}, failures: 2} gives ["proc.run"]
+```
+
+## 3. 双向应答事件源与自定义协议（`--pack FILE`）
+
+若要让 `cotl` 处理 HTTP Webhook、消息队列或自定义业务服务，无需编写一行 Rust 代码：只需提供一份声明了事件、应答与自定义动作的 JSON 能力包，并让你的程序通过标准输入输出按 6 种 JSON-lines 消息通信：
+
+```json
+{
+  "pack": "hooks",
+  "version": 1,
+  "actions": [
+    {"name": "http.send", "description": "Streams a status line.", "main": "text",
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "http.get", "description": "HTTP GET request.", "asked_for": {"type": "string"},
+     "fields": {"type": "object"}, "within": 10,
+     "answers": [{"name": "respond", "main": "status",
+                  "params": {"type": "object", "properties": {"status": {"type": "integer"}, "text": {"type": "string"}}, "required": ["status"]}}],
+     "combine": "first"}
+  ]
+}
+```
+
+事件源程序与 `cotl serve` 的交互消息流一目了然：
+
+```text
+source -> {"kind": "hello", "protocol": 0, "pack": "hooks", "version": 1}
+host   -> {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}]}
+source -> {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health"}}
+host   -> {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
+```

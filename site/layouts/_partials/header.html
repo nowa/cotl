@@ -12,74 +12,88 @@
       </a>
     </div>
 
-    <!-- Compact 4-Item Developer Navigation with Grouped Dropdowns -->
+    <!-- The five parts of the site, and the playground -->
     <nav class="top-nav" aria-label="Primary">
-      <a class="top-nav-link" href="{{ ("why/" | relLangURL) }}"{{ if eq $sec "why" }} aria-current="section"{{ end }}>
-        {{ if $zh }}设计初衷{{ else }}Why{{ end }}
+      <a class="top-nav-link" href="{{ ("learn/" | relLangURL) }}"{{ if eq $sec "learn" }} aria-current="section"{{ end }}>
+        {{ if $zh }}快速上手{{ else }}Learn{{ end }}
       </a>
 
-      <!-- Learn Dropdown -->
       <div class="nav-dropdown" data-dropdown>
-        <button type="button" class="top-nav-link top-nav-trigger"{{ if eq $sec "learn" }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
-          <span>{{ if $zh }}快速上手{{ else }}Learn{{ end }}</span>
+        <button type="button" class="top-nav-link top-nav-trigger"{{ if eq $sec "guide" }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
+          <span>{{ if $zh }}指南{{ else }}Guide{{ end }}</span>
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
         </button>
         <div class="dropdown-menu is-nav-menu" role="menu" hidden>
-          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/" | relLangURL) }}">
-            <span>{{ if $zh }}5 分钟快速上手{{ else }}5-Minute Quickstart{{ end }}</span>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("guide/language/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("guide/language/" | relLangURL) }}">
+            <span>{{ if $zh }}一页读完 cotl{{ else }}cotl on one page{{ end }}</span>
           </a>
-          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/levels/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/levels/" | relLangURL) }}">
-            <span>{{ if $zh }}三级能力与适用场景{{ else }}3 Levels &amp; Use Cases{{ end }}</span>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("guide/scripts/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("guide/scripts/" | relLangURL) }}">
+            <span>{{ if $zh }}编写脚本{{ else }}Write scripts{{ end }}</span>
           </a>
-          <a class="dropdown-item{{ if eq $.RelPermalink ("learn/moving/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("learn/moving/" | relLangURL) }}">
-            <span>{{ if $zh }}从 Shell / Lua / Python 迁移{{ else }}Migrate from Shell / Lua / Python{{ end }}</span>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("guide/rules/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("guide/rules/" | relLangURL) }}">
+            <span>{{ if $zh }}编写规则{{ else }}Write rules{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("guide/testing/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("guide/testing/" | relLangURL) }}">
+            <span>{{ if $zh }}测试与空跑{{ else }}Test and dry-run{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("guide/editors/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("guide/editors/" | relLangURL) }}">
+            <span>{{ if $zh }}编辑器与格式化{{ else }}Editors and formatting{{ end }}</span>
           </a>
         </div>
       </div>
 
-      <!-- Docs & Reference Dropdown (Groups Docs, Hosts, Tooling, RFCs) -->
-      {{- $inDocs := or (eq $sec "docs") (eq $sec "hosts") (eq $sec "tooling") (eq $sec "rfcs") -}}
       <div class="nav-dropdown" data-dropdown>
-        <button type="button" class="top-nav-link top-nav-trigger"{{ if $inDocs }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
-          <span>{{ if $zh }}文档{{ else }}Docs{{ end }}</span>
+        <button type="button" class="top-nav-link top-nav-trigger"{{ if eq $sec "reference" }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
+          <span>{{ if $zh }}参考{{ else }}Reference{{ end }}</span>
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
         </button>
         <div class="dropdown-menu is-nav-wide" role="menu" hidden>
           <div class="dropdown-col">
-            <div class="dropdown-group-title">{{ if $zh }}语言与工具链{{ else }}Language &amp; Tooling{{ end }}</div>
-            <a class="dropdown-item" role="menuitem" href="{{ ("docs/language/" | relLangURL) }}">
-              <span>{{ if $zh }}单页语言规范{{ else }}1-Page Language Spec{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("docs/cli/" | relLangURL) }}">
-              <span>{{ if $zh }}命令行工具手册{{ else }}CLI Reference{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("docs/architecture/" | relLangURL) }}">
-              <span>{{ if $zh }}编译器与 20B 虚拟机{{ else }}Compiler &amp; 20B VM{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("tooling/" | relLangURL) }}">
-              <span>{{ if $zh }}编辑器与 cotl lsp{{ else }}Editors &amp; cotl lsp{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("rfcs/" | relLangURL) }}">
-              <span>{{ if $zh }}RFC 正式规范 (0017–0021){{ else }}Formal RFCs (0017–0021){{ end }}</span>
-            </a>
+            <div class="dropdown-group-title">{{ if $zh }}语言{{ else }}Language{{ end }}</div>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/syntax/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/syntax/" | relLangURL) }}">
+            <span>{{ if $zh }}语法{{ else }}Syntax{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/values/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/values/" | relLangURL) }}">
+            <span>{{ if $zh }}值与运算符{{ else }}Values and operators{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/functions/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/functions/" | relLangURL) }}">
+            <span>{{ if $zh }}内置函数{{ else }}Built-in functions{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/steps/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/steps/" | relLangURL) }}">
+            <span>{{ if $zh }}步骤与动作{{ else }}Steps and actions{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/rules/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/rules/" | relLangURL) }}">
+            <span>{{ if $zh }}规则与事件{{ else }}Rules and events{{ end }}</span>
+          </a>
           </div>
           <div class="dropdown-col">
-            <div class="dropdown-group-title">{{ if $zh }}运行宿主与嵌入{{ else }}Hosts &amp; Embedding{{ end }}</div>
-            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/run/" | relLangURL) }}">
-              <span>{{ if $zh }}cotl run · 日常脚本{{ else }}cotl run · Everyday Scripts{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/serve/" | relLangURL) }}">
-              <span>{{ if $zh }}cotl serve · 常驻规则{{ else }}cotl serve · Event Daemons{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/cotty/" | relLangURL) }}">
-              <span>{{ if $zh }}cotty 宿主与自定义嵌入{{ else }}cotty Host &amp; Embedding{{ end }}</span>
-            </a>
-            <a class="dropdown-item" role="menuitem" href="{{ ("hosts/" | relLangURL) }}">
-              <span>{{ if $zh }}标准 JSON 能力包一览{{ else }}Standard JSON Packs{{ end }}</span>
-            </a>
+            <div class="dropdown-group-title">{{ if $zh }}工具与能力包{{ else }}Tool and packs{{ end }}</div>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/cli/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/cli/" | relLangURL) }}">
+            <span>{{ if $zh }}命令行{{ else }}Command line{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/standard-packs/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/standard-packs/" | relLangURL) }}">
+            <span>{{ if $zh }}标准能力包{{ else }}Standard packs{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/run/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/run/" | relLangURL) }}">
+            <span>{{ if $zh }}cotl run{{ else }}cotl run{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/serve/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/serve/" | relLangURL) }}">
+            <span>{{ if $zh }}cotl serve{{ else }}cotl serve{{ end }}</span>
+          </a>
+          <a class="dropdown-item{{ if eq $.RelPermalink ("reference/" | relLangURL) }} is-active{{ end }}" role="menuitem" href="{{ ("reference/" | relLangURL) }}">
+            <span>{{ if $zh }}全部参考页{{ else }}All reference pages{{ end }}</span>
+          </a>
           </div>
         </div>
       </div>
+
+      <a class="top-nav-link" href="{{ ("design/" | relLangURL) }}"{{ if eq $sec "design" }} aria-current="section"{{ end }}>
+        {{ if $zh }}设计{{ else }}Design{{ end }}
+      </a>
+
+      <a class="top-nav-link" href="{{ ("releases/" | relLangURL) }}"{{ if eq $sec "releases" }} aria-current="section"{{ end }}>
+        {{ if $zh }}版本{{ else }}Releases{{ end }}
+      </a>
 
       <a class="top-nav-link is-play-link" href="{{ ("playground/" | relLangURL) }}"{{ if eq $sec "playground" }} aria-current="section"{{ end }}>
         <span class="play-dot" aria-hidden="true"></span>

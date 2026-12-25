@@ -1,7 +1,7 @@
 ---
-title: "五分钟快速上手 cotl"
-linkTitle: "上手与迁移"
-weight: 20
+title: "快速上手 cotl"
+linkTitle: "快速上手"
+weight: 10
 description: "安装 cotl 单二进制工具，编写第一个日常工程脚本与常驻事件守护，体验运行前静态副作用审计与零副作用空跑。"
 ---
 

@@ -7,6 +7,8 @@ hasCJKLanguage = true
 disableKinds = ["taxonomy", "term"]
 enableGitInfo = false
 buildFuture = true
+# The records that the tests of the crates read. The site has their content as pages.
+ignoreFiles = ['/docs/(en|zh)/rfcs/']
 
 [languages.en]
   label = "English"
@@ -71,4 +73,4 @@ buildFuture = true
 [params]
   cottyURL = "https://nowa.im/cotty/"
   repoURL = "https://github.com/nowa/cotl"
-  sections = ["why", "learn", "docs", "hosts", "tooling", "rfcs"]
+  sections = ["learn", "guide", "reference", "design", "releases"]

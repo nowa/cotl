@@ -90,7 +90,7 @@
   // --- 0b. Article Code-Block DX Toolbar (Copy + 1-Click `▶ Try` in Playground) ---
   const isZhDoc = document.body.dataset.lang === "zh";
   const playgroundUrl = document.body.dataset.playgroundUrl || "/playground/";
-  const inRfcs = window.location.pathname.includes("/rfcs/");
+  const inRfcs = window.location.pathname.includes("/reference/");
 
   // Capture raw code strings BEFORE syntax highlighting alters DOM children
   const rawCodeMap = new WeakMap();

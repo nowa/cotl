@@ -1,0 +1,41 @@
+---
+title: "嵌入到自己的程序"
+linkTitle: "嵌入"
+weight: 40
+description: "宿主怎样声明文件可以读取、执行和监听什么，以及让自己的程序支持脚本与规则的两种方式。"
+---
+
+语言本身没有任何输入输出。运行文件的程序称为**宿主**，由它声明文件可以读取、执行和监听什么，而且声明的形式就是数据：
+
+1. **能力包**列出文件可以读取的事实、可以调用的动作，以及能触发规则的事件。每一项都有类型，每个动作还会标明它涉及的副作用：`starts`、`writes`、`reads`、`removes` 等。
+2. **挂载点**规定文件能使用哪些能力包和名称、适用语言的哪一级、运行能否跨重启继续，以及一次运行最多能消耗多少资源。
+
+由于两者都是数据，同一个 `cotl` 就能为所有宿主的文件做检查、排版、空跑和副作用清单，也能为它们提供编辑器支持。两者的格式见[能力包与挂载点格式](../reference/packs.md)。
+
+## 与你的程序并行运行，不限语言
+
+为程序的事件和动作编写一份能力包，再启动 `cotl serve --pack pack.json rules.cotl -- your-program`。双方每行交换一个 JSON 对象，消息格式见 [`cotl serve`](../reference/serve.md#交互协议)。这样你的用户就能使用：
+
+- `cotl check --pack pack.json` 与 `cotl lsp --pack pack.json`，它们了解能力包中的名称和类型；
+- `cotl effects` 与 `cotl try`，用来查看一条规则可能做什么、实际会做什么；
+- `--state`，让运行在重启后继续。
+
+这种方式不需要编写 Rust，规则失败也不会影响你的程序。
+
+## 在 Rust 程序内部使用
+
+`cotl-core` 负责读取、检查和求值。它没有依赖，不使用 `unsafe`，自身也不执行任何外部操作：运行中的每个动作都会交给你的代码执行，再由你的代码交回结果。
+
+1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；
+2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
+3. 用 `loaded.compute` 求值，用 `loaded.effects` 列出副作用，或用 `run.go` 逐步推进一次运行。
+
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。Rust 接口在 `0.x` 阶段的任何一次发布中都可能变化，请在 manifest 中锁定一个 commit。
+
+## 现有的宿主
+
+| 宿主 | 运行什么 | 级别 |
+|---|---|---|
+| [`cotl run`](../reference/run.md) | 脚本与任务 | 3 |
+| [`cotl serve`](../reference/serve.md) | 响应时钟与程序事件的规则 | 2 |
+| [cotty](https://nowa.im/cotty/) | 终端中的按键条件与用户自定义动作 | 1 与 2 |

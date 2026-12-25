@@ -1,0 +1,78 @@
+---
+title: "测试与空跑"
+linkTitle: "测试"
+weight: 40
+description: "写在文件里的示例、文件可能执行的操作清单，以及不产生任何副作用的空跑。"
+---
+
+cotl 文件可以在运行之前完成测试，方法有三种：写在文件里的示例、文件可能执行的操作清单，以及用指定的值空跑一遍。本页统一使用下面这个脚本 `release.cotl`：
+
+```cotl
+# Puts the tag of a version on the commit that is checked out.
+action main(version: text) {
+  if not (version matches re"^\d+\.\d+\.\d+$") {
+    script.fail f"{version} is no version"
+  }
+  proc.read ["git", "status", "--porcelain"] as changed
+  if changed != "" { script.fail "there are changes that are not committed" }
+  proc.run ["git", "tag", tag(version)]
+  out.print f"tagged {tag(version)}"
+}
+example {version: "1.4.0", proc: {read: ""}} gives ["proc.read", "proc.run", "out.print"]
+example {version: "1.4.0", proc: {read: " M a.md"}} gives ["proc.read", "script.fail"]
+
+# The name of the tag of a version.
+fn tag(version) = f"v{version}"
+
+example tag("1.4.0") gives "v1.4.0"
+```
+
+## 写在文件里的示例
+
+`example` 是紧挨着被测代码的测试，有两种形式：
+
+- **测试函数：** `example VALUE gives VALUE`，两边都会求值，结果必须相等。
+- **测试动作或规则：** 在它的正下方写 `example RECORD gives …`。记录中给出参数、事件，以及事实和动作的返回值，例如 `proc: {read: ""}` 就是 `proc.read` 的返回值。`gives` 后面写列表时，表示依次用到的动作名；写其他值时，表示该动作返回的值。
+
+示例不会真正执行任何动作，也不会实际等待。只要有一个示例不成立，文件就不会运行，因此示例不会与代码脱节。此时 `cotl check release.cotl` 会同时给出两个值：
+
+```text
+release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0"
+```
+
+## 文件可能执行的操作
+
+`cotl effects` 不运行文件，只列出其中每一处会读取或改变外部环境的动作调用：
+
+```text
+release.cotl:6: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
+release.cotl:8: starts: proc.run …; in main; at most 1
+release.cotl:9: prints: out.print …; in main; at most 1
+```
+
+直接写在文件里的参数会原样显示，运行时才能算出的参数显示为 `…`。运行别人或 agent 写的文件之前，先看一遍这份清单。
+
+## 空跑
+
+`cotl run --dry-run` 用真实参数走完整个脚本，但只打印每次调用，不实际执行。`--assume` 用来指定某个动作或事实的返回值：
+
+```sh
+cotl run --dry-run --assume proc.read='" M a.md"' release.cotl 1.4.0
+```
+
+```text
+release.cotl:6: proc.read ["git", "status", "--porcelain"]
+release.cotl:7: script.fail "there are changes that are not committed"
+release.cotl:7: failed: there are changes that are not committed
+```
+
+退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作或某一条规则时，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
+
+## 在持续集成中使用
+
+```sh
+cotl fmt --check *.cotl
+cotl check *.cotl
+```
+
+只要有文件需要修改，这两条命令就以状态 1 退出。`cotl check --json` 会把每个问题打印为一行 JSON 对象。
