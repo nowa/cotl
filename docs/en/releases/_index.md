@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.34
+
+25 December 2026.
+
+### Mended
+
+- **A run counts the same at every host.** What `set` counts for a value that the run shares turned on whether the host still held a value that it had given or was asked with. Such a value now counts as held by the host until the run changes it, so its first change counts the whole of it. A run that was written down at a wait and made again counts what one counts that went on. [Limits](../reference/limits.md) has the rule.
+
 ## 0.1.0-alpha.33
 
 25 December 2026.

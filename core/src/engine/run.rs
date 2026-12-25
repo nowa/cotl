@@ -1195,13 +1195,16 @@ impl Doing<'_> {
         let entry = self.program.facts[ins.d as usize];
         let name = &self.forms[entry.form as usize].facts[entry.at as usize];
         let count = ins.c as usize;
-        let given = self.facts.fact(name, self.v.some(ins.b, count));
+        let args = self.v.some(ins.b, count);
+        args.iter().for_each(Value::hand_over);
+        let given = self.facts.fact(name, args);
         if count != 0 {
             self.v.empty(ins.b, count);
         }
         let given = given?;
         // A fact that is read counts as a function that made what it gives.
         given.count_made(self.work)?;
+        given.hand_over();
         self.v.put(ins.a, given);
         Ok(())
     }
@@ -1216,6 +1219,7 @@ impl Doing<'_> {
         let name = &form.keeps[ins.c as usize].name;
         Ok(match self.facts.kept(&form.name, name) {
             Some(kept) => {
+                kept.hand_over();
                 self.v.put(ins.a, kept);
                 ins.d as usize
             }

@@ -103,8 +103,8 @@ fn through_a_file(record: &Record) -> Record {
 /// `flaky` fails as many times as its text says before it gives, and a `wait until`
 /// is told so many times that a fact changed before it is told that its limit has
 /// passed. With `again`, the run is written down and made again at every wait: how
-/// often that was done is given back too.
-fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
+/// often that was done is given back too, and the units that the run counted.
+fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64) {
     let mut desk = Desk {
         ticks: 0,
         kept: Vec::new(),
@@ -186,7 +186,7 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
             }
             Needs::Done(value) => {
                 lines.push(format!("done {}", written(&value)));
-                return (lines, made_again);
+                return (lines, made_again, run.units());
             }
             Needs::Failed(failure) => {
                 lines.push(format!(
@@ -194,11 +194,11 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
                     failure.code.as_str(),
                     failure.message
                 ));
-                return (lines, made_again);
+                return (lines, made_again, run.units());
             }
             Needs::Stopped => {
                 lines.push("stopped".to_owned());
-                return (lines, made_again);
+                return (lines, made_again, run.units());
             }
             other => panic!("the run asked for {other:?}"),
         };
@@ -233,10 +233,11 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32) {
 /// written down so many times.
 fn the_same(source: &str, changes: u32, times: u32) -> Vec<String> {
     let loaded = loaded(source);
-    let (plain, none) = played(&loaded, false, changes);
-    let (again, made) = played(&loaded, true, changes);
+    let (plain, none, units) = played(&loaded, false, changes);
+    let (again, made, units_again) = played(&loaded, true, changes);
     assert_eq!(none, 0);
     assert_eq!(plain, again, "{source}");
+    assert_eq!(units, units_again, "{source}");
     assert_eq!(made, times, "{plain:#?}");
     plain
 }
@@ -507,8 +508,9 @@ fn the_waits_of_held_and_of_every() {
 fn the_calls_of_the_place_are_counted_on() {
     let source = "on tick {\n  note \"one\"\n  note \"two\"\n  wait 1s\n  note \"three\"\n  note \"four\"\n}\n";
     let loaded = loaded_at(source, 3);
-    let (plain, _) = played(&loaded, false, 0);
-    let (again, made) = played(&loaded, true, 0);
+    let (plain, _, units) = played(&loaded, false, 0);
+    let (again, made, units_again) = played(&loaded, true, 0);
+    assert_eq!(units, units_again);
     assert_eq!(made, 1);
     assert_eq!(plain, again);
     assert_eq!(
@@ -747,7 +749,7 @@ fn a_host_that_cannot_keep_a_run_fails_its_wait() {
 #[test]
 fn a_run_goes_on_after_its_file_is_let_go() {
     let source = "on tick {\n  note \"one\"\n  wait 1s\n  note f\"two {ticks}\"\n}\n";
-    let (kept, _) = played(&loaded(source), false, 0);
+    let (kept, ..) = played(&loaded(source), false, 0);
     let first = loaded(source);
     let mut run = first.set_off(0, None, Record::default()).expect("the rule");
     drop(first);

@@ -20,6 +20,10 @@ use crate::tree::{Operator, Quantity};
 use crate::value::{List, Record, Text, Value};
 
 /// What a host gives to a value that is computed: the facts of its place.
+///
+/// A host may hold what it gives and what it is asked with for as long as it likes, or let
+/// go of it at once: a run counts the same units either way (RFC 0017, "The language:
+/// limits").
 pub trait Facts {
     /// The value of a fact, by its name, with its arguments in the order of its
     /// parameters, where it has some.
@@ -262,6 +266,9 @@ impl Reference<'_> {
         for (_, value) in args.iter() {
             value.count_made(self.work)?;
         }
+        // A parameter holds its value to the end of the use, so what a run counts would
+        // be the same without this as long as no `set` may change a parameter.
+        args.hand_over();
         let mut given = Vec::with_capacity(params.len());
         for param in params {
             let value = match (args.get(&param.name), &param.default) {
@@ -472,15 +479,20 @@ impl Reference<'_> {
                 // What the host keeps under the name, or the value of its `keep`.
                 let name = &form.keeps[*keep as usize].name;
                 match self.facts.kept(&form.name, name) {
-                    Some(kept) => Ok(kept),
+                    Some(kept) => {
+                        kept.hand_over();
+                        Ok(kept)
+                    }
                     None => self.value(*begins, slots),
                 }
             }
             Node::Fact { fact, args } => {
                 let args = self.values(args, slots)?;
+                args.iter().for_each(Value::hand_over);
                 let given = self.facts.fact(&form.facts[*fact as usize], &args)?;
                 // A fact that is read counts as a function that made what it gives.
                 given.count_made(self.work)?;
+                given.hand_over();
                 Ok(given)
             }
             Node::Not { value, times } => {

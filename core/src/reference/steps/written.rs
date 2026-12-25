@@ -210,6 +210,8 @@ impl Machine {
     /// says. What is wrong is told in a few words: the text has no such step any
     /// more, or what was written is not what this writes.
     pub(crate) fn resumed(forms: &[Form], action: u32, written: &Value) -> Result<Self, String> {
+        // All that the run holds now came from the host, which may keep what it gave.
+        written.hand_over();
         let Value::List(uses) = written else {
             return Err("the uses of the run are no list".to_owned());
         };
