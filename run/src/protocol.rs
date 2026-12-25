@@ -261,6 +261,44 @@ enum Glimpse {
 /// `event`, `name` and `call` hold is read as a line is, where it is a text or a
 /// number.
 fn glimpse(line: &str, limits: Limits) -> Option<Glimpse> {
+    let Fields {
+        kind,
+        id,
+        name,
+        call,
+    } = walk(line, limits)?;
+    let Some(Value::Text(kind)) = &kind else {
+        return None;
+    };
+    match kind.as_str() {
+        "event" => {}
+        "done" | "failed" => {
+            return match call {
+                Some(Value::Int(call)) => Some(Glimpse::Call(call)),
+                _ => None,
+            };
+        }
+        _ => return None,
+    }
+    let id = id.filter(|id| matches!(id, Value::Text(_) | Value::Int(_)))?;
+    let name = match name {
+        Some(Value::Text(name)) => Some(name.as_str().to_owned()),
+        _ => None,
+    };
+    Some(Glimpse::Event(id, name))
+}
+
+/// The fields of a line that say what it is about, as far as they were found.
+struct Fields {
+    kind: Option<Value>,
+    id: Option<Value>,
+    name: Option<Value>,
+    call: Option<Value>,
+}
+
+/// Goes through a line at its first level. Nothing is given for a line that is no
+/// object, or that has a field of these twice.
+fn walk(line: &str, limits: Limits) -> Option<Fields> {
     let bytes = line.as_bytes();
     let json = function_named("json.parse").expect("a function of the language");
     let read = |written: &str| {
@@ -320,25 +358,55 @@ fn glimpse(line: &str, limits: Limits) -> Option<Glimpse> {
         }
         at += 1;
     }
-    let Some(Value::Text(kind)) = &kind else {
-        return None;
-    };
-    match kind.as_str() {
-        "event" => {}
-        "done" | "failed" => {
-            return match call {
-                Some(Value::Int(call)) => Some(Glimpse::Call(call)),
-                _ => None,
-            };
-        }
-        _ => return None,
+    Some(Fields {
+        kind,
+        id,
+        name,
+        call,
+    })
+}
+
+/// What the beginning of a line that is longer than a text may be, or that is no text,
+/// says of the calls that are waited for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum About {
+    /// It says what became of this call.
+    Call(i64),
+    /// It is about no call.
+    NoCall,
+    /// It does not say, so it may be about any.
+    Any,
+}
+
+/// The failure of a call whose answer stood in a line that was longer than a text may be,
+/// or no text.
+pub(crate) fn lost(of: &str, failure: &Failure) -> Box<Failure> {
+    let why = format!("{of}: {}, and what it says is lost", failure.message);
+    let mut told = Failure::new(failure.code.clone(), why);
+    // As for what `proc.read` takes: another try would do the action again, and what the
+    // program wrote is no text then either.
+    if failure.code == FailureCode::BadInput {
+        told.code = FailureCode::Other("not_text".into());
+        told.is_final = true;
     }
-    let id = id.filter(|id| matches!(id, Value::Text(_) | Value::Int(_)))?;
-    let name = match name {
-        Some(Value::Text(name)) => Some(name.as_str().to_owned()),
-        _ => None,
+    told
+}
+
+/// Reads from the beginning of a line which call the line is about.
+pub(crate) fn about(head: &str, limits: Limits) -> About {
+    let Some(Fields {
+        kind: Some(Value::Text(kind)),
+        call,
+        ..
+    }) = walk(head, limits)
+    else {
+        return About::Any;
     };
-    Some(Glimpse::Event(id, name))
+    match (kind.as_str(), call) {
+        ("done" | "failed", Some(Value::Int(call))) => About::Call(call),
+        ("done" | "failed", _) => About::Any,
+        _ => About::NoCall,
+    }
 }
 
 /// The place after the white space of JSON that begins at a place.
@@ -389,12 +457,10 @@ fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
             }
         }
         _ => {
+            // One that nothing ends may go on, where the line was cut.
             let ends =
                 |byte: &u8| matches!(byte, b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r');
-            let length = bytes[at..]
-                .iter()
-                .position(ends)
-                .unwrap_or(bytes.len() - at);
+            let length = bytes[at..].iter().position(ends)?;
             (length > 0).then_some(at + length)
         }
     }
@@ -881,6 +947,40 @@ mod tests {
         assert_eq!(value_end(b"", 0), None);
         assert_eq!(value_end(b",", 0), None);
         assert_eq!(value_end(b"12 ", 0), Some(2));
+    }
+
+    #[test]
+    fn the_beginning_of_a_line_says_which_call_it_is_about() {
+        let limits = Limits::default();
+        for (head, says) in [
+            (
+                r#"{"kind": "done", "call": 7, "gives": "aaaa"#,
+                About::Call(7),
+            ),
+            (
+                r#"{"call": 8, "kind": "failed", "code": "a"#,
+                About::Call(8),
+            ),
+            (
+                r#"{"kind": "event", "name": "tick", "fields": {"a"#,
+                About::NoCall,
+            ),
+            (r#"{"kind": "hello", "protocol": 0"#, About::NoCall),
+            // The call stands past what is kept, or is no number, or stands twice.
+            (r#"{"kind": "done", "gives": "aaaa"#, About::Any),
+            (r#"{"kind": "done", "call": "7", "gives": "a"#, About::Any),
+            (
+                r#"{"kind": "done", "call": 7, "call": 8, "gives": "a"#,
+                About::Any,
+            ),
+            // A number that is cut may go on.
+            (r#"{"kind": "done", "call": 7"#, About::Any),
+            (r#"{"gives": [1, 2, 3"#, About::Any),
+            ("no object", About::Any),
+            ("", About::Any),
+        ] {
+            assert_eq!(about(head, limits), says, "{head}");
+        }
     }
 
     #[test]

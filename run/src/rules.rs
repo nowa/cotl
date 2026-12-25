@@ -35,7 +35,7 @@ use cotl_core::{
 use crate::files;
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
-use crate::protocol::{self, HELLO, Said, Says};
+use crate::protocol::{self, About, HELLO, Said, Says};
 use crate::script::{
     Came, Disk, Ended, Left, Reads, Script, Shows, kept_errors, note_the_tool, shown,
     working_folder,
@@ -1513,11 +1513,25 @@ impl<'l> Serving<'l> {
         let Some(source) = source else {
             return false;
         };
+        // A source that speaks the protocol answers calls, and what it started and left
+        // behind answers none. A plain source may be a shell that left its lines to
+        // others, so its output ends where the last of them lets go of it.
+        if self.speaks {
+            source.program.ends_with_its_program();
+        }
         let mut went = false;
         for _ in 0..LINES_A_PASS {
             let line = match source.program.line() {
                 None => break,
                 Some(Reply::Gave(Value::Text(line))) => line,
+                // Of a source that speaks the protocol such a line may say what became
+                // of a call.
+                Some(Reply::Failed(failure)) if self.speaks => {
+                    let head = source.program.head();
+                    self.lost_a_line(&head, &failure, now);
+                    went = true;
+                    continue;
+                }
                 // A line that is no text, or longer than a text may be here.
                 Some(Reply::Failed(failure)) => {
                     self.no_event(&failure, now);
@@ -1615,6 +1629,24 @@ impl<'l> Serving<'l> {
         }
     }
 
+    /// A line of a source that speaks the protocol was longer than a text may be, or no
+    /// text. The call that its beginning names fails, and each that waits where the
+    /// beginning does not say what the line is about.
+    fn lost_a_line(&mut self, head: &str, failure: &Failure, now: Instant) {
+        let lost: Vec<i64> = match protocol::about(head, self.limits) {
+            About::Call(call) => vec![call],
+            About::Any => self.calls.keys().copied().collect(),
+            About::NoCall => Vec::new(),
+        };
+        if lost.is_empty() {
+            self.no_event(failure, now);
+        }
+        for call in lost {
+            let failure = protocol::lost("the source", failure);
+            self.call_is_over(call, Reply::Failed(failure), now);
+        }
+    }
+
     /// A line of a source that speaks the protocol.
     fn said_by_the_source(&mut self, watches: &[Sourced], line: &str, now: Instant) {
         match protocol::read(line, self.limits) {
@@ -1626,6 +1658,15 @@ impl<'l> Serving<'l> {
             Ok(Said::Hello { .. }) => {
                 let line = "a line of the source is passed over: a `hello` is its first line alone";
                 self.say_once("line hello".to_owned(), line, now);
+            }
+            // What became of the call is more than a value may be here.
+            Err(protocol::Passed {
+                call: Some(call),
+                why,
+                ..
+            }) => {
+                let failure = Failure::new(FailureCode::Limit, format!("the source: {why}"));
+                self.call_is_over(call, Reply::Failed(failure), now);
             }
             Err(passed) => {
                 let line = format!(

@@ -405,6 +405,31 @@ impl Started {
         }
     }
 
+    /// How the line begins that [`Started::line`] last gave as a failure.
+    pub(crate) fn head(&mut self) -> String {
+        let written = self.written.as_mut();
+        written.map_or_else(String::new, |written| written.lines.head())
+    }
+
+    /// Takes the output of a program that has ended as ended, once all that it wrote
+    /// is read: something that it started may hold the pipe open for long after. What
+    /// is ended is looked at before the pipe is, so that nothing which the program
+    /// wrote before its end is lost.
+    pub(crate) fn ends_with_its_program(&mut self) {
+        if self.reads().is_none() {
+            return;
+        }
+        self.look();
+        let has_more = |from| sys::wait(&[from], Some(0))[0];
+        if !self.has_ended() || self.reads().is_some_and(has_more) {
+            return;
+        }
+        if let Some(written) = &mut self.written {
+            written.from = None;
+            written.lines.end();
+        }
+    }
+
     /// Ends the program with the run: TERM to its group, and KILL after a while to
     /// what still runs, or at once with `hurry`. It returns once nothing of the group
     /// is left, or KILL was sent. A signal that ends a run and comes meanwhile is

@@ -1352,6 +1352,88 @@ rest
 }
 
 #[test]
+fn an_answer_of_the_source_that_passes_a_limit_fails_its_call() {
+    let scratch = Scratch::new("done-limit");
+    let rules = r#"on tick when event.n == 1 {
+  defer { out.print "after one" }
+  note.count as count
+}
+
+on tick when event.n == 2 {
+  defer { out.print "after two" }
+  note.count as count
+}
+
+on tick when event.n == 3 {
+  note.count as count
+  out.print f"three: {count}"
+}
+"#;
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["out"],
+            "units": 10000000, "calls": 10000, "parallel": 64,
+            "limits": {"text": 20000, "list": 1000}}"#,
+    );
+    // One that holds a list of 1,200 elements, at a place whose lists hold a thousand,
+    // and one whose line is longer than a text of the place. Each names its call, and
+    // the third call, which waits beside the second, is answered.
+    let steps = format!(
+        r#"{HELLO}hear
+say '{{"kind": "event", "name": "tick", "fields": {{"n": 1}}}}'
+hear
+list=$(n=0; while [ $n -lt 1199 ]; do printf '1,'; n=$((n + 1)); done; printf '1')
+say "{{\"kind\": \"done\", \"call\": 1, \"gives\": [$list]}}"
+say '{{"kind": "event", "name": "tick", "fields": {{"n": 2}}}}'
+hear
+say '{{"kind": "event", "name": "tick", "fields": {{"n": 3}}}}'
+hear
+pad=$(printf '%021000d' 0)
+say "{{\"kind\": \"done\", \"call\": 2, \"gives\": \"$pad\"}}"
+say '{{"kind": "done", "call": 3, "gives": 3}}'
+rest
+"#
+    );
+    let (ended, _) = spoken(&scratch, &["--place", &place], rules, GUARD, &steps);
+    let printed = out(&ended);
+    let mut lines: Vec<&str> = printed.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        ["after one", "after two", "three: 3"],
+        "{}",
+        err(&ended)
+    );
+    let told = err(&ended);
+    assert!(
+        told.contains("limit: the source: the line passes a limit of the place: 1200 elements"),
+        "{told}"
+    );
+    assert!(
+        told.contains("limit: the source: a line of what the program wrote is longer than a text may be here, 20000 bytes, and what it says is lost"),
+        "{told}"
+    );
+    assert!(!told.contains("refused"), "{told}");
+}
+
+#[test]
+fn a_source_that_ended_is_over_whoever_holds_its_output() {
+    let scratch = Scratch::new("left");
+    let rules = "on tick {\n  note.count as count else {\n    out.print failed.code\n  }\n}\n";
+    // What the source started holds the pipe for longer than the test waits.
+    let steps = format!(
+        r#"{HELLO}hear
+say '{{"kind": "event", "name": "tick"}}'
+hear
+sleep 300 &
+exit 0
+"#
+    );
+    let (ended, _) = spoken(&scratch, &[], rules, GUARD, &steps);
+    assert_eq!(out(&ended), "refused\n", "{}", err(&ended));
+}
+
+#[test]
 fn a_source_that_writes_on_its_way_out_is_not_held() {
     let scratch = Scratch::new("writes");
     let rules = "on tick {\n  note.add \"ready\"\n}\n";

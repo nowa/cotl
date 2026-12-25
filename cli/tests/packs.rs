@@ -467,6 +467,53 @@ fn a_line_that_is_no_text_fails_each_use_that_waits() {
 }
 
 #[test]
+fn a_line_that_is_no_text_fails_the_use_that_its_beginning_names() {
+    let scratch = Scratch::new("named");
+    // Two uses wait. An event that is no text is about neither, and the answer that is
+    // none is about the second.
+    scratch.file(
+        "db.json",
+        &db("hello; hear; hear; hear\n\
+             printf '{\"kind\": \"event\", \"name\": \"\\377\"}\\n'\n\
+             printf '{\"kind\": \"done\", \"call\": 2, \"gives\": \"\\377\"}\\n'\n\
+             say '{\"kind\": \"done\", \"call\": 1, \"gives\": \"one\"}'; rest\n"),
+    );
+    scratch.file(
+        "a.cotl",
+        "place run pack \"db.json\"\n\naction main() {\n  asked n each n in [\"1\", \"2\"] concurrent 2 as got\n  out.print json.text(got)\n}\n\naction asked(n) {\n  db.query n as gave else { return failed.code }\n  return gave\n}\n",
+    );
+    let ran = cotl(&scratch, &["run", "a.cotl"]);
+    assert_eq!(out(&ran), "[\"one\", \"not_text\"]\n", "{}", err(&ran));
+    assert_eq!(
+        err(&ran),
+        "cotl run: a line of the program of the pack `db` is passed over: a line of what the program wrote is not UTF-8\n"
+    );
+}
+
+#[test]
+fn a_program_that_ended_answers_nothing_more_whoever_holds_its_output() {
+    let scratch = Scratch::new("left");
+    // What it started holds the pipe for longer than the test waits. Its last line
+    // has no end, and is read.
+    scratch.file(
+        "db.json",
+        &db("hello; hear; hear; sleep 300 &\nprintf '{\"kind\": \"done\", \"call\": 1, \"gives\": 1}'\n"),
+    );
+    scratch.file(
+        "a.cotl",
+        &script(
+            "  db.query \"1\" as gave\n  out.print gave\n  db.query \"2\" else { out.print failed.code }\n",
+        ),
+    );
+    let ran = tool(&scratch, &["run", "a.cotl"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .started()
+        .ended_within(Duration::from_secs(60));
+    assert_eq!(out(&ran), "1\nrefused\n", "{}", err(&ran));
+}
+
+#[test]
 fn a_program_that_was_not_there_is_not_looked_for_again() {
     let scratch = Scratch::new("later");
     scratch.file("db.json", &pack("db", &["./db-pack"]));
@@ -868,6 +915,20 @@ fn effects_names_the_program_as_the_pack_writes_it() {
         first.contains(r#""effect": ["starts", "reads"], "program": ["./db-pack", "-u"], "#),
         "{first}"
     );
+    // So it is where the place lists the pack and no other.
+    scratch.file("c.cotl", "action main() {\n  db.close\n}\n");
+    scratch.file(
+        "one.json",
+        r#"{"place": "one", "level": 3, "packs": ["db"]}"#,
+    );
+    let words = ["--place", "one.json", "--pack", "db.json", "c.cotl"];
+    let listed = cotl(&scratch, &[&["effects"], &words[..]].concat());
+    assert_eq!(
+        out(&listed),
+        "c.cotl:2: starts, writes: db.close; in main; at most 1; program [\"./db-pack\", \"-u\"]\n",
+        "{}",
+        err(&listed)
+    );
     // An action of the host itself has no such field.
     scratch.file("b.cotl", "action main() {\n  out.print \"1\"\n}\n");
     let listed = out(&cotl(&scratch, &["effects", "--json", "b.cotl"]));
@@ -968,6 +1029,7 @@ fn the_file_of_a_place_with_packs_is_of_the_host_that_takes_them() {
     for (name, packs, more) in [
         ("own", "\"db\"", ""),
         ("own_two", "\"door\", \"db\"", ""),
+        ("own_door", "\"door\"", ""),
         ("ours", "\"out\"", ""),
         ("keeps", "\"out\"", ", \"keeps\": true"),
         ("other", "\"out\", \"attic\"", ""),
@@ -976,19 +1038,25 @@ fn the_file_of_a_place_with_packs_is_of_the_host_that_takes_them() {
         scratch.file(&format!("{name}.json"), &place);
     }
     scratch.file("fact.cotl", "action main() {\n  let n = db.size\n}\n");
+    scratch.file("size.cotl", "action main() {\n  let n = door.size\n}\n");
     scratch.file("plain.cotl", "action main() {\n  out.print \"1\"\n}\n");
+    scratch.file("query_one.cotl", "action main() {\n  db.query \"1\"\n}\n");
     scratch.file("rule.cotl", "on knock {\n}\n");
     scratch.file(
         "query.cotl",
         "action main() {\n  db.query \"1\"\n  dc.query \"2\"\n}\n",
     );
     for (place, packs, file, status) in [
-        // The place lists the pack: it is of a host that has it, with its facts, and
-        // without the packs of this tool.
-        ("own.json", vec!["db.json"], "fact.cotl", 0),
-        ("own.json", vec!["db.json"], "plain.cotl", 1),
+        // The place lists the packs, and one of them has no program: it is of a host
+        // that has them, with their facts, and without the packs of this tool.
+        ("own_door.json", vec!["door.json"], "size.cotl", 0),
+        ("own_door.json", vec!["door.json"], "plain.cotl", 1),
         ("own_two.json", vec!["db.json", "door.json"], "fact.cotl", 0),
         ("own_two.json", vec!["db.json", "door.json"], "rule.cotl", 0),
+        // Each has a program, so `cotl run` starts it, and no fact comes from one.
+        ("own.json", vec!["db.json"], "query_one.cotl", 0),
+        ("own.json", vec!["db.json"], "fact.cotl", 1),
+        ("own.json", vec!["db.json"], "plain.cotl", 1),
         // It lists none of them. One without a program is the source of rules.
         ("ours.json", vec!["door.json"], "rule.cotl", 0),
         // One with a program, or several, are those of a script.
