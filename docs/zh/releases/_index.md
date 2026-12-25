@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.31
+
+2026 年 12 月 25 日。
+
+### 工具新增
+
+- **`cotl effects` 保留参数中写明的每一部分。** `proc.run ["git", "tag", tag]` 现在显示为 `proc.run ["git", "tag", …]`；此前只显示 `proc.run …`，看不出启动的是哪个程序。文本、列表、记录以及用 `+` 相接的内容都会保留写明的部分；只由一条 `let` 给出的名称，按这条 `let` 写明的内容显示。使用 `--json` 时，新增的 `shape` 字段给出同样的内容，供程序读取。规则见[命令行](../reference/cli.md)。
+
 ## 0.1.0-alpha.30
 
 2026 年 12 月 25 日。

@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.31
+
+25 December 2026.
+
+### New in the tool
+
+- **`cotl effects` says each part of an argument that the text writes.** `proc.run ["git", "tag", tag]` is listed as `proc.run ["git", "tag", …]`, where it was `proc.run …` and did not say which program is started. A text, a list, a record and what `+` joins keep their written parts, and a name that one `let` gives is said as what the `let` writes. With `--json` the field `shape` has the same for a program to read. [The command line](../reference/cli.md) has the rules.
+
 ## 0.1.0-alpha.30
 
 25 December 2026.

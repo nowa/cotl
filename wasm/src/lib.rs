@@ -664,7 +664,7 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
 
         root.key("effects").array(|arr| {
             for eff in &effects {
-                let use_text = host.written_use(&eff.name, &eff.with, &eff.computed);
+                let use_text = host.use_of(eff);
                 let kinds = eff.effect.join(", ");
                 arr.item().object(|entry| {
                     entry.key("line").num(eff.line);

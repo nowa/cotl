@@ -1482,7 +1482,7 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
             };
             let line = if json {
                 format!(
-                    "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}, {}\"with\": {}, \"computed\": {}{}{}}}",
+                    "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}, {}\"with\": {}, \"computed\": {}{}{}{}}}",
                     text(told),
                     effect.line,
                     text(&effect.within),
@@ -1496,6 +1496,16 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
                     },
                     as_json(&Value::Record(effect.with.clone())),
                     texts(&effect.computed),
+                    // What the text says of those, where it says something.
+                    if effect.shapes.is_empty() {
+                        String::new()
+                    } else {
+                        let mut shape = Record::default();
+                        for (name, of) in &effect.shapes {
+                            shape.set(name.as_str().into(), of.as_value());
+                        }
+                        format!(", \"shape\": {}", as_json(&Value::Record(shape)))
+                    },
                     if effect.deferred {
                         ", \"deferred\": true"
                     } else {
@@ -1510,7 +1520,7 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
                     "{told}:{}: {}: {}; in {}{}{}{}",
                     effect.line,
                     effect.effect.join(", "),
-                    host.written_use(&effect.name, &effect.with, &effect.computed),
+                    host.use_of(&effect),
                     effect.within,
                     effect
                         .times

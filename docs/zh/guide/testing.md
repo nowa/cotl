@@ -46,11 +46,11 @@ release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0
 
 ```text
 release.cotl:6: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
-release.cotl:8: starts: proc.run …; in main; at most 1
-release.cotl:9: prints: out.print …; in main; at most 1
+release.cotl:8: starts: proc.run ["git", "tag", …]; in main; at most 1
+release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
 ```
 
-直接写在文件里的参数会原样显示，运行时才能算出的参数显示为 `…`。运行别人或 agent 写的文件之前，先看一遍这份清单。
+写在文件里的内容会原样显示，运行时才能算出的部分显示为 `…`：这里能看出启动的程序是 `git`，标签名则要到运行时才知道。运行别人或 agent 写的文件之前，先看一遍这份清单。
 
 ## 空跑
 

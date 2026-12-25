@@ -1956,11 +1956,11 @@ fn the_effects_of_a_file_are_read_from_its_text() {
         "5: removes: file.remove \"/tmp/lock\"; in main; at most 1; deferred",
         "6: starts: proc.read [\"git\", \"describe\"]; in main; at most 1",
         // Three servers at most, each tried once more than twice.
-        "8: starts: proc.run … within=5m; in main; at most 9",
+        "8: starts: proc.run [\"rsync\", \"public/\", f\"{…}:/srv/{…}/\"] within=5m; in main; at most 9",
         // The `let` is read where it is used: four times two.
         "1: reads: env(\"HOME\"); in main; at most 8",
-        "11: writes: file.write … text=\"x\"; in main; at most 8",
-        "13: starts: proc.run …; in main; at most 3",
+        "11: writes: file.write f\"{…}/{…}-{…}\" text=\"x\"; in main; at most 8",
+        "13: starts: proc.run [\"echo\", …]; in main; at most 3",
         // In a `while`, in a `for` over a stream, and in an action that reaches
         // itself, no text says how often.
         "2: reads: file.exists(…); in main",
@@ -1991,7 +1991,7 @@ fn the_effects_of_a_file_are_read_from_its_text() {
     assert_eq!(
         lines[2],
         format!(
-            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"in\": \"main\", \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"times\": 9}}"
+            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"in\": \"main\", \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"shape\": {{\"command\": {{\"list\": [{{\"written\": \"rsync\"}}, {{\"written\": \"public/\"}}, {{\"text\": [null, \":/srv/\", null, \"/\"]}}]}}}}, \"times\": 9}}"
         )
     );
     assert!(lines[9].ends_with("\"computed\": []}"), "{}", lines[9]);
