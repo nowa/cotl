@@ -78,7 +78,7 @@ An action cannot be passed to a function or chosen by a text that was read, so n
 
 - **Effects.** Algebraic effects and their handlers separate an operation from its interpretation in the same way, and the I/O of Haskell before monads was a sequence of requests and responses. `cotl` gives up handlers that a program defines and computations as values, and has a decidable set of operations in return.
 - **Termination.** Starlark and Datalog also give up general recursion for programs that end.
-- **Authority.** In languages with object capabilities, as E, authority is a reference that is handed on while a program runs. In `cotl` the authority to begin an operation is a name that is bound when a file is loaded, so it can be listed, and cannot be handed on. What an operation gave, as the record of a program that `proc.start` began, is a value like any other.
+- **Authority.** In languages with object capabilities, as E, authority is a reference that is handed on while a program runs. In `cotl` the authority to begin an operation is a name that is bound when a file is loaded, so it can be listed, and cannot be handed on. A file may narrow what a file that it uses reaches, by `use "PATH" as NAME only [ … ]`, and that is settled at the same moment. What an operation gave, as the record of a program that `proc.start` began, is a value like any other.
 - **Durable execution.** Temporal replays a recorded history. `cotl` writes the continuation itself and needs no server, and its guarantee is weaker, as described above.
 
 None of these ideas is new by itself. What `cotl` adds is one restriction from which they follow together, in a language for everyday scripts.
