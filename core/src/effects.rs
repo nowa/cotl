@@ -92,6 +92,15 @@ enum Unit {
     Let(u32, u32),
 }
 
+impl Unit {
+    /// The number of its file.
+    const fn file(self) -> u32 {
+        match self {
+            Self::Action(file, _) | Self::Function(file, _) | Self::Let(file, _) => file,
+        }
+    }
+}
+
 /// A use with an effect as one of the three reaches it: which use, by its number
 /// among those that were found, how often in one use of that one, and whether in a
 /// `defer`.
@@ -255,6 +264,16 @@ impl Walk<'_> {
             times: Some(1),
             deferred: false,
         };
+        let params = match unit {
+            Unit::Action(form, at) => &self.forms[form as usize].actions[at as usize].params[..],
+            Unit::Function(form, at) => &self.forms[form as usize].functions[at as usize].params,
+            Unit::Let(..) => &[],
+        };
+        // The value after the `=` of a parameter is worked out by a use that leaves its
+        // argument out, and whoever begins an action may do so.
+        for default in params.iter().filter_map(|param| param.default.as_ref()) {
+            self.value(unit.file(), default.value, once);
+        }
         match unit {
             Unit::Action(form, at) => {
                 let block = self.forms[form as usize].actions[at as usize].block;
