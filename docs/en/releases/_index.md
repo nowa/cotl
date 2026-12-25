@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.28
+
+25 December 2026.
+
+### Mended
+
+- **`cotl effects` lists what the value after the `=` of a parameter reads.** `fn load(path, text = file.read(path))` and `action main(key = env("KEY"))` read a file and a variable where the argument is left out, and neither was in the list.
+
 ## 0.1.0-alpha.27
 
 25 December 2026.

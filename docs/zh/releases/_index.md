@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.28
+
+2026 年 12 月 25 日。
+
+### 修复
+
+- **`cotl effects` 会列出形参默认值中的读取。** 调用时省略参数，`fn load(path, text = file.read(path))` 就会读取文件，`action main(key = env("KEY"))` 就会读取环境变量，此前这两处都没有列出。
+
 ## 0.1.0-alpha.27
 
 2026 年 12 月 25 日。
