@@ -139,13 +139,13 @@ lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
 
 传入 `--place run`，或首行写了 `run` 时，`--pack` 与在 `cotl run` 中一样，用于加载[由外部程序提供的能力包](run.md#由外部程序提供的能力包)。传入 `--place serve`，或首行写了 `serve` 时，它指事件源的能力包。只传 `--pack` 而不传 `--place` 时，没有首行声明的文件在仅含这些能力包的环境中读取。
 
-宿主环境文件与能力包同时出现时（能力包来自 `--pack` 或首行），这个环境文件可能属于别的宿主，也可能属于 `cotl serve` 或 `cotl run`。各命令和语言服务器按以下顺序判断，取第一条符合的：
+挂载点文件与能力包同时出现时（能力包来自 `--pack` 或首行），这个挂载点文件可能属于别的宿主，也可能属于 `cotl serve` 或 `cotl run`。各命令和语言服务器按以下顺序判断，取第一条符合的：
 
 1. 所读文件的首行写了 `run` 或 `serve`：按该宿主读取。`cotl describe place` 不涉及这一条。
 2. 传入了 `--lines`：按 `cotl serve` 读取。
-3. 环境文件至少列出一个能力包，列出的每个包都在同时给出的能力包之中，并且同时给出的能力包中至少有一个不带 `program`：它是某个宿主自己的环境，只含这些包，不挂载 `cotl run` 和 `cotl serve` 自带的任何内容。
-4. 环境文件开启了 `keeps`，或者只给出一个能力包且包里没有 `program`：等同于 `cotl serve --place FILE --pack FILE`。
-5. 其余情况等同于 `cotl run --place FILE --pack FILE …`。因此，只列出带 `program` 的能力包的环境文件用于脚本，`cotl effects` 会在其中显示 `starts` 和所启动的程序。
+3. 挂载点文件至少列出一个能力包，列出的每个包都在同时给出的能力包之中，并且同时给出的能力包中至少有一个不带 `program`：它是某个宿主自己的挂载点，只含这些包，不挂载 `cotl run` 和 `cotl serve` 自带的任何内容。
+4. 挂载点文件开启了 `keeps`，或者只给出一个能力包且包里没有 `program`：等同于 `cotl serve --place FILE --pack FILE`。
+5. 其余情况等同于 `cotl run --place FILE --pack FILE …`。因此，只列出带 `program` 的能力包的挂载点文件用于脚本，`cotl effects` 会在其中显示 `starts` 和所启动的程序。
 
 确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。
 
