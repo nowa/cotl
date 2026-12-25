@@ -93,6 +93,7 @@ syn region cotlExample matchgroup=cotlItemWord start=/\v%(^%ufeff?[ \t]*)@<=exam
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=on%([ \t]+[A-Za-z_])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=keep%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=use%([ \t]*["'])@=/
+syn match cotlItemWord /\v%(^%ufeff?[ \t]*use[ \t]*%("%(\\.|[^"\\])*"|'[^']*')[ \t]*as[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+)@<=only%([ \t]*\[)@=/
 syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|duration|time|bool|list|words|record)%([A-Za-z0-9_])@!/ contained
 syn region cotlParameters matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlType,cotlBraces,cotlRound,@cotlValues
 syn match cotlItemName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlParameters skipwhite

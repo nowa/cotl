@@ -364,3 +364,39 @@ example clamp(2)
         (word))
       (number))
     gives: (number)))
+
+==================
+What a used file may reach
+==================
+
+use "a.cotl" as a only []
+use 'b.cotl' as only only ["file.read", "out.*"]
+use "c.cotl" as c only [
+  "file.read", # to read it
+  "out.*"
+]
+let only = 1
+
+---
+
+(file
+  (use
+    file: (text)
+    name: (word)
+    (only))
+  (use
+    file: (text)
+    name: (word)
+    (only
+      (text)
+      (text)))
+  (use
+    file: (text)
+    name: (word)
+    (only
+      (text)
+      (comment)
+      (text)))
+  (let
+    name: (word)
+    value: (number)))

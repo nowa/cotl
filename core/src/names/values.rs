@@ -1,6 +1,7 @@
 //! The names of a value (RFC 0017, "The language: values" and "functions").
 
 use super::arguments::{Slot, Taker, Written, kind, signature};
+use super::only::Of;
 use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::finding::{Code, Found};
 use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
@@ -272,6 +273,7 @@ impl<'a> Finder<'a> {
                 if fact.of_run {
                     self.binds(|| format!("the fact `{fact_name}`"));
                 }
+                self.touches(&fact_name, false, name.span());
                 if let Some(params) = &fact.params {
                     let slots = Slot::of_schema(params);
                     let written = signature(&fact_name, &slots);
@@ -473,6 +475,7 @@ impl<'a> Finder<'a> {
                 if fact.of_run {
                     self.binds(|| format!("the fact `{text}`"));
                 }
+                self.touches(&text, false, name.span());
                 match &fact.params {
                     Some(params) => {
                         self.hides(
@@ -609,6 +612,8 @@ impl<'a> Finder<'a> {
             return;
         };
         if exports.lets.contains(given) {
+            let span = name.words[0].span.to(name.words[1].span);
+            self.takes(words[0], Of::Let, given, span);
             if let Some(what) = exports.of_run.values.get(given) {
                 self.binds_by(what, format!("{}.{given}", words[0]));
             }
@@ -659,6 +664,7 @@ impl<'a> Finder<'a> {
             .collect::<Vec<_>>()
             .join(".");
         if let Some(heads) = exports.functions.get(&given) {
+            self.takes(file, Of::Function, &given, name.span());
             if let Some(what) = exports.of_run.values.get(&given) {
                 self.binds_by(what, name.text());
             }

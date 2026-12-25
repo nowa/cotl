@@ -1,6 +1,7 @@
 //! The names of steps (RFC 0017, "The language: steps").
 
 use super::arguments::{Slot, Taker, Written, kind};
+use super::only::Of;
 use super::{Called, Finder, Local, PUT_OFF, Unit};
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
@@ -292,6 +293,7 @@ impl<'a> Finder<'a> {
                     if action.of_run {
                         self.binds(|| format!("the action `{}`", action.name));
                     }
+                    self.touches(&text, true, call.name.span());
                     let params = &action.params;
                     let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
                     let taker = Taker {
@@ -414,6 +416,7 @@ impl<'a> Finder<'a> {
             .collect::<Vec<_>>()
             .join(".");
         if let Some(heads) = exports.actions.get(&given) {
+            self.takes(file, Of::Action, &given, call.name.span());
             // An action of a used file that uses something of the run makes the
             // action that uses it one that does, and no call with `parallel` uses it.
             if let Some(what) = exports.of_run.actions.get(&given) {

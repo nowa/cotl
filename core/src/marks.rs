@@ -470,6 +470,7 @@ fn item_of(item: &crate::tree::Item) -> Item {
             name,
             path,
             path_span,
+            ..
         } => {
             used = Some((path.to_string(), (path_span.start, path_span.end)));
             Some((What::File, name))

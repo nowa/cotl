@@ -102,6 +102,7 @@
 
 "use" @keyword.import
 (use "as" @keyword.import)
+(only "only" @keyword.import)
 
 [
   "if"

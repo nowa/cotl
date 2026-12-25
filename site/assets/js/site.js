@@ -46,6 +46,8 @@
       else if (ident !== undefined) {
         const afterChar = line[m.index + full.length] || "";
         if (KEYWORDS.has(ident)) cls = "hl-kw";
+        // A word of the language after a `use` alone.
+        else if (ident === "only" && /^\s*use\b/.test(line)) cls = "hl-kw";
         else if (LITERALS.has(ident)) cls = "hl-num";
         else if (TYPES.has(ident) && before.trimEnd().endsWith(":")) cls = "hl-num";
         else if (afterChar === "(") cls = "hl-fn";

@@ -53,6 +53,16 @@ pub(crate) struct Item {
     pub(crate) comment: Vec<Span>,
 }
 
+/// `only [ … ]` after a `use`: the facts and the actions of the place that the file
+/// reaches through the other.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Only {
+    /// Where the list stands, with its brackets.
+    pub(crate) span: Span,
+    /// Its elements, each a name or a beginning with `*` after it, and where it stands.
+    pub(crate) names: Vec<(Box<str>, Span)>,
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum ItemKind {
     /// The line by which a file says its place.
@@ -61,6 +71,7 @@ pub(crate) enum ItemKind {
         path: Box<str>,
         path_span: Span,
         name: Word,
+        only: Option<Only>,
     },
     Let {
         name: Word,

@@ -190,6 +190,44 @@ fn a_fact_is_listed_wherever_a_value_stands() {
     }
 }
 
+/// What the lists of `only` find in a file that takes the action `main` of this one.
+fn outside(lib: &str, only: &str) -> Vec<String> {
+    let source = format!(
+        "use \"lib.cotl\" as lib only [{only}]\naction main() {{\n  lib.main true n=1 s=\"s\" xs=[] r={{}}\n}}\n"
+    );
+    match load("a.cotl", &source, &host(), &mut Lib(lib.to_owned())) {
+        Ok(_) => Vec::new(),
+        Err(findings) => findings.iter().map(|found| found.message.clone()).collect(),
+    }
+}
+
+#[test]
+fn only_holds_a_name_wherever_a_value_stands() {
+    let values = VALUES.iter();
+    let values = values.map(|value| format!("let v = {}\n act 1", value.replace('@', "probe")));
+    let steps = STEPS.iter();
+    let steps = steps.map(|steps| format!("{}\n act 1", steps.replace('@', "probe")));
+    let steps: Vec<String> = steps
+        .filter(|steps| !steps.starts_with("return") && !steps.starts_with("fail"))
+        .collect();
+    for steps in values.chain(steps) {
+        let lib = of_steps(&steps);
+        assert_eq!(outside(&lib, r#""probe", "act", "flow""#), [""; 0], "{lib}");
+        let line = lib.lines().position(|line| line.contains("probe"));
+        let line = line.expect("the fact stands in the file") + 1;
+        let stands = format!("`lib.main` reaches the fact `probe`, at lib.cotl:{line}, ");
+        for only in [r#""act", "flow""#, r#""act", "f*""#] {
+            let found = outside(&lib, only);
+            assert_eq!(found.len(), 1, "{lib}\n{found:#?}");
+            assert!(found[0].starts_with(&stands), "{lib}\n{found:#?}");
+        }
+        assert_eq!(outside(&lib, r#""probe", "flow""#).len(), 1, "{lib}");
+        if lib.contains("flow(") {
+            assert_eq!(outside(&lib, r#""probe", "act""#).len(), 1, "{lib}");
+        }
+    }
+}
+
 #[test]
 fn a_fact_after_the_sign_of_a_parameter_is_listed() {
     // A use that leaves the argument out works the value out, and a host or a command

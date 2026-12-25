@@ -82,7 +82,15 @@ module.exports = grammar({
 
     lines: $ => seq('lines', field('events', alias($._name_of_line, $.name))),
 
-    use: $ => seq('use', field('file', $.text), 'as', field('name', $.word)),
+    use: $ => seq(
+      'use',
+      field('file', $.text),
+      'as',
+      field('name', $.word),
+      optional($.only),
+    ),
+
+    only: $ => seq('only', '[', optional(listed($.text)), ']'),
 
     let: $ => seq('let', field('name', $.word), '=', field('value', $._value)),
 
