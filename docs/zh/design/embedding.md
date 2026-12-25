@@ -28,7 +28,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；
 2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
-3. 用 `loaded.compute` 求值，用 `loaded.effects` 列出副作用，或用 `run.go` 逐步推进一次运行。
+3. 用 `loaded.compute` 求值，用 `loaded.listed` 列出副作用及其来源（只需要副作用时用 `loaded.effects`），或用 `run.go` 逐步推进一次运行。
 
 本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。Rust 接口在 `0.x` 阶段的任何一次发布中都可能变化，请在 manifest 中锁定一个 commit。
 

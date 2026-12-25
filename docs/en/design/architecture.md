@@ -14,7 +14,7 @@ Every file is parsed once by a hand-written recursive-descent reader (bounded to
 All five tools project directly from the exact same Form so no two subcommands can ever interpret a symbol differently:
 
 1. **`cotl check`** & inline **`example`** verification;
-2. **`cotl effects`**, a static upper bound of the operations that a file may request;
+2. **`cotl effects`**, a static upper bound of the operations that a file may request, each with the inputs that it comes from;
 3. **`cotl try`** & **`--dry-run --assume`** zero-side-effect trace simulation;
 4. **`cotl lsp`** semantic tokens, hover types, references, and cross-file rename;
 5. **The 20-byte register VM (`Engine`)** and **the tree-walking `Reference` interpreter**.

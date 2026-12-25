@@ -249,7 +249,7 @@ action thumbnails(folder = "photos", width: int = 800) {
       <article class="pillar-col">
         <span class="pillar-num">01</span>
         <h3>{{ if $zh }}要做什么，必须写明{{ else }}What it does is written out{{ end }}</h3>
-        <p>{{ if $zh }}动作名只能直接写在代码里，没有 <code>eval</code>，<code>fn</code> 里也不能调用动作。所以 <code>cotl effects</code> 不用运行，就能列出一个文件可能读取、修改或启动的每项操作。如果它会启动别的程序，清单也会写明，只是看不到那个程序内部做什么。{{ else }}The name of an action stands in the text. There is no <code>eval</code>, and a <code>fn</code> uses no action. So <code>cotl effects</code> lists, without running anything, each operation by which a file may read, change or start something. Where it starts another program, the list says so. What that program does is beyond it.{{ end }}</p>
+        <p>{{ if $zh }}动作名只能直接写在代码里，没有 <code>eval</code>，<code>fn</code> 里也不能调用动作。所以 <code>cotl effects</code> 不用运行，就能列出一个文件可能读取、修改或启动的每项操作，并写明各个参数由哪些输入算出，以及这项操作是否发生由什么决定。如果它会启动别的程序，清单也会写明，只是看不到那个程序内部做什么。{{ else }}The name of an action stands in the text. There is no <code>eval</code>, and a <code>fn</code> uses no action. So <code>cotl effects</code> lists, without running anything, each operation by which a file may read, change or start something, what its arguments are computed from, and what decides whether it happens. Where it starts another program, the list says so. What that program does is beyond it.{{ end }}</p>
       </article>
 
       <article class="pillar-col">

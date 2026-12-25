@@ -19,10 +19,10 @@ use crate::tables::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::failure::Work;
-use crate::form::{At, BlockAt, Body, Callee, Else, FieldKey, Form, Node, Part, Step};
+use crate::form::{At, BlockAt, Body, Callee, Else, FieldKey, Form, Node, Param, Part, Step};
 use crate::functions::FUNCTIONS;
 use crate::host::{Host, Mounted};
-use crate::pack::Limits;
+use crate::pack::{Limits, Schema};
 use crate::shape::{Names, Shape};
 use crate::time::Ahead;
 use crate::value::{Record, Value};
@@ -57,7 +57,7 @@ pub struct Effect {
     /// Where the use stands: the number of its file among those that were loaded, and
     /// the byte of the file at which it begins. The condition of a rule stands in the
     /// form more than once, and is one use by this.
-    place: (u32, u32),
+    pub(crate) place: (u32, u32),
 }
 
 impl Effect {
@@ -90,7 +90,7 @@ pub struct Piece {
 /// Something of a file that is gone into: an action, a function or a `let`, by the
 /// number of its file and its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Unit {
+pub(crate) enum Unit {
     Action(u32, u32),
     Function(u32, u32),
     Let(u32, u32),
@@ -98,9 +98,18 @@ enum Unit {
 
 impl Unit {
     /// The number of its file.
-    const fn file(self) -> u32 {
+    pub(crate) const fn file(self) -> u32 {
         match self {
             Self::Action(file, _) | Self::Function(file, _) | Self::Let(file, _) => file,
+        }
+    }
+
+    /// Its parameters.
+    pub(crate) fn params(self, forms: &[Form]) -> &[Param] {
+        match self {
+            Self::Action(form, at) => &forms[form as usize].actions[at as usize].params,
+            Self::Function(form, at) => &forms[form as usize].functions[at as usize].params,
+            Self::Let(..) => &[],
         }
     }
 }
@@ -241,6 +250,66 @@ fn most(form: &Form, list: At, take: Option<At>) -> Option<u64> {
     }
 }
 
+/// Notes what the text says of an argument that is computed, where it says something.
+fn shape(names: &Names<'_>, form: u32, at: At, argument: &str, into: &mut Shapes) {
+    let shape = names.shape(form, at);
+    if !shape.is_computed() {
+        into.push((argument.to_owned(), shape));
+    }
+}
+
+/// What the text says of the arguments that are computed.
+type Shapes = Vec<(String, Shape)>;
+
+/// The arguments of a use of a fact: those that are written, the names of the others,
+/// and what the text says of these. They stand in the order of the parameters.
+fn given_to_fact(
+    names: &Names<'_>,
+    form: &Form,
+    form_at: u32,
+    params: Option<&Vec<(String, Schema)>>,
+    args: &[At],
+) -> (Record, Vec<String>, Shapes) {
+    let mut with = Record::default();
+    let mut computed = Vec::new();
+    let mut shapes = Vec::new();
+    for (number, at) in args.iter().enumerate() {
+        if form.leaves_out(*at) {
+            continue;
+        }
+        let name = params
+            .and_then(|params| params.get(number))
+            .map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
+        match written(form, *at) {
+            Some(value) => with.set(name.as_str().into(), value),
+            None => {
+                shape(names, form_at, *at, &name, &mut shapes);
+                computed.push(name);
+            }
+        }
+    }
+    (with, computed, shapes)
+}
+
+/// A use of a fact as a file writes it, with `…` for each part that is computed.
+pub(crate) fn fact_as_written(
+    forms: &[Form],
+    host: &Host,
+    names: &Names<'_>,
+    form_at: u32,
+    fact: u32,
+    args: &[At],
+) -> String {
+    let form = &forms[form_at as usize];
+    let name = &*form.facts[fact as usize];
+    let params = match host.fact(name) {
+        Mounted::Here(of) => of.params.as_ref().map(|params| &params.properties),
+        _ => None,
+    };
+    let (with, computed, shapes) = given_to_fact(names, form, form_at, params, args);
+    host.use_with(name, &with, &computed, &shapes)
+}
+
 impl Walk<'_, '_> {
     fn line(form: &Form, at: At) -> u32 {
         let start = form.spans[at as usize].start;
@@ -258,15 +327,6 @@ impl Walk<'_, '_> {
         self.items.push(Item::Use(entry));
     }
 
-    /// Notes what the text says of an argument that is computed, where it says
-    /// something.
-    fn shape(&self, form: u32, at: At, argument: &str, into: &mut Vec<(String, Shape)>) {
-        let shape = self.names.shape(form, at);
-        if !shape.is_computed() {
-            into.push((argument.to_owned(), shape));
-        }
-    }
-
     /// Another of the three is used here: it is noted, and not gone into.
     fn enter(&mut self, unit: Unit, around: Around) {
         self.items.push(Item::Unit(unit, around));
@@ -278,14 +338,10 @@ impl Walk<'_, '_> {
             times: Some(1),
             deferred: false,
         };
-        let params = match unit {
-            Unit::Action(form, at) => &self.forms[form as usize].actions[at as usize].params[..],
-            Unit::Function(form, at) => &self.forms[form as usize].functions[at as usize].params,
-            Unit::Let(..) => &[],
-        };
         // The value after the `=` of a parameter is worked out by a use that leaves its
         // argument out, and whoever begins an action may do so.
-        for default in params.iter().filter_map(|param| param.default.as_ref()) {
+        let params = unit.params(self.forms).iter();
+        for default in params.filter_map(|param| param.default.as_ref()) {
             self.value(unit.file(), default.value, once);
         }
         match unit {
@@ -372,7 +428,7 @@ impl Walk<'_, '_> {
                                         Some(value) => with.set(argument.clone(), value),
                                         None => {
                                             let name = argument.as_str().to_owned();
-                                            self.shape(form_at, *at, &name, &mut shapes);
+                                            shape(self.names, form_at, *at, &name, &mut shapes);
                                             computed.push(name);
                                         }
                                     }
@@ -511,24 +567,7 @@ impl Walk<'_, '_> {
         if effect.is_empty() {
             return;
         }
-        let mut with = Record::default();
-        let mut computed = Vec::new();
-        let mut shapes = Vec::new();
-        for (number, at) in args.iter().enumerate() {
-            if form.leaves_out(*at) {
-                continue;
-            }
-            let name = names
-                .and_then(|names| names.get(number))
-                .map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
-            match written(form, *at) {
-                Some(value) => with.set(name.as_str().into(), value),
-                None => {
-                    self.shape(form_at, *at, &name, &mut shapes);
-                    computed.push(name);
-                }
-            }
-        }
+        let (with, computed, shapes) = given_to_fact(self.names, form, form_at, names, args);
         self.add(Effect {
             file: form.name.clone(),
             line,
@@ -545,128 +584,127 @@ impl Walk<'_, '_> {
         });
     }
 
+    /// Goes through a value and all that stands in it, in the order in which it is
+    /// computed. `a + b + c`, `a ?? b ?? c`, a value with an `else if` and one with a
+    /// `let` go on for as long as a file is, so what is still to come is written down.
     fn value(&mut self, form_at: u32, at: At, around: Around) {
         let form = &self.forms[form_at as usize];
-        let unknown = Around {
-            times: None,
-            ..around
-        };
-        let all = |walk: &mut Self, nodes: &[At]| {
-            for node in nodes {
-                walk.value(form_at, *node, around);
-            }
-        };
-        match &form.nodes[at as usize] {
-            Node::Constant(_) | Node::Slot(_) | Node::Unbuilt(_) => {}
-            Node::FileLet { form: of, number } => self.enter(Unit::Let(*of, *number), around),
-            // The value of a `keep` names nothing but functions of the language.
-            Node::Kept { .. } => {}
-            Node::Fact { fact, args } => {
-                let stands = (Self::line(form, at), form.spans[at as usize].start);
-                self.fact(form_at, *fact, args, stands, around);
-            }
-            Node::Index { base: a, key: b }
-            | Node::Default {
-                first: a,
-                second: b,
-                ..
-            }
-            | Node::And {
-                first: a,
-                second: b,
-            }
-            | Node::Or {
-                first: a,
-                second: b,
-            }
-            | Node::Equal {
-                left: a, right: b, ..
-            }
-            | Node::Order {
-                left: a, right: b, ..
-            }
-            | Node::In {
-                left: a, right: b, ..
-            }
-            | Node::Starts {
-                left: a, right: b, ..
-            }
-            | Node::StarsOf { left: a, right: b }
-            | Node::Arithmetic {
-                left: a, right: b, ..
-            } => all(self, &[*a, *b]),
-            Node::Not { value, .. } | Node::Negative(value) => all(self, &[*value]),
-            Node::Stars { left, .. } | Node::Matches { left, .. } => all(self, &[*left]),
-            Node::If {
-                test,
-                then,
-                otherwise,
-            } => all(self, &[*test, *then, *otherwise]),
-            Node::List(items) => all(self, items),
-            Node::Record(fields) => {
-                for (key, value) in fields {
-                    if let FieldKey::Computed(key) = key {
-                        self.value(form_at, *key, around);
+        let mut next = vec![(at, around)];
+        while let Some((at, around)) = next.pop() {
+            let unknown = Around {
+                times: None,
+                ..around
+            };
+            // What comes first is to be taken first.
+            let mut then = |nodes: &[At], around: Around| {
+                next.extend(nodes.iter().rev().map(|node| (*node, around)));
+            };
+            match &form.nodes[at as usize] {
+                Node::Constant(_) | Node::Slot(_) | Node::Unbuilt(_) => {}
+                Node::FileLet { form: of, number } => self.enter(Unit::Let(*of, *number), around),
+                // The value of a `keep` names nothing but functions of the language.
+                Node::Kept { .. } => {}
+                Node::Fact { fact, args } => {
+                    let stands = (Self::line(form, at), form.spans[at as usize].start);
+                    self.fact(form_at, *fact, args, stands, around);
+                }
+                Node::Index { base: a, key: b }
+                | Node::Default {
+                    first: a,
+                    second: b,
+                    ..
+                }
+                | Node::And {
+                    first: a,
+                    second: b,
+                }
+                | Node::Or {
+                    first: a,
+                    second: b,
+                }
+                | Node::Equal {
+                    left: a, right: b, ..
+                }
+                | Node::Order {
+                    left: a, right: b, ..
+                }
+                | Node::In {
+                    left: a, right: b, ..
+                }
+                | Node::Starts {
+                    left: a, right: b, ..
+                }
+                | Node::StarsOf { left: a, right: b }
+                | Node::Arithmetic {
+                    left: a, right: b, ..
+                } => then(&[*a, *b], around),
+                Node::Not { value, .. } | Node::Negative(value) => then(&[*value], around),
+                Node::Stars { left, .. } | Node::Matches { left, .. } => then(&[*left], around),
+                Node::If {
+                    test,
+                    then: one,
+                    otherwise,
+                } => then(&[*test, *one, *otherwise], around),
+                Node::List(items) => then(items, around),
+                Node::Record(fields) => {
+                    let nodes = fields.iter().flat_map(|(key, value)| match key {
+                        FieldKey::Computed(key) => [Some(*key), Some(*value)],
+                        FieldKey::Name(_) => [None, Some(*value)],
+                    });
+                    then(&nodes.flatten().collect::<Vec<_>>(), around);
+                }
+                Node::TextWith(parts) => {
+                    let nodes = parts.iter().filter_map(|part| match part {
+                        Part::Value(value) => Some(*value),
+                        Part::Text(_) => None,
+                    });
+                    then(&nodes.collect::<Vec<_>>(), around);
+                }
+                // What is computed for each element of a list.
+                Node::Search { list, filter, .. } => {
+                    let each = around.times(most(form, *list, None));
+                    then(filter.as_slice(), each);
+                    then(&[*list], around);
+                }
+                Node::Build {
+                    key,
+                    value,
+                    list,
+                    filter,
+                    take,
+                    ..
+                } => {
+                    let each = around.times(most(form, *list, *take));
+                    let nodes = [*key, Some(*value), *filter, *take].into_iter();
+                    then(&nodes.flatten().collect::<Vec<_>>(), each);
+                    then(&[*list], around);
+                }
+                Node::Let {
+                    value, then: then_, ..
+                } => then(&[*value, *then_], around),
+                Node::Call { args, by, .. } => {
+                    // A function that is given is used as often as the function that
+                    // takes it says, which no text does.
+                    then(by.as_ref().map(|by| by.value).as_slice(), unknown);
+                    then(args, around);
+                }
+                // Its arguments stand in brackets, and brackets have an end.
+                Node::CallFile {
+                    form: of,
+                    function,
+                    args,
+                } => {
+                    for arg in args.iter().flatten() {
+                        self.value(form_at, *arg, around);
                     }
-                    self.value(form_at, *value, around);
+                    self.enter(Unit::Function(*of, *function), around);
                 }
-            }
-            Node::TextWith(parts) => {
-                for part in parts {
-                    if let Part::Value(value) = part {
-                        self.value(form_at, *value, around);
-                    }
-                }
-            }
-            // What is computed for each element of a list.
-            Node::Search { list, filter, .. } => {
-                self.value(form_at, *list, around);
-                let each = around.times(most(form, *list, None));
-                if let Some(filter) = filter {
-                    self.value(form_at, *filter, each);
-                }
-            }
-            Node::Build {
-                key,
-                value,
-                list,
-                filter,
-                take,
-                ..
-            } => {
-                self.value(form_at, *list, around);
-                let each = around.times(most(form, *list, *take));
-                for node in [*key, Some(*value), *filter, *take].into_iter().flatten() {
-                    self.value(form_at, node, each);
-                }
-            }
-            Node::Let { value, then, .. } => all(self, &[*value, *then]),
-            Node::Call { args, by, .. } => {
-                all(self, args);
-                // A function that is given is used as often as the function that
-                // takes it says, which no text does.
-                if let Some(by) = by {
-                    self.value(form_at, by.value, unknown);
-                }
-            }
-            Node::CallFile {
-                form: of,
-                function,
-                args,
-            } => {
-                let args: Vec<At> = args.iter().flatten().copied().collect();
-                all(self, &args);
-                self.enter(Unit::Function(*of, *function), around);
-            }
-            Node::Pattern {
-                text, new, each, ..
-            } => {
-                all(self, &[*text]);
-                if let Some(new) = new {
-                    self.value(form_at, *new, around);
-                }
-                if let Some(each) = each {
-                    self.value(form_at, each.value, unknown);
+                Node::Pattern {
+                    text, new, each, ..
+                } => {
+                    then(each.as_ref().map(|each| each.value).as_slice(), unknown);
+                    then(new.as_slice(), around);
+                    then(&[*text], around);
                 }
             }
         }
@@ -759,28 +797,67 @@ fn groups(roots: &[Unit], items: &HashMap<Unit, Vec<Item>>) -> Vec<Vec<Unit>> {
     found
 }
 
-/// The uses with an effect of each action that the last of the files gives and of
-/// each of its rules, in the order of the text of each.
-pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
+/// An action that the file gives, or a rule of it: what is listed under one name.
+#[derive(Debug)]
+pub(crate) struct Root<'f> {
+    /// The action, or the condition of the rule and what follows it.
+    pub(crate) units: Vec<Unit>,
+    /// The rule, where it is one: what sets it off is no argument.
+    pub(crate) is_rule: bool,
+    /// The name of the action, or the head of the rule on one line.
+    pub(crate) name: &'f str,
+    /// The byte at which it stands.
+    pub(crate) start: u32,
+}
+
+/// Those that reach one another, or one that reaches no other that reaches it.
+#[derive(Debug)]
+pub(crate) struct Group {
+    pub(crate) units: Vec<Unit>,
+    /// Whether it is one alone, which does not reach itself.
+    pub(crate) is_alone: bool,
+}
+
+/// What the actions and the rules of a file reach.
+pub(crate) struct Reach<'f> {
+    pub(crate) roots: Vec<Root<'f>>,
+    /// What they reach, each group after every group that it uses.
+    pub(crate) groups: Vec<Group>,
+    /// What stands in each of those.
+    items: HashMap<Unit, Vec<Item>>,
+    /// Every use with an effect that stands in any of them.
+    found: Vec<Effect>,
+}
+
+/// Goes through what the last of the files gives and through all that it reaches, each
+/// once.
+pub(crate) fn reach<'f>(forms: &'f [Form], host: &Host, names: &Names<'f>) -> Reach<'f> {
     let own = forms.len() as u32 - 1;
     let form = &forms[own as usize];
     let given = form.actions.iter().enumerate();
-    let mut roots: Vec<(Vec<Unit>, &str)> = given
+    let mut roots: Vec<Root<'_>> = given
         .filter(|(_, action)| !action.name.starts_with('_'))
-        .map(|(at, action)| (vec![Unit::Action(own, at as u32)], &*action.name))
+        .map(|(at, action)| Root {
+            units: vec![Unit::Action(own, at as u32)],
+            is_rule: false,
+            name: &action.name,
+            start: action.span.start,
+        })
         .collect();
     // A rule is listed under its head: what its condition reads, with what follows
     // it.
     for rule in &form.rules {
         let when = rule.when.map(|when| Unit::Action(own, when));
         let then = Unit::Action(own, rule.then);
-        roots.push((when.into_iter().chain([then]).collect(), &*rule.said));
+        roots.push(Root {
+            units: when.into_iter().chain([then]).collect(),
+            is_rule: true,
+            name: &rule.said,
+            start: rule.span.start,
+        });
     }
-    let units: Vec<Unit> = roots
-        .iter()
-        .flat_map(|(units, _)| units.iter().copied())
-        .collect();
-    let names = Names::new(forms);
+    let units = roots.iter().flat_map(|root| root.units.iter().copied());
+    let units: Vec<Unit> = units.collect();
     // What stands in each of those that the actions reach, gone through once.
     let mut found: Vec<Effect> = Vec::new();
     let mut items: HashMap<Unit, Vec<Item>> = HashMap::default();
@@ -792,7 +869,7 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
         let mut walk = Walk {
             forms,
             host,
-            names: &names,
+            names,
             found: &mut found,
             every: false,
             items: Vec::new(),
@@ -807,18 +884,34 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
         }
         items.insert(unit, walk.items);
     }
+    let groups = groups(&units, &items).into_iter().map(|units| {
+        let is_itself = |item: &Item| matches!(item, Item::Unit(used, _) if *used == units[0]);
+        Group {
+            is_alone: units.len() == 1 && !items[&units[0]].iter().any(is_itself),
+            units,
+        }
+    });
+    Reach {
+        roots,
+        groups: groups.collect(),
+        items,
+        found,
+    }
+}
+
+/// The uses with an effect of each action that the last of the files gives and of
+/// each of its rules, in the order of the text of each.
+pub(crate) fn of(reach: &Reach<'_>) -> Vec<Vec<Effect>> {
+    let Reach { items, found, .. } = reach;
     // What each reaches in all, from what it uses upwards.
     let mut reached: HashMap<Unit, Rc<Vec<Entry>>> = HashMap::default();
-    for group in groups(&units, &items) {
-        let inside: HashSet<Unit> = group.iter().copied().collect();
-        let alone = group.len() == 1
-            && !items[&group[0]]
-                .iter()
-                .any(|item| matches!(item, Item::Unit(used, _) if *used == group[0]));
+    for group in &reach.groups {
+        let inside: HashSet<Unit> = group.units.iter().copied().collect();
+        let alone = group.is_alone;
         let mut all = Reached::default();
         // Whether one of a group that reaches itself uses another of it in a `defer`.
         let mut put_off = false;
-        for unit in &group {
+        for unit in &group.units {
             for item in &items[unit] {
                 match item {
                     Item::Use(entry) if alone => all.add(*entry),
@@ -856,19 +949,18 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
             }
         }
         let all = Rc::new(all.entries);
-        for unit in group {
-            reached.insert(unit, all.clone());
+        for unit in &group.units {
+            reached.insert(*unit, all.clone());
         }
     }
-    let mut listed = Vec::new();
-    for (units, name) in roots {
+    let listed = reach.roots.iter().map(|root| {
         // A use is one by where it stands in the text. The condition of a rule
         // stands in the form for the event, and again for `held` and for `every`,
         // and what a rule uses in its condition and in what follows is reached from
         // both: each is listed once, with the times added up.
         let mut once: Vec<Entry> = Vec::new();
         let mut known: HashMap<((u32, u32), bool), usize> = HashMap::default();
-        for unit in &units {
+        for unit in &root.units {
             for entry in reached[unit].iter() {
                 let place = found[entry.at as usize].place;
                 match known.get(&(place, entry.deferred)) {
@@ -885,15 +977,16 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
                 }
             }
         }
-        for entry in once {
+        let once = once.into_iter().map(|entry| {
             let mut effect = found[entry.at as usize].clone();
-            effect.within = name.to_owned();
+            effect.within = root.name.to_owned();
             effect.times = entry.times;
             effect.deferred = entry.deferred;
-            listed.push(effect);
-        }
-    }
-    listed
+            effect
+        });
+        once.collect()
+    });
+    listed.collect()
 }
 
 /// The actions that the last of the files gives, and after them every action,

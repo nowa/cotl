@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.37
+
+26 December 2026.
+
+### New in the tool
+
+- **`cotl effects` says where a use comes from.** Below each use, `from` names what an argument is computed from, and `by` what decides which value it has or whether the use is made: an argument, an event, `env("TOKEN")`, the answer of a step. Before, all of this was `…`, so a file that sends the name of a folder and one that sends a secret could have the same list. A file needs nothing written for it, and cannot hold a source back. With `--json` a use has `sources` and `by`, and an object `fails` says what may end the run with a failure. [Where a use comes from](../reference/cli.md#where-a-use-comes-from) has the rules. The playground shows the lines too.
+
+### Mended
+
+- **`cotl effects` lists a file with a very long chain.** A value of tens of thousands of parts, joined by an operator as `+`, ended the tool with an overflow of its stack.
+
 ## 0.1.0-alpha.35
 
 26 December 2026.

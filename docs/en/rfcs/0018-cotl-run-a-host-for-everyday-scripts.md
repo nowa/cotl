@@ -162,7 +162,7 @@ A script says `stay=true` or `keep=true` where it wants otherwise. So `defer` is
 ### Known before it runs
 
 - **All of the file is read first.** A misspelt name in its last line stops the script before its first step, with the line and a fix.
-- **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given.
+- **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given. Below each it names what the arguments are computed from and what decides whether it happens: an argument of the command line, a variable of the environment, the answer of a step.
 - **`cotl run --dry-run`** works the run out for a command line and starts nothing: it prints each call that the run would make.
 
 ### What a host for scripts leaves out
@@ -193,12 +193,17 @@ usage: deploy.cotl SERVER [--dry]
   --dry   bool, false without it
 $ echo $?
 2
-$ cotl effects deploy.cotl --json
-{"kind": "effect", "file": "deploy.cotl", "line": 4, "in": "main", "name": "proc.read", "effect": ["starts"], "with": {"command": ["git", "status", "--porcelain"]}, "computed": [], "times": 1}
-{"kind": "effect", "file": "deploy.cotl", "line": 6, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {"command": ["make", "build"]}, "computed": [], "times": 1}
-{"kind": "effect", "file": "deploy.cotl", "line": 7, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {}, "computed": ["command"], "shape": {"command": {"joined": [{"written": ["rsync", "-a", "--delete"]}, {"computed": true}, {"list": [{"written": "public/"}, {"text": [null, ":/srv/site/"]}]}]}}, "times": 3}
-{"kind": "effect", "file": "deploy.cotl", "line": 9, "in": "main", "name": "out.print", "effect": ["prints"], "with": {}, "computed": ["text"], "shape": {"text": {"text": ["the site is on ", null]}}, "times": 1}
-{"kind": "summary", "files": 1, "effects": 4, "errors": 0}
+$ cotl effects deploy.cotl
+deploy.cotl:4: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
+deploy.cotl:6: starts: proc.run ["make", "build"]; in main; at most 1
+  by the answer of proc.read (line 4)
+deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+  command from the argument server
+  command by the argument dry
+  by the answer of proc.read (line 4), the answer of proc.run (line 7)
+deploy.cotl:9: prints: out.print f"the site is on {…}"; in main; at most 1
+  text from the argument server
+  by the answer of proc.read (line 4)
 $ ./deploy.cotl web1
 ```
 
@@ -787,7 +792,7 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 
 - **A script can do what the person can.** It starts any program, and a program is outside anything that the host could refuse. So the host prevents nothing here, and says so.
 - **A pack from a program** gives a script nothing that `proc.start` would not. Where a person takes `proc` away with `--place`, a script brings no pack either: only `--pack` mounts one there.
-- **What is offered is knowing ahead.** The whole file is read before a step is done. `cotl effects` lists what it may start, write and remove, and marks each argument that is computed. `cotl run --dry-run` shows the calls for one command line. An agent that wrote a script, and a person who took one from elsewhere, can read these first.
+- **What is offered is knowing ahead.** The whole file is read before a step is done. `cotl effects` lists what it may start, write and remove, with what each argument is computed from and what decides whether it happens. It does not say what the file does with these, nor what a program that is started does. `cotl run --dry-run` shows the calls for one command line. An agent that wrote a script, and a person who took one from elsewhere, can read these first.
 - **A value is one argument.** No text reaches a shell through the host, and a text with values for a shell that the script names itself is an error when the file is read.
 - **A value that begins with `-`** is still an argument that a program may read as an option. cotty refuses such a text where a program gave it; here the words of the command line are the person's own, and passing options on is what a wrapping script is for. A text that a file or a program gave is not held to that rule in version 0, by open question 7: the one who writes the script writes `"--"` before it.
 - **The environment** of the script reaches the programs it starts, as in a shell, with what it holds.
@@ -889,3 +894,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2026-12-24: `input_open=true` and `proc.write` let a script write to a program that runs ([The pack proc](#the-pack-proc)). An input had to be whole before the program was started, so a script could not talk with one. The maintainer confirmed this revision on 2026-12-24.
 - 2026-12-25: a script takes actions from a program, whose pack the first line or `--pack` names ([Packs from a program](#packs-from-a-program)). `cotl run` had its own packs alone. Of the 119 Python scripts of the sample, 4 work with a database, 6 open a connection of their own, and 1 keeps one for HTTP, by a count that is not a kept run: `curl` in a step does not do for these, since each would connect anew. The facts of such a pack are not mounted. `--place FILE` narrows a script that begins with `place run`, and the tool says which host the file of a place beside `--pack` belongs to ([The tool](#the-tool)). The maintainer confirmed this revision on 2026-12-25.
 - 2026-12-25: a program of a pack that has ended answers nothing more, also where something that it started still holds its output, and a line that is too long or no text fails the use that its beginning names ([Packs from a program](#packs-from-a-program)). A use waited until the last holder of the output was gone, and one bad line failed every use that waited. A place that lists nothing but packs with a `program` is read as one of `cotl run` ([The tool](#the-tool)): `cotl effects` left out there that each use starts a program. The maintainer confirmed this revision on 2026-12-25.
+- 2026-12-26: the example of `cotl effects` in [Quick start](#quick-start) shows the list for a person, with the sources that RFC 0017 gives each use from this day on ([Sources of a use](0017-a-language-for-rules-and-steps.md#sources-of-a-use)). It showed the objects of `--json`. The maintainer confirmed this revision on 2026-12-26.

@@ -162,7 +162,7 @@ action _words(p: text) {
 ### 运行前的静态检查与试算
 
 - **执行前先完整解析并校验全文件。** 即便最后一行写错了标识符名称，宿主也会在执行第一步之前直接拦截报错，并给出出错行号与修复提示。
-- **`cotl effects`** 静态列出脚本可能启动的每个程序、可能写入或删除的每个文件，同时展示源码中写明的参数字面量；只要源码结构可静态确定上界，还会给出每项操作最多可能执行的次数（位于 `while` 循环或按行流式 `for` 循环内的调用无法静态给出次数上界）。
+- **`cotl effects`** 静态列出脚本可能启动的每个程序、可能写入或删除的每个文件，同时展示源码中写明的参数字面量；只要源码结构可静态确定上界，还会给出每项操作最多可能执行的次数（位于 `while` 循环或按行流式 `for` 循环内的调用无法静态给出次数上界）。每项操作下方还会写明参数由哪些来源算出、操作是否发生由哪些来源决定，例如命令行参数、环境变量或某个步骤的回答。
 - **`cotl run --dry-run`** 针对给定的命令行参数对脚本做一轮完整试算，全程不启动任何外部程序，仅按序打印出本次运行将会发起的每一次动作调用。
 
 ### 脚本宿主有意省略的能力
@@ -193,12 +193,17 @@ usage: deploy.cotl SERVER [--dry]
   --dry   bool, false without it
 $ echo $?
 2
-$ cotl effects deploy.cotl --json
-{"kind": "effect", "file": "deploy.cotl", "line": 4, "in": "main", "name": "proc.read", "effect": ["starts"], "with": {"command": ["git", "status", "--porcelain"]}, "computed": [], "times": 1}
-{"kind": "effect", "file": "deploy.cotl", "line": 6, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {"command": ["make", "build"]}, "computed": [], "times": 1}
-{"kind": "effect", "file": "deploy.cotl", "line": 7, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {}, "computed": ["command"], "shape": {"command": {"joined": [{"written": ["rsync", "-a", "--delete"]}, {"computed": true}, {"list": [{"written": "public/"}, {"text": [null, ":/srv/site/"]}]}]}}, "times": 3}
-{"kind": "effect", "file": "deploy.cotl", "line": 9, "in": "main", "name": "out.print", "effect": ["prints"], "with": {}, "computed": ["text"], "shape": {"text": {"text": ["the site is on ", null]}}, "times": 1}
-{"kind": "summary", "files": 1, "effects": 4, "errors": 0}
+$ cotl effects deploy.cotl
+deploy.cotl:4: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
+deploy.cotl:6: starts: proc.run ["make", "build"]; in main; at most 1
+  by the answer of proc.read (line 4)
+deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+  command from the argument server
+  command by the argument dry
+  by the answer of proc.read (line 4), the answer of proc.run (line 7)
+deploy.cotl:9: prints: out.print f"the site is on {…}"; in main; at most 1
+  text from the argument server
+  by the answer of proc.read (line 4)
 $ ./deploy.cotl web1
 ```
 
@@ -787,7 +792,7 @@ action main() {
 
 - **脚本拥有与当前用户完全相同的系统权限。** 脚本可以拉起任意外部程序，而外部子进程一旦启动便不受宿主能力范围限制。因此本宿主不充当权限隔离沙箱，并在文档中明确告知这一点。
 - **由外部程序提供的能力包** 不会让脚本做到 `proc.start` 做不到的事。用户用 `--place` 去掉 `proc` 之后，脚本也不能自带能力包，只有 `--pack` 指定的才会挂载。
-- **核心安全价值在于“运行前完全透明可预知”。** 执行任何步骤前都会先完整校验整份源码；`cotl effects` 可静态列出脚本可能启动的程序、写入或删除的文件，并明确标出哪些参数由运行时动态计算得出；`cotl run --dry-run` 则能针对具体命令行展示将要执行的调用序列。无论是审查 agent 新生成的脚本，还是运行从外部获取的脚本，用户都可以先用这些工具审阅行为边界。
+- **核心安全价值在于“运行前完全透明可预知”。** 执行任何步骤前都会先完整校验整份源码；`cotl effects` 可静态列出脚本可能启动的程序、写入或删除的文件，并写明每个参数由哪些来源算出、每项操作是否发生由哪些来源决定，但不说明文件对这些来源做了什么处理，也不说明被启动的程序会做什么；`cotl run --dry-run` 则能针对具体命令行展示将要执行的调用序列。无论是审查 agent 新生成的脚本，还是运行从外部获取的脚本，用户都可以先用这些工具审阅行为边界。
 - **变量值永远作为单个独立参数传递。** 宿主绝不通过 shell 拼接执行命令；即便脚本作者自己显式调用 `sh -c` 等 shell 并在命令字符串中写入变量插值，静态检查器也会在加载阶段直接报错拦截。
 - **以 `-` 开头的动态字符串值仍可能被目标程序解析为命令行选项。** cotty 会拦截由外部程序产出且以 `-` 开头的参数值；但在日常脚本场景下，命令行参数本来就出自当前用户之手，编写包装脚本的核心用途之一正是透传选项。依据开放问题 7 的决议，版本 0 对来自文件或子进程输出的字符串也不做强制拦截，由脚本编写者按需在前面显式加上 `"--"`。
 - **环境变量默认向下继承：** 与常规 shell 一致，脚本自身的环境变量会完整传递给它拉起的子进程。
@@ -889,3 +894,4 @@ action main() {
 - 2026-12-24：`input_open=true` 与 `proc.write` 让脚本可以向运行中的程序写入（见 [proc 能力包](#proc-能力包)）。此前标准输入的内容必须在程序启动前全部备好，脚本无法与程序对话。维护者已于 2026-12-24 确认本次修订。
 - 2026-12-25：脚本可以使用外部程序提供的动作，对应的能力包由脚本首行或 `--pack` 指定（见[由外部程序提供的能力包](#由外部程序提供的能力包)）。此前 `cotl run` 只有自带的能力包。在样本的 119 个 Python 脚本中，4 个使用数据库，6 个自行建立网络连接，1 个复用 HTTP 连接（按导入的模块统计，不是留档实测）；这些脚本不适合改成在步骤里调用 `curl`，因为每次都要重新连接。这类能力包中的事实不挂载。以 `place run` 开头的脚本可以用 `--place FILE` 收窄；`--place FILE` 与 `--pack` 同时传入时，工具如何判断挂载点文件属于哪个宿主，也一并写明（见[命令行工具扩展](#命令行工具扩展)）。维护者已于 2026-12-25 确认本次修订。
 - 2026-12-25：能力包的程序退出后不再有应答，即使它启动的其他进程还占着输出；过长或不是文本的行，只让其开头所写编号对应的调用失败（见[由外部程序提供的能力包](#由外部程序提供的能力包)）。此前，调用会一直等到最后一个占用输出的进程退出，而一行无效内容会让所有正在等待的调用失败。只列出带 `program` 的能力包的挂载点文件，改为按 `cotl run` 读取（见[命令行工具扩展](#命令行工具扩展)）：此前 `cotl effects` 在这种挂载点上不会显示每次调用都要启动程序。维护者已于 2026-12-25 确认本次修订。
+- 2026-12-26：[快速上手](#快速上手)中 `cotl effects` 的示例改为面向人的列表，并包含 RFC 0017 当天新增的调用来源（见[调用的来源](0017-a-language-for-rules-and-steps.md#调用的来源)）。此前示例展示的是 `--json` 对象。维护者已于 2026-12-26 确认本次修订。

@@ -60,7 +60,7 @@ cotl check release.cotl
 # 2. 规范化代码排版
 cotl fmt release.cotl
 
-# 3. 静态列出所有可能启动的程序、读写的文件与最大次数
+# 3. 静态列出所有可能启动的程序、读写的文件、最大次数，以及参数的来源
 cotl effects release.cotl
 
 # 4. 注入模拟返回值，零副作用空跑分支逻辑

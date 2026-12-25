@@ -47,10 +47,12 @@ release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0
 ```text
 release.cotl:6: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
 release.cotl:8: starts: proc.run ["git", "tag", …]; in main; at most 1
+  command from the argument version
 release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
+  text from the argument version
 ```
 
-写在文件里的内容会原样显示，运行时才能算出的部分显示为 `…`：这里能看出启动的程序是 `git`，标签名则要到运行时才知道。运行别人或 agent 写的文件之前，先看一遍这份清单。
+写在文件里的内容会原样显示，运行时才能算出的部分显示为 `…`：这里能看出启动的程序是 `git`，标签名则要到运行时才知道。每处调用的下方列出它的[来源](../reference/cli.md#调用的来源)：`from` 表示参数由什么算出，`by` 表示参数取哪个值、或者这处调用是否发生由什么决定。因此，发送文件夹名称的文件和发送 `env("TOKEN")` 的文件，清单是不同的。运行别人或 agent 写的文件之前，先看一遍这份清单。
 
 ## 空跑
 

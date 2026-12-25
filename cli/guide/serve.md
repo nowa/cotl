@@ -224,7 +224,7 @@ or `--pack FILE`.
 
 ```text
 cotl check hooks.cotl                                     # reads the files and works the examples out
-cotl effects build.cotl                                   # what each rule may start, write and read
+cotl effects build.cotl                                   # what each rule may start, write and read, and from what
 cotl try hooks.cotl:10 --assume env='"t"' \
     --event '{"headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}'
                                                           # works the rule of that line out with an event;

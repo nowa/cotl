@@ -925,13 +925,22 @@ fn the_effects_of_a_step_are_those_of_what_it_writes() {
     let lines = r#"s.cotl:2: starts: proc.run ["make"]; in main; at most 1
 s.cotl:3: starts, writes: proc.run ["make"] to="log.txt"; in main; at most 1
 s.cotl:4: starts, reads, writes: proc.run ["make"] from="in" errors_to=… append=…; in main; at most 1
+  errors_to from the argument log
+  append from the argument append
 s.cotl:5: starts: proc.start ["make"] input_open=true output="read"; in main; at most 1
 s.cotl:6: feeds: proc.write … text="x"; in main; at most 1
+  program from the answer of proc.start (line 5)
 s.cotl:7: reads: proc.lines(…, 1s); in main; at most 1
+  program from the answer of proc.start (line 5)
 s.cotl:7: reads: file.stat("a"); in main
+  by proc.lines(…, 1s)
 s.cotl:7: reads: file.stat("a", true); in main
+  by proc.lines(…, 1s), file.stat("a")
 s.cotl:7: prints: out.print …; in main
+  text from file.stat("a"), file.stat("a", true)
+  by proc.lines(…, 1s)
 s.cotl:8: prints: out.print …; in main; at most 1
+  text from script.tool
 "#;
     assert_eq!(scratch.told(&["effects", "s.cotl"]), told(0, lines, ""));
 }
@@ -966,6 +975,7 @@ fn a_use_of_a_fact_is_listed_as_a_file_writes_it() {
     // One that is computed has its place, or its name, as well.
     file += "  let all = p.f(v0, c=v1)\n}\n";
     lines += "s.cotl:9: reads: p.f(…, c=…); in main; at most 1\n";
+    lines += "  a from p.f()\n  c from p.f(\"x\")\n";
     scratch.write("s.cotl", &file);
     let ended = scratch.told(&["effects", "--pack", "p.json", "s.cotl"]);
     assert_eq!(ended, told(0, &lines, ""));
@@ -1056,4 +1066,65 @@ fn a_run_that_is_worked_out_does_none_of_it() {
         "{ended:?}"
     );
     assert!(!scratch.0.join("made").exists() && !scratch.0.join("made-too").exists());
+}
+
+/// What a use comes from, as a program reads it: a source has its words, its kind, its
+/// name, its place and the field that is meant, and what may make a run fail stands in
+/// an object behind the uses of the action.
+#[test]
+fn the_sources_of_a_use_are_records() {
+    let scratch = Scratch::new("sources");
+    scratch.write(
+        "s.cotl",
+        r#"action main(name) {
+  proc.read ["hostname"] as host
+  let size = file.stat("a").size
+  if name != "" { out.print f"{host} {size}" }
+}
+"#,
+    );
+    let (status, lines, _) = scratch.told(&["effects", "--json", "s.cotl"]);
+    let lines: Vec<&str> = lines.lines().collect();
+    assert_eq!(status, 0);
+    assert_eq!(lines.len(), 5);
+    assert!(!lines[0].contains("sources"), "{}", lines[0]);
+    let of = r#""sources": {"text": {"from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2}, {"said": "file.stat(\"a\").size", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3, "fields": ["size"]}]}}, "by": [{"said": "the argument name", "kind": "argument", "name": "name"}], "times": 1}"#;
+    assert!(lines[2].ends_with(of), "{}", lines[2]);
+    assert_eq!(
+        lines[3],
+        r#"{"kind": "fails", "file": "s.cotl", "line": 1, "in": "main", "from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2}, {"said": "file.stat(\"a\")", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3}, {"said": "the answer of out.print (line 4)", "kind": "answer", "name": "out.print", "file": "s.cotl", "line": 4}, {"said": "the argument name", "kind": "argument", "name": "name"}]}"#
+    );
+    assert!(
+        lines[4].starts_with(r#"{"kind": "summary""#),
+        "{}",
+        lines[4]
+    );
+}
+
+/// The script of the RFC on `cotl run`, with the list that the two RFCs show of it.
+#[test]
+fn the_rfcs_show_what_the_tool_lists() {
+    for (language, run) in [
+        (
+            include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md"),
+            include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md"),
+        ),
+        (
+            include_str!("../../docs/zh/rfcs/0017-a-language-for-rules-and-steps.md"),
+            include_str!("../../docs/zh/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md"),
+        ),
+    ] {
+        let begins = run
+            .find("#!/usr/bin/env -S cotl run\n")
+            .expect("the script");
+        let script = run[begins..].split_once("```").expect("its end").0;
+        let scratch = Scratch::new("rfc-list");
+        scratch.write("deploy.cotl", script);
+        let (status, list, _) = scratch.told(&["effects", "deploy.cotl"]);
+        assert_eq!(status, 0);
+        assert!(run.contains(&list), "{list}");
+        let begins = list.find("deploy.cotl:7:").expect("the use that copies");
+        let use_ = list[begins..].split("deploy.cotl:9:").next();
+        assert!(language.contains(use_.expect("its lines")), "{list}");
+    }
 }

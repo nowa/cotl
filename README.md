@@ -62,7 +62,7 @@ $ cotl check release.cotl
 ok: 1 file
 ```
 
-`cotl effects` lists what a file may start, write, remove and read:
+`cotl effects` lists what a file may start, write, remove and read. Below each use it says what the arguments are computed from (`from`) and what decides whether it happens (`by`):
 
 ```text
 $ cotl effects release.cotl
@@ -70,7 +70,11 @@ release.cotl:3: starts: proc.read ["git", "status", "--porcelain"]; in main; at 
 release.cotl:7: starts: proc.run ["make", "build"]; in main; at most 1
 release.cotl:8: reads: file.glob("public/*.html"); in main; at most 1
 release.cotl:9: writes: file.copy … to=…; in main
+  from from file.glob("public/*.html")
+  to from file.glob("public/*.html"), the argument to
+  by file.glob("public/*.html")
 release.cotl:11: prints: out.print f"copied to {…}"; in main; at most 1
+  text from the argument to
 ```
 
 `cotl run --dry-run` works a run out and does nothing. Each call is printed, and gives what an `--assume` says:
@@ -114,7 +118,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 | `cotl serve FILE … [-- PROGRAM …]` | Stays and sets off the rules of the files, by the clock and by the lines of the program. |
 | `cotl check FILE …` | Reads files and prints what it finds. With `--fix` it puts the fixes of the errors into the files. |
 | `cotl fmt FILE …` | Writes files in the one layout of the language: how far each line stands in, and the spaces within it. The lines stay the author's. With `--check` it writes nothing and names the files that are not in the layout. |
-| `cotl effects FILE …` | Lists each use that has an effect: what a file may start, write, remove and read. |
+| `cotl effects FILE …` | Lists each use that has an effect: what a file may start, write, remove and read, and what each use comes from. |
 | `cotl try FILE:LINE` | Works out the action or the rule on a line, and does nothing. |
 | `cotl describe` | Prints the version of the language and its functions; `cotl describe place run` prints a place and every name that it mounts. |
 | `cotl guide` | Prints the guide: the language on one page, a page for each host, and a page on moving a shell script, a justfile or a small Python script. |

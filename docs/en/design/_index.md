@@ -44,6 +44,7 @@ The grammar keeps the two kinds of constructs apart (`Value ∩ Step = ∅`):
 | Property | Why it holds | Where it holds |
 |---|---|---|
 | **The set of operations that a program may request is decidable.** | The call graph is closed and of first order. `cotl effects` walks it and gives an over-approximation: each use that may happen, its written arguments, and a bound on how often where the loops around it have one. | At every level |
+| **Where a request comes from is decidable.** | The same graph carries, for each request, the inputs that its arguments are computed from and those that decide whether it is made. The list is an over-approximation too: it may name an input that changes nothing, and leaves out none that does. A failure, which ends the run, is said apart. | At every level |
 | **The interpreter of the effects can be replaced.** | The engine and the host share requests and replies alone. `--dry-run --assume` is a host that performs nothing. The same source with the same sequence of replies takes the same steps and counts the same units. | At every level |
 | **A program has no ambient authority.** | Each fact and each action comes from the packs that a place mounts. At a place without packs a program computes and does nothing else. | At every level |
 | **Every run ends by its form.** | Loops range over finite lists, and there is no `while`, no loop over a stream and no recursion (Meyer and Ritchie, 1967). | At levels 1 and 2, where each action returns |

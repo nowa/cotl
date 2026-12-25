@@ -9,8 +9,9 @@ by side.
    only computes is a value.
 2. `cotl check new.cotl` reads it and names what is wrong, with the fix; with `--fix` it puts
    the fixes of the errors into the file.
-3. `cotl effects new.cotl` lists what it may start, write and remove. Hold that against what
-   the old script does.
+3. `cotl effects new.cotl` lists what it may start, write and remove, and below each use what
+   that comes from: an argument, a variable, the answer of a step. Hold that against what the
+   old script does.
 4. `cotl run --dry-run new.cotl WORDS` prints each call that a run would make, and starts nothing.
    An action gives `none` there, so a step that uses what one gave may fail: say the value,
    as `--assume 'file.temp="/tmp/x"'` and `--assume 'proc.read="v1.2"'` before the file.

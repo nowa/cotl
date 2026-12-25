@@ -60,7 +60,7 @@ cotl check release.cotl
 # 2. Canonical format
 cotl fmt release.cotl
 
-# 3. Static side-effect manifest
+# 3. What it may start, read and write, and where the arguments come from
 cotl effects release.cotl
 
 # 4. Zero-side-effect dry run with mocked git output
