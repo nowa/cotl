@@ -43,6 +43,7 @@ use that name.
 f"a text with {name} and {len(xs) + 1} inside"     # only a text with f before it reads { }; {{ is a brace
 re"^git\s+push"                                    # a pattern, for matches and the functions re.*
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
+1_000_000   0xff   0o755   0b1010            # whole numbers; 0755 is 755, with a warning
 [1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
 a + b   a - b   a * b   a / b   a % b      # + also joins two texts or two lists; / gives a num
 a == b   a != b   a < b   a <= b   a > b   a >= b
@@ -182,6 +183,9 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)
 pow(x, power)            # x at a power, which is an int
+bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 bits of an int
+bit.left(x, places)      # from 0 to 63; bits past the highest are gone
+bit.right(x, places)     # the sign stays
 lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
 slice(x, from, to?)      # a part of a text or a list; a place past an end is that end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it

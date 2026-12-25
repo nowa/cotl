@@ -71,6 +71,8 @@ pub enum Code {
     NeverNone,
     /// A text in single quotes that is nothing but `\n` and `\t`.
     RawEscape,
+    /// A whole number that is written with a 0 before it, as `0755`: it is read in tens.
+    LeadingZero,
     /// A `defer` that is the last step of its block.
     DeferLast,
     /// A `while` whose steps wait and use no action.
@@ -109,6 +111,7 @@ impl Code {
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",
             Self::RawEscape => "raw_escape",
+            Self::LeadingZero => "leading_zero",
             Self::DeferLast => "defer_last",
             Self::Polling => "polling",
             Self::StepWord => "step_word",

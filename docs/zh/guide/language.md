@@ -28,6 +28,7 @@ description: "浓缩于单页的 cotl 完整语法、数据类型、内置函数
 f"内插值 {name} 与 {len(xs) + 1}"        # {{ 与 }} 表示字面花括号
 re"^git\s+push"                          # RE2 正则字面量，用于 matches 与 re.*
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
+1_000_000   0xff   0o755   0b1010        # 整数；0755 的值是 755，会有警告
 [1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
 a + b   a - b   a * b   a / b   a % b    # + 亦可拼接字符串或列表；/ 总是返回浮点数 num
 a == b   a != b   a < b   a <= b   a > b   a >= b
@@ -98,6 +99,7 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ```text
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
+bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
 lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
 pad(t, width, left?)
 slice(x, from, to?)
@@ -130,6 +132,7 @@ example text(255, 16) gives "ff"
 example pad("ab", 4) + "|" gives "ab  |"
 example floor(-2.5) gives -3
 example pow(2, 10) gives 1024
+example bit.and(0o755, 0o111) != 0 gives true
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example re.find("v12", re"v(\d+)").groups gives ["12"]
 ```

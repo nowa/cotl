@@ -38,7 +38,7 @@ syn match cotlControl /\v%([A-Za-z0-9_.])@1<!%(if|then|else|for|where|retry)%([A
 syn match cotlOperatorWord /\v%([A-Za-z0-9_.])@1<!%(and|or|not|in|starts|ends|matches)%([A-Za-z0-9_])@!%([ \t]*:)@!/
 syn match cotlConstant /\v%([A-Za-z0-9_.])@1<!%(true|false|none)%([A-Za-z0-9_])@!%([ \t]*:)@!/
 
-syn match cotlNumber /\v%([A-Za-z0-9_])@1<![0-9]+%(\.[0-9]+)?%(ms|s|m|h|d)?%([A-Za-z0-9_])@!/
+syn match cotlNumber /\v%([A-Za-z0-9_])@1<!%(0x\x+%(_\x+)*|0o\o+%(_\o+)*|0b[01]+%(_[01]+)*|[0-9]+%(_[0-9]+)*%(\.[0-9]+%(_[0-9]+)*)?%(ms|s|m|h|d)?)%([A-Za-z0-9_])@!/
 
 " The word after a dot is a name whatever it is, also where white space stands
 " between the two. It is taken with its dot, so that no rule of a word finds it.

@@ -65,8 +65,13 @@ name      = word { "." word }
 word      = ( letter | "_" ) { letter | digit | "_" }
 letter    = "a" … "z" | "A" … "Z"
 digit     = "0" … "9"
-number    = digit { digit } [ "." digit { digit } ]
-duration  = number ( "ms" | "s" | "m" | "h" | "d" )
+digits    = digit { [ "_" ] digit }
+number    = digits [ "." digits ]
+          | "0x" sixteen { [ "_" ] sixteen } | "0o" eight { [ "_" ] eight } | "0b" two { [ "_" ] two }
+sixteen   = digit | "a" … "f" | "A" … "F"
+eight     = "0" … "7"
+two       = "0" | "1"
+duration  = digits [ "." digits ] ( "ms" | "s" | "m" | "h" | "d" )
 text      = '"' characters '"' | "'" characters "'"
 ftext     = "f" '"' characters '"'
 pattern   = "re" text
@@ -88,7 +93,7 @@ pattern   = "re" text
 ## 名称与数字
 
 - **标识符名称** 仅允许使用大小写英文字母 `a`–`z`、十进制数字与下划线 `_`，不允许其他字符——这避免了视觉近似的同形异义字符混淆，且日后若有需要可无损放宽而不会破坏既有文件。字符串字面量与注释内部可包含任意 Unicode 字符。
-- **数值与时长。** 数值一律按十进制书写：不含小数点的为 64 位有符号整数 `int`，含小数点的为 64 位浮点数 `num`。时长字面量由数值紧贴单位后缀（`ms`、`s`、`m`、`h`、`d`）构成。
+- **数值与时长。** 不含小数点的是 64 位有符号整数 `int`，含小数点的是 64 位浮点数 `num`。数字用十进制书写；整数还可以写成十六进制（`0xff`）、八进制（`0o755`）或二进制（`0b1010`）。相邻两位数字之间可以用 `_` 隔开，例如 `1_000_000`、`0xffff_ffff`。无论用哪种进制，写出的数字都表示大小，正负号另写在前面：`0xffff_ffff_ffff_ffff` 超出 `int` 的范围，不能用来表示 `-1`。以 0 开头的十进制整数（如 `0755`）仍是 755，但会得到 `leading_zero` 警告，因为 shell 和 C 会把它读成八进制。时长由十进制数字紧跟单位（`ms`、`s`、`m`、`h`、`d`）构成。
 
 ## 保留字
 
@@ -111,7 +116,8 @@ pattern   = "re" text
 | `c ? a : b` | `if c then a else b` | `syntax` | 否 |
 | `xs.len()` | `len(xs)` | `no_function` | 否 |
 | `"n: " + 1` | `f"n: {1}"` | `bad_kind` | 否 |
-| `0x1f` | `31` | `syntax` | 否 |
+| `a & b`、`a << 2` | `bit.and(a, b)`、`bit.left(a, 2)` | `syntax` | 否 |
+| `0X1F` | `0x1F` | `syntax` | 是 |
 | `wait 5` | `wait 5s` | `bad_kind` | 否 |
 | `try { }` | `else { }`、`defer { }` | `syntax` | 否 |
 | `throw "x"`、`raise "x"` | `fail "x"` | `syntax` | 否 |

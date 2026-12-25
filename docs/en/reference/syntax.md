@@ -65,8 +65,13 @@ name      = word { "." word }
 word      = ( letter | "_" ) { letter | digit | "_" }
 letter    = "a" … "z" | "A" … "Z"
 digit     = "0" … "9"
-number    = digit { digit } [ "." digit { digit } ]
-duration  = number ( "ms" | "s" | "m" | "h" | "d" )
+digits    = digit { [ "_" ] digit }
+number    = digits [ "." digits ]
+          | "0x" sixteen { [ "_" ] sixteen } | "0o" eight { [ "_" ] eight } | "0b" two { [ "_" ] two }
+sixteen   = digit | "a" … "f" | "A" … "F"
+eight     = "0" … "7"
+two       = "0" | "1"
+duration  = digits [ "." digits ] ( "ms" | "s" | "m" | "h" | "d" )
 text      = '"' characters '"' | "'" characters "'"
 ftext     = "f" '"' characters '"'
 pattern   = "re" text
@@ -88,7 +93,7 @@ pattern   = "re" text
 ## Names and numbers
 
 - **A name** is written with the letters `a` to `z`, small or capital, digits and `_`, and with no other letter: two names that look the same could otherwise be two, and this can be opened later with no file changed. A text and a comment hold any character.
-- **A number** is written in decimal. One without a point is an `int`, of 64 bits with a sign; one with a point is a `num`, of 64 bits. A duration is a number with its unit directly after it.
+- **A number** without a point is an `int`, of 64 bits with a sign; one with a point is a `num`, of 64 bits. It is written in tens, and a whole one also in sixteens, as `0xff`, in eights, as `0o755`, or in twos, as `0b1010`. A `_` may stand between two digits: `1_000_000`, `0xffff_ffff`. In each base the digits say the size of the number, and its sign stands before it: `0xffff_ffff_ffff_ffff` is past the range of an `int`, and is no other way to write `-1`. A whole number in tens with a 0 before it, as `0755`, is 755, and has the warning `leading_zero`, since a shell and C read it in eights. A duration is a number in tens with its unit directly after it.
 
 ## Reserved words
 
@@ -111,7 +116,8 @@ These forms of other languages are errors when the file is read. The message nam
 | `c ? a : b` | `if c then a else b` | `syntax` | no |
 | `xs.len()` | `len(xs)` | `no_function` | no |
 | `"n: " + 1` | `f"n: {1}"` | `bad_kind` | no |
-| `0x1f` | `31` | `syntax` | no |
+| `a & b`, `a << 2` | `bit.and(a, b)`, `bit.left(a, 2)` | `syntax` | no |
+| `0X1F` | `0x1F` | `syntax` | yes |
 | `wait 5` | `wait 5s` | `bad_kind` | no |
 | `try { }` | `else { }`, `defer { }` | `syntax` | no |
 | `throw "x"`, `raise "x"` | `fail "x"` | `syntax` | no |

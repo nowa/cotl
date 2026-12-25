@@ -1008,6 +1008,30 @@ fn sixty_four_deep_and_no_deeper() {
 }
 
 #[test]
+fn an_operator_of_bits_is_told_its_function() {
+    for (written, says) in [
+        ("1 << 2", Some("bit.left")),
+        ("1 >> 2", Some("bit.right")),
+        ("1 & 2", Some("bit.and")),
+        ("1 ^ 2", Some("bit.xor")),
+        ("~1", Some("bit.not")),
+        ("2 ** 3", Some("pow(")),
+        // Two marks that stand apart are no operator of any language.
+        ("1 < < 2", None),
+    ] {
+        let found = findings(&format!("let it = {written}\n"));
+        let hint = found[0].hint.as_deref();
+        assert_eq!(found[0].code, Code::Syntax, "{written}");
+        assert_eq!(
+            says.is_some_and(|says| hint.is_some_and(|hint| hint.contains(says))),
+            says.is_some(),
+            "{written}: {hint:?}"
+        );
+        assert!(says.is_some() || hint.is_none(), "{written}: {hint:?}");
+    }
+}
+
+#[test]
 fn a_number_or_a_duration_that_is_past_its_range() {
     use crate::value::{Duration, Num};
     let message = |value: &str| finding(&format!("let it = {value}\n")).message;
@@ -1017,6 +1041,30 @@ fn a_number_or_a_duration_that_is_past_its_range() {
         message("9223372036854775808"),
         "this number is past the range of an int"
     );
+    // In each base the digits say its size: the sign stands before them.
+    assert_eq!(
+        value("0x7fff_ffff_ffff_ffff").kind,
+        ValueKind::Int(i64::MAX)
+    );
+    for least in [
+        "-0x8000_0000_0000_0000",
+        "-0o1000000000000000000000",
+        "-9_223_372_036_854_775_808",
+    ] {
+        assert_eq!(value(least).kind, ValueKind::Int(i64::MIN), "{least}");
+    }
+    for past in [
+        "0x8000_0000_0000_0000",
+        "0xffff_ffff_ffff_ffff",
+        "0x1_0000_0000_0000_0000",
+        "-0x8000_0000_0000_0001",
+    ] {
+        assert_eq!(
+            message(past),
+            "this number is past the range of an int",
+            "{past}"
+        );
+    }
     // A num is a number that is finite: the largest has 309 digits before its point.
     let digits = |count: usize| format!("1{}.0", "0".repeat(count - 1));
     assert_eq!(
@@ -1034,6 +1082,7 @@ fn a_number_or_a_duration_that_is_past_its_range() {
         other => panic!("{other:?}"),
     };
     assert_eq!(duration("90m"), 90 * Duration::MINUTE);
+    assert_eq!(duration("1_000.000_5ms"), 1_000_001);
     assert_eq!(duration("1.5ms"), 1_500);
     assert_eq!(duration("0.5h"), 30 * Duration::MINUTE);
     assert_eq!(duration("0.0004ms"), 0);

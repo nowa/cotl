@@ -379,7 +379,7 @@
     "numbers": {
       "comment": "A number, and a duration.",
       "name": "constant.numeric.cotl",
-      "match": "(?<![A-Za-z0-9_])[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d)?(?![A-Za-z0-9_])"
+      "match": "(?<![A-Za-z0-9_])(?:0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*|[0-9]+(?:_[0-9]+)*(?:\\.[0-9]+(?:_[0-9]+)*)?(?:ms|s|m|h|d)?)(?![A-Za-z0-9_])"
     },
     "dotted": {
       "comment": "The word after a dot is a name whatever it is, also where white space stands between the two. It is taken with its dot, so that no rule of a word finds it.",

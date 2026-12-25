@@ -202,7 +202,20 @@ impl<'a> Parser<'a> {
     fn expected<T>(&mut self, what: &str) -> Read<T> {
         let token = self.peek();
         let message = format!("{} where {what} was expected", self.shown(token));
-        self.stop(Found::syntax(token.span, message))
+        let found = Found::syntax(token.span, message);
+        // A mark that is written twice is an operator of another language.
+        let before = self.tokens[self.at.saturating_sub(1)];
+        let twice = before.kind == token.kind && before.span.end == token.span.start;
+        self.stop(match token.kind {
+            Kind::Mark(Mark::Less) if twice => {
+                found.hint("`bit.left(x, 2)` moves the bits of a number")
+            }
+            Kind::Mark(Mark::Greater) if twice => {
+                found.hint("`bit.right(x, 2)` moves the bits of a number")
+            }
+            Kind::Mark(Mark::Star) if twice => found.hint("`pow(x, 2)` is a power"),
+            _ => found,
+        })
     }
 
     fn mark(&mut self, mark: Mark, what: &str) -> Read<Token> {

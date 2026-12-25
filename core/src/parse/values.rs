@@ -3,7 +3,7 @@
 use super::{NEVER, Parser, Read};
 use crate::finding::{Code, Found};
 use crate::span::Span;
-use crate::token::{Kind, Mark, UNITS};
+use crate::token::{Kind, Mark, UNITS, plain, whole};
 use crate::tree::{
     Argument, Body, Build, Compare, Field, Given, Key, Name, Operator, Place, Quantity, Search,
     TextPart, Value, ValueKind, Word,
@@ -341,7 +341,7 @@ impl Parser<'_> {
         }
         let minus = self.bump();
         // The least int has no positive of its own, so it is read with its sign.
-        if self.peek().kind == Kind::Int && self.text_of(self.peek()) == "9223372036854775808" {
+        if self.peek().kind == Kind::Int && whole(self.text_of(self.peek())) == Some(1 << 63) {
             let token = self.bump();
             let least = Value {
                 kind: ValueKind::Int(i64::MIN),
@@ -464,12 +464,22 @@ impl Parser<'_> {
         let kind = match token.kind {
             Kind::Int => {
                 self.bump();
-                match self.text_of(token).parse::<i64>() {
-                    Ok(int) => ValueKind::Int(int),
-                    Err(_) => {
+                let written = self.text_of(token);
+                match whole(written).and_then(|int| i64::try_from(int).ok()) {
+                    Some(int) => ValueKind::Int(int),
+                    None => {
+                        let hint = if written
+                            .as_bytes()
+                            .get(1)
+                            .is_some_and(u8::is_ascii_alphabetic)
+                        {
+                            "an int has 64 bits with a sign: at most 0x7fff_ffff_ffff_ffff. The highest bit alone is `bit.left(1, 63)`, and every bit is `bit.not(0)`"
+                        } else {
+                            "an int has 64 bits with a sign: at most 9223372036854775807; with a point it is a num"
+                        };
                         return self.stop(
                             Found::syntax(token.span, "this number is past the range of an int")
-                                .hint("an int has 64 bits with a sign: at most 9223372036854775807; with a point it is a num"),
+                                .hint(hint),
                         );
                     }
                 }
@@ -477,7 +487,7 @@ impl Parser<'_> {
             Kind::Num => {
                 self.bump();
                 // A number that is too long to be held is read as one without an end.
-                match self.text_of(token).parse().ok().and_then(Num::new) {
+                match plain(self.text_of(token)).parse().ok().and_then(Num::new) {
                     Some(num) => ValueKind::Num(num),
                     None => {
                         return self.stop(
@@ -548,7 +558,7 @@ impl Parser<'_> {
     /// between, so that every duration is read as it is written: one with a point is
     /// the nearest microsecond, and half of one is the microsecond above.
     fn micros(&self, span: Span) -> Option<i128> {
-        let written = span.of(self.source);
+        let written = plain(span.of(self.source));
         let split = written
             .find(|c: char| c.is_ascii_alphabetic())
             .unwrap_or(written.len());

@@ -479,9 +479,14 @@ module.exports = grammar({
 
     word: _ => /[A-Za-z_][A-Za-z0-9_]*/,
 
-    number: _ => /[0-9]+(\.[0-9]+)?/,
+    number: _ => token(choice(
+      /[0-9]+(_[0-9]+)*(\.[0-9]+(_[0-9]+)*)?/,
+      /0x[0-9A-Fa-f]+(_[0-9A-Fa-f]+)*/,
+      /0o[0-7]+(_[0-7]+)*/,
+      /0b[01]+(_[01]+)*/,
+    )),
 
-    duration: _ => /[0-9]+(\.[0-9]+)?(ms|s|m|h|d)/,
+    duration: _ => /[0-9]+(_[0-9]+)*(\.[0-9]+(_[0-9]+)*)?(ms|s|m|h|d)/,
 
     // Texts. What is inside one is a token directly after the token before it, and
     // stands before a comment and before white space, which a text holds as they are.
