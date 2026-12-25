@@ -364,55 +364,7 @@ action main(tag = "v0.1.0") {
   });
 
   // ---Syntax Highlighter with Exact Diagnostic Wavy Squiggles + Inline Error Lens---
-  const KEYWORDS = new Set([
-    "action", "fn", "on", "let", "keep", "set", "place", "use",
-    "example", "given", "gives", "when", "if", "then", "else",
-    "for", "in", "where", "take", "while", "each", "parallel",
-    "concurrent", "retry", "wait", "until", "up", "to", "within",
-    "defer", "return", "stop", "fail", "pass", "mode", "held",
-    "every", "lines", "pack", "as", "and", "or", "not", "starts",
-    "ends", "matches",
-  ]);
-  const LITERALS = new Set([
-    "true", "false", "none", "int", "num", "bool", "text", "list", "record",
-  ]);
-  const TOKEN_RE =
-    /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(\d+(?:\.\d+)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
-
-  const tokenizeLine = (line) => {
-    const segs = [];
-    let last = 0;
-    let firstToken = true;
-    TOKEN_RE.lastIndex = 0;
-    let m;
-    while ((m = TOKEN_RE.exec(line)) !== null) {
-      if (m.index > last) {
-        const before = line.slice(last, m.index);
-        segs.push({ text: before, cls: "" });
-        if (before.trim().length > 0) firstToken = false;
-      }
-      const [full, cmt, str, num, ident] = m;
-      let cls = "";
-      if (cmt !== undefined) cls = "hl-cmt";
-      else if (str !== undefined) cls = "hl-str";
-      else if (num !== undefined) cls = "hl-num";
-      else if (ident !== undefined) {
-        const afterChar = line[m.index + full.length] || "";
-        if (KEYWORDS.has(ident)) cls = "hl-kw";
-        else if (LITERALS.has(ident)) cls = "hl-num";
-        else if (afterChar === "(") cls = "hl-fn";
-        else if (firstToken && ident.includes(".")) cls = "hl-act";
-        else if (ident.includes(".")) cls = "hl-fn";
-      }
-      segs.push({ text: full, cls });
-      firstToken = false;
-      last = m.index + full.length;
-    }
-    if (last < line.length) {
-      segs.push({ text: line.slice(last), cls: "" });
-    }
-    return segs;
-  };
+  const tokenizeLine = window.cotlTokenizeLine;
 
   const renderHighlightedEditor = (findings = [], activeLine1 = 1) => {
     const text = sourceInput.value;

@@ -11,63 +11,67 @@
     "example", "given", "gives", "when", "if", "then", "else",
     "for", "in", "where", "take", "while", "each", "parallel",
     "concurrent", "retry", "wait", "until", "up", "to", "within",
-    "defer", "return", "stop", "fail", "pass", "mode", "held",
+    "defer", "return", "stop", "break", "continue", "fail", "pass", "mode", "held",
     "every", "lines", "pack", "as", "and", "or", "not", "starts",
     "ends", "matches",
   ]);
-  const LITERALS = new Set([
-    "true", "false", "none", "int", "num", "bool", "text", "list", "record",
+  const LITERALS = new Set(["true", "false", "none"]);
+  // A type is one where a parameter is given it: `text` and `words` are names elsewhere.
+  const TYPES = new Set([
+    "text", "int", "num", "duration", "time", "bool", "list", "words", "record",
   ]);
 
   const TOKEN_RE =
-    /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(\d+(?:\.\d+)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
+    /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(0x[\dA-Fa-f]+(?:_[\dA-Fa-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*|\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
 
-  const highlightCotlLine = (frag, line) => {
+  // The pieces of a line, one after another, each with its class or with none.
+  const tokenizeLine = (line) => {
+    const segs = [];
     let last = 0;
     let firstToken = true;
+    let before = "";
     TOKEN_RE.lastIndex = 0;
     let m;
     while ((m = TOKEN_RE.exec(line)) !== null) {
-      if (m.index > last) {
-        const before = line.slice(last, m.index);
-        frag.appendChild(document.createTextNode(before));
+      before = line.slice(last, m.index);
+      if (before) {
+        segs.push({ text: before, cls: "" });
         if (before.trim().length > 0) firstToken = false;
       }
       const [full, cmt, str, num, ident] = m;
       let cls = "";
-      if (cmt !== undefined) {
-        cls = "hl-cmt";
-      } else if (str !== undefined) {
-        cls = "hl-str";
-      } else if (num !== undefined) {
-        cls = "hl-num";
-      } else if (ident !== undefined) {
+      if (cmt !== undefined) cls = "hl-cmt";
+      else if (str !== undefined) cls = "hl-str";
+      else if (num !== undefined) cls = "hl-num";
+      else if (ident !== undefined) {
         const afterChar = line[m.index + full.length] || "";
-        if (KEYWORDS.has(ident)) {
-          cls = "hl-kw";
-        } else if (LITERALS.has(ident)) {
-          cls = "hl-num";
-        } else if (afterChar === "(") {
-          cls = "hl-fn";
-        } else if (firstToken && ident.includes(".")) {
-          cls = "hl-act";
-        } else if (ident.includes(".")) {
-          cls = "hl-fn";
-        }
+        if (KEYWORDS.has(ident)) cls = "hl-kw";
+        else if (LITERALS.has(ident)) cls = "hl-num";
+        else if (TYPES.has(ident) && before.trimEnd().endsWith(":")) cls = "hl-num";
+        else if (afterChar === "(") cls = "hl-fn";
+        else if (firstToken && ident.includes(".")) cls = "hl-act";
+        else if (ident.includes(".")) cls = "hl-fn";
       }
-      if (cls) {
-        const span = document.createElement("span");
-        span.className = cls;
-        span.textContent = full;
-        frag.appendChild(span);
-      } else {
-        frag.appendChild(document.createTextNode(full));
-      }
+      segs.push({ text: full, cls });
       firstToken = false;
       last = m.index + full.length;
     }
-    if (last < line.length) {
-      frag.appendChild(document.createTextNode(line.slice(last)));
+    if (last < line.length) segs.push({ text: line.slice(last), cls: "" });
+    return segs;
+  };
+  // The editor of the playground takes the pieces as they are.
+  window.cotlTokenizeLine = tokenizeLine;
+
+  const highlightCotlLine = (frag, line) => {
+    for (const { text, cls } of tokenizeLine(line)) {
+      if (cls) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = text;
+        frag.appendChild(span);
+      } else {
+        frag.appendChild(document.createTextNode(text));
+      }
     }
   };
 

@@ -18,6 +18,18 @@ The language is at version 0, which `cotl describe` prints as `language`. It is 
 - a field of a pack or of a place keeps its meaning, and new fields are optional. A pack and a place may gain names: a file that has one of them already keeps its own. Neither gains an answer or a fact with arguments under the name of a function that the language has by then, nor a family with arguments that holds one: the place comes before the language, so a file that uses the function would be given the pack's from then on;
 - a limit is not lowered, what counts as a unit does not change, and a code keeps its meaning.
 
+For a script that `cotl run` starts, three more rules hold:
+
+- an option of `cotl run` keeps its meaning;
+- the way from a command line to arguments does not change for an action whose head stays the same ([`cotl run`](../reference/run.md#the-command-line));
+- a status keeps its meaning.
+
+## What may change in version 0
+
+- **The layout of `cotl fmt`.** A file that was in the layout may then be written once more ([Formatting rules](../reference/formatting.md)).
+- **The names of the nodes of the tree-sitter grammar.** The capture names of its queries and the scope names of the TextMate grammar are the conventional ones, and stay.
+- **The numbers that a host sets for its place,** and the times that `cotl serve` waits ([`cotl run`](../reference/run.md#the-place), [`cotl serve`](../reference/serve.md#the-place)). They are provisional.
+
 ## What is not covered
 
 - **The Rust interface of the crates.** `cotl-core`, `cotl-run` and the others may change with any release of `0.x`. Name one commit or one version in your manifest.

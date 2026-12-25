@@ -61,6 +61,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands.
 - At this place the uses of a call with `parallel` take turns in the run: a place that sets `units` or `calls` counts them in the one run.
+- The numbers of this place, and the times that the host waits, are provisional.
 
 ## The source
 
@@ -85,7 +86,7 @@ From the source:
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. |
+| `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol that the source speaks, which is 0, and the name and the version of the pack that it gives. |
 | `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
 | `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed: a code, a message, and whether the same call would fail again. |
@@ -98,7 +99,7 @@ From the host:
 | `answer` | `event`, `answer`, `with` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. |
 | `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
 
-- The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
+- The source must write `hello` first. The host waits 5 s for it. Where it does not come, where its protocol is not the host's own, 0, or where its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text.
 - An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
