@@ -24,32 +24,64 @@ We met that choice while building a terminal whose keys, rules and agents had to
 4. **Agents learn a clean one-page language immediately.**
    - Given a single page specifying `cotl` and one page listing a host's mounted names, coding agents that had never seen `cotl` rewrote **50** real automations (**42** valid on the first try, **48** after one round of compiler diagnostics) and **40** everyday Bash/Python/just scripts (**34** valid on the first try, **40/40** after one diagnostic round), without hallucinating keywords from other languages.
 
-## The mathematical answer: `Value ∩ Step = ∅` and `L1 ⊂ L2 ⊂ L3`
+## Design thesis
 
-`cotl` resolves the tension between expressiveness and pre-execution transparency through three structural invariants:
+> What a program may ask of the outside world is decided when it is loaded, and not observed when it runs.
 
-### 1. Syntactic separation of pure computation and external effects
+`cotl` is a language of first-order effects that its host interprets. The engine performs no effect of its own. A step that uses an action, and a value that reads a fact, is a request to the host: the name of an operation with its arguments. The run goes on with the reply. One restriction carries the design:
 
-A `cotl` file has two disjoint kinds of constructs:
+**The operation of a request is a constant of the source text. Only its arguments are computed.**
 
-- **Values (`let`, `fn`, `when`, `example`)** compute over immutable data and read-only host facts. A value cannot invoke an action, wait on a clock, or mutate outside state. Even a multi-line `fn` with local `let`, `set`, and `for` loops is externally pure.
-- **Steps (`action`, `on`)** invoke host actions by **literal names written in the source text** (`proc.run ["make", "build"]`, `file.copy from=a to=b`). Functions are never first-class values stored in variables, and action names are never computed dynamically.
+Facts and actions are second-class: no name holds one, no function takes or gives one, and no text is turned into one. A function is no value either, so the call graph has no indirect call and is closed when a file is loaded.
 
-Because the call graph of a file is closed and static, `cotl effects` computes the conservative upper-bound multiset of external effects—including literal arguments, loop bounds (`at most 1`), and `defer` status—in linear time before a single instruction runs.
+The grammar keeps the two kinds of constructs apart (`Value ∩ Step = ∅`):
 
-### 2. Three stratified levels instead of one-size-fits-all Turing completeness
+- **Values (`let`, `fn`, `when`, `example`)** compute over immutable data and read-only host facts. A value uses no action, waits for no time and changes nothing outside. A `fn` of several lines, with `let`, `set` and `for` of its own, is pure for whoever uses it.
+- **Steps (`action`, `on`)** use host actions by literal names (`proc.run ["make", "build"]`, `file.copy from=a to=b`).
 
-Rather than forcing keystroke hot paths and CLI build scripts into the same computability class, each host **Place** mounts `cotl` at one of three formal levels:
+### What follows from it
 
-| Level | Permitted constructs | Formal guarantee | Canonical places |
+| Property | Why it holds | Where it holds |
+|---|---|---|
+| **The set of operations that a program may request is decidable.** | The call graph is closed and of first order. `cotl effects` walks it and gives an over-approximation: each use that may happen, its written arguments, and a bound on how often where the loops around it have one. | At every level |
+| **The interpreter of the effects can be replaced.** | The engine and the host share requests and replies alone. `--dry-run --assume` is a host that performs nothing. The same source with the same sequence of replies takes the same steps and counts the same units. | At every level |
+| **A program has no ambient authority.** | Each fact and each action comes from the packs that a place mounts. At a place without packs a program computes and does nothing else. | At every level |
+| **Every run ends by its form.** | Loops range over finite lists, and there is no `while`, no loop over a stream and no recursion (Meyer and Ritchie, 1967). | At levels 1 and 2, where each action returns |
+| **A waiting run is data.** | Values hold no closure. The continuation is a position in the source, the bindings and the counts, with the hash of each file, and is written in terms of the text and not of the engine. | At a place that keeps, for waits on a time |
+
+### Three levels
+
+A host chooses for each place how much of the language it admits. [Levels](levels.md) describes each of them.
+
+| Level | Admits | Guarantees | Canonical places |
 |---|---|---|---|
-| **Level 1** | Pure expressions, bounded comprehensions, non-recursive `fn` | Zero side effects (`E = ∅`); ends within the units that the place gives | Conditions of keybindings, routing and policy guards, functions that describe a view |
-| **Level 2** | Level 1 + host `action` calls, `for` over finite lists, `retry`, `defer`, `on` rules (no `while`, no streams, no recursion) | Structural termination on every invocation (Meyer & Ritchie, 1967); optional `keeps` persists mid-wait continuations across restarts | `cotl serve` for events and times, actions that a person starts in an application |
-| **Level 3** | Level 2 + `while`, streaming `for` (`file.lines`, `proc.lines`, `script.lines`), recursion, multicore `parallel N` | Whole-file static checking, inline `example` verification, static `cotl effects` audit, and `--dry-run --assume` dry runs | `cotl run` everyday scripts and multi-command project taskfiles |
+| **1** | Expressions, comprehensions, `fn` without recursion | No effects (`E = ∅`). Ends within the units of the place. | Conditions of keybindings, routing and policy guards, functions that describe a view |
+| **2** | Level 1, with actions, `for` over lists, `retry`, `defer` and `on` | Ends by its form, where each action returns. Waits for a time can outlive the host (`keeps`). | `cotl serve` for events and times, actions that a person starts in an application |
+| **3** | Level 2, with `while`, streams (`file.lines`, `proc.lines`, `script.lines`), recursion and multicore `parallel N` | The whole-file check, the `example`s, the manifest and the dry run of the other levels. No guarantee that it ends. | `cotl run` for everyday scripts and multi-command project taskfiles |
 
-### 3. Host-owned time and algebraic continuations (`keeps`)
+### Host-owned time
 
-In Python or Bash, a script sleeping for 15 minutes (`sleep 900`) ties up a live OS process; if the daemon upgrades or the machine restarts, the pending action vanishes. In `cotl`, time belongs to the host: when a Level 2 rule enters `wait`, `held 2m`, `every 15m`, or a retry delay at a place that `keeps`, the VM serializes the run as pure text-anchored data—`(line, column, lexical bindings, file SHA-256)`—and resumes from that exact step when the host restarts.
+In Python or Bash, a script that sleeps for 15 minutes (`sleep 900`) holds a live process. When the daemon is upgraded or the machine restarts, what was to come after is gone. In `cotl`, time belongs to the host. A Level 2 rule that enters `wait`, `held 2m`, `every 15m` or the delay of a retry, at a place that `keeps`, is written down as data: `(line, column, lexical bindings, file SHA-256)`. No process waits for it, and the run goes on from that step when the host starts again.
+
+### Where the guarantees end
+
+- **A started program is opaque.** The manifest reaches as far as the operations of the host. `proc.run` is to `cotl` what a foreign function is to a typed language: the manifest says that a program is started, and which one where the text names it, and nothing of what that program does. A place that needs the full guarantee does not mount it.
+- **The manifest is an upper bound.** The analysis does not follow conditions, so a use in a branch that is never taken is listed. An argument that is computed is shown as `…`.
+- **Termination is that of the program, not of its actions.** An action that never returns holds its run. For started programs, `within` sets a limit.
+- **A persisted run goes on at most once.** It leaves the [state](../reference/serve.md#state) before its next step is taken. A host that is killed after that has lost the run and repeats none of it. A run is not written while it waits for a program or for an action, nor while it holds something that ends with it, as a program that `proc.start` began or a file that `file.temp` made.
+
+### What it costs
+
+An action cannot be passed to a function or chosen by a text that was read, so nothing abstracts over actions. A choice between two actions is an `if` with both of them written. [Trade-offs](decisions.md) has the numbers behind this and behind the other choices.
+
+### Related work
+
+- **Effects.** Algebraic effects and their handlers separate an operation from its interpretation in the same way, and the I/O of Haskell before monads was a sequence of requests and responses. `cotl` gives up handlers that a program defines and computations as values, and has a decidable set of operations in return.
+- **Termination.** Starlark and Datalog also give up general recursion for programs that end.
+- **Authority.** In languages with object capabilities, as E, authority is a reference that is handed on while a program runs. In `cotl` the authority to begin an operation is a name that is bound when a file is loaded, so it can be listed, and cannot be handed on. What an operation gave, as the record of a program that `proc.start` began, is a value like any other.
+- **Durable execution.** Temporal replays a recorded history. `cotl` writes the continuation itself and needs no server, and its guarantee is weaker, as described above.
+
+None of these ideas is new by itself. What `cotl` adds is one restriction from which they follow together, in a language for everyday scripts.
 
 ## How `cotl` compares to existing choices
 
@@ -57,7 +89,7 @@ In Python or Bash, a script sleeping for 15 minutes (`sleep 900`) ties up a live
 |---|---|---|---|---|---|
 | Static syntax & name check before run | Keys only | Yes | No (line-by-line) | Partial (external linters) | **Yes (`cotl check --fix`)** |
 | Structural termination guarantee | Trivial | Yes | No | No | **Yes at Levels 1 & 2** |
-| Static side-effect manifest (`starts`/`writes`/`reads`) | N/A | No (host-dependent) | No | No | **Yes (`cotl effects`)** |
+| List of the host's operations that a file may request, before it runs | N/A | No (host-dependent) | No | No | **Yes (`cotl effects`)** |
 | Zero-side-effect dry run with mocked inputs | N/A | No | Manual `$DRY_RUN` | Manual mocks | **Built in (`--dry-run --assume`, `cotl try`)** |
 | Zero shell word-splitting / quoting traps | Yes | Yes | No | Unless `shell=True` | **Yes (`shell_placeholder` error)** |
 | Built-in CLI parser & `--help` from signature | No | No | Manual `getopts` | `argparse` boilerplate | **Built in (`action main(...)`)** |

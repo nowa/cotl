@@ -212,8 +212,8 @@ on clock.tick 1h {
       file: "plugin.cotl",
       labelEn: "04 · App Plugin & Agent Hook (Level 2 · Replaces Embedded Lua)",
       labelZh: "04 · 应用插件与 Agent 护栏规则 (Level 2 · 替代内嵌 Lua 插件)",
-      storyEn: "Sandboxed inside a host app via JSON packs: interactive prompt + held-2m notification, zero os.execute.",
-      storyZh: "嵌入宿主应用的沙箱扩展（无 os.execute 越权）：交互输入框 + Agent 阻塞 2 分钟自动提醒。",
+      storyEn: "Inside a host app, with only the actions of its JSON packs: interactive prompt + held-2m notification, zero os.execute.",
+      storyZh: "嵌入宿主应用的扩展，只能使用宿主能力包里的动作（没有 os.execute）：交互输入框 + Agent 阻塞 2 分钟自动提醒。",
       worldPromptEn: "Agent:",
       worldPromptZh: "模拟状态：",
       worlds: [

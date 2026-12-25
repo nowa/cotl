@@ -20,19 +20,19 @@
       <div class="pitch-body">
         <h1 class="tone-h1" id="hero-heading">
           {{ if $zh }}
-            写脚本、守护规则与内嵌扩展，<br>
-            <span class="tone-muted">运行前看清每一步副作用。</span>
+            不是你写的代码，先看清，再批准。<br>
+            <span class="tone-muted">它可能做什么，运行之前就能知道。</span>
           {{ else }}
-            Scripts, daemons, and embedded extensions.<br>
-            <span class="tone-muted">See every side effect before it runs.</span>
+            Approve code you did not write.<br>
+            <span class="tone-muted">See what it may do before it runs.</span>
           {{ end }}
         </h1>
 
         <p class="hero-lead">
           {{ if $zh }}
-            替代 Bash、<code>justfile</code>、YAML 模板与内嵌 Lua——自带类型化 CLI、静态副作用清单与 <code>--dry-run</code> 空跑。
+            要做什么，都必须明写在代码里，所以 cotl 能在运行前列给你看。日常脚本、常驻规则、应用内的扩展，用的是同一门语言。
           {{ else }}
-            Replaces Bash, <code>justfile</code>s, YAML templates, and embedded Lua—with typed CLIs, static side-effect manifests, and <code>--dry-run</code> runs.
+            What a cotl program does has to be written out in its text, so cotl can list it for you before anything runs. One language for everyday scripts, for rules that keep running, and inside your own application.
           {{ end }}
         </p>
 
@@ -237,9 +237,9 @@ action thumbnails(folder = "photos", width: int = 800) {
     <header class="frame-head">
       <h2 class="tone-h2" id="why-heading">
         {{ if $zh }}
-          为什么运行前就能看清每一步副作用？<span class="tone-muted">三项语言级设计保证。</span>
+          为什么能先看清，再运行？<span class="tone-muted">三个原因。</span>
         {{ else }}
-          How can you see every side effect before it runs? <span class="tone-muted">Three language-level guarantees.</span>
+          Why can you see it first? <span class="tone-muted">Three reasons.</span>
         {{ end }}
       </h2>
       <a class="arrow-link" href="{{ ("design/" | relLangURL) }}">{{ if $zh }}10,000+ 样本实测 →{{ else }}10,000+ repo study →{{ end }}</a>
@@ -248,20 +248,20 @@ action thumbnails(folder = "photos", width: int = 800) {
     <div class="pillars-grid">
       <article class="pillar-col">
         <span class="pillar-num">01</span>
-        <h3>{{ if $zh }}纯计算与外部动作语法隔离{{ else }}Pure <code>fn</code> and External <code>action</code> Never Mix{{ end }}</h3>
-        <p>{{ if $zh }}<code>fn</code> 内禁调外部动作，且所有外部调用均须在源码中字面写明（无动态 <code>eval</code>），<code>cotl effects</code> 无需运行即可静态穷举全部副作用。{{ else }}<code>fn</code> cannot perform I/O and every external step is named literally in source (no <code>eval</code>), so <code>cotl effects</code> lists all side effects statically.{{ end }}</p>
+        <h3>{{ if $zh }}要做什么，必须写明{{ else }}What it does is written out{{ end }}</h3>
+        <p>{{ if $zh }}动作名只能直接写在代码里，没有 <code>eval</code>，<code>fn</code> 里也不能调用动作。所以 <code>cotl effects</code> 不用运行，就能列出一个文件可能读取、修改或启动的每项操作。如果它会启动别的程序，清单也会写明，只是看不到那个程序内部做什么。{{ else }}The name of an action stands in the text. There is no <code>eval</code>, and a <code>fn</code> uses no action. So <code>cotl effects</code> lists, without running anything, each operation by which a file may read, change or start something. Where it starts another program, the list says so. What that program does is beyond it.{{ end }}</p>
       </article>
 
       <article class="pillar-col">
         <span class="pillar-num">02</span>
-        <h3>{{ if $zh }}零隐式权限与三级能力边界{{ else }}Zero Ambient Authority &amp; Three Levels{{ end }}</h3>
-        <p>{{ if $zh }}语言内置零系统调用（无 <code>os.execute</code>），只能调用宿主挂载的 JSON 能力包；Level 1–2 从语法结构上杜绝无界死循环。{{ else }}Code has zero ambient OS access (no <code>os.execute</code>), calls only host-mounted JSON packs, and halts by construction at Levels 1–2.{{ end }}</p>
+        <h3>{{ if $zh }}没给的，就用不了{{ else }}What it is not given, it cannot use{{ end }}</h3>
+        <p>{{ if $zh }}代码自己碰不到文件和进程，也没有 <code>os.execute</code>。开放哪些操作、允不允许无界循环，都由运行它的程序决定。写成规则时，代码既碰不到没给的权限，也不会把自己绕死。{{ else }}The code reaches no file and no process by itself, and has no <code>os.execute</code>. The program that runs it decides which operations there are, and whether a loop may have no end. In a rule, the code has no more than it was given, and never loops for ever.{{ end }}</p>
       </article>
 
       <article class="pillar-col">
         <span class="pillar-num">03</span>
-        <h3>{{ if $zh }}编译期内联单测与零调用空跑{{ else }}Check-Time Tests &amp; Zero-Syscall Dry Runs{{ end }}</h3>
-        <p>{{ if $zh }}检查阶段直接验算纯函数 <code>example</code> 断言；<code>--dry-run --assume</code> 在零 <code>unsafe</code> 寄存器虚拟机中预演真实分支而不触碰系统。{{ else }}<code>cotl check</code> runs inline <code>example</code> assertions ahead of time, while <code>--dry-run --assume</code> simulates branches in a zero-<code>unsafe</code> VM.{{ end }}</p>
+        <h3>{{ if $zh }}先走一遍，再动真格{{ else }}Try it first, then run it{{ end }}</h3>
+        <p>{{ if $zh }}<code>--dry-run</code> 把流程走一遍，只说会做什么，一个动作都不执行。再用 <code>--assume</code> 给出假定的结果，就能走到真实的分支。写在代码旁边的 <code>example</code> 在检查时就会验算。{{ else }}<code>--dry-run</code> goes through the steps, says what each would do, and does none of them. With <code>--assume</code> you say what a step would have given, and see the branch that follows. Each <code>example</code> beside the code is computed when the file is checked.{{ end }}</p>
       </article>
     </div>
   </section>
@@ -375,7 +375,7 @@ with ThreadPoolExecutor(4) as ex:
       <div class="diff-col is-after">
         <div class="diff-col-bar">
           <strong>plugin.cotl</strong>
-          <span class="diff-note is-good">{{ if $zh }}仅限宿主能力包 · 单次必停 · effects 预审{{ else }}Sandboxed pack · guaranteed halt · static effects{{ end }}</span>
+          <span class="diff-note is-good">{{ if $zh }}仅限宿主能力包 · 单次必停 · effects 预审{{ else }}Host's packs only · guaranteed halt · static effects{{ end }}</span>
         </div>
         <pre class="cotl-static"><code>place cotty
 keep notified = 0
@@ -474,7 +474,7 @@ example small("photos/a.jpg") gives "photos/a.small.jpg"</code></pre>
           <path d="M24 6v12M40 15L29 21M8 15l11 6"/>
         </svg>
         <h3 class="mono-title">{{ if $zh }}零 unsafe · 可直接嵌入{{ else }}Zero unsafe · Embeddable{{ end }}</h3>
-        <p class="mono-desc">Rust · C/Go · 390 KiB WASM</p>
+        <p class="mono-desc">Rust · WebAssembly</p>
       </li>
 
       <li class="mono-item">

@@ -16,9 +16,9 @@ ignoreFiles = ['/docs/(en|zh)/rfcs/']
   weight = 1
   contentDir = "../docs/en"
   [languages.en.params]
-    homeTitle = "The cotl Programming Language · Auditable Scripting & Automation"
-    tagline = "Auditable Scripting & Automation"
-    description = "A lightweight, embeddable language for everyday scripts, event daemons, and AI agent workflows—where every side effect is known before it runs."
+    homeTitle = "The cotl Programming Language · See what code may do before it runs"
+    tagline = "See what code may do before it runs"
+    description = "A language whose programs can be judged before they run: what they do is written out in their text. For everyday scripts, for rules, and inside your own application."
 
 [languages.zh]
   label = "中文"
@@ -26,9 +26,9 @@ ignoreFiles = ['/docs/(en|zh)/rfcs/']
   weight = 2
   contentDir = "../docs/zh"
   [languages.zh.params]
-    homeTitle = "cotl 编程语言 · 运行前可静态审计的脚本与自动化"
-    tagline = "运行前可静态审计的脚本与自动化语言"
-    description = "一门轻量、可嵌入的脚本与自动化语言，面向日常脚本、常驻规则与 Agent 工作流，在运行前即可静态看清每一步外部副作用。"
+    homeTitle = "cotl 编程语言 · 先看清，再运行"
+    tagline = "先看清，再运行"
+    description = "一门可以先看清、再运行的语言：要做什么，都明写在代码里。用来写日常脚本和常驻规则，也可以嵌入你的应用。"
 
 [frontmatter]
   date = ["created"]

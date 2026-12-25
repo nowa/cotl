@@ -1,20 +1,20 @@
-# cotl — Auditable Scripting & Automation
+# cotl — See what code may do before it runs
 
-**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and embedded extensions—where you see every external side effect before it runs.
+**cotl** (pronounced "cottle") is a lightweight, embeddable open-source programming language (`MIT OR Apache-2.0`) for everyday scripts, event daemons, and embedded extensions. It lets you approve a program that you did not write: what the program may do can be read before it runs.
 
-Why engineers and coding agents reach for `cotl`:
+One rule carries the language: **what a program does is written out in its text, and only what it does it with is computed.** From it follows the rest:
 
-- **Values and steps never mix (`Value ∩ Step = ∅`).** A value (`let`, `fn`, `when`, `example`) computes and changes nothing. A step invokes a host `action` whose name is written literally in source and never computed dynamically. Because the call graph is closed at compile time, `cotl` checks every name and inline unit test, prints an exact manifest of processes and files a script can touch (`cotl effects`), and dry-runs branches (`--dry-run --assume`) before executing a single syscall.
-- **One grammar, three host capability levels (`L1 ⊂ L2 ⊂ L3`).** Mount Level 1 for zero-I/O ~38ns predicates; Level 2 for event and timer rules that structurally guarantee halting; or Level 3 (`cotl run`) for full everyday scripts with `while`, streaming lines, and multicore `parallel N`.
-- **Host-owned time and restart-proof waits.** A waiting Level 2 rule (`held 2m`, `every 15m`, `wait`) serializes as text-anchored data coordinates and resumes cleanly after a daemon or machine restart (`--state`).
-- **Zero host globals, embeddable anywhere.** Hosts declare allowed facts, actions, and events in pure JSON Schema packs (`--pack`), so one self-contained `cotl` binary checks, formats, dry-runs, and serves LSP intelligence for every host.
+- **You see it first (`Value ∩ Step = ∅`).** A value (`let`, `fn`, `when`, `example`) computes and changes nothing. A step invokes a host `action` whose name is written literally in source and never computed. Because the call graph is closed when a file is loaded, `cotl` checks every name and inline unit test, lists each host operation by which a file may read, change or start something (`cotl effects`), and walks real branches without performing one action (`--dry-run --assume`). Where a script starts another program, the list says so; what that program does is beyond it.
+- **One grammar, three host capability levels (`L1 ⊂ L2 ⊂ L3`).** Mount Level 1 for pure conditions at ~38ns; Level 2 for actions and for event and timer rules, without `while` and recursion, so that each run ends by its form; or Level 3 (`cotl run`) for full everyday scripts with `while`, streaming lines, and multicore `parallel N`.
+- **Host-owned time: a wait can outlive a restart.** With `--state`, a Level 2 rule that waits for a time (`held 2m`, `every 15m`, `wait`) is written to disk as positions in its source and its values, and goes on after a daemon or machine restart.
+- **What it is not given, it cannot use, in any host.** Hosts declare allowed facts, actions, and events in pure JSON Schema packs (`--pack`), and the language has no host globals of its own. One self-contained `cotl` binary checks, formats, dry-runs, and serves LSP intelligence for every host.
 - **Fits on one page.** The entire language specification fits on one page (`cotl guide`), enabling both developers and zero-shot coding agents (`40/40` pass rate) to write clean, auditable automation immediately.
 
 This repository holds the language engine, two standalone hosts (`cotl run` and `cotl serve`), the WebAssembly + `cotl-lsp` IDE Playground of [cotl.dev](https://cotl.dev), editor packages for five editors, and its own self-hosted build and verification scripts (`tasks.cotl`, `tools/verify.cotl`, `editors/queries.cotl`)—originally born in [cotty](https://nowa.im/cotty/):
 
 - `cotl run` executes everyday command-line scripts and multi-subcommand project taskfiles—replacing fragile POSIX shell scripts, `justfile`s, and 50–400 line glue Python scripts.
-- `cotl serve` runs long-lived, restart-proof event and timer rules over `journalctl`, clocks, or custom JSON-lines protocols.
-- `cotl-core` embeds directly into host applications (Levels 1 & 2, zero `unsafe`, 7–27% faster than Lua 5.4 and Python)—replacing opaque embedded Lua configs, plugins, and YAML string templates with sandboxed JSON Schema capability packs and static side-effect manifests.
+- `cotl serve` runs long-lived event and timer rules, whose waits can outlive a restart, over `journalctl`, clocks, or custom JSON-lines protocols.
+- `cotl-core` embeds directly into host applications (Levels 1 & 2, zero `unsafe`, 7–27% faster than Lua 5.4 and Python)—replacing opaque embedded Lua configs, plugins, and YAML string templates with capability packs in JSON Schema, which are all that a file can use, and a static manifest of the host operations that a file may request.
 
 [Website & IDE Playground (cotl.dev)](https://cotl.dev) · [中文说明](README.zh.md) · [Design System](DESIGN.md) · [Born in cotty](https://nowa.im/cotty/)
 

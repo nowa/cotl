@@ -82,7 +82,7 @@ action main(tag) {
 
 ## Embedded Lua → `cotl` (Levels 1 & 2)
 
-Applications that embed Lua for user configurations, keybinding filters, event callbacks, or third-party plugins inherit two systemic risks: callbacks can spin in unbounded loops that freeze the host UI thread, and `os.execute` / `io.popen` hide arbitrary side effects behind dynamic strings. Mounting `cotl` at **Level 1** (pure predicates, `0` I/O, `~38 ns`) and **Level 2** (sandboxed host actions, guaranteed halting, static `cotl effects` manifests) removes both hazards:
+Applications that embed Lua for user configurations, keybinding filters, event callbacks, or third-party plugins inherit two systemic risks: callbacks can spin in unbounded loops that freeze the host UI thread, and `os.execute` / `io.popen` hide arbitrary side effects behind dynamic strings. Mounting `cotl` at **Level 1** (pure predicates, `0` I/O, `~38 ns`) and **Level 2** (only the actions that the host mounts, guaranteed halting, static `cotl effects` manifests) removes both hazards:
 
 | In embedded Lua | In `cotl` (Levels 1 & 2) |
 |---|---|

@@ -11,7 +11,7 @@ description: "深入解析 Level 1、Level 2（+ keeps）与 Level 3 的形式�
 
 Level 1 挂载点仅接受 `let` 绑定、非递归纯函数 `fn` 与 `example` 断言。任何 `action`、`on` 规则、`keep` 状态或 `while` 循环在读取阶段即被静态拒绝（`not_here`）。
 
-- **数学性质：** 受挂载点步数预算（例如单次按键 `10,000` 步）约束的原始递归纯计算，既不可能阻塞于 I/O，也不可能产生外部副作用或死循环。
+- **数学性质：** 受挂载点步数预算（例如单次按键 `10,000` 步）约束的原始递归计算，不改变外部状态，也不会陷入死循环；它能读取的，只有宿主提供的事实。
 - **典型场景：**
   - 快捷键的触发条件，例如 `when = 'cwd starts "/srv/" and "vim" not in job'`，由应用在按键时求值；
   - Agent 工具调用与路由放行判定；
@@ -29,8 +29,8 @@ example is_rust_work("/tmp/notes", ["todo.txt"]) gives false
 
 Level 2 在纯值之上开放宿主 `action` 调用、`on` 事件/时钟规则、有限列表 `for` 循环、`retry N wait D`、`wait until … up to D` 与 `defer { … }`，但**从语法结构上禁止 `while`、无界流循环以及任何函数或动作间的递归环**。
 
-- **数学性质：** 依据 Meyer 与 Ritchie（1967）的有界循环程序定理，语法结构本身决定了每条执行路径必在有限步内结束；配合宿主的步数与调用次数上限，**单次事件响应绝不会卡死守护进程**。
-- **配 `keeps` 状态持久化：** 在开启了 `keeps` 的挂载点（如 `cotl serve --state FOLDER`）中，`keep NAME = VALUE` 可跨触发轮次保存状态；遇到 `wait`、`held 2m`、`every 15m` 或重试等待时，运行状态自动作为纯数据坐标落盘，进程重启后无缝接续。
+- **数学性质：** 依据 Meyer 与 Ritchie（1967）的有界循环程序定理，语法结构本身决定了每条执行路径必在有限步内结束；配合宿主的步数与调用次数上限，只要所用的宿主动作都会返回，每次触发就必然结束，**单次事件响应绝不会卡死守护进程**。
+- **配 `keeps` 状态持久化：** 在开启了 `keeps` 的挂载点（如 `cotl serve --state FOLDER`）中，`keep NAME = VALUE` 可跨触发轮次保存状态；遇到 `wait`、`held 2m`、`every 15m` 或重试等待时，运行状态以源码坐标的形式写入磁盘，因此等待时间的运行在进程重启后可以继续。哪些运行不会写入，见[保证的边界](_index.md#保证的边界)。
 - **典型场景：**
   - `cotl serve` 本机日志监控、目录监控、定时巡检与自定义 JSON pack Webhook 守护；
   - 应用中由用户触发的多步动作。
@@ -76,6 +76,6 @@ on deploy mode queue 5 when event.branch == "main" {
 |---|---|---|
 | 构建、发布、备份、CI 与数据迁移脚本（`10–400` 行） | **`cotl run`（Level 3）** | 强类型命令行参数、无引号逃逸隐患、自动回收子进程与临时目录、支持 `cotl effects` 审计与 `--dry-run` 空跑。 |
 | 仓库日常多命令任务集 | **`cotl run tasks.cotl`（Level 3）** | 直接替代把每行丢给 `sh` 的 `justfile` / `Makefile`，兼具跨文件复用、`example` 测试与 `parallel N` 并发。 |
-| 本机日志盯盘、定时任务与轻量 Webhook 响应守护 | **`cotl serve`（Level 2 + `keeps`）** | 单次事件处理结构性必停、原生支持 `held` 防抖与 `mode` 队列、重启后等待态不丢失。 |
-| 应用配置扩展、插件回调、热路径策略与 Agent 护栏 | **嵌入 `cotl`（Level 1 & 2）** | 直接替代内嵌 Lua 与 YAML 字符串模板：约 38 纳秒纯计算、零 `unsafe` 沙箱、单次触发必停，并在运行前静态看清全部副作用。 |
+| 本机日志盯盘、定时任务与轻量 Webhook 响应守护 | **`cotl serve`（Level 2 + `keeps`）** | 每条规则在结构上必然终止，用 `held` 和 `mode` 控制触发与并发，对时间的等待可以跨越重启。 |
+| 应用配置扩展、插件回调、热路径策略与 Agent 护栏 | **嵌入 `cotl`（Level 1 & 2）** | 直接替代内嵌 Lua 与 YAML 字符串模板：约 38 纳秒纯计算、核心零 `unsafe`、只能使用宿主挂载的能力、每次触发在结构上必然终止，并能在运行前列出文件可能请求的宿主操作。 |
 | 重度数值算法、二进制协议解析或大型业务服务 | **Rust、Go 或 Python** | 用编译型或通用语言实现核心算法二进制，再由 `cotl` 通过 `proc.run` 或 JSON pack 干净地组合调度。 |
