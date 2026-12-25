@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.23
+
+2026 年 12 月 25 日。
+
+### 语言新增
+
+- **CSV。** `csv.parse(t)` 以第一行为字段名，把每行读成记录；`csv.rows(t)` 把每行读成列表；`csv.text(list, columns=[…])` 把记录或列表写成 CSV。读到的字段都是文本，可用 `sep` 指定其他分隔符；某行的字段数不对时报错，并指出是哪一行。
+- **TOML。** `toml.parse(t)` 把 TOML 1.1.0 文本读成记录，`toml.text(record)` 把记录写成 TOML，写出的内容也能由只支持 TOML 1.0.0 的程序读取。
+
 ## 0.1.0-alpha.21
 
 2026 年 12 月 25 日。

@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.23
+
+25 December 2026.
+
+### New in the language
+
+- **CSV.** `csv.parse(t)` gives the rows as records, with the names of the first row, and `csv.rows(t)` gives them as lists. `csv.text(list, columns=[…])` writes either. Every field that is read is a text, `sep` sets another character between the fields, and a row with too few or too many fields fails with its line.
+- **TOML.** `toml.parse(t)` reads TOML 1.1.0 into a record, and `toml.text(record)` writes one, in a form that readers of TOML 1.0.0 take as well.
+
 ## 0.1.0-alpha.21
 
 25 December 2026.

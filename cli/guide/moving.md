@@ -88,6 +88,7 @@ by side.
 | `sed 's/a/b/g' <<< "$x"`, `tr a-z A-Z` | `replace(t, "a", "b")`, `re.replace(t, re"a+", "b")`, `upper(t)` |
 | `wc -l`, `sort -u`, `head -n 3` on a text | `len(lines(t))`, `unique(sort(lines(t)))`, `slice(lines(t), 0, 3)` |
 | `jq -r .name file.json` | `json.parse(file.read(log)).name` |
+| `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(log))]`, which reads quotes as well |
 | `date -u +%FT%TZ` | `time.text(clock.now)`, which has the part of a second as well: `"2026-12-03T15:54:17.52652Z"` |
 | `case "$x" in a*) …;; *) …;; esac` | `if a starts "a" { } else { }` |
 | A function | `fn` where it computes, `action` where it does something |
@@ -174,6 +175,9 @@ action serve(port: int = 8000) {
 | `sys.path.insert(…)` and `import lib` | `use "lib.cotl" as lib` |
 | `hashlib.sha256(…)` of the bytes of a file | `file.sha256(log)` |
 | `open(p).read()`, `json.load(open(p))` | `file.read(log)`, `json.parse(file.read(log))` |
+| `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(log))`, `csv.rows(file.read(log))`; every field is a text. Between tabs: `csv.parse(file.read(log), sep="\t")` |
+| `csv.DictWriter(f, names)` with its rows | `file.write log text=csv.text(xs, columns=["a", "b"])` |
+| `tomllib.load(f)` | `toml.parse(file.read(log))` |
 | `open(p, "w").write(t)` | `file.write log text=t` |
 | `print(x)`, `print(x, file=sys.stderr)` | `out.print a`, `out.error a` |
 | `os.environ.get("NAME", "d")` | `env("NAME") ?? "d"` |

@@ -132,7 +132,7 @@ A value that cannot be computed **fails**, with a code:
 ```text
 not_there     a field, a place or an element that is not there; a part of none; none given to
               an operation or a function that takes none; a file that is not there
-bad_input     a text that a function could not read: as a number, as JSON, as a time
+bad_input     a text that a function could not read: as a number, JSON, CSV, TOML or a time
 wrong_kind    a kind of value that the operation or the function does not take
 out_of_range  a division by 0; a number past its range; a base that is not from 2 to 36
 refused       the host refused it
@@ -205,6 +205,10 @@ shell.option(call, long, short?)   # its value, as main in --base main or --base
 shell.options(call, long, short?)  # every value of an option that is given several times
 shell.quote(t)           # t as one word for a shell: "it's" is 'it'\''s'
 json.parse(t)  json.text(x, indent?)
+csv.parse(t, sep?)       # the rows as records, with the names of the first row; all are texts
+csv.rows(t, sep?)        # the rows as lists, the first row as every other
+csv.text(list, columns?, sep?)     # from records or lists; `columns` picks and orders the fields
+toml.parse(t)  toml.text(record)   # a record from TOML, and back, without its comments
 re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none
 re.all(t, pattern)       # a list of those
 re.replace(t, pattern, new)        # new is a text, or m => VALUE, with m as {text, groups}
@@ -260,6 +264,9 @@ example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example json.text({a: [1, none]}) gives "{\"a\": [1, null]}"
+example csv.parse("name,size\n\"a, b\",12\n") gives [{name: "a, b", size: "12"}]
+example csv.text([{a: 1, b: none}], columns=["b", "a"]) gives "b,a\n,1\n"
+example toml.parse("[tool]\nname = \"x\"").tool.name gives "x"
 example re.find("v12", re"v(\d+)").groups gives ["12"]
 example max([]) ?? 0 gives 0
 ```

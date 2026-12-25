@@ -75,7 +75,7 @@ A value that fails has one of these codes, or the code that a `fail` in a functi
 |---|---|
 | `not_there` | A field, a place or an element that was asked for is not there, or a part of `none` was asked for, or an operation or a function was given `none` where it takes none, or a file that a fact was to read is not there. |
 | `wrong_kind` | An operation or a function got a kind of value that it does not take, and that is not `none`. |
-| `bad_input` | A function could not read its text: as a number, as JSON, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
+| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
 | `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; or a `digits` of less than 0 or a `whole` of less than 1, for `text`. |
 | `refused` | The host refused this use of a fact, or the system refused it to the host. |
 | `limit` | A limit of [The language: limits](limits.md) was reached. |

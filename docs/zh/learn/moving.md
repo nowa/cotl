@@ -35,6 +35,7 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
+| `cut -d, -f2 file.csv`、`awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`，带引号的字段也能正确读取 |
 | `cmd < file`、`cmd 2> file` | `from=file`；`errors_to=file` |
 | `env -i A=1 cmd` | `env={A: "1"} inherit_env=false` |
 | `mkdir -m 700 dir` | `file.mkdir dir mode="700"` |

@@ -640,6 +640,18 @@ fn a_list_for_words_has_texts_alone() {
             "say text(sum([1, \"2\", 3.5]))",
             "4:14 bad_arguments `sum` adds numbers, and one of this list is a text",
         ),
+        (
+            "say csv.text([{a: 1}, 2])",
+            "4:14 bad_arguments `csv.text` writes a list of records or a list of lists, and one of this list is an int",
+        ),
+        (
+            "say join(csv.rows(\"a\"))",
+            "4:10 bad_arguments `join` writes each element of its list as text, and one of this list is a list",
+        ),
+        (
+            "say path.join(csv.parse(\"a\"))",
+            "4:15 bad_arguments an element of `p` of `path.join` takes a text, and one of this list is a record",
+        ),
     ] {
         assert_eq!(given(steps), [wanted], "{steps}");
     }
