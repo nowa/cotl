@@ -143,9 +143,9 @@ The file of a place with packs beside it, those of `--pack` or of the first line
 
 1. The first line of the file that is read names `run` or `serve`: that host. `cotl describe place` reads no such line.
 2. `--lines` is there: `cotl serve`.
-3. The place lists one pack at least, and each pack that it lists is one of those beside it: a place of its own host, with these packs. Nothing of `cotl run` or of `cotl serve` is mounted there.
+3. The place lists one pack at least, each pack that it lists is one of those beside it, and one at least of those beside it has no `program`: a place of its own host, with these packs. Nothing of `cotl run` or of `cotl serve` is mounted there.
 4. The place has `keeps`, or there is one pack beside it, whose file has no `program`: `cotl serve --place FILE --pack FILE`.
-5. Otherwise `cotl run --place FILE --pack FILE …`.
+5. Otherwise `cotl run --place FILE --pack FILE …`. So a place that lists nothing but packs with a `program` is one for scripts, and `cotl effects` prints `starts` and the program there.
 
 The rules of the host that is found hold in full, so `cotl check` finds what that host would find.
 

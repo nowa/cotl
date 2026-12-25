@@ -22,7 +22,12 @@ pub(crate) struct Lines {
     passing: bool,
     /// The most bytes of a line: the limit of a text.
     limit: u64,
+    /// How the last line that was given as a failure begins.
+    head: Vec<u8>,
 }
+
+/// How much of such a line is kept.
+const HEAD: usize = 4096;
 
 impl Lines {
     pub(crate) fn new(limit: u64) -> Self {
@@ -33,6 +38,7 @@ impl Lines {
             ended: false,
             passing: false,
             limit,
+            head: Vec::new(),
         }
     }
 
@@ -97,6 +103,7 @@ impl Lines {
                     self.from = self.bytes.len();
                     self.passing = !self.ended;
                 } else if held as u64 > self.limit {
+                    self.keep_head(self.from, self.bytes.len());
                     self.from = self.bytes.len();
                     self.passing = !self.ended;
                     return Some(Reply::Failed(self.too_long(what)));
@@ -107,9 +114,8 @@ impl Lines {
                 if self.from == self.bytes.len() {
                     return Some(Reply::Ended);
                 }
-                let line = self.bytes[self.from..].to_vec();
-                self.from = self.bytes.len();
-                return Some(as_text(line, what));
+                let from = std::mem::replace(&mut self.from, self.bytes.len());
+                return Some(self.as_text(from, self.bytes.len(), what));
             };
             let end = self.looked + found;
             let (from, passing) = (self.from, self.passing);
@@ -119,15 +125,39 @@ impl Lines {
             if passing {
                 continue;
             }
-            let mut line = &self.bytes[from..end];
-            if line.len() as u64 > self.limit {
+            if (end - from) as u64 > self.limit {
+                self.keep_head(from, end);
                 return Some(Reply::Failed(self.too_long(what)));
             }
-            if let [before @ .., b'\r'] = line {
-                line = before;
-            }
-            return Some(as_text(line.to_vec(), what));
+            let is_return = self.bytes[from..end].last() == Some(&b'\r');
+            return Some(self.as_text(from, end - usize::from(is_return), what));
         }
+    }
+
+    /// How the line begins that was last given as a failure, as far as it is a text:
+    /// who takes the lines may read there what the line was about.
+    pub(crate) fn head(&mut self) -> String {
+        let head = std::mem::take(&mut self.head);
+        let valid = match std::str::from_utf8(&head) {
+            Ok(_) => head.len(),
+            Err(error) => error.valid_up_to(),
+        };
+        String::from_utf8_lossy(&head[..valid]).into_owned()
+    }
+
+    fn keep_head(&mut self, from: usize, end: usize) {
+        self.head = self.bytes[from..end.min(from + HEAD)].to_vec();
+    }
+
+    fn as_text(&mut self, from: usize, end: usize, what: &str) -> Reply {
+        if let Ok(line) = std::str::from_utf8(&self.bytes[from..end]) {
+            return Reply::Gave(Value::text(line));
+        }
+        self.keep_head(from, end);
+        Reply::Failed(Failure::new(
+            FailureCode::BadInput,
+            format!("a line of {what} is not UTF-8"),
+        ))
     }
 
     fn too_long(&self, what: &str) -> Box<Failure> {
@@ -138,16 +168,6 @@ impl Lines {
                 self.limit
             ),
         )
-    }
-}
-
-fn as_text(line: Vec<u8>, what: &str) -> Reply {
-    match String::from_utf8(line) {
-        Ok(line) => Reply::Gave(Value::text(line)),
-        Err(_) => Reply::Failed(Failure::new(
-            FailureCode::BadInput,
-            format!("a line of {what} is not UTF-8"),
-        )),
     }
 }
 

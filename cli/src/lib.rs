@@ -475,11 +475,13 @@ enum Whose {
 
 /// Tells whose place it is by what the place and the packs say of themselves (RFC
 /// 0018, "The tool"). A place that lists packs, each of which is beside it, is of the
-/// host that has them. `cotl run` keeps nothing, and takes no pack without a program.
+/// host that has them, unless each pack beside it has a program: only `cotl run` starts
+/// those. `cotl run` keeps nothing, and takes no pack without a program.
 /// The error is a pack that the place lists and that no host has.
 fn whose(place: &Place, beside: &[Pack]) -> Result<Whose, String> {
     let is_beside = |name: &String| beside.iter().any(|pack| pack.name() == name);
-    if !place.packs().is_empty() && place.packs().iter().all(is_beside) {
+    let of_programs = beside.iter().all(|pack| pack.program().is_some());
+    if !of_programs && !place.packs().is_empty() && place.packs().iter().all(is_beside) {
         return Ok(Whose::Own);
     }
     let ours = cotl_run::packs();
@@ -2037,7 +2039,12 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
             ));
         }
         for name in &names {
-            counts[name.kind as usize] += 1;
+            let of_kind = match name.kind {
+                PublicKind::Action => 0,
+                PublicKind::Function => 1,
+                PublicKind::Let => 2,
+            };
+            counts[of_kind] += 1;
             if json {
                 out.line(&public_json(file, name));
                 continue;

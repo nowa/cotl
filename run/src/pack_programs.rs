@@ -22,7 +22,7 @@ use std::time::Instant;
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Pack, Record, Reply, Value};
 
 use crate::programs::{Errors, GRACE, How, Input, To};
-use crate::protocol::{self, HELLO, Said, Says};
+use crate::protocol::{self, About, HELLO, Said, Says};
 use crate::script::tell;
 use crate::started::Started;
 use crate::step_files::{Opened, StepFiles};
@@ -208,6 +208,9 @@ impl PackProgram {
         if let Some(says) = &mut self.says {
             says.write();
         }
+        if let Some(program) = &mut self.program {
+            program.ends_with_its_program();
+        }
         while self.over.is_none() {
             let Some(line) = self.program.as_mut().and_then(Started::line) else {
                 break;
@@ -226,27 +229,25 @@ impl PackProgram {
                     let why = format!("its first line is no `hello`: {}", failure.message);
                     self.gone(&why, &mut answers);
                 }
-                // A line that is longer than a text may be, or that is no text. It may
-                // be what became of any of the calls, and nothing says of which.
+                // A line that is longer than a text may be, or that is no text: what
+                // became of the call that its beginning names. Where that names none,
+                // it may be about any of the calls.
                 Reply::Failed(failure) => {
-                    let message = &failure.message;
-                    // As for what `proc.read` takes: another try would do the action
-                    // again, and what the program wrote is no text then either.
-                    let is_text = failure.code != FailureCode::BadInput;
-                    let failed = |call: Called| {
-                        let why = format!(
-                            "the program of the pack `{}`: {message}, and what it says is lost",
-                            self.pack.name()
-                        );
-                        let mut told = Failure::new(failure.code.clone(), why);
-                        if !is_text {
-                            told.code = FailureCode::Other("not_text".into());
-                            told.is_final = true;
-                        }
-                        (call.ask, Reply::Failed(told))
+                    let head = self.program.as_mut().map(Started::head);
+                    let about = protocol::about(&head.unwrap_or_default(), limits);
+                    let lost: Vec<Called> = match about {
+                        About::Call(call) => self.calls.remove(&call).into_iter().collect(),
+                        About::Any => self.calls.drain().map(|(_, call)| call).collect(),
+                        About::NoCall => Vec::new(),
                     };
-                    let waited = std::mem::take(&mut self.calls);
-                    answers.extend(waited.into_values().map(failed));
+                    if lost.is_empty() {
+                        self.passes_over("line", &failure.message, now);
+                        continue;
+                    }
+                    let of = format!("the program of the pack `{}`", self.pack());
+                    let failure = protocol::lost(&of, &failure);
+                    let failed = |call: Called| (call.ask, Reply::Failed(failure.clone()));
+                    answers.extend(lost.into_iter().map(failed));
                 }
                 _ if self.hello_by.is_some() => {
                     self.gone("its output ended before its `hello`", &mut answers);

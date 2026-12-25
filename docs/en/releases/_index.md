@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.33
+
+25 December 2026.
+
+### Mended
+
+- **A call no longer waits for an answer that cannot come.** `cotl serve` left a call waiting where the answer of the source passed a limit of the place, or where its line was longer than a text may be or no UTF-8. The call now fails with `limit` or `not_text`. And where the program of a pack, or a source that speaks the protocol, ends while something that it started still holds its output, its calls fail with `refused` at once.
+- **One bad line fails one call.** A line of a pack's program that is too long or no text failed every use that waited. The number of the call is now read from the beginning of the line.
+- **`cotl effects` says `starts` at a place of packs from programs.** Where the file of a place lists nothing but packs that have a `program`, it is now read as `cotl run` reads it. The list left out there that each use starts a program, and which one. [The command line](../reference/cli.md) has the rules.
+
 ## 0.1.0-alpha.32
 
 25 December 2026.
