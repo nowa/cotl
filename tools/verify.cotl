@@ -164,6 +164,26 @@ let cotty_pack_json = json.text({
   ]
 })
 
+# The pack of the guide's own program, which stands beside each example.
+let db_pack_json = json.text({
+  pack: "db",
+  version: 1,
+  program: ["python3", "./db.py"],
+  actions: [
+    {
+      name: "db.query",
+      main: "sql",
+      effect: ["reads"],
+      params: {
+        type: "object",
+        required: ["sql"],
+        properties: {sql: {type: "string"}, values: {type: "array"}}
+      },
+      gives: {type: "array"}
+    }
+  ]
+})
+
 let place_key_json = json.text({
   place: "key",
   level: 1,
@@ -318,6 +338,7 @@ action _check_all_snippets(root, cotl_bin, snippets: list) {
   file.write path.join([tmp, "lib", "pictures.cotl"]) text="fn small(p) = f\"{path.parent(p)}/{path.stem(p)}.small.{path.ext(p)}\"\nexample small(\"img/cat.jpg\") gives \"img/cat.small.jpg\"\n"
   file.write path.join([tmp, "lib", "ver.cotl"]) text="fn clean(tag) = if tag starts \"v\" then slice(tag, 1, len(tag)) else tag\nexample clean(\"v1.4.0\") gives \"1.4.0\"\n"
   file.write path.join(tmp, "cotty.pack.json") text=cotty_pack_json
+  file.write path.join(tmp, "db.json") text=db_pack_json
   file.write path.join(tmp, "key.place.json") text=place_key_json
   file.write path.join(tmp, "cotty.place.json") text=place_cotty_json
 

@@ -7,7 +7,7 @@ description: "How a script is read, started, ended and tried out."
 ## The file
 
 - A script is a file, UTF-8, of the language, read at the place `run`, together with the files that it uses.
-- The script may say its place in its first line, as every [file that says its place](files.md#a-file-that-says-its-place) does. `place run` says what this host does without the line. `place "FILE"` names the file of a place by a path from the folder of the script, and the host takes that file as `--place FILE` gives one, by the same rule. Where the line and `--place` both speak, they lead to the same file. A line that says otherwise than `--place`, that names `serve` or a place that this host does not have, that names a pack or the lines of a source, or that names a file which cannot be taken as a place, is `not_here` at that part of the line: the host prints the finding on the standard error and ends with status 2, and nothing is done.
+- The script may say its place in its first line, as every [file that says its place](files.md#a-file-that-says-its-place) does. `place run` says what this host does without the line. `place "FILE"` names the file of a place by a path from the folder of the script, and the host takes that file as `--place FILE` gives one, by the same rule. Where the line and `--place` both speak, they lead to the same file, or the line says `place run`, and `--place` narrows it. After the place the line may name packs, as [Packs from a program](#packs-from-a-program) has it. A line that says otherwise than `--place`, that names `serve` or a place that this host does not have, that names the lines of a source, or that names a file which cannot be taken as a place or as a pack, is `not_here` at that part of the line: the host prints the finding on the standard error and ends with status 2, and nothing is done.
 - The host reads all of them and computes their examples before anything is done. With an error, or with an example that does not hold, it prints the findings on the standard error and ends with status 2.
 - A first line that begins with `#!` is a comment, as every line that begins with `#`, and is no part of the description of an action below it.
 - A rule, and `keep`, are `not_here` at this place, as at every place that mounts no event and does not keep.
@@ -15,13 +15,14 @@ description: "How a script is read, started, ended and tried out."
 
 ## The command line
 
-`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--parallel WAY] FILE [WORD …]`
+`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE [WORD …]`
 
 | Option | Does |
 |---|---|
 | `--dry-run` | Works the run out and uses no action: prints each call that it would make on the standard output, as `cotl try` does for the entry with these arguments, each as a line of `--trace` is. Each action gives `none`, or what an `--assume NAME=VALUE` before `FILE` says for it, where `VALUE` is a value as a file writes it and `NAME` an action or a fact of the place; a use of `script.fail` ends the run there, as failed, where no `else` follows it. A fact is read as in a run, or is what an `--assume` says for it, for any arguments; a stream is given a list, and gives its elements. No time is waited, as in an [example](files.md#examples). The standard input is read where it is no terminal; at a terminal, `script.input` is empty and `script.lines` has no line. A `for` over the lines of a program has no line, since no program is started. The run is held to the [limits](limits.md) of a run that is worked out and not done, and the output says where it stopped: the line of a failure and the status are those of a run. No use is done apart, and a call that takes more than 64 MiB to write fails with `limit`. |
 | `--trace` | Prints each call on the standard error before it is done, with its file and line. A line is `FILE:LINE: ` and the call as a file writes it: the main argument without its name, the others as `NAME=VALUE`, and each value [as a file writes it](values.md). A call that takes more than 64 MiB to write has `…` for its arguments. |
 | `--place FILE` | Takes the place from a file, with the packs of this host. The place may have less than `run` and nothing more: one that mounts a name that `run` does not, that keeps, or that has a higher level, more uses side by side or a larger limit is refused, and the message says each thing that is more. The first line of the script may name the file in place of the option. |
+| `--pack FILE` | Mounts the pack of this file beside those of the place, and may stand several times ([Packs from a program](#packs-from-a-program)). |
 | `--parallel WAY` | Says how the uses of an action of the file by a call with `parallel` are done. `threads`, which is taken without the option: by threads of the host, as many at a time as the call says. `processes`: by processes of the tool, as many, so that a use which ends by a fault fails with `lost` and the run goes on. `turns`: in the run, as the uses of `concurrent`. |
 
 The options of the tool stand before `FILE`, and are read as every command of the tool [reads its words](cli.md#how-the-words-are-read): a value is the next word or stands behind `=`, an option of one value is given once and an `--assume` once for a name, `--` ends the options, and `--help` or `-h` prints what `cotl run` takes. A word before `FILE` that begins with `-` and is none of these is refused, with the lines of the command's use. Every word after `FILE` is the script's. The words become the arguments of the entry:
@@ -85,3 +86,36 @@ What `main` returns is not used.
 - A path that does not begin with `/` is taken from `script.cwd`. The words of a command are no such paths: they are the program's, which reads them where it starts.
 - The tool reads 64 MiB of one file at most, in each of its commands: a file of cotl, a file that one uses, the file of a place or of a pack, and the standard input of `cotl fmt -`. A longer one is not read to its end, a device without an end among them: the command says so and ends with status 2, and a file that another file uses gives a finding at its `use`. The limit of a file of cotl stays the reader's, 1 MiB where the place sets no other, and a place raises it no further than what the tool reads.
 - The numbers of `parallel` and `limits` are provisional. A text may hold 64 MiB and a list a million elements, where the language has 1 MiB and 100,000 by itself, since what a program wrote is a text here: the `git log` of this repository's 173 commits is 0.2 MiB. With `-p` it is 73 MB, which is over that limit, and such an output is taken line by line. Both are counts that are not kept runs.
+
+## Packs from a program
+
+A pack may come from a program, which the pack's file names in `program`. A script uses its actions as it uses those of this host.
+
+```json
+{"pack": "db", "version": 1, "program": ["./db-pack"],
+ "actions": [{"name": "db.query", "main": "sql", "effect": ["reads"],
+   "params": {"type": "object", "required": ["sql"],
+     "properties": {"sql": {"type": "string"}, "values": {"type": "array"}}},
+   "gives": {"type": "array"}}]}
+```
+
+```cotl
+place run pack "db.json"
+
+action main(customer) {
+  db.query "select id, total from orders where customer = ?" values=[customer] as orders
+  for order in orders { out.print f"{order.id}: {order.total}" }
+}
+```
+
+- **Which packs.** Those that the first line of the script names with `pack "FILE"`, by a path from the folder of the script, and those of `--pack FILE`. Where a link leads to a script, or to the file of a pack, its folder is that of the file that the link leads to, as for a `use`. Where both speak, they name the [same files](files.md#a-file-that-says-its-place). Each is mounted beside the packs of the place. A pack without `program` is refused: nothing here would do its actions.
+- **With `--place FILE`,** the packs are those of `--pack` alone, and a script whose line names another is not read. `--place` is how a person lets a script do less, and a pack starts a program: the person names it. A place that the line of the script names itself, without `--place`, goes with the packs of that line. So `cotl run --place narrow.json --pack db.json orders.cotl` runs a script that begins with `place run pack "db.json"` at the narrower place, and without `--pack` it does not.
+- **What is mounted** is the actions of the pack. Its events are not, since this host takes no rule, and its facts are not, as with `cotl serve`: a value never waits for a program. A use of either is `not_here`, and the message says that a script takes the actions of such a pack alone. A name that this host or another of the packs has already, and two packs of one name, are an error: nothing is done, and the status is 2.
+- **`program`** is a list of texts, one at least: a command, started without a shell. An element that begins with `./` or `../` is a path from the folder of the pack's file, wherever it stands in the list, and the program is given it as a whole path. So `["python3", "-u", "./db.py"]` starts the same program from every folder. Every other element is given as it is written. A first element without `/` is looked for on `PATH`. One with a `/` begins with `/`, `./` or `../`, or the pack is refused.
+- **When it starts.** With the first use of one of the pack's actions in a run, as `proc.start` starts a program: in a process group of its own, with the environment and the working folder of the script, and a pipe to its standard input and one from its standard output. Its standard error is the host's. It is started once in a run at most, however many uses there are. The list of a script's actions, `--help`, `--dry-run`, `cotl check`, `cotl describe`, `cotl effects` and `cotl try` start none.
+- **What is said** is the protocol of [`cotl serve`](serve.md#the-protocol). The program says `hello`, for which the host waits 5 s. The host answers with `{"kind": "watches", "watches": []}`, so that a program made for `cotl serve` finds here what it finds there. Each use is then a `call`, which has no `event`. A line `event` is passed over, and the host says so on the standard error, once in a while. One that says its `event` is answered with nothing, so that a program which waits for an answer goes on.
+- **What fails.** A program that is not found, or that the system does not start, fails the use with `no_program`. A `hello` that does not come in time or that says another protocol, pack or version, an input that the program closed, and an output that ended before the answer came fail it with `refused`. It is the step that fails: its `else` has its turn, and what stands in a `defer` is done. The program is not started again in that run. Each later use fails at once, in the same way. An answer that holds more than a value may hold here fails its use with `limit`, which no `else` takes. A line that is longer than a text may be, or that is not UTF-8, may be the answer to any use: each one that waits fails, with `limit` or `not_text`. The program stays in both cases, and a deferred step may still use it.
+- **Side by side.** The uses of a call with `concurrent` are calls side by side, which the program may answer in any order. With `parallel` there are none: every action of such a pack is of the run, as if its file said `of_run`, so a file in which a call with `parallel` reaches one is an error when it is read.
+- **How long a use takes** is the program's to bound. The step waits for its answer, and a program that gives up says `failed`.
+- **Its end.** The program ends after the last deferred step, which may still use it, also after a signal. The host closes its input, sends TERM to its process group after 5 s, and KILL after 5 s more to what still runs. A second signal sends KILL at once. The status that it ends with is not looked at: what became of each call was said already.
+- **Known ahead.** Each use of an action of such a pack has the effect `starts`, before the words that the pack gives, and `cotl effects` prints the program with it, as the file of the pack writes it. The words of the pack are its author's, and nobody holds the program to them.

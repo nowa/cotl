@@ -122,7 +122,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `signal` | 子进程被信号终止。 | 否 |
 | `late` | 步骤耗时超出了 `within` 时限。 | 否 |
 | `no_program` | 找不到目标程序，或无法启动该程序。 | 是 |
-| `not_text` | `proc.read` 捕获或 `proc.run` 保留的标准输出不是合法 UTF-8 文本。 | 是 |
+| `not_text` | `proc.read` 捕获或 `proc.run` 保留的标准输出不是合法 UTF-8 文本，或能力包程序写出的某一行不是。 | 是 |
 | `no_file` | 动作所需读取或操作的文件、目录不存在。 | 是 |
 | `io` | 操作系统拒绝了其他文件系统或 I/O 操作，错误消息取自系统底层提示。 | 否 |
 | `lost` | 在 `--parallel processes` 模式下，执行调用项的 worker 子进程崩溃异常退出，或写出了宿主无法解析的响应数据。 | 是 |

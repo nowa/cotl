@@ -4,11 +4,13 @@
 //! A reader is told a place, packs and the name of the lines of a source on its
 //! command line, and a file may say the same three in its first line. What one of the
 //! two says and the other leaves out holds. Where both speak they say the same, or the
-//! file is not read: neither wins over the other.
+//! file is not read: neither wins over the other. Only the own place of a reader, which
+//! a line names by its name, may be narrowed: by the file of a place that a person
+//! gives on the command line.
 
 use std::error::Error;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cotl_core::{Code, DataError, Finding, Part, Said, SaidPlace};
 
@@ -36,6 +38,10 @@ pub struct Told {
     pub packs: Vec<String>,
     /// The name of the events that the lines of a source are.
     pub lines: Option<String>,
+    /// The names of the reader's own places, where the file of `place` is one that a
+    /// person gave it on the command line: a line that names one of these goes with
+    /// that file, which has no more than the reader lets it have.
+    pub own: &'static [&'static str],
 }
 
 impl Told {
@@ -108,10 +114,7 @@ impl From<DataError> for PlaceError {
 /// lead to the same file. Where the two say otherwise, the finding stands at the part
 /// of the line that does.
 pub fn agreed(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding>> {
-    let from_folder = |part: &Part| -> String {
-        let folder = file.parent().unwrap_or(Path::new(""));
-        folder.join(&part.text).to_string_lossy().into_owned()
-    };
+    let from_folder = |part: &Part| from_folder_of(file, part);
     let named = match &said.place {
         SaidPlace::Name(part) => Named::Name(part.text.clone()),
         SaidPlace::File(part) => Named::File(from_folder(part)),
@@ -128,6 +131,8 @@ pub fn agreed(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding
             let same = match (&named, other) {
                 (Named::Name(one), Named::Name(other)) => one == other,
                 (Named::File(one), Named::File(other)) => same_file(one, other),
+                // The own place of the reader, which a person narrows.
+                (Named::Name(one), Named::File(_)) => told.own.contains(&one.as_str()),
                 _ => false,
             };
             if !same {
@@ -193,8 +198,38 @@ pub fn agreed(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding
         place: Some(place),
         packs,
         lines,
+        // A place that a line names by a file is that line's, and narrows no other.
+        own: if told.place.is_some() { told.own } else { &[] },
     })
 }
+
+/// The path of a file that the line of another names, from the folder of that one.
+/// Where a link leads to the file, its folder is the one that it lies in, as for a
+/// file that it uses: a script that is called by a link in a folder of `PATH` finds
+/// what lies beside it.
+fn from_folder_of(file: &Path, part: &Part) -> String {
+    let real = file.is_symlink().then(|| std::fs::canonicalize(file).ok());
+    let file = real.flatten().unwrap_or_else(|| PathBuf::from(file));
+    let folder = file.parent().unwrap_or(Path::new(""));
+    folder.join(&part.text).to_string_lossy().into_owned()
+}
+
+/// The part of the line of a file that names a pack, by the path of the pack as
+/// [`agreed`] gives it: none where the line does not name it.
+pub fn part_of_pack<'s>(file: &Path, said: &'s Said, path: &str) -> Option<&'s Part> {
+    let mut parts = said.packs.iter();
+    parts.find(|part| same_file(&from_folder_of(file, part), path))
+}
+
+/// Whether a script brings its packs to a place that a person gave with `--place`,
+/// and no `--pack` names them. The place is how the person lets the script do less,
+/// and a pack starts a program: there the person names it.
+pub fn brings_packs(said: &Said, told: &Told) -> bool {
+    matches!(told.place, Some(Named::File(_))) && told.packs.is_empty() && !said.packs.is_empty()
+}
+
+/// Why such a pack is not taken, for the message of a finding.
+pub const BROUGHT: &str = "with `--place` a script takes the packs of `--pack` alone";
 
 /// The finding of a line that says otherwise than its reader.
 fn otherwise(part: &Part, message: String) -> Box<Finding> {
@@ -253,6 +288,7 @@ mod tests {
             place,
             packs: packs.iter().map(|path| (*path).to_owned()).collect(),
             lines: lines.map(str::to_owned),
+            own: &[],
         }
     }
 

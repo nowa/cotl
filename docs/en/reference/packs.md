@@ -35,6 +35,7 @@ A pack is a JSON object. It says what a host has, and nothing of how the host do
 | Of | Field | Meaning |
 |---|---|---|
 | A pack | `pack`, `version` | Its name, a word, and a number that the host raises when an entry changes its meaning. |
+| | `program` | The command of the program that does the actions of the pack, a list of texts, for a host that starts it, as [`cotl run`](run.md#packs-from-a-program) does. Another host passes it over. |
 | A fact | `name`, `description` | Its name, with dots where wanted, and what it says. A name that ends with `.*` is a family of facts: see below. |
 | | `type` | A JSON Schema, draft 2020-12, of its value. |
 | | `params` | For a fact with arguments, a JSON Schema of them: an object. |

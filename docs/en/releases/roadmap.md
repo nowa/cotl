@@ -9,8 +9,7 @@ This is the order of work, without dates. Each item is designed in the open befo
 
 ## Next
 
-1. **Packs from a program, for scripts.** `cotl serve` takes actions and events from a program that speaks its protocol. `cotl run` is to take actions and facts in the same way.
-2. **`use` at a lesser place.** Read a file with fewer rights than the file that uses it.
+1. **`use` at a lesser place.** Read a file with fewer rights than the file that uses it.
 
 ## Before version 1
 

@@ -122,7 +122,7 @@ The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the
 | `signal` | A signal ended a program. | No |
 | `late` | A step took longer than its `within`. | No |
 | `no_program` | A program was not found, or could not be started. | Yes |
-| `not_text` | The output that `proc.read` took, or that `proc.run` kept, is not UTF-8. | Yes |
+| `not_text` | The output that `proc.read` took, or that `proc.run` kept, is not UTF-8, or a line that the program of a pack wrote is not. | Yes |
 | `no_file` | A file or a folder that an action needs is not there. | Yes |
 | `io` | The system refused something else. The message is the system's. | No |
 | `lost` | With `--parallel processes`, the process that did a use ended by a fault, or wrote what the host could not read. | Yes |

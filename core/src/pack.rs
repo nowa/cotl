@@ -20,6 +20,9 @@ pub struct Pack {
     pub(crate) facts: Vec<Fact>,
     pub(crate) actions: Vec<Action>,
     pub(crate) events: Vec<Event>,
+    /// The command of the program that does its actions, for a host that starts it:
+    /// empty where the pack names none.
+    pub(crate) program: Vec<String>,
     /// The JSON that it was read from: its entries are printed as they were written,
     /// with every field that this reader passes over.
     pub(crate) source: Written,
@@ -202,6 +205,10 @@ pub struct Place {
     /// Those of its packs that are sources: the events and the actions of each are
     /// mounted, and none of its facts. No place that is read names one.
     pub(crate) sources: Vec<String>,
+    /// Those of its packs whose actions a program does, which the host starts for a
+    /// run: the actions of each are mounted, and none of its facts and its events. No
+    /// place that is read names one.
+    pub(crate) programs: Vec<String>,
 }
 
 /// The limits of a place, in bytes and in counts (RFC 0017, "The language: limits").
@@ -520,6 +527,7 @@ impl Pack {
             facts,
             actions,
             events,
+            program: program_of(&node)?,
             source: Written::Read(json),
         })
     }
@@ -533,6 +541,36 @@ impl Pack {
     pub fn version(&self) -> i64 {
         self.version
     }
+
+    /// The command of the program that does its actions, as its file writes it: the
+    /// program and its arguments. A host that starts no program for a pack passes it
+    /// over.
+    pub fn program(&self) -> Option<&[String]> {
+        (!self.program.is_empty()).then_some(self.program.as_slice())
+    }
+}
+
+/// The command in the field `program` of a pack: a list of texts that names a program.
+fn program_of(node: &Node<'_, '_>) -> Read<Vec<String>> {
+    let Some(program) = node.get("program") else {
+        return Ok(Vec::new());
+    };
+    let words = program.list()?;
+    if words.is_empty() {
+        return program.fail("`program` is a command, and names a program first");
+    }
+    let mut command = Vec::with_capacity(words.len());
+    for (at, word) in words.iter().enumerate() {
+        let text = word.text()?;
+        if at == 0 && text.is_empty() {
+            return word.fail("the first text of `program` names a program, and is empty");
+        }
+        if text.contains('\0') {
+            return word.fail("a word of a command holds no byte of zero");
+        }
+        command.push(text.to_owned());
+    }
+    Ok(command)
 }
 
 impl Fact {
@@ -833,6 +871,7 @@ impl Place {
             },
             limits,
             sources: Vec::new(),
+            programs: Vec::new(),
         };
         // Only a place for scripts may leave its work without a limit.
         if place.level < 3 && place.units.is_none() {
@@ -860,6 +899,11 @@ impl Place {
     /// The names of the packs that it mounts.
     pub fn packs(&self) -> &[String] {
         &self.packs
+    }
+
+    /// Whether a file may have `keep` there.
+    pub fn keeps(&self) -> bool {
+        self.keeps
     }
 
     /// The limits of a text, a file, a list and the like at this place.
@@ -892,10 +936,41 @@ impl Place {
         self
     }
 
+    /// The place with a pack whose program the host starts for a run, beside its own
+    /// packs: the actions of that pack are mounted, and none of its facts and its
+    /// events. Each of these actions is then of the run, since the program is, and a
+    /// use of one has the effect `starts` before the words that the pack gives (RFC
+    /// 0018, "Packs from a program").
+    #[must_use]
+    pub fn with_program(mut self, pack: &Pack) -> Self {
+        // A place that lists the pack itself mounts it once.
+        if !self.packs.contains(&pack.name) {
+            self.packs.push(pack.name.clone());
+        }
+        if let Some(only) = &mut self.only {
+            only.extend(pack.actions.iter().map(|action| action.name.clone()));
+        }
+        self.programs.push(pack.name.clone());
+        self
+    }
+
+    /// Whether the actions of a pack are done by a program that the host starts.
+    pub(crate) fn has_program(&self, pack: &str) -> bool {
+        self.programs.iter().any(|of| of == pack)
+    }
+
     /// Whether a fact of one of its packs is mounted here: by its name, and none
-    /// of a pack that is a source.
+    /// of a pack that is a source or that comes from a program.
     pub(crate) fn mounts_fact(&self, pack: &str, name: &str) -> bool {
-        !self.sources.iter().any(|source| source == pack) && self.mounts(name)
+        !self.sources.iter().any(|source| source == pack)
+            && !self.has_program(pack)
+            && self.mounts(name)
+    }
+
+    /// Whether an event of one of its packs is mounted here: by its name, and none of
+    /// a pack that comes from a program.
+    pub(crate) fn mounts_event(&self, pack: &str, name: &str) -> bool {
+        !self.has_program(pack) && self.mounts(name)
     }
 
     /// Whether a name of one of its packs is mounted here.
@@ -1421,6 +1496,25 @@ mod tests {
             "an object was expected, and this is an array"
         );
         assert_eq!(pack_error("{}"), "`pack` is missing");
+        for (program, says) in [
+            (r#""db""#, "program: "),
+            (
+                "[]",
+                "program: `program` is a command, and names a program first",
+            ),
+            ("[1]", "program[0]: "),
+            (
+                r#"["", "a"]"#,
+                "program[0]: the first text of `program` names a program, and is empty",
+            ),
+            (
+                r#"["a", "b\u0000"]"#,
+                "program[1]: a word of a command holds no byte of zero",
+            ),
+        ] {
+            let error = pack_error(&format!(r#"{{"pack": "p", "program": {program}}}"#));
+            assert!(error.starts_with(says), "{program}: {error}");
+        }
         assert_eq!(
             pack_error(r#"{"pack": "a b"}"#),
             "pack: `a b` is no word: a letter or `_`, then letters, digits and `_`"

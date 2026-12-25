@@ -285,7 +285,7 @@ impl<'a> Finder<'a> {
             }
             Lookup::NotMounted(head) => {
                 let message = format!("the place `{}` does not mount `{head}`", self.place());
-                self.report(Found::error(Code::NotHere, name.span(), message));
+                self.not_mounted(&head, name.span(), message);
             }
             Lookup::Nothing => self.no_name(name, &words),
         }
@@ -506,7 +506,7 @@ impl<'a> Finder<'a> {
             }
             Called::NotMounted => {
                 let message = format!("the place `{}` does not mount `{text}`", self.place());
-                self.report(Found::error(Code::NotHere, name.span(), message));
+                self.not_mounted(&text, name.span(), message);
                 self.unchecked(arguments);
             }
             Called::Answer(answer) => {

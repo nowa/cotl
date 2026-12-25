@@ -15,10 +15,54 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use cotl_core::{Ahead, Finding, Limits, Record, Value, Work, function_named};
 
 use crate::script::{shown, tell, tell_errors};
+use crate::tables::HashMap;
+
+/// How long a host says nothing more of what it said: of a condition of one rule that
+/// fails with one code, and of a line of a program that is none that it takes.
+const QUIET: Duration = Duration::from_secs(60);
+
+/// When a host last said each thing that it does not say again for a while.
+#[derive(Debug, Default)]
+pub(crate) struct Seldom(HashMap<String, Instant>);
+
+impl Seldom {
+    /// Whether a thing was not said within the last while: it counts as said from
+    /// here.
+    pub(crate) fn is_new(&mut self, what: String, now: Instant) -> bool {
+        // What is kept is bounded, whatever codes a file makes up.
+        if self.0.len() >= 1024 {
+            self.0.retain(|_, at| now.duration_since(*at) < QUIET);
+            if self.0.len() >= 1024 {
+                self.0.clear();
+            }
+        }
+        match self.0.get(&what) {
+            Some(at) if now.duration_since(*at) < QUIET => false,
+            _ => {
+                self.0.insert(what, now);
+                true
+            }
+        }
+    }
+}
+
+/// A message on one line, whatever a program or a file put into it.
+pub(crate) fn one_line(message: &str) -> String {
+    let mut line = String::with_capacity(message.len());
+    for c in message.chars() {
+        if c.is_control() {
+            line.extend(c.escape_default());
+        } else {
+            line.push(c);
+        }
+    }
+    line
+}
 
 static JSON: AtomicBool = AtomicBool::new(false);
 

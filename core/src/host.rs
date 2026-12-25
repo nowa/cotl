@@ -50,6 +50,9 @@ pub struct UnfitHead {
     pub hint: String,
 }
 
+/// The word of an effect that says that programs are started.
+const STARTS: &str = "starts";
+
 /// Where a name is among the packs: the pack and the place in its list.
 #[derive(Clone, Copy, Debug)]
 struct Entry {
@@ -72,7 +75,7 @@ pub(crate) enum Mounted<'a, T> {
 impl Host {
     /// Puts a place together with the packs of its host. Every pack that the place
     /// names must be among them, and the names of two packs that it mounts must not meet.
-    pub fn new(place: Place, packs: Vec<Pack>) -> Result<Self, DataError> {
+    pub fn new(place: Place, mut packs: Vec<Pack>) -> Result<Self, DataError> {
         let fail = |message: String| {
             Err(DataError {
                 at: String::new(),
@@ -90,6 +93,18 @@ impl Host {
                     "the place `{}` mounts the pack `{name}`, which was not given",
                     place.name
                 ));
+            }
+        }
+        // The program of a pack is of the run that it is started for, and so is each
+        // action that it does.
+        for pack in packs
+            .iter_mut()
+            .filter(|pack| place.has_program(&pack.name))
+        {
+            for action in &mut pack.actions {
+                action.of_run = true;
+                action.effect.every.retain(|word| word != STARTS);
+                action.effect.every.insert(0, STARTS.to_owned());
             }
         }
         // Each name that is mounted, with the pack that has it.
@@ -133,7 +148,8 @@ impl Host {
         // Before brackets a name is a fact with arguments or an answer, and one name
         // cannot be both.
         for pack in of_place() {
-            let events = pack.events.iter().filter(|event| place.mounts(&event.name));
+            let events = pack.events.iter();
+            let events = events.filter(|event| place.mounts_event(&pack.name, &event.name));
             for answer in events.flat_map(|event| &event.answers) {
                 let asked = of_place().find(|pack| {
                     pack.facts.iter().any(|fact| {
@@ -152,7 +168,9 @@ impl Host {
         }
         // A family is mounted whole. A name of `only` that is one name of a family,
         // and fits nothing that is mounted, would mount nothing and tell no one.
-        for pack in of_place().filter(|pack| !place.sources.contains(&pack.name)) {
+        for pack in of_place()
+            .filter(|pack| !place.sources.contains(&pack.name) && !place.has_program(&pack.name))
+        {
             let Some(only) = &place.only else { break };
             let left_out = pack.facts.iter().filter(|fact| !place.mounts(&fact.name));
             for (fact, beginning) in left_out.filter_map(|fact| Some((fact, fact.family()?))) {
@@ -174,20 +192,15 @@ impl Host {
             .filter_map(|name| name.split('.').next())
             .map(str::to_owned)
             .collect();
-        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, facts: bool| {
+        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, mounts: &dyn Fn(&str, &str) -> bool| {
             let mut found: HashMap<String, Entry> = HashMap::default();
             for (pack_at, pack) in packs.iter().enumerate() {
                 let of_place = place.packs.contains(&pack.name);
                 for (at, name) in entries(pack).into_iter().enumerate() {
-                    let mounts = if facts {
-                        place.mounts_fact(&pack.name, name)
-                    } else {
-                        place.mounts(name)
-                    };
                     let entry = Entry {
                         pack: pack_at,
                         at,
-                        mounted: of_place && mounts,
+                        mounted: of_place && mounts(&pack.name, name),
                     };
                     // Where several packs have a name, the one that is mounted is it.
                     if entry.mounted || !found.contains_key(name) {
@@ -199,7 +212,7 @@ impl Host {
         };
         let facts = index(
             &|pack| pack.facts.iter().map(|fact| fact.name.as_str()).collect(),
-            true,
+            &|pack, name| place.mounts_fact(pack, name),
         );
         let actions = index(
             &|pack| {
@@ -208,7 +221,7 @@ impl Host {
                     .map(|action| action.name.as_str())
                     .collect()
             },
-            false,
+            &|_, name| place.mounts(name),
         );
         let events = index(
             &|pack| {
@@ -217,7 +230,7 @@ impl Host {
                     .map(|event| event.name.as_str())
                     .collect()
             },
-            false,
+            &|pack, name| place.mounts_event(pack, name),
         );
         let longest_fact = facts
             .keys()
@@ -568,6 +581,26 @@ impl Host {
         })
     }
 
+    /// The pack that has an action of this name, where a program does its actions which
+    /// the host starts for a run: the host asks that program for the action.
+    pub fn from_program(&self, action: &str) -> Option<&Pack> {
+        let entry = self.actions.get(action).filter(|entry| entry.mounted)?;
+        let pack = &self.packs[entry.pack];
+        self.place.has_program(&pack.name).then_some(pack)
+    }
+
+    /// Why a fact or an event of this name is not mounted, where the reason is that a
+    /// program does the actions of its pack: what a finding says as its hint.
+    pub(crate) fn left_out(&self, name: &str) -> Option<&'static str> {
+        let family = || self.families.get(name.rsplit_once('.')?.0);
+        let fact = self.facts.get(name).or_else(family);
+        let entry = fact.or_else(|| self.events.get(name))?;
+        let of_program = self.place.has_program(&self.packs[entry.pack].name);
+        (of_program && !entry.mounted).then_some(
+            "a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`",
+        )
+    }
+
     /// An event that the place mounts, by its name: what a host of rules reads of it
     /// when it joins the answers of the rules and holds them to their time.
     pub fn event_named(&self, name: &str) -> Option<&Event> {
@@ -602,9 +635,10 @@ impl Host {
 
     /// The events that the place mounts.
     pub(crate) fn events(&self) -> impl Iterator<Item = &Event> {
-        self.mounted()
-            .flat_map(|pack| &pack.events)
-            .filter(|event| self.place.mounts(&event.name))
+        self.mounted().flat_map(|pack| {
+            let mounted = |event: &&Event| self.place.mounts_event(&pack.name, &event.name);
+            pack.events.iter().filter(mounted)
+        })
     }
 
     /// Whether a word begins a name of the place: `file` where it mounts `file.read`.
@@ -626,7 +660,8 @@ fn mounted_names<'a>(place: &'a Place, pack: &'a Pack) -> impl Iterator<Item = &
     let events = pack.events.iter().map(|event| event.name.as_str());
     facts
         .filter(|name| place.mounts_fact(&pack.name, name))
-        .chain(actions.chain(events).filter(|name| place.mounts(name)))
+        .chain(actions.filter(|name| place.mounts(name)))
+        .chain(events.filter(|name| place.mounts_event(&pack.name, name)))
 }
 
 /// The names of a list that are nearest to one that was not found, the nearest first:
@@ -846,6 +881,92 @@ mod tests {
         let host = Host::new(all.with_source(&same), with).unwrap();
         assert!(matches!(host.fact("env"), Mounted::Here(fact) if fact.name == "env"));
         assert_eq!(host.facts().count(), 2);
+    }
+
+    #[test]
+    fn the_pack_of_a_program_gives_its_actions_alone() {
+        let packs = || {
+            vec![
+                pack(
+                    r#"{"pack": "out", "actions": [{"name": "out.print", "effect": ["prints"]}]}"#,
+                ),
+                pack(
+                    r#"{"pack": "db", "program": ["./db", ""], "facts": [{"name": "db.size"}, {"name": "db.of.*"}],
+                         "actions": [{"name": "db.query", "effect": ["reads"]}, {"name": "db.open", "effect": ["writes", "starts"]}],
+                         "events": [{"name": "db.changed"}]}"#,
+                ),
+            ]
+        };
+        let of_db = &packs()[1];
+        assert_eq!(
+            of_db.program(),
+            Some(&["./db".to_owned(), String::new()][..])
+        );
+        assert_eq!(packs()[0].program(), None);
+        for text in [
+            r#"{"place": "p", "level": 3, "packs": ["out"], "parallel": 2}"#,
+            r#"{"place": "p", "level": 3, "packs": ["out"], "only": ["out.*"], "parallel": 2}"#,
+            // A place that lists the pack mounts it once, and no more of it.
+            r#"{"place": "p", "level": 3, "packs": ["out", "db"], "parallel": 2}"#,
+        ] {
+            let host = Host::new(place(text).with_program(of_db), packs()).unwrap();
+            assert!(matches!(host.action("out.print"), Mounted::Here(action) if !action.of_run));
+            // Each is of the run, and starts a program before all that it does.
+            for (name, effect) in [
+                ("db.query", ["starts", "reads"]),
+                ("db.open", ["starts", "writes"]),
+            ] {
+                let Mounted::Here(action) = host.action(name) else {
+                    panic!("{name} is not mounted");
+                };
+                assert!(action.of_run, "{name}");
+                assert_eq!(action.effect.every, effect, "{name}");
+                assert_eq!(host.from_program(name).map(Pack::name), Some("db"));
+            }
+            assert!(host.from_program("out.print").is_none());
+            assert!(host.from_program("db.size").is_none());
+            assert!(matches!(host.fact("db.size"), Mounted::NotHere));
+            assert!(matches!(host.event("db.changed"), Mounted::NotHere));
+            for name in ["db.size", "db.of.one", "db.changed"] {
+                assert!(host.left_out(name).is_some(), "{name}");
+            }
+            for name in ["db.query", "out.print", "db.none", "none"] {
+                assert!(host.left_out(name).is_none(), "{name}");
+            }
+            // What is described is what is there, with what the program adds to it.
+            for told in [
+                host.described_json().join("\n"),
+                host.described().join("\n"),
+            ] {
+                assert!(told.contains("db.query"), "{told}");
+                for name in ["db.size", "db.of", "db.changed"] {
+                    assert!(!told.contains(name), "{told}");
+                }
+            }
+            assert!(host.events().next().is_none() && host.facts().next().is_none());
+            assert_eq!(host.written_entries(crate::Entry::Event).len(), 0);
+            let told = host.told_json(crate::Entry::Action, Some("db.query"));
+            assert_eq!(
+                told,
+                [
+                    r#"{"kind": "action", "pack": "db", "name": "db.query", "effect": ["starts", "reads"], "of_run": true}"#
+                ]
+            );
+            // A file that uses one in a call with `parallel` is not loaded, and the use
+            // is listed with the program.
+            let apart = "action _one(n) {\n  db.query\n}\naction main() {\n  _one it each it in [1, 2] parallel 2\n}\n";
+            let found = crate::check(apart, &host);
+            assert!(found.iter().any(crate::Finding::is_error), "{found:?}");
+        }
+        // Where the pack is one of the place as any other, nothing of that holds.
+        let host = Host::new(
+            place(r#"{"place": "p", "level": 3, "packs": ["db"]}"#),
+            packs(),
+        )
+        .unwrap();
+        assert!(matches!(host.action("db.query"), Mounted::Here(action) if !action.of_run));
+        assert!(matches!(host.fact("db.size"), Mounted::Here(_)));
+        assert!(host.from_program("db.query").is_none() && host.left_out("db.size").is_none());
     }
 
     #[test]

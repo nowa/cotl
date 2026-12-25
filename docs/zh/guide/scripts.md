@@ -74,6 +74,64 @@ out.error text [end=]
 script.fail [message] [status=]
 ```
 
+## 使用自己程序提供的动作
+
+有些工作需要整个脚本共用一个连接，例如访问数据库。把它写成一个程序，脚本就能像使用 `cotl run` 自带的动作一样使用它提供的动作。
+
+`db.json` 说明这个程序提供哪些动作，以及怎样启动它：
+
+```json
+{"pack": "db", "version": 1, "program": ["python3", "./db.py"],
+ "actions": [{"name": "db.query", "main": "sql", "effect": ["reads"],
+   "params": {"type": "object", "required": ["sql"],
+     "properties": {"sql": {"type": "string"}, "values": {"type": "array"}}},
+   "gives": {"type": "array"}}]}
+```
+
+同一目录下的 `db.py` 逐行读写 JSON：先发送 `hello`，之后逐一应答每个 `call`：
+
+```python
+"""为脚本维持一个 SQLite 数据库连接。"""
+import json
+import sqlite3
+import sys
+
+
+def say(**line):
+    print(json.dumps(line), flush=True)
+
+
+say(kind="hello", protocol=0, pack="db", version=1)
+db = sqlite3.connect("orders.db")
+db.row_factory = sqlite3.Row
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["kind"] != "call":  # 第一行是宿主关注的事件，这里用不到
+        continue
+    use = asked["with"]
+    try:
+        rows = db.execute(use["sql"], use.get("values", [])).fetchall()
+        say(kind="done", call=asked["call"], gives=[dict(row) for row in rows])
+    except sqlite3.Error as error:
+        say(kind="failed", call=asked["call"], code="db_error", message=str(error))
+```
+
+脚本在首行写明能力包文件：
+
+```cotl
+place run pack "db.json"
+
+# 打印某位客户的订单。
+action main(customer) {
+  db.query "select id, total from orders where customer = ?" values=[customer] as orders
+  for order in orders { out.print f"{order.id}: {order.total}" }
+}
+```
+
+程序在第一次执行 `db.query` 时启动，在运行的最后一个步骤之后结束。`cotl check` 不启动程序，只按 `db.json` 检查每处调用；`cotl effects` 会列出将要启动的程序。程序报告的失败就是该步骤的失败，所以 `else` 与 `retry` 的用法和其他动作相同。
+
+也可以用 `cotl run --pack db.json FILE` 在命令行上指定能力包。完整规则见[由外部程序提供的能力包](../reference/run.md#由外部程序提供的能力包)，每种消息的格式见[交互协议](../reference/serve.md#交互协议)。
+
 ## 典型实战示例
 
 ### 自带服务启停与日志清理的端到端测试脚本

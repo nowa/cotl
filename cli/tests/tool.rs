@@ -154,7 +154,7 @@ fn check_reads_at_the_place_run_where_none_is_named() {
         lines[1]
     );
 
-    // The place `run` has its packs: none is added to it.
+    // A pack beside those of the place `run` is one of a program.
     let both = cotl(&[
         "check",
         script.path(),
@@ -166,7 +166,10 @@ fn check_reads_at_the_place_run_where_none_is_named() {
     assert_eq!(both.status.code(), Some(2));
     assert_eq!(
         err(&both),
-        "cotl: the place `run` has its own packs, and takes no --pack\n"
+        format!(
+            "cotl: {}: this begins no value of JSON (at byte 0)\n",
+            wrong.path()
+        )
     );
 }
 

@@ -35,7 +35,7 @@ use cotl_core::{
 use crate::files;
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
-use crate::protocol::{self, PROTOCOL, Said, Says};
+use crate::protocol::{self, HELLO, Said, Says};
 use crate::script::{
     Came, Disk, Ended, Left, Reads, Script, Shows, kept_errors, note_the_tool, shown,
     working_folder,
@@ -44,7 +44,7 @@ use crate::started::Started;
 use crate::state::State;
 use crate::step_files::{Opened, StepFiles};
 use crate::sys::{self, Signals};
-use crate::told;
+use crate::told::{self, Seldom, one_line};
 
 /// The place `serve`, as JSON.
 pub const SERVE: &str = include_str!("../serve.json");
@@ -95,11 +95,6 @@ const SOURCE_FAILED: u8 = 1;
 const TIDY: Duration = Duration::from_secs(15);
 /// The most lines of the source that are taken before the runs have their turns.
 const LINES_A_PASS: usize = 64;
-/// How long the host says nothing more of what it said: of a condition of one rule
-/// that fails with one code, and of a line that is no event.
-const QUIET: Duration = Duration::from_secs(60);
-/// How long the host waits for the `hello` of a source that speaks the protocol.
-const HELLO: Duration = Duration::from_secs(5);
 /// The longest that the host waits where a rule names a time of day: the clock of
 /// the wall may be set while the host waits.
 const WALL: Duration = Duration::from_secs(60);
@@ -461,7 +456,7 @@ struct Serving<'l> {
     /// How many runs have begun.
     runs: u64,
     /// When the host last said each thing that it does not say again for a while.
-    said: HashMap<String, Instant>,
+    said: Seldom,
     /// Whether a run found that what read the output of the host has gone.
     broken: bool,
     phase: Phase,
@@ -531,19 +526,6 @@ fn not_started(message: &str) -> u8 {
     NOT_STARTED
 }
 
-/// A message on one line, whatever a program or a file put into it.
-fn one_line(message: &str) -> String {
-    let mut line = String::with_capacity(message.len());
-    for c in message.chars() {
-        if c.is_control() {
-            line.extend(c.escape_default());
-        } else {
-            line.push(c);
-        }
-    }
-    line
-}
-
 /// The time of the system, in microseconds from the start of 1970.
 fn wall() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -601,6 +583,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         place: options.place.clone().map(crate::Named::File),
         packs: options.pack.iter().cloned().collect(),
         lines: options.lines.clone(),
+        own: &[crate::OF_SERVE],
     };
     // The file whose line named the place by a file, the lines, and the pack.
     let (mut place_by, mut lines_by, mut pack_by) = (None, None, None);
@@ -1254,44 +1237,9 @@ fn greeted(program: &mut Started, signals: &Signals, pack: &Pack, limits: Limits
             program.read();
         }
     };
-    let shown = |value: &Value| {
-        let mut written = String::new();
-        if !cotl_core::ops::write_most(value, &mut written, 80) {
-            written.push('…');
-        }
-        written
-    };
-    match protocol::read(line.as_str(), limits) {
-        Ok(Said::Hello {
-            protocol,
-            pack: named,
-            version,
-        }) => {
-            if !protocol.equals(&Value::Int(PROTOCOL)) {
-                return Greeted::No(format!(
-                    "it speaks the protocol {}, and this host speaks {PROTOCOL}",
-                    shown(&protocol)
-                ));
-            }
-            if !named.equals(&Value::text(pack.name())) {
-                return Greeted::No(format!(
-                    "it gives the pack {}, and the file of the pack is of `{}`",
-                    shown(&named),
-                    pack.name()
-                ));
-            }
-            if !version.equals(&Value::Int(pack.version())) {
-                return Greeted::No(format!(
-                    "it gives version {} of the pack `{}`, and the file of the pack is of version {}",
-                    shown(&version),
-                    pack.name(),
-                    pack.version()
-                ));
-            }
-            Greeted::Yes
-        }
-        Ok(_) => Greeted::No("its first line is no `hello`".to_owned()),
-        Err(passed) => Greeted::No(format!("its first line is no `hello`: {}", passed.why)),
+    match protocol::greeting(line.as_str(), pack, limits) {
+        Ok(()) => Greeted::Yes,
+        Err(why) => Greeted::No(why),
     }
 }
 
@@ -1329,7 +1277,7 @@ impl<'l> Serving<'l> {
             left: Vec::new(),
             staying: Vec::new(),
             runs: 0,
-            said: HashMap::default(),
+            said: Seldom::default(),
             broken: false,
             phase: Phase::Serving,
             speaks: false,
@@ -2028,27 +1976,8 @@ impl<'l> Serving<'l> {
     /// Says something of the host on the standard error, unless the same thing was
     /// said within the last while.
     fn say_once(&mut self, what: String, line: &str, now: Instant) {
-        if self.is_new(what, now) {
+        if self.said.is_new(what, now) {
             told::host(line);
-        }
-    }
-
-    /// Whether a thing was not said within the last while: it counts as said from
-    /// here.
-    fn is_new(&mut self, what: String, now: Instant) -> bool {
-        // What is kept is bounded, whatever codes a file makes up.
-        if self.said.len() >= 1024 {
-            self.said.retain(|_, at| now.duration_since(*at) < QUIET);
-            if self.said.len() >= 1024 {
-                self.said.clear();
-            }
-        }
-        match self.said.get(&what) {
-            Some(at) if now.duration_since(*at) < QUIET => false,
-            _ => {
-                self.said.insert(what, now);
-                true
-            }
         }
     }
 
@@ -2130,7 +2059,10 @@ impl<'l> Serving<'l> {
                 Some(Ok(false)) | None => continue,
                 // A condition that fails does not hold, and the host says so.
                 Some(Err(failure)) => {
-                    if self.is_new(format!("{at} {}", failure.code.as_str()), now) {
+                    if self
+                        .said
+                        .is_new(format!("{at} {}", failure.code.as_str()), now)
+                    {
                         let of = &self.files[file].written;
                         let line = self.rules[at].head.line;
                         Self::say_failed(of, line, event.event.as_ref(), &failure);

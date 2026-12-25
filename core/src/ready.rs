@@ -198,12 +198,13 @@ fn event_code(of: &Event) -> String {
 /// JSON that it was read from.
 fn pack_code(of: &Pack, constant: &str) -> String {
     format!(
-        "{HERE}::pack({}, {}i64, {}, {}, {}, {constant})",
+        "{HERE}::pack({}, {}i64, {}, {}, {}, {}, {constant})",
         text_code(&of.name),
         of.version,
         list_code(&of.facts, fact_code),
         list_code(&of.actions, action_code),
         list_code(&of.events, event_code),
+        texts_code(&of.program),
     )
 }
 
@@ -238,6 +239,7 @@ pub fn pack(
     facts: Vec<Fact>,
     actions: Vec<Action>,
     events: Vec<Event>,
+    program: Vec<String>,
     json: &'static str,
 ) -> Pack {
     Pack {
@@ -246,6 +248,7 @@ pub fn pack(
         facts,
         actions,
         events,
+        program,
         source: Written::Kept(json),
     }
 }
@@ -387,5 +390,6 @@ pub fn place(
         parallel,
         limits,
         sources,
+        programs: Vec::new(),
     }
 }

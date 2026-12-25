@@ -53,7 +53,8 @@ cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE]...] [--place FILE
   NAME`, `place serve pack "FILE"` for `--pack FILE`, and `place "FILE"` for `--place FILE`,
   each path from the folder of the file. The files of one host are read at one place, so
   one of them may say it for all. A line that says otherwise than an option, or than the
-  line of another file, is an error, `not_here`, and nothing is started.
+  line of another file, is an error, `not_here`, and nothing is started. `place serve` goes
+  with `--place FILE`, which narrows it.
 - With no `--`, the host serves the clock alone.
 - Where a file has an error, nothing is started, and the status is 2.
 

@@ -31,6 +31,7 @@
     {"name": "tab.rename", "params": {"type": "object", "additionalProperties": true}},
     {"name": "text.send", "params": {"type": "object", "additionalProperties": true}},
     {"name": "proc.run", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
+    {"name": "db.query", "params": {"type": "object", "properties": {"sql": {"type": "string"}, "values": {"type": "array"}}, "required": ["sql"]}, "main": "sql"},
     {"name": "proc.read", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
     {"name": "proc.start", "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}, "main": "command"},
     {"name": "proc.wait", "params": {"type": "object", "additionalProperties": true, "properties": {"program": {}}}, "main": "program"},
