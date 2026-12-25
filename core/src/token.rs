@@ -1235,6 +1235,28 @@ mod tests {
         }
     }
 
+    /// What goes on behind a number in a base is read as what it is: a letter that is
+    /// none of ASCII by itself, and `.5` as no part of the number.
+    #[test]
+    fn what_goes_on_behind_a_number_in_a_base() {
+        let read = |written: &str| {
+            let lexed = lex(written);
+            let kinds: Vec<Kind> = lexed.tokens.iter().map(|token| token.kind).collect();
+            let found = lexed
+                .findings
+                .iter()
+                .map(|found| (found.span.start, found.span.end));
+            (kinds, found.collect::<Vec<_>>())
+        };
+        assert_eq!(
+            read("0xé"),
+            (vec![Kind::Int, Kind::End], vec![(0, 2), (2, 4)])
+        );
+        assert_eq!(read("0b1é"), (vec![Kind::Int, Kind::End], vec![(3, 5)]));
+        let parts = vec![Kind::Int, Kind::Mark(Mark::Dot), Kind::Int, Kind::End];
+        assert_eq!(read("0x1.5"), (parts, vec![]));
+    }
+
     #[test]
     fn a_zero_before_a_whole_number_is_warned_of() {
         let hint = |written: &str| {

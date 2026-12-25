@@ -14,7 +14,7 @@ mod said;
 
 use self::here::{Here, Lines};
 use super::given::{Given, push};
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::tables::HashSet;
 use crate::time::Zone;
 use crate::value::{List, Record, Text, Value};
@@ -1237,13 +1237,13 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
             Piece::Word(word) if word.computed => {
                 return Err(format!(
                     "the shell computes the word `{}`",
-                    &source[word.from..word.to]
+                    in_short(&source[word.from..word.to])
                 ));
             }
             Piece::Word(word) if words.is_empty() && assigns(source, &word) => {
                 return Err(format!(
                     "`{}` sets a variable for the call",
-                    &source[word.from..word.to]
+                    in_short(&source[word.from..word.to])
                 ));
             }
             Piece::Word(word) => {

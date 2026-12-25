@@ -9,7 +9,7 @@
 //! field.
 
 use super::given::{Given, push};
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::ops;
 use crate::tables::HashSet;
 use crate::time::Zone;
@@ -177,7 +177,8 @@ pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
             let Value::Text(name) = name else { continue };
             if !seen.insert(name.as_str()) {
                 return Err(rows.fail(&format!(
-                    "the head has the name `{name}` twice: `csv.rows` gives the rows as lists"
+                    "the head has the name `{}` twice: `csv.rows` gives the rows as lists",
+                    in_short(name.as_str())
                 )));
             }
             names.push(name.clone());
@@ -378,7 +379,7 @@ fn names_of(given: &Given<'_>, columns: &List, work: &mut Work) -> Fallible<Vec<
         if !seen.insert(name.as_str()) {
             return Err(given.fail(
                 FailureCode::BadInput,
-                &format!("`columns` has the name `{name}` twice"),
+                &format!("`columns` has the name `{}` twice", in_short(name.as_str())),
             ));
         }
         names.push(name.clone());
@@ -403,7 +404,10 @@ fn fields_of<'v>(
             None => {
                 return Err(given.fail(
                     FailureCode::NotThere,
-                    &format!("the element {at} has no field `{name}`"),
+                    &format!(
+                        "the element {at} has no field `{}`",
+                        in_short(name.as_str())
+                    ),
                 ));
             }
         }

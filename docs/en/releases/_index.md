@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.35
+
+26 December 2026.
+
+### Mended
+
+- **A message writes a long word in short.** Where the data held a very long name or word, the message of `toml.parse`, `toml.text`, `csv.parse`, `csv.text`, `shell.calls`, of `r[name]` and of a `set` of a field that is not there wrote all of it. It now writes the first 100 characters and `…`.
+
 ## 0.1.0-alpha.34
 
 25 December 2026.

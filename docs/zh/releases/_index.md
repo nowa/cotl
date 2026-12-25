@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.35
+
+2026 年 12 月 26 日。
+
+### 修复
+
+- **报错只写出长词的开头。** 此前，如果数据里有很长的名称或词，`toml.parse`、`toml.text`、`csv.parse`、`csv.text`、`shell.calls`、`r[name]` 以及用 `set` 修改不存在的字段时，报错会把它整个写出来。现在最多写前 100 个字符，后面加 `…`。
+
 ## 0.1.0-alpha.34
 
 2026 年 12 月 25 日。
