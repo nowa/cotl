@@ -982,14 +982,7 @@ pub fn write_most(value: &Value, out: &mut String, most: usize) -> bool {
                         out.push_str(", ");
                     }
                     *at += 1;
-                    let name = name.as_str();
-                    let plain = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                    if plain {
-                        out.push_str(name);
-                    } else {
-                        write_text(name, out);
-                    }
+                    write_name(name.as_str(), out);
                     out.push_str(": ");
                     value = field;
                     break;
@@ -1027,11 +1020,31 @@ fn write_plain(value: &Value, out: &mut String) {
     }
 }
 
+/// The name of a field, in quotes where it is no plain word.
+pub(crate) fn write_name(name: &str, out: &mut String) {
+    let plain = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if plain {
+        out.push_str(name);
+    } else {
+        write_text(name, out);
+    }
+}
+
 /// A text in double quotes, with the escapes that the reader knows.
 fn write_text(text: &str, out: &mut String) {
     out.push('"');
+    write_inside(text, false, out);
+    out.push('"');
+}
+
+/// What stands between the quotes of a text, or of an `f"…"`, in which a brace that is
+/// a character of the text is written twice.
+pub(crate) fn write_inside(text: &str, with_values: bool, out: &mut String) {
     for c in text.chars() {
         match c {
+            '{' if with_values => out.push_str("{{"),
+            '}' if with_values => out.push_str("}}"),
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
@@ -1042,7 +1055,6 @@ fn write_text(text: &str, out: &mut String) {
             c => out.push(c),
         }
     }
-    out.push('"');
 }
 
 #[cfg(test)]

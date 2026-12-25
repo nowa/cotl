@@ -81,7 +81,8 @@ cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ..
                                     # in a dry run an action gives none, or what --assume says for it;
                                     # a fact is read, or is what --assume says
 cotl try FILE:LINE                  # works out the action of that line, and does nothing
-cotl effects FILE                   # lists what the file may start, write, remove and read
+cotl effects FILE                   # lists what the file may start, write, remove and read, with
+                                    # `…` for each part of an argument that is computed
 ```
 
 Every command of the tool reads its options as a script reads its words: `--NAME VALUE` or

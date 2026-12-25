@@ -196,8 +196,8 @@ $ echo $?
 $ cotl effects deploy.cotl --json
 {"kind": "effect", "file": "deploy.cotl", "line": 4, "in": "main", "name": "proc.read", "effect": ["starts"], "with": {"command": ["git", "status", "--porcelain"]}, "computed": [], "times": 1}
 {"kind": "effect", "file": "deploy.cotl", "line": 6, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {"command": ["make", "build"]}, "computed": [], "times": 1}
-{"kind": "effect", "file": "deploy.cotl", "line": 7, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {}, "computed": ["command"], "times": 3}
-{"kind": "effect", "file": "deploy.cotl", "line": 9, "in": "main", "name": "out.print", "effect": ["prints"], "with": {}, "computed": ["text"], "times": 1}
+{"kind": "effect", "file": "deploy.cotl", "line": 7, "in": "main", "name": "proc.run", "effect": ["starts"], "with": {}, "computed": ["command"], "shape": {"command": {"joined": [{"written": ["rsync", "-a", "--delete"]}, {"computed": true}, {"list": [{"written": "public/"}, {"text": [null, ":/srv/site/"]}]}]}}, "times": 3}
+{"kind": "effect", "file": "deploy.cotl", "line": 9, "in": "main", "name": "out.print", "effect": ["prints"], "with": {}, "computed": ["text"], "shape": {"text": {"text": ["the site is on ", null]}}, "times": 1}
 {"kind": "summary", "files": 1, "effects": 4, "errors": 0}
 $ ./deploy.cotl web1
 ```

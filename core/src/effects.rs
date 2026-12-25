@@ -23,6 +23,7 @@ use crate::form::{At, BlockAt, Body, Callee, Else, FieldKey, Form, Node, Part, S
 use crate::functions::FUNCTIONS;
 use crate::host::{Host, Mounted};
 use crate::pack::Limits;
+use crate::shape::{Names, Shape};
 use crate::time::Ahead;
 use crate::value::{Record, Value};
 
@@ -46,6 +47,9 @@ pub struct Effect {
     pub with: Record,
     /// The names of the arguments that are computed.
     pub computed: Vec<String>,
+    /// Of those, the ones of which the text says something, with what it says: in
+    /// `["git", "tag", name]` all but the last element is written.
+    pub shapes: Vec<(String, Shape)>,
     /// Whether the use stands in a `defer`.
     pub deferred: bool,
     /// The most times that the use happens in one run, where the text says it.
@@ -164,9 +168,10 @@ impl Around {
 }
 
 /// The walk through one action, function or `let`.
-struct Walk<'a> {
+struct Walk<'a, 'f> {
     forms: &'a [Form],
     host: &'a Host,
+    names: &'a Names<'f>,
     /// Every use with an effect that was found, in any of them.
     found: &'a mut Vec<Effect>,
     /// Whether a use of an action that has no effect is found as well.
@@ -236,7 +241,7 @@ fn most(form: &Form, list: At, take: Option<At>) -> Option<u64> {
     }
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     fn line(form: &Form, at: At) -> u32 {
         let start = form.spans[at as usize].start;
         form.line_starts.partition_point(|&begins| begins <= start) as u32
@@ -251,6 +256,15 @@ impl Walk<'_> {
         };
         self.found.push(effect);
         self.items.push(Item::Use(entry));
+    }
+
+    /// Notes what the text says of an argument that is computed, where it says
+    /// something.
+    fn shape(&self, form: u32, at: At, argument: &str, into: &mut Vec<(String, Shape)>) {
+        let shape = self.names.shape(form, at);
+        if !shape.is_computed() {
+            into.push((argument.to_owned(), shape));
+        }
     }
 
     /// Another of the three is used here: it is noted, and not gone into.
@@ -352,10 +366,15 @@ impl Walk<'_> {
                             if let Some(effect) = listed {
                                 let mut with = Record::default();
                                 let mut computed = Vec::new();
+                                let mut shapes = Vec::new();
                                 for (argument, at) in args {
                                     match written(form, *at) {
                                         Some(value) => with.set(argument.clone(), value),
-                                        None => computed.push(argument.as_str().to_owned()),
+                                        None => {
+                                            let name = argument.as_str().to_owned();
+                                            self.shape(form_at, *at, &name, &mut shapes);
+                                            computed.push(name);
+                                        }
                                     }
                                 }
                                 let program = self.host.from_program(name);
@@ -368,6 +387,7 @@ impl Walk<'_> {
                                     program: program.map_or(Vec::new(), |of| of.program.clone()),
                                     with,
                                     computed,
+                                    shapes,
                                     deferred: tried.deferred,
                                     times: tried.times,
                                     place: (form_at, start),
@@ -493,6 +513,7 @@ impl Walk<'_> {
         }
         let mut with = Record::default();
         let mut computed = Vec::new();
+        let mut shapes = Vec::new();
         for (number, at) in args.iter().enumerate() {
             if form.leaves_out(*at) {
                 continue;
@@ -502,7 +523,10 @@ impl Walk<'_> {
                 .map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
             match written(form, *at) {
                 Some(value) => with.set(name.as_str().into(), value),
-                None => computed.push(name),
+                None => {
+                    self.shape(form_at, *at, &name, &mut shapes);
+                    computed.push(name);
+                }
             }
         }
         self.add(Effect {
@@ -514,6 +538,7 @@ impl Walk<'_> {
             program: Vec::new(),
             with,
             computed,
+            shapes,
             deferred: around.deferred,
             times: around.times,
             place: (form_at, start),
@@ -755,6 +780,7 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
         .iter()
         .flat_map(|(units, _)| units.iter().copied())
         .collect();
+    let names = Names::new(forms);
     // What stands in each of those that the actions reach, gone through once.
     let mut found: Vec<Effect> = Vec::new();
     let mut items: HashMap<Unit, Vec<Item>> = HashMap::default();
@@ -766,6 +792,7 @@ pub(crate) fn of(forms: &[Form], host: &Host) -> Vec<Effect> {
         let mut walk = Walk {
             forms,
             host,
+            names: &names,
             found: &mut found,
             every: false,
             items: Vec::new(),
@@ -889,12 +916,14 @@ pub(crate) fn pieces(forms: &[Form], host: &Host) -> Vec<Piece> {
             number_of(Unit::Action(own, at as u32), &mut units);
         }
     }
+    let names = Names::new(forms);
     let mut pieces = Vec::new();
     while let Some(&unit) = units.get(pieces.len()) {
         let mut uses = Vec::new();
         let mut walk = Walk {
             forms,
             host,
+            names: &names,
             found: &mut uses,
             every: true,
             items: Vec::new(),

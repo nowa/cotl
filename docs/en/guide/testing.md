@@ -46,11 +46,11 @@ release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0
 
 ```text
 release.cotl:6: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
-release.cotl:8: starts: proc.run …; in main; at most 1
-release.cotl:9: prints: out.print …; in main; at most 1
+release.cotl:8: starts: proc.run ["git", "tag", …]; in main; at most 1
+release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
 ```
 
-The arguments that are written in the file are shown as they are, and `…` stands for one that is computed. Read this list before you run a file that someone else wrote, or that an agent wrote.
+What is written in the file is shown as it is, and `…` stands for each part that is computed: here the program is `git`, and the tag is not known before the run. Read this list before you run a file that someone else wrote, or that an agent wrote.
 
 ## A dry run
 

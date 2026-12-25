@@ -70,7 +70,7 @@ release.cotl:3: starts: proc.read ["git", "status", "--porcelain"]; in main; at 
 release.cotl:7: starts: proc.run ["make", "build"]; in main; at most 1
 release.cotl:8: reads: file.glob("public/*.html"); in main; at most 1
 release.cotl:9: writes: file.copy … to=…; in main
-release.cotl:11: prints: out.print …; in main; at most 1
+release.cotl:11: prints: out.print f"copied to {…}"; in main; at most 1
 ```
 
 `cotl run --dry-run` 空跑一遍，不执行任何操作。每次调用都会打印出来，调用的返回值取自 `--assume` 给定的值：

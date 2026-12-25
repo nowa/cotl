@@ -7,10 +7,12 @@
 use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
 
+use crate::effects::Effect;
 use crate::failure::{Failure, FailureCode};
 use crate::head::ActionHead;
 use crate::ops;
 use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits, is_word};
+use crate::shape::Shape;
 use crate::value::{Record, Value};
 
 /// A place and the packs of its host, checked against one another.
@@ -435,9 +437,29 @@ impl Host {
     /// in brackets, in the order of its parameters: those after one that the use left out
     /// have their names.
     pub fn written_use(&self, name: &str, with: &Record, computed: &[String]) -> String {
+        self.use_with(name, with, computed, &[])
+    }
+
+    /// The same of a use with an effect, where of an argument that is computed what the
+    /// text says of it is written, with `…` for each part that is computed:
+    /// `proc.run ["git", "tag", …]`.
+    pub fn use_of(&self, effect: &Effect) -> String {
+        self.use_with(&effect.name, &effect.with, &effect.computed, &effect.shapes)
+    }
+
+    fn use_with(
+        &self,
+        name: &str,
+        with: &Record,
+        computed: &[String],
+        shapes: &[(String, Shape)],
+    ) -> String {
         let one = |out: &mut String, argument: &str| match with.get_str(argument) {
             Some(value) => ops::write(value, out),
-            None => out.push('…'),
+            None => match shapes.iter().find(|(name, _)| name == argument) {
+                Some((_, shape)) => shape.write(out),
+                None => out.push('…'),
+            },
         };
         let mut out = name.to_owned();
         if let Mounted::Here(fact) = self.fact(name) {
