@@ -18,7 +18,7 @@
 
 use super::data::write_plain;
 use super::given::{Given, push};
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::ops;
 use crate::time::{self, Zone};
 use crate::value::{List, Record, Text, Value};
@@ -46,6 +46,14 @@ struct Table {
     below: Vec<(usize, Below)>,
     made: Made,
     depth: u32,
+}
+
+/// An array of tables, by the numbers of its tables: it has one or more, and what stands
+/// below a header of it goes into the last.
+#[derive(Default)]
+struct Array {
+    before: Vec<usize>,
+    last: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -89,8 +97,7 @@ struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
     tables: Vec<Table>,
-    /// The arrays of tables, each with the numbers of its tables: one or more.
-    arrays: Vec<Vec<usize>>,
+    arrays: Vec<Array>,
 }
 
 pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
@@ -235,7 +242,8 @@ impl Reader<'_> {
         self.at += close.len();
         let depth = self.tables[table].depth;
         let held = self.held(table, &last);
-        let twice = |last: &Text| format!("the table `{last}` is declared twice");
+        let twice =
+            |last: &Text| format!("the table `{}` is declared twice", in_short(last.as_str()));
         if !array {
             return match held {
                 Held::Nothing => {
@@ -251,31 +259,50 @@ impl Reader<'_> {
                 Held::Below(Below::Table(_)) => self.fail(start, twice(&last)),
                 Held::Below(Below::Array(_)) => self.fail(
                     start,
-                    format!("`{last}` is an array of tables: `[[…]]` adds one to it"),
+                    format!(
+                        "`{}` is an array of tables: `[[…]]` adds one to it",
+                        in_short(last.as_str())
+                    ),
                 ),
-                Held::Whole => self.fail(start, format!("`{last}` has a value already")),
+                Held::Whole => self.fail(
+                    start,
+                    format!("`{}` has a value already", in_short(last.as_str())),
+                ),
             };
         }
         let array = match held {
             Held::Nothing => {
                 self.deeper(depth, 2, last_at)?;
-                self.arrays.push(Vec::new());
-                let array = self.arrays.len() - 1;
+                let array = self.arrays.len();
                 self.put_below(table, last, Below::Array(array), work)?;
-                array
+                work.count(1)?;
+                let last = self.new_table(Made::Declared, depth + 2);
+                let before = Vec::new();
+                self.arrays.push(Array { before, last });
+                return Ok(last);
             }
             Held::Below(Below::Array(array)) => array,
             Held::Below(Below::Table(_)) => {
-                return self.fail(start, format!("`{last}` is a table, and no array of them"));
+                return self.fail(
+                    start,
+                    format!(
+                        "`{}` is a table, and no array of them",
+                        in_short(last.as_str())
+                    ),
+                );
             }
             Held::Whole => {
-                return self.fail(start, format!("`{last}` has a value already"));
+                return self.fail(
+                    start,
+                    format!("`{}` has a value already", in_short(last.as_str())),
+                );
             }
         };
-        work.list_fits(self.arrays[array].len() + 1)?;
+        work.list_fits(self.arrays[array].before.len() + 2)?;
         work.count(1)?;
         let new = self.new_table(Made::Declared, depth + 2);
-        self.arrays[array].push(new);
+        let array = &mut self.arrays[array];
+        array.before.push(std::mem::replace(&mut array.last, new));
         Ok(new)
     }
 
@@ -296,7 +323,13 @@ impl Reader<'_> {
             return self.fail(self.at, "`=` was expected behind the name");
         }
         if !matches!(self.held(table, &name), Held::Nothing) {
-            return self.fail(at, format!("the name `{name}` stands twice in one table"));
+            return self.fail(
+                at,
+                format!(
+                    "the name `{}` stands twice in one table",
+                    in_short(name.as_str())
+                ),
+            );
         }
         self.at += 1;
         self.space();
@@ -347,7 +380,10 @@ impl Reader<'_> {
                     (Made::Declared, Made::Dotted) => {
                         return self.fail(
                             at,
-                            format!("`{name}` has a header of its own, and dots add nothing to it"),
+                            format!(
+                                "`{}` has a header of its own, and dots add nothing to it",
+                                in_short(name.as_str())
+                            ),
                         );
                     }
                     // Dots have made it theirs: no header declares it from here on.
@@ -356,16 +392,20 @@ impl Reader<'_> {
                 }
                 Ok(below)
             }
-            Held::Below(Below::Array(array)) if by == Made::Above => {
-                Ok(*self.arrays[array].last().unwrap_or(&TOP))
-            }
+            Held::Below(Below::Array(array)) if by == Made::Above => Ok(self.arrays[array].last),
             Held::Below(Below::Array(_)) => self.fail(
                 at,
-                format!("`{name}` is an array of tables, and dots add nothing to it"),
+                format!(
+                    "`{}` is an array of tables, and dots add nothing to it",
+                    in_short(name.as_str())
+                ),
             ),
             Held::Whole => self.fail(
                 at,
-                format!("`{name}` has a value already, and nothing is added to it"),
+                format!(
+                    "`{}` has a value already, and nothing is added to it",
+                    in_short(name.as_str())
+                ),
             ),
         }
     }
@@ -435,8 +475,9 @@ impl Reader<'_> {
             *fields.value_mut(place) = match below {
                 Below::Table(table) => self.whole(table),
                 Below::Array(array) => {
-                    let tables = std::mem::take(&mut self.arrays[array]);
-                    Value::list(tables.into_iter().map(|table| self.whole(table)).collect())
+                    let Array { before, last } = std::mem::take(&mut self.arrays[array]);
+                    let tables = before.into_iter().chain([last]);
+                    Value::list(tables.map(|table| self.whole(table)).collect())
                 }
             };
         }
@@ -652,7 +693,7 @@ impl Reader<'_> {
         };
         let digits = |bytes: &[u8]| bytes.iter().all(u8::is_ascii_digit);
         let read = if matches!(number, "inf" | "nan") {
-            Err(Some(format!("`{word}` is no `num` of cotl")))
+            Err(Not::Held(format!("`{word}` is no `num` of cotl")))
         } else if (bytes.get(4) == Some(&b'-') && digits(&bytes[..4]))
             || (bytes.get(2) == Some(&b':') && digits(&bytes[..2]))
         {
@@ -667,14 +708,13 @@ impl Reader<'_> {
                 }
                 Ok(value)
             }
-            Err(Some(message)) => Err(Stop::Past(start, message)),
-            Err(None) => self.fail(
+            Err(Not::Held(message)) => Err(Stop::Past(start, message)),
+            Err(Not::Toml) => self.fail(
                 start,
-                if word.len() <= WIDTH {
-                    format!("`{word}` is no value of TOML: a text stands in quotes")
-                } else {
-                    "a value was expected: a text stands in quotes".to_owned()
-                },
+                format!(
+                    "`{}` is no value of TOML: a text stands in quotes",
+                    in_short(word)
+                ),
             ),
         }
     }
@@ -707,14 +747,18 @@ fn is_date(bytes: &[u8]) -> bool {
         })
 }
 
-/// What a word is as a value: `Err(None)` where it is none, and a message where it is
-/// one that the language does not hold.
-type Word = Result<Value, Option<String>>;
+/// Why a word gives no value.
+enum Not {
+    /// It is no TOML.
+    Toml,
+    /// It is a value of TOML that the language does not hold, with a message.
+    Held(String),
+}
 
 /// A date, a time or both. With its distance from UTC it is a moment. Without, it is no
 /// moment, since nothing says where in the world it is meant: it is a text, with `T`
 /// between the date and the time, and with its seconds.
-fn moment(word: &str) -> Word {
+fn moment(word: &str) -> Result<Value, Not> {
     let is_moment = |text: &str| time::read(text).is_some();
     let (date, rest) = match word.get(..10) {
         Some(date) if is_date(date.as_bytes()) => (Some(date), &word[10..]),
@@ -725,10 +769,10 @@ fn moment(word: &str) -> Word {
             return if is_moment(&format!("{date}T00:00:00Z")) {
                 Ok(Value::text(date))
             } else {
-                Err(None)
+                Err(Not::Toml)
             };
         }
-        Some(_) => rest.strip_prefix(['T', 't', ' ']).ok_or(None)?,
+        Some(_) => rest.strip_prefix(['T', 't', ' ']).ok_or(Not::Toml)?,
         None => rest,
     };
     let from = time.find(['Z', 'z', '+', '-']).unwrap_or(time.len());
@@ -739,27 +783,28 @@ fn moment(word: &str) -> Word {
     let day = date.unwrap_or("2000-01-01");
     let local = format!("{day}T{time}");
     if !is_moment(&format!("{local}Z")) {
-        return Err(None);
+        return Err(Not::Toml);
     }
     match (date, zone) {
         (Some(_), "") => Ok(Value::text(local)),
         (None, "") => Ok(Value::text(time)),
-        (None, _) => Err(None),
+        (None, _) => Err(Not::Toml),
         (Some(_), zone) => match time::read(&format!("{local}{zone}")) {
             Some(moment) => Ok(Value::Time(moment)),
-            None if is_moment(&format!("2000-01-01T00:00:00{zone}")) => Err(Some(format!(
-                "`{word}` is outside the years 0000 to 9999 in UTC"
+            None if is_moment(&format!("2000-01-01T00:00:00{zone}")) => Err(Not::Held(format!(
+                "`{}` is outside the years 0000 to 9999 in UTC",
+                in_short(word)
             ))),
-            None => Err(None),
+            None => Err(Not::Toml),
         },
     }
 }
 
-fn read_number(word: &str) -> Word {
-    let past = |kind: &str| Some(format!("`{word}` is past the range of {kind}"));
+fn read_number(word: &str) -> Result<Value, Not> {
+    let past = |kind| Not::Held(format!("`{}` is past the range of {kind}", in_short(word)));
     for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
         if let Some(digits) = word.strip_prefix(prefix) {
-            let digits = grouped(digits, radix).ok_or(None)?;
+            let digits = grouped(digits, radix).ok_or(Not::Toml)?;
             return match i64::from_str_radix(&digits, radix) {
                 Ok(int) => Ok(Value::Int(int)),
                 Err(_) => Err(past("an int")),
@@ -777,15 +822,15 @@ fn read_number(word: &str) -> Word {
         None => (number, None),
     };
     if whole.len() > 1 && whole.starts_with('0') {
-        return Err(None);
+        return Err(Not::Toml);
     }
-    let mut digits = format!("{sign}{}", grouped(whole, 10).ok_or(None)?);
+    let mut digits = format!("{sign}{}", grouped(whole, 10).ok_or(Not::Toml)?);
     if part.is_none() && exponent.is_none() {
         return digits.parse().map(Value::Int).map_err(|_| past("an int"));
     }
     if let Some(part) = part {
         digits.push('.');
-        digits.push_str(&grouped(part, 10).ok_or(None)?);
+        digits.push_str(&grouped(part, 10).ok_or(Not::Toml)?);
     }
     if let Some(exponent) = exponent {
         digits.push('e');
@@ -793,9 +838,9 @@ fn read_number(word: &str) -> Word {
             digits.push('-');
         }
         let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-        digits.push_str(&grouped(exponent, 10).ok_or(None)?);
+        digits.push_str(&grouped(exponent, 10).ok_or(Not::Toml)?);
     }
-    let number = digits.parse().map_err(|_| None)?;
+    let number = digits.parse().map_err(|_| Not::Toml)?;
     Value::num(number).ok_or_else(|| past("a num"))
 }
 
@@ -846,8 +891,8 @@ impl Writer<'_> {
         let mut below = Vec::new();
         for (name, field) in record {
             work.count(1)?;
-            if is_below(field, work)? {
-                below.push((name, field));
+            if let Some(tables) = tables_of(field, work)? {
+                below.push((name, tables));
             }
         }
         // The header of a table that holds nothing but tables says nothing that theirs
@@ -873,27 +918,24 @@ impl Writer<'_> {
             }
             self.line(name, field, depth, work)?;
         }
-        for (name, field) in below {
+        for (name, tables) in below {
             let before = self.path.len();
             if before > 0 {
                 self.path.push('.');
             }
             write_name(&mut self.path, name.as_str());
             work.text_fits(self.path.len())?;
-            match field {
-                Value::Record(record) => {
+            match tables {
+                Tables::One(record) => {
                     self.deeper(depth + 1)?;
                     self.table(record, Some(("[", "]")), depth + 1, work)?;
                 }
-                Value::List(list) => {
+                Tables::Array(records) => {
                     self.deeper(depth + 2)?;
-                    for element in list {
-                        if let Value::Record(record) = element {
-                            self.table(record, Some(("[[", "]]")), depth + 2, work)?;
-                        }
+                    for record in records {
+                        self.table(record, Some(("[[", "]]")), depth + 2, work)?;
                     }
                 }
-                _ => {}
             }
             self.path.truncate(before);
         }
@@ -972,7 +1014,10 @@ impl Writer<'_> {
     fn holds_none(&self, name: &Text) -> Box<Failure> {
         self.given.fail(
             FailureCode::NotThere,
-            &format!("`{name}` holds `none`, for which TOML has no value: a field without a value is left out"),
+            &format!(
+                "`{}` holds `none`, for which TOML has no value: a field without a value is left out",
+                in_short(name.as_str())
+            ),
         )
     }
 
@@ -988,22 +1033,31 @@ impl Writer<'_> {
     }
 }
 
-/// Whether a field is written with headers of its own: a record, and a list of records
-/// alone that has one or more.
-fn is_below(field: &Value, work: &mut Work) -> Fallible<bool> {
+/// The tables that are written with headers of their own.
+enum Tables<'v> {
+    One(&'v Record),
+    /// One or more.
+    Array(Vec<&'v Record>),
+}
+
+/// The tables of a field that is written with headers of its own: a record, and a list
+/// of records alone that has one or more. Any other field stands on its line.
+fn tables_of<'v>(field: &'v Value, work: &mut Work) -> Fallible<Option<Tables<'v>>> {
     let list = match field {
-        Value::Record(_) => return Ok(true),
+        Value::Record(record) => return Ok(Some(Tables::One(record))),
         Value::List(list) if !list.is_empty() => list,
-        _ => return Ok(false),
+        _ => return Ok(None),
     };
+    let mut records = Vec::new();
     for element in list {
         // A list may be held many times over, so going through it counts.
         work.count(1)?;
-        if !matches!(element, Value::Record(_)) {
-            return Ok(false);
-        }
+        let Value::Record(record) = element else {
+            return Ok(None);
+        };
+        records.push(record);
     }
-    Ok(true)
+    Ok(Some(Tables::Array(records)))
 }
 
 /// Writes a name: plain where TOML takes it so, and in quotes otherwise.

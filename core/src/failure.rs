@@ -2,6 +2,7 @@
 //! "The language: values" and "steps"), and the work that a value or a run may do before
 //! it fails with `limit` ("The language: limits").
 
+use std::borrow::Cow;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +50,19 @@ pub(crate) fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
         FailureCode::WrongKind
     };
     Failure::new(code, message)
+}
+
+/// The most characters of a word or a name of the data that a message writes.
+const SHORT: usize = 100;
+
+/// A word or a name that the data holds, as a message writes it: whole, or where it is
+/// long its first characters and `…`. A message goes to a terminal, into a log and to an
+/// agent, and what is wrong with a word is seen from how it begins.
+pub(crate) fn in_short(word: &str) -> Cow<'_, str> {
+    match word.char_indices().nth(SHORT) {
+        Some((end, _)) => Cow::Owned(format!("{}…", &word[..end])),
+        None => Cow::Borrowed(word),
+    }
 }
 
 impl FailureCode {

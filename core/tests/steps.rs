@@ -1067,6 +1067,52 @@ fn same(value) = value
     assert_ran(&typed, &[r#"say text="1 x down""#], "done null");
 }
 
+/// A name that is too long for a message is written by how it begins, by whomever it was
+/// given: as the place that a `set` changes, as a field of an argument whose schema has
+/// no more fields, and as an argument of the action that a host begins.
+#[test]
+fn a_long_name_is_written_in_short() {
+    let source = r#"
+action deep(t) {
+  let r = {}
+  set r[t].a = 1
+}
+action more(t) {
+  let r = {}
+  set r[t] += 1
+}
+action closed(t) { put to={(t): 1} }
+"#;
+    let pack = r#"{"pack": "p", "actions": [{"name": "put", "params": {"type": "object",
+        "properties": {"to": {"type": "object", "properties": {"a": {}},
+        "additionalProperties": false}}}}]}"#;
+    let packs = vec![Pack::from_json(pack).expect("the pack")];
+    let place = Place::from_json(r#"{"place": "run", "level": 3, "packs": ["p"]}"#);
+    let host = Host::new(place.expect("the place"), packs).expect("the host");
+    let loaded = load("long.cotl", source, &host, &mut NoFiles).expect("the file");
+    let long = "é".repeat(200_000);
+    let short = format!("`{}…`", "é".repeat(100));
+    let how = |action: &str, args: &[(&str, Value)]| {
+        let mut run = loaded.start(action, record(args)).expect("the action");
+        match run.go(None, &mut Desk::default(), &Ahead(0)) {
+            Needs::Failed(failure) => failure.message.clone(),
+            other => panic!("{action}: {other:?}"),
+        }
+    };
+    let name = [("t", Value::text(&*long))];
+    let no_field = format!("the record has no field {short}");
+    assert_eq!(how("deep", &name), no_field);
+    assert_eq!(how("more", &name), no_field);
+    assert_eq!(
+        how("closed", &name),
+        format!("`to` of `put` has no field {short}")
+    );
+    assert_eq!(
+        how("deep", &[(&long, Value::None)]),
+        format!("`deep` has no parameter {short}")
+    );
+}
+
 #[test]
 fn the_units_of_steps() {
     // One for each step begun, each test of a `while` and each element gone through,

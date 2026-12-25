@@ -40,7 +40,11 @@ pub(super) fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
             time::write(*moment, zone, out);
             out.push('"');
         }
-        _ => out.push_str("null"),
+        Value::None => out.push_str("null"),
+        Value::Text(text) => write_text(out, text.as_str()),
+        Value::List(_) | Value::Record(_) => {
+            unreachable!("a list and a record are written by what they hold")
+        }
     }
 }
 

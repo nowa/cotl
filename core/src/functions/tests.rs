@@ -3487,6 +3487,8 @@ fn what_is_no_toml_is_told_with_its_place() {
             "a.b = 1\n[a]",
             "the text is no TOML: the table `a` is declared twice (line 2, column 1)",
         ),
+        ("a = nan", "`nan` is no `num` of cotl (line 1, column 5)"),
+        ("a = +inf", "`+inf` is no `num` of cotl (line 1, column 5)"),
         ("a = -inf", "`-inf` is no `num` of cotl (line 1, column 5)"),
         (
             "a = 9223372036854775808",
@@ -3645,6 +3647,173 @@ fn toml_is_written() {
         );
     }
     assert_eq!(gives("toml.text", &["[1]"]), "wrong_kind");
+}
+
+/// What was written as TOML or as CSV is read as what it was: values of each kind that
+/// the format has, inside one another, with names and texts of any characters.
+#[test]
+fn what_is_written_is_read_again() {
+    let odd = [
+        "",
+        " ",
+        "a",
+        "a b",
+        "a.b",
+        "\"",
+        "''",
+        "\\",
+        ",",
+        ";",
+        "\n",
+        "\r",
+        "\r\n",
+        "a\nb",
+        "\t",
+        "#",
+        "=",
+        "[x]",
+        "\u{feff}",
+        "\u{0}",
+        "\u{1b}[31m",
+        "\u{7f}",
+        "é",
+        "名",
+        "😀",
+        "true",
+        "1",
+    ];
+    let record = |fields: Vec<(&str, Value)>| {
+        let mut record = Record::default();
+        for (name, value) in fields {
+            record.set(name.into(), value);
+        }
+        Value::Record(record)
+    };
+    let plain = |text: &str| {
+        vec![
+            Value::text(text),
+            Value::bool(true),
+            Value::Int(i64::MIN),
+            Value::Int(i64::MAX),
+            Value::num(-0.5).unwrap(),
+            Value::num(1e300).unwrap(),
+            Value::num(5e-324).unwrap(),
+            Value::Time(Time(1_500_000)),
+            Value::list(Vec::new()),
+            record(Vec::new()),
+        ]
+    };
+    for text in odd {
+        for value in plain(text) {
+            let list = Value::list(vec![value.clone(), Value::list(vec![value.clone()])]);
+            let table = record(vec![(text, value.clone()), ("b", list.clone())]);
+            let tables = Value::list(vec![table.clone(), record(Vec::new()), table.clone()]);
+            let whole = record(vec![
+                ("a", value),
+                (text, table.clone()),
+                ("list", list),
+                ("tables", tables.clone()),
+                ("z", record(vec![("below", table), ("tables", tables)])),
+            ]);
+            let written = call("toml.text", std::slice::from_ref(&whole)).expect("TOML");
+            let read = call("toml.parse", std::slice::from_ref(&written)).expect("TOML again");
+            assert!(read.equals(&whole), "{written:?}");
+        }
+        for (other, sep) in odd.iter().flat_map(|other| [(other, ","), (other, ";")]) {
+            let rows = Value::list(vec![
+                Value::list([text, other].map(Value::text).to_vec()),
+                Value::list([other, text, other].map(Value::text).to_vec()),
+            ]);
+            let written = call("csv.text", &[rows.clone(), Value::None, Value::text(sep)]);
+            let read = call("csv.rows", &[written.expect("CSV"), Value::text(sep)]);
+            assert!(read.expect("CSV again").equals(&rows), "{rows:?} {sep}");
+        }
+    }
+}
+
+/// A message writes of a long word of the data how it begins, and not all of it: the
+/// count is of characters, so no character is cut in two.
+#[test]
+fn a_message_writes_a_long_word_in_short() {
+    let long = "é".repeat(200_000);
+    let digits = "9".repeat(200_000);
+    let bare = "x".repeat(200_000);
+    let text = |text: String| [Value::text(text)];
+    let mut record = Record::default();
+    record.set(long.as_str().into(), Value::None);
+    let record = Value::Record(record);
+    let rows = |fields: &str| value(&format!("[{{{fields}}}]"));
+    let names = Value::list(vec![Value::text(&*long); 2]);
+    for failed in [
+        call("csv.parse", &text(format!("{long},{long}\n1,2\n"))),
+        call(
+            "csv.text",
+            &[rows(r#""a": 1"#), Value::list(vec![Value::text(&*long)])],
+        ),
+        call("csv.text", &[rows(r#""a": 1"#), names]),
+        call("toml.text", std::slice::from_ref(&record)),
+        call("toml.parse", &text(format!("a = {bare}"))),
+        call("toml.parse", &text(format!("'{long}' = 1\n'{long}' = 2"))),
+        call("toml.parse", &text(format!("['{long}']\n['{long}']"))),
+        call("toml.parse", &text(format!("['{long}']\n[['{long}']]"))),
+        call("toml.parse", &text(format!("[['{long}']]\n['{long}']"))),
+        call("toml.parse", &text(format!("'{long}' = 1\n['{long}']"))),
+        call("toml.parse", &text(format!("'{long}' = 1\n[['{long}']]"))),
+        call("toml.parse", &text(format!("'{long}' = 1\n['{long}'.a]"))),
+        call(
+            "toml.parse",
+            &text(format!("[a.'{long}']\n[a]\n'{long}'.b = 1")),
+        ),
+        call(
+            "toml.parse",
+            &text(format!("[[a.'{long}']]\n[a]\n'{long}'.b = 1")),
+        ),
+        call("shell.calls", &text(format!("a \"$(b)\"{long}"))),
+        call("shell.calls", &text(format!("a{bare}=1 b"))),
+        crate::ops::index(
+            &record,
+            &Value::text(format!("{long}x")),
+            &Ahead(0),
+            &mut free(),
+        ),
+    ] {
+        let failure = failed.expect_err("a failure");
+        assert!(
+            failure.message.len() < 1000,
+            "{} bytes",
+            failure.message.len()
+        );
+        assert!(failure.message.contains('…'), "{}", failure.message);
+    }
+    let twice = call("toml.parse", &text(format!("'{long}' = 1\n'{long}' = 2"))).unwrap_err();
+    assert_eq!(
+        twice.message,
+        format!(
+            "`toml.parse`: the text is no TOML: the name `{}…` stands twice in one table (line 2, column 1)",
+            "é".repeat(100)
+        )
+    );
+    for number in [
+        digits.clone(),
+        format!("1e{digits}"),
+        format!("0x{digits}"),
+        format!("9999-12-31T23:59:59.{digits}-01:00"),
+    ] {
+        let failure = call("toml.parse", &text(format!("a = {number}"))).unwrap_err();
+        assert!(
+            failure.message.len() < 1000,
+            "{} bytes",
+            failure.message.len()
+        );
+    }
+    // One that is as long as a message takes is written whole.
+    let whole = "x".repeat(100);
+    let failure = call("toml.parse", &text(format!("a = {whole}"))).unwrap_err();
+    assert!(
+        failure.message.contains(&format!("`{whole}`")),
+        "{}",
+        failure.message
+    );
 }
 
 #[test]

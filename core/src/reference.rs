@@ -8,7 +8,7 @@
 pub(crate) mod steps;
 
 use crate::engine::{Engine, Files, Flow, Gave, Program};
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::fits;
 use crate::form::{
     At, BlockAt, Body, FieldKey, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
@@ -258,7 +258,7 @@ impl Reference<'_> {
                 .all(|param| param.name.as_str() != arg.as_str())
         });
         if let Some((arg, _)) = unknown {
-            let why = format!("`{name}` has no parameter `{}`", arg.as_str());
+            let why = format!("`{name}` has no parameter `{}`", in_short(arg.as_str()));
             return Err(fits::bad_arguments(why));
         }
         // What a host hands over is held to the sizes of values, and counts as what

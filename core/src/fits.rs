@@ -3,7 +3,7 @@
 //! The arguments of an action are checked when the file is read where they are
 //! written, and here where they are computed. What does not fit is `bad_arguments`.
 
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::names::taken;
 use crate::pack::{Kinds, Limits, Schema};
 use crate::time;
@@ -104,7 +104,9 @@ pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, what: &str) -> Op
                     return Some(why);
                 }
             }
-            None if schema.closed => return Some(format!("{what} has no field `{name}`")),
+            None if schema.closed => {
+                return Some(format!("{what} has no field `{}`", in_short(name)));
+            }
             None => {}
         }
     }

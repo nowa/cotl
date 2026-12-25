@@ -12,7 +12,7 @@
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::time::{self, Ahead, Zone};
 use crate::value::{Duration, List, Record, RecordIter, Time, Value};
 
@@ -72,7 +72,7 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
             Some(value) => Ok(value.clone()),
             None => Err(not_there(format!(
                 "the record has no field `{}`",
-                name.as_str()
+                in_short(name.as_str())
             ))),
         },
         (Value::List(list), Value::Int(at)) => {
@@ -540,7 +540,7 @@ pub fn put(
                     if !deeper.is_empty() || add {
                         return Err(not_there(format!(
                             "the record has no field `{}`",
-                            name.as_str()
+                            in_short(name.as_str())
                         )));
                     }
                     work.list_fits(record.len() + 1)?;
