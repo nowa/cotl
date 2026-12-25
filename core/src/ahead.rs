@@ -680,6 +680,31 @@ pub(crate) fn look<'h>(
     (found, gives)
 }
 
+/// The kinds that the `let`s, the functions and the actions of a file may give, each by
+/// its number in the form.
+pub(crate) struct GivenKinds {
+    pub(crate) lets: Vec<KindSet>,
+    pub(crate) functions: Vec<KindSet>,
+    pub(crate) actions: Vec<KindSet>,
+}
+
+/// What the last of the files gives, worked out as when the files were loaded: each file
+/// stands after those that it uses.
+pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
+    let mut gives: Vec<Gives<'_>> = Vec::with_capacity(forms.len());
+    for (at, form) in forms.iter().enumerate() {
+        let (_, own) = look(form, host, &forms[..at], &gives, Vec::new());
+        gives.push(own);
+    }
+    let own = gives.pop().unwrap_or_default();
+    let kinds = |said: Vec<Said<'_>>| said.into_iter().map(|said| said.kinds).collect();
+    GivenKinds {
+        lets: kinds(own.lets),
+        functions: kinds(own.functions),
+        actions: kinds(own.actions),
+    }
+}
+
 /// The kinds that each value of a file may have, with the word of no pack taken and
 /// nothing known of the files that it uses: a value of any other kind is a fault of this
 /// part, whatever a host gives. The reference holds what it computes against them where

@@ -28,7 +28,7 @@ use args::{Failed, Word, Words};
 
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
-    Limits, Pack, Place, Record, SaidPlace, Value, Work,
+    Limits, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace, Value, Work,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -131,12 +131,18 @@ where the action would end as done, and where the rule would be set off.",
         "describe",
         "cotl describe [--json] [function [NAME]]
 cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
-cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…",
+cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
+cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
         "describe prints the version of the language and its functions, or one of them;
 describe place prints a place and what it mounts. The places are run and serve, and
 with --place and --pack it is the place that check reads at with the same options.
 describe fact, describe action and describe event print one entry of a place by its
-name, or every one of the kind, of run where no option names another place.",
+name, or every one of the kind, of run where no option names another place. With any
+other first word, describe prints what each file gives to a file that uses it: its
+actions, its functions and its lets, each with the line of its name, its parameters,
+the kinds of value that it may give and the comment above it. A name that begins with
+_ is not among them. Nothing of a file runs, its examples neither. A file whose name is
+one of the five words is written ./place.",
     ),
     (
         "guide",
@@ -1230,6 +1236,37 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     Ok(ExitCode::from(out.status(u8::from(errors > 0))))
 }
 
+/// A file with the host that it was read with: that of its own place, where its first
+/// line says one, and the one that the options tell of otherwise.
+fn loaded_at(
+    file: &str,
+    source: &str,
+    told: &Told,
+    of_told: &Host,
+) -> Result<(Loaded, Host), Vec<Finding>> {
+    let own = host_said(file, source, told).map_err(|finding| vec![*finding])?;
+    let host = own.unwrap_or_else(|| of_told.clone());
+    let known = Disk::known_as(Path::new(file));
+    let loaded = cotl_core::load(&known, source, &host, &mut Disk)?;
+    Ok((loaded, host))
+}
+
+/// Prints the errors of a file that has no list, which stand in its place, and counts
+/// them.
+fn list_errors(out: &mut Printed, file: &str, findings: &[Finding], json: bool) -> usize {
+    let mut errors = 0;
+    for finding in findings.iter().filter(|finding| finding.is_error()) {
+        errors += 1;
+        let line = if json {
+            finding.to_json(file)
+        } else {
+            shown(file, finding)
+        };
+        out.line(&line);
+    }
+    errors
+}
+
 /// `cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`: lists
 /// each use of a name that has an effect, and uses nothing.
 fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
@@ -1263,26 +1300,10 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
     let mut status = 0;
     for (file, source) in files.iter().copied().zip(&sources) {
         let known = Disk::known_as(Path::new(file));
-        // The file's own place, where its first line says one.
-        let own = host_said(file, source, &told).map_err(|finding| vec![*finding]);
-        let loaded = own.and_then(|own| {
-            let host = own.unwrap_or_else(|| of_told.clone());
-            let loaded = cotl_core::load(&known, source, &host, &mut Disk)?;
-            Ok((loaded, host))
-        });
-        let (loaded, host) = match loaded {
+        let (loaded, host) = match loaded_at(file, source, &told, &of_told) {
             Ok(loaded) => loaded,
             Err(findings) => {
-                // A file with an error has no list: its findings stand in its place.
-                for finding in findings.iter().filter(|finding| finding.is_error()) {
-                    errors += 1;
-                    let line = if json {
-                        finding.to_json(file)
-                    } else {
-                        shown(file, finding)
-                    };
-                    out.line(&line);
-                }
+                errors += list_errors(&mut out, file, &findings, json);
                 status = USE;
                 continue;
             }
@@ -1667,41 +1688,42 @@ fn event_of(written: &str) -> Result<Record, Failed> {
     }
 }
 
+/// The first words of `cotl describe` that name no file.
+const DESCRIBED: [&str; 5] = ["function", "place", "fact", "action", "event"];
+
 /// Where the text of a place says what is not of the place.
 const OF_LANGUAGE: &str = "    beside these: the steps of the language, as `wait 5s`, `retry`, `each` and `defer`, and its functions: see `cotl guide language`";
 
 /// `cotl describe [--json] [function [NAME]]`,
-/// `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`, and
-/// `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`
+/// `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`,
+/// `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`, and
+/// `cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`
 fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
-    let mut json = false;
+    let mut reading = Reading::new(asked);
     let mut named = Vec::new();
-    let (mut place, mut packs) = (None, Vec::new());
     let mut words = Words::new("describe", arguments);
     while let Some(word) = words.word()? {
         match word {
             Word::Option("--help", _) => return help(Some("describe")),
-            Word::Option("--json", behind) => {
-                words.alone("--json", behind)?;
-                json = true;
-                asked.set(true);
+            Word::Option(name, behind) => {
+                if !reading.takes(&mut words, name, behind)? {
+                    return Err(words.no_option(name));
+                }
             }
-            Word::Option("--place", behind) => {
-                let takes = "the file of a place, or `run` or `serve`";
-                place = Some(words.once("--place", behind, takes)?);
-            }
-            Word::Option("--pack", behind) => {
-                packs.push(
-                    words
-                        .value("--pack", behind, "the file of a pack")?
-                        .to_owned(),
-                );
-            }
-            Word::Option(name, _) => return Err(words.no_option(name)),
             Word::Input => return Err(words.no_input()),
             Word::Plain(word) => named.push(word),
         }
     }
+    // Five words say what is described, and any other first word is a file.
+    if named.first().is_some_and(|word| !DESCRIBED.contains(word)) {
+        return describe_files(&named, &reading);
+    }
+    if reading.lines.is_some() {
+        return Err(words.wrong("--lines says how a file is read, and no file is named"));
+    }
+    let json = reading.json.get();
+    let packs = reading.packs;
+    let mut place = reading.place.as_deref();
     let kind = match named.first() {
         Some(&"fact") => Some(Entry::Fact),
         Some(&"action") => Some(Entry::Action),
@@ -1757,7 +1779,7 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
     }
     if place.is_some() || !packs.is_empty() {
         return Err(words.wrong(
-            "--place and --pack name a place, and go with `place`, `fact`, `action` or `event`",
+            "--place and --pack name a place, and go with `place`, `fact`, `action`, `event` or a file",
         ));
     }
     let (version, functions): (bool, Vec<&Function>) = match named.as_slice() {
@@ -1777,12 +1799,7 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
                 )));
             }
         },
-        ["function", ..] => return Err(words.wrong("one function at a time")),
-        [other, ..] => {
-            return Err(words.wrong(format!(
-                "describes `function`, `place`, `fact`, `action` or `event`, and `{other}` is none of them"
-            )));
-        }
+        _ => return Err(words.wrong("one function at a time")),
     };
     let mut lines = Vec::new();
     if version && json {
@@ -1804,6 +1821,112 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
         lines.push(format!("{{\"kind\": \"summary\", \"functions\": {count}}}"));
     }
     printed(lines)
+}
+
+/// What each file gives to a file that uses it. Nothing of a file is computed.
+fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Failed> {
+    let json = reading.json.get();
+    let of_told = reading.host()?;
+    let told = reading.told();
+    // A word that was meant as one of the five is no file, as a rule.
+    let sources = sources_of(files).map_err(|failed| match failed {
+        Failed::Other(message) if !Path::new(files[0]).exists() => {
+            let near = cotl_core::nearest(files[0], DESCRIBED.into_iter());
+            match near.first() {
+                Some(near) => Failed::Other(format!("{message}\n    nearest: {near}")),
+                None => Failed::Other(message),
+            }
+        }
+        failed => failed,
+    })?;
+    let mut out = Printed::new("describe");
+    let mut counts = [0usize; 3];
+    let (mut errors, mut status, mut first) = (0usize, 0, true);
+    for (file, source) in files.iter().copied().zip(&sources) {
+        let (loaded, host) = match loaded_at(file, source, &told, &of_told) {
+            Ok(loaded) => loaded,
+            Err(findings) => {
+                errors += list_errors(&mut out, file, &findings, json);
+                status = USE;
+                continue;
+            }
+        };
+        let names = loaded.public(source, &host);
+        if names.is_empty() && !json {
+            out.line(&format!(
+                "{file}: no action, no function and no `let` that another file may use"
+            ));
+        }
+        for name in &names {
+            counts[name.kind as usize] += 1;
+            if json {
+                out.line(&public_json(file, name));
+                continue;
+            }
+            // An empty line stands between two names.
+            if !std::mem::take(&mut first) {
+                out.line("");
+            }
+            let gives = match name.gives() {
+                Some(gives) if gives != "none" => format!(" gives {gives}"),
+                _ => String::new(),
+            };
+            out.line(&format!("{file}:{}: {}{gives}", name.line, name.head()));
+            for line in &name.description {
+                out.line(format!("    {line}").trim_end());
+            }
+        }
+    }
+    if json {
+        let [actions, functions, lets] = counts;
+        out.line(&format!(
+            "{{\"kind\": \"summary\", \"files\": {}, \"actions\": {actions}, \"functions\": {functions}, \"lets\": {lets}, \"errors\": {errors}}}",
+            files.len()
+        ));
+    }
+    Ok(ExitCode::from(out.status(status)))
+}
+
+/// A public name of a file as one line of JSON.
+fn public_json(file: &str, name: &PublicName) -> String {
+    let text = |text: &str| as_json(&Value::text(text));
+    let mut line = format!(
+        "{{\"kind\": \"{}\", \"file\": {}, \"line\": {}, \"name\": {}",
+        name.kind.as_str(),
+        text(file),
+        name.line,
+        text(&name.name)
+    );
+    if name.kind != PublicKind::Let {
+        let params: Vec<String> = name
+            .params
+            .iter()
+            .map(|param| {
+                let mut written = format!(
+                    "{{\"name\": {}, \"optional\": {}",
+                    text(&param.name),
+                    param.default.is_some()
+                );
+                if let Some(kind) = &param.kind {
+                    let _ = write!(written, ", \"type\": {}", text(&kind.written()));
+                }
+                if let Some(default) = &param.default {
+                    let _ = write!(written, ", \"default\": {}", text(default));
+                }
+                written + "}"
+            })
+            .collect();
+        let _ = write!(line, ", \"params\": [{}]", params.join(", "));
+    }
+    if let Some(gives) = name.gives() {
+        let _ = write!(line, ", \"gives\": {}", text(&gives));
+    }
+    let _ = write!(
+        line,
+        ", \"description\": {}}}",
+        text(&name.description.join("\n"))
+    );
+    line
 }
 
 /// The entries of one kind of a place, or the one of a name.

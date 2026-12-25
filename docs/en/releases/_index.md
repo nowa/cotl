@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.25
+
+25 December 2026.
+
+### New in the tool
+
+- **`cotl describe FILE`** lists what a file gives to a file that uses it: its actions, functions and `let`s, with their parameters, what each may give, and the comment above it. Nothing of the file runs. `--json` prints the same for a program.
+
 ## 0.1.0-alpha.24
 
 25 December 2026.

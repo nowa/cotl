@@ -41,6 +41,7 @@ pub mod ops;
 mod pack;
 mod parse;
 mod pattern;
+mod public;
 #[doc(hidden)]
 pub mod ready;
 mod reference;
@@ -74,6 +75,7 @@ pub use pack::{
     Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, Pack, Place, Schema,
 };
 pub use pattern::{Pattern, PatternError};
+pub use public::{PublicKind, PublicName, PublicParam};
 pub use reference::Facts;
 pub use reference::steps::Waiting;
 pub use rules::{MODE_WITHOUT_NUMBER, Mode, RuleHead, Watched, answer_of};
@@ -478,6 +480,15 @@ impl Loaded {
         // After the `let`s stand the values of the examples, whose names have a space.
         let lets = self.main().lets.iter().map(|(name, _)| &**name);
         lets.filter(|name| !name.contains(' '))
+    }
+
+    /// The public names of the file, in the order of the text: the actions, the functions
+    /// and the `let`s that another file may name behind its `use`, each with its head,
+    /// the comment above it and the kinds of value that it may give. `source` is the text
+    /// that was loaded. It is read again and nothing is computed: a tool that shows a
+    /// file asks for it, and a host that runs one has [`Loaded::heads`].
+    pub fn public(&self, source: &str, host: &Host) -> Vec<PublicName> {
+        public::of(self.files(), source, host)
     }
 
     /// The kept values of the file and of the files that it uses, each with the name

@@ -149,6 +149,9 @@ action serve(port: int = 8000) {
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
 | `d.get(k, 0)`、`d.items()` | `d[k] ?? 0`、`entries(d)` |
 | `for line in open(p):` | `for line in file.lines(p) { … }` |
+| `csv.DictReader(f)`、`csv.reader(f)` | `csv.parse(file.read(p))`、`csv.rows(file.read(p))`，每个字段都是文本；以制表符分隔时写 `csv.parse(file.read(p), sep="\t")` |
+| `csv.DictWriter(f, names)` 及其写入的各行 | `file.write p text=csv.text(xs, columns=["a", "b"])` |
+| `tomllib.load(f)` | `toml.parse(file.read(p))` |
 | `ThreadPoolExecutor(4).map(fn, xs)` | `_work x each x in xs parallel 4 as results` |
 | `[f(x) for x in xs if cond]` | `[f(x) for x in xs where cond]` |
 | `os.environ.get("K", "d")` | `env("K") ?? "d"` |

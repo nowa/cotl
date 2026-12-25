@@ -63,9 +63,7 @@ cotl fmt [--check] -
 cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 ```
 
-静态列出文件中每个公开动作与每条规则可能触达的全部外部副作用（`starts`、`writes`、`reads`、`removes`、`prints` 等），附带源码字面参数、单轮最大调用次数（`at most N`）及 `deferred` 标记。
-
-针对文件导出的每个公开动作及每条规则，汇总列出其可能触发的所有带 `effect` 标签的外部调用（以 `_` 开头的私有动作在被公开动作或规则调用时一并追踪展开）。
+列出文件中每个公开动作和每条规则可能产生的外部影响（`starts`、`writes`、`reads`、`removes`、`prints` 等），不运行任何内容。每一项附带源码中写明的参数；能从源码判断时，还会给出一次运行中的最多调用次数（`at most N`）；写在 `defer` 中的调用标有 `deferred`。以 `_` 开头的私有动作，在被公开动作或规则调用时一并列出。
 
 退出码：正常返回 `0`；文件含错误时返回 `2`，并在原列表位置输出错误诊断项。
 
@@ -76,17 +74,55 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
          [--event JSON] [--assume NAME=VALUE]… FILE:LINE
 ```
 
-针对指定行上的单个动作或规则进行零副作用沙箱推演，完整打印规则是否触发、`when` 条件读取了哪些事实、将依次发起哪些调用、更新了哪些 `keep` 变量以及最终返回值或错误。
+用给定的事件、事实和动作返回值，推演指定行上的规则或动作，不执行任何外部动作。依次打印：规则是否触发、条件的求值结果及读取了哪些事实、将发出的每次调用、将更新的 `keep` 持久值，以及最终返回值或失败原因。
 
-基于给定的模拟事件与模拟事实/动作返回值，对指定行号处的规则或动作执行干跑推演，依次打印：规则是否触发、条件求值结果及实际读取的事实明细、将发出的每次外部动作调用，以及最终返回值或失败原因。`--assume` 中的 `VALUE` 按 cotl 源码字面量语法书写（文本要带引号），同一个 `NAME` 只能给一次：若 `NAME` 匹配目标动作的形参名则作为调用入参；`NAME` 为 `event_name` 时，指定由哪个事件触发规则，省略时取规则头中的第一个事件名，指定规则没有监听的事件名则按用法错误处理；其他情况视为某个宿主事实或外部动作的模拟返回值（对带参事实设定的模拟值对任意调用入参均生效）。
+`--assume` 中的 `VALUE` 按 cotl 源码字面量语法书写（文本要带引号），同一个 `NAME` 只能给一次：若 `NAME` 匹配目标动作的形参名则作为调用入参；`NAME` 为 `event_name` 时，指定由哪个事件触发规则，省略时取规则头中的第一个事件名，指定规则没有监听的事件名则按用法错误处理；其他情况视为某个宿主事实或外部动作的模拟返回值（对带参事实设定的模拟值对任意调用入参均生效）。
 
 退出码：推演规则时：触发返回 `0`，未触发返回 `1`（无论触发后步骤最终成败）；推演动作时：正常完成返回 `0`，运行失败返回 `1`；文件含静态错误或指定行既无规则也无动作时返回 `2`。
 
-### `cotl describe`、`cotl guide`、`cotl lsp`
+### `cotl describe`
 
-- `cotl describe [--json] [function [NAME]]`：打印语言版本与全部内置函数，指定 `NAME` 时只打印这一个函数。
-- `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`：打印一个挂载点（`run` 或 `serve`）及其挂载的全部内容。`--place` 与 `--pack` 的含义与 `cotl check` 的同名选项相同。
-- `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`：打印挂载点中的一个条目，省略 `NAME` 时打印该类的全部条目。不带选项时查看的是 `run`。
+```text
+cotl describe [--json] [function [NAME]]
+cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
+cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+```
+
+- **语言。** 打印语言版本与全部内置函数，指定 `NAME` 时只打印这一个函数。
+- **挂载点。** 打印一个挂载点（`run` 或 `serve`）及其挂载的全部内容。`--place` 与 `--pack` 的含义与 `cotl check` 的同名选项相同。
+- **挂载点中的条目。** 打印挂载点中的一个条目，省略 `NAME` 时打印该类的全部条目。不带选项时查看的是 `run`。
+- **文件。** 打印一个文件可供其他文件引用的内容，说明如下。
+
+**`cotl describe FILE`** 按源码顺序列出一个文件中可以被其他文件通过 `use` 引用的名称：动作、函数和 `let`，以 `_` 开头的除外。规则和 `keep` 持久值不能被引用，从其他文件引用来的名称也不属于这个文件，因此都不列出。每个名称会打印所在行、源码中的声明（含各参数的类型）、可以从源码判断出的返回值类型，以及紧邻其上方的注释。文件按自身的挂载点读取，与 `cotl check` 相同，但不计算其中的 `example`：不求值，不执行动作，也不读取任何事实。首个词为 `function`、`place`、`fact`、`action`、`event` 时，描述的是对应的内容；首个词为其他内容时一律视为文件。文件名恰好是这五个词之一时，写作 `./place`。
+
+例如，文件 `lib/version.cotl` 的内容为：
+
+```cotl
+# The parts of a version: "v1.2.3" gives [1, 2, 3].
+fn parts(tag: text) = [int(part) for part in split(slice(tag, 1), ".")]
+
+# Tags the commit and sends the tag.
+action publish(tag: text, remote: text = "origin") {
+  proc.run ["git", "tag", tag]
+  proc.run ["git", "push", remote, tag]
+}
+```
+
+`cotl describe lib/version.cotl` 会打印：
+
+```text
+lib/version.cotl:2: fn parts(tag: text) gives list
+    The parts of a version: "v1.2.3" gives [1, 2, 3].
+
+lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
+    Tags the commit and sends the tag.
+```
+
+退出码：正常返回 `0`；查无此名，或文件含有错误时返回 `2`，后者在原列表位置输出错误诊断项。
+
+### `cotl guide` 与 `cotl lsp`
+
 - `cotl guide [language | run | serve | moving]`：在终端直接输出内置 Markdown 指南。
 - `cotl lsp [--stdio]`：通过标准输入输出启动 Language Server Protocol 服务。
 
@@ -112,14 +148,16 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
 |---|---|---|
 | `cotl` | `describe`（首行） | `version`（工具版本号）、`language`（语言版本号） |
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
+| `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
 | `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
 | `effect` | `effects` | `file`、`line`、`in`（单行格式化的规则头部或所属动作名）、`name`、`effect`、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code` 与 `message` |
 | `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
+| `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（因含错误而没有列表的文件的错误数）；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（因含错误而没有列表的文件的错误数）；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ## 退出状态码

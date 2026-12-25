@@ -63,9 +63,7 @@ Rewrites files into the one canonical indentation and spacing layout. `--check` 
 cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 ```
 
-Prints every external effect (`starts`, `writes`, `reads`, `removes`, `prints`, etc.) reachable from each public action and rule, with written literal arguments, maximum call multiplicity (`at most N`), and `deferred` status.
-
-Lists, for each action that a file gives, each use of a name that has an effect. An action whose name begins with `_` is listed where one of those reaches it.
+Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. Nothing runs.
 
 Exit status: 0; 2 where a file has an error, whose findings stand in the place of its list.
 
@@ -76,17 +74,55 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
          [--event JSON] [--assume NAME=VALUE]… FILE:LINE
 ```
 
-Works out the single action or rule starting on `LINE` without executing external actions, printing rule trigger status, read facts, call sequence, updated `keep` bindings, and return value or failure.
+Works out the rule or the action that stands on that line, with the facts and what the actions give as assumed, and carries out no action. It prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, the kept values it would set, and what it would give or how it would fail.
 
-Works out the rule or the action that stands on that line, with the facts and what the actions give as assumed, and prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, and what it would give or how it would fail. The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; `event_name` gives the event that sets a rule off, which is the first that the rule names where it is not given, and one that the rule does not name is a wrong use; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments.
+The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; `event_name` gives the event that sets a rule off, which is the first that the rule names where it is not given, and one that the rule does not name is a wrong use; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments.
 
 Exit status: For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, and for a line on which neither stands.
 
-### `cotl describe`, `cotl guide`, `cotl lsp`
+### `cotl describe`
 
-- `cotl describe [--json] [function [NAME]]`: prints the version of the language and its functions, or one of them.
-- `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`: prints a place, `run` or `serve`, and what it mounts. With `--place` and `--pack` it is the place that `cotl check` reads at with the same options.
-- `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`: prints one entry of a place, or every one of the kind where no name is given. Without an option it is the place `run`.
+```text
+cotl describe [--json] [function [NAME]]
+cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
+cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+```
+
+- **The language.** Prints the version of the language and its functions, or one of them.
+- **A place.** Prints a place, `run` or `serve`, and what it mounts. With `--place` and `--pack` it is the place that `cotl check` reads at with the same options.
+- **An entry of a place.** Prints one entry of a place, or every one of the kind where no name is given. Without an option it is the place `run`.
+- **A file.** Prints what a file gives to a file that uses it, as follows.
+
+**`cotl describe FILE`** lists the names of a file that another file may write behind its `use`: its actions, its functions and its `let`s, in the order of the text, without those that begin with `_`. A rule and a kept value have no such name, and a name that the file takes from another is not its own, so none of these is listed. For each it prints the line of the name, the head as the file writes it with the type of each parameter, the kinds of value that it may give where the text says them, and the comment directly above it. The file is read at its place, as `cotl check` reads it, but its examples are not computed: nothing of the file runs, neither a value nor an action, and no fact is read. The words `function`, `place`, `fact`, `action` and `event` say what else is described. Any other first word is a file, and a file whose name is one of the five is written `./place`.
+
+For a file `lib/version.cotl` that holds
+
+```cotl
+# The parts of a version: "v1.2.3" gives [1, 2, 3].
+fn parts(tag: text) = [int(part) for part in split(slice(tag, 1), ".")]
+
+# Tags the commit and sends the tag.
+action publish(tag: text, remote: text = "origin") {
+  proc.run ["git", "tag", tag]
+  proc.run ["git", "push", remote, tag]
+}
+```
+
+`cotl describe lib/version.cotl` prints:
+
+```text
+lib/version.cotl:2: fn parts(tag: text) gives list
+    The parts of a version: "v1.2.3" gives [1, 2, 3].
+
+lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
+    Tags the commit and sends the tag.
+```
+
+Exit status: 0; 2 where nothing has the name that is asked for, and where a file has an error, whose findings stand in the place of its list.
+
+### `cotl guide` and `cotl lsp`
+
 - `cotl guide [language | run | serve | moving]`: prints the embedded Markdown guides.
 - `cotl lsp [--stdio]`: starts the Language Server Protocol server on stdin/stdout.
 
@@ -112,14 +148,16 @@ Each line is an object with `kind`:
 |---|---|---|
 | `cotl` | `describe`, first | `version`, that of the tool, and `language`, the version of the language |
 | `function` | `describe function` | `name`, `params`, `gives`, `description` |
+| `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it |
 | `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
 | `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `with`, the arguments that are written, `computed`, the names of those that are not, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
 | `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
 | `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
 | `gives` | `try` | `value`, what the run would give |
+| `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
 | `failure` | `try` | `code`, `message`, and `file` and `line` where the failure has a place: how the run would fail |
-| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; for `describe`, `functions`, and of a place `facts`, `actions` and `events`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
+| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `lets` and `errors`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
 | `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
 
 ## Exit statuses

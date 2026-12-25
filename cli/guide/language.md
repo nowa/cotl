@@ -426,6 +426,8 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   folder of the file, and may lead above it with `..`. A name of the other file that begins
   with `_` is not taken. The other file is read with its examples: an error in it, and an
   example of it that does not hold, is an error of the file that uses it.
+  `cotl describe FILE` lists what a file gives, each name with its parameters and the
+  comment above it, and runs nothing.
 - A `fn` gives a value and changes nothing. After `=` it is one value. With a block it is the
   steps that only compute: `let`, `set` of its own names, `if`, `for`, `while`, `break`,
   `continue`, `return` and `fail`. It uses no action and waits for nothing. What does one of
