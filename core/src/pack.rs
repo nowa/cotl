@@ -381,6 +381,22 @@ impl Schema {
         }
     }
 
+    /// Whether every value of these kinds fits it.
+    pub(crate) fn takes_all_of(&self, kinds: Kinds) -> bool {
+        let has_more = !self.properties.is_empty()
+            || !self.required.is_empty()
+            || self.closed
+            || self.items.is_some()
+            || self.one_of.is_some()
+            || self.format.is_some();
+        self.kinds.has(kinds) && !has_more
+    }
+
+    /// Whether every value fits it.
+    pub(crate) fn takes_all(&self) -> bool {
+        self.takes_all_of(Kinds::ANY)
+    }
+
     /// Whether no value fits it, as `false` and `{"enum": []}`.
     pub(crate) fn fits_nothing(&self) -> bool {
         self.kinds == Kinds::NONE || self.one_of.as_ref().is_some_and(Vec::is_empty)

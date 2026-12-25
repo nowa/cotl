@@ -1957,29 +1957,39 @@ fn the_effects_of_a_file_are_read_from_its_text() {
         "6: starts: proc.read [\"git\", \"describe\"]; in main; at most 1",
         // Three servers at most, each tried once more than twice.
         "8: starts: proc.run [\"rsync\", \"public/\", f\"{…}:/srv/{…}/\"] within=5m; in main; at most 9",
+        // That it is used once more is decided by its own answer.
+        "  command from the answer of proc.read (line 6), the argument servers",
+        "  by the answer of proc.run (line 8), the argument servers",
         // The `let` is read where it is used: four times two.
         "1: reads: env(\"HOME\"); in main; at most 8",
         "11: writes: file.write f\"{…}/{…}-{…}\" text=\"x\"; in main; at most 8",
+        "  path from env(\"HOME\")",
         "13: starts: proc.run [\"echo\", …]; in main; at most 3",
         // In a `while`, in a `for` over a stream, and in an action that reaches
         // itself, no text says how often.
         "2: reads: file.exists(…); in main",
+        "  by file.exists(…)",
         "15: reads: file.lines(\"log\"); in main; at most 1",
         "20: prints: out.print …; in main",
+        "  text from file.lines(\"log\")",
+        "  by file.lines(\"log\")",
         "25: removes: file.remove \"/tmp/x\"; in main",
     ];
     let wanted: String = wanted
         .iter()
-        .map(|line| format!("{file}:{line}\n"))
+        .map(|line| match line.starts_with(' ') {
+            true => format!("{line}\n"),
+            false => format!("{file}:{line}\n"),
+        })
         .collect();
     assert_eq!(out(&listed), wanted);
 
     let listed = cotl().args(["effects", "--json", &file]).ended();
     let lines: Vec<String> = out(&listed).lines().map(str::to_owned).collect();
     // The last line counts those before it.
-    assert_eq!(lines.len(), 11);
+    assert_eq!(lines.len(), 12);
     assert_eq!(
-        lines[10],
+        lines[11],
         r#"{"kind": "summary", "files": 1, "effects": 10, "errors": 0}"#
     );
     assert_eq!(
@@ -1988,13 +1998,30 @@ fn the_effects_of_a_file_are_read_from_its_text() {
             "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 5, \"in\": \"main\", \"name\": \"file.remove\", \"effect\": [\"removes\"], \"with\": {{\"path\": \"/tmp/lock\"}}, \"computed\": [], \"deferred\": true, \"times\": 1}}"
         )
     );
+    let answer = |name: &str, line: u32| {
+        format!(
+            "{{\"said\": \"the answer of {name} (line {line})\", \"kind\": \"answer\", \"name\": \"{name}\", \"file\": \"{file}\", \"line\": {line}}}"
+        )
+    };
+    let (read, ran) = (answer("proc.read", 6), answer("proc.run", 8));
+    let servers =
+        "{\"said\": \"the argument servers\", \"kind\": \"argument\", \"name\": \"servers\"}";
+    let sources = format!(
+        "\"sources\": {{\"command\": {{\"from\": [{read}, {servers}]}}}}, \"by\": [{ran}, {servers}]"
+    );
     assert_eq!(
         lines[2],
         format!(
-            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"in\": \"main\", \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"shape\": {{\"command\": {{\"list\": [{{\"written\": \"rsync\"}}, {{\"written\": \"public/\"}}, {{\"text\": [null, \":/srv/\", null, \"/\"]}}]}}}}, \"times\": 9}}"
+            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"in\": \"main\", \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"shape\": {{\"command\": {{\"list\": [{{\"written\": \"rsync\"}}, {{\"written\": \"public/\"}}, {{\"text\": [null, \":/srv/\", null, \"/\"]}}]}}}}, {sources}, \"times\": 9}}"
         )
     );
     assert!(lines[9].ends_with("\"computed\": []}"), "{}", lines[9]);
+    // What may end the run stands once behind its uses.
+    assert!(
+        lines[10].starts_with("{\"kind\": \"fails\"") && lines[10].contains(&ran),
+        "{}",
+        lines[10]
+    );
 
     // A file with an error has no list.
     let bad = scratch.file("bad.cotl", "action main() {\n  nothing.here 1\n}\n");
@@ -2058,13 +2085,19 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     let wanted = [
         // Twice outside a `defer`, by the two steps that may use it, and once in one.
         "63: removes: file.remove \"/tmp/lock\"; in main; at most 2",
+        "  by the argument yes",
         "63: removes: file.remove \"/tmp/lock\"; in main; at most 1; deferred",
+        "  by the argument yes",
         "1: reads: env(\"X\"); in main; at most 1152921504606846976",
         "68: prints: out.print …; in main; at most 1",
+        "  text from env(\"X\")",
     ];
     let wanted: String = wanted
         .iter()
-        .map(|line| format!("{file}:{line}\n"))
+        .map(|line| match line.starts_with(' ') {
+            true => format!("{line}\n"),
+            false => format!("{file}:{line}\n"),
+        })
         .collect();
     assert_eq!(out(&listed), wanted);
 
@@ -2081,7 +2114,7 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     assert_eq!(
         out(&listed),
         format!(
-            "{file}:1: reads: env(\"X\"); in main; at most 1\n{file}:20003: prints: out.print …; in main; at most 1\n"
+            "{file}:1: reads: env(\"X\"); in main; at most 1\n{file}:20003: prints: out.print …; in main; at most 1\n  text from env(\"X\")\n"
         )
     );
 
@@ -2109,13 +2142,13 @@ fn the_effects_of_what_is_reached_in_several_ways_are_added_up() {
     );
     assert_eq!(listed.status.code(), Some(0), "{}", err(&listed));
     let lines: Vec<String> = out(&listed).lines().map(str::to_owned).collect();
-    assert_eq!(lines.len(), 41, "{}", out(&listed));
-    for (n, line) in lines[..40].iter().enumerate() {
-        assert_eq!(
-            *line,
-            format!("{file}:{}: reads: env(\"K{n}\"); in main", n + 1)
-        );
+    assert_eq!(lines.len(), 83, "{}", out(&listed));
+    // Where each comes from would take longer to work out than a list may take.
+    for (n, line) in lines[..80].iter().enumerate() {
+        let listed = format!("{file}:{}: reads: env(\"K{}\"); in main", n / 2 + 1, n / 2);
+        assert_eq!(*line, [&*listed, "  by anything"][n % 2]);
     }
+    assert_eq!(lines[81..], ["  text from anything", "  by anything"]);
 }
 
 /// `--dry-run` works the run out and does nothing: each call is printed on the standard

@@ -12,9 +12,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Pack, Place,
-    Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load, ops,
-    read_value, said,
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse, Loaded, Pack,
+    Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load,
+    ops, read_value, said,
 };
 use cotl_lsp::{Server, Tool};
 
@@ -605,10 +605,13 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
     let ok = loaded_opt.is_some() && errors_count == 0;
     let examples_passed = examples_total.saturating_sub(bad_examples);
 
-    let effects = loaded_opt
-        .as_ref()
-        .map(|l| l.effects(&host))
-        .unwrap_or_default();
+    let listed = loaded_opt.as_ref();
+    let listed = listed.map(|loaded| loaded.listed(&host, "playground.cotl"));
+    let effects: Vec<ListedUse> = listed
+        .into_iter()
+        .flatten()
+        .flat_map(|action| action.uses)
+        .collect();
     let actions_count = loaded_opt.as_ref().map_or(0, |l| l.heads().count());
     let rules = loaded_opt.as_ref().map(Loaded::rules).unwrap_or_default();
     let rules_count = rules.len();
@@ -663,7 +666,8 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
         });
 
         root.key("effects").array(|arr| {
-            for eff in &effects {
+            for listed in &effects {
+                let eff = &listed.effect;
                 let use_text = host.use_of(eff);
                 let kinds = eff.effect.join(", ");
                 arr.item().object(|entry| {
@@ -676,6 +680,11 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
                         None => entry.key("times").null(),
                     }
                     entry.key("deferred").bool(eff.deferred);
+                    entry.key("sources").array(|lines| {
+                        for line in listed.lines() {
+                            lines.item().str(&line);
+                        }
+                    });
                 });
             }
         });

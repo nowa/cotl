@@ -442,7 +442,9 @@ fn the_effects_of_a_rule_stand_under_its_head() {
         [
             "1: reads: env(\"HOOK_TOKEN\"); in on http.post \"/hooks/deploy\"; at most 1",
             "1: reads: env(\"HOOK_TOKEN\"); in on http.post \"/hooks/deploy\"; at most 1",
+            "  by env(\"HOOK_TOKEN\") (line 1), event.headers",
             "7: starts: proc.run [\"git\", \"pull\", \"--ff-only\"] within=30s; in on http.post \"/hooks/deploy\"; at most 1",
+            "  by env(\"HOOK_TOKEN\") (line 1), event.headers, event.json.ref",
         ]
     );
 }
@@ -482,13 +484,17 @@ fn a_rule_is_listed_once_and_named_on_one_line() {
         .collect();
     // The function reads the fact at two places of its text, and the rule uses it in
     // its condition and in its steps: each place once, twice at most. A condition
-    // that `every` reads again is one use, with no number of times.
+    // that `every` reads again is one use, with no number of times. What the condition
+    // reads decides whether the steps read it once more.
     assert_eq!(
         lines,
         [
             "1: reads: env(\"HOOK_TOKEN\"); in on tick, http.post \"/c\"; at most 2",
+            "  by env(\"HOOK_TOKEN\") (line 1), event.headers",
             "1: reads: env(\"HOOK_TOKEN\"); in on tick, http.post \"/c\"; at most 2",
+            "  by env(\"HOOK_TOKEN\") (line 1), event.headers",
             "8: reads: env(\"ON\"); in on tick",
+            "  by env(\"ON\")",
         ]
     );
 

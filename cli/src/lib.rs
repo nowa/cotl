@@ -28,7 +28,8 @@ use args::{Failed, Word, Words};
 
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
-    Limits, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace, Value, Work,
+    Limits, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace, Source,
+    Value, Work,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -115,7 +116,8 @@ written, so a file that cannot be read leaves the others as they are.",
         "effects lists, for each action that a file gives and for each of its rules, each use
 of an action or a fact that has an effect: what it may start, write, remove and read,
 with the arguments that are written, and the most times of the use where the text says
-it.",
+it. The lines below a use name its sources: what each argument is computed from, after
+`from`, and what decides, after `by`, which value it has or whether the use is made.",
     ),
     (
         "try",
@@ -1430,8 +1432,83 @@ fn list_errors(out: &mut Printed, file: &str, findings: &[Finding], json: bool) 
     errors
 }
 
+fn text_as_json(text: &str) -> String {
+    as_json(&Value::text(text))
+}
+
+fn texts_as_json(texts: &[String]) -> String {
+    let texts = texts.iter().map(|text| Value::text(text.as_str()));
+    as_json(&Value::list(texts.collect()))
+}
+
+/// A use with an effect as `cotl effects --json` writes it.
+fn use_as_json(listed: &ListedUse) -> String {
+    let effect = &listed.effect;
+    let mut line = format!(
+        "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}",
+        text_as_json(&effect.file),
+        effect.line,
+        text_as_json(&effect.within),
+        text_as_json(&effect.name),
+        texts_as_json(&effect.effect),
+    );
+    let mut field = |name: &str, value: &str| {
+        line.push_str(&format!(", \"{name}\": {value}"));
+    };
+    // The program that does the action, where the host starts one.
+    if !effect.program.is_empty() {
+        field("program", &texts_as_json(&effect.program));
+    }
+    field("with", &as_json(&Value::Record(effect.with.clone())));
+    field("computed", &texts_as_json(&effect.computed));
+    // What the text says of those, where it says something.
+    if !effect.shapes.is_empty() {
+        let mut shape = Record::default();
+        for (name, of) in &effect.shapes {
+            shape.set(name.as_str().into(), of.as_value());
+        }
+        field("shape", &as_json(&Value::Record(shape)));
+    }
+    if let Some(sources) = listed.sources() {
+        field("sources", &as_json(&sources));
+    }
+    if !listed.by.is_empty() {
+        field("by", &as_json(&Source::all_as_value(&listed.by)));
+    }
+    if effect.deferred {
+        field("deferred", "true");
+    }
+    if let Some(times) = effect.times {
+        field("times", &times.to_string());
+    }
+    line.push('}');
+    line
+}
+
+/// The line of a use with an effect for a person.
+fn use_as_text(listed: &ListedUse, host: &Host) -> String {
+    let effect = &listed.effect;
+    format!(
+        "{}:{}: {}: {}; in {}{}{}{}",
+        effect.file,
+        effect.line,
+        effect.effect.join(", "),
+        host.use_of(effect),
+        effect.within,
+        effect
+            .times
+            .map_or(String::new(), |times| format!("; at most {times}")),
+        if effect.deferred { "; deferred" } else { "" },
+        if effect.program.is_empty() {
+            String::new()
+        } else {
+            format!("; program {}", texts_as_json(&effect.program))
+        }
+    )
+}
+
 /// `cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`: lists
-/// each use of a name that has an effect, and uses nothing.
+/// each use of a name that has an effect with what it comes from, and uses nothing.
 fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
     let mut files = Vec::new();
@@ -1456,17 +1533,11 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
     let of_told = reading.host_for(&sources)?;
     let told = reading.told();
     let mut out = Printed::new("effects");
-    let text = |text: &str| as_json(&Value::text(text));
     // What the last line of JSON counts: the uses that are listed, and the errors of
     // the files that have no list.
     let (mut listed, mut errors) = (0usize, 0usize);
     let mut status = 0;
-    let texts = |texts: &[String]| {
-        let texts = texts.iter().map(|text| Value::text(text.as_str()));
-        as_json(&Value::list(texts.collect()))
-    };
     for (file, source) in files.iter().copied().zip(&sources) {
-        let known = Disk::known_as(Path::new(file));
         let (loaded, host) = match loaded_at(file, source, &told, &of_told) {
             Ok(loaded) => loaded,
             Err(findings) => {
@@ -1475,67 +1546,27 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
                 continue;
             }
         };
-        for effect in loaded.effects(&host) {
-            listed += 1;
-            let told = if *effect.file == *known {
-                file
-            } else {
-                &*effect.file
-            };
-            let line = if json {
-                format!(
-                    "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}, {}\"with\": {}, \"computed\": {}{}{}{}}}",
-                    text(told),
-                    effect.line,
-                    text(&effect.within),
-                    text(&effect.name),
-                    texts(&effect.effect),
-                    // The program that does the action, where the host starts one.
-                    if effect.program.is_empty() {
-                        String::new()
-                    } else {
-                        format!("\"program\": {}, ", texts(&effect.program))
-                    },
-                    as_json(&Value::Record(effect.with.clone())),
-                    texts(&effect.computed),
-                    // What the text says of those, where it says something.
-                    if effect.shapes.is_empty() {
-                        String::new()
-                    } else {
-                        let mut shape = Record::default();
-                        for (name, of) in &effect.shapes {
-                            shape.set(name.as_str().into(), of.as_value());
-                        }
-                        format!(", \"shape\": {}", as_json(&Value::Record(shape)))
-                    },
-                    if effect.deferred {
-                        ", \"deferred\": true"
-                    } else {
-                        ""
-                    },
-                    effect
-                        .times
-                        .map_or(String::new(), |times| format!(", \"times\": {times}"))
-                )
-            } else {
-                format!(
-                    "{told}:{}: {}: {}; in {}{}{}{}",
-                    effect.line,
-                    effect.effect.join(", "),
-                    host.use_of(&effect),
-                    effect.within,
-                    effect
-                        .times
-                        .map_or(String::new(), |times| format!("; at most {times}")),
-                    if effect.deferred { "; deferred" } else { "" },
-                    if effect.program.is_empty() {
-                        String::new()
-                    } else {
-                        format!("; program {}", texts(&effect.program))
+        for action in loaded.listed(&host, file) {
+            listed += action.uses.len();
+            for listed in &action.uses {
+                if json {
+                    out.line(&use_as_json(listed));
+                } else {
+                    out.line(&use_as_text(listed, &host));
+                    for line in listed.lines() {
+                        out.line(&format!("  {line}"));
                     }
-                )
-            };
-            out.line(&line);
+                }
+            }
+            if json && !action.uses.is_empty() && !action.fails.is_empty() {
+                out.line(&format!(
+                    "{{\"kind\": \"fails\", \"file\": {}, \"line\": {}, \"in\": {}, \"from\": {}}}",
+                    text_as_json(file),
+                    action.line,
+                    text_as_json(&action.within),
+                    as_json(&Source::all_as_value(&action.fails)),
+                ));
+            }
         }
     }
     if json {

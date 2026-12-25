@@ -47,10 +47,12 @@ release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0
 ```text
 release.cotl:6: starts: proc.read ["git", "status", "--porcelain"]; in main; at most 1
 release.cotl:8: starts: proc.run ["git", "tag", …]; in main; at most 1
+  command from the argument version
 release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
+  text from the argument version
 ```
 
-What is written in the file is shown as it is, and `…` stands for each part that is computed: here the program is `git`, and the tag is not known before the run. Read this list before you run a file that someone else wrote, or that an agent wrote.
+What is written in the file is shown as it is, and `…` stands for each part that is computed: here the program is `git`, and the tag is not known before the run. The lines below a use name [what it comes from](../reference/cli.md#where-a-use-comes-from): `from` says what an argument is computed from, and `by` what decides which value it has or whether the use is made. So a file that sends the name of a folder and one that sends what `env("TOKEN")` gave have different lists. Read this list before you run a file that someone else wrote, or that an agent wrote.
 
 ## A dry run
 

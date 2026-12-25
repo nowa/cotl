@@ -13,7 +13,7 @@ One binary, `cotl`, ships the entire developer toolchain—no third-party linter
 |---|---|
 | `cotl check [--fix] [--json] FILE …` | Parses files, resolves every name against the file's declared `place`, verifies inline `example` assertions, and applies mechanical error fixes with `--fix`. |
 | `cotl fmt [--check] FILE …` | Formats files into the single canonical indentation and spacing layout of the language, or reads from `-` on stdin. |
-| `cotl effects [--json] FILE …` | Statically enumerates every external effect (`starts`, `writes`, `reads`, `removes`, `prints`) with written arguments and call-count bounds. |
+| `cotl effects [--json] FILE …` | Statically enumerates every external effect (`starts`, `writes`, `reads`, `removes`, `prints`) with written arguments, call-count bounds, and the sources that each argument and each use comes from. |
 | `cotl try [--assume K=V]… FILE:LINE` | Dry-runs the action or rule on `LINE` with mocked facts, events, or return values and prints every step without executing anything. |
 | `cotl lsp` | Runs the Language Server Protocol server over stdio. |
 

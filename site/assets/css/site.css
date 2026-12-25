@@ -1869,6 +1869,12 @@ body {
   color: var(--ink-3);
   font-size: 0.7rem;
 }
+.eff-source {
+  grid-column: 2 / -1;
+  color: var(--ink-2);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
 
 .ide-ir-dump {
   margin: 0;

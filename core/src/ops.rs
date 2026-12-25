@@ -1031,6 +1031,17 @@ pub(crate) fn write_name(name: &str, out: &mut String) {
     }
 }
 
+/// A field of what stands before it: `.name`, or `["a name"]` where it is no plain word.
+pub(crate) fn write_field(name: &str, out: &mut String) {
+    let before = out.len();
+    out.push('.');
+    write_name(name, out);
+    if out[before + 1..].starts_with('"') {
+        out.replace_range(before..=before, "[");
+        out.push(']');
+    }
+}
+
 /// A text in double quotes, with the escapes that the reader knows.
 fn write_text(text: &str, out: &mut String) {
     out.push('"');

@@ -6,6 +6,7 @@
 
 use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use crate::effects::Effect;
 use crate::failure::{Failure, FailureCode};
@@ -447,7 +448,7 @@ impl Host {
         self.use_with(&effect.name, &effect.with, &effect.computed, &effect.shapes)
     }
 
-    fn use_with(
+    pub(crate) fn use_with(
         &self,
         name: &str,
         with: &Record,
@@ -506,6 +507,26 @@ impl Host {
             }
         }
         out
+    }
+
+    /// Names of arguments of a fact or of an action, in the order of its parameters.
+    pub(crate) fn sorted_args<'n>(
+        &self,
+        name: &str,
+        given: impl Iterator<Item = &'n Rc<str>>,
+    ) -> Vec<Rc<str>> {
+        let params = match (self.action(name), self.fact(name)) {
+            (Mounted::Here(of), _) => Some(&of.params),
+            (_, Mounted::Here(of)) => of.params.as_ref(),
+            _ => None,
+        };
+        let place = |name: &str| {
+            let mut names = params.iter().flat_map(|params| &params.properties);
+            names.position(|(of, _)| of == name).unwrap_or(usize::MAX)
+        };
+        let mut given: Vec<Rc<str>> = given.cloned().collect();
+        given.sort_by_cached_key(|name| place(name));
+        given
     }
 
     /// The failure of a use of an action that never gives: one that is mounted here

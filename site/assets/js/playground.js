@@ -934,6 +934,9 @@ action main(tag = "v0.1.0") {
             className: "eff-meta",
             text: `in ${eff.within} · ${bound} · [Ln ${eff.line}]`,
           }),
+          ...eff.sources.map((line) =>
+            el("code", { className: "eff-source", text: line }),
+          ),
         );
         row.addEventListener("click", () => jumpToLocation(eff.line, 1, 1));
         list.appendChild(row);

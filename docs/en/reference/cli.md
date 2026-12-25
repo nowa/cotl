@@ -64,7 +64,7 @@ Rewrites files into the one canonical indentation and spacing layout. `--check` 
 cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 ```
 
-Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. Nothing runs.
+Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. The lines below a use name [what it comes from](#where-a-use-comes-from). Nothing runs.
 
 Exit status: 0; 2 where a file has an error, whose findings stand in the place of its list.
 
@@ -151,9 +151,44 @@ The rules of the host that is found hold in full, so `cotl check` finds what tha
 
 ## What the commands print
 
-Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred, and `; program COMMAND` where the action is of a pack whose program the host starts, with the command as the file of the pack writes it: `; program ["./db-pack"]`. The use is written as a file writes it, with `…` for each part of an argument that is computed. `cotl try` prints each call as `FILE:LINE: CALL`, and then `gives VALUE`, or the line of the failure as a host prints it. Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\u{d}`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
+Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred, and `; program COMMAND` where the action is of a pack whose program the host starts, with the command as the file of the pack writes it: `; program ["./db-pack"]`. The use is written as a file writes it, with `…` for each part of an argument that is computed. The lines below it name its [sources](#where-a-use-comes-from). `cotl try` prints each call as `FILE:LINE: CALL`, and then `gives VALUE`, or the line of the failure as a host prints it. Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\u{d}`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
 
 **What is said of an argument that is computed.** Of an argument that is computed, `cotl effects` says each part that the text writes, with `…` for each part that is computed: `["git", "tag", …]`, `["git", "add"] + …`, `f"{…}/cotl"`, `{PATH: "/usr/bin", TOKEN: …}`. A name that one `let` gives and no `set` changes is said as what the `let` writes, also where the `let` is of a file that is used. Everything else is computed, as what a function or an `if` gives. What is said holds in every run, and nothing is said of the rest: `f"{…}/cotl"` is some text that ends so, and not the program `cotl`. At most 64 parts of an argument and 1,000 bytes of its texts are looked at, and `…` stands for what lies past them. With `--json`, the field `shape` has under the name of the argument a record with one field: `written`, a value; `list`, its elements; `record`, its fields; `text`, its parts in their order, with `null` for one that is computed; `joined`, lists one after another, where what is computed has any number of elements; or `computed`, which is `true`. The elements, the fields and the joined lists are such records themselves.
+
+### Where a use comes from
+
+What a file computes, it computes from what its run is given: the arguments, the event, what a fact gives, what an action answers, and the values that the file keeps. `cotl effects` names these **sources** below each use. It works them out from the text, so a file says nothing for them, and cannot hold one back.
+
+```text
+deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+  command from the argument server
+  command by the argument dry
+  by the answer of proc.read (line 4), the answer of proc.run (line 7)
+```
+
+| Line | What it names |
+|---|---|
+| `ARGUMENT from SOURCES` | what the value of the argument is computed from |
+| `ARGUMENT by SOURCES` | what decides which of several values the argument has |
+| `by SOURCES` | what decides whether the use is made, and how often |
+
+A line that would name nothing is left out. A source is written so:
+
+| Source | Written |
+|---|---|
+| What a fact gives | its use, as `env("HOME")` |
+| What an action gives at a step, or that it fails | `the answer of proc.read (line 4)` |
+| An argument of the action | `the argument server` |
+| The event of a rule, and its name | `event`, `event_name` |
+| A kept value, as the run finds it | `the kept value seen` |
+| More than 64 sources, or a file whose sources would take too long to work out | `anything` |
+
+- **A field** is named where the file uses no more of the source: `mail.read(…).subject`.
+- **Read `by` as well as `from`.** A file can tell a secret by whether it sends something. The text that it sends then comes from nothing, and only `by env("TOKEN")` shows it.
+- **What is promised.** The list may name a source that changes nothing. It leaves out none that does: where the sources of a use give the same, the use is made as often and with the same arguments, unless a run fails or comes to a limit.
+- **What is not said.** A source says what went in, and not what was done with it. What a program that was started reads or sends by itself is beyond the list.
+
+A step that fails ends the run, so each step before a use decides about it too. That is said once for the action, and only with `--json`, in the object `fails`.
 
 A tool writes 64 MiB of one call or of one value at most. A value that holds its parts in several places is as long, written, as all that it holds, which may be more than any memory. `cotl try` says on the standard error that it does not write such a value, and ends with 2.
 
@@ -167,7 +202,8 @@ Each line is an object with `kind`:
 | `function` | `describe function` | `name`, `params`, `gives`, `description` |
 | `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it |
 | `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
-| `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `program`, the command of the pack's program where the host starts one, as the file of the pack writes it, `with`, the arguments that are written, `computed`, the names of those that are not, `shape`, what the text says of each of those of which it says something, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
+| `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `program`, the command of the pack's program where the host starts one, as the file of the pack writes it, `with`, the arguments that are written, `computed`, the names of those that are not, `shape`, what the text says of each of those of which it says something, `sources`, under the name of an argument a record with `from` and `by`, lists of [sources](#where-a-use-comes-from), `by`, the list of those that decide about the use itself, each of these left out where it names none, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
+| `fails` | `effects`, behind the uses of an action or of a rule | `file`, `line`, `in`, and `from`, the sources that decide whether a step ends the run with a failure, and those of its message. Left out where there is none |
 | `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
 | `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |

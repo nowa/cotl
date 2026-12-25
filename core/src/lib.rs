@@ -50,6 +50,7 @@ mod run;
 mod said;
 mod shape;
 mod shell;
+mod sources;
 mod span;
 mod tables;
 mod time;
@@ -84,6 +85,9 @@ pub use run::{Counted, Needs, Reply, Run};
 pub use said::{Part, Said, SaidPlace, said, said_checked};
 pub use shape::Shape;
 pub use shell::{ShellCode, shell_code};
+pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, SourcePlace};
+#[doc(hidden)]
+pub use sources::{Rule, leave_out};
 pub use span::{Origin, Position};
 pub use time::{Ahead, Zone};
 pub use uses::{Files, UseError, Used};
@@ -520,7 +524,18 @@ impl Loaded {
     /// and the most times of each use where the text says it. What an action or a
     /// function of the file, or of a file that it uses, does is among them.
     pub fn effects(&self, host: &Host) -> Vec<Effect> {
-        effects::of(self.files(), host)
+        let files = self.files();
+        let reach = effects::reach(files, host, &shape::Names::new(files));
+        effects::of(&reach).into_iter().flatten().collect()
+    }
+
+    /// What `cotl effects` lists: for each action that the file gives and for each of
+    /// its rules the uses of [`Loaded::effects`], each with what its arguments are
+    /// computed from and with what decides whether it is made, and what decides whether
+    /// a run ends with a failure. `shown` is the name under which the list shows the
+    /// file: a host may know it by a longer one.
+    pub fn listed(&self, host: &Host, shown: &str) -> Vec<Listed> {
+        sources::of(self.files(), host, shown)
     }
 
     /// The actions that the file gives, and after them each action, function and
