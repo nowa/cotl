@@ -14,6 +14,7 @@
 mod apart;
 mod files;
 mod lines;
+mod pack_programs;
 mod place;
 mod processes;
 mod programs;
@@ -30,12 +31,15 @@ mod told;
 mod wire;
 pub mod words;
 
-pub use place::{Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, no_such_place};
+pub use place::{
+    BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
+    part_of_pack,
+};
 pub use read::{NotRead, READ, text_of, text_within};
 pub use rules::{Fed, FedError, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
 pub use script::{Disk, Options, Parallel, WRITTEN, run, serve_process, shown, shown_fixed};
 
-use cotl_core::{Host, Pack, Place};
+use cotl_core::{DataError, Host, Pack, Place};
 
 /// The place `run`, as JSON.
 pub const PLACE: &str = include_str!("../place.json");
@@ -66,6 +70,37 @@ pub fn host() -> Host {
 
 include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 
+/// Reads the pack of a program that does its actions for a script, from its JSON.
+///
+/// # Errors
+///
+/// The text is no pack, the pack names no program, or its program is a path from a
+/// folder that nothing says.
+pub fn pack_of_program(text: &str) -> Result<Pack, DataError> {
+    let pack = Pack::from_json(text)?;
+    let wrong = |at: &str, message: String| {
+        Err(DataError {
+            at: at.to_owned(),
+            message,
+        })
+    };
+    let Some(program) = pack.program() else {
+        let message = format!(
+            "the pack `{}` names no `program`, and nothing here would do its actions",
+            pack.name()
+        );
+        return wrong("", message);
+    };
+    let first = &program[0];
+    if first.contains('/') && !["/", "./", "../"].iter().any(|of| first.starts_with(of)) {
+        let message = format!(
+            "`{first}` is a path from no folder: `./{first}` is one from the folder of this file, and a name without `/` is looked for in `PATH`"
+        );
+        return wrong("program[0]", message);
+    }
+    Ok(pack)
+}
+
 /// A place that is written in a file, as JSON, with the packs of this host. It may
 /// have less than the place `run` and nothing more: this host does what `run` says,
 /// and a place that is written is a way to let a script do less.
@@ -75,8 +110,31 @@ include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 /// The text is no place, the place does not go with the packs of this host, or it
 /// has more than the place `run`.
 pub fn host_at(place: &str) -> Result<Host, PlaceError> {
-    let host = Host::new(Place::from_json(place)?, packs())?.with_head_rule(words::unfit_heads);
-    let more = host.more_than(&crate::host());
+    host_with(Some(place), &[])
+}
+
+/// The place `run`, or one that is written and has less, with the packs of this host
+/// and beside them packs whose actions a program does, as [`pack_of_program`] reads
+/// one (RFC 0018, "Packs from a program"). Of these only the actions are mounted, and
+/// the place may have less than `run` with the same packs.
+///
+/// # Errors
+///
+/// As [`host_at`] has them. Two packs that have one name, or that have a name in
+/// common, are an error of the data as well.
+pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceError> {
+    let with = |place: Place| {
+        let place = beside.iter().fold(place, Place::with_program);
+        let mut packs = packs();
+        packs.extend(beside.iter().cloned());
+        let host = Host::new(place, packs)?;
+        Ok::<_, PlaceError>(host.with_head_rule(words::unfit_heads))
+    };
+    let Some(place) = place else {
+        return with(place_ready());
+    };
+    let host = with(Place::from_json(place)?)?;
+    let more = host.more_than(&with(place_ready())?);
     if more.is_empty() {
         Ok(host)
     } else {

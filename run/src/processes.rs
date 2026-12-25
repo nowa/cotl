@@ -333,6 +333,7 @@ mod tests {
             text,
             used: Vec::new(),
             place: None,
+            packs: Vec::new(),
         }
     }
 

@@ -39,7 +39,8 @@ usage: greet.cotl NAMES … [TIMES] [--loud]
 - A script needs no line that says its place: `cotl run` and `cotl check` read a file
   without one here. `place run` as the first line says the same. `place "FILE"` names the
   file of a place, as `--place FILE` does. `cotl run` does not run a file whose line says
-  `serve`, or says otherwise than `--place`.
+  `serve`, or names another file than `--place`. `--place FILE` narrows a file that says
+  `place run`.
 - A first line that begins with `#!` is a comment. A path that does not begin with `/` is
   taken from `script.cwd`, the folder that the script was started in.
 - This place is of level 3, and has no events and keeps nothing: a rule and a `keep` are
@@ -249,7 +250,8 @@ late          the step took longer than its within
 no_program    the program was not found, or could not be started, as in a folder that is not there;
               for a program that is not there failed.result is {exit_status: 127}, as a shell ends
 no_file       the file of from= is not there; nothing was started
-not_text      what proc.read took, or output="keep", is not UTF-8; in kept errors such a byte is U+FFFD
+not_text      what proc.read took, or output="keep", is not UTF-8; in kept errors such a byte is U+FFFD;
+              also a line that the program of a pack wrote
 io            the system refused something else, as a file of to= that cannot be made, or a
               proc.write to a program that has ended
 ```
@@ -297,6 +299,44 @@ write apart. A run has 64 uses going on at most.
 With `parallel`, a use of an action of the file is done on a thread of its own. Such an action
 reaches none of `script.input`, `script.lines`, `proc.start`, `proc.write`, `proc.wait`,
 `proc.stop` and `proc.lines`: hand the use what it needs as an argument, or say `concurrent`.
+
+## Actions from a program
+
+A script may use the actions of a program that you wrote, as one that keeps a database open.
+The file of a pack names the program and what its actions take, and the script names that
+file after its place, by a path from its own folder:
+
+```json pack=db
+{"pack": "db", "version": 1, "program": ["python3", "./db.py"],
+ "actions": [{"name": "db.query", "main": "sql", "effect": ["reads"],
+   "params": {"type": "object", "required": ["sql"],
+     "properties": {"sql": {"type": "string"}, "values": {"type": "array"}}},
+   "gives": {"type": "array"}}]}
+```
+
+```cotl file=orders.cotl
+place run pack "db.json"
+
+# Prints the orders of a customer.
+action main(customer) {
+  db.query "select id, total from orders where customer = ?" values=[customer] as orders
+  for order in orders { out.print f"{order.id}: {order.total}" }
+}
+```
+
+- The first use of one of its actions starts the program, and it ends after the last deferred
+  step: its input is closed, TERM follows after 5 s, and KILL 5 s later.
+- It speaks the protocol of `cotl guide serve`: it says `hello`, is told each use as a `call`,
+  and says `done` or `failed` with the number of the call. What it says with `failed` is the
+  failure of the step. It is told that no event is watched, and says none.
+- A program that is not found fails the use with `no_program`, and one that ends or says no
+  `hello` within 5 s with `refused`. It is not started again in that run.
+- An element of `program` that begins with `./` or `../` is a path from the folder of the
+  pack's file. The others are given as they are.
+- `cotl run --pack FILE` names a pack on the command line. With `--place FILE` only those are
+  taken, so that a script cannot bring a program to a place that you narrowed.
+- `cotl effects` prints the program with each use. `cotl check`, `cotl try` and a dry run start
+  none. A call with `parallel` reaches no such action, and one with `concurrent` does.
 
 ## Three scripts
 

@@ -70,6 +70,9 @@ pub(crate) struct Shared {
     pub(crate) used: Vec<((String, String), Used)>,
     /// The text of the place, where the run has one of a file.
     pub(crate) place: Option<String>,
+    /// The packs that come from programs, as JSON. A use apart uses no action of one,
+    /// and the files that it loads may name them.
+    pub(crate) packs: Vec<String>,
 }
 
 /// The files that were read when the script was loaded, given again as they were.

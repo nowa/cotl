@@ -46,7 +46,7 @@ fn is_cotl(block: &str) -> bool {
     let is_grammar = first.split_whitespace().nth(1) == Some("=");
     matches!(
         word,
-        "use" | "let" | "fn" | "keep" | "action" | "on" | "example"
+        "place" | "use" | "let" | "fn" | "keep" | "action" | "on" | "example"
     ) && !is_grammar
 }
 
@@ -81,7 +81,7 @@ fn every_block_of_cotl_in_rfc_0017_is_read() {
 
 #[test]
 fn every_block_of_cotl_in_rfc_0018_is_read() {
-    assert_eq!(read_blocks("RFC 0018", RFC_0018), 10);
+    assert_eq!(read_blocks("RFC 0018", RFC_0018), 11);
 }
 
 /// A page shows the language as `cotl fmt` lays it out (RFC 0021): each block that is
@@ -107,7 +107,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
             held += 1;
         }
     }
-    assert_eq!(held, 14 + 10 + 3);
+    assert_eq!(held, 14 + 11 + 3);
 }
 
 /// The vectors of RFC 0021: each row of its table is a text of one line with its
@@ -184,7 +184,7 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
             counts[usize::from(script)] += 1;
         }
     }
-    assert_eq!(counts, [12, 12]);
+    assert_eq!(counts, [12, 13]);
 }
 
 /// A script of the RFCs is refused where a place of cotty would read it: the loops and
@@ -246,7 +246,7 @@ fn no_text_that_is_made_of_the_blocks_makes_the_reader_fail() {
             }
         }
     }
-    assert_eq!(read, 24 * 200 * 3);
+    assert_eq!(read, 25 * 200 * 3);
 }
 
 /// The values of the table of test vectors of RFC 0017: the first cell of each row.

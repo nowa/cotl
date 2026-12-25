@@ -145,8 +145,8 @@ impl Tool for OfDisk {
         }
         let file = path.map(|path| path.to_string_lossy());
         let file = file.as_deref().unwrap_or_default();
-        let said = host_said_by(file, source, &Told::default(), |packs, place, lines| {
-            self.kept(packs, place, lines)
+        let said = host_said_by(file, source, &Told::default(), |at| {
+            self.kept(at.packs, at.place, at.lines)
         });
         match said {
             Ok(Some(host)) => (host, None),

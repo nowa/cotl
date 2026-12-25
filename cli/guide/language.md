@@ -421,7 +421,8 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   says `place serve` with its source after it: `lines NAME`, or `pack "FILE"`, by a path from
   the folder of the file. `place "FILE"` names the file of a place. With the line, `cotl
   check FILE` and an editor read the file where its host does. A command line that says
-  otherwise than the line is an error of the file, `not_here`: neither wins.
+  otherwise than the line is an error of the file, `not_here`: neither wins. Only the place
+  that a line names as `run` or `serve` may be narrowed, by the file of `--place`.
 - `use` stands at the head of the file, after `place` and before its other items. Its path is taken from the
   folder of the file, and may lead above it with `..`. A name of the other file that begins
   with `_` is not taken. The other file is read with its examples: an error in it, and an

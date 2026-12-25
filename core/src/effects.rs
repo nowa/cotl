@@ -39,6 +39,9 @@ pub struct Effect {
     pub name: String,
     /// What it does, as its pack writes it: `starts`, `writes`, `reads`.
     pub effect: Vec<String>,
+    /// For an action of a pack whose program the host starts, the command of that
+    /// program, as the file of the pack writes it. Empty for every other use.
+    pub program: Vec<String>,
     /// The arguments that are written, by their names.
     pub with: Record,
     /// The names of the arguments that are computed.
@@ -336,12 +339,14 @@ impl Walk<'_> {
                                         None => computed.push(argument.as_str().to_owned()),
                                     }
                                 }
+                                let program = self.host.from_program(name);
                                 self.add(Effect {
                                     file: form.name.clone(),
                                     line,
                                     within: String::new(),
                                     name: name.to_owned(),
                                     effect,
+                                    program: program.map_or(Vec::new(), |of| of.program.clone()),
                                     with,
                                     computed,
                                     deferred: tried.deferred,
@@ -487,6 +492,7 @@ impl Walk<'_> {
             within: String::new(),
             name: name.to_owned(),
             effect,
+            program: Vec::new(),
             with,
             computed,
             deferred: around.deferred,

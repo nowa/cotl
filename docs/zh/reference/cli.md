@@ -13,7 +13,7 @@ description: "cotl 二进制全部子命令、选项开关、JSON 输出结构�
 
 ```text
 cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
-         [--parallel threads|processes|turns] FILE [WORD …]
+         [--pack FILE]… [--parallel threads|processes|turns] FILE [WORD …]
 ```
 
 以 Level 3 脚本宿主运行 `FILE`。`FILE` 之前的选项归 `cotl run` 解析，`FILE` 之后的全部参数按 `action main(...)` 签名解析（若无 `main`，则将首个词作为公开子命令名）。
@@ -21,6 +21,7 @@ cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
 - `--dry-run`：不执行任何真实外部动作，仅推演控制流；配合 `--assume` 注入模拟返回值（按 `cotl` 字面量书写，如 `--assume proc.read='"v1.2"'`）。
 - `--trace`：在每次调用宿主动作前向标准错误打印 `FILE:LINE: CALL`。
 - `--place FILE`：使用自定义挂载点 JSON 文件收紧脚本允许访问的能力子集。
+- `--pack FILE`：挂载[由外部程序提供的能力包](run.md#由外部程序提供的能力包)，包文件用 `program` 字段写明程序；有几个包就写几次。
 
 ### `cotl serve`
 
@@ -134,9 +135,23 @@ lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
 
 未显式传入 `--pack` 与 `--place` 时，若文件首行声明了宿主环境则按首行环境解析，未声明首行的文件默认按 `run` 宿主环境解析。显式传入 `--place run` 时，未声明首行的文件同样按 `run` 解析，而首行声明了其他环境的文件则跳过不读。显式传入 `--place FILE` 且未传 `--pack` 时，自动绑定本宿主的内置能力包集合。
 
+### 同时给出能力包
+
+传入 `--place run`，或首行写了 `run` 时，`--pack` 与在 `cotl run` 中一样，用于加载[由外部程序提供的能力包](run.md#由外部程序提供的能力包)。传入 `--place serve`，或首行写了 `serve` 时，它指事件源的能力包。只传 `--pack` 而不传 `--place` 时，没有首行声明的文件在仅含这些能力包的环境中读取。
+
+宿主环境文件与能力包同时出现时（能力包来自 `--pack` 或首行），这个环境文件可能属于别的宿主，也可能属于 `cotl serve` 或 `cotl run`。各命令和语言服务器按以下顺序判断，取第一条符合的：
+
+1. 所读文件的首行写了 `run` 或 `serve`：按该宿主读取。`cotl describe place` 不涉及这一条。
+2. 传入了 `--lines`：按 `cotl serve` 读取。
+3. 环境文件至少列出一个能力包，且列出的每个包都在同时给出的能力包之中：它是某个宿主自己的环境，只含这些包，不挂载 `cotl run` 和 `cotl serve` 自带的任何内容。
+4. 环境文件开启了 `keeps`，或者只给出一个能力包且包里没有 `program`：等同于 `cotl serve --place FILE --pack FILE`。
+5. 其余情况等同于 `cotl run --place FILE --pack FILE …`。
+
+确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。
+
 ## 命令的输出
 
-**人类可读纯文本输出格式：** 不传 `--json` 时，`cotl effects` 为每处调用输出一行：`FILE:LINE: EFFECTS: USE; in ACTION`，静态已知最大次数时追加 `; at most N`，属于延迟清理调用时追加 `; deferred`（其中 `USE` 按源码格式打印，动态计算参数以 `…` 占位）。`cotl try` 将每次调用打印为 `FILE:LINE: CALL`，末尾输出 `gives VALUE` 或与宿主格式一致的失败行。推演规则时，首行先打印压为单行的规则头部并后缀 `: set off` 或 `: not set off`（若条件求值失败则一并打印失败信息）；若规则带有 `when` 条件，下一行输出 `when CONDITION`——将跨行条件压为语义等价的单行（两个 token 之间的换行或行尾注释替换为一个空格，双引号字符串内的换行转义为 `\n`、回车转义为 `\u{d}`，跨行单引号字符串转为标准单行双引号字面量格式）；随后按首次读取的先后顺序，为条件实际读取过的每个宿主事实（写作 `env("HOME")` 等源码调用形式）和每个文件保留值各输出一行 `read USE = VALUE`，直观展示究竟是哪些数据决定了规则是否触发（因 `and` 短路或中途报错而未曾求值到的部分不会出现；最多列出前 1,000 项，超出部分末尾汇总一行 `read N more`，重复读取按实际发生次数累计）。
+**人类可读纯文本输出格式：** 不传 `--json` 时，`cotl effects` 为每处调用输出一行：`FILE:LINE: EFFECTS: USE; in ACTION`，静态已知最大次数时追加 `; at most N`，属于延迟清理调用时追加 `; deferred`，动作所属的能力包由宿主启动外部程序提供时追加 `; program COMMAND`（其中 `USE` 按源码格式打印，动态计算参数以 `…` 占位；`COMMAND` 按能力包文件里写的列表原样输出，例如 `["./db-pack"]`）。`cotl try` 将每次调用打印为 `FILE:LINE: CALL`，末尾输出 `gives VALUE` 或与宿主格式一致的失败行。推演规则时，首行先打印压为单行的规则头部并后缀 `: set off` 或 `: not set off`（若条件求值失败则一并打印失败信息）；若规则带有 `when` 条件，下一行输出 `when CONDITION`——将跨行条件压为语义等价的单行（两个 token 之间的换行或行尾注释替换为一个空格，双引号字符串内的换行转义为 `\n`、回车转义为 `\u{d}`，跨行单引号字符串转为标准单行双引号字面量格式）；随后按首次读取的先后顺序，为条件实际读取过的每个宿主事实（写作 `env("HOME")` 等源码调用形式）和每个文件保留值各输出一行 `read USE = VALUE`，直观展示究竟是哪些数据决定了规则是否触发（因 `and` 短路或中途报错而未曾求值到的部分不会出现；最多列出前 1,000 项，超出部分末尾汇总一行 `read N more`，重复读取按实际发生次数累计）。
 
 **超大共享复合值的输出保护：** 命令行工具格式化打印单次调用或单个返回值的输出上限为 64 MiB。若某个复合值在内部通过多处引用共享同一子结构（构成有向无环图），展开为字面文本后的总长度等于所有分支展开之和，极端情况下可能远超物理内存；`cotl try` 遇到此类超限结果时会在标准错误流打印拒写说明，并以退出码 `2` 终止。
 
@@ -150,7 +165,7 @@ lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
 | `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
-| `effect` | `effects` | `file`、`line`、`in`（单行格式化的规则头部或所属动作名）、`name`、`effect`、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
+| `effect` | `effects` | `file`、`line`、`in`（单行格式化的规则头部或所属动作名）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，与能力包文件的写法一致）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code` 与 `message` |
 | `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |

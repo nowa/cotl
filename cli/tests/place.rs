@@ -158,12 +158,6 @@ fn a_line_that_says_otherwise_than_the_command_line_is_not_read() {
                 .to_owned(),
         ),
         (
-            vec![rules.as_str(), "--place", &quiet],
-            format!(
-                "1:7 not_here the file says the place `serve`, and it is read at the place of `{quiet}`"
-            ),
-        ),
-        (
             vec![rules.as_str(), "--pack", &bell],
             format!(
                 "1:18 not_here the file names the pack of `../door.json`, and it is read with the pack of `{bell}`"
@@ -199,6 +193,33 @@ fn a_line_that_says_otherwise_than_the_command_line_is_not_read() {
             out(&checked)
         );
     }
+
+    // A person narrows the place of the host that the line names, and the file is
+    // read there: without `proc`, which `serve` has.
+    let checked = cotl(&["check", &rules, "--place", &quiet]);
+    assert_eq!(out(&checked), "ok: 1 file\n", "{}", err(&checked));
+    let starts = scratch.file(
+        "rules/starts.cotl",
+        "place serve pack \"../door.json\"\non knock {\n  proc.run [\"true\"]\n}\n",
+    );
+    assert_eq!(out(&cotl(&["check", &starts])), "ok: 1 file\n");
+    let checked = cotl(&["check", &starts, "--place", &quiet]);
+    assert_eq!(checked.status.code(), Some(1));
+    assert!(
+        found(&checked)[0].starts_with("3:3 not_here "),
+        "{}",
+        out(&checked)
+    );
+    // The line that names the file of another place says otherwise still.
+    let other = scratch.file("other.json", QUIET);
+    let named = scratch.file("named.cotl", "place \"quiet.json\"\n");
+    let checked = cotl(&["check", &named, "--place", &other]);
+    assert_eq!(
+        found(&checked),
+        [format!(
+            "1:7 not_here the file says the place of `quiet.json`, and it is read at the place of `{other}`"
+        )]
+    );
 
     // As a line of JSON the finding has its part of the line, and the hint.
     let json = cotl(&["check", "--json", &rules, "--place", "run"]);
@@ -296,15 +317,13 @@ fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
             "script-pack.cotl",
             "place run pack \"door.json\"\n",
             vec![
-                "1:16 not_here a script is read at the place `run`, which has its own packs and no source",
+                "1:16 not_here the file `door.json` cannot be taken as a pack: the pack `door` names no `program`, and nothing here would do its actions",
             ],
         ),
         (
             "script-lines.cotl",
             "place run lines knock\n",
-            vec![
-                "1:17 not_here a script is read at the place `run`, which has its own packs and no source",
-            ],
+            vec!["1:17 not_here a script has no source, and takes no `lines`"],
         ),
         (
             "two.cotl",
@@ -509,6 +528,16 @@ fn cotl_run_runs_a_script_at_the_place_that_it_says() {
         "starts.cotl",
         "place \"quiet.json\"\naction main() {\n  proc.run [\"true\"]\n}\n",
     );
+    // A script of the place `run` is narrowed by the place that a person gives.
+    let held = cotl(&["run", "--place", &quiet, &script]);
+    assert_eq!((held.status.code(), out(&held).as_str()), (Some(2), ""));
+    assert!(
+        err(&held).contains(
+            ":5:3: error not_here: the place `quiet` does not mount the action `proc.run`"
+        ),
+        "{}",
+        err(&held)
+    );
     let held = cotl(&["run", &starts]);
     assert_eq!(held.status.code(), Some(2));
     assert!(
@@ -544,7 +573,7 @@ fn cotl_run_runs_a_script_at_the_place_that_it_says() {
         ),
         (
             vec![pack.as_str()],
-            ":1:16: error not_here: a script is read at the place `run`, which has its own packs and no source\n".to_owned(),
+            ":1:16: error not_here: the file `door.json` cannot be taken as a pack: the pack `door` names no `program`, and nothing here would do its actions\n".to_owned(),
         ),
         (
             vec![typo.as_str()],
@@ -553,10 +582,6 @@ fn cotl_run_runs_a_script_at_the_place_that_it_says() {
         (
             vec![gone.as_str()],
             ":1:7: error not_here: the file `gone.json` cannot be taken as a place: No such file or directory (os error 2)\n".to_owned(),
-        ),
-        (
-            vec!["--place", &quiet, script.as_str()],
-            format!(":3:7: error not_here: the file says the place `run`, and it is read at the place of `{quiet}`\n"),
         ),
         (
             vec!["--place", &other, narrow.as_str()],
@@ -637,6 +662,34 @@ fn cotl_serve_takes_its_source_from_the_line_of_a_file() {
         assert_eq!(out(&refused), "", "{words:?}");
         assert!(err(&refused).contains(said), "{words:?}: {}", err(&refused));
     }
+    // The place of a person narrows that of a line, and a place that a line names by
+    // a file is that line's: beside it, `place serve` says otherwise.
+    let quiet = scratch.file("quiet.json", QUIET);
+    let served = cotl(&[
+        "serve", "--place", &quiet, &lines, "--", "sh", "-c", "echo one",
+    ]);
+    assert_eq!(out(&served), "heard one\n", "{}", err(&served));
+    let starts = scratch.file(
+        "starts.cotl",
+        "place serve lines knock\non knock {\n  proc.run [\"true\"]\n}\n",
+    );
+    let held = cotl(&["serve", "--place", &quiet, &starts, "--", "true"]);
+    assert_eq!(held.status.code(), Some(2), "{}", err(&held));
+    assert!(
+        err(&held).contains(
+            ":3:3: error not_here: the place `quiet` does not mount the action `proc.run`"
+        ),
+        "{}",
+        err(&held)
+    );
+    let named = scratch.file("a.cotl", "place \"quiet.json\"\n");
+    let refused = cotl(&["serve", &named, &bare]);
+    assert_eq!(refused.status.code(), Some(2), "{}", err(&refused));
+    assert!(
+        err(&refused).contains("bare.cotl:1:7: error not_here: the file says the place `serve`, and it is read at the place of `"),
+        "{}",
+        err(&refused)
+    );
     // With --json the finding is a line of JSON, as every finding of the host is.
     let json = cotl(&["serve", "--json", &script]);
     assert!(

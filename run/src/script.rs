@@ -20,13 +20,14 @@ use std::time::{Duration, Instant};
 
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
-    Loaded, Needs, Origin, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure, Time, UseApart,
-    UseError, Used, Value, Waiting, Zone, load, ops,
+    Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
+    Time, UseApart, UseError, Used, Value, Waiting, Zone, load, ops,
 };
 use cotl_std::Standard;
 
 use crate::apart::{self, Again, Handed, Inbox, Report, Shared, Threads, Workers};
 use crate::lines::Lines;
+use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
 use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
 use crate::started::{self, HELD, Started, Wrote};
@@ -36,7 +37,7 @@ use crate::sys::{self, Signals};
 use crate::told;
 use crate::wire::{self, Frames, ToProcess};
 use crate::words::{self, Words};
-use crate::{Named, Told, files, host};
+use crate::{Named, Told, files};
 use std::fmt::Write as _;
 
 /// The options of `cotl run` that stand before the file.
@@ -47,6 +48,9 @@ pub struct Options {
     /// The file of the place that the script is read and run at, in the place of
     /// `run`.
     pub place: Option<String>,
+    /// The files of the packs whose actions programs do, beside those that the line
+    /// of the script names (RFC 0018, "Packs from a program").
+    pub packs: Vec<String>,
     /// Whether the run is worked out and not done: no action is used, each call is
     /// printed on the standard output, and no time is waited.
     pub dry: bool,
@@ -193,42 +197,14 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     };
     // Where the script is read: what its first line says, with what the command
     // line says (RFC 0017, "The language: a file that says its place").
-    let said = cotl_core::said(&text);
-    let named = match &said {
-        None => options.place.clone(),
-        Some(said) => match place_of_script(Path::new(file), said, options.place.as_deref()) {
-            Ok(named) => named,
-            Err(finding) => return not_started(&shown(file, &finding)),
-        },
-    };
-    let mut place = None;
-    let host = match &named {
-        None => host(),
-        Some(path) => {
-            let read = crate::read::text_of(path).map_err(|error| error.to_string());
-            let taken = read.and_then(|text| {
-                let host = crate::host_at(&text).map_err(|error| error.to_string())?;
-                Ok((host, text))
-            });
-            match taken {
-                Ok((host, text)) => {
-                    place = Some(text);
-                    host
-                }
-                // The file of a place that the line names is the script's to get
-                // right, and the finding stands where the script names it.
-                Err(error) => match said.as_ref().map(|said| &said.place) {
-                    Some(SaidPlace::File(part)) => {
-                        let message = format!(
-                            "the file `{}` cannot be taken as a place: {error}",
-                            part.text
-                        );
-                        return not_started(&shown(file, &part.error(Code::NotHere, message)));
-                    }
-                    _ => return not_started(&format!("cotl run: {path}: {error}")),
-                },
-            }
-        }
+    let At {
+        host,
+        place,
+        packs,
+        programs,
+    } = match at_place(&options, file, &text) {
+        Ok(at) => at,
+        Err(why) => return not_started(&why),
     };
     // What is assumed is of a run that is worked out: in a run that is done it
     // would stand in the place of a fact of the machine.
@@ -301,6 +277,7 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
             text,
             used: kept.0,
             place,
+            packs,
         };
         match options.parallel {
             Parallel::Processes => Workers::Processes(Processes::new(shared)),
@@ -317,6 +294,7 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         working_folder(),
     );
     script.workers = workers;
+    script.programs = programs;
     let ended = script.go(&loaded, &head.name, arguments);
     script.tidy();
     let status = script.status(ended);
@@ -340,21 +318,111 @@ fn not_started(message: &str) -> u8 {
     NOT_STARTED
 }
 
-/// The file of the place at which a script is read, or none for the place `run`:
-/// what the line of the script says, with the `--place` of the command line. A script
-/// is of the place `run` or of a place that has less, and names no pack and no lines.
-fn place_of_script(
-    file: &Path,
-    said: &Said,
-    place: Option<&str>,
-) -> Result<Option<String>, Box<Finding>> {
+/// Where a script is read and run.
+struct At {
+    host: Host,
+    /// The text of the file of the place, where it is not `run`.
+    place: Option<String>,
+    /// The texts of the packs that come from programs.
+    packs: Vec<String>,
+    /// The programs of those packs, none of which is started.
+    programs: Vec<PackProgram>,
+}
+
+/// The place of a script and the packs that it takes from programs: what the line of
+/// the script says, with what the command line says. The error is what is told of a
+/// script that is not started.
+fn at_place(options: &Options, file: &str, text: &str) -> Result<At, String> {
+    let said = cotl_core::said(text);
     let told = Told {
-        place: place.map(|path| Named::File(path.to_owned())),
-        ..Told::default()
+        place: options.place.clone().map(Named::File),
+        packs: options.packs.clone(),
+        lines: None,
+        own: &[crate::OF_RUN],
     };
-    let both = crate::agreed(file, said, &told)?;
-    let place = match both.place {
-        Some(Named::File(path)) => Some(path),
+    let both = match &said {
+        None => told,
+        Some(said) => {
+            said_with(Path::new(file), said, &told).map_err(|finding| shown(file, &finding))?
+        }
+    };
+    // A file that the line names is the script's to get right, and the finding stands
+    // where the script names it. What the command line names is told by its path.
+    let by_line = |part: Option<&Part>, what: &str, path: &str, why: String| match part {
+        Some(part) => {
+            let message = format!(
+                "the file `{}` cannot be taken as a {what}: {why}",
+                part.text
+            );
+            shown(file, &part.error(Code::NotHere, message))
+        }
+        None => format!("cotl run: {path}: {why}"),
+    };
+    let place = match &both.place {
+        Some(Named::File(path)) => {
+            let text = crate::read::text_of(path).map_err(|error| {
+                by_line(
+                    said.as_ref().and_then(place_file),
+                    "place",
+                    path,
+                    error.to_string(),
+                )
+            })?;
+            Some((path, text))
+        }
+        _ => None,
+    };
+    let (mut packs, mut texts, mut programs) = (Vec::new(), Vec::new(), Vec::new());
+    for path in &both.packs {
+        let read = crate::read::text_of(path).map_err(|error| error.to_string());
+        let pack = read.and_then(|text| {
+            let pack = crate::pack_of_program(&text).map_err(|error| error.to_string())?;
+            Ok((pack, text))
+        });
+        let (pack, text) = pack.map_err(|why| {
+            let part = said.as_ref();
+            let part = part.and_then(|said| crate::part_of_pack(Path::new(file), said, path));
+            by_line(part, "pack", path, why)
+        })?;
+        programs.push(PackProgram::new(&pack, Path::new(path)));
+        packs.push(pack);
+        texts.push(text);
+    }
+    let host = crate::host_with(place.as_ref().map(|(_, text)| text.as_str()), &packs);
+    let host = host.map_err(|why| match &place {
+        Some((path, _)) => by_line(
+            said.as_ref().and_then(place_file),
+            "place",
+            path,
+            why.to_string(),
+        ),
+        // The packs do not go with this host or with one another.
+        None => match said.as_ref().and_then(|said| said.packs.first()) {
+            Some(part) => shown(file, &part.error(Code::NotHere, why.to_string())),
+            None => format!("cotl run: {why}"),
+        },
+    })?;
+    Ok(At {
+        host,
+        place: place.map(|(_, text)| text),
+        packs: texts,
+        programs,
+    })
+}
+
+/// The part of a line that names the file of a place, where it names one.
+fn place_file(said: &Said) -> Option<&Part> {
+    match &said.place {
+        SaidPlace::File(part) => Some(part),
+        SaidPlace::Name(_) => None,
+    }
+}
+
+/// What the line of a script says, with what the command line says. A script is of the
+/// place `run` or of a place that has less, and has no source.
+fn said_with(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding>> {
+    let both = crate::agreed(file, said, told)?;
+    match &both.place {
         Some(Named::Name(name)) if name == crate::OF_SERVE => {
             let mut finding = said.place.part().error(
                 Code::NotHere,
@@ -370,17 +438,28 @@ fn place_of_script(
                 &[crate::OF_RUN],
             )));
         }
-        _ => None,
-    };
-    if let Some(part) = said.packs.first().or(said.lines.as_ref()) {
+        _ => {}
+    }
+    if let Some(part) = &said.lines {
         let mut finding = part.error(
             Code::NotHere,
-            "a script is read at the place `run`, which has its own packs and no source",
+            "a script has no source, and takes no `lines`",
         );
         finding.hint = Some("`cotl serve` is the host of a file of rules".to_owned());
         return Err(Box::new(finding));
     }
-    Ok(place)
+    if crate::brings_packs(said, told) {
+        let part = &said.packs[0];
+        let message = format!(
+            "the file `{}` cannot be taken as a pack: {}",
+            part.text,
+            crate::BROUGHT
+        );
+        let mut finding = part.error(Code::NotHere, message);
+        finding.hint = Some("`--pack FILE` names it on the command line".to_owned());
+        return Err(Box::new(finding));
+    }
+    Ok(both)
 }
 
 /// Says a line on the standard error for each program that this process was to end
@@ -594,8 +673,9 @@ enum Waits {
         then: Box<Then>,
         late_at: Option<Instant>,
     },
-    /// An action that this host does not do itself: the loop above it has asked the
-    /// source of its events for it, and answers when the source has.
+    /// An action that this host does not do itself. The program of its pack was asked
+    /// for it; or, under a loop with many runs, the loop has asked the source of its
+    /// events. The answer comes when that has said what became of it.
     Outside,
 }
 
@@ -689,6 +769,8 @@ pub(crate) enum Reads {
     File(u32),
     /// The word that the files of a step are open, by the number of what was asked.
     Files(u32),
+    /// What the program of a pack wrote, by its place among those of the run.
+    Pack(usize),
 }
 
 /// The state of the host while a script runs.
@@ -720,6 +802,9 @@ pub(crate) struct Script<'a> {
     /// The programs that `proc.start` began, in the order in which they were. None is
     /// taken out before the run ends, so a place in this list names one program.
     started: Vec<Started>,
+    /// The programs of the packs that the script takes from programs, in the order in
+    /// which the packs were named. Each is started by the first use of its pack.
+    programs: Vec<PackProgram>,
     asks: Vec<Ask>,
     /// Answers that are made already, for the next times that the run waits.
     answers: VecDeque<(u32, Reply)>,
@@ -732,6 +817,8 @@ pub(crate) struct Script<'a> {
     /// The signal that ends the run, once one came, and when the deferred steps have
     /// had their time.
     ending: Option<(i32, Instant)>,
+    /// Whether one more signal came after that: what is left is ended at once.
+    twice: bool,
     /// The threads or the processes that do the uses of calls with `parallel`, where
     /// this host hands such uses over.
     workers: Option<Workers>,
@@ -952,12 +1039,14 @@ impl<'a> Script<'a> {
             jobs: Vec::new(),
             timers: Vec::new(),
             started: Vec::new(),
+            programs: Vec::new(),
             asks: Vec::new(),
             answers: VecDeque::new(),
             streams: Vec::new(),
             looking_until: None,
             temps: Vec::new(),
             ending: None,
+            twice: false,
             workers: None,
             apart: false,
             hosted: false,
@@ -1942,6 +2031,7 @@ impl<'a> Script<'a> {
                 }
             }
         }
+        self.twice = self.ending.is_some() || second;
         if self.ending.is_some() {
             return Some(Woke::GiveUp);
         }
@@ -2282,6 +2372,30 @@ impl<'a> Script<'a> {
                                 kill_at,
                                 killed: false,
                             },
+                        });
+                        Did::Waits
+                    }
+                    Err(failure) => Did::Gave(Reply::Failed(failure)),
+                }
+            }
+            // An action of a pack that comes from a program: the program does it.
+            other if self.host.from_program(other).is_some() => {
+                let pack = self.host.from_program(other).map_or("", Pack::name);
+                let of = self.programs.iter().position(|of| of.pack() == pack);
+                let Some(of) = of else {
+                    return Did::Gave(Reply::Failed(Failure::new(
+                        FailureCode::Refused,
+                        format!("this host has no program for {other}"),
+                    )));
+                };
+                // What the script has written so far stands before what the program
+                // writes to its standard error.
+                let _ = io::stdout().flush();
+                match self.programs[of].ask(id, other, args, self.limits, &self.cwd) {
+                    Ok(()) => {
+                        self.asks.push(Ask {
+                            id,
+                            waits: Waits::Outside,
                         });
                         Did::Waits
                     }
@@ -2648,6 +2762,11 @@ impl<'a> Script<'a> {
 
     fn next_ready(&mut self, now: Instant) -> Option<(u32, Reply)> {
         self.start_what_is_open(now);
+        for at in 0..self.programs.len() {
+            for (id, reply) in self.programs[at].turn(now, self.limits) {
+                self.answer_outside(id, reply);
+            }
+        }
         if let Some((id, reply)) = self.answers.pop_front() {
             self.reported.retain(|told| *told != id);
             return Some((id, reply));
@@ -2738,6 +2857,7 @@ impl<'a> Script<'a> {
                 Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
                 Waits::Outside => None,
             }))
+            .chain(self.programs.iter().filter_map(PackProgram::due))
             .chain(self.ending.map(|(_, until)| until))
             .chain(self.kill_at.filter(|_| !self.dying.is_empty()))
             .min()
@@ -2779,6 +2899,9 @@ impl<'a> Script<'a> {
                 reads.push(Reads::Program(at));
             }
         }
+        // The program of a pack is read all the while: it may say something that no
+        // use waits for, and is not held by a pipe that nothing reads.
+        reads.extend((0..self.programs.len()).map(Reads::Pack));
         reads
     }
 
@@ -2804,12 +2927,14 @@ impl<'a> Script<'a> {
                 Waits::Files { opening, .. } if ask.id == id => Some(opening.file()),
                 _ => None,
             }),
+            Reads::Pack(at) => self.programs[at].reads(),
         }
     }
 
     /// The files that are waited for until more can be written to them: the standard
-    /// input of each started program that a step has more to write to. The next turn
-    /// asks the step for its answer, which writes.
+    /// input of each started program that a step has more to write to, and that of the
+    /// program of a pack that has not taken all that it was told. The next turn asks
+    /// the step for its answer, and the program for what it says, which writes.
     pub(crate) fn writes(&self) -> Vec<BorrowedFd<'_>> {
         let mut programs: Vec<usize> = Vec::new();
         for ask in &self.asks {
@@ -2820,7 +2945,12 @@ impl<'a> Script<'a> {
             }
         }
         let input = |program: usize| self.started[program].input();
-        programs.into_iter().filter_map(input).collect()
+        let of_packs = self.programs.iter().filter_map(PackProgram::writes);
+        programs
+            .into_iter()
+            .filter_map(input)
+            .chain(of_packs)
+            .collect()
     }
 
     /// Takes what one of those gives, once its file can be read.
@@ -2832,6 +2962,7 @@ impl<'a> Script<'a> {
             // The next turn asks the stream for its line, which reads, and the files of
             // the step.
             Reads::File(_) | Reads::Files(_) => {}
+            Reads::Pack(at) => self.programs[at].read(),
         }
     }
 
@@ -3055,6 +3186,9 @@ impl<'a> Script<'a> {
         }
         self.asks.clear();
         self.streams.clear();
+        // The programs of packs end by the end of their input, and have a while for
+        // it from here on, in which the rest is ended.
+        pack_programs::begin_to_end(&mut self.programs);
         // The started programs, the latest first. A signal that would end a run
         // and comes now makes the rest short: what still runs is sent KILL.
         let mut hurry = !self.early.is_empty();
@@ -3063,6 +3197,7 @@ impl<'a> Script<'a> {
                 hurry = started.end(self.signals, hurry);
             }
         }
+        pack_programs::end_all(&mut self.programs, self.signals, hurry || self.twice);
         for path in std::mem::take(&mut self.temps).into_iter().rev() {
             let _ = files::remove(&path.to_string_lossy(), true);
         }
@@ -3255,10 +3390,14 @@ pub(crate) fn serve(
     tell: &mut dyn FnMut(Report),
 ) {
     signals.sit();
-    let host = match &shared.place {
-        None => Ok(host()),
-        Some(place) => crate::host_at(place).map_err(|error| error.to_string()),
-    };
+    let packs: Result<Vec<Pack>, String> = shared
+        .packs
+        .iter()
+        .map(|text| crate::pack_of_program(text).map_err(|error| error.to_string()))
+        .collect();
+    let host = packs.and_then(|packs| {
+        crate::host_with(shared.place.as_deref(), &packs).map_err(|error| error.to_string())
+    });
     let loaded =
         host.and_then(
             |host| match load(&shared.known, &shared.text, &host, &mut Again(shared)) {

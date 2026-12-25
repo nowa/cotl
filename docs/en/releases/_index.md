@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.27
+
+25 December 2026.
+
+### New in the tool
+
+- **Packs from a program.** A script may use the actions of a program that speaks the protocol of `cotl serve`: `place run pack "db.json"` names the pack, and the file of the pack names the program. The first use starts it, and it ends with the run. So one connection to a database serves a whole script. [Packs from a program](../reference/run.md#packs-from-a-program) has the rules.
+- **`cotl run --pack FILE`** names such a pack on the command line, and `cotl effects` prints the program with each use of one of its actions.
+
+### Changed
+
+- **`--place FILE` narrows a file that begins with `place run` or `place serve`.** It was an error before.
+- **A script that a link leads to** finds the files that its first line names in the folder of the script itself, as it finds those of its `use`.
+
 ## 0.1.0-alpha.25
 
 25 December 2026.

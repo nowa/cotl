@@ -650,6 +650,16 @@ impl<'a> Finder<'a> {
         self.report(Found::syntax(name.span, message));
     }
 
+    /// A name of a pack of the host that the place does not mount, with why where the
+    /// host can say it.
+    fn not_mounted(&mut self, name: &str, span: Span, message: String) {
+        let found = Found::error(Code::NotHere, span, message);
+        self.report(match self.host.left_out(name) {
+            Some(hint) => found.hint(hint),
+            None => found,
+        });
+    }
+
     /// What a place of level 1 does not take.
     fn level_one(&mut self, span: Span, what: &str, hint: &str) {
         if self.level > 1 {
@@ -767,7 +777,13 @@ impl<'a> Finder<'a> {
                 "the place `{}` mounts no event, and takes no rule",
                 self.place()
             );
-            self.report(Found::error(Code::NotHere, head, message));
+            let found = Found::error(Code::NotHere, head, message);
+            let mut triggers = rule.triggers.iter();
+            let hint = triggers.find_map(|trigger| host.left_out(&trigger.name.text()));
+            self.report(match hint {
+                Some(hint) => found.hint(hint),
+                None => found,
+            });
         }
         let mut answers: Option<Vec<&'a Answer>> = None;
         for trigger in &rule.triggers {
@@ -808,7 +824,7 @@ impl<'a> Finder<'a> {
                         "the place `{}` does not mount the event `{name}`",
                         self.place()
                     );
-                    self.report(Found::error(Code::NotHere, span, message));
+                    self.not_mounted(&name, span, message);
                 }
                 Mounted::Nothing if hears => {
                     let near = nearest(&name, host.events().map(|event| event.name.as_str()));

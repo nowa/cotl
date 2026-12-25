@@ -1,5 +1,7 @@
 //! What a host of rules and a source that gives a pack say to one another (RFC 0019,
-//! "The protocol"): lines of JSON, each one object with a field `kind`.
+//! "The protocol"): lines of JSON, each one object with a field `kind`. The host of a
+//! script speaks so with the program of a pack as well (RFC 0018, "Packs from a
+//! program").
 //!
 //! The source says `hello`, each event that came, and what became of each call. The
 //! host says the watches, what the rules answered to an event, and each call of an
@@ -14,15 +16,19 @@
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
+use std::time::Duration;
 
 use cotl_core::{
-    Ahead, Failure, FailureCode, Fallible, Limits, Record, Value, Work, function_named,
+    Ahead, Failure, FailureCode, Fallible, Limits, Pack, Record, Value, Work, function_named,
 };
 
 use crate::sys;
 
 /// The number of the protocol that this host speaks.
 pub(crate) const PROTOCOL: i64 = 0;
+
+/// How long a host waits for the `hello` of a program that speaks the protocol.
+pub(crate) const HELLO: Duration = Duration::from_secs(5);
 
 /// A line that a source wrote, as the host takes it.
 #[derive(Debug)]
@@ -68,6 +74,9 @@ pub(crate) struct Passed {
     /// Of a line that says `event` and could be read so far: what the source calls
     /// the event, which an answer carries, and its name where it has one.
     pub(crate) event: Option<(Value, Option<String>)>,
+    /// Of a line that says what became of a call and passes a limit: the number of
+    /// the call, where that could be read.
+    pub(crate) call: Option<i64>,
 }
 
 fn passed(of: &'static str, why: impl Into<String>) -> Passed {
@@ -75,6 +84,7 @@ fn passed(of: &'static str, why: impl Into<String>) -> Passed {
         of,
         why: why.into(),
         event: None,
+        call: None,
     }
 }
 
@@ -88,10 +98,17 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
         // Something in the line is more than a value of the place may be. Where
         // the line is an event, it is refused with what the source calls it.
         Err(failure) if failure.code == FailureCode::Limit => {
+            let glimpse = glimpse(line, limits);
+            let (event, call) = match glimpse {
+                Some(Glimpse::Event(id, name)) => (Some((id, name)), None),
+                Some(Glimpse::Call(call)) => (None, Some(call)),
+                None => (None, None),
+            };
             return Err(Passed {
                 of: "limit",
                 why: format!("the line passes a limit of the place: {}", failure.message),
-                event: glimpse(line, limits),
+                event,
+                call,
             });
         }
         Err(failure) => {
@@ -136,6 +153,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 of: "event",
                 why,
                 event: id.clone().map(|id| (id, name)),
+                call: None,
             };
             let name = match object.get_str("name") {
                 Some(Value::Text(name)) => name.as_str().to_owned(),
@@ -226,13 +244,23 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
     }
 }
 
+/// What a line that could not be read as a whole says of itself.
+#[derive(Debug)]
+enum Glimpse {
+    /// It is an event: what the source calls it, and its name where it has one.
+    Event(Value, Option<String>),
+    /// It says what became of a call: the number of the call.
+    Call(i64),
+}
+
 /// What a line that could not be read as a whole says of itself, where it is an
-/// object of the kind `event`: what the source calls the event, and the name of the
-/// event where it has one. The line is gone through at its first level alone. A
+/// object of the kind `event`, `done` or `failed` and names its event or its call. The
+/// line is gone through at its first level alone. A
 /// list or an object in it is passed over by its brackets, and nothing of it is
 /// made, so no limit of the place stands in the way. What the fields `kind`,
-/// `event` and `name` hold is read as a line is, where it is a text or a number.
-fn glimpse(line: &str, limits: Limits) -> Option<(Value, Option<String>)> {
+/// `event`, `name` and `call` hold is read as a line is, where it is a text or a
+/// number.
+fn glimpse(line: &str, limits: Limits) -> Option<Glimpse> {
     let bytes = line.as_bytes();
     let json = function_named("json.parse").expect("a function of the language");
     let read = |written: &str| {
@@ -240,7 +268,7 @@ fn glimpse(line: &str, limits: Limits) -> Option<(Value, Option<String>)> {
         json.call(&[Value::text(written)], None, &Ahead(0), &mut work)
             .ok()
     };
-    let (mut kind, mut id, mut name) = (None, None, None);
+    let (mut kind, mut id, mut name, mut call) = (None, None, None, None);
     let mut at = spaces(bytes, 0);
     if bytes.get(at) != Some(&b'{') {
         return None;
@@ -271,6 +299,7 @@ fn glimpse(line: &str, limits: Limits) -> Option<(Value, Option<String>)> {
             "\"kind\"" => Some(&mut kind),
             "\"event\"" => Some(&mut id),
             "\"name\"" => Some(&mut name),
+            "\"call\"" => Some(&mut call),
             _ => None,
         };
         if let Some(slot) = slot {
@@ -291,15 +320,25 @@ fn glimpse(line: &str, limits: Limits) -> Option<(Value, Option<String>)> {
         }
         at += 1;
     }
-    if !matches!(&kind, Some(Value::Text(kind)) if kind.as_str() == "event") {
+    let Some(Value::Text(kind)) = &kind else {
         return None;
+    };
+    match kind.as_str() {
+        "event" => {}
+        "done" | "failed" => {
+            return match call {
+                Some(Value::Int(call)) => Some(Glimpse::Call(call)),
+                _ => None,
+            };
+        }
+        _ => return None,
     }
     let id = id.filter(|id| matches!(id, Value::Text(_) | Value::Int(_)))?;
     let name = match name {
         Some(Value::Text(name)) => Some(name.as_str().to_owned()),
         _ => None,
     };
-    Some((id, name))
+    Some(Glimpse::Event(id, name))
 }
 
 /// The place after the white space of JSON that begins at a place.
@@ -359,6 +398,50 @@ fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
             (length > 0).then_some(at + length)
         }
     }
+}
+
+/// Whether the first line of a program is its `hello`, with the number of the protocol
+/// and the name and the version of the pack that the host was given: why not, where it
+/// is not.
+pub(crate) fn greeting(line: &str, pack: &Pack, limits: Limits) -> Result<(), String> {
+    let shown = |value: &Value| {
+        let mut written = String::new();
+        if !cotl_core::ops::write_most(value, &mut written, 80) {
+            written.push('…');
+        }
+        written
+    };
+    let (protocol, named, version) = match read(line, limits) {
+        Ok(Said::Hello {
+            protocol,
+            pack,
+            version,
+        }) => (protocol, pack, version),
+        Ok(_) => return Err("its first line is no `hello`".to_owned()),
+        Err(passed) => return Err(format!("its first line is no `hello`: {}", passed.why)),
+    };
+    if !protocol.equals(&Value::Int(PROTOCOL)) {
+        return Err(format!(
+            "it speaks the protocol {}, and this host speaks {PROTOCOL}",
+            shown(&protocol)
+        ));
+    }
+    if !named.equals(&Value::text(pack.name())) {
+        return Err(format!(
+            "it gives the pack {}, and the file of the pack is of `{}`",
+            shown(&named),
+            pack.name()
+        ));
+    }
+    if !version.equals(&Value::Int(pack.version())) {
+        return Err(format!(
+            "it gives version {} of the pack `{}`, and the file of the pack is of version {}",
+            shown(&version),
+            pack.name(),
+            pack.version()
+        ));
+    }
+    Ok(())
 }
 
 /// A word of a line as it is said of: its first 40 bytes, at a character.
@@ -517,6 +600,11 @@ impl Says {
                 Err(_) => return self.close(),
             }
         }
+    }
+
+    /// How many bytes wait for the pipe to take them.
+    pub(crate) fn waits(&self) -> usize {
+        self.waits.len()
     }
 
     /// The pipe, where something waits for it to take more.
@@ -694,6 +782,11 @@ mod tests {
         };
         let refused = |line: &str| match read(line, short) {
             Err(Passed {
+                of: "limit",
+                call: Some(call),
+                ..
+            }) => Some(format!("call {call}")),
+            Err(Passed {
                 of: "limit", event, ..
             }) => event.map(|(id, name)| {
                 let id = match id {
@@ -720,10 +813,23 @@ mod tests {
                 r#" { "event" : "a\"b\\" , "fields" : [ "]", "\\\"}", {"x": [1]}, 4, 5 ] , "kind" : "event" } "#,
                 Some("\"a\\\"b\\\\\" -"),
             ),
-            // A line of another kind, and an event that is called by nothing that
-            // an answer could carry, is refused without it.
+            // What became of a call is told of that call.
             (
                 r#"{"kind": "done", "call": 1, "gives": [1, 2, 3, 4, 5]}"#,
+                Some("call 1"),
+            ),
+            (
+                r#"{"code": "x", "more": [1, 2, 3, 4, 5], "call": 12, "kind": "failed"}"#,
+                Some("call 12"),
+            ),
+            // A line of another kind, a call that is no number, and an event that is
+            // called by nothing that an answer could carry, are refused without it.
+            (
+                r#"{"kind": "done", "call": "1", "gives": [1, 2, 3, 4, 5]}"#,
+                None,
+            ),
+            (
+                r#"{"kind": "hello", "call": 1, "gives": [1, 2, 3, 4, 5]}"#,
                 None,
             ),
             (

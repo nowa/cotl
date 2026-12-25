@@ -103,7 +103,8 @@ impl Host {
                     };
                     let mounted = matches!(entry.get("name"), Some(Json::Text(name)) if match of {
                         Of::Fact => self.place().mounts_fact(&pack.name, name),
-                        _ => self.place().mounts(name),
+                        Of::Event => self.place().mounts_event(&pack.name, name),
+                        Of::Action => self.place().mounts(name),
                     } && only.is_none_or(|only| only == name));
                     if !mounted {
                         continue;
@@ -113,6 +114,17 @@ impl Host {
                         ("pack".to_owned(), Json::Text(pack.name.clone())),
                     ];
                     line.extend(fields.iter().cloned());
+                    // The host starts a program for the action: what that adds to the
+                    // entry is no word of the pack's.
+                    if matches!(of, Of::Action) && self.place().has_program(&pack.name) {
+                        let of_name = |action: &&Action| matches!(entry.get("name"), Some(Json::Text(name)) if *name == action.name);
+                        let action = pack.actions.iter().find(of_name);
+                        let effect = action.map_or(&[][..], |action| &action.effect.every);
+                        let effect = effect.iter().map(|word| Json::Text(word.clone()));
+                        line.retain(|(name, _)| name != "effect" && name != "of_run");
+                        line.push(("effect".to_owned(), Json::List(effect.collect())));
+                        line.push(("of_run".to_owned(), Json::Bool(true)));
+                    }
                     lines.push(written(&Json::Object(line)));
                 }
             }
@@ -206,7 +218,8 @@ impl Host {
                 lines.push(String::new());
                 lines.extend(action_told(action));
             }
-            for event in pack.events.iter().filter(|event| place.mounts(&event.name)) {
+            let events = pack.events.iter();
+            for event in events.filter(|event| place.mounts_event(&pack.name, &event.name)) {
                 lines.push(String::new());
                 lines.extend(event_told(event));
             }
@@ -308,7 +321,8 @@ impl Host {
                 };
                 let mounted = match entry {
                     Entry::Fact => place.mounts_fact(&pack.name, name),
-                    Entry::Action | Entry::Event => place.mounts(name),
+                    Entry::Action => place.mounts(name),
+                    Entry::Event => place.mounts_event(&pack.name, name),
                 };
                 if !mounted {
                     continue;
@@ -335,7 +349,7 @@ impl Host {
             let actions = actions.filter(|action| place.mounts(&action.name));
             names.extend(actions.map(|action| (Entry::Action, action.name.as_str())));
             let events = pack.events.iter();
-            let events = events.filter(|event| place.mounts(&event.name));
+            let events = events.filter(|event| place.mounts_event(&pack.name, &event.name));
             names.extend(events.map(|event| (Entry::Event, event.name.as_str())));
         }
         names

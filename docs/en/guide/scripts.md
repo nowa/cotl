@@ -74,6 +74,64 @@ out.error text [end=]
 script.fail [message] [status=]
 ```
 
+## Actions from a program of your own
+
+Some work needs one open connection for the whole script, as a database does. Put it into a program, and the script uses its actions as it uses those of `cotl run`.
+
+`db.json` says what the program can do and how it is started:
+
+```json
+{"pack": "db", "version": 1, "program": ["python3", "./db.py"],
+ "actions": [{"name": "db.query", "main": "sql", "effect": ["reads"],
+   "params": {"type": "object", "required": ["sql"],
+     "properties": {"sql": {"type": "string"}, "values": {"type": "array"}}},
+   "gives": {"type": "array"}}]}
+```
+
+`db.py`, beside it, speaks lines of JSON. It says `hello` first, and then what became of each `call`:
+
+```python
+"""Keeps one SQLite database open for a script."""
+import json
+import sqlite3
+import sys
+
+
+def say(**line):
+    print(json.dumps(line), flush=True)
+
+
+say(kind="hello", protocol=0, pack="db", version=1)
+db = sqlite3.connect("orders.db")
+db.row_factory = sqlite3.Row
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["kind"] != "call":  # the first line names the events that are watched: none here
+        continue
+    use = asked["with"]
+    try:
+        rows = db.execute(use["sql"], use.get("values", [])).fetchall()
+        say(kind="done", call=asked["call"], gives=[dict(row) for row in rows])
+    except sqlite3.Error as error:
+        say(kind="failed", call=asked["call"], code="db_error", message=str(error))
+```
+
+The script names the file of the pack in its first line:
+
+```cotl
+place run pack "db.json"
+
+# Prints the orders of a customer.
+action main(customer) {
+  db.query "select id, total from orders where customer = ?" values=[customer] as orders
+  for order in orders { out.print f"{order.id}: {order.total}" }
+}
+```
+
+The program starts with the first `db.query`, and ends after the last step of the run. `cotl check` holds each use to `db.json` without starting the program, and `cotl effects` prints which program would be started. A failure that the program says is one of the step, so `else` and `retry` work as they do for every action.
+
+With `cotl run --pack db.json FILE`, the pack is named on the command line. [Packs from a program](../reference/run.md#packs-from-a-program) has every rule, and [the protocol](../reference/serve.md#the-protocol) every line.
+
 ## Complete examples
 
 ### End-to-end test runner with automatic server teardown

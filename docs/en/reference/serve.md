@@ -41,7 +41,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The order of the files is that of their names, whatever the order of the command line: the name of a file is the last part of its path, and of two files with one name the path as it was written decides. A file that is named twice is read once.
 - A file may hold actions, functions and `let`s beside its rules, and may use other files, as a script does. The host starts no action by itself.
 - A file may say its place in its first line, as every [file that says its place](files.md#a-file-that-says-its-place) does: `place serve`, or `place "FILE"` for the file of a place as `--place FILE` gives one, and after it `pack "FILE"` for the pack that the source gives or `lines NAME` for the name of its lines. The host takes from the lines of its files what the command line leaves out: where `hooks.cotl` begins with `place serve pack "hooks.json"`, the command `cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080` is whole.
-- The files of one host are read at one place, so what the line of one file says holds for the others. A line that says otherwise than the command line or than the line of another of the files, that names `run` or a place that this host does not have, that names more than one source, or that names a file which cannot be taken as a place or as a pack, is `not_here` at that part of the line: the finding is written as `cotl check` writes it, nothing is started, and the status is 2. So it is with a line that names a source where no program stands after `--`, which the host says in a line of its own.
+- The files of one host are read at one place, so what the line of one file says holds for the others. A line `place serve` goes with `--place FILE`, which narrows it. A line that says otherwise than the command line or than the line of another of the files, that names `run` or a place that this host does not have, that names more than one source, or that names a file which cannot be taken as a place or as a pack, is `not_here` at that part of the line: the finding is written as `cotl check` writes it, nothing is started, and the status is 2. So it is with a line that names a source where no program stands after `--`, which the host says in a line of its own.
 
 ## The place
 
@@ -80,7 +80,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 
 ## The protocol
 
-Each line is one JSON object in UTF-8 with a field `kind`, a text. A reader ignores a field that it does not know. A line of a kind that it does not know, and a line that is no such object, is passed over, and the host says so.
+Each line is one JSON object in UTF-8 with a field `kind`, a text. A reader ignores a field that it does not know. A line of a kind that it does not know, and a line that is no such object, is passed over, and the host says so. `cotl run` speaks the same protocol with the [program of a pack](run.md#packs-from-a-program). `cotl serve` starts the program after `--` and passes over the `program` of a pack.
 
 From the source:
 
@@ -176,7 +176,7 @@ From the host:
 - `cotl check`, `cotl effects` and `cotl try` with `--place serve` read at the place above. `--lines NAME` and `--pack FILE` add the pack of a source, as they do for `cotl serve`. A file whose first line says the same, as `place serve lines journal`, is read so without the options.
 - `cotl describe place serve` prints the place and what it mounts, as it does for `run`.
 - `cotl guide serve` prints the page of this host: a topic of the guide beside `language`, `run` and `moving`. `cotl guide` without a topic has it after the page of `run`. Each block of cotl of the page is one that `cotl check` accepts at this place, with the source that the block names, and the tests check each. What the page shows of `cotl try` is what the tool prints, and a test holds that as well.
-- With `--lines NAME` and the file of a place, the three read at that place as `cotl serve --place FILE --lines NAME` does. So they do with one `--pack FILE` and the file of a place that mounts other packs than that one: at that place as `cotl serve --place FILE --pack FILE` takes it. The file of a place that mounts that pack alone is a place of its own, with that pack.
+- With `--lines NAME` and the file of a place, the three read at that place as `cotl serve --place FILE --lines NAME` does. With `--pack FILE` and the file of a place, [the page of the tool](cli.md#with-packs) says of which host the place is.
 - The examples of a rule, the effects of a rule and `cotl try` with `--event JSON` are those of [the tool](cli.md): the JSON is the record `event`.
 - The three read a file at the place as `--state` makes it, with `keeps`: whether a host is given a folder is a matter of its start, and none of the file.
 - An example and `cotl try` are given a kept value under its name, as they are given a fact; one that is not given is what its `keep` says. `cotl try` prints each kept value that the run would set, as it then is: `keeps NAME = VALUE`, and with `--json` a line of the kind `keeps` with `name` and `value`. A kept value that the condition of the rule read stands among what the condition read, `read NAME = VALUE`, as a fact does.

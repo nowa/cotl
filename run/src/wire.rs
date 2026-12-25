@@ -85,6 +85,10 @@ impl ToProcess {
                         put_bytes(&mut out, place.as_bytes());
                     }
                 }
+                put(&mut out, shared.packs.len() as u64);
+                for pack in &shared.packs {
+                    put_bytes(&mut out, pack.as_bytes());
+                }
             }
             Self::Handed(id, handed) => {
                 out.push(1);
@@ -129,6 +133,11 @@ impl ToProcess {
                     0 => None,
                     _ => Some(take_text(bytes)?),
                 };
+                let count = usize::try_from(take(bytes)?).ok()?;
+                let mut packs = Vec::new();
+                for _ in 0..count {
+                    packs.push(take_text(bytes)?);
+                }
                 Self::Shared(Shared {
                     trace,
                     file,
@@ -136,6 +145,7 @@ impl ToProcess {
                     text,
                     used,
                     place,
+                    packs,
                 })
             }
             1 => {
@@ -280,6 +290,7 @@ mod tests {
                 },
             )],
             place: Some("{}".into()),
+            packs: vec!["{\"pack\": \"a\"}".into(), String::new()],
         };
         let call = Handed::Call {
             action: "file.copy".into(),
