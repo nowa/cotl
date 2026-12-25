@@ -5,7 +5,7 @@ weight: 30
 description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以及胶水 Python 脚本改写为 cotl 的完整语法映射表与实践准则。"
 ---
 
-`cotl` 不做黑盒自动转译器：阅读旧脚本或插件（或交给读取了本页指南的 AI Agent），写出 `.cotl` 文件，用 `cotl check` 与 `cotl effects` 静态核对每一步外部副作用，再用 `cotl run --dry-run --assume` 或 `cotl try` 空跑验证。
+`cotl` 不做黑盒自动转译器：阅读旧脚本或插件（或交给读取了本页指南的 AI Agent），写出 `.cotl` 文件，用 `cotl check` 与 `cotl effects` 静态核对它会用到哪些宿主操作，再用 `cotl run --dry-run --assume` 或 `cotl try` 空跑验证。
 
 ## 底层心智模型的四处改变
 

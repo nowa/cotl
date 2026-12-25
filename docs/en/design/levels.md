@@ -13,7 +13,7 @@ The host program decides which level a **Place** accepts.
 
 A Level 1 place admits only `let` definitions, non-recursive `fn` computations, and `example` assertions. No `action`, no `on` rule, no `keep` state, and no `while` loop can parse or load at Level 1.
 
-- **Mathematical property:** Pure primitive-recursive computation bounded by the place's evaluation unit budget (for example, `10,000` units on a keystroke). It cannot block on I/O, mutate state, or diverge.
+- **Mathematical property:** Pure primitive-recursive computation bounded by the place's evaluation unit budget (for example, `10,000` units on a keystroke). It changes nothing outside, and it ends. What it reads are the facts that the host gives it.
 - **Where it runs:**
   - Conditions of keybindings, such as `when = 'cwd starts "/srv/" and "vim" not in job'`, which an application works out at a keystroke.
   - Permission and request routing predicates.
@@ -31,8 +31,8 @@ example is_rust_work("/tmp/notes", ["todo.txt"]) gives false
 
 Level 2 adds `action` definitions, `on` event/clock rules, bounded `for` loops over materialized lists, `retry N wait D`, `wait until … up to D`, and `defer { … }` cleanup—while syntactically forbidding `while`, streaming `for` loops, and any recursive call cycle across functions or actions.
 
-- **Mathematical property:** By Meyer and Ritchie's theorem on loop programs (1967), every execution path has a finite structural bound; combined with the place's unit and call caps, **every rule or action invocation is guaranteed to finish**.
-- **With `keeps`:** When a place enables `keeps` (as `cotl serve --state FOLDER` does), `keep NAME = VALUE` persists state across invocations and waiting steps (`wait`, `held 2m`, `every 15m`, retry waits) serialize to disk as text coordinates so restarts lose no in-flight timers.
+- **Mathematical property:** By Meyer and Ritchie's theorem on loop programs (1967), every execution path has a finite structural bound; combined with the place's unit and call caps, **every rule or action invocation ends**, provided that each action of the host that it uses returns.
+- **With `keeps`:** When a place enables `keeps` (as `cotl serve --state FOLDER` does), `keep NAME = VALUE` persists state across invocations and waiting steps (`wait`, `held 2m`, `every 15m`, retry waits) are written to disk as text coordinates, so a run that waits for a time goes on after a restart. [Where the guarantees end](_index.md#where-the-guarantees-end) says which runs are not written.
 - **Where it runs:**
   - `cotl serve` daemons watching logs, `inotifywait`, queues, or custom JSON-pack webhook listeners.
   - Actions of several steps that a person starts in an application.
@@ -78,6 +78,6 @@ Crucially, **Level 3 still preserves `Value ∩ Step = ∅` and literal action n
 |---|---|---|
 | Build, release, backup, CI, and migration scripts (`10–400` lines) | **`cotl run` (Level 3)** | Typed CLI flags, no quoting bugs, automatic cleanup, `cotl effects` audit, `--dry-run` simulation. |
 | Multi-command repository task runner | **`cotl run tasks.cotl` (Level 3)** | Replaces `justfile` / `Makefile` shell recipes with checked cross-platform steps and `parallel N`. |
-| Local log watcher, cron automation, or lightweight webhook responder | **`cotl serve` (Level 2 + `keeps`)** | Guaranteed per-event termination, `held`/`mode` concurrency control, survives daemon restarts. |
-| App configuration, plugin hooks, policy predicates, and agent guardrails | **Embedded `cotl` (Levels 1 & 2)** | Replaces embedded Lua and YAML templates with ~38ns evaluation, zero-`unsafe` sandboxing, guaranteed halting, and static `cotl effects` manifests. |
+| Local log watcher, cron automation, or lightweight webhook responder | **`cotl serve` (Level 2 + `keeps`)** | Each rule ends by its form, `held` and `mode` control what goes on at a time, and a wait for a time outlives a restart. |
+| App configuration, plugin hooks, policy predicates, and agent guardrails | **Embedded `cotl` (Levels 1 & 2)** | Replaces embedded Lua and YAML templates with ~38ns evaluation, no `unsafe` in the core, nothing in reach but what the host mounts, an end by its form, and a list of the host's operations that a file may request. |
 | Heavy numerical algorithms, binary protocol parsers, or large libraries | **Rust, Go, or Python** | Build the core binary in Rust/Go/Python and orchestrate it cleanly from `cotl` via `proc.run` or a JSON pack. |

@@ -24,7 +24,7 @@
         <option value="auto">{{ if $zh }}自动识别 (按文件声明){{ else }}Auto (from file){{ end }}</option>
         <option value="level3">Level 3 · cotl run ({{ if $zh }}命令行脚本{{ else }}CLI Script{{ end }})</option>
         <option value="level2">Level 2 · cotl serve ({{ if $zh }}常驻守护{{ else }}Event Daemon{{ end }})</option>
-        <option value="cotty">Level 2 · {{ if $zh }}应用插件沙箱 (cotty){{ else }}App Plugin Sandbox (cotty){{ end }}</option>
+        <option value="cotty">Level 2 · {{ if $zh }}应用插件 (cotty){{ else }}App Plugin (cotty){{ end }}</option>
         <option value="level1">Level 1 · {{ if $zh }}纯计算策略 (零 I/O){{ else }}Pure Predicate (0 I/O){{ end }}</option>
       </select>
 
@@ -98,7 +98,7 @@
       <!-- Top Half: Integrated Terminal ($ cotl check && cotl run --dry-run) -->
       <div class="ide-terminal-box">
         <div class="ide-panel-head is-terminal-head">
-          <span class="ide-panel-title">TERMINAL · DRY-RUN SANDBOX</span>
+          <span class="ide-panel-title">TERMINAL · DRY RUN</span>
           <div class="ide-world-controls">
             <span class="ide-world-caption" id="pg-world-label">{{ if $zh }}模拟环境：{{ else }}Mock env:{{ end }}</span>
             <div class="ide-world-pills" id="pg-world-pills" role="group"></div>
