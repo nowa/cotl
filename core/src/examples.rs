@@ -311,7 +311,7 @@ fn condition_of(
 /// written otherwise. A text may go over lines itself: a line end in double quotes,
 /// or in a piece of a text with values, is written as its escape, which is the same
 /// text, and a text in single quotes, which read no escape, as a value is written.
-fn on_one_line(text: &str) -> String {
+pub(crate) fn on_one_line(text: &str) -> String {
     use crate::token::Kind;
     let mut said = String::with_capacity(text.len());
     let mut from = 0;

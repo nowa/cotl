@@ -770,3 +770,187 @@ fn describe_prints_the_entries_of_a_place() {
         "{twice}"
     );
 }
+
+/// A folder of this test alone, with files in it, which is removed when the test ends.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let path = std::env::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
+        std::fs::create_dir(&path).expect("the folder is new");
+        for (file, text) in files {
+            std::fs::write(path.join(file), text).expect("the file is written");
+        }
+        Self(path)
+    }
+
+    /// The tool, started in the folder.
+    fn cotl(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_cotl"))
+            .args(arguments)
+            .current_dir(&self.0)
+            .ended()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const LIBRARY: &str = r#"use "other.cotl" as other
+
+# The most rows of a table.
+let most = 100
+let _own = 1
+let found = file.exists("x")
+
+# Stands apart from what is under it.
+
+# The width of a column.
+#   As many characters as its longest text has.
+fn width(column, least: int = 0) = max([least, max([len(cell) for cell in column])])
+fn _hidden(x) = x
+fn twice(x: num) = x * 2
+fn told(name) = other.name(name)
+fn never(x) {
+  fail f"no {x}"
+}
+
+# Builds for one target.
+action build(target: "linux" | "mac", flags: words = [
+  "--quiet", # says little
+  "--locked"
+], fast: bool = false, into = none) {
+  proc.run ["make", target]
+}
+action count(names: list) {
+  return len(names)
+}
+action clean() {
+  _sweep
+}
+action _sweep() {
+  out.print "swept"
+}
+
+example most gives 101
+"#;
+
+const OTHER: &str = "fn name(x) = f\"<{x}>\"\nexample name(1) gives \"no\"\n";
+
+/// `describe FILE` prints what a file gives to a file that uses it, and nothing of the
+/// file runs: an example that does not hold is not computed.
+#[test]
+fn describe_prints_what_a_file_gives() {
+    let folder = Folder::new(
+        "gives",
+        &[
+            ("library.cotl", LIBRARY),
+            ("other.cotl", OTHER),
+            (
+                "rules.cotl",
+                "place serve lines job\nkeep last = none\non job { set last = event.line }\n",
+            ),
+            ("wrong.cotl", "let a = nothing_of_this\n"),
+            ("place", "let here = 1\n"),
+            ("sixteen.cotl", "place \"small.json\"\nfn half(x) = x / 2\n"),
+            (
+                "small.json",
+                r#"{"place": "small", "level": 1, "packs": [], "units": 1000}"#,
+            ),
+        ],
+    );
+    let told = folder.cotl(&["describe", "library.cotl"]);
+    assert_eq!(told.status.code(), Some(0), "{}", err(&told));
+    assert_eq!(
+        out(&told),
+        r#"library.cotl:4: let most gives int
+    The most rows of a table.
+
+library.cotl:6: let found gives bool
+
+library.cotl:12: fn width(column, least: int = 0) gives any
+    The width of a column.
+      As many characters as its longest text has.
+
+library.cotl:14: fn twice(x: num) gives int or num
+
+library.cotl:15: fn told(name) gives text
+
+library.cotl:16: fn never(x)
+
+library.cotl:21: action build(target: "linux" | "mac", flags: words = [ "--quiet", "--locked" ], fast: bool = false, into: text = none)
+    Builds for one target.
+
+library.cotl:27: action count(names: list) gives int
+
+library.cotl:30: action clean()
+"#
+    );
+
+    let json = out(&folder.cotl(&["describe", "--json", "library.cotl", "rules.cotl"]));
+    let lines: Vec<&str> = json.lines().collect();
+    assert_eq!(lines.len(), 10, "{json}");
+    assert_eq!(
+        lines[0],
+        r#"{"kind": "let", "file": "library.cotl", "line": 4, "name": "most", "gives": "int", "description": "The most rows of a table."}"#
+    );
+    assert_eq!(
+        lines[2],
+        r#"{"kind": "function", "file": "library.cotl", "line": 12, "name": "width", "params": [{"name": "column", "optional": false}, {"name": "least", "optional": true, "type": "int", "default": "0"}], "gives": "any", "description": "The width of a column.\n  As many characters as its longest text has."}"#
+    );
+    assert_eq!(
+        lines[5],
+        r#"{"kind": "function", "file": "library.cotl", "line": 16, "name": "never", "params": [{"name": "x", "optional": false}], "description": ""}"#
+    );
+    assert_eq!(
+        lines[8],
+        r#"{"kind": "action", "file": "library.cotl", "line": 30, "name": "clean", "params": [], "gives": "none", "description": ""}"#
+    );
+    assert_eq!(
+        lines[9],
+        r#"{"kind": "summary", "files": 2, "actions": 3, "functions": 4, "lets": 2, "errors": 0}"#
+    );
+
+    // A file of rules gives no name, and one with an error has its findings.
+    let rules = folder.cotl(&["describe", "rules.cotl"]);
+    assert_eq!(rules.status.code(), Some(0));
+    assert_eq!(
+        out(&rules),
+        "rules.cotl: no action, no function and no `let` that another file may use\n"
+    );
+    let wrong = folder.cotl(&["describe", "wrong.cotl", "rules.cotl"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(
+        out(&wrong).starts_with("wrong.cotl:1:9: "),
+        "{}",
+        out(&wrong)
+    );
+    assert!(out(&wrong).contains("rules.cotl: no action"));
+
+    // The five words come first, and a file with such a name is written with its folder.
+    let here = out(&folder.cotl(&["describe", "./place"]));
+    assert_eq!(here, "./place:1: let here gives int\n");
+    assert!(out(&folder.cotl(&["describe", "place"])).starts_with("place run\n"));
+    let sort = folder.cotl(&["describe", "functions"]);
+    assert_eq!(sort.status.code(), Some(2));
+    assert!(
+        err(&sort).ends_with("\n    nearest: function\n"),
+        "{}",
+        err(&sort)
+    );
+
+    // The file is read at its own place, or at the one that is named.
+    assert_eq!(
+        out(&folder.cotl(&["describe", "sixteen.cotl"])),
+        "sixteen.cotl:2: fn half(x) gives num or duration\n"
+    );
+    let elsewhere = folder.cotl(&["describe", "library.cotl", "--place", "small.json"]);
+    assert_eq!(elsewhere.status.code(), Some(2));
+    assert!(out(&elsewhere).contains(" not_here"), "{}", out(&elsewhere));
+    let lines = folder.cotl(&["describe", "place", "run", "--lines", "job"]);
+    assert_eq!(lines.status.code(), Some(2));
+    assert!(err(&lines).contains("no file is named"), "{}", err(&lines));
+}

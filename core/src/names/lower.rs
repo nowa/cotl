@@ -245,36 +245,48 @@ fn placed<'v>(names: &[&str], arguments: &'v [Argument]) -> Vec<Option<&'v Argum
     placed
 }
 
-/// The head of an action as its file writes it: the comment lines above it, and
-/// each parameter with its type and the text of the value after its `=`. It is read
-/// from the tree alone, so a host has it of a text that it has not read at a place.
-pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> ActionHead {
-    let description = comment
+/// The comment lines above an item, each without the space after its `#`.
+pub(crate) fn description_of(source: &str, comment: &[Span]) -> Vec<String> {
+    comment
         .iter()
         .map(|line| {
             let line = line.of(source);
             line.strip_prefix(' ').unwrap_or(line).trim_end().to_owned()
         })
-        .collect();
+        .collect()
+}
+
+/// The type that a parameter is written with, as a host is told of it.
+pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
+    match kind {
+        tree::Type::Text => ParamType::Text,
+        tree::Type::Int => ParamType::Int,
+        tree::Type::Num => ParamType::Num,
+        tree::Type::Duration => ParamType::Duration,
+        tree::Type::Time => ParamType::Time,
+        tree::Type::Bool => ParamType::Bool,
+        tree::Type::List => ParamType::List,
+        tree::Type::Words => ParamType::Words,
+        tree::Type::Record => ParamType::Record,
+        tree::Type::OneOf(texts) => {
+            ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
+        }
+    }
+}
+
+/// The head of an action as its file writes it: the comment lines above it, and
+/// each parameter with its type and the text of the value after its `=`. It is read
+/// from the tree alone, so a host has it of a text that it has not read at a place.
+pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> ActionHead {
     let params = action
         .params
         .iter()
         .map(|param| HeadParam {
             name: param.name.text.to_string(),
-            kind: match param.kind.as_ref().map(|(kind, _)| kind) {
-                None | Some(tree::Type::Text) => ParamType::Text,
-                Some(tree::Type::Int) => ParamType::Int,
-                Some(tree::Type::Num) => ParamType::Num,
-                Some(tree::Type::Duration) => ParamType::Duration,
-                Some(tree::Type::Time) => ParamType::Time,
-                Some(tree::Type::Bool) => ParamType::Bool,
-                Some(tree::Type::List) => ParamType::List,
-                Some(tree::Type::Words) => ParamType::Words,
-                Some(tree::Type::Record) => ParamType::Record,
-                Some(tree::Type::OneOf(texts)) => {
-                    ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
-                }
-            },
+            kind: param
+                .kind
+                .as_ref()
+                .map_or(ParamType::Text, |(kind, _)| type_of(kind)),
             default: param
                 .default
                 .as_ref()
@@ -287,7 +299,7 @@ pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> 
         .collect();
     ActionHead {
         name: action.name.text.to_string(),
-        description,
+        description: description_of(source, comment),
         params,
     }
 }

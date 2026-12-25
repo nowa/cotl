@@ -4,15 +4,16 @@ weight: 60
 description: "How a file uses another, says where it runs, and holds its own examples."
 ---
 
-## a file that uses another
+## A file that uses another
 
 - **`use "PATH" as NAME`** stands at the head of a file, before its other items. The path is that of another file of cotl, taken from the folder of the file that writes it. It may lead above that folder, with `..`.
 - **What is taken.** After it, `NAME.` stands before the names that the used file gives: its functions and its `let`s in values, as `ver.parse(tag)`, and its actions in steps, as `ver.tag "v2"`. A name of it that begins with `_` is its own and is not taken. Its rules, its kept values and its examples stay its own.
+- **What a file gives** is printed by [`cotl describe FILE`](cli.md#cotl-describe): each name that may be taken, with its parameters and the comment above it.
 - **The used file is read at the place of the file that uses it,** with its examples computed. An error in it is an error of the file that uses it.
 - **`NAME` is this file's name for the other.** A name behind it is looked for in that file alone, and neither at the place nor in the language; one that the file does not give is an error. So `NAME` may be a word that begins names of the place, as `proc` at the place of a script, or functions of the language, as `json`: this file then does not reach those. Where the place or the language has the name that is missing, the `hint` says whose `NAME` is. So neither a pack that gains names nor a language that gains functions breaks a file. Two files must not use one another, by any chain: `cycle`.
 - **What a used action does** counts in the run that uses it, and `effects` lists it.
 
-## a file that says its place
+## A file that says its place
 
 A host knows the place at which it reads a file. A tool that reads a file and starts nothing, as a checker and an editor do, does not, and a file that is read at another place than its own has findings that are none: a file of rules has them at a place without events. So a file may say its place itself.
 
@@ -24,7 +25,7 @@ A host knows the place at which it reads a file. A tool that reads a file and st
 - **Without the line** a file is read as before: by a host at its place, and by a tool where its command line says, or at `run`.
 - **A file that is used** is read at the place of the file that uses it, and its own line says nothing there. It says where the file is read when the file itself is the one that is named, as when an editor has it open.
 
-## examples
+## Examples
 
 - `example VALUE gives VALUE` on its own must compute to two equal values. With `given RECORD` after the first value, that value is computed with what the record gives: facts and kept values under their names, written as after a rule or an action. So a function that reads facts has examples too.
 - An example that stands directly after a rule or an action, or after such an example of it, and whose first value is a written record with no `given` after it, is an example of that rule or action, and the record is what is given: `event`, the arguments, facts and kept values under their names, and what an action gives under its name, with records for the names that have dots. A name with dots may also be written whole, as a text, which is needed where one name begins another: `{mode: "resize", "mode.enter": none}`. A fact with arguments, and an action, is given one value, for any arguments. A fact that is a stream is given a list, and gives its elements in order. A fact that is not given is `none` where its type takes that; the first of the values that its type names, where it names them; and the empty value of its type otherwise, which for a text that is a time is `1970-01-01T00:00:00Z`. A kept value that is not given is that of its `keep`. An `event` that is not given has no fields, and an `event_name` that is not given is the first event that the rule names; one that the rule does not name is `bad_example`. Where the record gives a record under the name of a kept value or of a parameter, and one of its fields makes the name of an action or a fact of the place with it, that is a warning, `hides_action`, whose `hint` writes the name of the action whole: `"machine.ask": {ok: true}`. Any other example at that place is one of a value, as anywhere: `example last_line("") gives "no output"` after an action is an example of the function.
