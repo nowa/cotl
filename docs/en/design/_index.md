@@ -15,9 +15,9 @@ We met that choice while building a terminal whose keys, rules and agents had to
    - Across **5,719** public Home Assistant YAML automations, **34.3%** embed template expressions inside strings.
    - Across **273** n8n workflows, **45.8%** drop into code nodes.
    - Once logic becomes "text inside text", tools lose exact line and column spans, static name checking, canonical formatting, and safe cross-file refactoring.
-2. **Where a program embeds a full Turing-complete language, 90% of real code is tiny—yet all static guarantees are lost.**
+2. **Where a program embeds a full Turing-complete language, 90% of real code is tiny, and nobody is told ahead what it may do.**
    - Across **3,440** WezTerm Lua configurations (`2,864` functions) and **1,424** Rex configurations (`2,485` functions), only **2.8%** to **8.2%** contain an unbounded loop, and only **8.6%** to **10.2%** retain state across calls.
-   - Yet because the host admits arbitrary Turing-complete code, Rice's theorem applies: before running an agent-authored config or hook, **nothing can decide whether it halts or list which external binaries and files it may touch**.
+   - Yet a general-purpose language gives no list, before a file runs, of the programs that it may start and the files that it may write. **What the file calls, and with what, is computed as it runs,** so a tool that reads its text can often say no more than that it may do anything.
 3. **Time, retries, and persisted state matter far more than arbitrary loops.**
    - In the Home Assistant corpus, only **1.0%** use an unbounded loop (and `56` of those `60` loops merely wait each turn), whereas **15.8%** require a condition to hold for a duration (`held 2m`), **13.0%** specify re-entrancy policy (`mode`), and **35.8%** persist state across runs (`keep`).
    - In GitHub Actions and n8n workflows reaching external programs or networks, **18.9%** need guaranteed cleanup (`defer`) and **3.7%–8.1%** need bounded retries and explicit failure branches (`retry N wait D`, `else`).

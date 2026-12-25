@@ -50,7 +50,6 @@ struct Table {
 
 /// An array of tables, by the numbers of its tables: it has one or more, and what stands
 /// below a header of it goes into the last.
-#[derive(Default)]
 struct Array {
     before: Vec<usize>,
     last: usize,
@@ -475,8 +474,9 @@ impl Reader<'_> {
             *fields.value_mut(place) = match below {
                 Below::Table(table) => self.whole(table),
                 Below::Array(array) => {
-                    let Array { before, last } = std::mem::take(&mut self.arrays[array]);
-                    let tables = before.into_iter().chain([last]);
+                    let array = &mut self.arrays[array];
+                    let before = std::mem::take(&mut array.before);
+                    let tables = before.into_iter().chain([array.last]);
                     Value::list(tables.map(|table| self.whole(table)).collect())
                 }
             };
