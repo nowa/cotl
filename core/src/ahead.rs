@@ -231,6 +231,10 @@ fn elements_of(function: &Function) -> Option<(KindSet, &'static str)> {
         "join" => Some((SHOWN, "`join` writes each element of its list as text")),
         "path.join" => Some((TEXT, "an element of `p` of `path.join` takes a text")),
         "sum" => Some((NUMBER, "`sum` adds numbers")),
+        "csv.text" => Some((
+            RECORD.with(LIST),
+            "`csv.text` writes a list of records or a list of lists",
+        )),
         _ => None,
     }
 }
@@ -245,9 +249,10 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
                 "split" | "lines" | "keys" | "path.ancestors" | "shell.words" | "shell.options" => {
                     Elements::Of(TEXT)
                 }
-                "entries" | "group" | "re.all" | "shell.calls" | "shell.seen" => {
+                "entries" | "group" | "re.all" | "shell.calls" | "shell.seen" | "csv.parse" => {
                     Elements::Of(RECORD)
                 }
+                "csv.rows" => Elements::Of(LIST),
                 "sort" | "reverse" | "unique" | "slice" => Elements::Same,
                 _ => Elements::Unknown,
             };

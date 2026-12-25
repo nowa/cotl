@@ -9,11 +9,10 @@ This is the order of work, without dates. Each item is designed in the open befo
 
 ## Next
 
-1. **CSV and TOML.** Read both into lists and records, and write them, as `json.parse` and `json.text` do for JSON.
-2. **Bits and bases.** Functions for the bits of a whole number, and numbers written in hexadecimal, octal and binary.
-3. **`cotl describe FILE`.** Print the actions, functions and parameters of a file, with their descriptions, for people and for agents.
-4. **Packs from a program, for scripts.** `cotl serve` takes actions and events from a program that speaks its protocol. `cotl run` is to take actions and facts in the same way.
-5. **`use` at a lesser place.** Read a file with fewer rights than the file that uses it.
+1. **Bits and bases.** Functions for the bits of a whole number, and numbers written in hexadecimal, octal and binary.
+2. **`cotl describe FILE`.** Print the actions, functions and parameters of a file, with their descriptions, for people and for agents.
+3. **Packs from a program, for scripts.** `cotl serve` takes actions and events from a program that speaks its protocol. `cotl run` is to take actions and facts in the same way.
+4. **`use` at a lesser place.** Read a file with fewer rights than the file that uses it.
 
 ## Before version 1
 

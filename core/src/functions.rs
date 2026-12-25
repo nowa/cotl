@@ -6,6 +6,7 @@
 //! function reaches nothing: it is given its arguments, the time zone of the host for a
 //! time that it writes, and the work that it counts.
 
+mod csv;
 mod data;
 mod given;
 mod lists;
@@ -16,6 +17,7 @@ mod shell;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod toml;
 
 use crate::failure::{Fallible, Work};
 use crate::time::Zone;
@@ -110,6 +112,11 @@ fn run_of(name: &str) -> Option<Run> {
         "shell.quote" => Plain(shell::quote),
         "json.parse" => Plain(data::parse),
         "json.text" => Plain(data::text),
+        "csv.parse" => Plain(csv::parse),
+        "csv.rows" => Plain(csv::rows),
+        "csv.text" => Plain(csv::text),
+        "toml.parse" => Plain(toml::parse),
+        "toml.text" => Plain(toml::text),
         "time.parse" => Plain(data::time_parse),
         "time.text" => Plain(data::time_text),
         "re.find" | "re.all" | "re.replace" => Run::Pattern,
@@ -625,6 +632,36 @@ pub static FUNCTIONS: &[Function] = &[
         "JSON from a value, on one line; with `indent`, on lines, so many spaces further in for each level.",
     ),
     function(
+        "csv.parse",
+        &[needs("t", TEXT), may("sep", TEXT)],
+        "list",
+        "The rows of a text of CSV as records, with the names that its first line has. Every field is a text. A row with more fields or fewer than the first line fails, and so does a name that stands there twice. `sep` is the character between two fields, a comma where it is left out.",
+    ),
+    function(
+        "csv.rows",
+        &[needs("t", TEXT), may("sep", TEXT)],
+        "list",
+        "The rows of a text of CSV as lists of texts, the first line as every other: for a text without a line of names. Empty lines are passed over.",
+    ),
+    function(
+        "csv.text",
+        &[needs("list", LIST), may("columns", LIST), may("sep", TEXT)],
+        "text",
+        "CSV from a list of records or a list of lists. `columns` says which fields of the records are written, in what order, and is the first line; without it, records are written with the fields of the first. A value is written as `text(x)` writes it, and `none` as an empty field.",
+    ),
+    function(
+        "toml.parse",
+        &[needs("t", TEXT)],
+        "record",
+        "A record from a text of TOML 1.1.0. A date and time with its distance from UTC is a time; a date or a time without one is a text, as `2026-12-25T07:32:00`.",
+    ),
+    function(
+        "toml.text",
+        &[needs("record", RECORD)],
+        "text",
+        "TOML from a record: the plain fields of each table first, and the tables that it holds below them. A duration is its seconds as a number. `none` has no form in TOML, and fails.",
+    ),
+    function(
         "re.find",
         &[needs("t", TEXT), pattern("pattern")],
         "record",
@@ -821,7 +858,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 56);
+        assert_eq!(FUNCTIONS.len(), 61);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

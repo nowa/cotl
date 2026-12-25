@@ -4,7 +4,7 @@ use super::*;
 use crate::json::Json;
 use crate::pack::Limits;
 use crate::time::Ahead;
-use crate::value::{Duration, Kind, Time};
+use crate::value::{Duration, Kind, Record, Text, Time};
 
 fn free() -> Work {
     Work::new(None, Limits::default())
@@ -3052,4 +3052,612 @@ fn a_text_as_one_word_of_a_command_line() {
     }
     let null = call("shell.quote", &[Value::text("a\0b")]).unwrap_err();
     assert_eq!(null.code.as_str(), "bad_input");
+}
+
+/// The message of a failure of a function that is given one text.
+fn says(name: &str, text: &str) -> String {
+    call(name, &[Value::text(text)])
+        .expect_err(text)
+        .message
+        .clone()
+}
+
+/// What a function that takes a text gives for it, as JSON, or the code of its failure.
+fn of_text(name: &str, text: &str) -> String {
+    gives(name, &[&written(&Value::text(text))])
+}
+
+#[test]
+fn csv_is_read_row_by_row() {
+    let rows = |text: &str| of_text("csv.rows", text);
+    assert_eq!(rows("a,b\n1,2\n"), r#"[["a", "b"], ["1", "2"]]"#);
+    // The last line may end with the text, and a line ends in either of two ways.
+    assert_eq!(rows("a,b\r\n1,2"), r#"[["a", "b"], ["1", "2"]]"#);
+    assert_eq!(rows("a,\n,b"), r#"[["a", ""], ["", "b"]]"#);
+    assert_eq!(rows("a,"), r#"[["a", ""]]"#);
+    // An empty line is no row. One field that is empty stands in quotes.
+    assert_eq!(rows(""), "[]");
+    assert_eq!(rows("\n\r\n\n"), "[]");
+    assert_eq!(rows("\na\n\n\"\"\nb\n"), r#"[["a"], [""], ["b"]]"#);
+    // Quotes, with what they hold.
+    assert_eq!(
+        rows("\"a, b\",\"say \"\"hi\"\"\",\"l\nm\"\r\n"),
+        r#"[["a, b", "say \"hi\"", "l\nm"]]"#
+    );
+    // A quote inside a field is a character, and so are spaces and a `\r` alone.
+    assert_eq!(
+        rows("5\" pipe, x ,a\rb\n"),
+        r#"[["5\" pipe", " x ", "a\rb"]]"#
+    );
+    // A byte order mark is no part of the first field, in quotes or not.
+    assert_eq!(rows("\u{feff}a,b"), r#"[["a", "b"]]"#);
+    assert_eq!(rows("\u{feff}\"a\",b"), r#"[["a", "b"]]"#);
+    // Another character between two fields, which may take more than a byte.
+    assert_eq!(
+        gives("csv.rows", &[r#""a\tb,c""#, r#""\t""#]),
+        r#"[["a", "b,c"]]"#
+    );
+    assert_eq!(
+        gives("csv.rows", &[r#""a·\"b·c\"""#, r#""·""#]),
+        r#"[["a", "b·c"]]"#
+    );
+    for sep in [r#""""#, r#"",,""#, r#""\"""#, r#""\n""#, r#""\r""#] {
+        assert_eq!(gives("csv.rows", &[r#""a""#, sep]), "bad_input", "{sep}");
+    }
+    assert_eq!(gives("csv.rows", &["1"]), "wrong_kind");
+    assert_eq!(
+        says("csv.rows", "a\n\"b\nc"),
+        "`csv.rows`: the quote that opens a field on line 2 is not closed"
+    );
+    assert_eq!(
+        says("csv.rows", "a\n\"b\nc\"d\n"),
+        "`csv.rows`: on line 3, something stands behind the quote that closes a field: a quote inside a field in quotes is written twice"
+    );
+}
+
+#[test]
+fn csv_with_a_head_gives_records() {
+    let parse = |text: &str| of_text("csv.parse", text);
+    assert_eq!(
+        parse("name,size\na,1\n\"b,c\",\n"),
+        r#"[{"name": "a", "size": "1"}, {"name": "b,c", "size": ""}]"#
+    );
+    assert_eq!(parse(""), "[]");
+    assert_eq!(parse("name,size\n"), "[]");
+    // A name may be empty, as in the first column that some programs write.
+    assert_eq!(parse(",a\n0,x\n"), r#"[{"": "0", "a": "x"}]"#);
+    assert_eq!(
+        gives("csv.parse", &[r#""a;b\n1;2\n""#, r#"";""#]),
+        r#"[{"a": "1", "b": "2"}]"#
+    );
+    // The line is that of the text, over empty lines and lines within quotes.
+    assert_eq!(
+        says("csv.parse", "a,b\n\n\"1\n2\",3\n4\n"),
+        "`csv.parse`: the row on line 5 has 1 field, and the head has 2"
+    );
+    assert_eq!(
+        says("csv.parse", "a,b\n1,2,3\n"),
+        "`csv.parse`: the row on line 2 has 3 fields, and the head has 2"
+    );
+    assert_eq!(
+        says("csv.parse", "a,b,a\n"),
+        "`csv.parse`: the head has the name `a` twice: `csv.rows` gives the rows as lists"
+    );
+}
+
+#[test]
+fn csv_is_written() {
+    let text = |args: &[&str]| match call(
+        "csv.text",
+        &args.iter().map(|arg| value(arg)).collect::<Vec<_>>(),
+    ) {
+        Ok(Value::Text(text)) => text.as_str().to_owned(),
+        Ok(other) => panic!("{other:?}"),
+        Err(failure) => failure.code.as_str().to_owned(),
+    };
+    // Records, by the names of the first, in whatever order the others have them.
+    assert_eq!(
+        text(&[r#"[{"a": 1, "b": null}, {"b": "x,y", "a": true}]"#]),
+        "a,b\n1,\ntrue,\"x,y\"\n"
+    );
+    assert_eq!(text(&[r#"[{"a": 1, "b": 2}]"#, r#"["b"]"#]), "b\n2\n");
+    assert_eq!(text(&["[]", r#"["a", "b"]"#]), "a,b\n");
+    assert_eq!(text(&["[]"]), "");
+    // Lists, of any length, and with a row of names where one is given.
+    assert_eq!(text(&[r#"[["a"], ["b", 1.5]]"#]), "a\nb,1.5\n");
+    assert_eq!(text(&[r#"[["a", 1]]"#, r#"["x", "y"]"#]), "x,y\na,1\n");
+    // What needs quotes has them, and nothing else has.
+    assert_eq!(
+        text(&[r#"[["a\"b", "c\nd", "e\rf", " g ", "\ufeffh", "it's;"]]"#]),
+        "\"a\"\"b\",\"c\nd\",\"e\rf\", g ,\"\u{feff}h\",it's;\n"
+    );
+    assert_eq!(text(&[r#"[[""], [null], ["", ""]]"#]), "\"\"\n\"\"\n,\n");
+    assert_eq!(
+        text(&[r#"[["a;b", 1.5]]"#, "null", r#"";""#]),
+        "\"a;b\";1.5\n"
+    );
+    assert_eq!(
+        text(&[r#"[["a;b", 1.5]]"#, "null", r#"".""#]),
+        "a;b.\"1.5\"\n"
+    );
+    // What would be lost, and what has no form.
+    for (list, code) in [
+        (r#"[{"a": 1}, {"b": 1}]"#, "not_there"),
+        (r#"[{"a": 1}, {"a": 1, "b": 1}]"#, "not_there"),
+        ("[[]]", "not_there"),
+        ("[{}]", "not_there"),
+        (r#"[{"a": 1}, ["b"]]"#, "wrong_kind"),
+        (r#"[["b"], {"a": 1}]"#, "wrong_kind"),
+        ("[[[1]]]", "wrong_kind"),
+        (r#"["a"]"#, "wrong_kind"),
+        ("[null]", "not_there"),
+    ] {
+        assert_eq!(text(&[list]), code, "{list}");
+    }
+    for (columns, code) in [
+        (r#"["c"]"#, "not_there"),
+        (r#"["a", "a"]"#, "bad_input"),
+        ("[]", "bad_input"),
+        ("[1]", "wrong_kind"),
+    ] {
+        assert_eq!(text(&[r#"[{"a": 1}]"#, columns]), code, "{columns}");
+    }
+    assert_eq!(text(&[r#"[["a", 1]]"#, r#"["x"]"#]), "not_there");
+    // A duration and a time are written as in a text.
+    let list = Value::list(vec![Value::list(vec![
+        Value::Duration(Duration(90 * Duration::SECOND)),
+        Value::Time(Time(0)),
+    ])]);
+    assert_eq!(
+        written(&call("csv.text", &[list]).unwrap()),
+        r#""90s,1970-01-01T00:00:00Z\n""#
+    );
+}
+
+#[test]
+fn csv_is_bounded_and_counts() {
+    let units = |name: &str, args: &[Value], limits: Limits| {
+        let mut work = Work::new(None, limits);
+        let given = function_named(name)
+            .unwrap()
+            .call(args, None, &Ahead(0), &mut work);
+        (
+            work.units(),
+            given.err().map(|failure| failure.code.as_str().to_owned()),
+        )
+    };
+    let few = Limits {
+        list: 3,
+        text: 40,
+        ..Limits::default()
+    };
+    let text = |text: &str| [Value::text(text)];
+    // The text, four fields that hold something, and their two rows.
+    assert_eq!(
+        units("csv.rows", &text("a,b\nc,d\n"), few),
+        (1 + 4 + 4 + 2, None)
+    );
+    let limit = Some("limit".to_owned());
+    assert_eq!(units("csv.rows", &text("a,b,c,d\n"), few).1, limit);
+    assert_eq!(units("csv.rows", &text("a\nb\nc\nd\n"), few).1, limit);
+    let rows = value(r#"[["aaaaaaaaaaaaaaa"], ["aaaaaaaaaaaaaaa"], ["aaaaaaaaaaaaaaa"]]"#);
+    assert_eq!(units("csv.text", &[rows], few).1, limit);
+}
+
+#[test]
+fn toml_is_read_into_a_record() {
+    let parse = |text: &str| of_text("toml.parse", text);
+    assert_eq!(parse(""), "{}");
+    assert_eq!(
+        parse("\u{feff}# a comment\r\n\r\n a = 1 # another"),
+        r#"{"a": 1}"#
+    );
+    // The names of keys: plain, in quotes, and with dots and spaces between them.
+    assert_eq!(
+        parse("a-b_1 = 1\n\"c d\" = 2\n'e\\' = 3\n1.2 = 4\n\"\" = 5\nf . \"g.h\" = 6\n"),
+        r#"{"a-b_1": 1, "c d": 2, "e\\": 3, "1": {"2": 4}, "": 5, "f": {"g.h": 6}}"#
+    );
+    // Whole numbers, in four bases, and numbers with a point or an exponent.
+    assert_eq!(
+        parse(
+            "a = [+1, -0, 1_000, 0xDEAD_beef, 0o755, 0b1010, 9223372036854775807, -9223372036854775808]"
+        ),
+        r#"{"a": [1, 0, 1000, 3735928559, 493, 10, 9223372036854775807, -9223372036854775808]}"#
+    );
+    assert_eq!(
+        parse("a = [1.0, -0.5, 1e3, 5E+2, 1_0.2_5e-1, 0e0]"),
+        r#"{"a": [1.0, -0.5, 1000.0, 500.0, 1.025, 0.0]}"#
+    );
+    // Texts.
+    assert_eq!(
+        parse(r#"a = "\b\t\n\f\r\e\"\\\x41\u00e9\U0001F600""#),
+        written(&value(r#"{"a": "\b\t\n\f\r\u001b\"\\A\u00e9😀"}"#))
+    );
+    assert_eq!(parse(r"a = 'C:\new'"), r#"{"a": "C:\\new"}"#);
+    assert_eq!(
+        parse("a = \"\"\"\r\none\r\n  two \\  \n\n   three\"\"\"\nb = '''\nx\\\n'''"),
+        r#"{"a": "one\n  two three", "b": "x\\\n"}"#
+    );
+    assert_eq!(
+        parse("a = \"\"\"\"q\"\"\"\"\"\nb = ''''q'' '''''"),
+        r#"{"a": "\"q\"\"", "b": "'q'' ''"}"#
+    );
+    // Arrays and inline tables, over several lines and with a last comma.
+    assert_eq!(
+        parse("a = [ 1, # one\n [\"x\", 2.5],\n true, ]\nb = { c.d = 1, # x\n c.e = {},\n}\n"),
+        r#"{"a": [1, ["x", 2.5], true], "b": {"c": {"d": 1, "e": {}}}}"#
+    );
+}
+
+#[test]
+fn a_date_of_toml_is_a_time_only_with_its_distance_from_utc() {
+    let parse = |text: &str| of_text("toml.parse", text);
+    let time = |text: &str| {
+        let Value::Record(record) =
+            call("toml.parse", &[Value::text(format!("a = {text}"))]).unwrap()
+        else {
+            panic!("{text}")
+        };
+        let Some(Value::Time(time)) = record.get_str("a") else {
+            panic!("{text}: {record:?}")
+        };
+        time.micros()
+    };
+    assert_eq!(time("1970-01-01T00:00:01Z"), 1_000_000);
+    assert_eq!(time("1970-01-01 01:00:00.5+01:00"), 500_000);
+    assert_eq!(time("1970-01-01t00:01z"), 60_000_000);
+    // Without it, they are texts in one form, whatever form the file has.
+    assert_eq!(
+        parse(
+            "a = 2026-12-25 07:32\nb = 2026-12-25t07:32:01.50\nc = 2026-12-25 # d\nd = 07:32\ne = 07:32:00.1"
+        ),
+        r#"{"a": "2026-12-25T07:32:00", "b": "2026-12-25T07:32:01.50", "c": "2026-12-25", "d": "07:32:00", "e": "07:32:00.1"}"#
+    );
+    for no in [
+        "2026-13-01",
+        "2026-02-29",
+        "2026-12-25T",
+        "2026-12-25T24:00:00",
+        "2026-12-25T07",
+        "07:60",
+        "07:32Z",
+        "2026-1-01",
+        "2026-12-25T07:32:00+24:00",
+        "2026-12-25T07:32:00.",
+        "2026-12-25T07:32:00Zx",
+    ] {
+        assert_eq!(parse(&format!("a = {no}")), "bad_input", "{no}");
+    }
+    assert_eq!(
+        says("toml.parse", "a = 0000-01-01T00:00:00+01:00"),
+        "`toml.parse`: `0000-01-01T00:00:00+01:00` is outside the years 0000 to 9999 in UTC (line 1, column 5)"
+    );
+}
+
+#[test]
+fn what_may_be_added_to_a_table_of_toml() {
+    let parse = |text: &str| of_text("toml.parse", text);
+    assert_eq!(
+        parse("[a.b.c]\nx = 1\n[a]\ny = 2\n[[a.d]]\nz = 1\n[a.d.e]\nw = 1\n[[a.d]]\n[f]"),
+        r#"{"a": {"b": {"c": {"x": 1}}, "y": 2, "d": [{"z": 1, "e": {"w": 1}}, {}]}, "f": {}}"#
+    );
+    // Under a table that dots made, a header still declares one of its own.
+    assert_eq!(
+        parse("[a]\nb.c = 1\n[a.b.d]\ne = 1"),
+        r#"{"a": {"b": {"c": 1, "d": {"e": 1}}}}"#
+    );
+    // The dots of a key go on in a table that stands above another header.
+    assert_eq!(
+        parse("[a.b.c]\nx = 1\n[a]\nb.d = 2"),
+        r#"{"a": {"b": {"c": {"x": 1}, "d": 2}}}"#
+    );
+    for no in [
+        "a = 1\na = 2",
+        "a = 1\n\"a\" = 2",
+        "[a]\n[a]",
+        "[a]\nb = 1\n[a.b]",
+        "a.b = 1\n[a]",
+        "a.b = 1\na.b.c = 2",
+        "a.b.c = 1\na.b = 2",
+        "[a.b.c]\nx = 1\n[a]\nb.c.y = 1",
+        "[a.b.c]\nx = 1\n[a]\nb.d = 2\n[a.b]",
+        "a = {b = 1}\na.c = 2",
+        "a = {b = 1}\n[a.c]",
+        "a = {b.c = 1, b = 2}",
+        "a = [{b = 1}]\n[[a]]",
+        "a = [{b = 1}]\n[a.c]",
+        "[[a]]\n[a]",
+        "[a]\n[[a]]",
+        "[a.b]\n[[a]]",
+        "[[a.b]]\n[a]\nb.y = 2",
+    ] {
+        assert_eq!(parse(no), "bad_input", "{no}");
+    }
+}
+
+#[test]
+fn what_is_no_toml_is_told_with_its_place() {
+    for (text, message) in [
+        (
+            "a = 1\nb 2",
+            "the text is no TOML: `=` was expected behind the name (line 2, column 3)",
+        ),
+        (
+            "a = 1 b = 2",
+            "the text is no TOML: the end of the line was expected (line 1, column 7)",
+        ),
+        (
+            "é = 1",
+            "the text is no TOML: a name was expected (line 1, column 1)",
+        ),
+        (
+            "a = 'é' x",
+            "the text is no TOML: the end of the line was expected (line 1, column 9)",
+        ),
+        (
+            "a =",
+            "the text is no TOML: a value was expected (line 1, column 4)",
+        ),
+        (
+            "a = yes",
+            "the text is no TOML: `yes` is no value of TOML: a text stands in quotes (line 1, column 5)",
+        ),
+        (
+            "[a.b",
+            "the text is no TOML: `.` or `]` was expected (line 1, column 5)",
+        ),
+        (
+            "[[a]",
+            "the text is no TOML: `.` or `]]` was expected (line 1, column 4)",
+        ),
+        (
+            "a = [1 2]",
+            "the text is no TOML: `,` or `]` was expected (line 1, column 8)",
+        ),
+        (
+            "a = {b = 1",
+            "the text is no TOML: `,` or `}` was expected (line 1, column 11)",
+        ),
+        (
+            "a = \"x\nb\"",
+            "the text is no TOML: the quote that opens a text here is not closed on its line: three quotes at each end hold a text of more lines (line 1, column 5)",
+        ),
+        (
+            "a = '''x",
+            "the text is no TOML: the quote that opens a text here is not closed (line 1, column 5)",
+        ),
+        (
+            "a = 1 # \u{1}",
+            "the text is no TOML: a control character stands in a comment (line 1, column 9)",
+        ),
+        (
+            "a = \"\\u12\"",
+            "the text is no TOML: 4 hexadecimal digits were expected (line 1, column 6)",
+        ),
+        (
+            "a = \"\\ud800\"",
+            "the text is no TOML: no character has this number (line 1, column 6)",
+        ),
+        (
+            "a.b = 1\n[a]",
+            "the text is no TOML: the table `a` is declared twice (line 2, column 1)",
+        ),
+        ("a = -inf", "`-inf` is no `num` of cotl (line 1, column 5)"),
+        (
+            "a = 9223372036854775808",
+            "`9223372036854775808` is past the range of an int (line 1, column 5)",
+        ),
+        (
+            "a = 0x8000000000000000",
+            "`0x8000000000000000` is past the range of an int (line 1, column 5)",
+        ),
+        (
+            "a = 1e999",
+            "`1e999` is past the range of a num (line 1, column 5)",
+        ),
+    ] {
+        assert_eq!(says("toml.parse", text), format!("`toml.parse`: {message}"));
+        assert_eq!(of_text("toml.parse", text), "bad_input", "{text}");
+    }
+    for no in [
+        "a = 01",
+        "a = 1_",
+        "a = _1",
+        "a = 1__0",
+        "a = .5",
+        "a = 1.",
+        "a = 1.e5",
+        "a = 1e",
+        "a = +0x1",
+        "a = 0X1",
+        "a = 0b2",
+        "a = 0x",
+        "a = True",
+        "a = [,]",
+        "a = {,}",
+        "a = [1,,2]",
+        "a..b = 1",
+        ".a = 1",
+        "a. = 1",
+        "= 1",
+        "\"\"\"a\"\"\" = 1",
+        "[]",
+        "[a]]",
+        "[ [a]]",
+        "[a] b = 1",
+        "a = \"\\q\"",
+        "a = 'x\ny'",
+        "a = \"\"\"\\ x\"\"\"",
+        "a = \"\u{7f}\"",
+        "a = 1\rb = 2",
+        "a\n= 1",
+        "a = {b = 1 c = 2}",
+        "a = {b\n= 1}",
+        "a = \"\"\"x\"\"\"\"\"\"",
+    ] {
+        assert_eq!(of_text("toml.parse", no), "bad_input", "{no}");
+    }
+}
+
+#[test]
+fn toml_is_read_and_written_64_deep() {
+    let arrays = |levels: usize| format!("a = {}{}", "[".repeat(levels), "]".repeat(levels));
+    let dots = |levels: usize| format!("{}a = 1", "a.".repeat(levels));
+    let header = |levels: usize| format!("[{}a]", "a.".repeat(levels - 1));
+    // The record of the whole text is the first level.
+    for (fine, deeper) in [
+        (arrays(63), arrays(64)),
+        (dots(63), dots(64)),
+        (header(63), header(64)),
+        (
+            format!("[[{}a]]", "a.".repeat(61)),
+            format!("[[{}a]]", "a.".repeat(62)),
+        ),
+        (
+            format!("{} = {{b = 1}}", ["a"; 63].join(".")),
+            format!("{} = {{b = 1}}", ["a"; 64].join(".")),
+        ),
+    ] {
+        let read = call("toml.parse", &[Value::text(fine.as_str())]).expect(&fine);
+        let text = call("toml.text", std::slice::from_ref(&read)).expect(&fine);
+        assert!(call("toml.parse", &[text]).unwrap().equals(&read), "{fine}");
+        assert!(
+            says("toml.parse", &deeper).contains("more than 64 deep"),
+            "{deeper}"
+        );
+    }
+    let mut value = Value::Int(1);
+    for _ in 0..65 {
+        let mut record = Record::default();
+        record.set("a".into(), value);
+        value = Value::Record(record);
+    }
+    let failure = call("toml.text", &[value.clone()]).unwrap_err();
+    assert_eq!(failure.code.as_str(), "limit");
+    // Inside an array the records are written in braces, and held to the same.
+    let mut record = Record::default();
+    record.set("a".into(), Value::list(vec![Value::Int(1), value]));
+    let failure = call("toml.text", &[Value::Record(record)]).unwrap_err();
+    assert_eq!(failure.code.as_str(), "limit");
+}
+
+#[test]
+fn toml_is_written() {
+    let text = |record: Value| match call("toml.text", &[record]) {
+        Ok(Value::Text(text)) => text.as_str().to_owned(),
+        Ok(other) => panic!("{other:?}"),
+        Err(failure) => format!("{}: {}", failure.code.as_str(), failure.message),
+    };
+    assert_eq!(text(value("{}")), "");
+    // The fields on a line first, then the tables. One that holds tables alone has no
+    // header, and an empty one has.
+    assert_eq!(
+        text(value(
+            r#"{"t": {"u": {"v": 1}}, "a b": 1, "": [1, "x", {"b": {}, "c": [true]}], "e": {}, "l": [{"m": 1, "n": {"o": 2.0}}, {}], "z": []}"#
+        )),
+        "\"a b\" = 1\n\"\" = [1, \"x\", { b = {}, c = [true] }]\nz = []\n\n[t.u]\nv = 1\n\n[e]\n\n[[l]]\nm = 1\n\n[l.n]\no = 2.0\n\n[[l]]\n"
+    );
+    assert_eq!(
+        text(value(r#"{"a.b": {"c\"": 1}}"#)),
+        "[\"a.b\"]\n\"c\\\"\" = 1\n"
+    );
+    assert_eq!(
+        text(value(r#"{"a": "\"\\\b\t\n\f\r\u0000\u001b\u007fé"}"#)),
+        "a = \"\\\"\\\\\\b\\t\\n\\f\\r\\u0000\\u001B\\u007Fé\"\n"
+    );
+    // A list that makes its line too long has one element to a line.
+    let long = "x".repeat(48);
+    let short = "x".repeat(40);
+    assert_eq!(
+        text(value(&format!(r#"{{"a": ["{long}", "{short}"]}}"#))),
+        format!("a = [\"{long}\", \"{short}\"]\n")
+    );
+    assert_eq!(
+        text(value(&format!(r#"{{"a": ["{long}", "{short}x"]}}"#))),
+        format!("a = [\n    \"{long}\",\n    \"{short}x\",\n]\n")
+    );
+    let mut record = Record::default();
+    record.set("at".into(), Value::Time(Time(1_500_000)));
+    record.set(
+        "wait".into(),
+        Value::Duration(Duration(90 * Duration::SECOND)),
+    );
+    record.set("part".into(), Value::Duration(Duration(1_500_000)));
+    record.set("big".into(), Value::num(1e21).unwrap());
+    assert_eq!(
+        text(Value::Record(record)),
+        "at = 1970-01-01T00:00:01.5Z\nwait = 90\npart = 1.5\nbig = 1e+21\n"
+    );
+    for none in [
+        r#"{"a": {"b": null}}"#,
+        r#"{"b": [1, null]}"#,
+        r#"{"a": [1, {"b": null}]}"#,
+    ] {
+        assert_eq!(
+            text(value(none)),
+            "not_there: `toml.text`: `b` holds `none`, for which TOML has no value: a field without a value is left out",
+            "{none}"
+        );
+    }
+    assert_eq!(gives("toml.text", &["[1]"]), "wrong_kind");
+}
+
+#[test]
+fn toml_is_bounded_and_counts() {
+    let run = |name: &str, arg: Value, most: Option<u64>, limits: Limits| {
+        let mut work = Work::new(most, limits);
+        let given = function_named(name)
+            .unwrap()
+            .call(&[arg], None, &Ahead(0), &mut work);
+        (
+            work.units(),
+            given.err().map(|failure| failure.code.as_str().to_owned()),
+        )
+    };
+    let limit = Some("limit".to_owned());
+    let few = Limits {
+        list: 2,
+        text: 64,
+        ..Limits::default()
+    };
+    // The text, the names and the fields of `a` and `b`, and a text of its value.
+    assert_eq!(
+        run("toml.parse", Value::text("[a]\nb = 'x'"), None, few),
+        (1 + 2 + 2 + 1, None)
+    );
+    for past in [
+        "a = [1, 2, 3]",
+        "a = 1\nb = 1\nc = 1",
+        "[[a]]\n[[a]]\n[[a]]",
+    ] {
+        assert_eq!(
+            run("toml.parse", Value::text(past), None, few).1,
+            limit,
+            "{past}"
+        );
+    }
+    let long = value(&format!(
+        r#"{{"a": "{}", "b": "{}"}}"#,
+        "x".repeat(30),
+        "x".repeat(30)
+    ));
+    assert_eq!(run("toml.text", long, None, few).1, limit);
+    // A list that a record holds many times over is gone through each time, and each
+    // time counts, before anything of it is written.
+    let tables = Value::list(vec![value("{}"); 1000]);
+    let mut record = Record::default();
+    for name in 0..1000 {
+        record.set(Text::new(format!("k{name}")), tables.clone());
+    }
+    let mut work = Work::new(Some(100_000), Limits::default());
+    let given = function_named("toml.text").unwrap().call(
+        &[Value::Record(record)],
+        None,
+        &Ahead(0),
+        &mut work,
+    );
+    assert_eq!(
+        given.unwrap_err().message,
+        "the work passed the limit of 100000 units"
+    );
 }

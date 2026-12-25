@@ -68,7 +68,7 @@ example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 
 ```text
 not_there     字段、下标、元素或文件不存在；向不接受 none 的运算传入了 none
-bad_input     字符串无法解析为数字、JSON 或 RFC 3339 时间
+bad_input     字符串无法解析为数字、JSON、CSV、TOML 或 RFC 3339 时间
 wrong_kind    值的数据类型与运算要求不符
 out_of_range  除以 0 或整数越界
 refused       宿主拒绝该读取请求
@@ -109,6 +109,8 @@ path.ancestors(p)  path.within(p, root)  path.relative(p, root)
 shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
 shell.quote(t)
 json.parse(t)  json.text(x, indent?)
+csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
+toml.parse(t)  toml.text(record)
 re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
 time.parse(t)  time.text(time)
 ```
@@ -120,6 +122,8 @@ example entries({a: 1}) gives [{key: "a", value: 1}]
 example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
 example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
+example csv.parse("name,size\n\"a, b\",12\n") gives [{name: "a, b", size: "12"}]
+example toml.parse("[tool]\nname = \"x\"").tool.name gives "x"
 example text(2.5, digits=2) gives "2.50"
 example text(7, whole=3) gives "007"
 example text(255, 16) gives "ff"

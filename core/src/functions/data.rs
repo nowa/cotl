@@ -24,7 +24,7 @@ pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
 
 /// Writes as JSON a value that holds nothing and is no text: `none`, a `bool`, a
 /// number, a duration or a time.
-fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
+pub(super) fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
     match value {
         Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
         Value::Int(int) => out.push_str(&int.to_string()),

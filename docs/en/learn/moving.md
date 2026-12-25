@@ -35,6 +35,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
+| `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`, which reads quotes as well |
 | `cmd < file`, `cmd 2> file` | `from=file`; `errors_to=file` |
 | `env -i A=1 cmd` | `env={A: "1"} inherit_env=false` |
 | `mkdir -m 700 dir` | `file.mkdir dir mode="700"` |

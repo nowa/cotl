@@ -68,7 +68,7 @@ example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 
 ```text
 not_there     missing field, index, element, or file; none passed where a value is required
-bad_input     invalid number, malformed JSON, or invalid RFC 3339 timestamp
+bad_input     invalid number, malformed JSON, CSV or TOML, or invalid RFC 3339 timestamp
 wrong_kind    incompatible runtime value kind
 out_of_range  division by zero or integer overflow
 refused       refused by the host
@@ -109,6 +109,8 @@ path.ancestors(p)  path.within(p, root)  path.relative(p, root)
 shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
 shell.quote(t)
 json.parse(t)  json.text(x, indent?)
+csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
+toml.parse(t)  toml.text(record)
 re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
 time.parse(t)  time.text(time)
 ```
@@ -120,6 +122,8 @@ example entries({a: 1}) gives [{key: "a", value: 1}]
 example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
 example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
+example csv.parse("name,size\n\"a, b\",12\n") gives [{name: "a, b", size: "12"}]
+example toml.parse("[tool]\nname = \"x\"").tool.name gives "x"
 example text(2.5, digits=2) gives "2.50"
 example text(7, whole=3) gives "007"
 example text(255, 16) gives "ff"
