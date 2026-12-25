@@ -497,6 +497,51 @@ impl Value {
         Ok(())
     }
 
+    /// Says of the value that it was handed over between the run and its host, and so of
+    /// all that it holds: see [`Handed`]. What was handed over before is not gone through
+    /// again, since all that it holds was handed over with it, so a value that a host
+    /// keeps, and gives again and again, is gone through once.
+    #[inline]
+    pub(crate) fn hand_over(&self) {
+        match self {
+            Self::Text(text) => text.0.handed.0.set(true),
+            Self::List(_) | Self::Record(_) => self.hand_over_inside(),
+            _ => {}
+        }
+    }
+
+    #[inline(never)]
+    fn hand_over_inside(&self) {
+        let mut pending: Vec<&Self> = Vec::new();
+        let mut next = Some(self);
+        while let Some(value) = next {
+            let held = match value {
+                Self::List(list) if !list.0.handed.0.replace(true) => {
+                    if let (None, Some(parts)) = (list.0.values.get(), &list.0.parts) {
+                        let read = parts.places.iter().filter_map(|part| part.text.get());
+                        read.for_each(|text| text.0.handed.0.set(true));
+                    }
+                    list.0.values.get().map(Vec::as_slice)
+                }
+                Self::Record(record) if !record.0.handed.0.replace(true) => {
+                    // A name is a text that `keys` gives.
+                    let names = record.0.names.iter();
+                    names.for_each(|name| name.0.handed.0.set(true));
+                    Some(record.0.values.as_slice())
+                }
+                _ => None,
+            };
+            for value in held.unwrap_or_default() {
+                match value {
+                    Self::Text(text) => text.0.handed.0.set(true),
+                    Self::List(_) | Self::Record(_) => pending.push(value),
+                    _ => {}
+                }
+            }
+            next = pending.pop();
+        }
+    }
+
     /// Counts a list or a record that was made, with what it holds.
     #[inline(never)]
     fn count_inside(&self, work: &mut Work) -> crate::failure::Fallible<()> {
@@ -568,6 +613,27 @@ fn hash_of(text: &str) -> u64 {
     KEY.with(|key| key.hash_one(text)).max(1)
 }
 
+/// Whether a value was handed over between a run and its host, by either of them. The
+/// host may hold it from then on, and the run cannot see whether it does. So such a value
+/// is taken as held, whatever the host does: what a change of it counts follows from the
+/// text of the file, and is the same at every host (RFC 0017, "The language: limits").
+/// A copy is of whoever made it, and was handed to nobody.
+#[derive(Default)]
+struct Handed(Cell<bool>);
+
+/// Two values that hold the same are written the same, wherever each has been.
+impl fmt::Debug for Handed {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("_")
+    }
+}
+
+impl Clone for Handed {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// A text: a sequence of Unicode characters, shared by its holders.
 #[derive(Clone, Debug, Default)]
 pub struct Text(Rc<Characters>);
@@ -580,6 +646,7 @@ struct Characters {
     /// How many of its holders are lists of its parts. Such a list is no holder that a
     /// file can see, and is not counted where the text is asked whether it is alone.
     lent: Cell<u32>,
+    handed: Handed,
 }
 
 /// A copy of the characters is a text of its own, which no list of parts holds.
@@ -589,6 +656,7 @@ impl Clone for Characters {
             text: self.text.clone(),
             hash: self.hash.clone(),
             lent: Cell::new(0),
+            handed: Handed::default(),
         }
     }
 }
@@ -600,6 +668,7 @@ impl Text {
             text: text.into(),
             hash: Cell::new(0),
             lent: Cell::new(0),
+            handed: Handed::default(),
         }))
     }
 
@@ -633,8 +702,9 @@ impl Text {
     /// Whether this is the only holder of the text, so that it may be changed in place.
     /// A list of its parts that `split` or `lines` gave is not counted: a file cannot
     /// see that such a list holds the text, so what a change counts must not turn on it.
+    /// A text that was handed over between a run and its host is held by the host.
     pub fn is_alone(&self) -> bool {
-        Rc::strong_count(&self.0) - self.0.lent.get() as usize == 1
+        Rc::strong_count(&self.0) - self.0.lent.get() as usize == 1 && !self.0.handed.0.get()
     }
 
     /// Puts characters at its end: in place where this is its only holder, and in a
@@ -644,6 +714,7 @@ impl Text {
         let characters = Rc::make_mut(&mut self.0);
         characters.text.push_str(more);
         characters.hash.set(0);
+        characters.handed.0.set(false);
     }
 
     /// Whether two texts lie in one place, and so are equal without a look at them.
@@ -717,6 +788,7 @@ struct Elements {
     values: OnceCell<Vec<Value>>,
     /// The text and its parts, until the list is changed.
     parts: Option<Parts>,
+    handed: Handed,
 }
 
 impl Drop for Elements {
@@ -783,14 +855,18 @@ impl Parts {
 
     /// The text of a part, which is made the first time that the part is read, and
     /// kept. So a part that is read twice is one text, with the list and each that
-    /// read it as its holders, as an element of any list is.
-    fn text<'a>(&'a self, part: &'a Part) -> &'a Text {
-        (part.text)
-            .get_or_init(|| Text::new(&self.whole.as_str()[part.from as usize..part.to as usize]))
+    /// read it as its holders, as an element of any list is. The text of a list that
+    /// was handed over was handed over with it.
+    fn text<'a>(&'a self, part: &'a Part, handed: bool) -> &'a Text {
+        part.text.get_or_init(|| {
+            let text = Text::new(&self.whole.as_str()[part.from as usize..part.to as usize]);
+            text.0.handed.0.set(handed);
+            text
+        })
     }
 
-    fn values(&self) -> Vec<Value> {
-        let texts = self.places.iter().map(|part| self.text(part));
+    fn values(&self, handed: bool) -> Vec<Value> {
+        let texts = self.places.iter().map(|part| self.text(part, handed));
         texts.map(|text| Value::Text(text.clone())).collect()
     }
 }
@@ -814,6 +890,7 @@ impl List {
         Self(Rc::new(Elements {
             values: OnceCell::from(values),
             parts: None,
+            handed: Handed::default(),
         }))
     }
 
@@ -822,6 +899,7 @@ impl List {
         Self(Rc::new(Elements {
             values: OnceCell::new(),
             parts: Some(Parts::new(whole, places)),
+            handed: Handed::default(),
         }))
     }
 
@@ -855,7 +933,7 @@ impl List {
     fn part(&self, at: usize) -> Option<Value> {
         let parts = self.0.parts.as_ref()?;
         let part = parts.places.get(at)?;
-        Some(Value::Text(parts.text(part).clone()))
+        Some(Value::Text(parts.text(part, self.0.handed.0.get()).clone()))
     }
 
     /// The characters of the element at a place, where the list has it and it is a
@@ -879,7 +957,10 @@ impl List {
 
     /// Its elements.
     pub fn as_slice(&self) -> &[Value] {
-        (self.0.values).get_or_init(|| self.0.parts.as_ref().map_or_else(Vec::new, Parts::values))
+        (self.0.values).get_or_init(|| {
+            let handed = self.0.handed.0.get();
+            (self.0.parts.as_ref()).map_or_else(Vec::new, |parts| parts.values(handed))
+        })
     }
 
     /// Its elements, in order.
@@ -887,9 +968,10 @@ impl List {
         self.as_slice().iter()
     }
 
-    /// Whether this is the only holder of the list, so that it may be changed in place.
+    /// Whether this is the only holder of the list, so that it may be changed in place. A
+    /// list that was handed over between a run and its host is held by the host.
     pub fn is_alone(&self) -> bool {
-        Rc::strong_count(&self.0) == 1
+        Rc::strong_count(&self.0) == 1 && !self.0.handed.0.get()
     }
 
     /// Where the list lies, if it has more holders than one.
@@ -917,17 +999,18 @@ impl List {
     #[inline]
     pub(crate) fn alone_mut(&mut self) -> Option<&mut Vec<Value>> {
         let elements = Rc::get_mut(&mut self.0)?;
-        if elements.parts.is_some() {
+        if elements.parts.is_some() || elements.handed.0.get() {
             return None;
         }
         elements.values.get_mut()
     }
 
-    /// Makes this holder's list a list of its own, with the same elements.
+    /// Makes this holder's list a list of its own, with the same elements. Where nothing
+    /// holds it any more but this one, it is one as it lies, handed over or not.
     #[cold]
     #[inline(never)]
     fn part_ways(&mut self) {
-        Rc::make_mut(&mut self.0);
+        Rc::make_mut(&mut self.0).handed.0.set(false);
     }
 
     /// Gives a list of parts its values where it lies, so that every holder of the list
@@ -1002,6 +1085,7 @@ struct Fields {
     /// hashed by the hash that its text keeps, and two names that lie in one place are
     /// equal before their bytes are compared.
     places: Option<Places>,
+    handed: Handed,
 }
 
 /// The table of a record's names. Its hasher gives back the hash that a text keeps,
@@ -1122,7 +1206,21 @@ impl Fields {
     }
 }
 
+impl List {
+    /// Says of the list, with all that it holds, that it was handed over between the run
+    /// and its host: see [`Handed`].
+    pub(crate) fn hand_over(&self) {
+        Value::List(self.clone()).hand_over();
+    }
+}
+
 impl Record {
+    /// Says of each field that it was handed over between the run and its host: see
+    /// [`Handed`].
+    pub(crate) fn hand_over(&self) {
+        self.0.values.iter().for_each(Value::hand_over);
+    }
+
     /// How many fields it has.
     pub fn len(&self) -> usize {
         self.0.names.len()
@@ -1165,8 +1263,18 @@ impl Record {
     }
 
     /// Whether this is the only holder of the record, so that it may be changed in place.
+    /// A record that was handed over between a run and its host is held by the host.
     pub fn is_alone(&self) -> bool {
-        Rc::strong_count(&self.0) == 1
+        Rc::strong_count(&self.0) == 1 && !self.0.handed.0.get()
+    }
+
+    /// Its fields to change: those of the record itself where this is its only holder,
+    /// and those of a record of its own otherwise, which was handed to nobody.
+    #[inline]
+    fn fields(&mut self) -> &mut Fields {
+        let fields = Rc::make_mut(&mut self.0);
+        fields.handed.0.set(false);
+        fields
     }
 
     /// Where the record lies, if it has more holders than one.
@@ -1178,7 +1286,7 @@ impl Record {
     /// at the end where it has not. In place where this is the record's only holder,
     /// and in a record of its own otherwise.
     pub fn set(&mut self, name: Text, value: Value) {
-        let fields = Rc::make_mut(&mut self.0);
+        let fields = self.fields();
         match fields.place(&name) {
             Some(at) => fields.values[at] = value,
             None => fields.add(name, value),
@@ -1198,19 +1306,19 @@ impl Record {
     /// The value of the field at a place to change: in place where this is the record's
     /// only holder, and in a record of its own otherwise.
     pub(crate) fn value_mut(&mut self, at: usize) -> &mut Value {
-        &mut Rc::make_mut(&mut self.0).values[at]
+        &mut self.fields().values[at]
     }
 
     /// Adds a field that the record does not have, at its end.
     pub(crate) fn add(&mut self, name: Text, value: Value) {
-        Rc::make_mut(&mut self.0).add(name, value);
+        self.fields().add(name, value);
     }
 
     /// The value of a field to change, where the record has it: in place where this is
     /// the record's only holder, and in a record of its own otherwise.
     pub fn change(&mut self, name: &Text) -> Option<&mut Value> {
         let at = self.0.place(name)?;
-        Some(&mut Rc::make_mut(&mut self.0).values[at])
+        Some(&mut self.fields().values[at])
     }
 }
 

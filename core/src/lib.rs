@@ -813,6 +813,14 @@ impl Loaded {
         self.started(action, args, false, false)
     }
 
+    /// A run of an action by the engine alone in any build, as [`Self::start`] gives one
+    /// in a build with optimizations. A run that checks itself holds what its host gave,
+    /// and so cannot show what a run counts where nothing holds it.
+    #[doc(hidden)]
+    pub fn start_alone(&self, action: &str, args: Record) -> Option<Run> {
+        self.started(action, args, true, false)
+    }
+
     /// A run of an action that checks itself in any build: by the engine, and by the
     /// reference beside it. A difference between the two ends the program.
     #[doc(hidden)]

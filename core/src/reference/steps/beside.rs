@@ -441,6 +441,7 @@ impl Beside {
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
                 let id = counts.ask();
+                args.hand_over();
                 let needs = Needs::Call {
                     id,
                     action: around.form.pack_actions[*action as usize].name.to_string(),
@@ -526,7 +527,10 @@ impl Beside {
                     // What a host hands over is held to the sizes of values, and
                     // counts as what made it.
                     Reply::Gave(value) => match value.count_made(cx.work) {
-                        Ok(()) => Ok(value),
+                        Ok(()) => {
+                            value.hand_over();
+                            Ok(value)
+                        }
                         Err(limit) => Err(Fell::Failed(limit)),
                     },
                     Reply::Failed(failure) => Err(Fell::Failed(handed(failure, cx.work))),
@@ -564,7 +568,10 @@ impl Beside {
                     // that it holds in more than one place is counted once, as it
                     // was made once.
                     Reply::Gave(value) => match value.count_made_once(cx.work) {
-                        Ok(()) => Ok(value),
+                        Ok(()) => {
+                            value.hand_over();
+                            Ok(value)
+                        }
                         Err(limit) => Err(Fell::Failed(limit)),
                     },
                     Reply::Failed(failure) => Err(Fell::Failed(handed_back(failure, cx.work))),

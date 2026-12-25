@@ -280,7 +280,10 @@ fn let_go(doing: Option<Doing>, closing: &mut Vec<u32>) {
 fn handed(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
     let counted = work.make_text(failure.message.len());
     match counted.and_then(|()| failure.result.count_made(work)) {
-        Ok(()) => failure,
+        Ok(()) => {
+            failure.result.hand_over();
+            failure
+        }
         Err(limit) => limit,
     }
 }
@@ -291,7 +294,10 @@ fn handed(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
 fn handed_back(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
     let counted = work.make_text(failure.message.len());
     match counted.and_then(|()| failure.result.count_made_once(work)) {
-        Ok(()) => failure,
+        Ok(()) => {
+            failure.result.hand_over();
+            failure
+        }
         Err(limit) => limit,
     }
 }
@@ -619,12 +625,42 @@ impl Machine {
     /// What the steps came to is for the host as it is, but for the end of a run that
     /// left streams: how the run ended is kept, and said once the host has let them go.
     fn given(&mut self, needs: Needs) -> Option<Needs> {
+        if matches!(needs, Needs::Until { .. })
+            || matches!(needs, Needs::Wait { time, .. } if time.0 > 0)
+        {
+            self.hand_over();
+        }
         let over = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
         if !over || self.closing.is_empty() {
             return Some(needs);
         }
         self.ended = Some(needs);
         None
+    }
+
+    /// Where the run waits for a time, its host may write it down, and make it again from
+    /// that: all that it holds is handed over, whether the host does so or not. A run
+    /// that was made again so counts what one counts that went on.
+    fn hand_over(&self) {
+        for frame in &self.frames {
+            frame.slots.iter().for_each(Value::hand_over);
+            for doing in &frame.doing {
+                match doing {
+                    Doing::For(looping) => looping.list.hand_over(),
+                    Doing::Call(calling) => {
+                        if let Some((looping, gave)) = &calling.each {
+                            looping.list.hand_over();
+                            gave.iter().for_each(Value::hand_over);
+                        }
+                        // What an action of a pack is used with was handed over then.
+                        if let Some(Given::OfFile(args)) = &calling.given {
+                            args.iter().for_each(Value::hand_over);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// The stream that awaited the answer with this number is over.
@@ -929,7 +965,10 @@ impl Machine {
                 // What the name has: what the host keeps, or the value of its `keep`.
                 let kept = &form.keeps[*keep as usize];
                 let mut target = match cx.facts.kept(&form.name, &kept.name) {
-                    Some(target) => target,
+                    Some(target) => {
+                        target.hand_over();
+                        target
+                    }
                     None => value!(kept.begins),
                 };
                 let most = cx.work.limits().kept;
@@ -953,6 +992,7 @@ impl Machine {
                         )
                     })?;
                     cx.work.count(size.div_ceil(64))?;
+                    target.hand_over();
                     cx.facts.keep(&form.name, &kept.name, target, size)
                 });
                 if let Err(failure) = set {
@@ -1202,6 +1242,7 @@ impl Machine {
                 let held = counted
                     .and_then(|()| element.count_made(cx.work))
                     .and_then(|()| {
+                        element.hand_over();
                         frame.slots[*slot as usize] = element;
                         match filter {
                             Some(filter) => Ok(cx.value(*filter, &mut frame.slots)?.holds()),
@@ -1246,6 +1287,7 @@ impl Machine {
             None => {
                 streaming.stream = Some(id);
                 let args = std::mem::take(&mut streaming.args);
+                args.iter().for_each(Value::hand_over);
                 (id, Some((form.facts[*fact as usize].to_string(), args)))
             }
         };
@@ -1391,7 +1433,10 @@ impl Machine {
             // What a host hands over is held to the sizes of values, and counts as
             // what made it, as a fact that is read does.
             (Waits::Answer(asked), Some((id, Reply::Gave(value)))) if *asked == id => {
-                let outcome = value.count_made(cx.work).map(|()| value);
+                let outcome = value.count_made(cx.work).map(|()| {
+                    value.hand_over();
+                    value
+                });
                 return self.gave(cx, counts, outcome);
             }
             (Waits::Answer(asked), Some((id, Reply::Failed(failure)))) if *asked == id => {
@@ -1473,6 +1518,7 @@ impl Machine {
                 let id = counts.ask();
                 calling.waits = Waits::Answer(id);
                 let action = form.pack_actions[*action as usize].name.to_string();
+                args.hand_over();
                 let (args, at) = (args.clone(), form.origin(calling.at));
                 Some(Needs::Call {
                     id,
