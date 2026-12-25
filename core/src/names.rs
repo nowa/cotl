@@ -10,6 +10,7 @@
 
 mod arguments;
 pub(crate) mod lower;
+mod only;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -61,6 +62,8 @@ pub(crate) struct Exports {
     pub(crate) held: Held,
     /// What of the file uses something that is of the run, by any chain.
     pub(crate) of_run: OfRun,
+    /// Who uses what in the file, for the lists of a file that uses it.
+    pub(crate) reach: only::Reach,
 }
 
 /// What of a file uses something that is of the run, by any chain: its `let`s and its
@@ -148,8 +151,8 @@ pub(crate) fn exports(file: &File) -> Exports {
 }
 
 /// Finds the names of a file at a place, and adds what is wrong to the findings. With
-/// them it gives the actions of the file that wait or end the run, and what of the
-/// file uses something that is of the run.
+/// them it gives the actions of the file that wait or end the run, what of the file
+/// uses something that is of the run, and who uses what in it.
 pub(crate) fn find<'a>(
     file: &'a File,
     source: &'a str,
@@ -157,7 +160,7 @@ pub(crate) fn find<'a>(
     used: &'a [Used<'a>],
     found: Vec<Found>,
     near: Option<&mut u64>,
-) -> (Vec<Found>, Held, OfRun) {
+) -> (Vec<Found>, Held, OfRun, only::Reach) {
     let mut finder = Finder::new(source, host, used, found);
     // The work for the nearest names is that of the text, or what is left of the
     // work that a host has for several texts.
@@ -176,10 +179,12 @@ pub(crate) fn find<'a>(
     finder.cycles();
     let held = finder.put_off();
     let of_run = finder.put_apart();
+    finder.hold();
+    let reach = finder.reach_of();
     if let Some(left) = near {
         *left = finder.near;
     }
-    (finder.found.in_order(), held, of_run)
+    (finder.found.in_order(), held, of_run, reach)
 }
 
 /// How a name of the steps or of a value was given.
@@ -310,6 +315,10 @@ struct Finder<'a> {
     /// The calls with `parallel` that use an action of the file, each with where the
     /// word stands.
     apart: Vec<(Span, &'a str)>,
+    /// The units that reach one another, together, each after those that it reaches.
+    parts: Vec<Vec<usize>>,
+    /// What the units use of the place and of used files, and the lists of the file.
+    noted: only::Noted<'a>,
 }
 
 impl<'a> Finder<'a> {
@@ -345,6 +354,8 @@ impl<'a> Finder<'a> {
             deferred: Vec::new(),
             bound: HashMap::default(),
             apart: Vec::new(),
+            parts: Vec::new(),
+            noted: only::Noted::default(),
         }
     }
 
@@ -414,9 +425,7 @@ impl<'a> Finder<'a> {
     /// What the file under one of this file's names gives, where it was read.
     fn given_by(&self, name: &str) -> Option<&'a Exports> {
         let used = self.used;
-        used.iter()
-            .find(|(used, _)| *used == name)
-            .and_then(|(_, exports)| exports.as_deref())
+        used.get(self.noted.number(name)?)?.1.as_deref()
     }
 
     /// Whether the file has its hundred errors: nothing more is looked for then. The
@@ -597,6 +606,7 @@ impl<'a> Finder<'a> {
                     name,
                     path,
                     path_span,
+                    only,
                 } => {
                     if !path.ends_with(".cotl") {
                         let message = "`use` takes a file of cotl, whose name ends with `.cotl`";
@@ -606,6 +616,7 @@ impl<'a> Finder<'a> {
                     // the file's: what the file writes comes first, so neither a pack
                     // that gains names nor a language that gains functions breaks a file.
                     self.uses.insert(&name.text, path);
+                    self.noted.used(&name.text, only.as_ref());
                     name
                 }
                 ItemKind::Let { name, .. } => {
@@ -1122,7 +1133,8 @@ impl<'a> Finder<'a> {
             }
         }
         let mut closed = Vec::new();
-        for mut component in components(&next) {
+        self.parts = components(&next);
+        for component in &self.parts {
             let alone = component.len() == 1;
             if alone && !next[component[0]].contains(&component[0]) {
                 continue;
@@ -1133,6 +1145,7 @@ impl<'a> Finder<'a> {
             if self.level >= 3 && !lets_alone {
                 continue;
             }
+            let mut component = component.clone();
             component.sort_unstable();
             closed.push((chain(&next, &component), component, lets_alone));
         }

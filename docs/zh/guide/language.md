@@ -184,6 +184,7 @@ action main(files: list) {
 ```text
 place serve lines NAME
 use "lib/git.cotl" as git
+use "lib/report.cotl" as report only ["file.read", "out.*"]
 let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
@@ -192,6 +193,8 @@ example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
 ```
+
+`use` 之后的 `only` 限定经由被引用文件可以用到哪些事实与动作。取用的内容一旦触及列表之外的名称，`cotl check` 就会指出是哪一个、写在哪里，见[文件](../reference/files.md#only)。
 
 参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
 

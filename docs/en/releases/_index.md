@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.30
+
+25 December 2026.
+
+### New in the language
+
+- **`only` after a `use`.** `use "report.cotl" as report only ["file.read", "out.*"]` says which facts and actions the file reaches through the other. What it takes is held to the list when the file is read, with everything that it reaches, and `not_here` says which name is outside the list and where it stands. So a library that begins to start programs in a new version no longer does so without a word. [Files](../reference/files.md#only) has the rules.
+
 ## 0.1.0-alpha.28
 
 25 December 2026.

@@ -311,7 +311,13 @@ impl Walk<'_> {
         for item in &file.items {
             self.roles.begun.push(item.span.start);
             match &item.kind {
-                ItemKind::Place(_) | ItemKind::Use { .. } => {}
+                ItemKind::Place(_) => {}
+                // The list after `only` stands as a value does: apart from the word.
+                ItemKind::Use { only, .. } => {
+                    self.roles
+                        .values
+                        .extend(only.as_ref().map(|only| only.span.start));
+                }
                 ItemKind::Let { value, .. } | ItemKind::Keep { value, .. } => self.value(value),
                 ItemKind::Function(function) => {
                     self.params(&function.params);
@@ -836,6 +842,8 @@ mod tests {
     fn a_text_that_was_written_carelessly_has_the_one_layout() {
         let source = concat!(
             "use   \"lib.cotl\"   as lib\n",
+            "use \"b.cotl\" as b only[ \"out.*\" ,\"file.read\"]\n",
+            "use \"c.cotl\" as c only  [ ]\n",
             "let   x=1+2*-3\n",
             "let z = {a:1,\"b\" : [ ] , (x) :2}\n",
             "fn f( a , b:int=3 , kind : \"a\"|\"b\"=\"a\" )=a+b\n",
@@ -856,6 +864,8 @@ mod tests {
         );
         let wanted = concat!(
             "use \"lib.cotl\" as lib\n",
+            "use \"b.cotl\" as b only [\"out.*\", \"file.read\"]\n",
+            "use \"c.cotl\" as c only []\n",
             "let x = 1 + 2 * -3\n",
             "let z = {a: 1, \"b\": [], (x): 2}\n",
             "fn f(a, b: int = 3, kind: \"a\" | \"b\" = \"a\") = a + b\n",

@@ -13,6 +13,25 @@ description: "How a file uses another, says where it runs, and holds its own exa
 - **`NAME` is this file's name for the other.** A name behind it is looked for in that file alone, and neither at the place nor in the language; one that the file does not give is an error. So `NAME` may be a word that begins names of the place, as `proc` at the place of a script, or functions of the language, as `json`: this file then does not reach those. Where the place or the language has the name that is missing, the `hint` says whose `NAME` is. So neither a pack that gains names nor a language that gains functions breaks a file. Two files must not use one another, by any chain: `cycle`.
 - **What a used action does** counts in the run that uses it, and `effects` lists it.
 
+### What a used file may reach: `only` {#only}
+
+```text
+use "report.cotl" as report only ["file.read", "out.*"]
+```
+
+- **The list** says which facts and actions of the place this file reaches through the other. Each element is a written text: the name of a fact or of an action, or a beginning with `*` after it. One name of a family may stand alone, as `var.file`. `only []` allows none, and what is taken then computes with its arguments alone. Without `only`, all of the place is allowed.
+- **What is held to it** is each name that this file takes behind `NAME`, with everything that it reaches, in the used file and in the files which that one uses. That includes the values after the `=` of its parameters, whether a use leaves them out or not, and the streams of its loops. What the used file has and this file does not take is not held to it, so a library may gain an action without a change here.
+- **A fact or an action outside the list** is `not_here` at the name that is taken, before any step:
+
+  ```text
+  release.cotl:4:3: error not_here: `report.send` reaches the action `proc.run`, at report.cotl:12, which the `only` of its file does not allow
+      hint: `only ["file.read", "out.*", "proc.run"]` allows all that it reaches
+  ```
+
+- **Each `use` of a chain holds by its own list,** so no file in it allows more than the file that uses it was allowed.
+- **An element that fits no fact and no action of the place** is `not_here`, and so is the name of an event.
+- **What it does not do.** A list with an action that starts programs, as `proc.run`, allows whatever such a program does. The work of the used file counts in the run as before, and `only` sets it no limit of its own.
+
 ## A file that says its place
 
 A host knows the place at which it reads a file. A tool that reads a file and starts nothing, as a checker and an editor do, does not, and a file that is read at another place than its own has findings that are none: a file of rules has them at a place without events. So a file may say its place itself.

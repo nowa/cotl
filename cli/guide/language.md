@@ -406,6 +406,7 @@ action _report(log) {
 place serve lines NAME              # where the file is read, for a file that is no script: its first line
 use "lib/git.cotl" as git           # another file of cotl: its functions as git.root(), its named values as
                                     # git.main, and its actions as git.tag "v2"
+use "lib/log.cotl" as log only ["out.*"]             # the same, and what is taken reaches these alone
 let NAME = VALUE                    # a named value of the file
 fn NAME(a, b) = VALUE               # a function of yours: one value
 fn NAME(a, b: int = 3) { STEPS }    # or steps that only compute, with return
@@ -429,6 +430,11 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   example of it that does not hold, is an error of the file that uses it.
   `cotl describe FILE` lists what a file gives, each name with its parameters and the
   comment above it, and runs nothing.
+- `only ["file.read", "out.*"]` after a `use` holds what this file takes from the other: it
+  reaches the facts and the actions of the list and no other, also through the files that the
+  other uses. An element is a name, or a beginning with `*` after it, and `only []` allows
+  none. What reaches more is `not_here` when the file is read, and the `hint` has the list
+  that allows it: widen it if that is what you mean.
 - A `fn` gives a value and changes nothing. After `=` it is one value. With a block it is the
   steps that only compute: `let`, `set` of its own names, `if`, `for`, `while`, `break`,
   `continue`, `return` and `fail`. It uses no action and waits for nothing. What does one of

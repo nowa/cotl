@@ -7,10 +7,6 @@ description: "What is planned for cotl next, in order, and what is not planned."
 
 This is the order of work, without dates. Each item is designed in the open before it is built, so its form may still change.
 
-## Next
-
-1. **`use` at a lesser place.** Read a file with fewer rights than the file that uses it.
-
 ## Before version 1
 
 - The limits and the names of the standard packs are settled.

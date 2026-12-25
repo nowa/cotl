@@ -113,6 +113,7 @@ a backslash does go with the character after it."
 [\"fn\" \"action\"] @font-lock-keyword-face
 \"use\" @font-lock-keyword-face
 (use \"as\" @font-lock-keyword-face)
+(only \"only\" @font-lock-keyword-face)
 [\"if\" \"then\" \"else\"] @font-lock-keyword-face
 [\"for\" \"while\" \"each\" \"in\" \"where\" \"take\" (break) (continue)] @font-lock-keyword-face
 [\"return\" (stop)] @font-lock-keyword-face

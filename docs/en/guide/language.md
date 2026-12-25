@@ -184,6 +184,7 @@ action main(files: list) {
 ```text
 place serve lines NAME
 use "lib/git.cotl" as git
+use "lib/report.cotl" as report only ["file.read", "out.*"]
 let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
@@ -192,6 +193,8 @@ example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
 ```
+
+`only` after a `use` holds the other file to the facts and the actions of the list. When what you take from it reaches another, `cotl check` says which, and where it stands: [Files](../reference/files.md#only).
 
 A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
 

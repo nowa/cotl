@@ -111,12 +111,33 @@
           ]
         },
         {
-          "match": "^\\x{FEFF}?[ \\t]*(use)(?=[ \\t]*[\"'])",
-          "captures": {
+          "comment": "The line that uses another file. Only on it is `only` a word of the language, before its list.",
+          "begin": "^\\x{FEFF}?[ \\t]*(use)(?=[ \\t]*[\"'])",
+          "end": "(?=;)|$",
+          "beginCaptures": {
             "1": {
               "name": "keyword.other.cotl"
             }
-          }
+          },
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#texts"
+            },
+            {
+              "name": "keyword.other.cotl",
+              "match": "(?<![A-Za-z0-9_.])as(?![A-Za-z0-9_])"
+            },
+            {
+              "name": "keyword.other.cotl",
+              "match": "(?<![A-Za-z0-9_.])only(?=[ \\t]*\\[)"
+            },
+            {
+              "include": "#marks"
+            }
+          ]
         },
         {
           "match": "^\\x{FEFF}?[ \\t]*(keep)(?=[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))",

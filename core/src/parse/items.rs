@@ -8,12 +8,14 @@ use crate::span::Span;
 use crate::token::{Kind, Mark, whole};
 use crate::tree::{
     Action, Example, File, Function, FunctionBody, Item, ItemKind, Mode, Modifier, ModifierKind,
-    Param, PlaceLine, PlaceOf, Rule, Then, Trigger, Type, Value, ValueKind, Word,
+    Only, Param, PlaceLine, PlaceOf, Rule, Then, Trigger, Type, Value, ValueKind, Word,
 };
 
 /// How the line of a place is written, for a hint.
 const PLACE: &str =
     "`place run`, or `place serve pack \"FILE\"`: the first line of the file, and alone on it";
+/// How the list after a `use` is written, for a hint.
+const ONLY: &str = "`use \"lib/NAME.cotl\" as NAME only [\"file.read\", \"out.*\"]`";
 
 impl Parser<'_> {
     /// `file = [ place ] { item }`
@@ -216,7 +218,7 @@ impl Parser<'_> {
         }))
     }
 
-    /// `use = "use" text "as" word`
+    /// `use = "use" text "as" word [ "only" "[" [ text { "," text } ] "]" ]`
     fn use_item(&mut self) -> Read<ItemKind> {
         let token = self.bump();
         let path = self.peek();
@@ -240,11 +242,60 @@ impl Parser<'_> {
         }
         self.bump();
         let name = self.word("this file's name for the other")?;
+        // The line is complete before it, so it stands there or not at all.
+        let only = match self.is_word(0, "only") && !self.at_end() {
+            true => Some(self.only()?),
+            false => None,
+        };
         Ok(ItemKind::Use {
             path: text,
             path_span: path.span,
             name,
+            only,
         })
+    }
+
+    /// `"only" "[" [ text { "," text } ] "]"`, after a `use`.
+    fn only(&mut self) -> Read<Only> {
+        let word = self.bump();
+        if !self.is_mark(0, Mark::SquareOpen) || self.at_end() {
+            let message = "`only` takes the list of what may be used through the file";
+            return self.stop(Found::syntax(word.span, message).hint(ONLY));
+        }
+        let open = self.bump();
+        self.open += 1;
+        let names = self.only_names();
+        self.open -= 1;
+        let names = names?;
+        let close = self.mark(Mark::SquareClose, "`]`, or `,` and another name")?;
+        Ok(Only {
+            span: open.span.to(close.span),
+            names,
+        })
+    }
+
+    fn only_names(&mut self) -> Read<Vec<(Box<str>, Span)>> {
+        let mut names = Vec::new();
+        while !self.is_mark(0, Mark::SquareClose) {
+            let token = self.peek();
+            let Kind::Text(text) = token.kind else {
+                let message = format!(
+                    "{} where the name of a fact or of an action was expected, in quotes",
+                    self.shown(token)
+                );
+                return self.stop(Found::syntax(token.span, message).hint(ONLY));
+            };
+            self.bump();
+            names.push((self.text_at(text), token.span));
+            if !self.is_mark(0, Mark::Comma) {
+                break;
+            }
+            let comma = self.bump();
+            if self.is_mark(0, Mark::SquareClose) {
+                self.found(Found::syntax(comma.span, "a comma with no name after it").fix(""));
+            }
+        }
+        Ok(names)
     }
 
     /// `function = "fn" word "(" [ param { "," param } ] ")" ( "=" body | block )`

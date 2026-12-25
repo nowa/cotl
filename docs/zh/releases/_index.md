@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.30
+
+2026 年 12 月 25 日。
+
+### 语言新增
+
+- **`use` 之后的 `only`。** `use "report.cotl" as report only ["file.read", "out.*"]` 限定当前文件经由另一个文件可以用到哪些事实与动作。加载文件时，取用的内容连同它触及的一切都按列表检查；触及列表之外的名称就报 `not_here`，并写明是哪一个、位于何处。因此，某个库在新版本中开始启动程序时，不会再悄无声息。规则见[文件](../reference/files.md#only)。
+
 ## 0.1.0-alpha.28
 
 2026 年 12 月 25 日。

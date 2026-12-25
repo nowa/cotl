@@ -1839,6 +1839,21 @@
     }
   },
   {
+    "type": "only",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "text",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "or",
     "named": true,
     "fields": {
@@ -3225,6 +3240,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "only",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -3600,6 +3625,10 @@
   },
   {
     "type": "on",
+    "named": false
+  },
+  {
+    "type": "only",
     "named": false
   },
   {

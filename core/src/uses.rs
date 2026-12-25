@@ -191,6 +191,7 @@ impl<'h, 'f> Reader<'h, 'f> {
                 path,
                 path_span,
                 name: word,
+                ..
             } = &item.kind
             else {
                 continue;
@@ -218,7 +219,7 @@ impl<'h, 'f> Reader<'h, 'f> {
         }
         self.open.pop();
         let near = self.near.as_deref_mut();
-        let (mut found, held, of_run) =
+        let (mut found, held, of_run, reach) =
             names::find(&parsed.file, source, self.host, &used, found, near);
         let fine = |found: &[Found]| found.iter().all(|found| found.level != Level::Error);
         // A file with an error is not loaded. Its form is the next of those that are
@@ -256,6 +257,8 @@ impl<'h, 'f> Reader<'h, 'f> {
         let mut exports = names::exports(&parsed.file);
         exports.held = held;
         exports.of_run = of_run;
+        exports.reach = reach;
+        short(name).clone_into(&mut exports.reach.file);
         (found, exports, form)
     }
 

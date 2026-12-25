@@ -932,12 +932,13 @@ const fn leads(mark: Mark) -> bool {
 
 /// Every word that the grammar has as a word of the language. A word of a text that is
 /// no name is one of these.
-pub(crate) const WORDS: [&str; 52] = [
+pub(crate) const WORDS: [&str; 53] = [
     "place",
     "pack",
     "lines",
     "use",
     "as",
+    "only",
     "let",
     "fn",
     "keep",
