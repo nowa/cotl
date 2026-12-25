@@ -40,13 +40,50 @@ struct Maker<'a> {
     holds: Holds,
     /// The number of the next name.
     next: usize,
+    /// Whether the actions that the steps use stand in another file, which the file
+    /// names `lib`.
+    apart: bool,
     out: String,
 }
 
-impl Maker<'_> {
+impl<'a> Maker<'a> {
+    fn new(choices: &'a mut dyn Choices, holds: Holds) -> Self {
+        Self {
+            choices,
+            holds,
+            next: 0,
+            apart: false,
+            out: String::new(),
+        }
+    }
+
+    /// An action with so many above it: `main`, or one that `main` may use.
+    fn one(&mut self, above: usize, main: bool, keeps: bool) {
+        let mut names = Names {
+            above,
+            keeps: main && keeps,
+            ..Names::default()
+        };
+        let head = if main {
+            "action main() {".to_owned()
+        } else {
+            names.ints.push("n".to_owned());
+            format!("action a{above}(n: int, w: words = [\"a\", \"b\"]) {{")
+        };
+        self.line(0, &head);
+        self.block(1, 2, &names);
+        self.line(0, "}");
+    }
+
     fn fresh(&mut self) -> usize {
         self.next += 1;
         self.next
+    }
+
+    /// An action that stands above, as the steps name it.
+    fn action(&self, number: usize) -> String {
+        let of = if self.apart { "lib." } else { "" };
+        format!("{of}a{number}")
     }
 
     fn line(&mut self, depth: usize, text: &str) {
@@ -283,9 +320,10 @@ impl Maker<'_> {
                     String::new()
                 };
                 let otherwise = self.otherwise();
+                let action = self.action(action);
                 self.line(
                     depth,
-                    &format!("a{action} {int}{texts}{retry}{named}{otherwise}"),
+                    &format!("{action} {int}{texts}{retry}{named}{otherwise}"),
                 );
             }
             14 if names.above > 0 => {
@@ -293,11 +331,17 @@ impl Maker<'_> {
                 let element = format!("x{number}");
                 let list = self.list(&element, true);
                 let otherwise = self.otherwise();
+                // What a use of another file's action is given is computed in this one,
+                // between the steps of the uses that go on in the other.
+                let given = match self.apart.then(|| self.choices.below(3)) {
+                    Some(0) => format!("{element} + {}", self.int(names)),
+                    Some(1) => format!("max([{element}, {}])", self.int(names)),
+                    _ => element.clone(),
+                };
+                let action = self.action(action);
                 self.line(
                     depth,
-                    &format!(
-                        "a{action} {element} each {element} in {list} as r{number}{otherwise}"
-                    ),
+                    &format!("{action} {given} each {element} in {list} as r{number}{otherwise}"),
                 );
             }
             // Steps that wait for nothing, of the shapes that the engine has an
@@ -366,6 +410,21 @@ pub fn file(choices: &mut dyn Choices, holds: Holds) -> String {
     made(choices, holds, false)
 }
 
+/// Such a file in two: one of the actions, and one of `main`, which uses them out of
+/// `lib.cotl`, the first.
+pub fn files(choices: &mut dyn Choices, holds: Holds) -> [String; 2] {
+    let mut maker = Maker::new(choices, holds);
+    let actions = 1 + maker.choices.below(3);
+    for action in 0..actions {
+        maker.one(action, false, false);
+    }
+    let lib = std::mem::take(&mut maker.out);
+    maker.apart = true;
+    maker.line(0, "use \"lib.cotl\" as lib");
+    maker.one(actions, true, false);
+    [lib, maker.out]
+}
+
 /// Such a file with two kept values, `k0` and `k1`, which the steps of `main` read
 /// and set: a place that keeps takes it.
 pub fn file_keeping(choices: &mut dyn Choices, holds: Holds) -> String {
@@ -373,12 +432,7 @@ pub fn file_keeping(choices: &mut dyn Choices, holds: Holds) -> String {
 }
 
 fn made(choices: &mut dyn Choices, holds: Holds, keeps: bool) -> String {
-    let mut maker = Maker {
-        choices,
-        holds,
-        next: 0,
-        out: String::new(),
-    };
+    let mut maker = Maker::new(choices, holds);
     if keeps {
         let begins = maker.choices.below(6);
         maker.line(0, &format!("keep k0 = {begins}"));
@@ -386,26 +440,7 @@ fn made(choices: &mut dyn Choices, holds: Holds, keeps: bool) -> String {
     }
     let actions = maker.choices.below(4);
     for action in 0..=actions {
-        let (head, mut names) = if action == actions {
-            let names = Names {
-                keeps,
-                ..Names::default()
-            };
-            ("action main() {".to_owned(), names)
-        } else {
-            let names = Names {
-                ints: vec!["n".to_owned()],
-                ..Names::default()
-            };
-            (
-                format!("action a{action}(n: int, w: words = [\"a\", \"b\"]) {{"),
-                names,
-            )
-        };
-        names.above = action;
-        maker.line(0, &head);
-        maker.block(1, 2, &names);
-        maker.line(0, "}");
+        maker.one(action, action == actions, keeps);
     }
     maker.out
 }
@@ -414,4 +449,10 @@ fn made(choices: &mut dyn Choices, holds: Holds, keeps: bool) -> String {
 pub fn file_of(number: u64, holds: Holds) -> String {
     let mut numbers = Numbers(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5DEE_CE66);
     file(&mut numbers, holds)
+}
+
+/// The two files that a number names: the actions, and `main`.
+pub fn files_of(number: u64, holds: Holds) -> [String; 2] {
+    let mut numbers = Numbers(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5DEE_CE66);
+    files(&mut numbers, holds)
 }

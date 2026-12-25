@@ -5,7 +5,7 @@
 
 use super::*;
 
-use cotl_made::steps::{Holds, file_of};
+use cotl_made::steps::{Holds, file_of, files_of};
 
 /// How many files a test makes: so many, or as many as `COTL_STORM` says, for a
 /// longer run than that of every day.
@@ -33,7 +33,11 @@ fn begun_and_tidied(asked: &[String]) -> (Vec<&str>, Vec<&str>) {
 /// What a run of `main` asked of a host that answers in an order which a number
 /// fixes, and that ends the run after so many answers where it is told to.
 fn stormed(source: &str, limits: &str, order: u64, ends_after: Option<usize>) -> (Ran, usize) {
-    let loaded = loaded(source, limits);
+    stormed_of(&loaded(source, limits), order, ends_after)
+}
+
+/// The same of a file that is loaded, which may use others.
+fn stormed_of(loaded: &Loaded, order: u64, ends_after: Option<usize>) -> (Ran, usize) {
     // The run is done by the engine and by the reference beside it, and the two are
     // held against each other, in a build with optimizations as in one without.
     let mut run = (loaded.start_checked("main", Record::default())).expect("`main`");
@@ -89,6 +93,27 @@ fn files_made_from_the_grammar_end_and_tidy() {
                         what(&format!("ended, and then asked `{line}`"))
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn files_made_from_the_grammar_that_use_another() {
+    let host = place(", \"parallel\": 4");
+    for seed in 0..files(600) {
+        for holds in [Holds::Sure, Holds::Any] {
+            let [lib, source] = files_of(seed, holds);
+            let what = || format!("{holds:?} {seed}\n{lib}\n{source}");
+            let folder = [("lib.cotl", lib.as_str())];
+            let loaded = load("steps.cotl", &source, &host, &mut Folder(&folder))
+                .unwrap_or_else(|findings| panic!("{}\n{findings:#?}", what()));
+            let (first, _) = stormed_of(&loaded, 0, None);
+            let (begun, tidied) = begun_and_tidied(&first.asked);
+            assert_eq!(begun, tidied, "{}", what());
+            let (other, _) = stormed_of(&loaded, 1, None);
+            if holds == Holds::Sure {
+                assert_eq!(other.how, first.how, "{}", what());
             }
         }
     }

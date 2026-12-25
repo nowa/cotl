@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.32
+
+25 December 2026.
+
+### Mended
+
+- **An action of another file with `each` and `concurrent` or `parallel`.** From the second element on, the arguments and the `where` of the call could be computed by the instructions of the other file: the call was then given a wrong value, or failed for no reason that the text shows. They are computed by those of the file that has the call. The fault was in each version since the first public one.
+
 ## 0.1.0-alpha.31
 
 25 December 2026.

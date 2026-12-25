@@ -2752,6 +2752,45 @@ action outer() {
 }
 
 #[test]
+fn actions_of_another_file_beside_one_another() {
+    let lib = r#"
+fn tens(n: int) = n * 10
+action both(a: int, b: int = tens(1)) {
+  echo tens(a) + b as got
+  return [a, b, got]
+}
+"#;
+    // What each use is given, and whether it is made, is computed in this file, after
+    // steps of the uses before it were done in the other.
+    let source = r#"
+use "lib.cotl" as lib
+action main(n: int) {
+  lib.both x + n b=max([x, n]) each x in [1, 2, 3, 4] where x + n != 4 concurrent 2 as got
+  lib.both x * n b=min([x, n]) each x in [1, 2, 3] parallel 2 as more
+  lib.both x - n each x in [5, 6, 7] take n concurrent n as last
+  return [got, more, last, n + len(got)]
+}
+"#;
+    let files = [("lib.cotl", lib)];
+    for limits in ["", ", \"parallel\": 8"] {
+        for first in [First::Asked, First::Latest] {
+            let loaded = load("main.cotl", source, &place(limits), &mut Folder(&files))
+                .unwrap_or_else(|findings| panic!("{findings:#?}"));
+            let mut run = loaded
+                .start("main", record(&[("n", Value::Int(2))]))
+                .expect("the action");
+            let mut desk = Desk::default();
+            let begun = run.go(None, &mut desk, &Ahead(0));
+            let (how, _) = overlaps(&mut desk, &mut run, begun, first);
+            assert_eq!(
+                how,
+                "done [[[3, 2, 32], [5, 3, 53], [6, 4, 64]], [[2, 1, 21], [4, 2, 42], [6, 2, 62]], [[3, 10, 40], [4, 10, 50]], 5]"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_use_beside_others_that_stops_the_run() {
     let source = r#"
 action halts(name) {
