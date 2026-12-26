@@ -218,26 +218,27 @@ fn at_a_signal_a_run_that_is_written_down_stays_and_another_is_ended() {
     assert_eq!(ended(&mut host), Some(0));
     assert_eq!(held(&state), ["cotl-state"]);
 
-    // A run that started a program holds what no text says: it is not written down,
-    // and a signal ends it as it ends a run of a host that keeps nothing.
+    // A run that started a program, or made a file for a while, holds what no text
+    // says: it is not written down, and a signal ends it as it ends a run of a host that
+    // keeps nothing.
     let long = own_time(11);
-    let holds = scratch.file(
-        "holds.cotl",
-        &r#"on tick when event.line != "" {
+    let program = format!("proc.start [\"sleep\", \"{long}\"]");
+    for (at, holds) in [program.as_str(), "file.temp"].into_iter().enumerate() {
+        let text = r#"on tick when event.line != "" {
   defer { out.print "put off" }
-  proc.start ["sleep", "LONG"]
+  HOLDS
   out.print "begins"
   wait 1h
 }
-"#
-        .replace("LONG", &long),
-    );
-    let (mut host, mut printed) = started(&words(&state, &holds, ONE_EVENT));
-    assert_eq!(printed.line(), "begins\n");
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!is_written(&state));
-    assert_eq!(ended(&mut host), Some(0));
-    assert_eq!(printed.rest(), "put off\n");
+"#;
+        let file = scratch.file(&format!("holds{at}.cotl"), &text.replace("HOLDS", holds));
+        let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
+        assert_eq!(printed.line(), "begins\n");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!is_written(&state), "{holds}");
+        assert_eq!(ended(&mut host), Some(0));
+        assert_eq!(printed.rest(), "put off\n", "{holds}");
+    }
     assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 

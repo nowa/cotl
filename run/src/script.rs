@@ -9,19 +9,17 @@
 //! without a wait, the host asks whether a signal has come, which costs the read of
 //! one number.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
-    Time, UseApart, UseError, Used, Value, Waiting, Zone, load, nearest_line, ops,
+    Time, UseApart, UseError, Used, Value, Zone, load, nearest_line, ops,
 };
 use cotl_std::Standard;
 
@@ -32,7 +30,6 @@ use crate::processes::Processes;
 use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
 use crate::recording::{self, Head, Recorder, Rows, SourceFile, plain};
 use crate::started::{self, HELD, Started, Wrote};
-use crate::state::State;
 use crate::step_files::{Opened, Opening, StepFiles};
 use crate::sys::{self, Signals};
 use crate::told;
@@ -987,11 +984,6 @@ pub(crate) struct Script<'a> {
     /// out, and when what still runs of them is sent KILL.
     dying: Vec<Job>,
     kill_at: Option<Instant>,
-    /// Under such a loop, whether the run is still to be told that it is ended:
-    /// it is told once those programs have gone.
-    untold: bool,
-    /// Under such a loop, whether what read the output of the host has gone.
-    broken: bool,
     /// The uses of actions of packs that threads do, by the numbers of what the run
     /// asked. One that the run waits for no longer is taken out, and what its thread
     /// tells of it then is let go.
@@ -1004,15 +996,6 @@ pub(crate) struct Script<'a> {
     /// it asked. A host that ends the run lets these go on: the run does the
     /// `defer` that it is at to its end (RFC 0017, "The language: steps").
     put_off: Vec<u32>,
-    /// Where the host keeps: the kept values of its files, and its runs that wait.
-    kept: Option<Rc<RefCell<State>>>,
-    /// Under a loop with many runs, the number that the loop gave the run.
-    number: u64,
-    /// Whether the run began to wait for a time since the loop last asked: a
-    /// `wait until` that looks again has not.
-    began_to_wait: bool,
-    /// Whether the run is written down where it waits, in the folder of the host.
-    written: bool,
     /// Where the run is recorded, what writes the recording.
     recorder: Option<Recorder>,
     /// Whether the run was let go at a signal before its deferred steps were done.
@@ -1208,15 +1191,9 @@ impl<'a> Script<'a> {
             zone: Shows::Utc,
             dying: Vec::new(),
             kill_at: None,
-            untold: false,
-            broken: false,
             handed: Vec::new(),
             reported: Vec::new(),
             put_off: Vec::new(),
-            kept: None,
-            number: 0,
-            began_to_wait: false,
-            written: false,
             recorder: None,
             let_go: false,
         }
@@ -1311,292 +1288,97 @@ impl<'a> Script<'a> {
         script
     }
 
-    /// The host keeps: the kept values of the files are read and set there.
-    pub(crate) fn keeps(mut self, state: Option<&Rc<RefCell<State>>>) -> Self {
-        self.kept = state.cloned();
-        self
-    }
-
     /// Under a loop that works every run out and does nothing (`cotl serve --dry-run`):
-    /// each call of the run is printed and gives `none` or what is assumed for it, no
-    /// time is waited, and the steps of an `every` are done once.
+    /// each call of the run is printed and gives `none` or what is assumed for it.
     pub(crate) fn worked_out(mut self, dry: bool, assume: &[(String, Value)]) -> Self {
         self.options.mode = if dry { RunMode::DryRun } else { RunMode::Run };
         self.options.assume = assume.to_vec();
         self
     }
 
-    /// The number that the loop above gave the run of this host: the run is written
-    /// down under it where it waits.
-    pub(crate) fn numbered(mut self, number: u64) -> Self {
-        self.number = number;
-        self
-    }
-
-    /// The run waits no longer where it was written down: what was written of it is
-    /// let go. A run that uses an action after that is lost with a host that is
-    /// killed, as a run in the middle of its steps is.
-    fn gone_on(&mut self) {
-        if std::mem::take(&mut self.written)
-            && let Some(state) = &self.kept
-        {
-            state.borrow_mut().goes_on(self.known, self.number);
-        }
-    }
-
-    /// Whether the run is written down where it waits: it goes on when the host is
-    /// started again.
-    pub(crate) fn is_written(&self) -> bool {
-        self.written
-    }
-
     /// Whether the host holds nothing for the run that ends with the run: no program
     /// that the run started, and no file that it made for a while. Those are the
     /// host's, and nothing of the text says them.
-    fn holds_nothing(&self) -> bool {
-        self.started.is_empty() && self.temps.is_empty() && self.streams.is_empty()
+    pub(crate) fn holds_nothing(&self) -> bool {
+        self.started.is_empty() && self.temps.is_empty()
     }
 
-    /// After a turn of the run: where the run began to wait for a time in it, the
-    /// run is written down, with the hashes of its files and the time at which its
-    /// wait ends. `wall` is the time of the system now, in microseconds. A run that
-    /// would make what is kept for its file more than the place keeps fails with
-    /// `limit` where it would have waited (RFC 0017, "The language: limits"): then
-    /// `true`, and the run has its next turn at once.
-    pub(crate) fn write_down(&mut self, run: &Run, files: &Value, wall: i64) -> bool {
-        if !std::mem::take(&mut self.began_to_wait) {
-            return false;
-        }
-        // What was written of the wait before this one is no longer where the run is.
-        self.gone_on();
-        let Some(state) = self.kept.clone() else {
-            return false;
-        };
-        // A run that is being ended waits in a deferred step, and is not kept.
-        if self.ending.is_some() || !(self.waits_for_a_time() && self.holds_nothing()) {
-            return false;
-        }
-        let [timer] = &self.timers[..] else {
-            return false;
-        };
-        let Some(written) = run.written() else {
-            return false;
-        };
-        let ends = timer.at_limit.unwrap_or(timer.at);
-        let left = ends.saturating_duration_since(Instant::now());
-        let left = i64::try_from(left.as_micros()).unwrap_or(i64::MAX);
-        let mut whole = Record::default();
-        whole.set("at".into(), Value::Int(wall.saturating_add(left)));
-        whole.set("files".into(), files.clone());
-        whole.set("run".into(), Value::Record(written));
-        let kept = state
-            .borrow_mut()
-            .waits(self.known, self.number, Value::Record(whole));
-        match kept {
-            Ok(()) => {
-                self.written = true;
-                false
-            }
-            Err(failure) => {
-                let timer = self.timers.remove(0);
-                self.looking_until = None;
-                self.answers.push_back((timer.id, Reply::Failed(failure)));
-                true
-            }
-        }
-    }
-
-    /// Takes up a run that was made again from what a host wrote down: it waits as
-    /// it waited, and its wait ends `left` from now. A `wait until` looks at once,
-    /// since what it waits for may have come while no host ran, and its limit ends
-    /// then. `false` where the run waits for nothing that a host answers.
-    pub(crate) fn take_up(&mut self, run: &mut Run, left: Duration) -> bool {
-        // A signal that ends the host sets a word, which a run that computes finds.
-        run.stop_at(sys::stop_word());
-        let now = Instant::now();
-        let timer = match run.waits() {
-            Some(Waiting::Time { id, .. }) => Timer {
-                id,
-                at: now + left,
-                reply: Reply::Go,
-                at_limit: None,
-            },
-            Some(Waiting::Until { id, .. }) => Timer {
-                id,
-                at: now,
-                reply: Reply::Go,
-                at_limit: Some(now + left),
-            },
-            None => return false,
-        };
-        self.timers.push(timer);
-        true
-    }
-
-    /// The run that was taken up is written down again, under its number, as it
-    /// was written: `false` where the place keeps less by now than the run is.
-    pub(crate) fn written_again(&mut self, whole: Value) -> bool {
-        let Some(state) = &self.kept else {
-            return false;
-        };
-        let kept = state.borrow_mut().waits(self.known, self.number, whole);
-        self.written = kept.is_ok();
-        self.written
-    }
-
-    /// Begins a run under such a loop, and goes on with it up to its first wait.
-    pub(crate) fn begin(&mut self, run: &mut Run) -> Came {
-        // A signal that ends the host sets a word, which a run that computes finds.
-        run.stop_at(sys::stop_word());
-        let zone = self.zone;
-        let needs = run.go(None, self, &zone);
-        self.advance(run, needs)
-    }
-
-    /// A turn of the run under such a loop: where an answer to what it asked is
-    /// there by now, the run goes on up to its next wait. Nothing where the run
-    /// still waits.
-    pub(crate) fn turn(&mut self, run: &mut Run, now: Instant) -> Option<Came> {
-        if !self.dying.is_empty() {
-            self.dying.retain_mut(|job| !job.has_ended());
-            if self.kill_at.is_some_and(|at| now >= at) {
-                for mut job in std::mem::take(&mut self.dying) {
-                    job.kill();
-                }
-            }
-        }
-        if self.untold {
-            // The deferred steps have their turn once the programs of the steps
-            // have ended.
-            if !self.dying.is_empty() {
-                return None;
-            }
-            self.untold = false;
-            let zone = self.zone;
-            let needs = run.end(self, &zone);
-            return Some(self.advance(run, needs));
-        }
-        let (id, reply) = self.ready(now)?;
-        let zone = self.zone;
-        let needs = run.go(Some((id, reply)), self, &zone);
-        Some(self.advance(run, needs))
-    }
-
-    /// The loop ends the run: at a signal that ends the host, or because the rule
-    /// of the run was set off again and its `mode` is `restart`. What the steps
-    /// wait for is given up. The programs that they wait for are sent `signal`,
-    /// where one is given, and have a while to end by it, after which what still
-    /// runs is sent KILL; once they have gone, the run is told, and leaves its
-    /// blocks with its deferred steps, which have until `until`. Nothing waits
-    /// here: all of it comes to pass in the turns of the run. The run then ends as
-    /// at the signal `as_signal`.
-    pub(crate) fn stop(
+    /// Under such a loop: does a use of an action, or begins it, under a number that
+    /// the loop gives it.
+    pub(crate) fn does_for_a_rule(
         &mut self,
-        run: &mut Run,
-        signal: Option<i32>,
-        as_signal: i32,
-        until: Instant,
-    ) {
-        // A run that is ended is written down no longer.
-        self.gone_on();
-        if self.ending.is_some() {
-            // The run is being ended already: the programs that it gave up before
-            // have the signal too, where the system has not sent it to them. What
-            // its deferred steps started since is none of them.
-            if let Some(signal) = signal {
-                for job in &self.dying {
-                    job.signal(signal);
-                }
-            }
-            return;
-        }
-        self.ending = Some((as_signal, until));
-        if run.is_stopped() {
-            self.give_up_what_was_asked(signal);
-            return;
-        }
-        // What a deferred step asked goes on: the run does that `defer` to its
-        // end, and the program that it waits for is not sent the signal.
-        let kept = self.put_off_jobs();
-        for mut job in std::mem::take(&mut self.jobs) {
+        id: u32,
+        action: String,
+        args: Record,
+        at: Origin,
+    ) -> Did {
+        let wanted = Wanted {
+            id,
+            action,
+            args,
+            at,
+            apart: false,
+            deferred: false,
+        };
+        self.does(0, true, wanted)
+    }
+
+    /// Under such a loop: the run waits for the next line of a stream, under this number.
+    pub(crate) fn waits_for_a_line(&mut self, id: u32, stream: u32) {
+        let idle_at = self.idle(stream).map(|idle| Instant::now() + idle);
+        self.asks.push(Ask {
+            id,
+            waits: Waits::Line { stream, idle_at },
+        });
+    }
+
+    /// A stream is not gone through any further.
+    pub(crate) fn close(&mut self, stream: u32) {
+        self.streams.retain(|(number, _)| *number != stream);
+    }
+
+    /// Under such a loop: the run waits no longer for what it asked under this number.
+    /// The programs that did it are sent `signal`, where one is given, and have a while
+    /// to end by it, after which what still runs is sent KILL. Nothing waits here: that
+    /// comes to pass in the turns of the loop.
+    pub(crate) fn gives_up(&mut self, id: u32, signal: Option<i32>) {
+        let (given_up, jobs) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|job| job.id == id);
+        self.jobs = jobs;
+        for mut job in given_up {
             job.let_go_of_output();
             if let Some(signal) = signal {
                 job.signal(signal);
             }
             self.dying.push(job);
+            self.kill_at = Some(Instant::now() + GRACE);
         }
-        self.jobs = kept;
-        self.kill_at = Some(Instant::now() + GRACE);
-        self.timers.clear();
-        let put_off = &self.put_off;
-        self.asks.retain(|ask| put_off.contains(&ask.id));
-        // What was answered and not handed to the run yet is of things that the
-        // run gives up here: handed on later, it would be an answer to nothing.
-        self.answers.retain(|(id, _)| put_off.contains(id));
-        self.untold = true;
+        self.asks.retain(|ask| ask.id != id);
+        self.answers.retain(|(of, _)| *of != id);
     }
 
-    /// A run that found the word of a signal itself leaves its blocks already, and
-    /// is not ended once more: each thing that it had asked is answered as given
-    /// up, and the run goes on to its end. The programs of its steps are on their
-    /// way out from here, with `signal` where one is given.
-    fn give_up_what_was_asked(&mut self, signal: Option<i32>) {
-        let given_up = || Reply::Failed(files::let_go());
-        for mut job in std::mem::take(&mut self.jobs) {
-            job.let_go_of_output();
-            if let Some(signal) = signal {
-                job.signal(signal);
+    /// Whether programs of steps that were given up are still on their way out: the
+    /// deferred steps of the run have their turn after them.
+    pub(crate) fn waits_for_the_dying(&self) -> bool {
+        !self.dying.is_empty()
+    }
+
+    /// Sends those programs one more signal.
+    pub(crate) fn tells_the_dying(&self, signal: i32) {
+        for job in &self.dying {
+            job.signal(signal);
+        }
+    }
+
+    /// Looks whether they have ended, and ends those that had their time.
+    pub(crate) fn looks_at_the_dying(&mut self, now: Instant) {
+        self.dying.retain_mut(|job| !job.has_ended());
+        if self.kill_at.is_some_and(|at| now >= at) {
+            for mut job in std::mem::take(&mut self.dying) {
+                job.kill();
             }
-            self.answers.push_back((job.id, given_up()));
-            self.dying.push(job);
         }
-        self.kill_at = Some(Instant::now() + GRACE);
-        for timer in std::mem::take(&mut self.timers) {
-            self.answers.push_back((timer.id, timer.reply));
-        }
-        for ask in std::mem::take(&mut self.asks) {
-            let reply = match ask.waits {
-                Waits::Line { stream, .. } => {
-                    self.streams.retain(|(number, _)| *number != stream);
-                    Reply::Ended
-                }
-                Waits::End { .. }
-                | Waits::Stop { .. }
-                | Waits::Write { .. }
-                | Waits::Files { .. }
-                | Waits::Outside => given_up(),
-            };
-            self.answers.push_back((ask.id, reply));
-        }
-    }
-
-    /// The deferred steps of a run that the loop is ending have no longer than
-    /// until then.
-    pub(crate) fn hurry(&mut self, until: Instant) {
-        if let Some((_, at)) = &mut self.ending {
-            *at = (*at).min(until);
-        }
-    }
-
-    /// Whether the deferred steps of a run that the loop is ending have had their
-    /// time.
-    pub(crate) fn is_overdue(&self, now: Instant) -> bool {
-        self.ending.is_some_and(|(_, until)| until <= now)
-    }
-
-    /// Whether what read the output of the host has gone, as this run found.
-    pub(crate) fn is_broken(&self) -> bool {
-        self.broken
-    }
-
-    /// Whether the run waits for a time alone: in a `wait`, a `wait until`, or the
-    /// `held` or the `every` of its rule. A run that waits for a program goes on.
-    pub(crate) fn waits_for_a_time(&self) -> bool {
-        !self.untold
-            && self.answers.is_empty()
-            && self.jobs.is_empty()
-            && self.asks.is_empty()
-            && !self.timers.is_empty()
     }
 
     /// The run has ended under such a loop, or the loop lets it go where it stands:
@@ -1760,16 +1542,7 @@ impl<'a> Script<'a> {
             // the run ended by the word of that signal. Where a loop above this
             // host has the signals, it looks for them between the turns of its runs.
             let over = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
-            if self.hosted && self.ending.is_none() && run.is_stopped() {
-                // The run found the word of a signal before the loop above took the
-                // signal, and leaves its blocks already. What it had asked until
-                // here is given up now, before a deferred step starts anything: so
-                // what such a step starts is not taken for what was given up, when
-                // the loop comes to end the run.
-                self.ending = Some((sys::TERM, Instant::now() + TIDY));
-                self.give_up_what_was_asked(None);
-            }
-            if !self.hosted && (!over || run.is_stopped()) {
+            if !over || run.is_stopped() {
                 match self.interrupted(run.is_stopped()) {
                     None => {}
                     // A run that found the word leaves its blocks already, and is
@@ -1804,7 +1577,7 @@ impl<'a> Script<'a> {
                                     apart,
                                     deferred: true,
                                 };
-                                match self.does(run, wanted) {
+                                match self.does(run.units(), run.side_by_side(), wanted) {
                                     Did::Gave(reply) => self.answers.push_back((id, reply)),
                                     Did::Waits => {}
                                     // Nobody reads what the step wrote: it is
@@ -1830,20 +1603,6 @@ impl<'a> Script<'a> {
                     }
                 }
             }
-            // A run that does more than wait is no longer where it was written down:
-            // what was written of it is let go before anything is done for the run,
-            // so that a host which is killed after that does not do the steps a
-            // second time.
-            let waits = matches!(
-                needs,
-                Needs::Wait { .. } | Needs::Until { .. } | Needs::Answers
-            );
-            if !waits && self.written {
-                self.gone_on();
-                if let Some(state) = &self.kept {
-                    state.borrow_mut().written();
-                }
-            }
             needs = match needs {
                 Needs::Call {
                     id,
@@ -1861,7 +1620,7 @@ impl<'a> Script<'a> {
                         apart,
                         deferred,
                     };
-                    match self.does(run, wanted) {
+                    match self.does(run.units(), run.side_by_side(), wanted) {
                         Did::Gave(reply) => self.answers_run(run, id, reply, false),
                         Did::Waits => run.go(None, self, &zone),
                         // What read the output has gone, and the run is being
@@ -1869,24 +1628,7 @@ impl<'a> Script<'a> {
                         // and the step is done, so that the rest of its `defer`
                         // is done as well.
                         Did::Broken if deferred && self.ending.is_some() => {
-                            self.broken = true;
                             self.answers_run(run, id, let_go(), false)
-                        }
-                        // Under a loop with many runs, the loop ends them all, as
-                        // PIPE would: this one first, in its next turns.
-                        Did::Broken if self.hosted && self.ending.is_some() => {
-                            self.broken = true;
-                            run.end(self, &zone)
-                        }
-                        Did::Broken if self.hosted => {
-                            self.broken = true;
-                            self.stop(run, Some(sys::PIPE), sys::PIPE, Instant::now() + TIDY);
-                            // A deferred step wrote: the run awaits it still, and
-                            // does that `defer` to its end.
-                            if deferred {
-                                self.answers.push_back((id, let_go()));
-                            }
-                            return Came::Waits;
                         }
                         Did::Broken => {
                             // The run ends as PIPE would end it, and the programs
@@ -1933,7 +1675,6 @@ impl<'a> Script<'a> {
                         reply: Reply::Go,
                         at_limit: None,
                     });
-                    self.began_to_wait = true;
                     run.go(None, self, &zone)
                 }
                 Needs::Until { id, limit, again } => {
@@ -1943,9 +1684,6 @@ impl<'a> Script<'a> {
                     let now = Instant::now();
                     let limit = Duration::from_micros(u64::try_from(limit.0).unwrap_or(0));
                     let running = self.looking_until.take().filter(|_| again);
-                    // A step that asks for the first time begins to wait: one that
-                    // looks again waits as it did.
-                    self.began_to_wait |= running.is_none();
                     let at_limit = running.unwrap_or(now + limit);
                     let (at, reply) = if at_limit <= now + LOOK {
                         (at_limit, Reply::AtLimit)
@@ -2041,7 +1779,9 @@ impl<'a> Script<'a> {
     /// Does what a step of the run asks for, or begins it. What a deferred step
     /// asks and is not answered at once is noted: a host that ends the run awaits
     /// it still, since the run does the `defer` that it is at to its end.
-    fn does(&mut self, run: &Run, wanted: Wanted) -> Did {
+    /// `units` is what the run has counted, for its recording, and `beside` whether the
+    /// use is one of several that go on side by side.
+    fn does(&mut self, units: u64, beside: bool, wanted: Wanted) -> Did {
         let Wanted {
             id,
             action,
@@ -2050,19 +1790,13 @@ impl<'a> Script<'a> {
             apart,
             deferred,
         } = wanted;
-        // What the run set of its kept values is written before the action is
-        // used: the order of a `set` and a call in the text is their order for a
-        // host that is killed between them.
-        if let Some(state) = &self.kept {
-            state.borrow_mut().written();
-        }
         if self.options.trace && !self.options.is_dry() {
             trace(self.host, self.told(&at.file), &at, &action, &args);
         }
         if self.recorder.is_some() {
             let told = recording::at(self.told(&at.file), &at);
             if let Some(recorder) = &mut self.recorder {
-                recorder.call(id, &action, &args, &told, run.units());
+                recorder.call(id, &action, &args, &told, units);
             }
         }
         let did = if self.options.is_dry() {
@@ -2084,10 +1818,8 @@ impl<'a> Script<'a> {
             self.handed.push(id);
             Did::Waits
         } else {
-            // A use apart is one of several that go on side by side, and so is a
-            // run among many.
-            let beside = run.side_by_side() || self.apart || self.hosted;
-            self.call(id, &action, &args, beside)
+            // A use apart is one of several that go on side by side.
+            self.call(id, &action, &args, beside || self.apart)
         };
         if deferred && matches!(did, Did::Waits) {
             self.put_off.push(id);
@@ -2334,7 +2066,7 @@ impl<'a> Script<'a> {
     }
 
     /// Begins a stream: the fact that gives it, with its arguments.
-    fn open(&mut self, stream: u32, fact: &str, args: &[Value]) -> Fallible<()> {
+    pub(crate) fn open(&mut self, stream: u32, fact: &str, args: &[Value]) -> Fallible<()> {
         if self.apart && self.host.of_run(fact) {
             return Err(of_run(fact));
         }
@@ -2400,7 +2132,7 @@ impl<'a> Script<'a> {
 
     /// The next line of a stream; that it has ended; a failure; or nothing, where
     /// the line is still to come.
-    fn line(&mut self, stream: u32) -> Option<Reply> {
+    pub(crate) fn line(&mut self, stream: u32) -> Option<Reply> {
         let Some(at) = self
             .streams
             .iter()
@@ -2636,10 +2368,6 @@ impl<'a> Script<'a> {
             // source for it, and the run waits for what the source says.
             other if self.hosted && self.host.of_source(other) => {
                 self.outside.push((id, other.to_owned(), args.clone()));
-                self.asks.push(Ask {
-                    id,
-                    waits: Waits::Outside,
-                });
                 Did::Waits
             }
             other => Did::Gave(Reply::Failed(Failure::new(
@@ -2962,7 +2690,7 @@ impl<'a> Script<'a> {
     /// The answer to something that the run asked, where one is there by now: one
     /// that was made already, the end of the programs of a step, what a started
     /// program or a stream was asked for, or a time that has come.
-    fn ready(&mut self, now: Instant) -> Option<(u32, Reply)> {
+    pub(crate) fn ready(&mut self, now: Instant) -> Option<(u32, Reply)> {
         let (id, reply) = self.next_ready(now)?;
         self.put_off.retain(|asked| *asked != id);
         Some((id, reply))
@@ -3478,7 +3206,7 @@ impl<'a> Script<'a> {
 /// The answer to a deferred step that wrote where what read the output of the
 /// host has gone: what it wrote is let go, and the step is done. The run is being
 /// ended as PIPE would end it, and does that `defer` to its end.
-fn let_go() -> Reply {
+pub(crate) fn let_go() -> Reply {
     Reply::Gave(Value::None)
 }
 
@@ -3846,24 +3574,6 @@ fn which(name: &str) -> Value {
 }
 
 impl Facts for Script<'_> {
-    fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
-        self.kept.as_ref()?.borrow().kept(file, name)
-    }
-
-    fn kept_past(&mut self, file: &str, name: &str) -> Option<u64> {
-        self.kept.as_ref()?.borrow().kept_past(file, name)
-    }
-
-    fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {
-        match &self.kept {
-            Some(state) => state.borrow_mut().keep(file, name, value, size),
-            None => Err(Failure::new(
-                FailureCode::Refused,
-                format!("this host keeps nothing, and `{name}` is a kept value"),
-            )),
-        }
-    }
-
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
         let given = self.read_fact(name, args);
         if let Some(recorder) = &mut self.recorder {

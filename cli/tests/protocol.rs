@@ -285,6 +285,30 @@ fn of_host(lines: &[(bool, String)]) -> Vec<String> {
     of_host.map(|(_, line)| line.clone()).collect()
 }
 
+/// What the source leaves without a word when its output ends fails in the order in which
+/// it was asked for.
+#[test]
+fn the_calls_that_a_source_leaves_fail_in_their_order() {
+    let scratch = Scratch::new("no-word");
+    let rules = r#"on tick mode parallel 20 {
+  note.count else {
+    out.print f"{event.n}"
+    stop
+  }
+}
+"#;
+    let mut steps = format!("{HELLO}hear\n");
+    for n in 1..=12 {
+        steps += &format!(
+            "say '{{\"kind\": \"event\", \"name\": \"tick\", \"fields\": {{\"n\": {n}}}}}'\nhear\n"
+        );
+    }
+    let (ended, _) = spoken(&scratch, &[], rules, GUARD, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let numbers: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+    assert_eq!(out(&ended).lines().collect::<Vec<_>>(), numbers);
+}
+
 #[test]
 fn the_transcript_of_a_source_that_takes_answers_is_played() {
     let scratch = Scratch::new("hooks");
@@ -1081,14 +1105,14 @@ fn a_run_that_is_ended_is_handed_nothing_of_what_it_gave_up() {
   out.print f"run {event.n} went on after its call"
 }
 "#;
-    // What became of the call of the first run, and the event that sets the rule
-    // off again, come in one write: the host has the answer for the run when it
-    // ends the run. The run gives the call up, and its deferred step is done whole.
+    // The event that sets the rule off again, and what became of the call of the first
+    // run, come in one write: the run has given the call up by then, is handed nothing
+    // of it, and does its deferred step whole.
     let steps = format!(
         r#"{HELLO}hear
 say '{{"kind": "event", "name": "tick", "fields": {{"n": 1}}}}'
 hear
-say2 '{{"kind": "done", "call": 1}}' '{{"kind": "event", "name": "tick", "fields": {{"n": 2}}}}'
+say2 '{{"kind": "event", "name": "tick", "fields": {{"n": 2}}}}' '{{"kind": "done", "call": 1}}'
 hear
 say '{{"kind": "done", "call": 2}}'
 hear
@@ -1116,6 +1140,36 @@ rest
         "the deferred step is done\nrun 2 went on after its call\nthe deferred step is done\n"
     );
     assert_eq!(err(&ended), "");
+}
+
+#[test]
+fn what_the_source_says_is_taken_in_the_order_in_which_it_was_said() {
+    let scratch = Scratch::new("order");
+    let rules = r#"on tick mode restart {
+  defer {
+    out.print f"run {event.n} ends"
+  }
+  note.add "asked"
+  out.print f"run {event.n} went on after its call"
+}
+"#;
+    // What became of the call of the first run comes before the event that sets the rule
+    // off again, both in one write: the run goes on after its call, and has ended when
+    // the event is looked at.
+    let steps = format!(
+        r#"{HELLO}hear
+say '{{"kind": "event", "name": "tick", "fields": {{"n": 1}}}}'
+hear
+say2 '{{"kind": "done", "call": 1}}' '{{"kind": "event", "name": "tick", "fields": {{"n": 2}}}}'
+hear
+say '{{"kind": "done", "call": 2}}'
+rest
+"#
+    );
+    let (ended, _) = spoken(&scratch, &[], rules, GUARD, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let went = |n: u32| format!("run {n} went on after its call\nrun {n} ends\n");
+    assert_eq!(out(&ended), went(1) + &went(2));
 }
 
 /// The answer to the call of a deferred step is the run's still where the loop

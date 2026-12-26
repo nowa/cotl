@@ -404,6 +404,25 @@ on job every 200ms when flagged() {
     assert!(began.elapsed() < Duration::from_secs(4));
 }
 
+/// This host is told of no change of a file, and looks again by itself.
+#[test]
+fn a_wait_for_something_that_comes_to_hold_ends_soon_after() {
+    let scratch = Scratch::new("until");
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on job {
+  wait until file.exists(path.join([script.dir, "flag"])) up to 20s
+  out.print "there"
+}
+"#,
+    );
+    let flag = scratch.0.join("flag");
+    let source = format!("echo go; sleep 0.4; touch {}; sleep 0.8", flag.display());
+    let ended = with_source(&file, "job", &source);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "there\n");
+}
+
 #[test]
 fn at_a_signal_the_host_ends_its_runs_and_its_source() {
     let scratch = Scratch::new("signal");
@@ -467,6 +486,121 @@ fn signalled_once_there(words: &[&str], there: &std::path::Path) -> (Output, Dur
     let first = Instant::now();
     let ended = tool.ended();
     (ended, first.elapsed())
+}
+
+/// The deferred steps of a run that `restart` ends come after the program of its step,
+/// also where that takes its time to end.
+#[test]
+fn a_deferred_step_comes_once_the_program_that_was_given_up_has_ended() {
+    let scratch = Scratch::new("in-order");
+    let (began, log) = (scratch.0.join("began"), scratch.0.join("log"));
+    let (began, log) = (began.display(), log.display());
+    let program = format!(
+        "if [ -e {began} ]; then exit 0; fi; \
+         trap 'sleep 0.3; echo last >> {log}; exit 0' TERM; touch {began}; \
+         while :; do sleep 0.02; done"
+    );
+    let file = scratch.file(
+        "rules.cotl",
+        &format!(
+            r#"on job mode restart {{
+  defer {{ proc.run ["sh", "-c", "echo put off >> {log}"] }}
+  proc.run ["sh", "-c", "{program}"]
+}}
+"#
+        ),
+    );
+    let source = format!("echo go; until [ -e {began} ]; do sleep 0.02; done; echo go");
+    let ended = with_source(&file, "job", &source);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let log = std::fs::read_to_string(scratch.0.join("log")).expect("the log is there");
+    assert_eq!(log, "last\nput off\nput off\n");
+}
+
+/// A program that `restart` gave up has five seconds to end. One that does not is killed,
+/// and the deferred steps and the next run come then.
+#[test]
+fn a_program_that_was_given_up_and_does_not_end_is_killed() {
+    let scratch = Scratch::new("killed");
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on job mode restart {
+  defer { out.print f"put off {event.line}" }
+  if event.line == "a" {
+    proc.run ["sh", "-c", "trap '' TERM; echo deaf; while :; do sleep 0.05; done"] output="show"
+  }
+  out.print "the next"
+}
+"#,
+    );
+    let began = Instant::now();
+    let source = "echo a; sleep 0.5; echo b; sleep 6";
+    let ended = with_source_within(&file, "job", source, Duration::from_secs(30));
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "deaf\nput off a\nthe next\nput off b\n");
+    assert!(began.elapsed() >= Duration::from_secs(5));
+}
+
+/// The deferred steps have fifteen seconds at a signal, and the host ends then whatever
+/// they do.
+#[test]
+fn deferred_steps_that_do_not_end_hold_the_host_for_a_time_and_no_longer() {
+    let scratch = Scratch::new("no-end");
+    let began = scratch.0.join("began");
+    let long = own_time(75);
+    let file = scratch.file(
+        "rules.cotl",
+        &format!(
+            r#"on job {{
+  defer {{ out.print "outer" }}
+  defer {{
+    proc.run ["sleep", "{long}"]
+    out.print "after it"
+  }}
+  file.write "{}" text=""
+  wait 1h
+}}
+"#,
+            began.display()
+        ),
+    );
+    let source = "echo go; exec sleep 60";
+    let words = [&file, "--lines", "job", "--", "sh", "-c", source];
+    let (ended, took) = signalled_once_there(&words, &began);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "");
+    let seconds = took.as_secs();
+    assert!((14..25).contains(&seconds), "{took:?}");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
+}
+
+/// A program that `restart` gave up and that is on its way out still is told of the
+/// signal as the others are: one that ends at the second does not hold the host until it
+/// would be killed.
+#[test]
+fn a_program_that_a_restart_gave_up_is_told_of_the_signal() {
+    let scratch = Scratch::new("told-twice");
+    let told = scratch.0.join("told");
+    let program = format!(
+        "trap 'if [ -e {0} ]; then exit 0; fi; touch {0}' TERM; echo ready; while :; do sleep 0.05; done",
+        told.display()
+    );
+    let file = scratch.file(
+        "rules.cotl",
+        &format!(
+            r#"on job mode restart {{
+  defer {{ out.print "put off" }}
+  proc.run ["sh", "-c", "{program}"] output="show"
+}}
+"#
+        ),
+    );
+    let source = "echo go; sleep 0.5; echo go; exec sleep 30";
+    let words = [&file, "--lines", "job", "--", "sh", "-c", source];
+    let (ended, took) = signalled_once_there(&words, &told);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "ready\nput off\n");
+    assert!(took < Duration::from_secs(3), "{took:?}");
 }
 
 #[test]
@@ -850,6 +984,33 @@ fn nothing_of_the_source_is_left_when_the_host_has_ended() {
         "{took:?}"
     );
     assert_eq!(running_as(&format!("sleep {stubborn}")), "");
+}
+
+/// A `for` over a stream that cannot be opened fails, and does not go through nothing.
+#[test]
+fn a_stream_that_cannot_be_opened_fails_its_for() {
+    let scratch = Scratch::new("no-stream");
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on job {
+  for line in file.lines(path.join([script.dir, "nowhere"])) { out.print line }
+  out.print "never"
+}
+"#,
+    );
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "streams", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+            "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.dir"], "parallel": 8}"#,
+    );
+    let ended = served(&[
+        "--place", &place, &file, "--lines", "job", "--", "echo", "go",
+    ]);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "");
+    let told = err(&ended);
+    assert!(told.contains("rules.cotl:2: failed: not_there: "), "{told}");
+    assert_eq!(told.lines().count(), 1, "{told}");
 }
 
 #[test]
