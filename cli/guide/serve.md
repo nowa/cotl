@@ -259,6 +259,7 @@ a fact that is not assumed is the empty value of its type.
 - When the output of the source ends, the host takes no more events, lets each run have its
   turns until it ends or waits, and ends: with status 0 where the source ended with 0, or
   still ran 5 s after its input was closed and was ended by the host, and with 1 otherwise.
+  The deferred steps of the runs that it ends then have 15 s, as at a signal.
 - At the signals INT, TERM and HUP the host ends each run, with its deferred steps, ends the
   source, and ends with status 0. A run that is written down where it waits is not ended.
 - Status 2: nothing was done.

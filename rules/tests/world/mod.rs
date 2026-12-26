@@ -90,7 +90,8 @@ pub(crate) struct Made {
     pub(crate) look_every: Option<i64>,
     pub(crate) stop: Option<&'static AtomicBool>,
     pub(crate) worked_out: bool,
-    pub(crate) states: BTreeMap<String, Vec<u8>>,
+    /// The bytes of each, or why the host does not read them.
+    pub(crate) states: BTreeMap<String, Result<Vec<u8>, String>>,
     /// The time that has passed, in microseconds, and the time of the wall.
     pub(crate) passed: i64,
     pub(crate) wall: i64,
@@ -135,7 +136,7 @@ impl Made {
                     .look_every
                     .map(|every| Duration(every * Duration::SECOND)),
                 files: &mut Others(self.used.clone()),
-                states: &mut |name| self.states.get(name).cloned(),
+                states: &mut |name| self.states.get(name).cloned().transpose(),
                 stop: self.stop,
                 worked_out: self.worked_out,
             },
@@ -324,7 +325,7 @@ impl World {
         Some(match output {
             Output::Keep { file, state } => {
                 self.kept += 1;
-                self.made.states.insert(file.to_string(), state.bytes());
+                self.made.states.insert(file.to_string(), Ok(state.bytes()));
                 format!("keep {file}")
             }
             Output::Call {

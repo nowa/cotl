@@ -34,7 +34,7 @@ use cotl_core::{
 };
 use cotl_rules::{
     Asker, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
-    Source as RuleFile,
+    Source as RuleFile, Unread,
 };
 
 use crate::place::PlaceError;
@@ -95,7 +95,7 @@ pub struct Serve {
 const NOT_STARTED: u8 = 2;
 /// The status of a host whose source did not end as done.
 const SOURCE_FAILED: u8 = 1;
-/// How long the deferred steps of the runs have after a signal.
+/// How long the deferred steps of the runs have that are ended with the host.
 const TIDY: Duration = Duration::from_secs(15);
 /// The most things that the rules say which are done before the host looks at the rest.
 const SAID_A_PASS: usize = 4096;
@@ -952,27 +952,22 @@ fn rules_of(
             text: &file.text,
         })
         .collect();
-    let (mut state, mut unread) = (None, None);
+    let mut state = None;
     // The rules ask for this once every file is read without an error.
     let mut states = |file: &str| {
-        let folder = folder.filter(|_| unread.is_none())?;
+        let Some(folder) = folder else {
+            return Ok(None);
+        };
         if state.is_none() {
-            let opened = if dry {
-                State::look(folder)
+            state = Some(if dry {
+                State::look(folder)?
             } else {
-                State::open(folder)
-            };
-            match opened {
-                Ok(opened) => state = Some(opened),
-                Err(why) => unread = Some(why),
-            }
+                State::open(folder)?
+            });
         }
-        match state.as_mut()?.of(file) {
-            Ok(bytes) => bytes,
-            Err(why) => {
-                unread = Some(why);
-                None
-            }
+        match &mut state {
+            Some(state) => state.of(file),
+            None => Ok(None),
         }
     };
     let setup = Setup {
@@ -990,12 +985,14 @@ fn rules_of(
         passed: cotl_core::Duration(sys::passed()),
         wall: Time::at(wall()).unwrap_or(Time::FIRST),
     };
-    let rules = Rules::new(&sources, setup, now);
-    // A file that is there and is not read is not one that is not there: the host does
-    // not start with nothing in its place.
-    match unread {
-        Some(why) => Err(NotReady::State(why)),
-        None => rules.map(|rules| (rules, state)).map_err(NotReady::Rules),
+    match Rules::new(&sources, setup, now) {
+        Ok(rules) => Ok((rules, state)),
+        // The folder has said why, and which file of it is meant.
+        Err(NotRead::State {
+            why: Unread::ByTheHost(why),
+            ..
+        }) => Err(NotReady::State(why)),
+        Err(why) => Err(NotReady::Rules(why)),
     }
 }
 
@@ -1241,6 +1238,12 @@ impl<'l> Serving<'l> {
             }
             if went {
                 continue;
+            }
+
+            // The source has ended, and the runs that are left only do their deferred steps:
+            // the host does not stay for them longer than at a signal.
+            if self.phase == Phase::Draining && self.until.is_none() && self.rules.leaves_runs() {
+                self.until = Some(now + TIDY);
             }
 
             // Nothing goes on by itself: the host waits for what comes first.

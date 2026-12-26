@@ -12,7 +12,7 @@ use cotl_core::Pack;
 
 pub use files::{NotRead, Source};
 pub use rules::{
-    Asker, End, Ended, NoEvent, Now, Occurrence, Output, Rule, RuleFacts, Rules, Setup,
+    Asker, End, Ended, NoEvent, Now, Occurrence, Output, Rule, RuleFacts, Rules, Setup, Stored,
 };
 pub use state::{State, Unread};
 

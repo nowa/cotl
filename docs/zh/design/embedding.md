@@ -94,7 +94,7 @@ for change in &changes.fails {
 
 ### 版本
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.53"`。
 
 ## 现有的宿主
 

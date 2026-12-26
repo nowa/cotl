@@ -35,6 +35,8 @@ pub enum Unread {
     Later(u32),
     /// It is no state, or not all of one.
     NoState,
+    /// The host has one and could not read it, for the reason that it gave.
+    ByTheHost(String),
 }
 
 impl fmt::Display for Unread {
@@ -45,6 +47,7 @@ impl fmt::Display for Unread {
                 "the kept values are in the form {form} of a later version, and this version reads the forms up to {KEPT}"
             ),
             Self::NoState => f.write_str("it is no state, or not all of one"),
+            Self::ByTheHost(why) => f.write_str(why),
         }
     }
 }

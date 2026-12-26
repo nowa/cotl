@@ -358,9 +358,10 @@ const PASSED: libc::clockid_t = libc::CLOCK_MONOTONIC;
 /// slept.
 pub(crate) fn passed() -> i64 {
     let time = read_clock(PASSED);
-    time.tv_sec
+    // What the two are is another number on a system of 32 bits.
+    (time.tv_sec as u64)
         .saturating_mul(1_000_000)
-        .saturating_add(time.tv_nsec / 1000)
+        .saturating_add(time.tv_nsec as u64 / 1000) as i64
 }
 
 fn read_clock(clock: libc::clockid_t) -> libc::timespec {
@@ -1056,7 +1057,7 @@ mod tests {
             zone: std::rc::Rc::new(crate::script::Shows::System),
             look_every: None,
             files: &mut NoFiles,
-            states: &mut |_| None,
+            states: &mut |_| Ok(None),
             stop: None,
             worked_out: false,
         };

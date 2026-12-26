@@ -60,4 +60,4 @@ assert_eq!(opened, ["calendar", "mail"]);
 - [Pack and place format](https://cotl.dev/reference/packs/)
 - [The language](https://cotl.dev/reference/)
 
-This is an early version. The Rust interface may change with each release of `0.x`, so ask for one version exactly: `cotl-core = "=0.1.0-alpha.50"`.
+This is an early version. The Rust interface may change with each release of `0.x`, so ask for one version exactly: `cotl-core = "=0.1.0-alpha.53"`.
