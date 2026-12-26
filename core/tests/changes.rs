@@ -26,7 +26,7 @@ const PACK: &str = r#"{"pack": "p",
          "params": {"type": "object", "properties": {"of": {"type": "string"}}, "required": ["of"]}},
         {"name": "put", "main": "into", "effect": ["writes"],
          "params": {"type": "object", "properties": {"into": {}, "more": {}}, "required": ["into"]}},
-        {"name": "say", "main": "text",
+        {"name": "say", "main": "text", "effect": [],
          "params": {"type": "object", "properties": {"text": {}}, "required": ["text"]}}],
     "events": [{"name": "tick"}]}"#;
 
@@ -232,8 +232,8 @@ fn what_changed_in_a_pack_is_told_where_each_file_is_read_with_its_own() {
     // One that had no effect, and has one now. What makes it fail was named beside it, and
     // is a source of it now.
     let says = PACK.replace(
-        "{\"name\": \"say\",",
-        "{\"name\": \"say\", \"effect\": [\"prints\"],",
+        "\"main\": \"text\", \"effect\": [],",
+        "\"main\": \"text\", \"effect\": [\"prints\"],",
     );
     assert_eq!(
         said(&list(&old), &list(&host(&says))).0,

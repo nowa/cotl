@@ -109,7 +109,8 @@ asked for, the answers that it takes, and its actions.
   "pack": "hooks",
   "version": 1,
   "actions": [
-    {"name": "http.send", "description": "Writes a line to the one who asked.", "main": "text",
+    {"name": "http.send", "description": "Writes a line to the one who asked.",
+     "main": "text", "effect": ["sends"],
      "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
   ],
   "events": [
@@ -164,10 +165,13 @@ cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
 ```
 
 - **A type** in a pack is a JSON Schema, of which cotl reads `type`, `properties`, `required`,
-  `additionalProperties`, `items`, `enum`, `const`, `anyOf`, `oneOf`, `format` and
-  `description`, and of a parameter itself `effect`: the words that a use has only with that
-  argument, as `cotl effects` lists them. It passes over the rest, also a bound as `maximum`: the
-  source looks at what it is given.
+  `additionalProperties`, `items`, `enum`, `const`, `anyOf`, `oneOf`, `minimum`, `maximum`,
+  `minItems`, `maxItems`, `format` and `description`, and of a parameter itself `effect`: the
+  words that a use has only with that argument, as `cotl effects` lists them. It passes over the
+  rest, as `pattern`: the source looks at what it is given.
+- **What an action does** is its `effect`, in words of yours, and `[]` where it does nothing
+  outside the file. Without the field `cotl effects` lists each use with `effect unknown`.
+  `cotl check --pack FILE` names what a pack leaves out.
 - **What an event is asked for** stands after its name: `on http.post "/hooks/deploy"`. What
   the value means is the pack's.
 - **An answer** is written as a function is, with the answer's first parameter without its

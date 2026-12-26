@@ -142,12 +142,13 @@ fn schema_code(of: &Schema) -> String {
 
 fn effects_code(of: &Effects) -> String {
     format!(
-        "{HERE}::effects({}, {})",
+        "{HERE}::effects({}, {}, {})",
         texts_code(&of.every),
         list_code(&of.with, |(at, words)| format!(
             "({at}u32, {})",
             texts_code(words)
         )),
+        of.is_said,
     )
 }
 
@@ -265,8 +266,12 @@ pub fn pack(
 /// What a use of a fact or of an action does: what every use does, and what one with an
 /// argument does, by the place of its parameter.
 #[inline(always)]
-pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>) -> Effects {
-    Effects { every, with }
+pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>, is_said: bool) -> Effects {
+    Effects {
+        every,
+        with,
+        is_said,
+    }
 }
 
 /// A fact.

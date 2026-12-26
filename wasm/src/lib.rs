@@ -702,7 +702,8 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
         root.key("effects").array(|arr| {
             for shown in &effects {
                 let eff = &shown.listed.effect;
-                let kinds = eff.effect.join(", ");
+                let kinds = eff.effect.as_ref().map(|words| words.join(", "));
+                let kinds = kinds.unwrap_or_else(|| "effect unknown".to_owned());
                 arr.item().object(|entry| {
                     entry.key("line").num(eff.line);
                     entry.key("within").str(&eff.within);

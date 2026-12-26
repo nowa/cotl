@@ -194,6 +194,14 @@ mod tests {
         );
     }
 
+    /// No use of a script is listed as one of which it is not known what it does.
+    #[test]
+    fn each_action_says_what_it_does() {
+        for pack in packs() {
+            assert_eq!(pack.without_effect(), [""; 0], "{}", pack.name());
+        }
+    }
+
     #[test]
     fn the_place_is_the_one_of_the_specification() {
         let host = host();

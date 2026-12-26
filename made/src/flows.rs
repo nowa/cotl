@@ -32,7 +32,7 @@ pub const PACK: &str = r#"{"pack": "p",
   "actions": [
     {"name": "act", "main": "value", "effect": ["writes"],
      "params": {"type": "object", "properties": {"value": {}, "id": {"type": "integer"}, "more": {}}, "required": ["id"]}},
-    {"name": "calm", "main": "value",
+    {"name": "calm", "effect": [], "main": "value",
      "params": {"type": "object", "properties": {"value": {}, "id": {"type": "integer"}}, "required": ["id"]}}],
   "events": [{"name": "tick"}, {"name": "tock"}]}"#;
 

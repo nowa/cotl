@@ -93,6 +93,14 @@ impl Fields {
         }
     }
 
+    /// What a use does, where that is known.
+    fn effect(&self) -> Result<Option<Vec<String>>, String> {
+        match self.0.get_str("effect") {
+            Some(Value::None) => Ok(None),
+            _ => self.texts("effect").map(Some),
+        }
+    }
+
     /// A list of texts, which is empty where the field is left out.
     fn texts(&self, name: &str) -> Result<Vec<String>, String> {
         let none = || format!("its `{name}` is no list of texts");
@@ -242,7 +250,7 @@ impl<'t> List<'t> {
     fn one_use(&self, of: &Fields, words: &mut Words) -> Result<compared::Use, String> {
         let within = of.text("in")?;
         // What a list for a person writes of it is there, so that it can be written.
-        of.texts("effect")?;
+        of.effect()?;
         of.text("said")?;
         let mut sources = Vec::new();
         for way in of.ways()? {
@@ -472,10 +480,11 @@ impl Out<'_> {
         }
         let of = Fields::of_line(line)?;
         let is_deferred = matches!(of.0.get_str("deferred"), Some(deferred) if deferred.holds());
+        let effect = of.effect()?;
         let line = UseLine {
             file: of.text("file")?,
             line: of.number("line")?,
-            effect: &of.texts("effect")?,
+            effect: effect.as_deref(),
             used: of.text("said")?,
             within: of.text("in")?,
             times: of.number("times").ok(),

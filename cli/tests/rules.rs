@@ -43,7 +43,7 @@ const PACK: &str = r#"{
   "actions": [
     {"name": "proc.run", "main": "command", "effect": ["starts"],
      "params": {"type": "object", "additionalProperties": true, "properties": {"command": {}}}},
-    {"name": "out.print", "main": "text", "params": {"type": "object", "properties": {"text": {}}}}
+    {"name": "out.print", "main": "text", "effect": [], "params": {"type": "object", "properties": {"text": {}}}}
   ],
   "events": [
     {"name": "tick"},

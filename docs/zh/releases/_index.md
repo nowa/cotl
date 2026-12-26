@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.57
+
+2026 年 12 月 27 日。
+
+### 变更
+
+- **能力包没有说明动作做什么时，清单照样列出。** 此前 `cotl effects` 会略过这类调用，依据清单请求授权的程序因此会少报权限。现在这类调用标为 `effect unknown`，启用 `--json` 时 `effect` 为 `null`。动作如果不会影响文件之外的任何东西，请写 `"effect": []`。
+- **对内嵌本语言的程序：** `Effect::effect` 改为 `Option`，`None` 表示不知道这次调用会做什么。
+
+### 工具新增
+
+- **`cotl check --pack FILE`** 会列出能力包中没有声明 `effect` 的动作。Rust 宿主可以用 `Pack::without_effect` 获取。
+
 ## 0.1.0-alpha.56
 
 2026 年 12 月 27 日。

@@ -30,7 +30,7 @@ use crate::span::Position;
 use crate::time::Ahead;
 use crate::value::{Record, Value};
 
-/// A use of a name that has an effect.
+/// A use of a name that has an effect, or of an action of which it is not known.
 #[derive(Clone, Debug)]
 pub struct Effect {
     /// The file in which the use stands.
@@ -41,8 +41,10 @@ pub struct Effect {
     pub within: Rc<str>,
     /// The name that is used: an action or a fact of a pack.
     pub name: String,
-    /// What it does, as its pack writes it: `starts`, `writes`, `reads`.
-    pub effect: Vec<String>,
+    /// What it does, as its pack writes it: `starts`, `writes`, `reads`. `None` where the
+    /// pack does not say it: nobody knows then what the use does, and a host that asks its
+    /// user for permission has to say so, or to refuse the file.
+    pub effect: Option<Vec<String>>,
     /// For an action of a pack whose program the host starts, the command of that
     /// program, as the file of the pack writes it. Empty for every other use.
     pub program: Vec<String>,
@@ -82,7 +84,8 @@ impl Effect {
         };
         let mut of = Record::default();
         of.set("name".into(), Value::text(self.name.as_str()));
-        of.set("effect".into(), texts(&self.effect));
+        let effect = self.effect.as_deref().map_or(Value::None, texts);
+        of.set("effect".into(), effect);
         if !self.program.is_empty() {
             of.set("program".into(), texts(&self.program));
         }
@@ -183,6 +186,12 @@ impl Around {
             ..self
         }
     }
+}
+
+/// Whether a use of an action stands in a list, by what it does: also where that is not
+/// known.
+pub(crate) fn is_listed(does: &Option<Vec<String>>) -> bool {
+    does.as_ref().is_none_or(|words| !words.is_empty())
 }
 
 /// The walk through one action, function or `let`.
@@ -417,17 +426,16 @@ impl Walk<'_, '_> {
                             }
                             let name = &*form.pack_actions[*action as usize].name;
                             // An action that the host does not have is not listed,
-                            // and neither is one without an effect where only
-                            // those with one are asked for. What stands in the
+                            // and neither is one that does nothing outside the file
+                            // where only the others are asked for. What stands in the
                             // `else` of the step is gone through all the same.
                             let listed = match self.host.action(name) {
                                 Mounted::Here(of) => {
-                                    let given = args.iter().map(|(name, _)| name.as_str());
-                                    Some(of.effect.of_use(Some(&of.params), given))
+                                    Some(of.does(args.iter().map(|(name, _)| name.as_str())))
                                 }
                                 _ => None,
                             };
-                            let listed = listed.filter(|effect| self.every || !effect.is_empty());
+                            let listed = listed.filter(|does| self.every || is_listed(does));
                             if let Some(effect) = listed {
                                 let mut with = Record::default();
                                 let mut computed = Vec::new();
@@ -582,7 +590,7 @@ impl Walk<'_, '_> {
             line,
             within: "".into(),
             name: name.to_owned(),
-            effect,
+            effect: Some(effect),
             program: Vec::new(),
             with,
             computed,

@@ -548,7 +548,7 @@ fn a_hover_tells_of_a_name_and_a_completion_offers_names() {
     assert_eq!(
         hover(&mut session, 7, 4).as_deref(),
         Some(
-            r"```text\naction desk.say text [loud=]\n```\nSays a text.  \ngives: any value  \ntext: a text  \nloud?: a bool"
+            r"```text\naction desk.say text [loud=]\n```\nSays a text.  \ngives: any value  \neffect: unknown, since the pack does not say it  \ntext: a text  \nloud?: a bool"
         )
     );
     assert_eq!(

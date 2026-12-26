@@ -65,7 +65,8 @@
           "status": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The status that the script ends with. Without it, 1."}
         }
       },
-      "gives": false
+      "gives": false,
+      "effect": []
     }
   ]
 }

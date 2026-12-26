@@ -599,7 +599,11 @@ fn action_told(action: &Action) -> Vec<String> {
     } else {
         format!("    gives: {}", takes(&action.gives))
     });
-    effect(&action.effect.every, &mut lines);
+    if action.effect.is_said {
+        effect(&action.effect.every, &mut lines);
+    } else {
+        lines.push("    effect: unknown, since the pack does not say it".to_owned());
+    }
     if action.of_run {
         lines.push(OF_RUN.to_owned());
     }
@@ -655,7 +659,7 @@ mod tests {
              "params": {"type": "object", "properties": {"text": {"type": "string"}, "to": {"enum": ["log", "screen"], "effect": ["shows", "reads"], "description": "Where to."},
                         "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["text"]},
              "gives": {"type": "object", "properties": {"line": {"type": "integer"}}}},
-            {"name": "log.end", "gives": false}
+            {"name": "log.end", "effect": [], "gives": false}
         ],
         "events": [
             {"name": "tool.use", "description": "A tool is used.", "within": 0.05,

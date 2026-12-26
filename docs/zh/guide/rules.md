@@ -61,7 +61,8 @@ example {event: {branch: "main"}, failures: 2} gives ["proc.run"]
   "pack": "hooks",
   "version": 1,
   "actions": [
-    {"name": "http.send", "description": "Streams a status line.", "main": "text",
+    {"name": "http.send", "description": "Streams a status line.",
+     "main": "text", "effect": ["sends"],
      "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
   ],
   "events": [

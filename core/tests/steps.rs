@@ -3765,10 +3765,10 @@ action c() {
     assert_eq!(uses, 2_001);
 }
 
-/// A host with one pack of two actions: `say`, which has no effect, where
+/// A host with one pack of two actions: `say`, which does nothing outside the file, where
 /// `with_say` holds, and `run`, which starts something.
 fn host_of_two(with_say: bool) -> Host {
-    let say = r#"{"name": "say", "main": "text", "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},"#;
+    let say = r#"{"name": "say", "main": "text", "effect": [], "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},"#;
     let run = r#"{"name": "run", "main": "text", "effect": ["starts"], "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}"#;
     let pack = format!(
         "{{\"pack\": \"two\", \"actions\": [{}{run}]}}",
@@ -3785,7 +3785,7 @@ fn what_stands_in_the_else_of_a_step_is_gone_through_whatever_its_action_is() {
     let host = host_of_two(true);
     let loaded = load("main.cotl", source, &host, &mut NoFiles)
         .unwrap_or_else(|findings| panic!("{findings:#?}"));
-    // `say` has no effect, and what its `else` does is listed all the same.
+    // `say` is not listed, and what its `else` does is listed all the same.
     let effects = loaded.effects(&host).expect("a list");
     let listed: Vec<String> = effects
         .iter()
