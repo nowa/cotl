@@ -754,6 +754,26 @@ pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether a function takes one list, where other languages write the values of it one
+/// after the other: the second argument here is a `by`.
+pub(crate) fn takes_one_list(function: &str) -> bool {
+    matches!(function, "min" | "max")
+}
+
+/// What a finding says of values that such a function is given without the brackets of a
+/// list, and its hint.
+pub(crate) fn without_brackets(function: &str) -> (String, String) {
+    let which = if function == "min" {
+        "least"
+    } else {
+        "greatest"
+    };
+    (
+        format!("`{function}` takes a list, and its values are written without square brackets"),
+        format!("`{function}([a, b])` gives the {which} of the values"),
+    )
+}
+
 /// The functions whose names are nearest to one that the language does not have, the
 /// nearest first.
 pub fn functions_near(name: &str) -> Vec<String> {

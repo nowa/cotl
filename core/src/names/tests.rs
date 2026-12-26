@@ -190,6 +190,101 @@ fn a_name_that_nothing_has_is_told_with_the_nearest() {
         found("actions", "let a = panes\n"),
         ["1:9 not_here the place `actions` does not mount `panes`"]
     );
+    // The hint names the pack, which the name need not begin with.
+    let hint = |place, source| one(place, source).hint.unwrap_or_default();
+    assert_eq!(
+        hint("actions", "let a = panes\n"),
+        "it is of the pack `desk`, of which the place has only some names"
+    );
+    assert_eq!(
+        hint("rules", "let a = net.up\n"),
+        "it is of the pack `net`, which the place does not have"
+    );
+}
+
+/// `??` after what always has a value, with the hint and the fix of each.
+#[test]
+fn a_default_that_is_never_taken_is_a_warning() {
+    let of = |value: &str| {
+        let source =
+            format!("action a(n: int, m: int = none, xs: list = []) {{\n  return {value}\n}}\n");
+        let found = check(&source, &host("actions"));
+        let fixed = |one: &Finding| {
+            one.fixed(&source).map(|text| {
+                let line = text.lines().nth(1).unwrap_or_default();
+                line.trim_start_matches("  return ").to_owned()
+            })
+        };
+        found
+            .iter()
+            .map(|one| (one.code.as_str(), one.message.clone(), fixed(one)))
+            .collect::<Vec<_>>()
+    };
+    let never = |shown: &str, fixed: Option<&str>| {
+        let message =
+            format!("`{shown}` always has a value, so what stands after `??` is never taken");
+        vec![("never_none", message, fixed.map(str::to_owned))]
+    };
+    // In the `where` of a `first`, the brackets belong round the `first`.
+    for (value, shown, fixed) in [
+        (
+            "first x in xs where x > 0 ?? 0",
+            "0",
+            "(first x in xs where x > 0) ?? 0",
+        ),
+        (
+            "first x in xs where x.on and x.id == n ?? {}",
+            "n",
+            "(first x in xs where x.on and x.id == n) ?? {}",
+        ),
+        (
+            "[first x in xs where x == \"a\" ?? \"b\", 1]",
+            "\"a\"",
+            "[(first x in xs where x == \"a\") ?? \"b\", 1]",
+        ),
+        (
+            "first x in xs where any y in x where y == -1 ?? 0",
+            "-1",
+            "(first x in xs where any y in x where y == -1) ?? 0",
+        ),
+        (
+            "first x in xs where (first y in x where y == 1) == n ?? 2",
+            "n",
+            "(first x in xs where (first y in x where y == 1) == n) ?? 2",
+        ),
+    ] {
+        assert_eq!(of(value), never(shown, Some(fixed)), "{value}");
+        // What the fix gives has nothing more to tell.
+        assert_eq!(of(fixed), [], "{fixed}");
+    }
+    // Elsewhere what is meant is not known, and there is a hint alone.
+    for (value, shown) in [
+        ("m > 0 ?? 1", "0"),
+        ("n ?? 1", "n"),
+        ("5s ?? 1s", "5s"),
+        ("[x for x in xs where x == n ?? 1]", "n"),
+        ("first x in xs where (x > 0 ?? 1)", "0"),
+        ("any x in xs where x > true ?? 1", "true"),
+    ] {
+        assert_eq!(of(value), never(shown, None), "{value}");
+    }
+    // What may be `none`, or fails where the data has not got it.
+    for value in [
+        "m ?? 1",
+        "(first x in xs where x > 0) ?? 0",
+        "first x in xs where x.a == (x.b ?? 0)",
+        "first x in xs where x.a == x.b ?? 0",
+        "int(\"5\") ?? 0",
+        "[1, 2][5] ?? 0",
+    ] {
+        assert_eq!(of(value), [], "{value}");
+    }
+    // A parameter of a function takes any value where it names no type.
+    fine("rules", "fn f(x) = x ?? 1\n");
+    assert_eq!(
+        codes("rules", "fn f(x: int) = x ?? 1\n"),
+        ["1:18 never_none"]
+    );
 }
 
 #[test]
@@ -1222,6 +1317,17 @@ fn the_warnings() {
             .unwrap()
             .starts_with("let a = folder or \"/\"\n")
     );
+    // Beside a comparison `or` would take the comparison before it: there is no fix.
+    for value in [
+        "program == folder ?? \"/\"",
+        "first x in panes where x.folder == folder ?? \"/\"",
+    ] {
+        let finding = one("rules", &format!("let a = {value}\n"));
+        assert_eq!(finding.code.as_str(), "never_none", "{value}");
+        let fixed = finding.fix.is_some();
+        assert_eq!(fixed, value.starts_with("first"), "{value}");
+        assert!(finding.hint.unwrap().contains(" read before a comparison") != fixed);
+    }
     // A step that begins with a word of the language which is also an action of the file.
     assert_eq!(
         codes(

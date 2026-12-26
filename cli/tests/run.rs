@@ -1685,6 +1685,11 @@ fn an_action_is_tried_with_what_is_assumed() {
     assert_eq!(ended.status.code(), Some(1));
     assert_eq!(out(&ended), "bad_arguments: `main` needs `server`\n");
 
+    // The name of the action in the place of its line gives the same.
+    let named = tried(&[&format!("{file}:main")]);
+    assert_eq!(out(&named), out(&ended));
+    assert_eq!(named.status.code(), Some(1));
+
     // Nothing was started, and a line with no action, or no line, is no use of it.
     assert!(!marker.exists());
     for (options, says) in [
@@ -1693,6 +1698,11 @@ fn an_action_is_tried_with_what_is_assumed() {
             "cotl try: no rule and no action stands on line 10 of",
         ),
         (vec![file.clone()], "cotl try: takes FILE:LINE"),
+        (vec![format!("{file}:mian")], "cotl try: no action of "),
+        (
+            vec![format!("{file}:lib.main")],
+            "cotl try: takes FILE:LINE",
+        ),
         (
             vec![head.clone(), "--assume".into(), "server".into()],
             "cotl try: --assume takes NAME=VALUE",
@@ -2343,7 +2353,8 @@ fn a_place_of_a_file_has_less_than_run_and_no_more() {
     ));
     let ended = at(&less, &starts);
     let finding = format!(
-        "{starts}:3:14: error not_here: the place `quiet` does not mount the action `proc.run`\n"
+        "{starts}:3:14: error not_here: the place `quiet` does not mount the action `proc.run`\n    \
+         hint: it is of the pack `proc`, which the place does not have\n"
     );
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!((out(&ended), err(&ended)), (String::new(), finding.clone()));

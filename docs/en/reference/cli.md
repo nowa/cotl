@@ -73,14 +73,14 @@ Exit status: 0; 2 where a file has an error, whose findings stand in the place o
 
 ```text
 cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
-         [--event JSON] [--assume NAME=VALUE]… FILE:LINE
+         [--event JSON] [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION
 ```
 
-Works out the rule or the action that stands on that line, with the facts and what the actions give as assumed, and carries out no action. It prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, the kept values it would set, and what it would give or how it would fail.
+Works out the rule or the action that stands on that line, or the action of the file that has that name, with the facts and what the actions give as assumed, and carries out no action. It prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, the kept values it would set, and what it would give or how it would fail.
 
 The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; `event_name` gives the event that sets a rule off, which is the first that the rule names where it is not given, and one that the rule does not name is a wrong use; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments.
 
-Exit status: For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, and for a line on which neither stands.
+Exit status: For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, for a line on which neither stands, and for a name that no action has.
 
 ### `cotl describe`
 

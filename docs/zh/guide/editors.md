@@ -14,7 +14,7 @@ description: "单二进制内置语言服务器（cotl lsp）、唯一规范格�
 | `cotl check [--fix] [--json] FILE …` | 解析文件，按首行声明的 `place` 校验所有名称与类型，验算内联 `example` 示例断言，并通过 `--fix` 自动写入确定性错误修复。 |
 | `cotl fmt [--check] FILE …` | 将代码重写为全语言唯一的规范缩进与行内间距格式，亦支持 `-` 读写标准输入输出。 |
 | `cotl effects [--json] FILE …` | 静态穷举所有具有外部副作用的调用（`starts`、`writes`、`reads`、`removes`、`prints`），连同字面参数、最大执行次数上界，以及参数和调用的来源。 |
-| `cotl try [--assume K=V]… FILE:LINE` | 在给定假设事实、事件或动作返回值的前提下空跑指定行上的动作或规则，打印完整调用轨迹而不触发任何真实操作。 |
+| `cotl try [--assume K=V]… FILE:LINE` 或 `FILE:ACTION` | 在给定假设事实、事件或动作返回值的前提下空跑指定行上的动作或规则，或指定名称的动作，打印完整调用轨迹而不触发任何真实操作。 |
 | `cotl lsp` | 通过标准输入输出运行 Language Server Protocol 语言服务器。 |
 
 ## `cotl lsp` 提供的能力

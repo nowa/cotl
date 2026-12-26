@@ -237,6 +237,7 @@ elif                 ->  else if
 def  function        ->  fn
 n += 1               ->  set n += 1
 t.split(",")         ->  split(t, ",")
+min(a, b)            ->  min([a, b])
 [x for x in xs if c] ->  [x for x in xs where c]
 "{name}"             ->  f"{name}"   (warning)
 ```

@@ -398,6 +398,42 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// Whether a call is `min(a, b)` or `min(a, b, c)`: values that stand where one list
+    /// is taken. Of two, the first may be a list all the same, so that is told once the
+    /// kinds of both are known.
+    pub(super) fn without_brackets(&mut self, function: &str, arguments: &'a [Argument]) -> bool {
+        let values = arguments.iter().map(|argument| match &argument.value {
+            Given::Value(value) if argument.name.is_none() => Some(value),
+            _ => None,
+        });
+        let Some(values) = values.collect::<Option<Vec<&'a Value>>>() else {
+            return false;
+        };
+        let (Some(first), Some(last)) = (values.first(), values.last()) else {
+            return false;
+        };
+        let apart = match values.as_slice() {
+            [first, by] => {
+                written_kind(first).is_some_and(|kind| !matches!(kind, Kind::List | Kind::None))
+                    || written_kind(by).is_some_and(|kind| !matches!(kind, Kind::Text | Kind::None))
+            }
+            values => values.len() > 2,
+        };
+        if !apart {
+            return false;
+        }
+        for value in &values {
+            self.value(value);
+        }
+        if values.len() > 2 {
+            let span = first.span.to(last.span);
+            let (message, hint) = functions::without_brackets(function);
+            let found = Found::error(Code::BadArguments, span, message).hint(hint);
+            self.report(found.fix(format!("[{}]", span.of(self.source))));
+        }
+        true
+    }
+
     /// One argument of a function, against the parameter that takes it.
     fn given_to(&mut self, what: &str, slot: &Slot<'_>, argument: &'a Argument) {
         match (&argument.value, slot.takes) {

@@ -622,6 +622,29 @@ impl Loaded {
         examples::try_action(self, line, given, source, host, zone)
     }
 
+    /// Works out the action of the file that has a name, as [`Loaded::try_action`] works
+    /// out the one on a line. An action of the file alone, whose name begins with `_`,
+    /// is one as well.
+    pub fn try_named(
+        &self,
+        name: &str,
+        given: &Record,
+        host: &Host,
+        zone: &dyn Zone,
+    ) -> Option<Tried> {
+        examples::try_named(self, name, given, host, zone)
+    }
+
+    /// The names of all actions of the file, in the order of the text, with those of the
+    /// file alone, which [`Loaded::actions`] does not have.
+    pub fn own_actions(&self) -> impl Iterator<Item = &str> {
+        let actions = self.main().actions.iter();
+        // The actions of the rules have names that no text writes, with a space.
+        actions
+            .map(|action| &*action.name)
+            .filter(|name| !name.contains(' '))
+    }
+
     /// Why the `event_name` in what a trial is given names no event of the rule on that
     /// line, in a sentence, or nothing where it is not given or the rule names it. A
     /// tool asks before [`Loaded::try_action`], and tells it as a wrong use.

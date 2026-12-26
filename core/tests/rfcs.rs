@@ -270,7 +270,7 @@ fn vectors() -> Vec<&'static str> {
 #[test]
 fn every_value_of_the_test_vectors_is_read() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 89);
+    assert_eq!(vectors.len(), 91);
     for value in vectors {
         let source = format!("let it = {value}\n");
         let errors = errors(&source);

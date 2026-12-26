@@ -632,16 +632,40 @@ impl Host {
         self.place.has_program(&pack.name).then_some(pack)
     }
 
-    /// Why a fact or an event of this name is not mounted, where the reason is that a
-    /// program does the actions of its pack: what a finding says as its hint.
-    pub(crate) fn left_out(&self, name: &str) -> Option<&'static str> {
+    /// Why a fact, an action or an event of this name is not mounted: what a finding
+    /// says as its hint. A name need not begin with the name of its pack, as those of
+    /// the pack `files` do not.
+    pub(crate) fn left_out(&self, name: &str) -> Option<String> {
+        if let Some(hint) = self.left_out_of_a_program(name) {
+            return Some(hint.to_owned());
+        }
+        let family = || self.families.get(name.rsplit_once('.')?.0);
+        let fact = self.facts.get(name).or_else(family);
+        let entry = fact
+            .or_else(|| self.events.get(name))
+            .or_else(|| self.actions.get(name))?;
+        let pack = &self.packs[entry.pack].name;
+        if entry.mounted {
+            None
+        } else if self.place.packs.contains(pack) {
+            Some(format!(
+                "it is of the pack `{pack}`, of which the place has only some names"
+            ))
+        } else {
+            Some(format!(
+                "it is of the pack `{pack}`, which the place does not have"
+            ))
+        }
+    }
+
+    /// Why a fact or an event of this name is not mounted, where its pack comes from a
+    /// program.
+    pub(crate) fn left_out_of_a_program(&self, name: &str) -> Option<&'static str> {
         let family = || self.families.get(name.rsplit_once('.')?.0);
         let fact = self.facts.get(name).or_else(family);
         let entry = fact.or_else(|| self.events.get(name))?;
-        let of_program = self.place.has_program(&self.packs[entry.pack].name);
-        (of_program && !entry.mounted).then_some(
-            "a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`",
-        )
+        let is_left = !entry.mounted && self.place.has_program(&self.packs[entry.pack].name);
+        is_left.then_some("a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`")
     }
 
     /// An event that the place mounts, by its name: what a host of rules reads of it

@@ -335,6 +335,55 @@ fn a_record_that_is_built_is_looked_through() {
     assert_eq!(of_value("{(t): len(t) for t in tags}.a + 1"), [""; 0]);
 }
 
+/// The brackets of a list that `min` and `max` are not given.
+#[test]
+fn values_without_the_brackets_of_a_list_are_told_once() {
+    let of = |value: &str| {
+        let source = format!(
+            "action a(n: int, xs: list, r: record) {{\n  let m = 5\n  return {value}\n}}\n"
+        );
+        let found = findings(&source);
+        let shown = found.iter().map(|one| {
+            let fixed = one.fixed(&source);
+            let line = fixed.as_ref().and_then(|text| text.lines().nth(2));
+            let line = line.map(|line| line.trim_start_matches("  return ").to_owned());
+            (one.message.clone(), line)
+        });
+        shown.collect::<Vec<_>>()
+    };
+    let apart = |function: &str| {
+        format!("`{function}` takes a list, and its values are written without square brackets")
+    };
+    for (value, function, fixed) in [
+        ("min(3, 5)", "min", "min([3, 5])"),
+        ("max(n, m)", "max", "max([n, m])"),
+        ("max(m, 5)", "max", "max([m, 5])"),
+        ("max(len(xs), 5) + 1", "max", "max([len(xs), 5]) + 1"),
+        ("min(\"a\", \"b\")", "min", "min([\"a\", \"b\"])"),
+        ("min(r.a, r.b, 3)", "min", "min([r.a, r.b, 3])"),
+    ] {
+        let one = [(apart(function), Some(fixed.to_owned()))];
+        assert_eq!(of(value), one, "{value}");
+        assert_eq!(of(fixed), [], "{fixed}");
+    }
+    // The first may be a list: the hint tells what is meant, and nothing is put in.
+    for value in ["min(r.a, 5)", "min(xs, 5)", "max(xs, n)"] {
+        assert_eq!(of(value), [(apart(&value[..3]), None)], "{value}");
+    }
+    for value in [
+        "min(xs)",
+        "min(xs, \"a\")",
+        "max(xs, by=\"a\")",
+        "max(xs, by=x => x.a)",
+        "min([n, 5])",
+    ] {
+        assert_eq!(of(value), [], "{value}");
+    }
+    // One that is written with its name is told as it was.
+    let named = of("max(xs, by=5)");
+    assert!(named[0].0.starts_with("`by` of `max` takes"), "{named:?}");
+}
+
 #[test]
 fn a_parameter_without_a_type_says_how_it_gets_one() {
     let source =

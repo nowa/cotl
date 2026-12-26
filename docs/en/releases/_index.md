@@ -7,6 +7,17 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.43
+
+26 December 2026.
+
+### New in the tool
+
+- **`cotl try FILE:ACTION` works out the action of that name,** also one that begins with `_`. A line changes with each edit above it, and a name does not. `FILE:LINE` stays, and a rule has only its line.
+- **`cotl check` warns of a `??` that is never taken** after a value that is written and after a parameter that always has a value, as `never_none`. `first x in xs where x > 0 ?? 0` is read as `x > (0 ?? 0)` and fails where no element fits. The warning has a fix, `(first x in xs where x > 0) ?? 0`.
+- **`min(a, b)` is one error in place of two,** and its fix is `min([a, b])`.
+- **A name that the place does not mount is told with its pack.** `file.is_dir` is of the pack `files`, and a place with the pack `file` alone does not have it.
+
 ## 0.1.0-alpha.42
 
 26 December 2026.

@@ -276,7 +276,7 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
         let (found, truth) = match at(&name) {
             Some(found) => (Some(found), true),
             None => {
-                let positive = name.strip_prefix("no_").and_then(&at);
+                let positive = name.strip_prefix("no_").and_then(at);
                 let is_bool = |found: &usize| params[*found].kind == ParamType::Bool;
                 (positive.filter(is_bool), false)
             }
