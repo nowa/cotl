@@ -4,12 +4,14 @@
 //! Both are read from the lines of `cotl effects --json`, also the one of the file as it
 //! is now: so what is compared is what a list says, and the two are read in one way.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{self, Write as _};
+use std::hash::Hash;
+use std::sync::LazyLock;
 
-use cotl_core::{Ahead, LIST_WRITTEN, Limits, Record, Value, Work};
+use cotl_core::{Ahead, Function, LIST_WRITTEN, Limits, Record, Value, Work, function_named};
 
-use crate::classes::Classes;
+use crate::classes::{By, Class, Classes, Thing};
 use crate::texts::Role;
 use crate::{UseLine, as_json, fails_line, texts_as_json};
 
@@ -17,15 +19,35 @@ use crate::{UseLine, as_json, fails_line, texts_as_json};
 /// writes, with its last line.
 pub(crate) const LIST_READ: u64 = LIST_WRITTEN as u64 + 1024;
 
-/// Numbers for texts, so that two are the same where their numbers are. Both lists
-/// have theirs from one of these.
-#[derive(Default)]
-struct Numbers(HashMap<String, u32>);
+/// Numbers for things of one kind, from 0 in the order in which each is met first: two are
+/// the same where their numbers are.
+struct Numbered<K>(HashMap<K, u32>);
 
-impl Numbers {
-    fn of(&mut self, text: String) -> u32 {
+impl<K: Eq + Hash> Numbered<K> {
+    fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    fn of(&mut self, key: K) -> u32 {
         let next = self.0.len() as u32;
-        *self.0.entry(text).or_insert(next)
+        *self.0.entry(key).or_insert(next)
+    }
+
+    fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+}
+
+/// A text of one of the lists, by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Word(u32);
+
+/// The numbers of the texts. Both lists have theirs from one of these.
+struct Words(Numbered<String>);
+
+impl Words {
+    fn of(&mut self, text: String) -> Word {
+        Word(self.0.of(text))
     }
 }
 
@@ -51,18 +73,18 @@ struct Text<'t> {
 struct Use<'t> {
     line: &'t str,
     /// The action or the rule in which it is listed.
-    within: u32,
+    within: Word,
     /// Everything that is said of it but its place and its sources.
-    said: u32,
+    said: Word,
     /// The place of it, by which a source names it.
-    stands: u32,
+    stands: Word,
     sources: Vec<Given>,
 }
 
 /// What decides whether an action or a rule fails.
 struct Fails<'t> {
     line: &'t str,
-    within: u32,
+    within: Word,
     sources: Vec<Given>,
 }
 
@@ -71,12 +93,12 @@ struct Fails<'t> {
 struct Given {
     /// The argument whose source it is, and whether its value is computed from it or
     /// decided by it.
-    way: u32,
+    way: Word,
     /// What it is, by all that a list says of it but its place: two that are written the
     /// same have one number.
-    what: u32,
+    what: Word,
     /// The place of the use that would give it.
-    stands: Option<u32>,
+    stands: Option<Word>,
     /// Whether it is an answer, and says that the step of it may fail.
     is_answer: bool,
 }
@@ -99,17 +121,19 @@ impl Way {
 /// An object of a list: its fields, each asked for by its name and as what it is.
 struct Fields(Record);
 
+static PARSE: LazyLock<&'static Function> =
+    LazyLock::new(|| function_named("json.parse").expect("a function of the language"));
+
 impl Fields {
     /// Reads a line of a list, or says why it is none.
     fn of_line(line: &str) -> Result<Self, String> {
-        let parse = cotl_core::function_named("json.parse").expect("a function of the language");
         let limits = Limits {
             text: LIST_READ,
             list: u64::MAX,
             ..Limits::default()
         };
         let mut work = Work::new(None, limits);
-        match parse.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
+        match PARSE.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
             Ok(Value::Record(fields)) => Ok(Self(fields)),
             Ok(_) => Err("it is no object".to_owned()),
             Err(failure) => Err(failure.message.clone()),
@@ -204,9 +228,9 @@ fn stands(within: &str, of: &Fields) -> Result<String, String> {
     Ok(format!("{within}\0{file}\0{line}\0{column}"))
 }
 
-/// The words of a source without its place, which stands behind the words and before the
+/// What is said of a source without its place, which stands behind the words and before the
 /// fields: `the answer of proc.read (line 4).out`.
-fn words(said: &str, file: &str, line: i64) -> String {
+fn without_place(said: &str, file: &str, line: i64) -> String {
     for place in [format!(" (line {line})"), format!(" ({file}:{line})")] {
         if let Some((before, after)) = said.rsplit_once(&place)
             && (after.is_empty() || after.starts_with(['.', '[']))
@@ -220,14 +244,14 @@ fn words(said: &str, file: &str, line: i64) -> String {
 impl<'t> List<'t> {
     /// Reads the lines that `cotl effects --json` prints for one file: all of them, and
     /// nothing else. The error says which line is none of such a list, and why.
-    fn read(text: &'t str, numbers: &mut Numbers) -> Result<Self, String> {
+    fn read(text: &'t str, words: &mut Words) -> Result<Self, String> {
         let mut list = Self::default();
         let mut ended = false;
         for (at, line) in text.lines().enumerate() {
             let read = if ended {
                 Err("it stands behind the `summary`".to_owned())
             } else {
-                list.line(line, numbers)
+                list.line(line, words)
             };
             ended = read.map_err(|why| format!("line {}: {why}", at + 1))?;
         }
@@ -238,24 +262,26 @@ impl<'t> List<'t> {
     }
 
     /// Reads one line, and tells whether it is the last.
-    fn line(&mut self, line: &'t str, numbers: &mut Numbers) -> Result<bool, String> {
+    fn line(&mut self, line: &'t str, words: &mut Words) -> Result<bool, String> {
         let of = Fields::of_line(line)?;
         match of.text("kind")? {
             "file" => self.texts.push(Text::read(line, &of)?),
             "effect" => {
-                let read = self.one_use(line, &of, numbers)?;
+                let read = self.one_use(line, &of, words)?;
                 self.uses.push(read);
             }
             "fails" => {
                 let within = of.text("in")?;
                 let sources = of.sources("from")?;
+                // All of them come in one way, so that its text says nothing.
+                let way = words.of(String::new());
                 let sources = sources
                     .iter()
-                    .map(|source| self.source(source, within, 0, numbers))
+                    .map(|source| self.source(source, within, way, words))
                     .collect::<Result<_, _>>()?;
                 self.fails.push(Fails {
                     line,
-                    within: numbers.of(within.to_owned()),
+                    within: words.of(within.to_owned()),
                     sources,
                 });
             }
@@ -284,21 +310,16 @@ impl<'t> List<'t> {
         Ok(false)
     }
 
-    fn one_use(
-        &self,
-        line: &'t str,
-        of: &Fields,
-        numbers: &mut Numbers,
-    ) -> Result<Use<'t>, String> {
+    fn one_use(&self, line: &'t str, of: &Fields, words: &mut Words) -> Result<Use<'t>, String> {
         let within = of.text("in")?;
         // What a list for a person writes of it is there, so that it can be written.
         of.texts("effect")?;
         of.text("said")?;
         let mut sources = Vec::new();
         for way in of.ways()? {
-            let number = numbers.of(way.key());
+            let number = words.of(way.key());
             for source in &way.sources {
-                sources.push(self.source(source, within, number, numbers)?);
+                sources.push(self.source(source, within, number, words)?);
             }
         }
         // The fields and the arguments are known by their names, in whatever order they
@@ -323,9 +344,9 @@ impl<'t> List<'t> {
         said.sort_unstable();
         Ok(Use {
             line,
-            within: numbers.of(within.to_owned()),
-            said: numbers.of(said.join("\0")),
-            stands: numbers.of(stands(within, of)?),
+            within: words.of(within.to_owned()),
+            said: words.of(said.join("\0")),
+            stands: words.of(stands(within, of)?),
             sources,
         })
     }
@@ -334,8 +355,8 @@ impl<'t> List<'t> {
         &self,
         of: &Fields,
         within: &str,
-        way: u32,
-        numbers: &mut Numbers,
+        way: Word,
+        words: &mut Words,
     ) -> Result<Given, String> {
         let (said, kind) = (of.text("said")?, of.text("kind")?);
         let name = of.text("name").unwrap_or_default();
@@ -345,8 +366,8 @@ impl<'t> List<'t> {
         match kind {
             "fact" | "answer" => {
                 what.push('\0');
-                what.push_str(&words(said, of.text("file")?, of.number("line")?));
-                stood = Some(numbers.of(stands(within, of)?));
+                what.push_str(&without_place(said, of.text("file")?, of.number("line")?));
+                stood = Some(words.of(stands(within, of)?));
             }
             "kept" => {
                 let file = of.text("file")?;
@@ -361,7 +382,7 @@ impl<'t> List<'t> {
         }
         Ok(Given {
             way,
-            what: numbers.of(what),
+            what: words.of(what),
             stands: stood,
             is_answer: kind == "answer",
         })
@@ -426,7 +447,7 @@ impl Since {
 
 /// A source by what it is, and by the class of the use that gives it, where one that is
 /// listed does.
-type Source = (u32, Option<u32>);
+type Source = (Word, Option<Class>);
 
 /// The two lists beside each other: the kept one is the first.
 struct Compared<'a, 't> {
@@ -436,112 +457,111 @@ struct Compared<'a, 't> {
     since: [Vec<Since>; 2],
     pair: HashMap<usize, usize>,
     /// The class of the place at which a use of either list stands.
-    places: [HashMap<u32, u32>; 2],
+    places: [HashMap<Word, Class>; 2],
 }
 
-impl<'a, 't> Compared<'a, 't> {
-    fn new(lists: [&'a List<'t>; 2]) -> Self {
-        // The things that are put into classes: the uses of the one list, those of the
-        // other, and then the places at which they stand. A source comes from a place, and
-        // a place from the uses that stand there.
+/// What is put into classes: the uses of the kept list, those of the list as it is now, and
+/// then the places at which they stand. A source comes from a place, and a place from the
+/// uses that stand there.
+struct Things<'a, 't> {
+    lists: [&'a List<'t>; 2],
+    /// The places of either list.
+    places: [HashMap<Word, Thing>; 2],
+    /// How many uses stand at each place, in the order of the places.
+    held: Vec<u32>,
+    /// What comes from each thing, and by which way.
+    into: Vec<Vec<(By, Thing)>>,
+}
+
+impl<'a, 't> Things<'a, 't> {
+    /// The uses and their places, with the ways from the uses to these.
+    fn of(lists: [&'a List<'t>; 2]) -> Self {
         let count = lists[0].uses.len() + lists[1].uses.len();
-        let mut things: Vec<(usize, &Use<'_>)> = Vec::with_capacity(count);
-        for (side, list) in lists.iter().enumerate() {
-            things.extend(list.uses.iter().map(|one| (side, one)));
-        }
-        let mut places: [HashMap<u32, u32>; 2] = Default::default();
-        let mut into: Vec<Vec<(u32, u32)>> = vec![Vec::new(); count];
-        let mut held: Vec<u32> = Vec::new();
-        for (thing, (side, one)) in things.iter().enumerate() {
-            let next = (count + held.len()) as u32;
-            let place = *places[*side].entry(one.stands).or_insert(next);
+        let mut things = Self {
+            lists,
+            places: Default::default(),
+            held: Vec::new(),
+            into: vec![Vec::new(); count],
+        };
+        for (thing, (side, one)) in uses_of(lists).enumerate() {
+            let next = Thing(things.into.len() as u32);
+            let place = *things.places[side].entry(one.stands).or_insert(next);
             if place == next {
-                held.push(0);
-                into.push(Vec::new());
+                things.held.push(0);
+                things.into.push(Vec::new());
             }
-            held[place as usize - count] += 1;
-            into[thing].push((0, place));
+            things.held[place.at() - count] += 1;
+            things.into[thing].push((By(0), place));
         }
+        things
+    }
+
+    /// The class of each thing by what is said of it alone, with the ways from the places to
+    /// the uses. By a use its words and its sources are said, and by a place how many uses
+    /// stand there.
+    fn classes_alone(&mut self) -> Vec<Class> {
         // A way is what a source is and for what, and whether a use that is listed gives it.
-        let mut kinds: HashMap<(u32, u32, bool), u32> = HashMap::new();
-        let mut first_of: HashMap<(u32, Vec<u32>), u32> = HashMap::new();
-        let mut first = Vec::with_capacity(into.len());
-        for (thing, (side, one)) in things.iter().enumerate() {
+        let mut ways: Numbered<(Word, Word, bool)> = Numbered::new();
+        let mut of_uses: Numbered<(Word, Vec<By>)> = Numbered::new();
+        let mut classes = Vec::with_capacity(self.into.len());
+        for (thing, (side, one)) in uses_of(self.lists).enumerate() {
             let mut all = Vec::with_capacity(one.sources.len());
             for source in &one.sources {
                 let place = source
                     .stands
-                    .and_then(|stands| places[*side].get(&stands).copied());
-                let next = kinds.len() as u32;
-                let kind = *kinds
-                    .entry((source.way, source.what, place.is_some()))
-                    .or_insert(next);
-                all.push(kind);
+                    .and_then(|stands| self.places[side].get(&stands));
+                let way = By(ways.of((source.way, source.what, place.is_some())));
+                all.push(way);
                 if let Some(place) = place {
-                    into[place as usize].push((kind, thing as u32));
+                    self.into[place.at()].push((way, Thing(thing as u32)));
                 }
             }
             all.sort_unstable();
-            let next = first_of.len() as u32;
-            first.push(*first_of.entry((one.said, all)).or_insert(next));
+            classes.push(Class(of_uses.of((one.said, all))));
         }
-        let written = first.clone();
-        let of_uses = first_of.len() as u32;
-        let mut by_count: HashMap<u32, u32> = HashMap::new();
-        for count in &held {
-            let next = of_uses + by_count.len() as u32;
-            first.push(*by_count.entry(*count).or_insert(next));
-        }
-        let classes = Classes::new(first, &into).of;
+        let mut of_places: Numbered<u32> = Numbered::new();
+        let held = self.held.iter();
+        classes.extend(held.map(|count| Class(of_uses.count() + of_places.of(*count))));
+        classes
+    }
+}
 
-        // Of each class as many are the same as both lists have, the first of each. Of the
-        // others, two that are written the same are a pair.
-        let mut since = lists.map(|list| vec![Since::Same; list.uses.len()]);
-        let mut had: HashMap<u32, usize> = HashMap::new();
-        let kept = lists[0].uses.len();
-        for class in &classes[..kept] {
-            *had.entry(*class).or_default() += 1;
+/// The uses of both lists, with the side on which each stands.
+fn uses_of<'a, 't>(lists: [&'a List<'t>; 2]) -> impl Iterator<Item = (usize, &'a Use<'t>)> {
+    let of = |side: usize| lists[side].uses.iter().map(move |one| (side, one));
+    of(0).chain(of(1))
+}
+
+/// The places in a list of the uses that it has more of than the other list, by their
+/// classes: of each class as many are the same as both lists have, the first of each.
+fn more_of(own: &[Class], other: &[Class]) -> Vec<usize> {
+    let mut left: HashMap<Class, usize> = HashMap::new();
+    for class in other {
+        *left.entry(*class).or_default() += 1;
+    }
+    let mut is_more = |class: &Class| match left.get_mut(class) {
+        Some(left) if *left > 0 => {
+            *left -= 1;
+            false
         }
-        let mut has: HashMap<u32, usize> = HashMap::new();
-        let mut lone: HashMap<u32, Vec<usize>> = HashMap::new();
-        let mut news = Vec::new();
-        for (at, class) in classes[kept..count].iter().enumerate() {
-            let nth = has.entry(*class).or_default();
-            *nth += 1;
-            if *nth > had.get(class).copied().unwrap_or(0) {
-                news.push(at);
-            }
-        }
-        let mut nths: HashMap<u32, usize> = HashMap::new();
-        for (at, class) in classes[..kept].iter().enumerate() {
-            let nth = nths.entry(*class).or_default();
-            *nth += 1;
-            if *nth > has.get(class).copied().unwrap_or(0) {
-                since[0][at] = Since::Gone;
-                lone.entry(written[at]).or_default().push(at);
-            }
-        }
-        let mut pair = HashMap::new();
-        for lone in lone.values_mut() {
-            lone.reverse();
-        }
-        for at in news {
-            let other = lone.get_mut(&written[kept + at]).and_then(Vec::pop);
-            since[1][at] = if other.is_some() {
-                Since::Other
-            } else {
-                Since::Added
-            };
-            if let Some(other) = other {
-                since[0][other] = Since::Other;
-                pair.insert(at, other);
-            }
-        }
-        for places in &mut places {
-            for place in places.values_mut() {
-                *place = classes[*place as usize];
-            }
-        }
+        _ => true,
+    };
+    let all = own.iter().enumerate();
+    all.filter(|(_, class)| is_more(class))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+impl<'a, 't> Compared<'a, 't> {
+    fn new(lists: [&'a List<'t>; 2]) -> Self {
+        let mut things = Things::of(lists);
+        let alone = things.classes_alone();
+        let classes = Classes::new(alone.clone(), &things.into).of;
+        let (since, pair) = Self::pairs(lists, &alone, &classes);
+        let places = things.places.map(|places| {
+            let of_place = |(stands, place): (Word, Thing)| (stands, classes[place.at()]);
+            places.into_iter().map(of_place).collect()
+        });
         Self {
             lists,
             since,
@@ -550,14 +570,44 @@ impl<'a, 't> Compared<'a, 't> {
         }
     }
 
+    /// How each use stands to the other list. Of those that only one list has, two that are
+    /// written the same, `alone`, are a pair.
+    fn pairs(
+        lists: [&List<'_>; 2],
+        alone: &[Class],
+        classes: &[Class],
+    ) -> ([Vec<Since>; 2], HashMap<usize, usize>) {
+        let [kept, now] = lists.map(|list| list.uses.len());
+        let (of_kept, of_now) = classes[..kept + now].split_at(kept);
+        let mut since = [vec![Since::Same; kept], vec![Since::Same; now]];
+        let mut lone: HashMap<Class, VecDeque<usize>> = HashMap::new();
+        for at in more_of(of_kept, of_now) {
+            since[0][at] = Since::Gone;
+            lone.entry(alone[at]).or_default().push_back(at);
+        }
+        let mut pair = HashMap::new();
+        for at in more_of(of_now, of_kept) {
+            let other = lone.get_mut(&alone[kept + at]);
+            since[1][at] = match other.and_then(VecDeque::pop_front) {
+                None => Since::Added,
+                Some(other) => {
+                    since[0][other] = Since::Other;
+                    pair.insert(at, other);
+                    Since::Other
+                }
+            };
+        }
+        (since, pair)
+    }
+
     fn source(&self, side: usize, of: &Given) -> Source {
         let class = of.stands.and_then(|stands| self.places[side].get(&stands));
         (of.what, class.copied())
     }
 
     /// The ways of a use whose sources are others than those of its pair.
-    fn other_ways(&self, new: usize) -> Vec<u32> {
-        let mut counts: HashMap<(u32, Source), i64> = HashMap::new();
+    fn other_ways(&self, new: usize) -> Vec<Word> {
+        let mut counts: HashMap<(Word, Source), i64> = HashMap::new();
         for (side, at, by) in [(0, self.pair[&new], -1), (1, new, 1)] {
             for of in &self.lists[side].uses[at].sources {
                 *counts.entry((of.way, self.source(side, of))).or_default() += by;
@@ -574,8 +624,8 @@ impl<'a, 't> Compared<'a, 't> {
     fn fails(
         &self,
         side: usize,
-        within: u32,
-        printed: &[HashMap<u32, bool>; 2],
+        within: Word,
+        printed: &[HashSet<Word>; 2],
     ) -> Vec<(usize, usize)> {
         let all = |side: usize| {
             let of = self.lists[side].fails.iter().enumerate();
@@ -590,8 +640,8 @@ impl<'a, 't> Compared<'a, 't> {
             *others.entry(self.source(1 - side, of)).or_default() += 1;
         }
         let is_printed = |of: &Given| {
-            let stands = of.stands.and_then(|stands| printed[side].get(&stands));
-            of.is_answer && stands.is_some_and(|printed| *printed)
+            let stands = of.stands;
+            of.is_answer && stands.is_some_and(|stands| printed[side].contains(&stands))
         };
         let mut only = Vec::new();
         for (at, of) in all(side).filter(|(_, of)| !is_printed(of)) {
@@ -632,7 +682,7 @@ impl<'a, 't> Compared<'a, 't> {
 
     /// The actions and the rules of both lists, in the order of the file as it is now: one
     /// that only the kept list has stands behind the one that it stood behind.
-    fn withins(&self) -> Vec<u32> {
+    fn withins(&self) -> Vec<Word> {
         let order = |list: &List<'_>| {
             let mut seen = HashSet::new();
             let uses = list.uses.iter().map(|one| one.within);
@@ -642,8 +692,8 @@ impl<'a, 't> Compared<'a, 't> {
                 .collect::<Vec<_>>()
         };
         let [kept, now] = self.lists.map(order);
-        let is_now: HashSet<u32> = now.iter().copied().collect();
-        let mut behind: HashMap<Option<u32>, Vec<u32>> = HashMap::new();
+        let is_now: HashSet<Word> = now.iter().copied().collect();
+        let mut behind: HashMap<Option<Word>, Vec<Word>> = HashMap::new();
         let mut last = None;
         for within in kept {
             if is_now.contains(&within) {
@@ -678,13 +728,13 @@ pub(crate) enum Unread {
 /// Compares the list of a file with the one that was kept, both as `cotl effects --json`
 /// prints them.
 pub(crate) fn compare(kept: &str, now: &str, json: bool) -> Result<Answer, Unread> {
-    let mut numbers = Numbers::default();
-    let kept = List::read(kept, &mut numbers).map_err(Unread::Kept)?;
-    let now = List::read(now, &mut numbers).map_err(Unread::Now)?;
+    let mut words = Words(Numbered::new());
+    let kept = List::read(kept, &mut words).map_err(Unread::Kept)?;
+    let now = List::read(now, &mut words).map_err(Unread::Now)?;
     let compared = Compared::new([&kept, &now]);
     let mut out = Out {
         compared: &compared,
-        numbers: &mut numbers,
+        words: &mut words,
         json,
         lines: String::new(),
     };
@@ -715,7 +765,7 @@ impl Counts {
 /// The lines, as they are made.
 struct Out<'c, 'a, 't> {
     compared: &'c Compared<'a, 't>,
-    numbers: &'c mut Numbers,
+    words: &'c mut Words,
     json: bool,
     lines: String,
 }
@@ -730,15 +780,15 @@ impl Out<'_, '_, '_> {
         let compared = self.compared;
         // The uses of each action and of each rule, and the places of those that are printed.
         // Of a pair the one of the file as it is now is.
-        let mut of_within: [HashMap<u32, Vec<usize>>; 2] = Default::default();
-        let mut printed: [HashMap<u32, bool>; 2] = Default::default();
+        let mut of_within: [HashMap<Word, Vec<usize>>; 2] = Default::default();
+        let mut printed: [HashSet<Word>; 2] = Default::default();
         for side in [0, 1] {
             let uses = compared.lists[side].uses.iter();
             for (at, (one, since)) in uses.zip(&compared.since[side]).enumerate() {
                 if *since == Since::Same {
                     continue;
                 }
-                printed[side].insert(one.stands, true);
+                printed[side].insert(one.stands);
                 if side == 1 || *since == Since::Gone {
                     of_within[side].entry(one.within).or_default().push(at);
                 }
@@ -809,7 +859,7 @@ impl Out<'_, '_, '_> {
         // Of a use whose answers are others the lines that say so.
         let others = (since == Since::Other).then(|| compared.other_ways(at));
         for way in of.ways()? {
-            let number = self.numbers.of(way.key());
+            let number = self.words.of(way.key());
             let is_said = others
                 .as_ref()
                 .is_none_or(|others| others.contains(&number));

@@ -384,6 +384,28 @@ fn values_without_the_brackets_of_a_list_are_told_once() {
     assert!(named[0].0.starts_with("`by` of `max` takes"), "{named:?}");
 }
 
+/// Whether an argument has its name is known from the reading of the call, whatever stands
+/// between the two.
+#[test]
+fn values_without_brackets_are_told_with_a_comment_between_them() {
+    let told = |values: &str| {
+        let found = findings(&format!("fn f(n) = min({values})\n"));
+        let said: Vec<_> = found.iter().map(|one| one.message.clone()).collect();
+        said.join("; ").contains("without square brackets")
+    };
+    for values in ["n, 5", "n,\n  5", "n, # the least\n  5", "n + 1, 5,"] {
+        assert!(told(values), "{values:?}");
+    }
+    for values in [
+        "n, by=5",
+        "n, by=len(\"a\")",
+        "list=n, by=len(\"a\")",
+        "by=len(\"a\"), list=n",
+    ] {
+        assert!(!told(values), "{values:?}");
+    }
+}
+
 /// The same where the kinds of the values are not looked at: beside another error, and in
 /// a file whose used files nobody hands over. What the text itself says is told there.
 #[test]

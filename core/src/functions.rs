@@ -20,6 +20,8 @@ mod texts;
 mod toml;
 
 use crate::failure::{Fallible, Work};
+use crate::finding::{Code, Found};
+use crate::span::Span;
 use crate::time::Zone;
 use crate::value::{Kind, List, Value};
 pub(crate) use data::json_bytes;
@@ -277,6 +279,10 @@ pub struct Function {
     pub gives: &'static str,
     /// What it does, in a line.
     pub description: &'static str,
+    /// What it gives of the values of the one list that it takes, in a word, where other
+    /// languages write those values one after the other: the second argument here is
+    /// another thing.
+    pub(crate) of_one_list: Option<&'static str>,
 }
 
 const fn needs(name: &'static str, kinds: KindSet) -> Param {
@@ -328,6 +334,15 @@ const fn function(
         params,
         gives,
         description,
+        of_one_list: None,
+    }
+}
+
+/// `min` and `max`: a function of one list, which gives the `which` of its values.
+const fn of_one_list(which: &'static str, function: Function) -> Function {
+    Function {
+        of_one_list: Some(which),
+        ..function
     }
 }
 
@@ -501,17 +516,23 @@ pub static FUNCTIONS: &[Function] = &[
         "int",
         "A number with its bits so many places lower, from 0 to 63. Those that fall off are gone, and the sign stays: `bit.right(-8, 1)` is -4, and `bit.and(bit.right(x, 56), 0xff)` has the highest 8 bits as a number of 0 or more.",
     ),
-    function(
-        "min",
-        &[needs("list", LIST), by("by", true)],
-        "any",
-        "The least element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the least. Of several, the first. It fails on an empty list.",
+    of_one_list(
+        "least",
+        function(
+            "min",
+            &[needs("list", LIST), by("by", true)],
+            "any",
+            "The least element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the least. Of several, the first. It fails on an empty list.",
+        ),
     ),
-    function(
-        "max",
-        &[needs("list", LIST), by("by", true)],
-        "any",
-        "The greatest element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the greatest. Of several, the first. It fails on an empty list.",
+    of_one_list(
+        "greatest",
+        function(
+            "max",
+            &[needs("list", LIST), by("by", true)],
+            "any",
+            "The greatest element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the greatest. Of several, the first. It fails on an empty list.",
+        ),
     ),
     function(
         "sum",
@@ -773,24 +794,26 @@ pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
 pub(crate) const LEAST_PARTS: i64 = 2;
 pub(crate) const FEW_PARTS: &str = "`max` counts the parts and not the cuts, so it is from 2";
 
-/// Whether a function takes one list, where other languages write the values of it one
-/// after the other: the second argument here is a `by`.
-pub(crate) fn takes_one_list(function: &str) -> bool {
-    matches!(function, "min" | "max")
-}
-
-/// What a finding says of values that such a function is given without the brackets of a
-/// list, and its hint.
-pub(crate) fn without_brackets(function: &str) -> (String, String) {
-    let which = if function == "min" {
-        "least"
+/// The finding on the values that a function of one list is given without the brackets of
+/// the list. `values` goes from the first of them to the last, and `which` is what the
+/// function gives of them. The brackets are a fix where the first is `no_list`: beside
+/// a list the second value is no value of the same kind.
+pub(crate) fn brackets_missing(
+    (function, which): (&Function, &str),
+    values: Span,
+    source: &str,
+    no_list: bool,
+) -> Found {
+    let name = function.name;
+    let message =
+        format!("`{name}` takes a list, and its values are written without square brackets");
+    let hint = format!("`{name}([a, b])` gives the {which} of the values");
+    let found = Found::error(Code::BadArguments, values, message).hint(hint);
+    if no_list {
+        found.fix(format!("[{}]", values.of(source)))
     } else {
-        "greatest"
-    };
-    (
-        format!("`{function}` takes a list, and its values are written without square brackets"),
-        format!("`{function}([a, b])` gives the {which} of the values"),
-    )
+        found
+    }
 }
 
 /// The functions whose names are nearest to one that the language does not have, the

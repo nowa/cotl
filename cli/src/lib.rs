@@ -35,7 +35,7 @@ use texts::{OfHost, Role, Texts};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
     Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace,
-    Source, SourcePlace, Value, Work,
+    Source, SourcePlace, Value, Work, nearest_line,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -1949,12 +1949,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         Which::Action(name) => {
             let tried = loaded.try_named(name, &given, &host, &Ahead(0));
             tried.ok_or_else(|| {
-                let near = cotl_core::nearest(name, loaded.own_actions());
-                let near = if near.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n    nearest: {}", near.join(", "))
-                };
+                let near = nearest_line(&cotl_core::nearest(name, loaded.own_actions()));
                 format!("cotl try: no action of {file} is named `{name}`{near}")
             })
         }
@@ -2223,7 +2218,8 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
             }
             ([name], None) => {
                 return Err(Failed::Other(format!(
-                    "cotl: no place is named `{name}`\n    nearest: {RUN}, {SERVE}"
+                    "cotl: no place is named `{name}`{}",
+                    nearest_line(&[RUN, SERVE])
                 )));
             }
             _ => return Err(words.wrong("one place at a time")),
@@ -2263,14 +2259,9 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
         ["function", name] => match cotl_core::function_named(name) {
             Some(function) => (false, vec![function]),
             None => {
-                let near = cotl_core::functions_near(name);
-                let nearest = if near.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n    nearest: {}", near.join(", "))
-                };
+                let near = nearest_line(&cotl_core::functions_near(name));
                 return Err(Failed::Other(format!(
-                    "cotl: no function is named `{name}`{nearest}"
+                    "cotl: no function is named `{name}`{near}"
                 )));
             }
         },
@@ -2305,10 +2296,8 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
     let sources = sources_of(files).map_err(|failed| match failed {
         Failed::Other(message) if !Path::new(files[0]).exists() => {
             let near = cotl_core::nearest(files[0], DESCRIBED.into_iter());
-            match near.first() {
-                Some(near) => Failed::Other(format!("{message}\n    nearest: {near}")),
-                None => Failed::Other(message),
-            }
+            let near = nearest_line(near.get(..1).unwrap_or_default());
+            Failed::Other(format!("{message}{near}"))
         }
         failed => failed,
     })?;
@@ -2427,10 +2416,8 @@ fn entries(host: &Host, kind: Entry, name: Option<&str>, json: bool) -> Result<E
             )
         } else if cotl_core::function_named(name).is_some() {
             format!("\n    it is a function: `cotl describe function {name}`")
-        } else if near.is_empty() {
-            String::new()
         } else {
-            format!("\n    nearest: {}", near.join(", "))
+            nearest_line(&near)
         };
         return Err(Failed::Other(format!(
             "cotl: the place `{}` has no {what} `{name}`{hint}",

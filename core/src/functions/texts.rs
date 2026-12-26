@@ -111,15 +111,16 @@ pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     work.through_text(text.len())?;
     let whole = text.as_str();
     let piece = |piece: &str| Part::of(piece, whole);
+    let sep = given.may_text(1)?;
     if let Some(most) = given.may_int(2)? {
         if most < LEAST_PARTS {
             return Err(given.fail(FailureCode::OutOfRange, FEW_PARTS));
         }
         let most = usize::try_from(most).unwrap_or(usize::MAX);
-        let sep = given.may_text(1)?.map(Text::as_str);
+        let sep = sep.map(Text::as_str);
         return parts(text, first_parts(whole, sep, most).map(piece), 0, work);
     }
-    let Some(sep) = given.may_text(1)? else {
+    let Some(sep) = sep else {
         return parts(text, whole.split_whitespace().map(piece), 0, work);
     };
     match sep.as_str().as_bytes() {

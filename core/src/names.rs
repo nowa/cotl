@@ -329,13 +329,6 @@ struct Finder<'a> {
     /// the file.
     in_keep: bool,
     in_defer: bool,
-    /// Whether a fact that gives its elements one at a time may be the value that is
-    /// read next: directly after the `in` of a `for` among the steps.
-    stream_here: bool,
-    /// Whether the value that is read next stands beside a comparison.
-    compared_here: bool,
-    /// The `first` in whose `where` the reading is.
-    first: Option<Span>,
     /// The calls `min(a, b)`, which the look at the kinds of values tells of with more
     /// that is known of `a`.
     unbracketed: Vec<Found>,
@@ -389,9 +382,6 @@ impl<'a> Finder<'a> {
             in_function: false,
             in_keep: false,
             in_defer: false,
-            stream_here: false,
-            compared_here: false,
-            first: None,
             unbracketed: Vec::new(),
             unit: None,
             edges: Vec::new(),

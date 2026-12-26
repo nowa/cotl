@@ -2,6 +2,7 @@
 
 use super::arguments::{Slot, Taker, Written, kind};
 use super::only::Of;
+use super::values::Stands;
 use super::{Called, Finder, Local, PUT_OFF, Unit};
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
@@ -63,9 +64,7 @@ impl<'a> Finder<'a> {
                 block,
             } => {
                 // The list and the number of `take` are computed once, before any element.
-                self.stream_here = true;
-                self.value(list);
-                self.stream_here = false;
+                self.value_at(list, Stands::AFTER_IN);
                 if let Some(take) = take {
                     self.value(take);
                 }

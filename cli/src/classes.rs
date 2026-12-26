@@ -10,22 +10,70 @@
 //! lead: once a class has been split by another, only the smaller parts of that other
 //! are looked at again.
 
-/// The things with a way from one to another, each known by its number.
+use std::collections::HashMap;
+
+/// A thing that is put into a class, by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Thing(pub(crate) u32);
+
+/// A class of things, by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Class(pub(crate) u32);
+
+/// By which way a thing comes from another one: two ways are the same where their numbers
+/// are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct By(pub(crate) u32);
+
+impl Thing {
+    pub(crate) const fn at(self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl Class {
+    const fn at(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// The things with a way from one to another.
 pub(crate) struct Classes {
     /// The class of each thing.
-    pub(crate) of: Vec<u32>,
+    pub(crate) of: Vec<Class>,
     /// The things of each class, in no order.
-    members: Vec<Vec<u32>>,
+    members: Vec<Vec<Thing>>,
     /// Where each thing stands among those of its class.
     place: Vec<u32>,
 }
 
 /// The things that have a way into a class, by their own class and by the ways.
 struct Met {
-    class: u32,
+    class: Class,
     /// The part of the ways that are of this thing.
     ways: std::ops::Range<usize>,
-    thing: u32,
+    thing: Thing,
+}
+
+/// The classes by which the others are still to be split, each of them once.
+struct Left {
+    all: Vec<Class>,
+    /// Of each class whether it is among them.
+    has: Vec<bool>,
+}
+
+impl Left {
+    fn put(&mut self, class: Class) {
+        if !std::mem::replace(&mut self.has[class.at()], true) {
+            self.all.push(class);
+        }
+    }
+
+    fn take(&mut self) -> Option<Class> {
+        let class = self.all.pop()?;
+        self.has[class.at()] = false;
+        Some(class)
+    }
 }
 
 impl Classes {
@@ -33,46 +81,43 @@ impl Classes {
     /// left out, by what is said of each alone. `into` has for each thing those that come
     /// from it, each with the number of the way. Two things of one class of `first` come
     /// from as many things by each way.
-    pub(crate) fn new(first: Vec<u32>, into: &[Vec<(u32, u32)>]) -> Self {
-        let count = first.iter().max().map_or(0, |most| *most as usize + 1);
+    pub(crate) fn new(first: Vec<Class>, into: &[Vec<(By, Thing)>]) -> Self {
+        debug_assert!(come_alike(&first, into));
+        let count = first.iter().max().map_or(0, |most| most.at() + 1);
         let mut classes = Self {
             members: vec![Vec::new(); count],
             place: vec![0; first.len()],
             of: first,
         };
         for thing in 0..classes.of.len() {
-            let class = &mut classes.members[classes.of[thing] as usize];
+            let class = &mut classes.members[classes.of[thing].at()];
             classes.place[thing] = class.len() as u32;
-            class.push(thing as u32);
+            class.push(Thing(thing as u32));
         }
-        // The classes by which the others are still to be split.
-        let mut left: Vec<u32> = (0..count as u32).collect();
-        let mut is_left = vec![true; count];
-        while let Some(by) = left.pop() {
-            is_left[by as usize] = false;
-            let mut ways: Vec<(u32, u32)> = classes.members[by as usize]
+        let mut left = Left {
+            all: (0..count as u32).map(Class).collect(),
+            has: vec![true; count],
+        };
+        while let Some(by) = left.take() {
+            let mut ways: Vec<(Thing, By)> = classes.members[by.at()]
                 .iter()
-                .flat_map(|thing| {
-                    into[*thing as usize]
-                        .iter()
-                        .map(|(way, from)| (*from, *way))
-                })
+                .flat_map(|thing| into[thing.at()].iter().map(|(way, from)| (*from, *way)))
                 .collect();
             ways.sort_unstable();
-            classes.split(&ways, &mut left, &mut is_left);
+            classes.split(&ways, &mut left);
         }
         classes
     }
 
     /// Splits each class by the ways of its things into one class: `ways` has them in the
     /// order of the things.
-    fn split(&mut self, ways: &[(u32, u32)], left: &mut Vec<u32>, is_left: &mut Vec<bool>) {
+    fn split(&mut self, ways: &[(Thing, By)], left: &mut Left) {
         let mut met: Vec<Met> = Vec::new();
         for (at, (thing, _)) in ways.iter().enumerate() {
             match met.last_mut() {
                 Some(last) if last.thing == *thing => last.ways.end = at + 1,
                 _ => met.push(Met {
-                    class: self.of[*thing as usize],
+                    class: self.of[thing.at()],
                     ways: at..at + 1,
                     thing: *thing,
                 }),
@@ -88,13 +133,13 @@ impl Classes {
                 .chunk_by(|a, b| numbers(a).eq(numbers(b)))
                 .collect();
             // The things without a way stay, and where there is none, the first part.
-            let rest = self.members[class as usize].len() - of_class.len();
+            let rest = self.members[class.at()].len() - of_class.len();
             let moved = usize::from(rest == 0);
             let mut sizes = vec![(if rest == 0 { parts[0].len() } else { rest }, class)];
             for part in &parts[moved..] {
-                let new = self.members.len() as u32;
+                let new = Class(self.members.len() as u32);
                 self.members.push(Vec::with_capacity(part.len()));
-                is_left.push(false);
+                left.has.push(false);
                 for one in *part {
                     self.move_to(one.thing, new);
                 }
@@ -102,30 +147,42 @@ impl Classes {
             }
             // Where the class was looked at, the largest part says nothing that the class
             // and the other parts do not. Where it still will be, every part is.
-            if !is_left[class as usize] {
+            if !left.has[class.at()] {
                 let largest = (0..sizes.len()).max_by_key(|at| sizes[*at].0);
                 sizes.remove(largest.unwrap_or(0));
             }
             for (_, part) in sizes {
-                if !std::mem::replace(&mut is_left[part as usize], true) {
-                    left.push(part);
-                }
+                left.put(part);
             }
         }
     }
 
-    fn move_to(&mut self, thing: u32, new: u32) {
-        let class = &mut self.members[self.of[thing as usize] as usize];
-        let at = self.place[thing as usize] as usize;
+    fn move_to(&mut self, thing: Thing, new: Class) {
+        let class = &mut self.members[self.of[thing.at()].at()];
+        let at = self.place[thing.at()] as usize;
         class.swap_remove(at);
         if let Some(other) = class.get(at) {
-            self.place[*other as usize] = at as u32;
+            self.place[other.at()] = at as u32;
         }
-        let new_members = &mut self.members[new as usize];
-        self.place[thing as usize] = new_members.len() as u32;
-        self.of[thing as usize] = new;
+        let new_members = &mut self.members[new.at()];
+        self.place[thing.at()] = new_members.len() as u32;
+        self.of[thing.at()] = new;
         new_members.push(thing);
     }
+}
+
+/// Whether the things of each class come from as many things by each way.
+fn come_alike(of: &[Class], into: &[Vec<(By, Thing)>]) -> bool {
+    let mut ways: Vec<Vec<By>> = vec![Vec::new(); of.len()];
+    for (way, thing) in into.iter().flatten() {
+        ways[thing.at()].push(*way);
+    }
+    for ways in &mut ways {
+        ways.sort_unstable();
+    }
+    let mut of_class: HashMap<Class, &[By]> = HashMap::new();
+    let mut all = of.iter().zip(&ways);
+    all.all(|(class, ways)| *of_class.entry(*class).or_insert(ways) == ways.as_slice())
 }
 
 #[cfg(test)]
@@ -172,13 +229,13 @@ mod tests {
         let mut into = vec![Vec::new(); kinds.len()];
         for (thing, ways) in from.iter().enumerate() {
             for (way, to) in ways {
-                into[*to as usize].push((*way, thing as u32));
+                into[*to as usize].push((By(*way), Thing(thing as u32)));
             }
         }
-        let classes = Classes::new(first.clone(), &into);
+        let classes = Classes::new(first.iter().copied().map(Class).collect(), &into);
         for (thing, class) in classes.of.iter().enumerate() {
             let at = classes.place[thing] as usize;
-            assert_eq!(classes.members[*class as usize][at], thing as u32);
+            assert_eq!(classes.members[class.at()][at], Thing(thing as u32));
         }
         let of = numbered(classes.of.iter());
         assert_eq!(
@@ -258,11 +315,14 @@ mod tests {
     fn a_long_chain_takes_no_long_time() {
         // Of a chain each step tells one thing from the rest.
         let count = 200_000_u32;
-        let into: Vec<Vec<(u32, u32)>> = (0..count)
-            .map(|thing| (thing > 0).then(|| (0, thing - 1)).into_iter().collect())
+        let into: Vec<Vec<(By, Thing)>> = (0..count)
+            .map(|thing| {
+                let before = (thing > 0).then(|| (By(0), Thing(thing - 1)));
+                before.into_iter().collect()
+            })
             .collect();
-        let mut first = vec![0; count as usize];
-        first[count as usize - 1] = 1;
+        let mut first = vec![Class(0); count as usize];
+        first[count as usize - 1] = Class(1);
         let classes = Classes::new(first, &into);
         assert_eq!(classes.members.len(), count as usize);
     }

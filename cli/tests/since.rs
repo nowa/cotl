@@ -221,6 +221,29 @@ fn an_answer_of_another_use_is_shown() {
         )
     );
 
+    // Of two uses that are written the same, the first of the one list is held to the first
+    // of the other.
+    let of = |first: &str, second: &str| {
+        format!(
+            "action main() {{\n  proc.read [\"a\"] as a\n  proc.read [\"b\"] as b\n  \
+             proc.read [\"c\"] as c\n  proc.read [\"d\"] as d\n  \
+             file.write a text={first}\n  file.write c text={second}\n}}\n"
+        )
+    };
+    let (_, said) = folder.since(&of("b", "d"), &of("d", "b"));
+    assert_eq!(
+        parts(&said),
+        (
+            vec![
+                "~ it.cotl:6: writes: file.write … text=…; in main; at most 1",
+                "    text from the answer of proc.read (line 5)",
+                "~ it.cotl:7: writes: file.write … text=…; in main; at most 1",
+                "    text from the answer of proc.read (line 3)",
+            ],
+            "0 added, 0 gone, 2 with other answers, 4 the same"
+        )
+    );
+
     // So it is where the two stand on one line.
     let of = |which: &str| {
         format!(
@@ -305,6 +328,25 @@ fn what_makes_an_action_fail_is_compared() {
     let (_, last) = parts(&said);
     assert!(!last.starts_with("0 added, 0 gone, 0 with"), "{said}");
 
+    // A use may be the same, and only what comes of its failure another.
+    let of = |otherwise: &str| {
+        format!("action main() {{\n  proc.run [\"a\"]{otherwise}\n  out.print \"x\"\n}}\n")
+    };
+    let (status, said) = folder.since(&of(" else pass"), &of(""));
+    assert_eq!(
+        (status, parts(&said)),
+        (
+            1,
+            (
+                vec![
+                    "+ it.cotl:1: fails: main",
+                    "    by the answer of proc.run (line 2)",
+                ],
+                "0 added, 0 gone, 0 with other answers, 2 the same"
+            )
+        )
+    );
+
     // A step that computes what may fail is of no use of the list.
     let of = |least: &str| {
         format!("action main(n: int, m: int) {{\n  out.print \"x\"\n  let a = 1 / {least}\n}}\n")
@@ -323,6 +365,30 @@ fn what_makes_an_action_fail_is_compared() {
         )
     );
     assert_eq!(status, 1);
+}
+
+/// A use that is put off as well stands twice in a list, at one place.
+#[test]
+fn two_uses_at_one_place_are_two() {
+    let folder = Folder::new("twice");
+    let of = |first: &str| {
+        format!(
+            "action _stops() {{\n  proc.run [\"a\"]\n}}\naction main() {{{first}\n  _stops\n}}\n"
+        )
+    };
+    let (status, said) = folder.since(&of("\n  defer { _stops }"), &of(""));
+    assert_eq!(status, 1);
+    assert_eq!(
+        parts(&said),
+        (
+            vec![
+                "- it.cotl:2: starts: proc.run [\"a\"]; in main; at most 1; deferred",
+                "+ it.cotl:4: fails: main",
+                "    by the answer of proc.run (line 2)",
+            ],
+            "0 added, 1 gone, 0 with other answers, 1 the same"
+        )
+    );
 }
 
 #[test]

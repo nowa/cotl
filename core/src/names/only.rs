@@ -13,9 +13,9 @@ use std::rc::Rc;
 use super::{Exports, Finder, Unit};
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
-use crate::pack::is_word;
 use crate::span::{Lines, Span};
 use crate::tables::{HashMap, HashSet};
+use crate::token::is_word;
 use crate::tree::Only;
 
 /// How many names a hint lists one by one. Past it, those of one beginning are put

@@ -1,5 +1,7 @@
 //! What `cotl effects` says of where a use comes from (RFC 0017, "Sources of a use").
 
+#[path = "sources/asked.rs"]
+mod asked;
 #[path = "sources/slow.rs"]
 mod slow;
 #[path = "sources/worlds.rs"]
@@ -740,7 +742,35 @@ fn the_parts_of_a_value_are_work() {
     }
 }
 
+/// The most memory, in thousands of bytes, that the list of each slow file asks for in all,
+/// most of which it gives back at once: what it was seen to ask for, and a tenth more. Where
+/// one needs more, the list has a way of working that no bound counts, or its work was
+/// changed on purpose, and then the number here is another.
+const MOST_ASKED: [(&str, u64); 17] = [
+    ("names that two ways leave", 106000),
+    ("a value of all before it", 34900),
+    ("actions that use one another", 101700),
+    ("loops in loops", 421300),
+    ("functions that use two before them", 2800),
+    ("uses that come from two hundred", 119600),
+    ("many uses that many actions reach", 229300),
+    ("steps that are put off", 7100),
+    ("kept values that come from one another", 11400),
+    ("a long chain of defaults that are listed", 12900),
+    ("values of many parts that are used often", 78200),
+    ("values of many parts that two ways leave", 34700),
+    ("values of many parts that a loop sets", 59800),
+    ("values of many parts that a function is given", 116500),
+    ("values of many parts that an action is given", 17900),
+    ("records of many fields", 17400),
+    ("a list for each element of a list", 59000),
+];
+
 /// A bound on the work that a file may ask for: past it every use is of anything.
+///
+/// What is worked out is held in sets, records and lists that are made anew at each step, so
+/// the memory that is asked for grows with the work. It is the same in each run, and on a
+/// machine that does other work beside this one, where a clock is not.
 #[test]
 fn a_file_that_is_written_to_be_slow_is_not() {
     let host = worlds::host();
@@ -750,12 +780,16 @@ fn a_file_that_is_written_to_be_slow_is_not() {
             ..flows::Program::default()
         };
         let loaded = worlds::loaded(&program, &host).expect(name);
-        let begins = std::time::Instant::now();
+        let before = asked::of_this_thread();
         let listed = loaded.listed(&host, "a.cotl").expect("a list");
-        let took = begins.elapsed();
+        let asked = asked::of_this_thread() - before;
         let uses: usize = listed.iter().map(|action| action.uses.len()).sum();
-        println!("{name}: {uses} uses in {took:?}");
-        // The bound is wide, for a machine that does other work beside this.
-        assert!(took.as_secs() < 20, "{name}: {took:?}");
+        println!("{name}: {uses} uses, {asked} bytes asked for");
+        let most = MOST_ASKED.iter().find(|(of, _)| *of == name);
+        let (_, most) = most.expect("each slow file has its number");
+        assert!(
+            asked <= most * 1000,
+            "{name}: {asked}, more than {most} thousand"
+        );
     }
 }

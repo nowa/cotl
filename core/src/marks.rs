@@ -315,18 +315,6 @@ pub fn marks(source: &str, host: &Host) -> Marks {
     }
 }
 
-/// Whether a text is one word, as a name is written: with the letters a to z, digits
-/// and `_`, and no digit first. A word of the language is such a word as well: whether
-/// it may be a name where it stands is the reader's to say.
-pub fn is_word(text: &str) -> bool {
-    let lexed = token::lex(text);
-    let whole = |word: &token::Token| {
-        word.kind == Kind::Word && word.span.start == 0 && word.span.end as usize == text.len()
-    };
-    lexed.findings.is_empty()
-        && matches!(lexed.tokens.as_slice(), [word, end] if whole(word) && end.kind == Kind::End)
-}
-
 /// Whether a word of the vocabulary that no name of the tree covers is a word of the
 /// language where it stands (RFC 0017, "Words that are read by their place").
 ///
@@ -1776,18 +1764,6 @@ mod tests {
         assert!(found.items[2].params.is_empty() && found.items[2].path.is_none());
         // A text of which a part was given up is not whole.
         assert!(!marks("let a = = 1\nlet b = 2\n", &host()).whole);
-    }
-
-    #[test]
-    fn a_word_is_what_a_name_is_written_as() {
-        for word in ["a", "_a", "a_1", "Abc", "if", "f", "re"] {
-            assert!(is_word(word), "{word}");
-        }
-        for other in [
-            "", "1a", "a b", "a.b", "a-b", " a", "a ", "a\n", "é", "f\"x\"", "a#",
-        ] {
-            assert!(!is_word(other), "{other:?}");
-        }
     }
 
     /// Every word of a text without an error has one mark, and no two marks overlap.

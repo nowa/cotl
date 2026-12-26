@@ -2103,3 +2103,22 @@ fn an_object_without_fields_is_any_record_and_no_arguments() {
     assert_eq!(codes("bare {}"), "");
     assert_eq!(codes("bare {any: 1}"), "bad_arguments");
 }
+
+/// The names that the form gives to what has none in the text are those of no list.
+#[test]
+fn what_the_text_gives_no_name_has_none() {
+    let source = "keep k = 1\nlet a = 2\naction go() { notify \"x\" }\n\
+                  on tool.use { notify \"y\" }\nexample a gives 2\n";
+    let host = host("rules");
+    let loaded = crate::load("a.cotl", source, &host, &mut crate::Nothing)
+        .unwrap_or_else(|findings| panic!("{findings:#?}"));
+    assert_eq!(loaded.lets().collect::<Vec<_>>(), ["a"]);
+    assert_eq!(loaded.own_actions().collect::<Vec<_>>(), ["go"]);
+    let made: Vec<&str> = loaded.main().actions.iter().map(|of| &*of.name).collect();
+    assert!(made.len() > 1 && made[0] == "go", "{made:?}");
+    let given = crate::Record::default();
+    for name in made {
+        let tried = loaded.try_named(name, &given, &host, &crate::Ahead(0));
+        assert_eq!(tried.is_some(), name == "go", "{name}");
+    }
+}

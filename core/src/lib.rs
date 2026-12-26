@@ -71,9 +71,9 @@ pub use failure::{Failure, FailureCode, Fallible, NOT_ASKED, Work};
 pub use finding::{Code, Finding, Fixed, Level};
 pub use functions::{FUNCTIONS, Function, KindSet, Param, Takes, function_named, functions_near};
 pub use head::{ActionHead, HeadParam, ParamType};
-pub use host::{HeadRule, Host, UnfitHead, nearest, nearest_within};
+pub use host::{HeadRule, Host, UnfitHead, nearest, nearest_line, nearest_within};
 pub use layout::{LayoutError, laid_out, laid_out_checked};
-pub use marks::{GivenAt, Item, Mark, Marks, MarksError, What, is_word, marks, marks_checked};
+pub use marks::{GivenAt, Item, Mark, Marks, MarksError, What, marks, marks_checked};
 pub use opens::{OpenElement, Outside};
 pub use pack::{
     Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, Pack, Place, Schema,
@@ -92,6 +92,7 @@ pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, Source
 pub use sources::{Way, leave_out};
 pub use span::{Origin, Position};
 pub use time::{Ahead, Zone};
+pub use token::is_word;
 pub use uses::{Files, UseError, Used};
 pub use value::{Duration, Kind, List, Num, Record, RecordIter, Text, Time, Truth, Value};
 
@@ -485,9 +486,9 @@ impl Loaded {
 
     /// The names of the `let`s of the file, in the order of the text.
     pub fn lets(&self) -> impl Iterator<Item = &str> {
-        // After the `let`s stand the values of the examples, whose names have a space.
+        // After the `let`s stand the values of the `keep`s and of the examples.
         let lets = self.main().lets.iter().map(|(name, _)| &**name);
-        lets.filter(|name| !name.contains(' '))
+        lets.filter(|name| form::is_written(name))
     }
 
     /// The public names of the file, in the order of the text: the actions, the functions
@@ -639,10 +640,7 @@ impl Loaded {
     /// file alone, which [`Loaded::actions`] does not have.
     pub fn own_actions(&self) -> impl Iterator<Item = &str> {
         let actions = self.main().actions.iter();
-        // The actions of the rules have names that no text writes, with a space.
-        actions
-            .map(|action| &*action.name)
-            .filter(|name| !name.contains(' '))
+        actions.filter_map(form::Action::own_name)
     }
 
     /// Why the `event_name` in what a trial is given names no event of the rule on that
@@ -984,8 +982,7 @@ impl Loaded {
                 let named = main
                     .actions
                     .iter()
-                    .position(|action| *action.name == *name.as_str());
-                let named = named.filter(|_| !name.as_str().contains(' '));
+                    .position(|action| action.own_name() == Some(name.as_str()));
                 let Some(action) = named else {
                     return Err(format!(
                         "the text has no action `{}` any more",

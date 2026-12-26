@@ -340,8 +340,7 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
     let mut of = Record::default();
     of.set("file".into(), Value::text(&*form.name));
     // The steps of a rule are an action that no text names.
-    let named = !action.name.contains(' ');
-    let name = named.then(|| Value::text(&*action.name));
+    let name = action.own_name().map(Value::text);
     of.set("action".into(), name.unwrap_or(Value::None));
     of.set("names".into(), Value::list(names));
     of.set("open".into(), Value::list(open));
@@ -491,8 +490,7 @@ fn use_of(
         Some(Value::None) => None,
         _ => return Err("`action` is no text".to_owned()),
     };
-    let own = (!action.name.contains(' ')).then_some(&*action.name);
-    if named != own {
+    if named != action.own_name() {
         return Err("the use is no longer of its action".to_owned());
     }
     let open = list(of, "open")?;

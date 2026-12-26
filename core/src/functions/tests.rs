@@ -127,6 +127,9 @@ fn the_functions_of_texts() {
     for max in ["1", "0", "-1"] {
         assert_eq!(gives("split", &[r#""a=b""#, r#""=""#, max]), "out_of_range");
     }
+    // Of two that are wrong the first is told, as of every function.
+    assert_eq!(gives("split", &[r#""a=b""#, "1", "0"]), "wrong_kind");
+    assert_eq!(gives("split", &[r#""a=b""#, "1", r#""2""#]), "wrong_kind");
     for (name, text, part, rest) in [
         ("strip_prefix", "v1.2", "v", "1.2"),
         ("strip_prefix", "vv1", "v", "v1"),

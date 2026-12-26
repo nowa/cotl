@@ -232,6 +232,17 @@ struct Lexer<'a> {
     found: Kept,
 }
 
+/// Whether a text is one word, as a name is written: with the letters a to z, small or
+/// large, digits and `_`, and no digit first. A word of the language is such a word as
+/// well: whether it may be a name where it stands is the reader's to say.
+pub fn is_word(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 impl Lexer<'_> {
     fn peek(&self, ahead: usize) -> u8 {
         self.bytes.get(self.at + ahead).copied().unwrap_or(0)
@@ -1497,5 +1508,26 @@ mod tests {
         // let a = "", let b = 2, the end.
         assert_eq!(lexed.tokens.len(), 9);
         assert!(lexed.tokens[4].first);
+    }
+
+    #[test]
+    fn a_word_is_what_a_name_is_written_as() {
+        // The tokens of the text are that word and the end.
+        let is_lexed = |text: &str| {
+            let lexed = lex(text);
+            let kinds: Vec<Kind> = lexed.tokens.iter().map(|token| token.kind).collect();
+            let is_whole = |word: &Token| word.span.of(text) == text;
+            lexed.findings.is_empty()
+                && kinds == [Kind::Word, Kind::End]
+                && lexed.tokens.first().is_some_and(is_whole)
+        };
+        for word in ["a", "_a", "a_1", "Abc", "if", "f", "re"] {
+            assert!(is_word(word) && is_lexed(word), "{word}");
+        }
+        for other in [
+            "", "1a", "a b", "a.b", "a-b", " a", "a ", "a\n", "é", "f\"x\"", "a#",
+        ] {
+            assert!(!is_word(other) && !is_lexed(other), "{other:?}");
+        }
     }
 }
