@@ -77,7 +77,7 @@ release.cotl:7: script.fail "there are changes that are not committed"
 release.cotl:7: failed: there are changes that are not committed
 ```
 
-退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作或某一条规则时，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
+退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
 
 ## 在持续集成中使用
 

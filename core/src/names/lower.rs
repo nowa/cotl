@@ -342,7 +342,7 @@ impl<'a> Lower<'a> {
     fn function(&mut self, function: &'a tree::Function, span: Span) {
         let params = self.params(&function.params, false);
         self.finder.slots = 0;
-        self.finder.open_params(&function.params);
+        self.finder.open_params(&function.params, false);
         let body = match &function.body {
             FunctionBody::Value(body) => Body::Value(self.body(body, span)),
             FunctionBody::Steps(block) => Body::Steps(self.block(block)),
@@ -363,7 +363,7 @@ impl<'a> Lower<'a> {
         let params = self.params(&action.params, true);
         self.finder.slots = 0;
         self.finder.named.clear();
-        self.finder.open_params(&action.params);
+        self.finder.open_params(&action.params, true);
         let block = self.block(&action.block);
         self.finder.close();
         let names = self.names(None);

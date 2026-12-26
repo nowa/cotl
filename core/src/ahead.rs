@@ -19,7 +19,9 @@ use crate::finding::{Code, Found, Kept};
 use crate::flow::{Domain, Flow, Var, Write};
 use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
 use crate::form::{Step, Tries};
-use crate::functions::{BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, hint_of};
+use crate::functions::{
+    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, hint_of, takes_one_list, without_brackets,
+};
 use crate::host::{Host, Mounted};
 use crate::names::taken;
 use crate::pack::{Action, Fact, Kinds, Schema};
@@ -623,11 +625,13 @@ fn written_text(form: &Form, at: At) -> Option<&str> {
 /// Works out the kinds of a file that has no other error, and tells of each use that
 /// cannot go well. `earlier` is what the files that it uses give, by the numbers of
 /// their forms, which `forms` has. What the file itself gives comes with the findings.
+/// `source` is the text of the file, of which a fix is made.
 pub(crate) fn look<'h>(
     form: &Form,
     host: &'h Host,
     forms: &[Form],
     earlier: &[Gives<'h>],
+    source: &str,
     found: Vec<Found>,
 ) -> (Vec<Found>, Gives<'h>) {
     let fact = |name: &str| match host.fact(name) {
@@ -656,6 +660,7 @@ pub(crate) fn look<'h>(
         of: &of,
         form,
         forms,
+        source,
         first: OnceCell::new(),
         once: OnceCell::new(),
         unfit: HashMap::default(),
@@ -693,7 +698,7 @@ pub(crate) struct GivenKinds {
 pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
     let mut gives: Vec<Gives<'_>> = Vec::with_capacity(forms.len());
     for (at, form) in forms.iter().enumerate() {
-        let (_, own) = look(form, host, &forms[..at], &gives, Vec::new());
+        let (_, own) = look(form, host, &forms[..at], &gives, "", Vec::new());
         gives.push(own);
     }
     let own = gives.pop().unwrap_or_default();
@@ -733,6 +738,7 @@ struct Look<'l, 'h, 'e> {
     of: &'l [Said<'h>],
     form: &'l Form,
     forms: &'l [Form],
+    source: &'l str,
     /// The first writing of each name that says a kind, by the name: made for the first
     /// finding that asks for one.
     first: OnceCell<HashMap<Var, u32>>,
@@ -793,12 +799,16 @@ impl<'h> Look<'_, 'h, '_> {
     }
 
     fn tell(&mut self, code: Code, span: Span, message: String, hint: Option<String>) {
-        if self.told.insert((span, message.clone())) {
-            let found = Found::error(code, span, message);
-            self.found.keep(match hint {
-                Some(hint) => found.hint(hint),
-                None => found,
-            });
+        let found = Found::error(code, span, message);
+        self.tell_once(match hint {
+            Some(hint) => found.hint(hint),
+            None => found,
+        });
+    }
+
+    fn tell_once(&mut self, found: Found) {
+        if self.told.insert((found.span, found.message.clone())) {
+            self.found.keep(found);
         }
     }
 
@@ -1166,6 +1176,9 @@ impl<'h> Look<'_, 'h, '_> {
             }
             Node::Call { function, args, .. } => {
                 let function = &FUNCTIONS[*function as usize];
+                if self.without_brackets(function, args) {
+                    return;
+                }
                 self.with_more(function, args);
                 if let (Some(list), Some((takes, what))) = (args.first(), elements_of(function)) {
                     self.elements(*list, takes, what, None);
@@ -1219,6 +1232,33 @@ impl<'h> Look<'_, 'h, '_> {
             | Node::Let { .. }
             | Node::Unbuilt(_) => {}
         }
+    }
+
+    /// `min(a, b)`, whose second argument is a `by` that no value of its kind can be, or
+    /// whose first is no list: the brackets of a list are what is missing.
+    fn without_brackets(&mut self, function: &Function, args: &[At]) -> bool {
+        let (&[list, by], true) = (args, takes_one_list(function.name)) else {
+            return false;
+        };
+        let (first, second) = (self.span(list), self.span(by));
+        let between = self.source.get(first.end as usize..second.start as usize);
+        if between.is_none_or(|between| between.trim() != ",") {
+            return false;
+        }
+        let no_list = !self.may(list, LIST);
+        if !no_list && self.may(by, function.params[1].kinds) {
+            return false;
+        }
+        let span = first.to(second);
+        let (message, hint) = without_brackets(function.name);
+        // A list in the place of the first value is no value beside the second one.
+        let found = Found::error(Code::BadArguments, span, message).hint(hint);
+        self.tell_once(if no_list {
+            found.fix(format!("[{}]", span.of(self.source)))
+        } else {
+            found
+        });
+        true
     }
 
     /// The value that `text` and `int` are given with a `base`, and `text` with `digits`

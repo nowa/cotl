@@ -44,7 +44,7 @@ A pattern is not a value. It stands only on the right of `matches` and as an arg
 
 ## Facts
 
-- **A fact** has the type that its pack gives it, and is read from the host when the value is computed. A fact whose type does not take `none` always has a value, and `??` after it is a warning, `never_none`, whose fix is `or`.
+- **A fact** has the type that its pack gives it, and is read from the host when the value is computed. A fact whose type does not take `none` always has a value, and `??` after it is a warning, `never_none`, whose fix is `or`. A value that is written and a parameter whose type does not take `none` always have one too, and `??` after them is the same warning. `??` is read before a comparison, so `first x in xs where x > 0 ?? 0` has its `??` after the `0`, and fails where no element fits: there the fix puts round brackets round the `first`.
 - **A fact with arguments** is written as a function is: `env("HOME")`.
 
 ## Functions of a file

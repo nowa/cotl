@@ -4,20 +4,42 @@ use super::arguments::{Slot, Taker, Written, kind, signature};
 use super::only::Of;
 use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::finding::{Code, Found};
-use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
+use crate::functions::{self, FUNCTIONS, LONGEST_NAME, function_named};
 use crate::host::{Mounted, nearest, nearest_within};
 use crate::pack::{Answer, Kinds, is_word};
 use crate::parse::NEVER;
 use crate::pattern::Pattern;
 use crate::span::Span;
-use crate::tree::{Argument, Body, Compare, Given, Key, Name, Place, TextPart, Value, ValueKind};
+use crate::tree::{
+    Argument, Body, Compare, Given, Key, Name, Place, Quantity, TextPart, Value, ValueKind,
+};
 
 /// The hint where the name of a function stands as a value.
 const NO_VALUE: &str = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
 
+/// The most bytes of a written value that a finding shows as it is written.
+const SHOWN: usize = 40;
+
+/// Whether a value stands in the text as it is.
+const fn is_literal(value: &Value) -> bool {
+    match &value.kind {
+        ValueKind::Negative(inside) => matches!(
+            inside.kind,
+            ValueKind::Int(_) | ValueKind::Num(_) | ValueKind::Duration(..)
+        ),
+        ValueKind::Bool(_)
+        | ValueKind::Int(_)
+        | ValueKind::Num(_)
+        | ValueKind::Duration(..)
+        | ValueKind::Text { .. } => true,
+        _ => false,
+    }
+}
+
 impl<'a> Finder<'a> {
     pub(super) fn value(&mut self, value: &'a Value) {
         let stream_here = std::mem::take(&mut self.stream_here);
+        let compared = std::mem::take(&mut self.compared_here);
         if self.full() {
             return;
         }
@@ -50,10 +72,11 @@ impl<'a> Finder<'a> {
                 }
             }
             ValueKind::Default(values) => {
+                let whole = value.span;
                 for (at, value) in values.iter().enumerate() {
                     self.value(value);
                     if let Some(after) = values.get(at + 1) {
-                        self.never_none(value, after);
+                        self.never_none(whole, value, after, compared);
                     }
                 }
             }
@@ -85,7 +108,13 @@ impl<'a> Finder<'a> {
                 self.value(&search.list);
                 self.open_with(&search.name, Local::Element);
                 if let Some(filter) = &search.filter {
+                    // What stands in the `where` of another quantity gives no element.
+                    let before = self.first;
+                    if search.quantity == Quantity::First {
+                        self.first = Some(value.span);
+                    }
                     self.value(filter);
+                    self.first = before;
                 }
                 self.close();
             }
@@ -112,11 +141,15 @@ impl<'a> Finder<'a> {
                 compare,
                 right,
             } => {
+                self.compared_here = true;
                 self.value(left);
                 // A pattern is written where it is used, and is no value of its own.
                 match (&right.kind, compare) {
                     (ValueKind::Pattern(text), Compare::Matches) => self.pattern(text, right.span),
-                    _ => self.value(right),
+                    _ => {
+                        self.compared_here = true;
+                        self.value(right);
+                    }
                 }
             }
             ValueKind::If { arms, otherwise } => {
@@ -190,11 +223,37 @@ impl<'a> Finder<'a> {
         self.report(found);
     }
 
-    /// `??` after a fact that always has a value.
-    fn never_none(&mut self, value: &'a Value, after: &'a Value) {
-        let ValueKind::Name(name) = &value.kind else {
-            return;
+    /// `??` after what always has a value: a value that is written, a parameter whose
+    /// type does not take `none`, and a fact of the place. `whole` is the value with its
+    /// `??`, and `compared` whether that stands beside a comparison.
+    fn never_none(&mut self, whole: Span, value: &'a Value, after: &'a Value, compared: bool) {
+        let name = match &value.kind {
+            ValueKind::Name(name) => name,
+            _ if is_literal(value) => {
+                let written = value.span.of(self.source);
+                let shown = if written.len() <= SHOWN && !written.contains(['\n', '`']) {
+                    format!("`{written}`")
+                } else {
+                    "a value that is written".to_owned()
+                };
+                let hint = "`??` stands after what may be `none`, or may not be there";
+                return self.never_taken(whole, (value, after), &shown, compared, hint);
+            }
+            _ => return,
         };
+        if let [word] = name.words.as_slice()
+            && let Some(Local::Param { always }) = self.local(&word.text)
+        {
+            if always {
+                let shown = format!("`{}`", word.text);
+                let hint = format!(
+                    "a parameter that may be `none` has it after its `=`, as `{}: TYPE = none`",
+                    word.text
+                );
+                self.never_taken(whole, (value, after), &shown, compared, &hint);
+            }
+            return;
+        }
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
         let Lookup::Fact {
             fact,
@@ -211,18 +270,62 @@ impl<'a> Finder<'a> {
         {
             return;
         }
+        let shown = format!("the fact `{fact_name}`");
+        let hint = "`or` takes the value after it when the one before it does not hold, as an empty text does not";
+        // Beside a comparison `or` would take the comparison before it.
+        if compared || self.ends_a_first(whole).is_some() {
+            return self.never_taken(whole, (value, after), &shown, compared, hint);
+        }
         let Some(mark) = self.mark_between(value.span, after.span, "??") else {
             return;
         };
-        let message = format!(
-            "the fact `{fact_name}` always has a value, so what stands after `??` is never taken"
-        );
-        let hint = "`or` takes the value after it when the one before it does not hold, as an empty text does not";
+        let message = never_taken(&shown);
         self.report(
             Found::warning(Code::NeverNone, mark, message)
                 .hint(hint)
                 .fix("or"),
         );
+    }
+
+    /// The `first` whose `where` ends with a value.
+    fn ends_a_first(&self, value: Span) -> Option<Span> {
+        self.first.filter(|first| first.end == value.end)
+    }
+
+    /// The warning on a `??` between two values, of which the first, `shown`, always has
+    /// a value. `x > 0 ?? 1` is `x > (0 ?? 1)`, so beside a comparison the brackets are
+    /// what is missing, and in the `where` of a `first` they belong round the `first`.
+    fn never_taken(
+        &mut self,
+        whole: Span,
+        (value, after): (&Value, &Value),
+        shown: &str,
+        compared: bool,
+        hint: &str,
+    ) {
+        let message = never_taken(shown);
+        // Where the `first` ends with this value, its brackets end before the `??`.
+        if let Some(first) = self.ends_a_first(whole) {
+            let until = Span::new(first.start as usize, value.span.end as usize);
+            let rest = Span::new(value.span.end as usize, first.end as usize);
+            let fix = format!("({}){}", until.of(self.source), rest.of(self.source));
+            let hint = "`??` belongs to what stands right before it. With round brackets round the `first`, the value after `??` is taken where no element fits";
+            self.report(
+                Found::warning(Code::NeverNone, first, message)
+                    .hint(hint)
+                    .fix(fix),
+            );
+            return;
+        }
+        let Some(mark) = self.mark_between(value.span, after.span, "??") else {
+            return;
+        };
+        let hint = if compared {
+            "`??` is read before a comparison, so `a > 0 ?? 1` is `a > (0 ?? 1)`: round brackets go round what may be `none` and its `??`"
+        } else {
+            hint
+        };
+        self.report(Found::warning(Code::NeverNone, mark, message).hint(hint));
     }
 
     /// Where a mark stands between two values, with the comments between them passed over.
@@ -466,6 +569,11 @@ impl<'a> Finder<'a> {
             }
             Called::OfUsed => self.used_function(name, arguments, span),
             Called::OfLanguage(function) => {
+                if functions::takes_one_list(function.name)
+                    && self.without_brackets(function.name, arguments)
+                {
+                    return;
+                }
                 let callee = self.callee(kind::OF_LANGUAGE, function, || {
                     function.params.iter().map(Slot::of_function).collect()
                 });
@@ -870,4 +978,9 @@ pub(crate) fn taken(kinds: Kinds) -> String {
         add("none");
     }
     listed(&words, "or")
+}
+
+/// What the warning `never_none` says of a value.
+fn never_taken(shown: &str) -> String {
+    format!("{shown} always has a value, so what stands after `??` is never taken")
 }

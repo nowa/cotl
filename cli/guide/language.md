@@ -555,6 +555,7 @@ n += 1               set n += 1
 n -= 1               set n = n - 1
 name()               name               # a fact or an action without arguments has no brackets
 t.split(",")         split(t, ",")
+min(a, b)            min([a, b])
 0 <= x < 10          0 <= x and x < 10
 {[k]: v}             {(k): v}
 [x for x in xs if c] [x for x in xs where c]

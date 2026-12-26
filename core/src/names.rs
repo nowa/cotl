@@ -194,8 +194,9 @@ enum Local {
     Let,
     /// By `as` after a call: `set` may change it.
     As,
-    /// A parameter of the head.
-    Param,
+    /// A parameter of the head. `always` where its type does not take `none`: it has a
+    /// value then in every use.
+    Param { always: bool },
     /// The element of a `for`, of a search, of what is built of a list or of a function
     /// that is given, and a `let` at the head of a value.
     Element,
@@ -297,6 +298,10 @@ struct Finder<'a> {
     /// Whether a fact that gives its elements one at a time may be the value that is
     /// read next: directly after the `in` of a `for` among the steps.
     stream_here: bool,
+    /// Whether the value that is read next stands beside a comparison.
+    compared_here: bool,
+    /// The `first` in whose `where` the reading is.
+    first: Option<Span>,
     unit: Option<Unit<'a>>,
     /// Who reaches whom.
     edges: Vec<(Unit<'a>, Unit<'a>)>,
@@ -347,6 +352,8 @@ impl<'a> Finder<'a> {
             in_keep: false,
             in_defer: false,
             stream_here: false,
+            compared_here: false,
+            first: None,
             unit: None,
             edges: Vec::new(),
             units: Vec::new(),
@@ -478,10 +485,14 @@ impl<'a> Finder<'a> {
     }
 
     /// Opens a block of names with the parameters of a head in it.
-    fn open_params(&mut self, params: &'a [crate::tree::Param]) {
+    fn open_params(&mut self, params: &'a [crate::tree::Param], of_action: bool) {
         self.open();
         for param in params {
-            self.declare(&param.name, Local::Param);
+            // A parameter of an action that names no type is a text.
+            let typed = of_action || param.kind.is_some();
+            let none = matches!(&param.default, Some(value) if value.kind == ValueKind::None);
+            let always = typed && !none;
+            self.declare(&param.name, Local::Param { always });
         }
     }
 
@@ -751,7 +762,7 @@ impl<'a> Finder<'a> {
         let what = format!("`{}`", function.name.text);
         self.unit = Some(Unit::Function(&function.name.text));
         self.defaults(&what, &function.params, false);
-        self.open_params(&function.params);
+        self.open_params(&function.params, false);
         match &function.body {
             FunctionBody::Value(body) => self.body(body),
             FunctionBody::Steps(block) => {
@@ -770,7 +781,7 @@ impl<'a> Finder<'a> {
         let what = format!("`{}`", action.name.text);
         self.unit = Some(Unit::Action(&action.name.text));
         self.defaults(&what, &action.params, true);
-        self.open_params(&action.params);
+        self.open_params(&action.params, true);
         self.block(&action.block);
         self.close();
         self.unit = None;
@@ -790,7 +801,8 @@ impl<'a> Finder<'a> {
             );
             let found = Found::error(Code::NotHere, head, message);
             let mut triggers = rule.triggers.iter();
-            let hint = triggers.find_map(|trigger| host.left_out(&trigger.name.text()));
+            let hint =
+                triggers.find_map(|trigger| host.left_out_of_a_program(&trigger.name.text()));
             self.report(match hint {
                 Some(hint) => found.hint(hint),
                 None => found,

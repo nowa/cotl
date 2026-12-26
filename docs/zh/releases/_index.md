@@ -7,6 +7,17 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.43
+
+2026 年 12 月 26 日。
+
+### 工具新增
+
+- **`cotl try FILE:ACTION` 可以按名称推演动作，** 以 `_` 开头的私有动作也可以。行号会随上方的编辑变动，名称不会。`FILE:LINE` 仍然可用；规则没有名称，只能用行号。
+- **`cotl check` 会对永远不会生效的 `??` 给出 `never_none` 警告，** 范围包括字面量和必定有值的形参。`first x in xs where x > 0 ?? 0` 会读作 `x > (0 ?? 0)`，没有匹配的元素时仍会失败。警告附带的改法是 `(first x in xs where x > 0) ?? 0`。
+- **`min(a, b)` 由两条错误合为一条，** 改法是 `min([a, b])`。
+- **名称未挂载时，提示会写明它属于哪个能力包。** `file.is_dir` 属于 `files` 包，只挂载 `file` 包的环境没有它。
+
 ## 0.1.0-alpha.42
 
 2026 年 12 月 26 日。

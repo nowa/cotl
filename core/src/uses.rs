@@ -244,7 +244,8 @@ impl<'h, 'f> Reader<'h, 'f> {
             let mut gives = Gives::default();
             if used.iter().all(read) {
                 let told;
-                (told, gives) = ahead::look(&made, self.host, &self.forms, &self.gives, found);
+                (told, gives) =
+                    ahead::look(&made, self.host, &self.forms, &self.gives, source, found);
                 found = told;
             }
             if self.any_kinds {

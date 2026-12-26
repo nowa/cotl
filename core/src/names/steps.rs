@@ -179,7 +179,7 @@ impl<'a> Finder<'a> {
         };
         match self.local(word) {
             Some(Local::Let | Local::As) => return,
-            Some(Local::Param) => return self.report(refuse("a parameter")),
+            Some(Local::Param { .. }) => return self.report(refuse("a parameter")),
             Some(Local::Element) => return self.report(refuse("the element of a `for`")),
             None => {}
         }
@@ -312,7 +312,7 @@ impl<'a> Finder<'a> {
                         "the place `{}` does not mount the action `{text}`",
                         self.place()
                     );
-                    self.report(Found::error(Code::NotHere, at, message));
+                    self.not_mounted(&text, at, message);
                     self.unchecked_call(&written);
                 }
                 Mounted::Nothing => {

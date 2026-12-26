@@ -18,7 +18,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `abs(x)`、`pow(x, power)` | `abs` 返回数值或时长的绝对值；`pow` 返回 `x` 的 `power` 次幂，`power` 必须是 `int`。`int` 的非负整数次幂仍是 `int`。`num` 的幂是 `num`，按平方求幂法逐步相乘：`power` 的最低位之上每有一位，就把 `x` 再平方一次，然后从最低位起，把对应位为 1 的各个平方依次相乘，每次乘积都按 `num` 舍入。这样所有宿主算出的 `num` 逐位相同，而系统数学库（libm）的幂函数不保证这一点。求负数次幂时，底数（包括 `int`）先转为 `num`，结果等于 1 除以对应的正数次幂：`pow(2, -1)` 得 `0.5`。如果该正数次幂超出 `num` 的范围，就把指数拆成两半（前一半向下取整），用 1 依次除以这两个幂：`pow(2, -1074)` 得到大于 0 的最小 `num`，`pow(10, -400)` 得 `0.0`。 |
 | `bit.and(x, with)`、`bit.or(x, with)`、`bit.xor(x, with)`、`bit.not(x)` | 对 `int` 的 64 个二进制位做按位与、或、异或和取反。负数的最高位为 1，因此 `bit.not(0)` 得 `-1`。 |
 | `bit.left(x, places)`、`bit.right(x, places)` | 将 `int` 的二进制位左移或右移 `places` 位，见表后的说明。 |
-| `min(list, by?)`、`max(list, by?)`、`sum(list)` | 求最小值、最大值与总和。`min` 与 `max` 除数值外还支持字符串、时长与时刻，传入空列表时报错失败；指定 `by`（字段名字符串或 `by=x => VALUE`）时返回比较键最小或最大的原元素（并列时取最靠前者）。空列表的 `sum` 返回 `0`。 |
+| `min(list, by?)`、`max(list, by?)`、`sum(list)` | 求最小值、最大值与总和。`min` 与 `max` 除数值外还支持字符串、时长与时刻，传入空列表时报错失败；指定 `by`（字段名字符串或 `by=x => VALUE`）时返回比较键最小或最大的原元素（并列时取最靠前者）。`min(a, b)` 是错误，提示改写为 `min([a, b])`。空列表的 `sum` 返回 `0`。 |
 | `sort(list, by?, down?)`、`reverse(list)`、`unique(list, by?)`、`flat(list)` | 列表变换：`sort` 按元素自身、`by` 指定的字段路径（如 `"user.id"`）或 `by=x => VALUE` 计算的键值排序（`down=true` 为降序），键值相等的元素保持原有先后顺序，降序时也一样；`reverse` 反转列表；`unique` 去重并保留首次出现顺序（指定 `by` 时按对应字段或映射值去重）；`flat` 将嵌套子列表展开一层。 |
 | `range(to)`、`range(from, to, step?)` | 生成半开区间 `[0, to)` 或 `[from, to)` 内的整数序列（不含终点 `to`）。没有给出 `to` 时，给出的那个数就是终点，序列从 0 开始，指定步长时也一样：`range(6, step=2)` 得 `[0, 2, 4]`。 |
 | `keys(r)`、`values(r)`、`entries(r)`、`merge(r, with)` | 记录操作：按字段声明顺序返回键名列表、字段值列表或 `{key, value}` 列表；`merge` 合并两个记录，同名字段以 `with` 中的为准，例如 `merge(defaults, with=given)`。 |

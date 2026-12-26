@@ -136,8 +136,9 @@ them is another, and 2 where they could not be compared.",
     (
         "try",
         "cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME] [--event JSON]
-         [--assume NAME=VALUE]… FILE:LINE",
-        "try works out the rule or the action that stands on a line of a file and does nothing:
+         [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION",
+        "try works out the rule or the action that stands on a line of a file, or the action
+of that name, and does nothing:
 it prints each call that would be made, and what the run would give. An
 --assume gives an argument, a fact, or what an action gives, by its name, as a value
 that is written as a file writes one, a text in quotes; it is given once for a name.
@@ -1796,9 +1797,15 @@ fn too_long() -> String {
     )
 }
 
+/// What `cotl try` works out: what stands on a line, or the action of a name.
+enum Which {
+    Line(u32),
+    Action(String),
+}
+
 /// `cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME] [--event JSON]
-/// [--assume NAME=VALUE]… FILE:LINE`: works the rule or the action on that line out
-/// with what is assumed, and uses nothing.
+/// [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION`: works the rule or the action on that
+/// line, or the action of that name, out with what is assumed, and uses nothing.
 fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
     let mut target = None;
@@ -1832,15 +1839,27 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             }
             Word::Input => return Err(words.no_input()),
             Word::Plain(word) if target.is_none() => target = Some(word),
-            Word::Plain(_) => return Err(words.wrong("one FILE:LINE at a time")),
+            Word::Plain(_) => {
+                return Err(words.wrong("one FILE:LINE or FILE:ACTION at a time"));
+            }
         }
     }
-    let line_of = |target: &str| {
-        let (file, line) = target.rsplit_once(':')?;
-        Some((file.to_owned(), line.parse::<u32>().ok()?))
+    // No name of an action begins with a digit, so a line and a name are apart.
+    let which_of = |target: &str| {
+        let (file, which) = target.rsplit_once(':')?;
+        let begins = |first: char| first.is_ascii_alphabetic() || first == '_';
+        let goes_on = |one: char| one.is_ascii_alphanumeric() || one == '_';
+        let which = if which.starts_with(begins) && which.chars().all(goes_on) {
+            Which::Action(which.to_owned())
+        } else {
+            Which::Line(which.parse().ok()?)
+        };
+        Some((file.to_owned(), which))
     };
-    let Some((file, line)) = target.and_then(line_of) else {
-        return Err(words.wrong("takes FILE:LINE, the line of a rule or of an action"));
+    let Some((file, which)) = target.and_then(which_of) else {
+        return Err(words.wrong(
+            "takes FILE:LINE, the line of a rule or of an action, or FILE:ACTION, the name of one",
+        ));
     };
     let json = reading.json.get();
     let source = text_of(&file)?;
@@ -1878,14 +1897,30 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             return Ok(ExitCode::from(out.status(USE)));
         }
     };
-    if let Some(message) = loaded.no_event_on(line, &given) {
-        return Err(words.wrong(message));
-    }
-    let Some(tried) = loaded.try_action(line, &given, &source, &host, &Ahead(0)) else {
-        return Err(Failed::Other(format!(
-            "cotl try: no rule and no action stands on line {line} of {file}"
-        )));
+    let tried = match &which {
+        Which::Line(line) => {
+            if let Some(message) = loaded.no_event_on(*line, &given) {
+                return Err(words.wrong(message));
+            }
+            let tried = loaded.try_action(*line, &given, &source, &host, &Ahead(0));
+            tried.ok_or_else(|| {
+                format!("cotl try: no rule and no action stands on line {line} of {file}")
+            })
+        }
+        Which::Action(name) => {
+            let tried = loaded.try_named(name, &given, &host, &Ahead(0));
+            tried.ok_or_else(|| {
+                let near = cotl_core::nearest(name, loaded.own_actions());
+                let near = if near.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n    nearest: {}", near.join(", "))
+                };
+                format!("cotl try: no action of {file} is named `{name}`{near}")
+            })
+        }
     };
+    let tried = tried.map_err(Failed::Other)?;
     // The script by the name that the person wrote, and a file that it uses by its
     // whole path.
     let told = |name: &str| {

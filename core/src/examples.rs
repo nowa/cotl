@@ -411,9 +411,27 @@ pub(crate) fn try_action(
         .actions
         .iter()
         .position(|action| !action.name.contains(' ') && stands(action.span))?;
+    Some(tried(loaded, at, given, host, zone))
+}
+
+/// Works out the action of the file that has a name.
+pub(crate) fn try_named(
+    loaded: &Loaded,
+    name: &str,
+    given: &Record,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Option<Tried> {
+    let mut actions = loaded.main().actions.iter();
+    let at = actions.position(|action| *action.name == *name && !name.contains(' '))?;
+    Some(tried(loaded, at, given, host, zone))
+}
+
+/// What came of the action with this number.
+fn tried(loaded: &Loaded, at: usize, given: &Record, host: &Host, zone: &dyn Zone) -> Tried {
     let outcome = work_out(loaded, at as u32, given, host, zone);
-    Some(Tried {
-        action: form.actions[at].name.to_string(),
+    Tried {
+        action: loaded.main().actions[at].name.to_string(),
         set_off: None,
         condition: None,
         held: None,
@@ -421,7 +439,7 @@ pub(crate) fn try_action(
         calls: outcome.used,
         kept: outcome.kept,
         ended: outcome.ended,
-    })
+    }
 }
 
 /// Whether what a run gave is what an example says: a record need hold only the
