@@ -1555,6 +1555,11 @@ impl<'a> Lower<'a> {
                 Node::Call { function, args, by }
             }
         };
-        self.form.node(node, span)
+        let at = self.form.node(node, span);
+        let is_unnamed = arguments.iter().all(|argument| argument.name.is_none());
+        if function.of_one_list.is_some() && arguments.len() > 1 && is_unnamed {
+            self.form.unnamed.push(at);
+        }
+        at
     }
 }

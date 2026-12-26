@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
-    Time, UseApart, UseError, Used, Value, Waiting, Zone, load, ops,
+    Time, UseApart, UseError, Used, Value, Waiting, Zone, load, nearest_line, ops,
 };
 use cotl_std::Standard;
 
@@ -163,9 +163,7 @@ fn with_the_rest(mut text: String, finding: &Finding) -> String {
     if let Some(hint) = &finding.hint {
         let _ = write!(text, "\n    hint: {hint}");
     }
-    if !finding.nearest.is_empty() {
-        let _ = write!(text, "\n    nearest: {}", finding.nearest.join(", "));
-    }
+    text.push_str(&nearest_line(&finding.nearest));
     match finding.fix.as_deref() {
         Some("") => text.push_str("\n    fix: take it away"),
         Some("\n") => text.push_str("\n    fix: a line feed"),

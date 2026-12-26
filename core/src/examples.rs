@@ -406,11 +406,10 @@ pub(crate) fn try_action(
             ended: outcome.ended,
         });
     }
-    // The actions of the rules have names that no text writes, with a space.
     let at = form
         .actions
         .iter()
-        .position(|action| !action.name.contains(' ') && stands(action.span))?;
+        .position(|action| action.own_name().is_some() && stands(action.span))?;
     Some(tried(loaded, at, given, host, zone))
 }
 
@@ -423,7 +422,7 @@ pub(crate) fn try_named(
     zone: &dyn Zone,
 ) -> Option<Tried> {
     let mut actions = loaded.main().actions.iter();
-    let at = actions.position(|action| *action.name == *name && !name.contains(' '))?;
+    let at = actions.position(|action| action.own_name() == Some(name))?;
     Some(tried(loaded, at, given, host, zone))
 }
 

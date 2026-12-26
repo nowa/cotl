@@ -4,12 +4,13 @@ use super::arguments::{Slot, Taker, Written, kind, signature};
 use super::only::Of;
 use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::finding::{Code, Found};
-use crate::functions::{self, FUNCTIONS, LONGEST_NAME, function_named};
+use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
 use crate::host::{Mounted, nearest, nearest_within};
-use crate::pack::{Answer, Kinds, is_word};
+use crate::pack::{Answer, Kinds};
 use crate::parse::NEVER;
 use crate::pattern::Pattern;
 use crate::span::Span;
+use crate::token::is_word;
 use crate::tree::{
     Argument, Body, Compare, Given, Key, Name, Place, Quantity, TextPart, Value, ValueKind,
 };
@@ -39,6 +40,26 @@ const fn is_literal(value: &Value) -> bool {
     }
 }
 
+/// Where a value stands, as far as what is said of it depends on that.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Stands {
+    /// Directly after the `in` of a `for` among the steps, where a fact that gives its
+    /// elements one at a time may be.
+    after_in: bool,
+    /// Beside a comparison.
+    compared: bool,
+    /// In the `where` of this `first`, however deep.
+    first: Option<Span>,
+}
+
+impl Stands {
+    pub(super) const AFTER_IN: Self = Self {
+        after_in: true,
+        compared: false,
+        first: None,
+    };
+}
+
 /// What takes a value with a `??` that has no round brackets of its own.
 #[derive(Clone, Copy, Debug)]
 struct Beside {
@@ -50,11 +71,20 @@ struct Beside {
 
 impl<'a> Finder<'a> {
     pub(super) fn value(&mut self, value: &'a Value) {
-        let stream_here = std::mem::take(&mut self.stream_here);
-        let compared = std::mem::take(&mut self.compared_here);
+        self.value_at(value, Stands::default());
+    }
+
+    /// Reads a value that stands in a place of which more is known.
+    pub(super) fn value_at(&mut self, value: &'a Value, stands: Stands) {
         if self.full() {
             return;
         }
+        // What stands in the value is in the same `first`, and is no more beside what the
+        // value is beside.
+        let inside = Stands {
+            first: stands.first,
+            ..Stands::default()
+        };
         match &value.kind {
             ValueKind::None
             | ValueKind::Bool(_)
@@ -75,26 +105,25 @@ impl<'a> Finder<'a> {
                 let hint = "`let NAME = re\"…\"` among the items of the file gives a pattern a name, which stands where the pattern may";
                 self.report(Found::syntax(value.span, message).hint(hint));
             }
-            ValueKind::Name(name) => self.name(name, stream_here),
+            ValueKind::Name(name) => self.name(name, stands.after_in),
             ValueKind::Call { name, arguments } => {
-                self.call(name, arguments, value.span, stream_here)
+                self.call(name, arguments, value.span, stands.after_in)
             }
             ValueKind::List(values) | ValueKind::And(values) | ValueKind::Or(values) => {
                 for value in values {
-                    self.value(value);
+                    self.value_at(value, inside);
                 }
             }
             ValueKind::Default(values) => {
                 let whole = value.span;
                 // Round brackets that are written belong to the span of what they hold.
                 let open = values.last().is_none_or(|last| last.span.end == whole.end);
-                let first = self.first.filter(|first| open && first.end == whole.end);
                 let beside = Beside {
-                    compared: compared && open,
-                    first,
+                    compared: stands.compared && open,
+                    first: stands.first.filter(|first| open && first.end == whole.end),
                 };
                 for (at, value) in values.iter().enumerate() {
-                    self.value(value);
+                    self.value_at(value, inside);
                     if let Some(after) = values.get(at + 1) {
                         self.never_none(value, after, beside);
                     }
@@ -125,16 +154,15 @@ impl<'a> Finder<'a> {
                 }
             }
             ValueKind::Search(search) => {
-                self.value(&search.list);
+                self.value_at(&search.list, inside);
                 self.open_with(&search.name, Local::Element);
                 if let Some(filter) = &search.filter {
                     // What stands in the `where` of another quantity gives no element.
-                    let before = self.first;
-                    if search.quantity == Quantity::First {
-                        self.first = Some(value.span);
-                    }
-                    self.value(filter);
-                    self.first = before;
+                    let first = match search.quantity {
+                        Quantity::First => Some(value.span),
+                        _ => stands.first,
+                    };
+                    self.value_at(filter, Stands { first, ..inside });
                 }
                 self.close();
             }
@@ -147,13 +175,13 @@ impl<'a> Finder<'a> {
                     }
                 }
             }
-            ValueKind::Negative(inside) | ValueKind::Not { value: inside, .. } => {
-                self.value(inside)
+            ValueKind::Negative(value) | ValueKind::Not { value, .. } => {
+                self.value_at(value, inside)
             }
             ValueKind::Chain { first, rest } => {
-                self.value(first);
+                self.value_at(first, inside);
                 for (_, value) in rest {
-                    self.value(value);
+                    self.value_at(value, inside);
                 }
             }
             ValueKind::Test {
@@ -161,25 +189,25 @@ impl<'a> Finder<'a> {
                 compare,
                 right,
             } => {
-                self.compared_here = true;
-                self.value(left);
+                let beside = Stands {
+                    compared: true,
+                    ..inside
+                };
+                self.value_at(left, beside);
                 // A pattern, written here or under a name, is no value of its own.
                 match (&right.kind, compare) {
                     (ValueKind::Pattern(text), Compare::Matches) => self.pattern(text, right.span),
                     (ValueKind::Name(name), Compare::Matches)
                         if self.pattern_named(name).is_some() => {}
-                    _ => {
-                        self.compared_here = true;
-                        self.value(right);
-                    }
+                    _ => self.value_at(right, beside),
                 }
             }
             ValueKind::If { arms, otherwise } => {
                 for (test, then) in arms {
-                    self.value(test);
-                    self.value(then);
+                    self.value_at(test, inside);
+                    self.value_at(then, inside);
                 }
-                self.value(otherwise);
+                self.value_at(otherwise, inside);
             }
         }
     }
@@ -376,7 +404,7 @@ impl<'a> Finder<'a> {
         None
     }
 
-    fn name(&mut self, name: &'a Name, stream_here: bool) {
+    fn name(&mut self, name: &'a Name, after_in: bool) {
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
         let found = self.lookup(&words);
         let what = match &found {
@@ -415,8 +443,8 @@ impl<'a> Finder<'a> {
                         format!("the fact `{fact_name}` is asked with its arguments: `{written}`");
                     self.report(Found::error(Code::BadArguments, name.span(), message));
                 } else if fact.stream {
-                    let after_in = stream_here && count == words.len();
-                    self.stream(&fact_name, name.span(), after_in);
+                    let is_whole = count == words.len();
+                    self.stream(&fact_name, name.span(), after_in && is_whole);
                 }
             }
             Lookup::NotMounted(head) => {
@@ -573,7 +601,7 @@ impl<'a> Finder<'a> {
 
     /// A name with brackets after it: a function of the file or of the language, a
     /// fact with arguments, or an answer of the rule's events.
-    fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span, stream_here: bool) {
+    fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span, after_in: bool) {
         let text = name.text();
         let what = format!("`{text}`");
         let called = self.called(name);
@@ -601,9 +629,7 @@ impl<'a> Finder<'a> {
             }
             Called::OfUsed => self.used_function(name, arguments, span),
             Called::OfLanguage(function) => {
-                if functions::takes_one_list(function.name)
-                    && self.without_brackets(function.name, arguments)
-                {
+                if self.values_for_one_list(function, arguments) {
                     return;
                 }
                 let callee = self.callee(kind::OF_LANGUAGE, function, || {
@@ -644,7 +670,7 @@ impl<'a> Finder<'a> {
                     }
                 }
                 if fact.stream {
-                    self.stream(&text, name.span(), stream_here);
+                    self.stream(&text, name.span(), after_in);
                 }
             }
             Called::NotMounted => {

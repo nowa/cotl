@@ -20,7 +20,7 @@ use crate::flow::{Domain, Flow, Var, Write};
 use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
 use crate::form::{Step, Tries};
 use crate::functions::{
-    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, hint_of, takes_one_list, without_brackets,
+    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, brackets_missing, hint_of,
 };
 use crate::host::{Host, Mounted};
 use crate::names::taken;
@@ -1176,7 +1176,7 @@ impl<'h> Look<'_, 'h, '_> {
             }
             Node::Call { function, args, .. } => {
                 let function = &FUNCTIONS[*function as usize];
-                if self.without_brackets(function, args) {
+                if self.two_for_one_list(at, function, args) {
                     return;
                 }
                 self.with_more(function, args);
@@ -1236,28 +1236,24 @@ impl<'h> Look<'_, 'h, '_> {
 
     /// `min(a, b)`, whose second argument is a `by` that no value of its kind can be, or
     /// whose first is no list: the brackets of a list are what is missing.
-    fn without_brackets(&mut self, function: &Function, args: &[At]) -> bool {
-        let (&[list, by], true) = (args, takes_one_list(function.name)) else {
+    fn two_for_one_list(&mut self, at: At, function: &Function, args: &[At]) -> bool {
+        let (&[list, by], Some(which)) = (args, function.of_one_list) else {
             return false;
         };
-        let (first, second) = (self.span(list), self.span(by));
-        let between = self.source.get(first.end as usize..second.start as usize);
-        if between.is_none_or(|between| between.trim() != ",") {
+        if !self.form.has_unnamed(at) {
             return false;
         }
         let no_list = !self.may(list, LIST);
         if !no_list && self.may(by, function.params[1].kinds) {
             return false;
         }
-        let span = first.to(second);
-        let (message, hint) = without_brackets(function.name);
-        // A list in the place of the first value is no value beside the second one.
-        let found = Found::error(Code::BadArguments, span, message).hint(hint);
-        self.tell_once(if no_list {
-            found.fix(format!("[{}]", span.of(self.source)))
-        } else {
-            found
-        });
+        let span = self.span(list).to(self.span(by));
+        self.tell_once(brackets_missing(
+            (function, which),
+            span,
+            self.source,
+            no_list,
+        ));
         true
     }
 

@@ -10,6 +10,7 @@ use std::fmt;
 
 use crate::json::Json;
 use crate::parse::NEVER;
+use crate::token::is_word;
 use std::fmt::Write as _;
 
 /// A list of facts, actions and events that a host declares.
@@ -1273,15 +1274,6 @@ impl<'a, 'p> Node<'a, 'p> {
             ))
         }
     }
-}
-
-/// Whether a text is a word of the grammar: `( letter | "_" ) { letter | digit | "_" }`.
-pub(crate) fn is_word(text: &str) -> bool {
-    let mut bytes = text.bytes();
-    bytes
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 #[cfg(test)]

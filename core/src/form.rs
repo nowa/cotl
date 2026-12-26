@@ -628,6 +628,9 @@ pub(crate) struct Form {
     /// The arguments that uses of facts leave out, in the order of the nodes: each
     /// stands in the form as `none`, and is none that the file writes.
     pub(crate) left_out: Vec<At>,
+    /// The uses of a function of one list whose arguments all stand without their names,
+    /// in the order of the nodes.
+    pub(crate) unnamed: Vec<At>,
     /// The kept values of the file, in the order of the text.
     pub(crate) keeps: Vec<Keep>,
     /// The arguments of the answers that the file writes.
@@ -636,10 +639,30 @@ pub(crate) struct Form {
     pub(crate) stars: Vec<Stars>,
 }
 
+/// Whether the text writes a name of the form. The action of a rule, the value of a `keep`
+/// and those of the examples have no name there: the form has one for them with a space,
+/// which no name of a text can hold.
+pub(crate) fn is_written(name: &str) -> bool {
+    !name.contains(' ')
+}
+
+impl Action {
+    /// Its name, where the text gives it one: the steps of a rule are an action without.
+    pub(crate) fn own_name(&self) -> Option<&str> {
+        Some(&*self.name).filter(|name| is_written(name))
+    }
+}
+
 impl Form {
     /// Whether an argument of a fact is one that the use leaves out.
     pub(crate) fn leaves_out(&self, argument: At) -> bool {
         self.left_out.binary_search(&argument).is_ok()
+    }
+
+    /// Whether the arguments of a use of a function of one list all stand without their
+    /// names.
+    pub(crate) fn has_unnamed(&self, used: At) -> bool {
+        self.unnamed.binary_search(&used).is_ok()
     }
 
     /// Whether a call with `concurrent` or `parallel` stands in a block or in a block

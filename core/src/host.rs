@@ -12,8 +12,9 @@ use crate::effects::Effect;
 use crate::failure::{Failure, FailureCode};
 use crate::head::ActionHead;
 use crate::ops;
-use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits, is_word};
+use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits};
 use crate::shape::Shape;
+use crate::token::is_word;
 use crate::value::{Record, Value};
 
 /// A place and the packs of its host, checked against one another.
@@ -639,10 +640,8 @@ impl Host {
         if let Some(hint) = self.left_out_of_a_program(name) {
             return Some(hint.to_owned());
         }
-        let family = || self.families.get(name.rsplit_once('.')?.0);
-        let fact = self.facts.get(name).or_else(family);
-        let entry = fact
-            .or_else(|| self.events.get(name))
+        let entry = self
+            .fact_or_event(name)
             .or_else(|| self.actions.get(name))?;
         let pack = &self.packs[entry.pack].name;
         if entry.mounted {
@@ -661,11 +660,16 @@ impl Host {
     /// Why a fact or an event of this name is not mounted, where its pack comes from a
     /// program.
     pub(crate) fn left_out_of_a_program(&self, name: &str) -> Option<&'static str> {
-        let family = || self.families.get(name.rsplit_once('.')?.0);
-        let fact = self.facts.get(name).or_else(family);
-        let entry = fact.or_else(|| self.events.get(name))?;
+        let entry = self.fact_or_event(name)?;
         let is_left = !entry.mounted && self.place.has_program(&self.packs[entry.pack].name);
         is_left.then_some("a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`")
+    }
+
+    /// Where a fact of this name is, one of its family, or an event.
+    fn fact_or_event(&self, name: &str) -> Option<&Entry> {
+        let family = || self.families.get(name.rsplit_once('.')?.0);
+        let fact = self.facts.get(name).or_else(family);
+        fact.or_else(|| self.events.get(name))
     }
 
     /// An event that the place mounts, by its name: what a host of rules reads of it
@@ -743,6 +747,15 @@ fn mounted_names<'a>(place: &'a Place, pack: &'a Pack) -> impl Iterator<Item = &
 pub fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut left = u64::MAX;
     nearest_within(wanted, names, &mut left)
+}
+
+/// The line below a message that says which names are nearest, with the line end before
+/// it: nothing where none is.
+pub fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String {
+    if near.is_empty() {
+        return String::new();
+    }
+    format!("\n    nearest: {}", near.join(", "))
 }
 
 /// The nearest names as [`nearest`] gives them, within the work that is left: for a

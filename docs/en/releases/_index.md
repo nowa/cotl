@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.48
+
+26 December 2026.
+
+### Changed
+
+- **`split` looks at its arguments in their order.** Where `sep` and `max` are both wrong while a script runs, the failure tells of `sep`.
+- **`min(a, b)` is told also with a comment between the values.** The finding that the brackets of a list are missing was left out there where the kinds of the two decide.
+
 ## 0.1.0-alpha.47
 
 26 December 2026.
