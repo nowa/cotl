@@ -1,14 +1,20 @@
 [package]
 name = "cotl-lsp"
-description = "cotl lsp, the language as a server for an editor (RFC 0020): the messages of the Language Server Protocol, the documents, their diagnostics and fixes, semantic tokens, hover and completion. How a document is read is the tool's."
+description = "The language server of the language cotl: diagnostics, fixes, semantic tokens, hover and completion."
 version.workspace = true
-# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
-license = "MIT OR Apache-2.0"
 edition.workspace = true
-publish.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "lsp", "language-server", "editor"]
+categories = ["development-tools", "text-editors"]
+# The tests read the pages of the repository, which a package has not.
+exclude = ["/tests"]
 
 [dependencies]
-cotl-core = { path = "../core" }
+cotl-core.workspace = true
 
 [lints]
 workspace = true

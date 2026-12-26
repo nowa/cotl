@@ -1,11 +1,17 @@
 [package]
 name = "cotl-core"
-description = "cotl, a language for rules, steps and scripts (RFC 0017): the reader of its text with its findings, and what a host needs to check a file. It knows nothing of any host."
+description = "The language cotl for a host: reads a file, checks it, lists what it may do, and runs it step by step, with each action handed to your code. No dependencies, no unsafe."
 version.workspace = true
-# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
-license = "MIT OR Apache-2.0"
 edition.workspace = true
-publish.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["language", "scripting", "embedded", "interpreter", "rules"]
+categories = ["compilers", "parser-implementations"]
+# The tests read the pages of the repository, which a package has not.
+exclude = ["/tests"]
 
 [dev-dependencies]
 # The files that the tests make from the grammar. It depends on nothing.

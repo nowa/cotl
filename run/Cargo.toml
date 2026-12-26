@@ -1,22 +1,28 @@
 [package]
 name = "cotl-run"
-description = "cotl run, a host of cotl for everyday scripts (RFC 0018): its place, its packs proc, files, out and script, the way from a command line to the arguments of a script, and the run with its end. And cotl serve, a host of cotl for rules (RFC 0019), with its place."
+description = "The hosts `cotl run`, for scripts, and `cotl serve`, for rules, of the language cotl."
 version.workspace = true
-# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
-license = "MIT OR Apache-2.0"
 edition.workspace = true
-publish.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "scripting", "automation", "rules"]
+categories = ["compilers", "development-tools"]
+# The tests read the pages of the repository, which a package has not.
+exclude = ["/tests"]
 
 [dependencies]
-cotl-core = { path = "../core" }
-cotl-std = { path = "../std" }
+cotl-core.workspace = true
+cotl-std.workspace = true
 # For the groups of processes and their signals (RFC 0018).
 libc.workspace = true
 
 [build-dependencies]
 # The build script reads the packs and the place of this crate and writes the Rust
 # that makes them.
-cotl-core = { path = "../core" }
+cotl-core.workspace = true
 
 [lints]
 workspace = true
