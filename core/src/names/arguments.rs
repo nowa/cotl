@@ -759,7 +759,7 @@ impl<'a> Finder<'a> {
         }
         if let Some(values) = &schema.one_of
             && let Some(json) = as_json(value)
-            && !Data::from_json(&json, &mut Work::new(None, Limits::default()))
+            && !Data::of_json(&json, &mut Work::new(None, Limits::default()))
                 .is_ok_and(|given| is_one_of(values, &given))
         {
             let shown: Vec<String> = values.iter().map(shown_value).collect();

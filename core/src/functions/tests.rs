@@ -12,7 +12,7 @@ fn free() -> Work {
 
 /// A value, written as JSON.
 fn value(json: &str) -> Value {
-    Value::from_json(&Json::read(json).expect(json), &mut free()).expect(json)
+    Value::of_json(&Json::read(json).expect(json), &mut free()).expect(json)
 }
 
 /// A value as JSON, on one line.

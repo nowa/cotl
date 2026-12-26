@@ -44,7 +44,24 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 求值条件或表达式时，它会向你查询所需的事实。传入你的 `Facts` 即可；如果同一个事实对不同的规则有不同的值，就实现 `RuleFacts`，它会告诉你是哪条规则、哪次运行在查询。
 
+时钟事件 `clock.at` 与 `clock.tick` 由该 crate 自己触发，挂载能力包 `cotl_rules::clock()` 即可使用。`cotl_std::clock()` 还带有事实 `clock.now`，它的值要由你的 `Facts` 提供，可以借助 [`cotl-std`](https://crates.io/crates/cotl-std) 的 `Standard::fact`。
+
 状态总是先于依赖它的调用和应答给出，因此只要按次序执行，程序即使被强制终止，也不会丢失已经承诺的内容。经过的时间包含机器休眠的时间：Linux 上用 `CLOCK_BOOTTIME`，macOS 上用 `mach_continuous_time`。
+
+### 值与 JSON
+
+`Value::from_json` 与 `Record::from_json` 读取 JSON 文本，规则与 `json.parse` 相同；`to_json` 写出 JSON，规则与 `json.text` 相同。两者都要传入上限：一个值可以多次引用同一个列表，在内存中很小，写成文本却极长。
+
+JSON 没有时间类型。能力包用 `date-time` 格式声明某处是时间时，用 `with_times` 把文本还原为时间，`cotl serve` 处理事件源的内容时也是这样做的：
+
+```rust
+let limits = host.place().limits();
+let fields = Record::from_json(text, limits)?;
+let event = host.event_named("build.done").expect("an event of the place");
+let fields = event.with_times(fields);
+```
+
+动作的返回值用 `host.gives("build.start")` 取得 Schema，事实用 `host.fact_type("build.last")`，再调用 `schema.with_times(value)` 即可。时长在 JSON 中是秒数，读回后仍是数字。单个时间用 `Time::parse` 读取，用 `Time::text` 写出。
 
 ### 用自己的语言报告错误
 

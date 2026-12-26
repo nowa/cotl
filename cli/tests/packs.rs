@@ -135,6 +135,27 @@ fn block(fence: &str) -> &'static str {
     block.expect("the block of the page")
 }
 
+/// A time comes as a text, and is one in the script where the pack says so.
+#[test]
+fn a_time_that_the_program_gives_is_a_time_in_the_script() {
+    let scratch = Scratch::new("times");
+    let steps = r#"hello; hear; hear
+say '{"kind": "done", "call": 1, "gives": {"at": "2026-12-27T09:05:00Z", "of": "2026-12-27T09:05:00Z"}}'
+rest"#;
+    let times = r#""effect": ["reads"], "gives": {"type": "object", "properties": {"at": {"type": "string", "format": "date-time"}}}"#;
+    scratch.file(
+        "db.json",
+        &db(steps).replacen(r#""effect": ["reads"]"#, times, 1),
+    );
+    scratch.file(
+        "s.cotl",
+        &script("  db.query \"last\" as last\n  out.print f\"{last.at.hour} {last.at + 1m} {last.of}\"\n"),
+    );
+    let ran = cotl(&scratch, &["run", "s.cotl"]);
+    assert_eq!(err(&ran), "");
+    assert_eq!(out(&ran), "9 2026-12-27T09:06:00Z 2026-12-27T09:05:00Z\n");
+}
+
 #[test]
 fn the_example_of_the_page_runs_from_every_folder() {
     let scratch = Scratch::new("page");

@@ -24,7 +24,7 @@ use crate::finding::{Code, Found};
 use crate::span::Span;
 use crate::time::Zone;
 use crate::value::{Kind, List, Value};
-pub(crate) use data::{json_bytes, json_line};
+pub(crate) use data::{json_bytes, json_line, read_json, write_json};
 use given::Given;
 pub(crate) use numbers::BASE_AND_DIGITS;
 use std::fmt::{self, Write as _};

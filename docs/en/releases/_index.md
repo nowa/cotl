@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.58
+
+27 December 2026.
+
+### New in the hosts
+
+- **Values and JSON in a program.** `Value::from_json`, `Value::to_json`, the same of `Record`, `Time::parse` and `Time::text` read and write what `json.parse`, `json.text`, `time.parse` and `time.text` do, each with limits. `with_times` of an event or of a schema makes the texts times again that the pack calls so. See [Values and JSON](../design/embedding.md#values-and-json).
+- **Packs by their names.** `cotl_std::clock()`, `env()` and `file()` give one pack each, and `cotl_rules::clock()` the two events of the clock alone, for a program that gives no `clock.now`.
+
+### Mended
+
+- **A time that a source says is a time.** Where the pack says of a field that it is one, the check let `event.at.hour` pass, and the run failed there, since the host handed over the text. The same held for what an action of a source gives, for a program that gives a script its actions (`cotl run --pack`), and for `cotl try --event`.
+
 ## 0.1.0-alpha.57
 
 27 December 2026.

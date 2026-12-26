@@ -1,7 +1,7 @@
 //! The JSON of the messages, read and written as the language reads and writes it:
-//! by its functions `json.parse` and `json.text`.
+//! as its functions `json.parse` and `json.text` do.
 
-use cotl_core::{Ahead, Limits, Record, Text, Truth, Value, Work, function_named};
+use cotl_core::{Ahead, Limits, Record, Text, Truth, Value};
 
 /// What a message may hold: more than a body that is read can hold, and more than the
 /// tokens of the largest document are.
@@ -15,21 +15,12 @@ const LIMITS: Limits = Limits {
 
 /// The value of a text of JSON, or nothing where the text is none.
 pub(crate) fn read(body: &str) -> Option<Value> {
-    let parse = function_named("json.parse")?;
-    let mut work = Work::new(None, LIMITS);
-    parse
-        .call(&[Value::text(body)], None, &Ahead(0), &mut work)
-        .ok()
+    Value::from_json(body, LIMITS).ok()
 }
 
 /// A value as a text of JSON, or nothing where it is more than a message may hold.
 pub(crate) fn written(value: Value) -> Option<String> {
-    let text = function_named("json.text")?;
-    let mut work = Work::new(None, LIMITS);
-    match text.call(&[value], None, &Ahead(0), &mut work) {
-        Ok(Value::Text(text)) => Some(text.as_str().to_owned()),
-        _ => None,
-    }
+    value.to_json(&Ahead(0), LIMITS).ok()
 }
 
 /// An object with these fields, in their order.

@@ -294,7 +294,7 @@ impl Host {
             // No work is counted for what a host wrote itself, and an entry past the
             // sizes that a place has by default is not given.
             let mut free = Work::new(None, Limits::default());
-            match Value::from_json(found, &mut free) {
+            match Value::of_json(found, &mut free) {
                 Ok(Value::Record(fields)) => Some(fields),
                 _ => None,
             }
@@ -328,7 +328,7 @@ impl Host {
                     continue;
                 }
                 let mut free = Work::new(None, Limits::default());
-                if let Ok(Value::Record(fields)) = Value::from_json(found, &mut free) {
+                if let Ok(Value::Record(fields)) = Value::of_json(found, &mut free) {
                     all.push(fields);
                 }
             }

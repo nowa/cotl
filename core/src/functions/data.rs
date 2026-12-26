@@ -4,7 +4,7 @@
 use crate::tables::HashMap;
 
 use super::given::Given;
-use crate::failure::{FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::json::{Json, write_text};
 use crate::ops;
 use crate::pack::Limits;
@@ -12,13 +12,17 @@ use crate::time::{self, Ahead, Zone};
 use crate::value::{Duration, RecordIter, Value};
 
 pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
-    let text = given.text(0)?;
+    read_json(given.text(0)?.as_str(), "`json.parse`: ", work)
+}
+
+/// Reads a text as JSON. `of` stands before the message where it is none.
+pub(crate) fn read_json(text: &str, of: &str, work: &mut Work) -> Fallible<Value> {
     work.through_text(text.len())?;
-    match Json::read(text.as_str()) {
-        Ok(json) => Value::from_json(&json, work),
-        Err(error) => Err(given.fail(
+    match Json::read(text) {
+        Ok(json) => Value::of_json(&json, work),
+        Err(error) => Err(Failure::by_language(
             FailureCode::BadInput,
-            &format!("the text is no JSON: {error}"),
+            format!("{of}the text is no JSON: {error}"),
         )),
     }
 }
@@ -262,10 +266,7 @@ pub(super) fn time_parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fa
     work.through_text(text.len())?;
     match time::read(text.as_str().trim()) {
         Some(moment) => Ok(Value::Time(moment)),
-        None => Err(given.fail(
-            FailureCode::BadInput,
-            "the text is no time of RFC 3339, as `2026-11-30T09:05:00+08:00` and `2026-11-30T01:05:00Z` are",
-        )),
+        None => Err(given.fail(FailureCode::BadInput, time::NO_TIME)),
     }
 }
 

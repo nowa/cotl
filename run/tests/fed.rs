@@ -76,7 +76,7 @@ fn a_host_that_is_fed_says_the_watches_the_calls_and_the_answers() {
         fed.told,
         [
             r#"{"kind": "run", "file": "rules.cotl", "line": 7, "event": "a1", "ended": "failed", "code": "not_there", "message": "the record has no field `n`", "by": "language", "about": {"name": "n"}}"#,
-            r#"{"kind": "host", "message": "a line of the source is passed over: the line is no object of JSON: `json.parse`: the text is no JSON: this begins no value of JSON (at byte 0)"}"#,
+            r#"{"kind": "host", "message": "a line of the source is passed over: the line is no object of JSON: the text is no JSON: this begins no value of JSON (at byte 0)"}"#,
             r#"{"kind": "run", "file": "rules.cotl", "line": 1, "event": 7, "ended": "failed", "code": "not_there", "message": "the record has no field `command`", "by": "language", "about": {"name": "command"}}"#,
             r#"{"kind": "run", "file": "rules.cotl", "line": 10, "ended": "failed", "code": "refused", "message": "the output of the source ended before it said what became of the call", "by": "host"}"#,
         ],

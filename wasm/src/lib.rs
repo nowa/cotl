@@ -1036,20 +1036,16 @@ pub mod ffi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cotl_core::{Limits, Work, function_named};
+    use cotl_core::Limits;
 
     pub(crate) fn parse_json(raw: &str) -> Value {
-        let parse = function_named("json.parse").expect("json.parse exists");
-        let mut work = Work::new(None, Limits::default());
-        parse
-            .call(&[Value::text(raw)], None, &Ahead(0), &mut work)
-            .unwrap_or_else(|err| {
-                panic!(
-                    "invalid JSON output: {}: {}\n{raw}",
-                    err.code.as_str(),
-                    err.message
-                )
-            })
+        Value::from_json(raw, Limits::default()).unwrap_or_else(|err| {
+            panic!(
+                "invalid JSON output: {}: {}\n{raw}",
+                err.code.as_str(),
+                err.message
+            )
+        })
     }
 
     /// A list that would pass its bound is none, and is not shown as the list of a file

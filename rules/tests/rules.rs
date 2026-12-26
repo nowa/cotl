@@ -20,6 +20,35 @@ fn at_level_3(rules: &str) -> world::World {
     made.starts().unwrap_or_else(|why| panic!("{why}"))
 }
 
+/// The pack of this crate has the events of the clock as the standard pack says them, and
+/// no fact, since a host of rules alone gives none.
+#[test]
+fn the_pack_of_the_clock_has_its_events_alone() {
+    let told = |pack: cotl_core::Pack| {
+        let place = r#"{"place": "p", "level": 2, "packs": ["clock"], "units": 1000, "calls": 10}"#;
+        let place = cotl_core::Place::from_json(place).expect("the place");
+        let host = cotl_core::Host::new(place, vec![pack]).expect("the host");
+        let mut lines = host.described_json();
+        // The first says the place.
+        lines.remove(0);
+        lines
+    };
+    let own = told(cotl_rules::clock());
+    let mut standard = told(cotl_std::clock());
+    assert!(standard[0].contains("clock.now"), "{}", standard[0]);
+    standard.remove(0);
+    assert_eq!(own, standard);
+    assert_eq!(own.len(), 2);
+
+    // A rule that reads the time now is refused where nobody gives it.
+    let refused = Made::of("on clock.tick 1m when clock.now.hour == 9 => none").starts();
+    let Err(NotRead::Files(files)) = refused else {
+        panic!("a rule that reads a fact which nobody gives is taken");
+    };
+    let findings = &files[0].1;
+    assert!(findings[0].message.contains("clock.now"), "{findings:?}");
+}
+
 #[test]
 fn a_rule_is_set_off_by_its_event_and_its_calls_go_through_the_host() {
     let mut w = world("on came when event.n > 1 {\n  ask.name as who\n  note who\n}");

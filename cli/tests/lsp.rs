@@ -7,7 +7,7 @@ use std::process::{ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use cotl_core::{Ahead, Limits, Value, Work, function_named};
+use cotl_core::{Limits, Value};
 use cotl_lsp::Frame;
 
 mod common;
@@ -51,9 +51,7 @@ fn cotl(words: &[&str]) -> Output {
 
 /// A value of JSON, read as the language reads it.
 fn json(text: &str) -> Value {
-    let parse = function_named("json.parse").expect("a function of the language");
-    let mut work = Work::new(None, Limits::default());
-    let read = parse.call(&[Value::text(text)], None, &Ahead(0), &mut work);
+    let read = Value::from_json(text, Limits::default());
     read.unwrap_or_else(|failure| panic!("{}: {text}", failure.message))
 }
 

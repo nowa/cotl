@@ -101,7 +101,7 @@ pub(crate) fn is_one_of(values: &[Json], value: &Value) -> bool {
     let mut free = Work::new(None, Limits::default());
     values
         .iter()
-        .any(|json| Value::from_json(json, &mut free).is_ok_and(|one| one.equals(value)))
+        .any(|json| Value::of_json(json, &mut free).is_ok_and(|one| one.equals(value)))
 }
 
 /// Holds a value to the type that a head writes for its parameter. A list whose

@@ -176,7 +176,7 @@ impl About {
 /// A value that a schema writes.
 fn value(json: &Json) -> Option<Value> {
     let mut free = crate::failure::Work::new(None, crate::pack::Limits::default());
-    Value::from_json(json, &mut free).ok()
+    Value::of_json(json, &mut free).ok()
 }
 
 /// What takes a value, as a message names it: `` an element of `panes` of `layout` ``.
