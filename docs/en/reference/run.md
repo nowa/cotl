@@ -81,7 +81,7 @@ A run computes from its text, its arguments and what the machine answers. `cotl 
 
 **The recording** is a text of lines, each an object of JSON: first the version of the tool, the hashes of the files, the entry, its arguments and the facts of the machine; then each fact, each call, each wait and each answer, as they came; and last how the run ended.
 
-- Only the person can open the file, whatever the mask is and whatever stood at its place. It holds all that the script read and what programs answered, passwords as well.
+- Only the person can open the file, whatever the mask is and whatever stood at its place. It holds all that the script read and what programs answered, passwords as well, and the whole paths of the script and of its folders, which may have the name of the person in them. Read it before you give it to somebody else.
 - Each call is in the file before it is done. A run that fails or that a signal ends has a whole recording, and that of a killed host ends at what the run was doing.
 - What a program writes on the script's own output, as `proc.run` lets it, does not pass through the host and is not in the recording. A replay with `--trace` shows where those calls stood.
 - The uses of `parallel` take turns while a run is recorded, so that there is one order of the answers. The programs that they start run side by side as they would.

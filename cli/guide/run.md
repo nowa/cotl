@@ -131,7 +131,8 @@ recording, with the same arguments, and a fact has to be one that the run read b
 call. Where the script asks for something else, the replay ends with status 2 and a line
 `FILE:LINE: not_recorded: ...` that says what the script asks and what the recording has:
 no `else` takes that. The recording holds all that the script read, passwords as well, and
-only the person can open the file.
+the whole paths of the script and its folders. Only the person can open the file: read it
+before you give it to somebody else.
 
 ## What ends with the run
 

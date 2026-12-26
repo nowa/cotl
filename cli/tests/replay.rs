@@ -954,6 +954,50 @@ fn a_script_is_replayed_at_the_place_at_which_it_was_run() {
     );
 }
 
+/// Of several packs the one is named that is not given, and not the last of them.
+#[test]
+fn a_replay_says_which_pack_is_missing() {
+    let folder = Folder::new("packs");
+    let pack = |name: &str| {
+        format!(
+            "{{\"pack\": \"{name}\", \"version\": 1, \"program\": [\"true\"], \"actions\": [{{\"name\": \
+             \"{name}.go\", \"effect\": [\"starts\"], \"params\": {{\"type\": \"object\", \"properties\": \
+             {{}}}}}}]}}"
+        )
+    };
+    for name in ["one", "two", "three"] {
+        folder.file(&format!("{name}.json"), &pack(name));
+    }
+    folder.steps("a.cotl", "  out.print 1");
+    let went = |how: &str, packs: &[&str]| {
+        let packs = packs.iter().flat_map(|pack| ["--pack", pack]);
+        let words: Vec<&str> = ["run"].into_iter().chain(packs).collect();
+        Said::of(
+            &folder
+                .cotl(&[&words[..], &[how, "rec", "a.cotl"]].concat())
+                .ended(),
+        )
+    };
+    let all = ["one.json", "two.json", "three.json"];
+    assert_eq!(went("--record", &all), said(0, "1\n", ""));
+    // In another order, and one of them under another name.
+    folder.file("moved.json", &pack("two"));
+    let turned = ["three.json", "moved.json", "one.json"];
+    assert_eq!(went("--replay", &turned), said(0, "1\n", ""));
+    for (given, missing) in [
+        (&["two.json", "three.json"][..], "one.json"),
+        (&["one.json", "three.json"], "two.json"),
+        (&["three.json", "moved.json"], "one.json"),
+        (&["two.json", "one.json"], "three.json"),
+        (&[], "one.json"),
+    ] {
+        let why = format!(
+            "cotl run: rec: the run was recorded with the file of a pack, `{missing}` from the folder of the script: `--pack FILE` names it\n"
+        );
+        assert_eq!(went("--replay", given), said(2, "", &why), "{given:?}");
+    }
+}
+
 /// A folder of a script that is drawn, in which it is recorded: without a signal, or with
 /// one after so many milliseconds, and maybe a second one. Nothing, where the signal came
 /// when the run was over already and ended the tool itself.
@@ -993,6 +1037,7 @@ fn without_places(said: Said) -> Said {
 /// Draws scripts, records each, and replays it as it is and with lines that print put in.
 fn drawn_scripts_go_again(name: &str, seeds: std::ops::Range<u64>, ended: bool) {
     let next = std::sync::atomic::AtomicU64::new(seeds.start);
+    let with_signals = std::sync::atomic::AtomicU64::new(0);
     std::thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
@@ -1015,6 +1060,8 @@ fn drawn_scripts_go_again(name: &str, seeds: std::ops::Range<u64>, ended: bool) 
                     let recording = folder.read("rec");
                     assert_eq!(again, then, "{seed}:\n{script}\n{recording}");
                     if ended {
+                        let has = recording.contains("\n{\"signal\": ");
+                        with_signals.fetch_add(has.into(), std::sync::atomic::Ordering::Relaxed);
                         // Where the signal came upon steps that the order does not have, a
                         // changed script may be ended a little before or behind it.
                         continue;
@@ -1033,7 +1080,14 @@ fn drawn_scripts_go_again(name: &str, seeds: std::ops::Range<u64>, ended: bool) 
             });
         }
     });
+    // A run may be over before its signal comes. Where most were, nothing was shown.
+    let with_signals = with_signals.into_inner();
+    println!("{with_signals} recordings have a signal");
+    assert!(!ended || with_signals >= SIGNALS, "{with_signals}");
 }
+
+/// The least number of the recordings of runs that were sent a signal that have to have it.
+const SIGNALS: u64 = 20;
 
 #[test]
 fn a_script_that_is_drawn_goes_again_as_it_went() {

@@ -119,6 +119,21 @@ fn a_text_that_gives_no_value_says_whether_it_was_read() {
     // Not one value as a file writes one: the sentence of the reader.
     let unread = read_value("[1, 2").expect_err("no value");
     assert!(matches!(unread, ValueError::NotWritten(_)), "{unread:?}");
+    for behind in [
+        "let b = 2",
+        "let p = re\"x\"",
+        "fn f() = 1",
+        "example 1 gives 1",
+        "action a() { }",
+    ] {
+        let two = read_value(&format!("1\n{behind}")).expect_err(behind);
+        assert_eq!(two.to_string(), "this is more than one value", "{behind}");
+        assert!(cotl_core::written_value(&format!("1\n{behind}")).is_none());
+    }
+    for alone in ["1", "1 # one", "1\n# one\n", "\n  1"] {
+        let one = read_value(alone).expect(alone);
+        assert!(matches!(one, cotl_core::Value::Int(1)), "{alone}");
+    }
     let two = read_value("1\nlet b = 2").expect_err("two values");
     assert_eq!(two.to_string(), "this is more than one value");
     // A value that is read and cannot be computed: the failure, as it says itself.

@@ -407,6 +407,10 @@ impl Replay<'_> {
             Row::Bad(line, Unread::Long) => {
                 format!("line {line} of the recording takes more than 256 MiB")
             }
+            Row::Bad(line, Unread::Failed(number)) => {
+                let why = Unread::error(*number);
+                format!("line {line} of the recording cannot be read: {why}")
+            }
             Row::Taken => "the recording has nothing here".to_owned(),
         }
     }

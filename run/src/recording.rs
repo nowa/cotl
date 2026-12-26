@@ -780,7 +780,10 @@ fn new_beside(place: &Path) -> io::Result<(PathBuf, File)> {
             .open(&beside);
         match made {
             Ok(file) => {
-                file.set_permissions(Permissions::from_mode(0o600))?;
+                if let Err(error) = file.set_permissions(Permissions::from_mode(0o600)) {
+                    let _ = std::fs::remove_file(&beside);
+                    return Err(error);
+                }
                 return Ok((beside, file));
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tried < 100 => {
@@ -1088,6 +1091,19 @@ pub(crate) enum Unread {
     None,
     /// It takes more bytes than a line may.
     Long,
+    /// The system does not give it: the number of its error.
+    Failed(i32),
+}
+
+impl Unread {
+    fn of(error: &io::Error) -> Self {
+        Self::Failed(error.raw_os_error().unwrap_or(0))
+    }
+
+    /// Why the system does not give a line.
+    pub(crate) fn error(number: i32) -> String {
+        io::Error::from_raw_os_error(number).to_string()
+    }
 }
 
 /// The lines of a recording after its first, read one after another: a recording may be
@@ -1125,6 +1141,7 @@ impl Rows {
             Ok(first) => first.ok_or_else(none)?,
             Err(Unread::Long) => return Err(TOO_LONG.to_owned()),
             Err(Unread::None) => return Err(none()),
+            Err(Unread::Failed(number)) => return Err(Unread::error(number)),
         };
         let Some(Value::Int(format)) = first.get_str("recording") else {
             return Err(none());
@@ -1143,8 +1160,9 @@ impl Rows {
         let mut line = Vec::new();
         self.line += 1;
         let mut file = (&mut self.file).take(self.most as u64);
-        let read = file.read_until(b'\n', &mut line);
-        if read.is_err() || line.last() != Some(&b'\n') {
+        file.read_until(b'\n', &mut line)
+            .map_err(|error| Unread::of(&error))?;
+        if line.last() != Some(&b'\n') {
             // So many bytes without an end are too many, whatever stands behind them.
             return if line.len() < self.most {
                 Ok(None)
@@ -1462,6 +1480,19 @@ mod tests {
         assert!(matches!(row(line, most - 1), Row::Bad(1, Unread::Long)));
         assert!(matches!(row("{\"clo", most), Row::Cut));
         assert!(matches!(row("no\n", most), Row::Bad(1, Unread::None)));
+        let _ = std::fs::remove_file(&at);
+    }
+
+    #[test]
+    fn a_recording_that_cannot_be_read_is_not_one_that_was_cut() {
+        let at = std::env::temp_dir().join(format!("cotl-unread-{}", std::process::id()));
+        // A file that is open to be written gives nothing.
+        let mut rows = Rows::of(std::fs::File::create(&at).expect("a file"));
+        let Row::Bad(1, Unread::Failed(number)) = rows.next() else {
+            panic!("a row was read");
+        };
+        assert_eq!(number, libc::EBADF);
+        assert!(Unread::error(number).contains("descriptor"));
         let _ = std::fs::remove_file(&at);
     }
 

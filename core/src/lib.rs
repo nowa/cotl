@@ -303,18 +303,20 @@ impl Facts for Nothing {
 /// A value on its own as the one `let` of a text, read at a place that mounts
 /// nothing.
 fn value_alone(written: &str) -> Result<Loaded, String> {
+    let text = format!("let it = {written}");
     let place = Place::from_json(r#"{"place": "value", "level": 3, "packs": []}"#)
         .expect("a place that is written here is read");
     let host = Host::new(place, Vec::new()).expect("a place with no pack fits no pack");
-    let loaded =
-        load("value", &format!("let it = {written}"), &host, &mut Nothing).map_err(|findings| {
-            let first = findings.iter().find(|finding| finding.is_error());
-            first.map_or_else(
-                || "this is no value".to_owned(),
-                |first| first.message.clone(),
-            )
-        })?;
-    if loaded.lets().count() != 1 || loaded.heads().next().is_some() {
+    let loaded = load("value", &text, &host, &mut Nothing).map_err(|findings| {
+        let first = findings.iter().find(|finding| finding.is_error());
+        first.map_or_else(
+            || "this is no value".to_owned(),
+            |first| first.message.clone(),
+        )
+    })?;
+    // Whatever stands behind the value is an item of its own: another `let`, one that names
+    // a pattern, a function, an action, a rule or an example.
+    if parse::parse(&text, FILE_LIMIT).file.items.len() != 1 {
         return Err("this is more than one value".to_owned());
     }
     Ok(loaded)

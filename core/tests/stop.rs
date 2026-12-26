@@ -263,6 +263,7 @@ action main() {
 fn a_run_ends_by_its_units_where_a_word_ended_it() {
     static WORD: AtomicBool = AtomicBool::new(false);
     static NONE: AtomicBool = AtomicBool::new(false);
+    static IDLE: AtomicBool = AtomicBool::new(false);
     // One that computes in its steps, one within a function that computes much between
     // two looks, and one whose deferred step is ended as well: `ticks` sets the word.
     for source in [
@@ -306,10 +307,23 @@ action _tidies() {
         let stopped = then.stopped_at().to_vec();
         assert_eq!(stopped.len(), source.matches("ticks").count(), "{source}");
 
-        // No word is set for the second run, which is told the units alone.
-        for units in [stopped.clone(), stopped.iter().rev().copied().collect()] {
+        // No word is set for the second run, which is told the units alone, or with a word
+        // that stays unset before them or behind them.
+        let turned: Vec<u64> = stopped.iter().rev().copied().collect();
+        for (units, before, behind) in [
+            (&stopped, false, false),
+            (&turned, false, false),
+            (&stopped, true, false),
+            (&stopped, false, true),
+        ] {
             let mut again = loaded.start("main", Record::default()).expect("main");
-            again.end_at_units(units);
+            if before {
+                again.stop_at(&IDLE);
+            }
+            again.end_at_units(units.clone());
+            if behind {
+                again.stop_at(&IDLE);
+            }
             let mut other = Desk::new(&NONE);
             assert_eq!(other.goes_on(&mut again), how, "{source}");
             assert_eq!(other.asked, desk.asked, "{source}");
@@ -326,5 +340,49 @@ action _tidies() {
         run.end_at_units(second);
         assert_eq!(Desk::new(&NONE).goes_on(&mut run), "done");
         assert!(run.stopped_at().is_empty());
+    }
+}
+
+/// A host may say both in the middle of a run, where the run counts already: whichever it
+/// says last leaves the other as it was.
+#[test]
+fn what_a_host_says_of_the_end_in_the_middle_of_a_run_holds_together() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    const MOST: u64 = 50_000;
+    let loaded = loaded(
+        "action main() {\n  say \"here\"\n  let n = 0\n  while n < 600000 { set n += 1 }\n}\n",
+    );
+    for by_word in [false, true] {
+        let mut ended = Vec::new();
+        for word_last in [false, true] {
+            WORD.store(false, Ordering::Relaxed);
+            let mut run = loaded.start("main", Record::default()).expect("main");
+            let mut desk = Desk::new(&WORD);
+            let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+                panic!("the run asks for `say` first");
+            };
+            // Where the word is what ends the run, the units are far off.
+            let units = vec![if by_word { u64::MAX } else { MOST }];
+            if word_last {
+                run.end_at_units(units);
+                run.stop_at(&WORD);
+            } else {
+                run.stop_at(&WORD);
+                run.end_at_units(units);
+            }
+            WORD.store(by_word, Ordering::Relaxed);
+            let answer = Reply::Gave(Value::None);
+            let Needs::Failed(failure) = run.go(Some((id, answer)), &mut desk, &Ahead(0)) else {
+                panic!("the run ends by itself");
+            };
+            assert_eq!(failure.code, FailureCode::Limit);
+            ended.push(run.stopped_at().to_vec());
+        }
+        assert_eq!(ended[0].len(), 1);
+        assert_eq!(ended[0], ended[1], "{by_word}");
+        assert!(
+            by_word || (MOST..MOST + 100).contains(&ended[0][0]),
+            "{ended:?}"
+        );
     }
 }

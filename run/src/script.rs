@@ -229,8 +229,15 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         Ok(at) => at,
         Err(why) => return not_started(&why),
     };
+    let known = Disk::known_as(Path::new(file));
+    let from = |path: &str| Some(files::path_from(&known, &Disk::known_as(Path::new(path))));
+    let of_place = || {
+        let all = paths.iter();
+        all.map(|(role, path, text)| SourceFile::new(role, from(path), text))
+            .collect::<Vec<_>>()
+    };
     if let Some((path, (head, _))) = &recording
-        && let Some(why) = lacks(head, &paths)
+        && let Some(why) = lacks(head, &of_place())
     {
         return not_started(&format!("cotl run: {path}: {why}"));
     }
@@ -244,7 +251,6 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     if let Some(why) = assumes_nothing(&host, &options.assume) {
         return not_started(&format!("cotl run: {why}"));
     }
-    let known = Disk::known_as(Path::new(file));
     let mut kept = Kept::default();
     let loaded = match load(&known, &text, &host, &mut kept) {
         Ok(loaded) => loaded,
@@ -265,7 +271,6 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         return NOT_STARTED;
     }
     let sources = || {
-        let from = |path: &str| Some(files::path_from(&known, &Disk::known_as(Path::new(path))));
         let mut sources = vec![SourceFile::new("named", None, &text)];
         for (_, used) in &kept.0 {
             let source = SourceFile::new(
@@ -277,9 +282,7 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
                 sources.push(source);
             }
         }
-        for (role, path, text) in &paths {
-            sources.push(SourceFile::new(role, from(path), text));
-        }
+        sources.extend(of_place());
         sources
     };
     if let Some((path, (head, rows))) = recording {
@@ -378,15 +381,25 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
 }
 
 /// What a recording has of the files of the host and the command line has not, where
-/// there is some: a script is replayed at the place at which it was run.
-fn lacks(head: &Head, paths: &[(&'static str, String, String)]) -> Option<String> {
-    for (role, what) in [("place", "place"), ("pack", "pack")] {
-        let had: Vec<&SourceFile> = head.files.iter().filter(|of| of.role == role).collect();
-        let has = paths.iter().filter(|(of, _, _)| *of == role).count();
-        if has < had.len() {
-            let path = plain(had[has].path.as_deref().unwrap_or(""));
+/// there is some: a script is replayed at the place at which it was run. A file that is
+/// given is known by its path, and by its text where it lies elsewhere now. Of one that is
+/// known by neither nothing says for which it stands, so it is taken for the first that is
+/// left.
+fn lacks(head: &Head, given: &[SourceFile]) -> Option<String> {
+    for role in ["place", "pack"] {
+        let mut had: Vec<&SourceFile> = head.files.iter().filter(|of| of.role == role).collect();
+        let given = given.iter().filter(|of| of.role == role);
+        for one in given {
+            let by_path = had.iter().position(|of| of.path == one.path);
+            let at = by_path.or_else(|| had.iter().position(|of| of.sha256 == one.sha256));
+            if !had.is_empty() {
+                had.remove(at.unwrap_or(0));
+            }
+        }
+        if let Some(missing) = had.first() {
+            let path = plain(missing.path.as_deref().unwrap_or(""));
             return Some(format!(
-                "the run was recorded with the file of a {what}, `{path}` from the folder of the \
+                "the run was recorded with the file of a {role}, `{path}` from the folder of the \
                  script: `--{role} FILE` names it"
             ));
         }

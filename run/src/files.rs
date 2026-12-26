@@ -863,6 +863,15 @@ pub(crate) fn temp(dir: bool, prefix: &str, under: Option<&str>) -> Fallible<Pat
 mod tests {
     use super::*;
 
+    /// A recording has these words: with others the signal in one that was made before would
+    /// be a failure like any other.
+    #[test]
+    fn what_a_signal_lets_go_of_is_known_by_its_words() {
+        let words = "the run is being ended by a signal";
+        assert!(was_let_go(&Err(Failure::new(FailureCode::Limit, words))));
+        assert!(was_let_go(&Err(let_go())));
+    }
+
     #[test]
     fn the_hash_is_that_of_the_standard() {
         let hash = |bytes: &[u8]| -> String {
