@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.56
+
+27 December 2026.
+
+### New in the hosts
+
+- **What an update of a file changes in what it may do.** `cotl_core::changes` compares the lists of two files and gives each use that is gone or added, each that takes an answer from another use, and what makes an action fail now or no longer. It compares as `cotl effects --since` does, and both have one code for it. See [An update that the user approves](../design/embedding.md#an-update-that-the-user-approves).
+
+### Mended
+
+- **`at most -1`** stood in the list behind a use in loops whose turns together are more than a whole number holds. The count is left out there.
+
 ## 0.1.0-alpha.55
 
 27 December 2026.

@@ -71,6 +71,39 @@ impl Effect {
     pub fn at(&self) -> u32 {
         self.place.1
     }
+
+    /// All that a list says of it but where it stands, under the names of the fields of
+    /// `cotl effects --json` and in their order. What is not said of it is left out.
+    #[must_use]
+    pub fn as_value(&self) -> Record {
+        let texts = |all: &[String]| {
+            let all = all.iter().map(|text| Value::text(text.as_str()));
+            Value::list(all.collect())
+        };
+        let mut of = Record::default();
+        of.set("name".into(), Value::text(self.name.as_str()));
+        of.set("effect".into(), texts(&self.effect));
+        if !self.program.is_empty() {
+            of.set("program".into(), texts(&self.program));
+        }
+        of.set("with".into(), Value::Record(self.with.clone()));
+        of.set("computed".into(), texts(&self.computed));
+        if !self.shapes.is_empty() {
+            let mut shape = Record::default();
+            for (name, of) in self.shapes.iter() {
+                shape.set(name.as_str().into(), of.as_value());
+            }
+            of.set("shape".into(), Value::Record(shape));
+        }
+        if self.deferred {
+            of.set("deferred".into(), Value::bool(true));
+        }
+        // No count passes what a whole number holds: see `counted`.
+        if let Some(times) = self.times.and_then(|times| i64::try_from(times).ok()) {
+            of.set("times".into(), Value::Int(times));
+        }
+        of
+    }
 }
 
 /// An action, a function or a `let` of a file or of a file that it uses, with what
@@ -146,7 +179,7 @@ struct Around {
 impl Around {
     fn times(self, more: Option<u64>) -> Self {
         Self {
-            times: self.times.zip(more).map(|(a, b)| a.saturating_mul(b)),
+            times: counted(self.times.zip(more).and_then(|(a, b)| a.checked_mul(b))),
             ..self
         }
     }
@@ -945,7 +978,13 @@ impl Head {
 
 /// Times that are known, of which there are more: none are where one is not known.
 fn more(times: Option<u64>, others: Option<u64>) -> Option<u64> {
-    times.zip(others).map(|(a, b)| a.saturating_add(b))
+    counted(times.zip(others).and_then(|(a, b)| a.checked_add(b)))
+}
+
+/// A count of times that a whole number holds. A greater one is not known, as that of a
+/// loop without a bound: a list says no count, and never one that is too small.
+fn counted(times: Option<u64>) -> Option<u64> {
+    times.filter(|times| i64::try_from(*times).is_ok())
 }
 
 /// What stands in a group, in the order of its text.

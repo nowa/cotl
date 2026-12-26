@@ -10,7 +10,7 @@
 //! lead: once a class has been split by another, only the smaller parts of that other
 //! are looked at again.
 
-use std::collections::HashMap;
+use crate::tables::HashMap;
 
 /// A thing that is put into a class, by its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -180,7 +180,7 @@ fn come_alike(of: &[Class], into: &[Vec<(By, Thing)>]) -> bool {
     for ways in &mut ways {
         ways.sort_unstable();
     }
-    let mut of_class: HashMap<Class, &[By]> = HashMap::new();
+    let mut of_class: HashMap<Class, &[By]> = HashMap::default();
     let mut all = of.iter().zip(&ways);
     all.all(|(class, ways)| *of_class.entry(*class).or_insert(ways) == ways.as_slice())
 }

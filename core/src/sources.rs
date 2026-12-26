@@ -279,6 +279,8 @@ impl ListedUse {
 /// What is listed of an action that a file gives, or of a rule of it.
 #[derive(Clone, Debug)]
 pub struct Listed {
+    /// The name under which the list shows the file.
+    pub file: Rc<str>,
     /// The name of the action, or the head of the rule on one line.
     pub within: Rc<str>,
     /// The line at which it stands in the file.
@@ -360,6 +362,7 @@ pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Result<Vec<Listed>
             teller.fits().then_some(listed)
         });
         let listed = Listed {
+            file: shown.clone(),
             within: root.name.into(),
             line: head.start.line,
             uses: uses.collect::<Option<_>>().unwrap_or_default(),
