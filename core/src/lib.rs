@@ -62,7 +62,7 @@ pub use layout::{LayoutError, laid_out, laid_out_checked};
 pub use marks::{GivenAt, Item, Mark, Marks, MarksError, What, marks, marks_checked};
 pub use opens::{OpenElement, Outside};
 pub use pack::{
-    Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, Pack, Place, Schema,
+    Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, NotHeld, Pack, Place, Schema,
 };
 pub use pattern::{Pattern, PatternError};
 pub use public::{PublicKind, PublicName, PublicParam};

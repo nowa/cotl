@@ -13,6 +13,12 @@ use crate::parse::NEVER;
 use crate::token::is_word;
 use std::fmt::Write as _;
 
+mod not_held;
+mod range;
+
+pub use not_held::NotHeld;
+pub(crate) use range::Range;
+
 /// A list of facts, actions and events that a host declares.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pack {
@@ -352,6 +358,11 @@ pub struct Schema {
     pub(crate) items: Option<Box<Schema>>,
     /// The values that it may be, by `enum` or `const`.
     pub(crate) one_of: Option<Vec<Json>>,
+    /// The numbers that it takes, by `minimum` and `maximum`: a duration as its
+    /// seconds. They say nothing of a value of another type.
+    pub(crate) numbers: Option<Box<Range>>,
+    /// How many elements an array has, by `minItems` and `maxItems`.
+    pub(crate) elements: Option<Box<Range>>,
     pub(crate) description: Option<String>,
     /// Its `format`, as `date-time` for a text that is a time.
     pub(crate) format: Option<Box<str>>,
@@ -368,6 +379,8 @@ impl Schema {
             closed: false,
             items: None,
             one_of: None,
+            numbers: None,
+            elements: None,
             description: None,
             format: None,
         }
@@ -389,6 +402,8 @@ impl Schema {
             || self.closed
             || self.items.is_some()
             || self.one_of.is_some()
+            || (self.numbers.is_some() && kinds.meets(Kinds::NUMBER))
+            || (self.elements.is_some() && kinds.meets(Kinds::ARRAY))
             || self.format.is_some();
         self.kinds.has(kinds) && !has_more
     }
@@ -827,6 +842,8 @@ impl Schema {
                 .iter()
                 .fold(Kinds::NONE, |kinds, value| kinds.with(Kinds::of(value)));
         }
+        schema.numbers = Range::of_number(node)?;
+        schema.elements = Range::of_count(node)?;
         if let Some(description) = node.get("description") {
             schema.description = Some(description.text()?.to_owned());
         }

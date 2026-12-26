@@ -16,9 +16,11 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 为程序的事件和动作编写一份能力包，再启动 `cotl serve --pack pack.json rules.cotl -- your-program`。双方每行交换一个 JSON 对象，消息格式见 [`cotl serve`](../reference/serve.md#交互协议)。这样你的用户就能使用：
 
-- `cotl check --pack pack.json` 与 `cotl lsp --pack pack.json`，它们了解能力包中的名称和类型；
+- `cotl check --pack pack.json rules.cotl` 与 `cotl lsp --pack pack.json`，它们了解能力包中的名称和类型；
 - `cotl effects` 与 `cotl try`，用来查看一条规则可能做什么、实际会做什么；
 - `--state`，让运行在重启后继续。
+
+每次修改能力包后，运行不带文件的 `cotl check --pack pack.json`：它会列出各 Schema 中语言不校验的关键字（如 `pattern`），这些限制需要由你的程序自行校验。
 
 这种方式不需要编写 Rust，规则失败也不会影响你的程序。
 
@@ -26,11 +28,11 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 `cotl-core` 负责读取、检查和求值。它没有依赖，不使用 `unsafe`，自身也不执行任何外部操作：运行中的每个动作都会交给你的代码执行，再由你的代码交回结果。
 
-1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；
+1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；`Pack::not_held` 给出需要由你的代码自行校验的关键字；
 2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
 3. 用 `loaded.compute` 求值，用 `loaded.listed` 列出副作用及其来源（只需要副作用时用 `loaded.effects`），或用 `run.go` 逐步推进一次运行。清单超出[上限](../reference/limits.md)的文件没有清单，这两个方法会改为返回一条诊断项；要求先看清单再运行的宿主，应把它展示给用户。
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。Rust 接口在 `0.x` 阶段的任何一次发布中都可能变化，请在 manifest 中锁定一个 commit。
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。
 
 ## 现有的宿主
 

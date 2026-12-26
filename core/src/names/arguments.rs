@@ -12,14 +12,17 @@ use std::rc::Rc;
 
 use super::values::taken;
 use super::{Finder, Head, Local, listed};
+use crate::failure::{Work, in_short};
 use crate::finding::{Code, Found};
+use crate::fits::is_one_of;
 use crate::functions::{self, Function, Takes};
 use crate::host::nearest;
 use crate::json::Json;
-use crate::pack::{Kinds, Schema};
+use crate::ops::negative;
+use crate::pack::{Kinds, Limits, Schema};
 use crate::span::Span;
 use crate::tree::{Argument, Given, Key, Param, Quantity, Type, Value, ValueKind, Word};
-use crate::value::Kind;
+use crate::value::{Kind, Value as Data};
 
 /// A parameter, whatever declares it: the table of the language, a pack, or a head of
 /// the file.
@@ -505,7 +508,7 @@ impl<'a> Finder<'a> {
                 if let Some(schema) = &slot.schema {
                     self.fits(value, schema, &format!("`{}` of {what}", slot.name));
                 }
-                if let (Some(least), Some(given)) = (slot.least, written_int(value))
+                if let (Some(least), Some(Data::Int(given))) = (slot.least, written_number(value))
                     && given < least.number
                 {
                     let message = format!("{}, and this is {given}", least.why);
@@ -734,7 +737,8 @@ impl<'a> Finder<'a> {
         }
         if let Some(values) = &schema.one_of
             && let Some(json) = as_json(value)
-            && !values.contains(&json)
+            && !Data::from_json(&json, &mut Work::new(None, Limits::default()))
+                .is_ok_and(|given| is_one_of(values, &given))
         {
             let shown: Vec<String> = values.iter().map(shown_value).collect();
             let message = format!(
@@ -753,8 +757,31 @@ impl<'a> Finder<'a> {
             self.report(Found::error(Code::BadArguments, value.span, message).nearest(near));
             return;
         }
+        if let Some(range) = &schema.numbers
+            && let Some(number) = written_number(value)
+            && range.side(&number).is_some()
+        {
+            let shown = in_short(value.span.of(self.source));
+            let message = format!(
+                "{what} is {}, and this is {shown}",
+                range.words_for(&number)
+            );
+            self.report(Found::error(Code::BadArguments, value.span, message));
+            return;
+        }
         match &value.kind {
             ValueKind::List(elements) => {
+                if let Some(range) = &schema.elements
+                    && range.side_of_count(elements.len()).is_some()
+                {
+                    let has = match elements.len() {
+                        0 => "none".to_owned(),
+                        count => count.to_string(),
+                    };
+                    let taken = range.words_with("element");
+                    let message = format!("{what} has {taken}, and this has {has}");
+                    self.report(Found::error(Code::BadArguments, value.span, message));
+                }
                 if let Some(items) = &schema.items {
                     let what = format!("an element of {what}");
                     for element in elements {
@@ -844,11 +871,13 @@ fn written(value: &Value) -> Option<(Kinds, &'static str)> {
     })
 }
 
-/// An int, where one is written, also one below zero.
-fn written_int(value: &Value) -> Option<i64> {
+/// A number or a duration, where one is written, also one below zero.
+fn written_number(value: &Value) -> Option<Data> {
     match &value.kind {
-        ValueKind::Int(int) => Some(*int),
-        ValueKind::Negative(inside) => written_int(inside)?.checked_neg(),
+        ValueKind::Int(int) => Some(Data::Int(*int)),
+        ValueKind::Num(num) => Some(Data::Num(*num)),
+        ValueKind::Duration(duration) => Some(Data::Duration(*duration)),
+        ValueKind::Negative(inside) => negative(&written_number(inside)?).ok(),
         _ => None,
     }
 }
@@ -885,9 +914,12 @@ fn as_json(value: &Value) -> Option<Json> {
     Some(match &value.kind {
         ValueKind::None => Json::Null,
         ValueKind::Bool(value) => Json::Bool(*value),
-        ValueKind::Int(value) => Json::Int(*value),
         ValueKind::Text { text, .. } => Json::Text(text.to_string()),
-        _ => return None,
+        _ => match written_number(value)? {
+            Data::Int(int) => Json::Int(int),
+            Data::Num(num) => Json::Num(num.get()),
+            _ => return None,
+        },
     })
 }
 

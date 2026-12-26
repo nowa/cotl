@@ -21,7 +21,8 @@ use std::fmt::Write as _;
 
 pub use crate::json::Json;
 use crate::pack::{
-    Action, Answer, Combine, Effects, Event, Fact, Kinds, Limits, Pack, Place, Schema, Written,
+    Action, Answer, Combine, Effects, Event, Fact, Kinds, Limits, Pack, Place, Range, Schema,
+    Written,
 };
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
@@ -113,9 +114,15 @@ fn json_code(value: &Json) -> String {
     }
 }
 
+fn range_code(of: Option<&Range>) -> String {
+    let ends = of.map_or([None, None], Range::ends);
+    let [least, greatest] = ends.map(|end| option_code(end, json_code));
+    format!("[{least}, {greatest}]")
+}
+
 fn schema_code(of: &Schema) -> String {
     format!(
-        "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {})",
+        "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {}, {}, {})",
         of.kinds.bits(),
         list_code(&of.properties, |(name, of)| format!(
             "({}, {})",
@@ -126,6 +133,8 @@ fn schema_code(of: &Schema) -> String {
         of.closed,
         option_code(of.items.as_deref(), schema_code),
         option_code(of.one_of.as_ref(), |values| list_code(values, json_code)),
+        range_code(of.numbers.as_deref()),
+        range_code(of.elements.as_deref()),
         option_code(of.description.as_deref(), text_code),
         option_code(of.format.as_deref(), |format| format!("{format:?}")),
     )
@@ -345,6 +354,8 @@ pub fn schema(
     closed: bool,
     items: Option<Schema>,
     one_of: Option<Vec<Json>>,
+    numbers: [Option<Json>; 2],
+    elements: [Option<Json>; 2],
     description: Option<String>,
     format: Option<&str>,
 ) -> Schema {
@@ -354,6 +365,8 @@ pub fn schema(
         closed,
         items: items.map(Box::new),
         one_of,
+        numbers: Range::between(numbers),
+        elements: Range::between(elements),
         description,
         format: format.map(Box::from),
         ..Schema::any()

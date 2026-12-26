@@ -7,6 +7,32 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.52
+
+2026 年 12 月 26 日。
+
+### 语言新增
+
+- **校验 Schema 的取值范围。** 数值的 `minimum`、`maximum` 与列表的 `minItems`、`maxItems` 现在与类型一样会校验：字面量越界，加载文件时报 `bad_arguments`；计算得出的值越界，调用时以同一错误码失败。时长按秒数比较。范围内没有任何值的能力包无法加载。见[能力包与挂载点格式](../reference/packs.md)。
+- **`cotl run` 自带的能力包写有这样的范围。** `proc.run []` 与 `script.fail "no" status=300` 原先能通过检查，执行到那一步才失败，现在加载文件时就会报错。
+
+### 工具新增
+
+- **`cotl check --pack FILE`** 不带 cotl 文件时只读取能力包，列出各 Schema 中可能限制取值、但语言并不校验的关键字，如 `pattern`。用 Rust 编写的宿主可以通过 `Pack::not_held` 取得同一份清单。
+- **`cotl describe`** 会显示参数的取值范围，如 `an int from 1 to 255`、`a list of 1 or more texts`。
+
+### 宿主新增
+
+- **发布到 crates.io。** 工具及其各个组成部分已发布为 `cotl`、`cotl-core`、`cotl-std`、`cotl-run` 与 `cotl-lsp`，首个版本是 0.1.0-alpha.50。
+
+### 变更
+
+- **内嵌 `cotl-core` 或 `cotl-run` 的程序需要注意：** `cotl-run` 的 `Options` 以一个 `mode` 取代了 `dry`、`record` 与 `replay`；用 `let` 命名的正则现在属于 `PublicKind::Pattern`。
+
+### 修复
+
+- **写在文件中的数值按大小与 `enum` 比较，** 与计算得出的值一致：`1.0` 等同于 `1`；`enum` 中没有的小数或负数，加载文件时就会报错。
+
 ## 0.1.0-alpha.49
 
 2026 年 12 月 26 日。
