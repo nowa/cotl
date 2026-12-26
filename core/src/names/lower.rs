@@ -1202,28 +1202,27 @@ impl<'a> Lower<'a> {
                 right,
             } => {
                 let left = self.value(left);
-                match (compare, &right.kind) {
-                    (Compare::Matches, ValueKind::Pattern(text)) => Node::Matches {
+                let named = match (compare, &right.kind) {
+                    (Compare::Matches, ValueKind::Name(name)) => self.finder.pattern_named(name),
+                    _ => None,
+                };
+                match (compare, &right.kind, named) {
+                    (Compare::Matches, ValueKind::Pattern(text), _) => Node::Matches {
                         left,
                         pattern: self.pattern(text),
                     },
-                    (Compare::Matches, ValueKind::Name(name))
-                        if self.finder.pattern_named(name).is_some() =>
-                    {
-                        let pattern = self.finder.pattern_named(name).unwrap_or_default();
-                        Node::Matches {
-                            left,
-                            pattern: self.named_pattern(pattern),
-                        }
-                    }
-                    (Compare::Matches, ValueKind::Text { text, .. }) => {
+                    (Compare::Matches, _, Some(pattern)) => Node::Matches {
+                        left,
+                        pattern: self.named_pattern(pattern),
+                    },
+                    (Compare::Matches, ValueKind::Text { text, .. }, _) => {
                         self.form.stars.push(Stars::new(text));
                         Node::Stars {
                             left,
                             stars: self.form.stars.len() as u32 - 1,
                         }
                     }
-                    (compare, _) => {
+                    (compare, _, _) => {
                         let right = self.value(right);
                         match compare {
                             Compare::Matches => Node::StarsOf { left, right },
@@ -1519,8 +1518,9 @@ impl<'a> Lower<'a> {
                         ..
                     })),
                 ) => {
-                    let named = self.finder.pattern_named(name).unwrap_or_default();
-                    pattern = self.named_pattern(named);
+                    let named = self.finder.pattern_named(name);
+                    debug_assert!(named.is_some(), "a name that is no pattern was found");
+                    pattern = self.named_pattern(named.unwrap_or_default());
                     self.none(span)
                 }
                 (Takes::ValueOrFunction, Some(tree::Given::Function { name, value })) => {

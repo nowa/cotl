@@ -35,6 +35,8 @@ pub(super) struct Slot<'s> {
     pub(super) untyped: bool,
     /// The kinds of value that a function of the language takes for it.
     pub(super) kinds: Option<functions::KindSet>,
+    /// The least whole number that a function of the language takes for it.
+    pub(super) least: Option<functions::Least>,
 }
 
 impl<'s> Slot<'s> {
@@ -46,6 +48,7 @@ impl<'s> Slot<'s> {
             schema: None,
             untyped: false,
             kinds: Some(param.kinds),
+            least: param.least,
         }
     }
 
@@ -74,6 +77,7 @@ impl<'s> Slot<'s> {
             schema: schema.map(Cow::Owned),
             untyped: of_action && param.kind.is_none(),
             kinds: None,
+            least: None,
         }
     }
 
@@ -86,6 +90,7 @@ impl<'s> Slot<'s> {
             schema: head.schema.as_ref().map(Cow::Borrowed),
             untyped: head.untyped,
             kinds: None,
+            least: None,
         }
     }
 
@@ -98,6 +103,7 @@ impl<'s> Slot<'s> {
             schema: Some(Cow::Borrowed(property)),
             untyped: false,
             kinds: None,
+            least: None,
         };
         schema.properties.iter().map(slot).collect()
     }
@@ -499,15 +505,15 @@ impl<'a> Finder<'a> {
                 if let Some(schema) = &slot.schema {
                     self.fits(value, schema, &format!("`{}` of {what}", slot.name));
                 }
-                if let (Some(_), "`split`", "max", Some(most)) =
-                    (slot.kinds, what, slot.name, written_int(value))
-                    && most < functions::LEAST_PARTS
+                if let (Some(least), Some(given)) = (slot.least, written_int(value))
+                    && given < least.number
                 {
-                    let message = format!("{}, and this is {most}", functions::FEW_PARTS);
-                    let mut found = Found::error(Code::BadArguments, value.span, message)
-                        .hint("`split(t, \"=\", max=2)` cuts a text once, at the first `=`");
-                    if most == 1 {
-                        found = found.fix("2");
+                    let message = format!("{}, and this is {given}", least.why);
+                    let mut found =
+                        Found::error(Code::BadArguments, value.span, message).hint(least.hint);
+                    // One less is what a count from 0, or of the cuts, comes to.
+                    if given == least.number - 1 {
+                        found = found.fix(least.number.to_string());
                     }
                     self.report(found);
                 }

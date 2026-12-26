@@ -26,24 +26,20 @@ pub(crate) enum Role {
 }
 
 impl Role {
-    /// Every role by its name in a list.
-    const ALL: [(Self, &'static str); 4] = [
-        (Self::Named, "named"),
-        (Self::Used, "used"),
-        (Self::Place, "place"),
-        (Self::Pack, "pack"),
-    ];
+    const ALL: [Self; 4] = [Self::Named, Self::Used, Self::Place, Self::Pack];
 
-    fn name(self) -> &'static str {
-        let mut all = Self::ALL.iter();
-        all.find(|(role, _)| *role == self)
-            .map_or("", |(_, name)| name)
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Named => "named",
+            Self::Used => "used",
+            Self::Place => "place",
+            Self::Pack => "pack",
+        }
     }
 
     /// The role of that name.
     pub(crate) fn of_name(name: &str) -> Option<Self> {
-        let mut all = Self::ALL.iter();
-        all.find(|(_, of)| *of == name).map(|(role, _)| *role)
+        Self::ALL.into_iter().find(|role| role.name() == name)
     }
 }
 
@@ -239,7 +235,8 @@ mod tests {
 
     #[test]
     fn a_role_is_found_by_its_name() {
-        for (role, name) in Role::ALL {
+        for role in Role::ALL {
+            let name = role.name();
             assert_eq!(role.name(), name);
             assert_eq!(Role::of_name(name), Some(role));
         }

@@ -20,6 +20,7 @@ use crate::value::Kind;
 
 /// What a public name of a file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PublicKind {
     /// An action, which stands in a step.
     Action,
@@ -27,15 +28,17 @@ pub enum PublicKind {
     Function,
     /// A named value, which stands in a value without brackets.
     Let,
+    /// A pattern that a `let` names, which stands where a pattern does. It is no value.
+    Pattern,
 }
 
 impl PublicKind {
-    /// The word of the kind, as `--json` prints it.
+    /// The word of the kind, as `--json` prints it: a pattern is named by a `let` as well.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Action => "action",
             Self::Function => "function",
-            Self::Let => "let",
+            Self::Let | Self::Pattern => "let",
         }
     }
 }
@@ -69,10 +72,8 @@ pub struct PublicName {
     pub params: Vec<PublicParam>,
     /// The kinds of value that it may give, as far as the text says them, in the order
     /// of [`Kind::ALL`]: every kind where nothing is known, and none where it fails
-    /// each time. An action that returns nothing gives `none`.
+    /// each time. An action that returns nothing gives `none`, and a pattern has no kind.
     pub gives: Vec<Kind>,
-    /// Whether it is a `let` that names a pattern. A pattern is no value, so it gives none.
-    pub pattern: bool,
 }
 
 impl PublicName {
@@ -82,7 +83,7 @@ impl PublicName {
         let word = match self.kind {
             PublicKind::Action => "action",
             PublicKind::Function => "fn",
-            PublicKind::Let => "let",
+            PublicKind::Let | PublicKind::Pattern => "let",
         };
         let params: Vec<String> = self
             .params
@@ -101,7 +102,7 @@ impl PublicName {
             })
             .collect();
         match self.kind {
-            PublicKind::Let => format!("{word} {}", self.name),
+            PublicKind::Let | PublicKind::Pattern => format!("{word} {}", self.name),
             _ => format!("{word} {}({})", self.name, params.join(", ")),
         }
     }
@@ -110,7 +111,7 @@ impl PublicName {
     /// `int or num`, `any`. Nothing where it fails each time, and `pattern` for the name
     /// of a pattern.
     pub fn gives(&self) -> Option<String> {
-        if self.pattern {
+        if self.kind == PublicKind::Pattern {
             return Some("pattern".to_owned());
         }
         if self.gives.len() == Kind::ALL.len() {
@@ -168,7 +169,6 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
     let parsed = parse::parse(source, usize::MAX);
     let mut names = Vec::new();
     for item in &parsed.file.items {
-        let pattern = matches!(&item.kind, ItemKind::Let { value, .. } if matches!(value.kind, ValueKind::Pattern(_)));
         let (kind, name, params, gives) = match &item.kind {
             ItemKind::Action(action) => (
                 PublicKind::Action,
@@ -182,12 +182,10 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
                 params_of(source, &function.params, None),
                 kinds(&functions, &function.name.text),
             ),
-            ItemKind::Let { name, .. } if pattern => {
-                (PublicKind::Let, name, Vec::new(), Vec::new())
-            }
-            ItemKind::Let { name, .. } => {
-                (PublicKind::Let, name, Vec::new(), kinds(&lets, &name.text))
-            }
+            ItemKind::Let { name, value } => match value.kind {
+                ValueKind::Pattern(_) => (PublicKind::Pattern, name, Vec::new(), Vec::new()),
+                _ => (PublicKind::Let, name, Vec::new(), kinds(&lets, &name.text)),
+            },
             _ => continue,
         };
         if name.text.starts_with('_') {
@@ -200,7 +198,6 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
             description: lower::description_of(source, &item.comment),
             params,
             gives,
-            pattern,
         });
     }
     names

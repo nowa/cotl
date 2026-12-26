@@ -255,6 +255,7 @@ const CALL: KindSet = KindSet::of(&[Kind::List, Kind::Record]);
 
 /// A parameter of a function of the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Param {
     /// Its name, by which it may be given: but for a first one that must be given,
     /// which is what the function works on, and is given by its place alone.
@@ -266,10 +267,23 @@ pub struct Param {
     /// The kinds of value that it takes. One that may be left out takes `none` beside
     /// them, which is the same as leaving it out.
     pub kinds: KindSet,
+    /// The least whole number that it takes, where there is one.
+    pub(crate) least: Option<Least>,
+}
+
+/// The least whole number that a parameter takes, with what is said of one below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Least {
+    pub(crate) number: i64,
+    /// Why it is the least.
+    pub(crate) why: &'static str,
+    /// What is likely meant by one below it.
+    pub(crate) hint: &'static str,
 }
 
 /// A function of the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Function {
     /// Its name, with its dots.
     pub name: &'static str,
@@ -291,6 +305,7 @@ const fn needs(name: &'static str, kinds: KindSet) -> Param {
         optional: false,
         takes: Takes::Value,
         kinds,
+        least: None,
     }
 }
 
@@ -300,6 +315,7 @@ const fn may(name: &'static str, kinds: KindSet) -> Param {
         optional: true,
         takes: Takes::Value,
         kinds,
+        least: None,
     }
 }
 
@@ -309,6 +325,7 @@ const fn pattern(name: &'static str) -> Param {
         optional: false,
         takes: Takes::Pattern,
         kinds: KindSet::of(&[]),
+        least: None,
     }
 }
 
@@ -320,6 +337,15 @@ const fn by(name: &'static str, optional: bool) -> Param {
         optional,
         takes: Takes::ValueOrFunction,
         kinds: TEXT,
+        least: None,
+    }
+}
+
+/// A parameter that takes no whole number below one.
+const fn from(least: Least, param: Param) -> Param {
+    Param {
+        least: Some(least),
+        ..param
     }
 }
 
@@ -392,7 +418,11 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "split",
-        &[needs("t", TEXT), may("sep", TEXT), may("max", INT)],
+        &[
+            needs("t", TEXT),
+            may("sep", TEXT),
+            from(PARTS, may("max", INT)),
+        ],
         "list",
         "The parts of a text between `sep`, or between runs of white space. With an empty `sep`, its characters. With `max`, from 2, no more than so many parts: the last one is the rest of the text.",
     ),
@@ -789,10 +819,13 @@ pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
     }
 }
 
-/// The least `max` of `split`, and what is said of one below it. Python counts the cuts
-/// where this counts the parts, so its 1 is a 2 here, and would give the whole text.
-pub(crate) const LEAST_PARTS: i64 = 2;
-pub(crate) const FEW_PARTS: &str = "`max` counts the parts and not the cuts, so it is from 2";
+/// The least `max` of `split`. Python counts the cuts where this counts the parts, so its
+/// 1 is a 2 here, and would give the whole text.
+pub(crate) const PARTS: Least = Least {
+    number: 2,
+    why: "`max` counts the parts and not the cuts, so it is from 2",
+    hint: "`split(t, \"=\", max=2)` cuts a text once, at the first `=`",
+};
 
 /// The finding on the values that a function of one list is given without the brackets of
 /// the list. `values` goes from the first of them to the last, and `which` is what the

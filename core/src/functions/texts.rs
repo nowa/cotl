@@ -1,8 +1,8 @@
 //! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `strip_prefix`,
 //! `strip_suffix`, `split`, `join`, `lines`, `replace`, `slice`, `pad` and `text`.
 
+use super::PARTS;
 use super::given::Given;
-use super::{FEW_PARTS, LEAST_PARTS};
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
@@ -113,8 +113,8 @@ pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     let piece = |piece: &str| Part::of(piece, whole);
     let sep = given.may_text(1)?;
     if let Some(most) = given.may_int(2)? {
-        if most < LEAST_PARTS {
-            return Err(given.fail(FailureCode::OutOfRange, FEW_PARTS));
+        if most < PARTS.number {
+            return Err(given.fail(FailureCode::OutOfRange, PARTS.why));
         }
         let most = usize::try_from(most).unwrap_or(usize::MAX);
         let sep = sep.map(Text::as_str);
