@@ -659,11 +659,19 @@ impl Parser<'_> {
     fn round(&mut self) -> Read<Value> {
         let open = self.bump();
         self.open += 1;
-        let body = self.body();
+        let body = self.round_inside();
         self.open -= 1;
-        let body = body?;
+        let (body, is_built) = body?;
         let close = self.mark(Mark::RoundClose, "`)`")?;
         let span = open.span.to(close.span);
+        if is_built {
+            let inside = Span {
+                start: open.span.end,
+                end: close.span.start,
+            };
+            let written = format!("[{}]", inside.of(self.source));
+            self.found(Found::syntax(span, SQUARE).fix(written));
+        }
         if body.lets.is_empty() {
             // The brackets belong to the value, so that its span holds them.
             return Ok(Value {
@@ -675,6 +683,28 @@ impl Parser<'_> {
             kind: ValueKind::Body(Box::new(body)),
             span,
         })
+    }
+
+    /// What stands in round brackets, and whether it is a list that is built, as another
+    /// language writes `(x * 2 for x in xs)`: after a value there no `for` could stand.
+    fn round_inside(&mut self) -> Read<(Body, bool)> {
+        let body = self.body()?;
+        if !(body.lets.is_empty() && self.is_word(0, "for")) {
+            return Ok((body, false));
+        }
+        let start = body.value.span;
+        let built = self.built(None, body.value)?;
+        let value = Value {
+            kind: ValueKind::Build(Box::new(built)),
+            span: start.to(self.last()),
+        };
+        Ok((
+            Body {
+                lets: Vec::new(),
+                value,
+            },
+            true,
+        ))
     }
 
     /// `body = { "let" word "=" value end } value`
@@ -724,6 +754,7 @@ impl Parser<'_> {
         if self.is_mark(0, Mark::SquareClose) {
             return Ok(ValueKind::List(Vec::new()));
         }
+        self.no_spread("the elements of a list", "`[0] + xs` joins two lists")?;
         let first = self.value()?;
         if self.is_word(0, "for") {
             return Ok(ValueKind::Build(Box::new(self.built(None, first)?)));
@@ -735,9 +766,36 @@ impl Parser<'_> {
                 self.found(Found::syntax(comma.span, "a comma with no element after it").fix(""));
                 break;
             }
+            self.no_spread("the elements of a list", "`[0] + xs` joins two lists")?;
             all.push(self.value()?);
         }
         Ok(ValueKind::List(all))
+    }
+
+    /// Tells of the marks that another language writes before a list or a record whose
+    /// elements or fields it puts into this one: `...` and `..`, `*` and `**`. No value
+    /// begins with one of them.
+    fn no_spread(&mut self, of: &str, hint: &str) -> Read<()> {
+        let first = self.peek();
+        let (least, most) = match first.kind {
+            Kind::Mark(Mark::Dot) => (2, 3),
+            Kind::Mark(Mark::Star) => (1, 2),
+            _ => return Ok(()),
+        };
+        let (mut span, mut count) = (first.span, 1);
+        while count < most {
+            let next = self.ahead(count);
+            if next.kind != first.kind || next.span.start != span.end {
+                break;
+            }
+            span = span.to(next.span);
+            count += 1;
+        }
+        if count < least {
+            return Ok(());
+        }
+        let message = format!("`{}` does not put {of} in here", span.of(self.source));
+        self.stop(Found::syntax(span, message).hint(hint))
     }
 
     /// `for NAME in LIST where VALUE take VALUE`, after what is built for each element:
@@ -907,6 +965,10 @@ impl Parser<'_> {
     fn fields(&mut self) -> Read<Vec<Field>> {
         let mut fields = Vec::new();
         while !self.is_mark(0, Mark::CurlyClose) {
+            self.no_spread(
+                "the fields of a record",
+                "`merge(r, {b: 2})` has the fields of both, and of a name that both have the last one's",
+            )?;
             let token = self.peek();
             let key = match token.kind {
                 _ if self.bare_key() => {
@@ -1069,7 +1131,7 @@ impl Parser<'_> {
         }
         self.bump();
         self.open += 1;
-        let arguments = self.arguments();
+        let arguments = self.arguments(name.span());
         self.open -= 1;
         let arguments = arguments?;
         let close = self.mark(Mark::RoundClose, "`)`, or `,` and another argument")?;
@@ -1080,7 +1142,8 @@ impl Parser<'_> {
     }
 
     /// `[ argument { "," argument } ]`, where `argument = [ word "=" ] ( value | word "=>" value )`
-    pub(super) fn arguments(&mut self) -> Read<Vec<Argument>> {
+    /// of the function, the fact or the answer whose name stands there.
+    pub(super) fn arguments(&mut self, of: Span) -> Read<Vec<Argument>> {
         let mut arguments = Vec::new();
         while !self.is_mark(0, Mark::RoundClose) {
             let name = if self.peek().kind == Kind::Word && self.is_mark(1, Mark::Is) {
@@ -1098,7 +1161,12 @@ impl Parser<'_> {
                     value: self.value()?,
                 }
             } else {
-                Given::Value(self.value()?)
+                let value = self.value()?;
+                Given::Value(if self.is_word(0, "for") {
+                    self.built_as_argument(of, value)?
+                } else {
+                    value
+                })
             };
             arguments.push(Argument { name, value });
             if !self.is_mark(0, Mark::Comma) {
@@ -1111,4 +1179,52 @@ impl Parser<'_> {
         }
         Ok(arguments)
     }
+
+    /// `sum(x * 2 for x in xs)` of another language: a list that is built and stands as an
+    /// argument without its square brackets. Its fix writes them, but not where the name
+    /// is one that searches a list: `any([…])` would be as wrong, and what is meant has no
+    /// brackets at all.
+    fn built_as_argument(&mut self, of: Span, value: Value) -> Read<Value> {
+        let start = value.span;
+        let built = self.built(None, value)?;
+        let span = start.to(self.last());
+        let word = of.of(self.source);
+        if let "any" | "all" | "count" | "first" = word {
+            let message = format!("`{word}` begins a search of a list, and is no function");
+            let hint = format!(
+                "a search has no brackets: `{}`",
+                self.search_meant(word, &built)
+                    .unwrap_or_else(|| format!("{word} x in LIST where CONDITION"))
+            );
+            return self.stop(Found::error(Code::NoFunction, of, message).hint(hint));
+        }
+        self.found(Found::syntax(span, SQUARE).fix(format!("[{}]", span.of(self.source))));
+        Ok(Value {
+            kind: ValueKind::Build(Box::new(built)),
+            span,
+        })
+    }
+
+    /// The search that `any(x > 0 for x in xs)` or `first(x for x in xs if x > 0)` means,
+    /// where that is short and is said by the parts as they are written. `None` for the
+    /// others: what a list is built of, and which of its elements are left out, is then no
+    /// one condition.
+    fn search_meant(&self, word: &str, built: &Build) -> Option<String> {
+        let same = |value: &Value| value.span.of(self.source) == &*built.name.text;
+        let condition = match (word, &built.filter) {
+            _ if built.take.is_some() => return None,
+            ("any" | "all", None) => &built.value,
+            ("count" | "first", Some(filter)) if same(&built.value) => filter,
+            _ => return None,
+        };
+        let (list, condition) = (
+            built.list.span.of(self.source),
+            condition.span.of(self.source),
+        );
+        let search = format!("{word} {} in {list} where {condition}", built.name.text);
+        (search.len() <= 80 && !search.contains('\n')).then_some(search)
+    }
 }
+
+/// What is said of a list that is built where no square brackets stand.
+const SQUARE: &str = "a list that is built stands in square brackets";

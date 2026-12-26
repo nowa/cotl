@@ -184,6 +184,33 @@ fn what_another_language_writes_is_put_right_by_its_fix() {
         fixed("action a() {\n  y x each x in xs if x take 2\n}\n"),
         "action a() {\n  y x each x in xs where x take 2\n}\n"
     );
+    // A list that is built in round brackets, and one that is an argument.
+    for (written, ours) in [
+        ("(x for x in xs)", "[x for x in xs]"),
+        (
+            "( x * 2 for x in xs where x > 1 ) + ys",
+            "[ x * 2 for x in xs where x > 1 ] + ys",
+        ),
+        ("sum(x.n for x in xs)", "sum([x.n for x in xs])"),
+        (
+            "join(f\"{x}\" for x in xs take 3, \", \")",
+            "join([f\"{x}\" for x in xs take 3], \", \")",
+        ),
+        ("sum((x for x in xs))", "sum([x for x in xs])"),
+        (
+            "sort(xs, by=(x for x in xs))",
+            "sort(xs, by=[x for x in xs])",
+        ),
+    ] {
+        assert_eq!(
+            fixed(&format!("let a = {written}\n")),
+            format!("let a = {ours}\n")
+        );
+    }
+    assert_eq!(
+        fixed("action a() {\n  for x in (y for y in ys) { z x }\n}\n"),
+        "action a() {\n  for x in [y for y in ys] { z x }\n}\n"
+    );
     // A key in square brackets, where there is one value in them.
     assert_eq!(
         fixed("let a = {[k]: 1, b: 2}\n"),
@@ -1338,4 +1365,87 @@ fn the_warnings_of_a_file_leave_its_errors_their_place() {
     let source = format!("{source}action a() {{\n  wait 10min\n}}\n");
     let (warnings, errors, whole) = levels(&source);
     assert_eq!((warnings, errors.len(), whole), (100, 100, false));
+}
+
+/// A search has no brackets, so square ones round what stands in them would be as wrong:
+/// it is told of with what is meant, and with no fix.
+#[test]
+fn a_search_that_is_written_as_a_function_of_a_built_list_has_a_hint() {
+    let general =
+        |word: &str| format!("a search has no brackets: `{word} x in LIST where CONDITION`");
+    let exact = |search: &str| format!("a search has no brackets: `{search}`");
+    let long = "x".repeat(80);
+    for (written, hint) in [
+        ("any(x > 0 for x in xs)", exact("any x in xs where x > 0")),
+        (
+            "not all(x.n in ys for x in a.b)",
+            exact("all x in a.b where x.n in ys"),
+        ),
+        (
+            "first(x for x in xs if x > 0)",
+            exact("first x in xs where x > 0"),
+        ),
+        (
+            "count(x for x in xs where x > 0)",
+            exact("count x in xs where x > 0"),
+        ),
+        // What is built of, and which are left out, is no one condition.
+        ("any(x > 0 for x in xs where x < 9)", general("any")),
+        ("all(x > 0 for x in xs take 2)", general("all")),
+        ("first(x.n for x in xs where x > 0)", general("first")),
+        ("count(x for x in xs)", general("count")),
+        (&*format!("any({long} for x in xs)"), general("any")),
+        ("any(\n  x\n  > 0 for x in xs)", general("any")),
+    ] {
+        // `if` in the place of `where` has a finding of its own behind this one.
+        let all = findings(&format!("let a = {written}\n"));
+        let others = usize::from(written.contains(" if "));
+        assert_eq!(all.len(), 1 + others, "{written}");
+        let found = &all[0];
+        assert_eq!(found.code, Code::NoFunction, "{written}");
+        assert_eq!(found.fix, None, "{written}");
+        assert_eq!(found.hint.as_deref(), Some(&*hint), "{written}");
+    }
+}
+
+/// What another language spreads into a list or a record.
+#[test]
+fn what_is_spread_has_a_hint() {
+    for (written, marks, hint) in [
+        ("[...xs]", "...", "`[0] + xs`"),
+        ("[0, ...xs, 1]", "...", "`[0] + xs`"),
+        ("[0, ..xs]", "..", "`[0] + xs`"),
+        ("[*xs, 1]", "*", "`[0] + xs`"),
+        ("{...r, b: 2}", "...", "`merge(r, {b: 2})`"),
+        ("{b: 2, **r}", "**", "`merge(r, {b: 2})`"),
+        ("{ ..r }", "..", "`merge(r, {b: 2})`"),
+        // Marks with a space between them are two.
+        ("[* *xs]", "*", "`[0] + xs`"),
+    ] {
+        let source = format!("let a = {written}\n");
+        let found = finding(&source);
+        assert_eq!(found.code, Code::Syntax, "{written}");
+        assert_eq!(found.fix, None, "{written}");
+        let span = found.span.start as usize..found.span.end as usize;
+        assert_eq!(&source[span], marks, "{written}");
+        assert!(
+            found.message.starts_with(&format!("`{marks}` ")),
+            "{}",
+            found.message
+        );
+        assert!(
+            found.hint.is_some_and(|said| said.contains(hint)),
+            "{written}"
+        );
+    }
+    // One dot is no such mark, and a product goes on from what stands before it.
+    for written in ["[.x]", "[. .x]"] {
+        let found = finding(&format!("let a = {written}\n"));
+        assert!(
+            found.message.contains("where a value was expected"),
+            "{}",
+            found.message
+        );
+    }
+    value("[2 * x, x]");
 }

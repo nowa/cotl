@@ -2122,3 +2122,41 @@ fn what_the_text_gives_no_name_has_none() {
         assert_eq!(tried.is_some(), name == "go", "{name}");
     }
 }
+
+/// The error of a block, by the names that other languages give it.
+#[test]
+fn an_error_that_is_called_otherwise_is_failed() {
+    let steps = |value: &str| {
+        "action a() {\n  notify \"x\" else {\n    notify text(IT)\n  }\n}\n".replace("IT", value)
+    };
+    for name in ["error", "err", "e", "ex", "exception"] {
+        for field in ["code", "message", "result", "final"] {
+            let source = steps(&format!("{name}.{field}"));
+            let all = findings("rules", &source);
+            assert_eq!(all.len(), 1, "{source}\n{all:?}");
+            assert_eq!(all[0].code, crate::Code::NoFact);
+            let fixed = all[0].fixed(&source).expect("a fix");
+            assert_eq!(fixed, steps(&format!("failed.{field}")));
+            fine("rules", &fixed);
+        }
+        // What the name alone is to be, or another field of it, is not known.
+        for more in ["", ".kind", ".message_of"] {
+            let all = findings("rules", &steps(&format!("{name}{more}")));
+            assert_eq!(all.len(), 1, "{name}{more}: {all:?}");
+            assert!(all[0].fix.is_none(), "{all:?}");
+            let hint = all[0].hint.as_deref().unwrap_or_default();
+            assert!(hint.starts_with("`failed.message` "), "{hint}");
+        }
+    }
+    // Outside of such a block, and where the name is there, it is a name as any other.
+    let outside = findings("rules", "let a = error.message\n");
+    let outside = &outside[0].message;
+    assert!(
+        outside.starts_with("nothing is named `error.message`: no name"),
+        "{outside}"
+    );
+    fine(
+        "rules",
+        "action a(e: record) {\n  notify \"x\" else {\n    notify text(e.message)\n  }\n}\n",
+    );
+}

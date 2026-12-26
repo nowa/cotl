@@ -578,6 +578,10 @@ impl<'a> Finder<'a> {
             self.report(Found::error(Code::NoFact, span, message).fix(format!("{text}()")));
             return;
         }
+        if self.failed && is_an_error(words[0]) {
+            self.no_error(name, words);
+            return;
+        }
         let there = match words[0] {
             "event" => Some("`event` is there in a rule, and this is none"),
             "event_name" => Some("`event_name` is there in a rule, and this is none"),
@@ -605,6 +609,28 @@ impl<'a> Finder<'a> {
             self.place()
         );
         self.report(Found::error(Code::NoFact, span, message).nearest(near));
+    }
+
+    /// The name by which another language has the error in the block that takes it:
+    /// `failed` is meant. Its fix writes that where a field of a failure follows. What the
+    /// name alone would be, a text or a record, is for the writer to say.
+    fn no_error(&mut self, name: &Name, words: &[&str]) {
+        let found = |span| {
+            let message = format!(
+                "nothing is named `{}`: what failed is `failed` in the block after `else`",
+                words[0]
+            );
+            Found::error(Code::NoFact, span, message)
+        };
+        let found = match words.get(1) {
+            Some(&("code" | "message" | "result" | "final")) => {
+                found(name.words[0].span).fix("failed")
+            }
+            _ => found(name.span()).hint(
+                "`failed.message` is what is said of it, and `failed.code` its kind; `failed.result` is what the step had by then, and `failed.final` whether it would fail again",
+            ),
+        };
+        self.report(found);
     }
 
     /// A name with brackets after it: a function of the file or of the language, a
@@ -1015,6 +1041,11 @@ impl<'a> Finder<'a> {
         let message = format!("no function is named `{text}`");
         self.report(Found::error(Code::NoFunction, name.span(), message).nearest(near));
     }
+}
+
+/// Whether other languages write this name for the error that a block takes.
+fn is_an_error(word: &str) -> bool {
+    matches!(word, "error" | "err" | "e" | "ex" | "exception")
 }
 
 /// The words of other languages that are read as names, and what this language has for
