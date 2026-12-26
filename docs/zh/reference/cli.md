@@ -44,11 +44,14 @@ cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE
 
 ```text
 cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+cotl check [--json] --pack FILE …
 ```
 
 按文件首行声明的 `place`（或命令行指定挂载点）检查语法、名称与类型，并自动计算所有内联 `example` 断言。加 `--fix` 时最多迭代 8 轮将确定性错误修复写回文件（仅含警告且可正常装载的文件不会被改写）。
 
 退出码：无错误返回 `0`；存在错误返回 `1`。
+
+**`cotl check --pack FILE`** 不带 cotl 文件时只读取能力包，供能力包的作者使用。它逐一列出各 Schema 中可能限制取值、但语言并不校验的关键字（如 `pattern`、`exclusiveMinimum`）及其在能力包中的位置，这些限制须由宿主自行校验。语言会校验哪些关键字，见[能力包与挂载点格式](packs.md)。退出码：能力包均可加载时返回 `0`，列出了这类关键字时也一样；有能力包无法加载时返回 `2`。
 
 **`cotl check --fix` 自动修复流程：** 对命令行点名的每个文件，工具将其中所有带 `fix` 的**错误（error）** 一次性应用替换后重新解析文本（因为修掉外层语法错误后可能暴露出内层被遮蔽的其他错误），如此迭代直至某轮解析不再发现可自动修复的错误，或达到最多 8 轮上限。在同一轮扫描中，若后一条诊断项的源码起始偏移落在前一条已采纳修改区间的结束位置之前（或与前一条起始位置重合），本轮暂跳过后者的修改，留待下一轮重新解析定位后再处理。若采纳某一轮的修改会使文件超出其挂载点允许的长度，则放弃这一轮的修改，因为超长的文件无法读取。全部轮次跑完后，仅当文件内容确实发生了修改时，才通过“新建同权限临时文件写入完整新内容 + 原子重命名替换目标路径（遇符号链接则跟随穿透至真实目标文件）”的方式一次性落盘，且绝不修改未在命令行点名的被引用文件。点名的文件全部读入之后才写入第一个文件，因此某个文件无法读取时命令直接结束，任何文件都不会被改动。**警告（warning）自带的 `fix` 绝不会由 `--fix` 自动写入：** 因为零错误的文件原本就能被宿主正常加载运行，贸然应用警告修复会静默改变既有运行行为（例如为 `"{cwd}"` 自动补上 `f` 会把原本按字面输出的字符串变成读取变量展开）。因此 `--fix` 保证绝不改动任何原本已可正常加载的文件。所有已自动应用的修复会排在剩余未解决诊断项之前先行输出：纯文本模式下将原级别槽位替换为 `fixed`（行列号保持检出该项那一轮的原坐标），`--json` 模式下在原 `finding` 对象上附加 `"fixed": true`；末行汇总在错误与警告数之后追加如 `, 3 fixed`，命令退出码仅取决于修复后仍残留的未解决诊断项。
 
@@ -245,6 +248,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
 | `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
+| `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
 | `file` | `effects`（位于一个文件的各处调用之前） | `file`；`role`（命令行上的文件为 `named`，被引用的文件为 `used`，另有 `place` 与 `pack`）；`path`（从命令行上那个文件所在的目录到该文件的相对路径，命令行上的文件自身没有此项）；`sha256`（文件字节的哈希）。生成清单时读取的每个文件各输出一条 |
 | `effect` | `effects` | `file`、`line`、`column`、`in`（单行格式化的规则头部或所属动作名）、`said`（这处调用在纯文本清单中的写法）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，与能力包文件的写法一致）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`shape`（这些参数中有哪些部分写在文件里；一处也没有写明的参数不列出）、`sources`（按参数名给出含 `from` 与 `by` 的记录，两者都是[来源](#调用的来源)列表）、`by`（决定这处调用是否发生的来源列表）；以上两个字段没有来源时省略；`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `fails` | `effects`（位于一个动作或一条规则的各处调用之后） | `file`、`line`、`in`，以及 `from`（决定某个步骤是否以失败结束运行的来源，以及失败消息的来源）。没有这类来源时不输出 |
@@ -255,7 +259,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs` 与 `not_held`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ## 退出状态码

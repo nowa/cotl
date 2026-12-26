@@ -381,21 +381,21 @@ fn takes(schema: &Schema) -> String {
         let is_time = schema.format.as_deref() == Some("date-time");
         words.push(if is_time { "a time" } else { "a text" }.to_owned());
     }
-    if kinds.has(Kinds::NUMBER) {
-        words.push("a number".to_owned());
+    let number = if kinds.has(Kinds::NUMBER) {
+        Some("a number")
     } else if kinds.has(Kinds::INTEGER) {
-        words.push("an int".to_owned());
+        Some("an int")
     } else if kinds.meets(Kinds::FRACTION) {
-        words.push("a num".to_owned());
-    }
+        Some("a num")
+    } else {
+        None
+    };
+    words.extend(number.map(|number| in_range(number, schema)));
     if kinds.has(Kinds::BOOLEAN) {
         words.push("a bool".to_owned());
     }
     if kinds.has(Kinds::ARRAY) {
-        words.push(match &schema.items {
-            Some(items) => format!("a list of {}", several(items)),
-            None => "a list".to_owned(),
-        });
+        words.push(list("a list", schema));
     }
     // The fields of a record are a list of their own: what follows them stands after
     // a comma.
@@ -424,6 +424,41 @@ fn takes(schema: &Schema) -> String {
     }
 }
 
+/// A number with the range that its schema has for it: `an int from 1 to 255`, `a
+/// number of 0 or more`, `ints of at most 5`.
+fn in_range(number: &str, schema: &Schema) -> String {
+    match &schema.numbers {
+        None => number.to_owned(),
+        Some(range) => {
+            let taken = range.words();
+            let of = if taken.starts_with("from ") {
+                ""
+            } else {
+                "of "
+            };
+            format!("{number} {of}{taken}")
+        }
+    }
+}
+
+/// A list, or lists, with what the elements are and how many: `a list of texts`,
+/// `a list of 1 or more texts`, `lists of 2 to 4 values`.
+fn list(word: &str, schema: &Schema) -> String {
+    let elements = match (&schema.items, &schema.elements) {
+        (None, None) => return word.to_owned(),
+        (Some(items), _) => several(items),
+        (None, Some(_)) => "elements".to_owned(),
+    };
+    let count = schema.elements.as_ref().map(|range| range.words());
+    match count.as_deref() {
+        None => format!("{word} of {elements}"),
+        Some(count) => {
+            let count = count.strip_prefix("from ").unwrap_or(count);
+            format!("{word} of {count} {elements}")
+        }
+    }
+}
+
 /// The elements of a list by their schema, as `texts`.
 fn several(schema: &Schema) -> String {
     let one = |kinds: Kinds| schema.kinds == kinds;
@@ -434,9 +469,9 @@ fn several(schema: &Schema) -> String {
     } else if one(Kinds::STRING) {
         "texts".to_owned()
     } else if one(Kinds::INTEGER) {
-        "ints".to_owned()
+        in_range("ints", schema)
     } else if one(Kinds::NUMBER) {
-        "numbers".to_owned()
+        in_range("numbers", schema)
     } else if one(Kinds::BOOLEAN) {
         "bools".to_owned()
     } else if one(Kinds::OBJECT) {
@@ -451,10 +486,7 @@ fn several(schema: &Schema) -> String {
         };
         format!("{} or none", several(&held))
     } else if one(Kinds::ARRAY) {
-        match &schema.items {
-            Some(items) => format!("lists of {}", several(items)),
-            None => "lists".to_owned(),
-        }
+        list("lists", schema)
     } else {
         "values".to_owned()
     }

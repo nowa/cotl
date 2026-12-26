@@ -957,3 +957,146 @@ library.cotl:30: action clean()
     assert_eq!(lines.status.code(), Some(2));
     assert!(err(&lines).contains("no file is named"), "{}", err(&lines));
 }
+
+/// A pack with a range that is held and three words that are not.
+const WIDE: &str = r#"{"pack": "pane", "actions": [{"name": "pane.split", "effect": ["writes"], "params":
+  {"type": "object", "properties": {
+    "width": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+    "name": {"type": "string", "pattern": "^[a-z]+$", "title": "Its name"},
+    "side": {"anyOf": [{"type": "string", "enum": ["left", "right"]}, {"type": "null"}]}}}}]}"#;
+
+#[test]
+fn check_of_packs_alone_lists_the_words_that_are_not_held() {
+    let folder = Folder::new(
+        "wide",
+        &[
+            ("wide.json", WIDE),
+            ("fine.json", r#"{"pack": "fine"}"#),
+            (
+                "bad.json",
+                r#"{"pack": "bad", "facts": [{"name": "f", "type": {"minimum": 2, "maximum": 1}}]}"#,
+            ),
+            ("a.cotl", "action a() {\n  pane.split width=5\n}\n"),
+        ],
+    );
+    let at = "actions[0].params.properties";
+    let read = folder.cotl(&["check", "--pack", "wide.json", "--pack", "fine.json"]);
+    assert_eq!(read.status.code(), Some(0), "{}", err(&read));
+    assert_eq!(
+        out(&read),
+        format!(
+            "wide.json: {at}.width: `exclusiveMinimum` is not held\n\
+             wide.json: {at}.name: `pattern` is not held\n\
+             wide.json: {at}.side.anyOf[0]: `enum` is not held\n\
+             2 packs: 3 words are not held\n"
+        )
+    );
+    let json = folder.cotl(&["check", "--json", "--pack", "wide.json"]);
+    assert_eq!(json.status.code(), Some(0));
+    let lines = out(&json);
+    let lines: Vec<&str> = lines.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            r#"{{"kind": "not_held", "file": "wide.json", "at": "{at}.width", "word": "exclusiveMinimum"}}"#
+        )
+    );
+    assert_eq!(
+        lines[1..].last(),
+        Some(&r#"{"kind": "summary", "packs": 1, "not_held": 3}"#)
+    );
+    assert_eq!(
+        out(&folder.cotl(&["check", "--pack", "fine.json"])),
+        "ok: 1 pack\n"
+    );
+
+    // A pack that is not read is told before a line of another is.
+    let bad = folder.cotl(&["check", "--pack", "wide.json", "--pack", "bad.json"]);
+    assert_eq!((bad.status.code(), out(&bad).as_str()), (Some(2), ""));
+    let says = "facts[0].type: no value is in the range: `minimum` is 2, and `maximum` is 1";
+    assert!(err(&bad).contains(says), "{}", err(&bad));
+
+    // A file of cotl is held to the range, and its writer is told of no such word.
+    let file = folder.cotl(&["check", "--pack", "wide.json", "a.cotl"]);
+    assert_eq!(file.status.code(), Some(1));
+    assert_eq!(
+        out(&file),
+        "a.cotl:2:20: error bad_arguments: `width` of `pane.split` is at most 1, and this is 5\n\
+         1 file: 1 error, 0 warnings\n"
+    );
+
+    // The other options are of files, which are named then.
+    for more in [&["--place", "run"][..], &["--lines", "job"], &["--fix"]] {
+        let words = [&["check", "--pack", "wide.json"][..], more].concat();
+        let wrong = folder.cotl(&words);
+        assert_eq!(wrong.status.code(), Some(2), "{more:?}");
+        assert!(err(&wrong).contains("no file is named"), "{more:?}");
+    }
+}
+
+#[test]
+fn a_range_of_the_packs_of_run_is_held_when_a_script_is_read_and_when_it_runs() {
+    let folder = Folder::new(
+        "ranges",
+        &[
+            ("empty.cotl", "action main() {\n  proc.run []\n}\n"),
+            (
+                "written.cotl",
+                "action main() {\n  script.fail \"no\" status=300\n}\n",
+            ),
+            (
+                "below.cotl",
+                "action main() {\n  script.fail \"no\" status=-1\n}\n",
+            ),
+            (
+                "computed.cotl",
+                "action main(n: int) {\n  proc.run [\"true\"]\n  script.fail \"no\" status=n\n}\n",
+            ),
+            (
+                "fits.cotl",
+                "action main(n: int) {\n  proc.run [\"true\"]\n  script.fail \"no\" status=3\n}\n",
+            ),
+        ],
+    );
+    for (file, says) in [
+        (
+            "empty.cotl",
+            "`command` of `proc.run` has 1 or more elements, and this has none",
+        ),
+        (
+            "written.cotl",
+            "`status` of `script.fail` is from 1 to 255, and this is 300",
+        ),
+        (
+            "below.cotl",
+            "`status` of `script.fail` is from 1 to 255, and this is -1",
+        ),
+    ] {
+        let check = folder.cotl(&["check", file]);
+        assert_eq!(check.status.code(), Some(1), "{file}");
+        assert!(
+            out(&check).contains(&format!("bad_arguments: {says}\n")),
+            "{}",
+            out(&check)
+        );
+    }
+    assert_eq!(
+        folder.cotl(&["run", "computed.cotl", "7"]).status.code(),
+        Some(7)
+    );
+    let more = folder.cotl(&["run", "computed.cotl", "300"]);
+    assert_eq!(more.status.code(), Some(1));
+    let says = "bad_arguments: `status` of `script.fail` is from 1 to 255, and this is more";
+    assert!(err(&more).contains(says), "{}", err(&more));
+
+    // The list says that the word may make the step fail, and that a written one does not.
+    let fails = |file: &str| {
+        let list = folder.cotl(&["effects", "--json", file]);
+        assert_eq!(list.status.code(), Some(0), "{file}: {}", out(&list));
+        let lines = out(&list);
+        let fails = lines.lines().find(|line| line.contains("\"fails\""));
+        fails.expect("the action may fail").contains("\"n\"")
+    };
+    assert!(fails("computed.cotl"));
+    assert!(!fails("fits.cotl"));
+}

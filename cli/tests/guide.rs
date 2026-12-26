@@ -763,6 +763,12 @@ fn a_pack_is_one_word_and_the_files_stand_where_they_like() {
             let mut words = vec![command];
             words.extend(arguments);
             let done = cotl_in(&scratch.0, &words);
+            // `check` reads the pack alone.
+            if command == "check" && arguments == ["--pack", "hooks.json"] {
+                assert_eq!(done.status.code(), Some(0), "{words:?}");
+                assert_eq!(out(&done), "ok: 1 pack\n");
+                continue;
+            }
             assert_eq!(done.status.code(), Some(2), "{words:?}");
             let told = err(&done);
             assert!(

@@ -105,7 +105,8 @@ error is lines of JSON, each an object with kind: finding, host, rule, call or r
     ),
     (
         "check",
-        "cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
+        "cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+         cotl check [--json] --pack FILE …",
         "check reads each file at the place that its first line says, as `place serve lines
 NAME`, so the files of one command may be read at several places. A file whose line
 says otherwise than --place, --pack or --lines is not read: the finding not_here. A
@@ -121,7 +122,10 @@ that one. With --fix, the fix of each error that has one is put into the file, t
 file is read again, up to eight times, and each fix that was put in is printed with
 `fixed` for its level. The fix of a warning is not put in: a file without errors is
 loaded, and --fix changes no file that is loaded. Every file is read before one is
-written, so a file that cannot be read leaves the others as they are.",
+written, so a file that cannot be read leaves the others as they are.
+With --pack alone, given once for each, it reads the packs, and lists each word of
+their schemas that may forbid a value and that no file is held to, as `pattern`: the
+host of the pack has to hold its arguments to it.",
     ),
     (
         "effects",
@@ -1373,6 +1377,47 @@ fn fmt_input(check: bool) -> Result<ExitCode, String> {
     }
 }
 
+/// `cotl check --pack FILE`, without a file of cotl: what the author of a pack is told
+/// of it. Every pack is read before a line is printed.
+fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
+    let mut packs = Vec::new();
+    for path in &reading.packs {
+        packs.push((path, pack_at(path, &reading.read, Pack::from_json)?));
+    }
+    let json = reading.json.get();
+    let mut count = 0usize;
+    let mut out = Printed::new("check");
+    for (path, pack) in &packs {
+        for word in pack.not_held() {
+            count += 1;
+            out.line(&if json {
+                format!(
+                    "{{\"kind\": \"not_held\", \"file\": {}, \"at\": {}, \"word\": {}}}",
+                    text_as_json(path),
+                    text_as_json(&word.at),
+                    text_as_json(&word.word)
+                )
+            } else {
+                format!("{path}: {}: `{}` is not held", word.at, word.word)
+            });
+        }
+    }
+    let read = packs.len();
+    if json {
+        out.line(&format!(
+            "{{\"kind\": \"summary\", \"packs\": {read}, \"not_held\": {count}}}"
+        ));
+    } else {
+        let packs = if read == 1 { "pack" } else { "packs" };
+        out.line(&match count {
+            0 => format!("ok: {read} {packs}"),
+            1 => format!("{read} {packs}: 1 word is not held"),
+            _ => format!("{read} {packs}: {count} words are not held"),
+        });
+    }
+    Ok(ExitCode::from(out.status(0)))
+}
+
 /// `cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`
 fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
@@ -1396,6 +1441,10 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         }
     }
     if files.is_empty() {
+        let of_packs = !(fix || reading.place.is_some() || reading.lines.is_some());
+        if of_packs && !reading.packs.is_empty() {
+            return check_packs(&reading);
+        }
         return Err(words.wrong("no file is named"));
     }
     // A file that is named twice is one file: every file is read before one is

@@ -4,6 +4,7 @@
 //! written, and here where they are computed. What does not fit is `bad_arguments`.
 
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
+use crate::json::Json;
 use crate::names::taken;
 use crate::pack::{Kinds, Limits, Schema};
 use crate::time;
@@ -30,19 +31,30 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<Stri
             value.kind().with_article()
         ));
     }
-    if let Some(values) = &schema.one_of {
-        let mut free = Work::new(None, Limits::default());
-        let is_one = values
-            .iter()
-            .any(|json| Value::from_json(json, &mut free).is_ok_and(|one| one.equals(value)));
-        if !is_one {
-            return Some(format!(
-                "{what} is one of the values that its schema names, and this is none of them"
-            ));
-        }
+    if let Some(values) = &schema.one_of
+        && !is_one_of(values, value)
+    {
+        return Some(format!(
+            "{what} is one of the values that its schema names, and this is none of them"
+        ));
+    }
+    // What a value is outside a range by is of the data, and no message says it.
+    if let Some(range) = &schema.numbers
+        && let Some(side) = range.side(value)
+    {
+        let is = if side.is_lt() { "less" } else { "more" };
+        let taken = range.words_for(value);
+        return Some(format!("{what} is {taken}, and this is {is}"));
     }
     match value {
         Value::List(elements) => {
+            if let Some(range) = &schema.elements
+                && let Some(side) = range.side_of_count(elements.len())
+            {
+                let has = if side.is_lt() { "fewer" } else { "more" };
+                let taken = range.words_with("element");
+                return Some(format!("{what} has {taken}, and this has {has}"));
+            }
             let items = schema.items.as_ref()?;
             let what = format!("an element of {what}");
             elements
@@ -52,6 +64,15 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<Stri
         Value::Record(fields) => refuses_fields(schema, fields, what),
         _ => None,
     }
+}
+
+/// Whether a value is one of those that a schema names: numbers are the same by their
+/// size, `1` and `1.0` as well.
+pub(crate) fn is_one_of(values: &[Json], value: &Value) -> bool {
+    let mut free = Work::new(None, Limits::default());
+    values
+        .iter()
+        .any(|json| Value::from_json(json, &mut free).is_ok_and(|one| one.equals(value)))
 }
 
 /// Holds a value to the type that a head writes for its parameter. A list whose

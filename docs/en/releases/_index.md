@@ -7,6 +7,32 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.52
+
+26 December 2026.
+
+### New in the language
+
+- **A range of a schema is held.** `minimum` and `maximum` of a number, and `minItems` and `maxItems` of a list, are held to like a type: a value that is written outside one is `bad_arguments` when the file is read, and a computed one fails with it at the use. A duration counts as its seconds. A pack whose range has no value in it is not read. See [Pack and place format](../reference/packs.md).
+- **The packs of `cotl run` have such ranges.** `proc.run []` and `script.fail "no" status=300` passed the check and failed when the script came to them; both are errors of the file now.
+
+### New in the tool
+
+- **`cotl check --pack FILE`** without a file of cotl reads packs alone, and lists each word of their schemas that may forbid a value and is not held, as `pattern`. A host in Rust has the list from `Pack::not_held`.
+- **`cotl describe`** says the range of a parameter: `an int from 1 to 255`, `a list of 1 or more texts`.
+
+### New in the hosts
+
+- **On crates.io.** The tool and the crates that it is made of are published there, as `cotl`, `cotl-core`, `cotl-std`, `cotl-run` and `cotl-lsp`. The first version there is 0.1.0-alpha.50.
+
+### Changed
+
+- **For a program that has `cotl-core` or `cotl-run` built in:** `Options` of `cotl-run` has one `mode` in place of `dry`, `record` and `replay`, and a pattern that a `let` names is of the kind `PublicKind::Pattern`.
+
+### Mended
+
+- **A written number is held to an `enum`** by its size, as a computed one was: `1.0` is taken for `1`, and a number with a point or below zero that the `enum` does not name is an error when the file is read.
+
 ## 0.1.0-alpha.49
 
 26 December 2026.
