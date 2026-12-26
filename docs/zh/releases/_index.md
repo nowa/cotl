@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.59
+
+2026 年 12 月 27 日。
+
+### 工具新增
+
+- **新增识别三种来自其他语言的写法。** `cotl check --fix` 会为 `(x for x in xs)` 与 `sum(x for x in xs)` 改用方括号，并将 `else` 之后代码块中的 `error.message` 改为 `failed.message`。对于 `[0, ...xs]`、`{...r, b: 2}` 与 `any(x > 0 for x in xs)`，诊断会提示应当怎么写。
+
 ## 0.1.0-alpha.58
 
 2026 年 12 月 27 日。

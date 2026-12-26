@@ -818,7 +818,7 @@ impl Parser<'_> {
         let gave_up = self.gave_up;
         let open = self.bump();
         self.open += 1;
-        let arguments = self.arguments();
+        let arguments = self.arguments(*name);
         self.open -= 1;
         let whole = arguments.is_ok() && self.is_mark(0, Mark::RoundClose);
         let several = match &arguments {

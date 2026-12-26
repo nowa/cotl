@@ -564,6 +564,11 @@ min(a, b)            min([a, b])
 0 <= x < 10          0 <= x and x < 10
 {[k]: v}             {(k): v}
 [x for x in xs if c] [x for x in xs where c]
+sum(x for x in xs)   sum([x for x in xs])
+any(x > 0 for x in xs)   any x in xs where x > 0
+[0, ...xs]           [0] + xs
+{...r, b: 2}         merge(r, {b: 2})
+error.message        failed.message     # in the block after `else`
 try / catch          else { } after the step, and defer { }
 "{name}"             f"{name}"          # a text reads { } only with f before it
 ```

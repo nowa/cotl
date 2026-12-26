@@ -240,5 +240,7 @@ n += 1               ->  set n += 1
 t.split(",")         ->  split(t, ",")
 min(a, b)            ->  min([a, b])
 [x for x in xs if c] ->  [x for x in xs where c]
+sum(x for x in xs)   ->  sum([x for x in xs])
+error.message        ->  failed.message   (in the block after `else`)
 "{name}"             ->  f"{name}"   (warning)
 ```
