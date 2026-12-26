@@ -37,7 +37,7 @@ use cotl_core::{
     Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace,
     Source, SourcePlace, Value, Work, nearest_line,
 };
-use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
+use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
 
 /// The commands of the tool, in the order in which the usage names them: each by its
@@ -844,6 +844,7 @@ fn assumes<'a>(
 fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
     let mut options = Options::default();
     let mut parallel_named = false;
+    let (mut dry, mut record, mut replay) = (false, None, None);
     let mut words = Words::new("run", arguments);
     let file = loop {
         match words.word()? {
@@ -854,7 +855,7 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
             }
             Some(Word::Option("--dry-run", behind)) => {
                 words.alone("--dry-run", behind)?;
-                options.dry = true;
+                dry = true;
             }
             Some(Word::Option("--assume", behind)) => {
                 assumes(&mut words, behind, &mut options.assume)?;
@@ -873,11 +874,11 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
             }
             Some(Word::Option("--record", behind)) => {
                 let path = words.once("--record", behind, "the file of the recording")?;
-                options.record = Some(path.to_owned());
+                record = Some(path.to_owned());
             }
             Some(Word::Option("--replay", behind)) => {
                 let path = words.once("--replay", behind, "the file of a recording")?;
-                options.replay = Some(path.to_owned());
+                replay = Some(path.to_owned());
             }
             Some(Word::Option("--place", behind)) => {
                 let path = words.once("--place", behind, "the file of a place")?;
@@ -899,26 +900,31 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
             None => return Err(words.wrong("no file is named")),
         }
     };
-    if !options.dry && !options.assume.is_empty() {
+    if !dry && !options.assume.is_empty() {
         return Err(words.wrong("--assume says what a run with --dry-run assumes"));
     }
-    let kinds = [
-        ("--dry-run", options.dry),
-        ("--record", options.record.is_some()),
-        ("--replay", options.replay.is_some()),
-    ];
-    let mut kinds = kinds.iter().filter(|(_, given)| *given);
-    if let (Some((one, _)), Some((other, _))) = (kinds.next(), kinds.next()) {
-        return Err(words.wrong(format!("{one} and {other} do not go together")));
-    }
-    if parallel_named && options.replay.is_some() {
+    let not_together =
+        |one: &str, other: &str| Err(words.wrong(format!("{one} and {other} do not go together")));
+    options.mode = match (dry, record, replay) {
+        (false, None, None) => RunMode::Run,
+        (true, None, None) => RunMode::DryRun,
+        (false, Some(path), None) => RunMode::Record(path),
+        (false, None, Some(path)) => RunMode::Replay(path),
+        (true, Some(_), _) => return not_together("--dry-run", "--record"),
+        (true, None, Some(_)) => return not_together("--dry-run", "--replay"),
+        (false, Some(_), Some(_)) => return not_together("--record", "--replay"),
+    };
+    if parallel_named && matches!(options.mode, RunMode::Replay(_)) {
         return Err(words.wrong("--parallel says how uses are done, and --replay does none"));
     }
-    if parallel_named && options.record.is_some() && options.parallel != Parallel::Turns {
+    if parallel_named
+        && matches!(options.mode, RunMode::Record(_))
+        && options.parallel != Parallel::Turns
+    {
         return Err(words.wrong("the uses of a run with --record take turns"));
     }
     let script: Vec<String> = words.rest().cloned().collect();
-    if options.replay.is_some() && !script.is_empty() {
+    if matches!(options.mode, RunMode::Replay(_)) && !script.is_empty() {
         return Err(Failed::wrong(
             "run",
             "the entry and its arguments are those of the recording: no word stands behind \
@@ -2325,7 +2331,7 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
             let of_kind = match name.kind {
                 PublicKind::Action => 0,
                 PublicKind::Function => 1,
-                PublicKind::Let => 2,
+                _ => 2,
             };
             counts[of_kind] += 1;
             if json {
@@ -2366,7 +2372,7 @@ fn public_json(file: &str, name: &PublicName) -> String {
         name.line,
         text(&name.name)
     );
-    if name.kind != PublicKind::Let {
+    if matches!(name.kind, PublicKind::Action | PublicKind::Function) {
         let params: Vec<String> = name
             .params
             .iter()

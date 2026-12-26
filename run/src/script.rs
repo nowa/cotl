@@ -52,20 +52,37 @@ pub struct Options {
     /// The files of the packs whose actions programs do, beside those that the line
     /// of the script names (RFC 0018, "Packs from a program").
     pub packs: Vec<String>,
-    /// Whether the run is worked out and not done: no action is used, each call is
-    /// printed on the standard output, and no time is waited.
-    pub dry: bool,
+    /// What is done of the run.
+    pub mode: RunMode,
     /// What is assumed in such a run: the value that each use of an action gives, or
     /// that a fact is, by the name of the action or the fact.
     pub assume: Vec<(String, Value)>,
     /// How the uses of a call with `parallel` are done.
     pub parallel: Parallel,
-    /// The file that is written what the run asks and what it is answered. The uses of
-    /// `parallel` take turns in such a run.
-    pub record: Option<String>,
-    /// The file of a run that was recorded, which is done again from it: nothing is
-    /// done outside.
-    pub replay: Option<String>,
+}
+
+/// What is done of a run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum RunMode {
+    /// All of it.
+    #[default]
+    Run,
+    /// It is worked out and not done: no action is used, each call is printed on the
+    /// standard output, and no time is waited.
+    DryRun,
+    /// It is done, and what it asks and what it is answered is written to this file. The
+    /// uses of `parallel` take turns in such a run.
+    Record(String),
+    /// The run that was recorded in this file is done again from it: nothing is done
+    /// outside.
+    Replay(String),
+}
+
+impl Options {
+    /// Whether the run is worked out and not done.
+    fn is_dry(&self) -> bool {
+        self.mode == RunMode::DryRun
+    }
 }
 
 /// How the uses of an action of the file by a call with `parallel` are done.
@@ -200,22 +217,18 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         Ok(text) => text,
         Err(error) => return not_started(&format!("cotl run: {file}: {error}")),
     };
-    let replays = options.replay.is_some();
-    if replays && !words.is_empty() {
+    if matches!(options.mode, RunMode::Replay(_)) && !words.is_empty() {
         return not_started(
             "cotl run: a replay has the entry and the arguments of its recording, and no word \
              stands behind the script",
         );
     }
-    if options.dry && (replays || options.record.is_some()) || replays && options.record.is_some() {
-        return not_started("cotl run: a run is worked out, recorded or replayed, one of them");
-    }
-    let recording = match &options.replay {
-        None => None,
-        Some(path) => match Rows::open(path) {
+    let recording = match &options.mode {
+        RunMode::Replay(path) => match Rows::open(path) {
             Ok(recording) => Some((path, recording)),
             Err(why) => return not_started(&format!("cotl run: {path}: {why}")),
         },
+        _ => None,
     };
     // Where the script is read: what its first line says, with what the command
     // line says (RFC 0017, "The language: a file that says its place").
@@ -243,11 +256,15 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     }
     // What is assumed is of a run that is worked out: in a run that is done it
     // would stand in the place of a fact of the machine.
-    if !options.dry && !options.assume.is_empty() {
+    if !options.is_dry() && !options.assume.is_empty() {
         return not_started("cotl run: what a run assumes is of a run that is worked out");
     }
     // A run that is worked out has a limit of units and of calls at every place.
-    let host = if options.dry { host.worked_out() } else { host };
+    let host = if options.is_dry() {
+        host.worked_out()
+    } else {
+        host
+    };
     if let Some(why) = assumes_nothing(&host, &options.assume) {
         return not_started(&format!("cotl run: {why}"));
     }
@@ -328,11 +345,12 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     // of cores: a use that waits takes none, and the person wrote the number. A
     // run that is worked out does nothing, and one that is held to `units` or to
     // `calls` counts them in one run: neither hands a use over.
+    let records = matches!(options.mode, RunMode::Record(_));
     let hands_over = options.parallel != Parallel::Turns
-        && !options.dry
-        && options.record.is_none()
+        && !options.is_dry()
+        && !records
         && loaded.may_hand_out();
-    let sources = options.record.is_some().then(sources);
+    let sources = records.then(sources);
     let workers = hands_over.then(|| {
         let shared = Shared {
             trace: options.trace,
@@ -366,11 +384,7 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     }
     let ended = script.go(&loaded, &head.name, arguments);
     script.tidy();
-    let how = match &ended {
-        Ended::Done(_) => "done",
-        Ended::Failed(_) => "failed",
-        Ended::Signal(_) => "signal",
-    };
+    let how = ended.how();
     let status = status_of(ended, file, &known);
     let runs_on = programs::taken_run_on();
     let status = with_what_runs_on(file, &runs_on, status);
@@ -714,6 +728,17 @@ pub(crate) enum Ended {
     /// At a signal, with its number: one that the host took, or PIPE where what read
     /// the script's output had gone.
     Signal(i32),
+}
+
+impl Ended {
+    /// The word for it, as a recording and `--json` write it.
+    pub(crate) const fn how(&self) -> &'static str {
+        match self {
+            Self::Done(_) => "done",
+            Self::Failed(_) => "failed",
+            Self::Signal(_) => "signal",
+        }
+    }
 }
 
 /// How far a run came when its host went on with it.
@@ -1204,7 +1229,7 @@ impl<'a> Script<'a> {
         entry: &str,
         args: &Record,
     ) -> Result<(), String> {
-        let Some(path) = self.options.record.clone() else {
+        let RunMode::Record(path) = self.options.mode.clone() else {
             return Ok(());
         };
         // A replay gives the path of the tool also to a script that asks for it only now.
@@ -1296,7 +1321,7 @@ impl<'a> Script<'a> {
     /// each call of the run is printed and gives `none` or what is assumed for it, no
     /// time is waited, and the steps of an `every` are done once.
     pub(crate) fn worked_out(mut self, dry: bool, assume: &[(String, Value)]) -> Self {
-        self.options.dry = dry;
+        self.options.mode = if dry { RunMode::DryRun } else { RunMode::Run };
         self.options.assume = assume.to_vec();
         self
     }
@@ -1888,13 +1913,13 @@ impl<'a> Script<'a> {
                 // The wait of a rule's `every` ends what is worked out: the steps
                 // are done once (RFC 0017, a rule that is worked out). The block of
                 // those steps is left by then, so nothing is put off still.
-                Needs::Wait { again: true, .. } if self.options.dry => {
+                Needs::Wait { again: true, .. } if self.options.is_dry() => {
                     return Came::Ended(Ended::Done(Value::None));
                 }
-                Needs::Wait { id, .. } if self.options.dry => {
+                Needs::Wait { id, .. } if self.options.is_dry() => {
                     run.go(Some((id, Reply::Go)), self, &zone)
                 }
-                Needs::Until { id, .. } if self.options.dry => {
+                Needs::Until { id, .. } if self.options.is_dry() => {
                     run.go(Some((id, Reply::AtLimit)), self, &zone)
                 }
                 Needs::Wait { id, time, .. } => {
@@ -2031,7 +2056,7 @@ impl<'a> Script<'a> {
         if let Some(state) = &self.kept {
             state.borrow_mut().written();
         }
-        if self.options.trace && !self.options.dry {
+        if self.options.trace && !self.options.is_dry() {
             trace(self.host, self.told(&at.file), &at, &action, &args);
         }
         if self.recorder.is_some() {
@@ -2040,7 +2065,7 @@ impl<'a> Script<'a> {
                 recorder.call(id, &action, &args, &told, run.units());
             }
         }
-        let did = if self.options.dry {
+        let did = if self.options.is_dry() {
             self.would_call(&at, &action, &args)
         } else if self.apart && self.host.of_run(&action) {
             Did::Gave(Reply::Failed(of_run(&action)))
@@ -2305,7 +2330,7 @@ impl<'a> Script<'a> {
     /// Whether a run that is worked out reads no standard input: at a terminal it
     /// would wait for a person who was asked for nothing.
     fn no_input(&self) -> bool {
-        self.options.dry && io::stdin().is_terminal()
+        self.options.is_dry() && io::stdin().is_terminal()
     }
 
     /// Begins a stream: the fact that gives it, with its arguments.
@@ -2329,7 +2354,7 @@ impl<'a> Script<'a> {
                     ),
                 ));
             }
-            None if self.options.dry && fact == "proc.lines" => Some(VecDeque::new()),
+            None if self.options.is_dry() && fact == "proc.lines" => Some(VecDeque::new()),
             None if fact == "script.lines" && self.no_input() => Some(VecDeque::new()),
             None => None,
         };

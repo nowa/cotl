@@ -112,9 +112,8 @@ fn a_copy_to_another_server_is_shown() {
 #[test]
 fn the_same_file_is_the_same_wherever_it_lies() {
     let folder = Folder::new("lies");
-    let used = "action write(path: text) {\n  file.write path text=\"x\"\n}\nkeep n = 0\n";
+    let used = "action write(path: text) {\n  file.write path text=\"x\"\n}\n";
     let of = "use \"../lib/it.cotl\" as lib\n\naction main(a: text) {\n  lib.write a\n}\n";
-    let used = used.trim_end_matches("keep n = 0\n");
     folder.file("one/bin/it.cotl", of);
     folder.file("one/lib/it.cotl", used);
     folder.keep("list", &["one/bin/it.cotl"]);
@@ -163,9 +162,8 @@ const NOTE: &str = "the list is the same, and the text is not: a condition, a nu
 fn a_line_that_moves_changes_nothing() {
     let folder = Folder::new("moves");
     let of = "action main() {\n  let home = env(\"HOME\")\n  let twice = env(\"HOME\")\n  \
-              proc.read [\"git\", home ?? \"\"] as a\n  out.print a.out + (twice ?? \"\")\n}\n";
-    let of = of.replace("a.out", "a");
-    let (status, said) = folder.since(&of, &format!("# One more line.\n\n{of}"));
+              proc.read [\"git\", home ?? \"\"] as a\n  out.print a + (twice ?? \"\")\n}\n";
+    let (status, said) = folder.since(of, &format!("# One more line.\n\n{of}"));
     assert_eq!(
         parts(&said),
         (
@@ -174,7 +172,7 @@ fn a_line_that_moves_changes_nothing() {
         )
     );
     assert_eq!(status, 1);
-    let (status, said) = folder.since(&of, &of);
+    let (status, said) = folder.since(of, of);
     assert_eq!(said, "0 added, 0 gone, 0 with other answers, 4 the same\n");
     assert_eq!(status, 0);
 }
@@ -683,7 +681,6 @@ fn what_is_no_list_of_one_file_is_refused() {
         lines.remove(without);
         lines.join("\n")
     };
-    folder.file("since", &list);
     let since = folder.cotl(&["effects", "--json", "--since", "list", "it.cotl"]);
     for (text, why) in [
         (String::new(), "it does not end with a `summary`"),

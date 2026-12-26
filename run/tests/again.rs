@@ -5,7 +5,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use cotl_core::Value;
-use cotl_run::{Options, run};
+use cotl_run::{Options, RunMode, run};
 
 /// A process has one run at a time: the signals of the process are that run's, and so
 /// is the pipe through which they and the threads of its uses wake it. The tests of
@@ -91,7 +91,7 @@ fn a_run_that_is_done_assumes_nothing() {
     // Worked out, it assumes it, and still does nothing.
     let options = Options {
         assume,
-        dry: true,
+        mode: RunMode::DryRun,
         ..Options::default()
     };
     assert_eq!(run(options, file, &[]), 0);

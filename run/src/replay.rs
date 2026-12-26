@@ -871,8 +871,10 @@ impl Replay<'_> {
         }
     }
 
-    /// Whether a line of the recording is one of the order that the script is held to.
-    fn is_of_the_order(&mut self, at: usize) -> bool {
+    /// Whether a line of the recording is one of the order that the script is held to. Of a
+    /// line that is none it notes what is needed later: the number of a call that stands in
+    /// no order, and an answer that is passed over. Such a line is not looked at again.
+    fn sorts(&mut self, at: usize) -> bool {
         self.row(at);
         match &self.ahead[at] {
             Row::Call { id, action, .. } => {
@@ -918,7 +920,7 @@ impl Replay<'_> {
             self.due.pop_first();
         }
         self.seen = self.seen.max(self.first);
-        while !self.is_of_the_order((self.seen - self.first) as usize) {
+        while !self.sorts((self.seen - self.first) as usize) {
             self.seen += 1;
         }
         self.seen
@@ -1386,14 +1388,7 @@ impl Replay<'_> {
     /// The status of a replay that came to the end of the run, with the lines of it on
     /// the standard error.
     fn ends(&mut self, ended: Ended) -> u8 {
-        let (of, how) = (
-            self.of,
-            match &ended {
-                Ended::Done(_) => "done",
-                Ended::Failed(_) => "failed",
-                Ended::Signal(_) => "signal",
-            },
-        );
+        let (of, how) = (self.of, ended.how());
         if !self.exact {
             let status = script::status_of(ended, of.file, of.known);
             self.says_what_is_left();
