@@ -85,7 +85,7 @@ A run computes from its text, its arguments and what the machine answers. `cotl 
 - Each call is in the file before it is done. A run that fails or that a signal ends has a whole recording, and that of a killed host ends at what the run was doing.
 - What a program writes on the script's own output, as `proc.run` lets it, does not pass through the host and is not in the recording. A replay with `--trace` shows where those calls stood.
 - The uses of `parallel` take turns while a run is recorded, so that there is one order of the answers. The programs that they start run side by side as they would.
-- What stands at the place of the recording has to be a file or nothing. Where the disk is full, the recording ends there, a line on the standard error says so, and the run goes on.
+- What stands at the place of the recording has to be a file or nothing. Where the disk is full, or a line would take more than 256 MiB, the recording ends there, a line on the standard error says so, and the run goes on. A replay reads no longer line either.
 
 **The script may have changed.** Calls and their answers, streams and their elements, the looks of a `wait until` and signals have one order in the recording, and the script is held to it:
 

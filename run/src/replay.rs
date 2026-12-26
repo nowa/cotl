@@ -15,7 +15,9 @@ use cotl_core::{
 };
 
 use crate::files;
-use crate::recording::{self, Head, Row, Rows, SourceFile, What, is_free, written};
+use crate::recording::{
+    self, Head, LINE, Row, Rows, SourceFile, Unread, What, alike, is_free, plain, written,
+};
 use crate::script::{self, Did, Ended, Shows, tell};
 use crate::sys;
 use crate::tables::HashMap;
@@ -82,11 +84,14 @@ fn fact_said(name: &str, args: &[Value]) -> String {
     said
 }
 
-/// What a fact or a stream is known by: its name with its arguments.
+/// What a fact or a stream is known by: its name with its arguments. Arguments that no
+/// line of a recording holds are known by what no others are.
 fn key(name: &str, args: &[Value]) -> String {
     let mut key = format!("{name} ");
     for value in args {
-        recording::put(value, &mut key);
+        if !recording::put(value, &mut key, LINE) {
+            return format!("{name} …");
+        }
         key.push(' ');
     }
     key
@@ -99,13 +104,12 @@ fn wait_of(time: &Value) -> String {
     format!("wait {}", written(time))
 }
 
-fn same(one: &Record, other: &Record) -> bool {
-    one.len() == other.len()
-        && one.iter().all(|(name, value)| {
-            other
-                .get(name)
-                .is_some_and(|found| written(found) == written(value))
-        })
+/// Whether a call has the arguments of one that was recorded, in any order.
+fn same(recorded: &Record, args: &Record) -> bool {
+    recorded.len() == args.len()
+        && recorded
+            .iter()
+            .all(|(name, value)| args.get(name).is_some_and(|given| alike(value, given)))
 }
 
 /// Why a replay goes no further.
@@ -218,7 +222,7 @@ pub(crate) fn run(of: &Of<'_>, head: Head, rows: Rows, sources: &[SourceFile]) -
     let exact =
         head.cotl == env!("CARGO_PKG_VERSION") && known_by(&head.files) == known_by(sources);
     let refused = |why: String| {
-        tell(&format!("cotl run: {}: {why}", of.path));
+        tell(&format!("cotl run: {}: {}", of.path, plain(&why)));
         UNANSWERED
     };
     let Some(entry) = of.loaded.heads().find(|found| found.name == head.entry) else {
@@ -233,6 +237,8 @@ pub(crate) fn run(of: &Of<'_>, head: Head, rows: Rows, sources: &[SourceFile]) -
     let Some(mut run) = of.loaded.start(&head.entry, head.arguments.clone()) else {
         return refused(format!("the script has no action `{}`", head.entry));
     };
+    // Of a replay in the same process before this one there is nothing left.
+    WORD.store(false, Ordering::Relaxed);
     run.stop_at(&WORD);
     let mut replay = Replay {
         of,
@@ -367,9 +373,8 @@ impl Replay<'_> {
             Row::Call {
                 action, args, at, ..
             } => format!(
-                "the recording has {} here ({})",
-                self.of.call(action, args),
-                at.escape_debug()
+                "the recording has {} here ({at})",
+                self.of.call(action, args)
             ),
             Row::Stream { fact, args, .. } => {
                 format!(
@@ -394,11 +399,14 @@ impl Replay<'_> {
                 None => "the recording has an answer here".to_owned(),
             },
             Row::Signal { name, .. } => {
-                format!("the recording has the signal {} here", name.escape_debug())
+                format!("the recording has the signal {} here", name)
             }
             Row::End { .. } => "the recording ends here".to_owned(),
             Row::Cut => "the recording was cut here".to_owned(),
-            Row::Bad(line) => format!("line {line} of the recording is none"),
+            Row::Bad(line, Unread::None) => format!("line {line} of the recording is none"),
+            Row::Bad(line, Unread::Long) => {
+                format!("line {line} of the recording takes more than 256 MiB")
+            }
             Row::Taken => "the recording has nothing here".to_owned(),
         }
     }
@@ -414,7 +422,7 @@ impl Replay<'_> {
         if self.stop.is_none() {
             self.stop = Some(Stop {
                 message,
-                differs: self.exact && !matches!(row, Row::Cut | Row::Bad(_)),
+                differs: self.exact && !matches!(row, Row::Cut | Row::Bad(..)),
                 at,
             });
         }
@@ -621,7 +629,7 @@ impl Replay<'_> {
             } else {
                 "not_recorded"
             };
-            tell(&format!("{at}: {code}: {}", stop.message));
+            tell(&format!("{at}: {code}: {}", plain(&stop.message)));
         }
         UNANSWERED
     }
@@ -853,7 +861,7 @@ impl Replay<'_> {
                 Row::Fact { name, args, gave } if reads(&name) && !files::was_let_go(&gave) => {
                     self.constants.entry(key(&name, &args)).or_insert(gave);
                 }
-                Row::End { .. } | Row::Cut | Row::Bad(_) => return,
+                Row::End { .. } | Row::Cut | Row::Bad(..) => return,
                 _ => {}
             }
         }
@@ -882,7 +890,7 @@ impl Replay<'_> {
                 waits
             }
             Row::Next { of, .. } => !self.closed.contains(of),
-            Row::Stream { .. } | Row::Signal { .. } | Row::End { .. } | Row::Cut | Row::Bad(_) => {
+            Row::Stream { .. } | Row::Signal { .. } | Row::End { .. } | Row::Cut | Row::Bad(..) => {
                 true
             }
             Row::Fact { .. }
@@ -1353,13 +1361,13 @@ impl Replay<'_> {
                 Row::Call {
                     action, args, at, ..
                 } if !is_free(&action) => {
-                    let call = format!("{} ({})", self.of.call(&action, &args), at.escape_debug());
+                    let call = format!("{} ({at})", self.of.call(&action, &args));
                     if found {
                         return format!("the recording has it before {call}");
                     }
                     before = Some(call);
                 }
-                Row::End { .. } | Row::Cut | Row::Bad(_) => {
+                Row::End { .. } | Row::Cut | Row::Bad(..) => {
                     return match before {
                         _ if !found => none(),
                         Some(call) => format!("the recording has it after {call}"),
@@ -1430,10 +1438,10 @@ impl Replay<'_> {
                     count += 1;
                     if first.is_none() {
                         let call = self.of.call(&action, &args);
-                        first = Some(format!("{call} ({})", at.escape_debug()));
+                        first = Some(format!("{call} ({at})"));
                     }
                 }
-                Row::End { .. } | Row::Cut | Row::Bad(_) => break,
+                Row::End { .. } | Row::Cut | Row::Bad(..) => break,
                 _ => {}
             }
         }
@@ -1444,8 +1452,9 @@ impl Replay<'_> {
                 format!("{count} calls that the script did not make, the first of them")
             };
             tell(&format!(
-                "{}: the recording has {calls}: {first}",
-                self.of.file
+                "{}: the recording has {calls}: {}",
+                self.of.file,
+                plain(&first)
             ));
         }
     }

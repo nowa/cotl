@@ -30,7 +30,7 @@ use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
 use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
-use crate::recording::{self, Head, Recorder, Rows, SourceFile};
+use crate::recording::{self, Head, Recorder, Rows, SourceFile, plain};
 use crate::started::{self, HELD, Started, Wrote};
 use crate::state::State;
 use crate::step_files::{Opened, Opening, StepFiles};
@@ -386,7 +386,7 @@ fn lacks(head: &Head, paths: &[(&'static str, String, String)]) -> Option<String
         let had: Vec<&SourceFile> = head.files.iter().filter(|of| of.role == role).collect();
         let has = paths.iter().filter(|(of, _, _)| *of == role).count();
         if has < had.len() {
-            let path = had[has].path.as_deref().unwrap_or("");
+            let path = plain(had[has].path.as_deref().unwrap_or(""));
             return Some(format!(
                 "the run was recorded with the file of a {what}, `{path}` from the folder of the \
                  script: `--{role} FILE` names it"
