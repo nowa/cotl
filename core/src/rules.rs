@@ -7,6 +7,7 @@
 //! an action asks. What is the host's alone is said here: which events a rule names,
 //! and what happens when it is set off while a run of it goes on.
 
+use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible};
 use crate::fits::{bad_arguments, refuses_fields};
 use crate::form::{Form, Rule};
@@ -158,11 +159,12 @@ pub(crate) fn taken(rule: &Rule, gave: &Value) -> Fallible<()> {
             fields.set(field.clone(), value.clone());
         }
     }
-    let what = format!("the answer `{name}`");
-    match refuses_fields(&answer.params, &fields, &what) {
-        Some(why) => Err(bad_arguments(why)),
-        None => Ok(()),
-    }
+    let words = format!("the answer `{name}`");
+    let at = Spot::Said {
+        words: &words,
+        name: &answer.name,
+    };
+    refuses_fields(&answer.params, &fields, &at).map_or(Ok(()), |misfit| Err(misfit.failure()))
 }
 
 /// What a run of a rule gave, as an answer: `None` where it answered nothing, which
@@ -174,7 +176,7 @@ pub fn answer_of(gave: &Value) -> Fallible<Option<&Record>> {
         Value::Record(record) if matches!(record.get_str("answer"), Some(Value::Text(_))) => {
             Ok(Some(record))
         }
-        other => Err(Failure::new(
+        other => Err(Failure::by_language(
             FailureCode::WrongKind,
             format!(
                 "a rule answers with an answer of its event or with `none`, and this is {}",

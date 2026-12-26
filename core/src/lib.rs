@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod about;
 mod ahead;
 mod apart;
 mod check;
@@ -50,6 +51,7 @@ mod value;
 
 use std::fmt;
 
+pub use about::{About, By, Step, Why};
 pub use apart::{Sent, SentFailure, UseApart};
 pub use describe::Entry;
 pub use effects::{Effect, LIST_WRITTEN, Piece};
@@ -281,7 +283,7 @@ impl Files for Nothing {
 
 impl Facts for Nothing {
     fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
-        Err(Failure::new(
+        Err(Failure::by_language(
             FailureCode::NotThere,
             format!("a value reads no fact, and this names `{name}`"),
         ))
@@ -903,7 +905,7 @@ impl Loaded {
             Needs::Done(value) => Ok(value.holds()),
             Needs::Failed(failure) => Err(failure),
             // A value waits for nothing.
-            _ => Err(Failure::new(
+            _ => Err(Failure::by_language(
                 FailureCode::Refused,
                 "the condition of a rule asked its host for what a value does not ask",
             )),

@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use cotl_core::{Failure, FailureCode, Fallible, Record, Sent, Value, kept_size};
+use cotl_core::{Failure, Fallible, Record, Sent, Value, kept_size};
 
 /// The form in which the kept values are written. A version that writes another still
 /// reads this one.
@@ -169,12 +169,10 @@ impl Kept {
         let before = at.map_or(0, |at| self.values[at].2);
         let others = self.counts_as().saturating_sub(before);
         if size > before && others.saturating_add(size) > most {
-            return Err(Failure::new(
-                FailureCode::Limit,
-                format!(
-                    "with this `{name}` what is kept for the file would be more than the {most} bytes that the place keeps for a file"
-                ),
-            ));
+            let message = format!(
+                "with this `{name}` what is kept for the file would be more than the {most} bytes that the place keeps for a file"
+            );
+            return Err(Failure::of_limit("kept", most, message));
         }
         match at {
             // What is set to what it was has not changed.
@@ -197,12 +195,10 @@ impl Kept {
         let all = self.counts_as();
         let size = kept_size(&run, most).filter(|size| all.saturating_add(*size) <= most);
         let Some(size) = size else {
-            return Err(Failure::new(
-                FailureCode::Limit,
-                format!(
-                    "with this run that waits, what is kept for the file would be more than the {most} bytes that the place keeps for a file"
-                ),
-            ));
+            let message = format!(
+                "with this run that waits, what is kept for the file would be more than the {most} bytes that the place keeps for a file"
+            );
+            return Err(Failure::of_limit("kept", most, message));
         };
         self.runs.push((id, run, size));
         self.changed = true;
@@ -229,6 +225,7 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cotl_core::{By, FailureCode};
 
     fn set(kept: &mut Kept, name: &str, value: Value, most: u64) -> Fallible<()> {
         let size = kept_size(&value, u64::MAX).expect("a size");
@@ -265,6 +262,10 @@ mod tests {
         assert_eq!(kept.past("log", 40), Some(58));
         let refused = set(&mut kept, "log", texts(21), 40).expect_err("refused");
         assert_eq!(refused.code, FailureCode::Limit);
+        // It is a limit of the place, whoever counts it.
+        assert_eq!(refused.by, By::Language);
+        let about = refused.about.as_ref().expect("the parts").to_json();
+        assert_eq!(about, r#"{"name": "kept", "most": 40}"#);
         // Once it is within what the place keeps, it is past nothing.
         assert!(set(&mut kept, "log", Value::text("z"), 40).is_ok());
         assert_eq!(kept.past("log", 40), None);

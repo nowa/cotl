@@ -46,7 +46,7 @@ fn tries_of(
     };
     match cx.value(times, slots)? {
         Value::Int(times) => u32::try_from(times).map_err(|_| {
-            Failure::new(
+            Failure::by_language(
                 FailureCode::OutOfRange,
                 format!(
                     "`retry` takes a whole number from 0 to {}, and this is {times}",
@@ -304,12 +304,12 @@ fn handed_back(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
 
 /// The failure of a host that answers what was not asked.
 fn not_asked() -> Box<Failure> {
-    Failure::new(FailureCode::Refused, crate::failure::NOT_ASKED)
+    Failure::by_language(FailureCode::Refused, crate::failure::NOT_ASKED)
 }
 
 /// The failure of steps that go on after the run has reached one of its two limits.
 fn reached() -> Box<Failure> {
-    Failure::new(
+    Failure::by_language(
         FailureCode::Limit,
         "the run has reached a limit of its place",
     )
@@ -481,7 +481,7 @@ impl Machine {
             Needs::Done(value) => Ok(value),
             Needs::Failed(failure) => Err(failure),
             // The reader lets a function use no action and wait for nothing.
-            _ => Err(Failure::new(
+            _ => Err(Failure::by_language(
                 FailureCode::Refused,
                 "a function of the file does not wait",
             )),
@@ -983,13 +983,11 @@ impl Machine {
                         crate::kept_size(&target, past)
                     });
                     let size = size.ok_or_else(|| {
-                        Failure::new(
-                            FailureCode::Limit,
-                            format!(
-                                "the kept value `{}` would be more than the {most} bytes that the place keeps for a file",
-                                kept.name
-                            ),
-                        )
+                        let message = format!(
+                            "the kept value `{}` would be more than the {most} bytes that the place keeps for a file",
+                            kept.name
+                        );
+                        Failure::of_limit("kept", most, message)
                     })?;
                     cx.work.count(size.div_ceil(64))?;
                     target.hand_over();
@@ -1142,7 +1140,7 @@ impl Machine {
                 }
             }
             Step::Unbuilt(what) => {
-                let failure = Failure::new(
+                let failure = Failure::by_language(
                     FailureCode::Other("not_built".into()),
                     format!("{what} is not built yet"),
                 );
@@ -1392,7 +1390,7 @@ impl Machine {
                 None
             }
             Ok(_) if at_limit => {
-                let failure = Failure::new(
+                let failure = Failure::by_language(
                     FailureCode::Timeout,
                     "the value of `wait until` did not hold within its limit",
                 );
@@ -1538,7 +1536,7 @@ impl Machine {
                 let action = &cx.forms[*of as usize].actions[*action as usize];
                 let deepest = cx.work.limits().depth;
                 if depth >= deepest {
-                    let failure = Failure::new(
+                    let failure = Failure::by_language(
                         FailureCode::Limit,
                         format!(
                             "actions of the file stand more than {deepest} deep inside one another"

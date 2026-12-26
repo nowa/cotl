@@ -3,8 +3,9 @@
 use super::arguments::{Slot, Taker, Written, kind, signature};
 use super::only::Of;
 use super::{Called, Finder, Local, Lookup, Unit, listed};
+use crate::about::{About, Spot};
 use crate::finding::{Code, Found};
-use crate::functions::{FUNCTIONS, LONGEST_NAME, function_named};
+use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, function_named};
 use crate::host::{Mounted, nearest, nearest_within};
 use crate::pack::{Answer, Kinds};
 use crate::parse::NEVER;
@@ -14,6 +15,7 @@ use crate::token::is_word;
 use crate::tree::{
     Argument, Body, Compare, Given, Key, Name, Place, Quantity, TextPart, Value, ValueKind,
 };
+use crate::value::Kind;
 
 /// The hint where the name of a function stands as a value.
 const NO_VALUE: &str = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
@@ -532,10 +534,16 @@ impl<'a> Finder<'a> {
         let near = nearest(&field.text, known.iter().copied());
         let message = format!("{} not have the field `{}`", self.heard(), field.text);
         let hint = "a rule fails where it reads a field that is not there, and a `when` then does not hold";
+        // Of several events no one alone has it not.
+        let about = match rule.triggers.as_slice() {
+            [one] => About::named_in(&field.text, &one.name.text()),
+            _ => About::named(&field.text),
+        };
         self.report(
             Found::warning(Code::EventField, field.span, message)
                 .hint(hint)
-                .nearest(near),
+                .nearest(near)
+                .about(about),
         );
     }
 
@@ -603,7 +611,6 @@ impl<'a> Finder<'a> {
     /// fact with arguments, or an answer of the rule's events.
     fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span, after_in: bool) {
         let text = name.text();
-        let what = format!("`{text}`");
         let called = self.called(name);
         // The value of a `keep` uses the functions of the language, and no others.
         let is = match called {
@@ -625,7 +632,7 @@ impl<'a> Finder<'a> {
                     let params = function.params.iter();
                     params.map(|param| Slot::of_param(param, false)).collect()
                 });
-                self.in_order(&what, &callee, arguments, span);
+                self.in_order(&text, &callee, arguments, span);
             }
             Called::OfUsed => self.used_function(name, arguments, span),
             Called::OfLanguage(function) => {
@@ -635,7 +642,7 @@ impl<'a> Finder<'a> {
                 let callee = self.callee(kind::OF_LANGUAGE, function, || {
                     function.params.iter().map(Slot::of_function).collect()
                 });
-                self.in_order(&what, &callee, arguments, span);
+                self.in_order(&text, &callee, arguments, span);
             }
             Called::Fact(fact) | Called::PlainFact(fact) => {
                 if fact.of_run {
@@ -651,7 +658,7 @@ impl<'a> Finder<'a> {
                             name.span(),
                         );
                         let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
-                        self.in_order(&what, &callee, arguments, span);
+                        self.in_order(&text, &callee, arguments, span);
                     }
                     None => {
                         let brackets = Span {
@@ -752,7 +759,10 @@ impl<'a> Finder<'a> {
             None => (None, &[][..]),
         };
         let taker = Taker {
-            what: &format!("the answer `{text}`"),
+            what: Spot::Said {
+                words: &format!("the answer `{text}`"),
+                name: text,
+            },
             name: text,
             callee: &callee,
             closed: answer.params.closed,
@@ -849,7 +859,7 @@ impl<'a> Finder<'a> {
             let callee = self.callee(kind::OF_USED, heads, || {
                 heads.iter().map(Slot::of_head).collect()
             });
-            self.in_order(&format!("`{}`", name.text()), &callee, arguments, span);
+            self.in_order(&name.text(), &callee, arguments, span);
             return;
         }
         self.unchecked(arguments);
@@ -886,7 +896,7 @@ impl<'a> Finder<'a> {
             }
             found
         };
-        self.report(found);
+        self.report(found.about(About::named_in(&given, file)));
     }
 
     /// The names in arguments whose parameters are not known here.
@@ -947,7 +957,11 @@ impl<'a> Finder<'a> {
             let message = format!(
                 "`{function}` is a function, and takes `{value}` as its first argument: it does not stand after a dot"
             );
-            self.report(Found::error(Code::NoFunction, span, message).hint(format!("`{written}`")));
+            self.report(
+                Found::error(Code::NoFunction, span, message)
+                    .hint(format!("`{written}`"))
+                    .about(About::named(&function)),
+            );
             return;
         }
         if self.is_action(text) {
@@ -1012,6 +1026,19 @@ fn written_otherwise(word: &str) -> Option<&'static str> {
         "False" | "FALSE" => "false",
         _ => return None,
     })
+}
+
+/// The kinds of a schema as [`taken`] has them. A pack's `number` and `string` take a
+/// duration and a time too, and are called what they are.
+pub(crate) fn kinds_taken(kinds: Kinds) -> KindSet {
+    let mut said = crate::ahead::kinds_of(kinds);
+    if kinds.has(Kinds::NUM) {
+        said = said.without(KindSet::one(Kind::Duration));
+    }
+    if kinds.has(Kinds::TEXT) {
+        said = said.without(KindSet::one(Kind::Time));
+    }
+    said
 }
 
 /// The kinds of a schema in the words of the language: `a text or none`.

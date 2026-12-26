@@ -247,20 +247,51 @@ $ cotl effects --since approved.json deploy.cotl
 | `cotl` | `describe`（首行） | `version`（工具版本号）、`language`（语言版本号） |
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
-| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
+| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
 | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
 | `file` | `effects`（位于一个文件的各处调用之前） | `file`；`role`（命令行上的文件为 `named`，被引用的文件为 `used`，另有 `place` 与 `pack`）；`path`（从命令行上那个文件所在的目录到该文件的相对路径，命令行上的文件自身没有此项）；`sha256`（文件字节的哈希）。生成清单时读取的每个文件各输出一条 |
 | `effect` | `effects` | `file`、`line`、`column`、`in`（单行格式化的规则头部或所属动作名）、`said`（这处调用在纯文本清单中的写法）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，与能力包文件的写法一致）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`shape`（这些参数中有哪些部分写在文件里；一处也没有写明的参数不列出）、`sources`（按参数名给出含 `from` 与 `by` 的记录，两者都是[来源](#调用的来源)列表）、`by`（决定这处调用是否发生的来源列表）；以上两个字段没有来源时省略；`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `fails` | `effects`（位于一个动作或一条规则的各处调用之后） | `file`、`line`、`in`，以及 `from`（决定某个步骤是否以失败结束运行的来源，以及失败消息的来源）。没有这类来源时不输出 |
 | `file`、`effect`、`fails` | `effects --since` | 字段与上面相同，只输出有差异的对象，并附加 `since`：`gone`、`added` 或 `other`，后者用于以 `~` 列出的调用和正文有变化的文件 |
-| `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code` 与 `message` |
+| `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code`、`message`、`by` 与 `about` |
 | `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
-| `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
+| `failure` | `try` | `code`、`message`、`by`、`about`（没有内容时省略），以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
 | `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs` 与 `not_held`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
+
+### 错误涉及的内容
+
+诊断与失败中的 `message` 是写给人和 agent 看的英文句子。构成这个句子的内容另外放在 `about` 中，供两类宿主使用：以其他语言报告错误的宿主，以及不能显示运行时数据的宿主。
+
+| 字段 | 含义 |
+|---|---|
+| `why` | 用于 `bad_arguments`，说明哪里不符合要求，宿主据此选择句子：`missing` 表示缺少必需的形参或字段；`unknown` 表示没有这个名称；`twice` 表示重复给出；`kind` 表示类型不符；`one_of` 表示不在 Schema 列出的值之中；`range` 表示值越界；`count` 表示元素个数越界 |
+| `name` | 错误涉及的名称，与文件或 Schema 中的写法一致：形参、字段、事实、动作、函数、事件，或挂载点的某项上限；同时缺少多个时给出第一个 |
+| `in` | 该名称所属的对象，例如形参所属的动作或函数 |
+| `path` | 不符合要求的值位于更深处时，从该名称到这个值的路径：由各级字段名组成的列表，列表元素记为 `[]` |
+| `takes` | 该处接受的类型，用 `kind(x)` 返回的名称列出 |
+| `given` | 实际给出的值可能具有的类型，同样以列表给出；运行时只有一个 |
+| `one_of` | Schema 列出的可选值 |
+| `least`、`most` | 该处生效的下限与上限，有哪个写哪个；`given` 为 `duration` 时以秒计 |
+
+例如 Schema 规定 `width` 在 0.3 到 1 之间，那么 `column(width=5)` 的 `about` 是 `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`。
+
+| 错误码 | 包含的字段（已知才写） |
+|---|---|
+| `bad_arguments` | `why`、`name`、`in`、`path`；`why` 为 `kind` 时另有 `takes` 与 `given`，为 `one_of` 时另有 `one_of`，为 `range` 时另有 `given`、`least` 与 `most`，为 `count` 时另有 `least` 与 `most` |
+| `bad_kind`、`wrong_kind` | 仅由一个值决定时有 `takes` 与 `given`；该值是传给函数的，另有 `name` 与 `in` |
+| `not_there` | `name`，仅当字段名写在源码中 |
+| `no_fact`、`no_action`、`no_function`、`no_event`、`not_here`、`event_field` | `name`，源码写明所属对象时另有 `in` |
+| `limit` | `name`（与挂载点中该上限的名称一致）与 `most` |
+
+- **这些字段只来自源码与 Schema，绝不来自运行时数据。** 传入的文本、越界的数值、只有数据中才有的字段名，都不会出现在任何字段里，尽管 `message` 可能会引用它们的开头。因此，即使数据可能是用户复制的内容，宿主也可以显示这些字段并写入日志。
+- **失败由谁给出**记录在与错误码并列的 `by` 中：`language` 表示语言规定该步骤失败；`host` 表示宿主对事实或动作的答复；`script` 表示 `fail`，包括 `fail failed`。`by` 为 `script` 时，错误码、消息与结果都可能由数据计算得出，并且没有 `about`。
+- **凡是有这些字段的错误，`message` 都由它们写成**，两者因此不会互相矛盾。
+- 没有这些字段的错误只有错误码与位置，所有语法错误都是如此。以后的版本可能为某个错误码增加字段，已有字段的含义不变。
+- `else` 中的 `failed` 记录不含 `about` 与 `by`：它们是给宿主用的。
 
 ## 退出状态码
 

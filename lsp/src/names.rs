@@ -472,6 +472,7 @@ mod tests {
             hint: None,
             nearest: Vec::new(),
             fix: None,
+            about: None,
         }
     }
 

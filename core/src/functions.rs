@@ -166,8 +166,21 @@ impl KindSet {
     /// No kind.
     pub(crate) const EMPTY: Self = Self(0);
 
+    /// An int and a num.
+    pub(crate) const NUMBER: Self = Self::of(&[Kind::Int, Kind::Num]);
+
+    /// What is written as text in the braces of a text.
+    pub(crate) const SHOWN: Self =
+        Self::ANY.without(Self::of(&[Kind::None, Kind::List, Kind::Record]));
+
     pub(crate) const fn one(kind: Kind) -> Self {
         Self(1 << kind as u16)
+    }
+
+    /// The one kind that a message names so, `a text`, or the two that are `a number`.
+    pub(crate) fn named(words: &str) -> Option<Self> {
+        let mut every = Kind::ALL.into_iter().map(Self::one).chain([Self::NUMBER]);
+        every.find(|kinds| kinds.to_string() == words)
     }
 
     /// The kinds of the two sets.

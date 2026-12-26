@@ -19,7 +19,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
 use cotl_core::{
-    Ahead, Failure, FailureCode, Fallible, Limits, Pack, Record, Value, Work, function_named,
+    Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Value, Work, function_named,
 };
 
 use crate::sys;
@@ -229,10 +229,10 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
             if let Some(last) = object.get_str("final") {
                 failed.set("final".into(), last.clone());
             }
-            Ok(Said::Failed {
-                call,
-                failure: Failure::from_value(&Value::Record(failed)),
-            })
+            // It is what the host answers for the call, whoever wrote it.
+            let mut failure = Failure::from_value(&Value::Record(failed));
+            failure.by = By::Host;
+            Ok(Said::Failed { call, failure })
         }
         other => Err(passed(
             "kind",
@@ -762,6 +762,8 @@ mod tests {
             ),
             ("busy", "try later", true)
         );
+        // It is what the source answers, though a `fail` with a record is read the same.
+        assert_eq!(failure.by, By::Host);
         // A failure without a code is `failed`.
         let Ok(Said::Failed { failure, .. }) = read(r#"{"kind": "failed", "call": 5}"#, limits())
         else {

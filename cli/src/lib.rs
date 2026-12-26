@@ -33,9 +33,9 @@ use since::Unread;
 use texts::{OfHost, Role, Texts};
 
 use cotl_core::{
-    Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
-    Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace,
-    Source, SourcePlace, Value, Work, nearest_line,
+    Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Failure, Finding, Function, Host, LANGUAGE,
+    LayoutError, Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record,
+    SaidPlace, Source, SourcePlace, Value, Work, nearest_line,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -1878,6 +1878,22 @@ fn json_most(value: &Value) -> Option<String> {
     }
 }
 
+/// What the object of a failure says of it: its code, its message, who gave it, and what
+/// it is about.
+fn failure_fields(failure: &Failure) -> String {
+    let text = |text: &str| as_json(&Value::text(text));
+    let mut fields = format!(
+        "\"code\": {}, \"message\": {}, \"by\": \"{}\"",
+        text(failure.code.as_str()),
+        text(&failure.message),
+        failure.by
+    );
+    if let Some(about) = &failure.about {
+        let _ = write!(fields, ", \"about\": {}", about.to_json());
+    }
+    fields
+}
+
 /// A value that the text of a file wrote, as JSON writes it.
 fn as_json(value: &Value) -> String {
     json_most(value).unwrap_or_else(|| "null".to_owned())
@@ -2028,10 +2044,9 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 text(&tried.action)
             ),
             (Err(failure), true) => format!(
-                "{{\"kind\": \"rule\", \"rule\": {}, \"set_off\": false, \"code\": {}, \"message\": {}}}",
+                "{{\"kind\": \"rule\", \"rule\": {}, \"set_off\": false, {}}}",
                 text(&tried.action),
-                text(failure.code.as_str()),
-                text(&failure.message)
+                failure_fields(failure)
             ),
             (Ok(true), false) => format!("{}: set off", tried.action),
             (Ok(false), false) => format!("{}: not set off", tried.action),
@@ -2120,11 +2135,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 let at = at.map_or(String::new(), |(file, line)| {
                     format!(", \"file\": {}, \"line\": {line}", text(&file))
                 });
-                format!(
-                    "{{\"kind\": \"failure\", \"code\": {}, \"message\": {}{at}}}",
-                    text(failure.code.as_str()),
-                    text(&failure.message)
-                )
+                format!("{{\"kind\": \"failure\", {}{at}}}", failure_fields(failure))
             } else {
                 let at = at.map_or(String::new(), |(file, line)| format!("{file}:{line}: "));
                 format!("{at}{failure}")

@@ -12,9 +12,11 @@
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 
-use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
+use crate::about::About;
+use crate::failure::{Failure, FailureCode, Fallible, Work, in_short, wrong_kind_of};
+use crate::functions::KindSet;
 use crate::time::{self, Ahead, Zone};
-use crate::value::{Duration, List, Record, RecordIter, Time, Value};
+use crate::value::{Duration, Kind, List, Record, RecordIter, Time, Value};
 
 #[cold]
 fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
@@ -23,12 +25,12 @@ fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
 
 #[cold]
 fn not_there(message: String) -> Box<Failure> {
-    Failure::new(FailureCode::NotThere, message)
+    Failure::by_language(FailureCode::NotThere, message)
 }
 
 #[cold]
 fn out_of_range(message: &str) -> Box<Failure> {
-    Failure::new(FailureCode::OutOfRange, message)
+    Failure::by_language(FailureCode::OutOfRange, message)
 }
 
 /// The two kinds of a pair, for a message: `a text and an int`.
@@ -61,6 +63,25 @@ fn character(text: &str, at: i64) -> Option<char> {
             .nth(usize::try_from(at.checked_neg()? - 1).ok()?)
     } else {
         text.chars().nth(usize::try_from(at).ok()?)
+    }
+}
+
+/// The failure of a part that is not there, with the name of the field where the text of
+/// the file writes it: `written` says that `key` is of the text.
+#[cold]
+pub(crate) fn part_not_there(
+    failure: Box<Failure>,
+    base: &Value,
+    key: &Value,
+    written: bool,
+) -> Box<Failure> {
+    match (base, key) {
+        (Value::Record(_) | Value::Time(_), Value::Text(name))
+            if written && failure.code == FailureCode::NotThere =>
+        {
+            failure.about(About::named(name.as_str()))
+        }
+        _ => failure,
     }
 }
 
@@ -413,8 +434,9 @@ impl Stars {
 pub fn matches_stars(a: &Value, pattern: &Stars, work: &mut Work) -> Fallible<bool> {
     match a {
         Value::Text(text) => pattern.fits(text.as_str(), work),
-        other => Err(wrong_kind(
-            &[other],
+        other => Err(wrong_kind_of(
+            other,
+            KindSet::one(Kind::Text),
             format!(
                 "`matches` takes a text on its left, and this is {}",
                 other.kind().with_article()
@@ -713,8 +735,9 @@ pub fn negative(a: &Value) -> Fallible<Value> {
             .ok_or_else(|| out_of_range("the least int has no int of the other sign")),
         Value::Num(num) => num_of(-num.get()),
         Value::Duration(of) => duration(of.0.checked_neg()),
-        other => Err(wrong_kind(
-            &[other],
+        other => Err(wrong_kind_of(
+            other,
+            KindSet::NUMBER.with(KindSet::one(Kind::Duration)),
             format!(
                 "`-` before a value takes a number or a duration, and this is {}",
                 other.kind().with_article()
@@ -727,8 +750,9 @@ pub fn negative(a: &Value) -> Fallible<Value> {
 pub fn elements<'a>(list: &'a Value, what: &str) -> Fallible<&'a List> {
     match list {
         Value::List(list) => Ok(list),
-        other => Err(wrong_kind(
-            &[other],
+        other => Err(wrong_kind_of(
+            other,
+            KindSet::one(Kind::List),
             format!(
                 "{what} goes through a list, and this is {}",
                 other.kind().with_article()
@@ -880,8 +904,9 @@ pub fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()> {
         Value::Duration(given) => write_duration(*given, out),
         Value::Time(moment) => time::write(*moment, zone, out),
         Value::None | Value::List(_) | Value::Record(_) => {
-            return Err(wrong_kind(
-                &[value],
+            return Err(wrong_kind_of(
+                value,
+                KindSet::SHOWN,
                 format!(
                     "{} is not written as text: `json.text` writes it, and `??` or `or` gives a text in the place of `none`",
                     value.kind().with_article()

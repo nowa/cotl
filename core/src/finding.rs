@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use crate::about::About;
 use crate::json;
 use crate::span::{Lines, Position, Span};
 use std::fmt::Write as _;
@@ -145,6 +146,7 @@ pub(crate) struct Found {
     pub(crate) hint: Option<String>,
     pub(crate) nearest: Vec<String>,
     pub(crate) fix: Option<String>,
+    pub(crate) about: Option<Box<About>>,
 }
 
 impl Found {
@@ -157,6 +159,7 @@ impl Found {
             hint: None,
             nearest: Vec::new(),
             fix: None,
+            about: None,
         }
     }
 
@@ -169,6 +172,7 @@ impl Found {
             hint: None,
             nearest: Vec::new(),
             fix: None,
+            about: None,
         }
     }
 
@@ -185,6 +189,12 @@ impl Found {
     /// The names that are closest to the one that was not found.
     pub(crate) fn nearest(mut self, nearest: Vec<String>) -> Self {
         self.nearest = nearest;
+        self
+    }
+
+    /// The parts of what the finding is about.
+    pub(crate) fn about(mut self, about: About) -> Self {
+        self.about = Some(Box::new(about));
         self
     }
 
@@ -205,6 +215,7 @@ impl Found {
             hint: self.hint,
             nearest: self.nearest,
             fix: self.fix,
+            about: self.about,
         }
     }
 }
@@ -304,6 +315,9 @@ pub struct Finding {
     /// The text to put in the place of the part from `start` to `end`, where the fix is
     /// mechanical. An empty text takes the part away.
     pub fix: Option<String>,
+    /// What it is about, in the parts that the message is made of, where it says
+    /// something: for a host that says it in another language.
+    pub about: Option<Box<About>>,
 }
 
 /// The finding as one line without the name of its file: where it begins, its level,
@@ -377,6 +391,9 @@ impl Finding {
             out.push(']');
         }
         text(&mut out, "fix", self.fix.as_deref());
+        if let Some(about) = &self.about {
+            let _ = write!(out, ", \"about\": {}", about.to_json());
+        }
         if fixed {
             out.push_str(", \"fixed\": true");
         }

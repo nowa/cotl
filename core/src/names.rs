@@ -20,14 +20,16 @@ use crate::tables::{HashMap, HashSet};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-pub(crate) use values::taken;
+pub(crate) use values::{kinds_taken, taken};
 
+use crate::about::{About, Spot};
 use crate::finding::{Code, Found, Kept};
 use crate::functions;
 use crate::head::ActionHead;
 use crate::host::{Host, Mounted, nearest, nearest_within};
 use crate::pack::{Answer, Fact, Schema};
 use crate::span::Span;
+use crate::token::is_word;
 use crate::tree::{
     Action, Example, Field, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Name,
     Param, Rule, Then, Type, Value, ValueKind, Word,
@@ -442,7 +444,24 @@ impl<'a> Finder<'a> {
         }
     }
 
-    fn report(&mut self, found: Found) {
+    fn report(&mut self, mut found: Found) {
+        // An error about a name stands at that name.
+        let of_name = matches!(
+            found.code,
+            Code::NoFact | Code::NoFunction | Code::NoAction | Code::NoEvent | Code::EventField
+        );
+        if of_name && found.about.is_none() {
+            // The sentence may be about the first word alone, as of `failed.message`.
+            let name = found.span.of(self.source);
+            let first = name.split('.').next().unwrap_or(name);
+            let is_said = |name: &&str| {
+                name.split('.').all(is_word) && found.message.contains(&format!("`{name}`"))
+            };
+            let said = [name, first].into_iter().find(is_said);
+            if let Some(name) = said {
+                found = found.about(About::named(name));
+            }
+        }
         self.found.keep(found);
     }
 
@@ -721,7 +740,7 @@ impl<'a> Finder<'a> {
     /// A name of a pack of the host that the place does not mount, with why where the
     /// host can say it.
     fn not_mounted(&mut self, name: &str, span: Span, message: String) {
-        let found = Found::error(Code::NotHere, span, message);
+        let found = Found::error(Code::NotHere, span, message).about(About::named(name));
         self.report(match self.host.left_out(name) {
             Some(hint) => found.hint(hint),
             None => found,
@@ -813,9 +832,8 @@ impl<'a> Finder<'a> {
     }
 
     fn function(&mut self, function: &'a Function) {
-        let what = format!("`{}`", function.name.text);
         self.unit = Some(Unit::Function(&function.name.text));
-        self.defaults(&what, &function.params, false);
+        self.defaults(&function.name.text, &function.params, false);
         self.open_params(&function.params, false);
         match &function.body {
             FunctionBody::Value(body) => self.body(body),
@@ -846,7 +864,7 @@ impl<'a> Finder<'a> {
             }
         }
         self.unit = Some(Unit::Action(&action.name.text));
-        self.defaults(&what, &action.params, true);
+        self.defaults(&action.name.text, &action.params, true);
         self.open_params(&action.params, true);
         self.block(&action.block);
         self.close();
@@ -899,11 +917,12 @@ impl<'a> Finder<'a> {
                             self.report(Found::error(Code::BadArguments, asked.span, message));
                         }
                         (Some(asked), Some(schema)) => {
-                            self.fits(
-                                asked,
-                                schema,
-                                &format!("what the event `{name}` is asked for"),
-                            );
+                            let words = format!("what the event `{name}` is asked for");
+                            let at = Spot::Said {
+                                words: &words,
+                                name: &name,
+                            };
+                            self.fits(asked, schema, &at);
                         }
                         (None, _) => {}
                     }

@@ -758,6 +758,37 @@ pattern   = "re" text
 
 有的宿主按动作头启动动作，例如 RFC 0018 用命令行上的词启动。这样的宿主可以把自己对动作头的要求交给检查器：文件中凡是它无法启动的动作，都会得到告警 `unfit_head`，告警会指出是哪个形参以及原因。
 
+#### 错误涉及的内容
+
+诊断与失败中的 `message` 是写给人和 agent 看的英文句子。构成这个句子的内容另外放在 `about` 中，供两类宿主使用：以其他语言报告错误的宿主，以及不能显示运行时数据的宿主。
+
+| 字段 | 含义 |
+|---|---|
+| `why` | 用于 `bad_arguments`，说明哪里不符合要求，宿主据此选择句子：`missing` 表示缺少必需的形参或字段；`unknown` 表示没有这个名称；`twice` 表示重复给出；`kind` 表示类型不符；`one_of` 表示不在 Schema 列出的值之中；`range` 表示值越界；`count` 表示元素个数越界 |
+| `name` | 错误涉及的名称，与文件或 Schema 中的写法一致：形参、字段、事实、动作、函数、事件，或挂载点的某项上限；同时缺少多个时给出第一个 |
+| `in` | 该名称所属的对象，例如形参所属的动作或函数 |
+| `path` | 不符合要求的值位于更深处时，从该名称到这个值的路径：由各级字段名组成的列表，列表元素记为 `[]` |
+| `takes` | 该处接受的类型，用 `kind(x)` 返回的名称列出 |
+| `given` | 实际给出的值可能具有的类型，同样以列表给出；运行时只有一个 |
+| `one_of` | Schema 列出的可选值 |
+| `least`、`most` | 该处生效的下限与上限，有哪个写哪个；`given` 为 `duration` 时以秒计 |
+
+例如 Schema 规定 `width` 在 0.3 到 1 之间，那么 `column(width=5)` 的 `about` 是 `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`。
+
+| 错误码 | 包含的字段（已知才写） |
+|---|---|
+| `bad_arguments` | `why`、`name`、`in`、`path`；`why` 为 `kind` 时另有 `takes` 与 `given`，为 `one_of` 时另有 `one_of`，为 `range` 时另有 `given`、`least` 与 `most`，为 `count` 时另有 `least` 与 `most` |
+| `bad_kind`、`wrong_kind` | 仅由一个值决定时有 `takes` 与 `given`；该值是传给函数的，另有 `name` 与 `in` |
+| `not_there` | `name`，仅当字段名写在源码中 |
+| `no_fact`、`no_action`、`no_function`、`no_event`、`not_here`、`event_field` | `name`，源码写明所属对象时另有 `in` |
+| `limit` | `name`（与挂载点中该上限的名称一致）与 `most` |
+
+- **这些字段只来自源码与 Schema，绝不来自运行时数据。** 传入的文本、越界的数值、只有数据中才有的字段名，都不会出现在任何字段里，尽管 `message` 可能会引用它们的开头。因此，即使数据可能是用户复制的内容，宿主也可以显示这些字段并写入日志。
+- **失败由谁给出**记录在与错误码并列的 `by` 中：`language` 表示本规范规定该步骤失败；`host` 表示宿主对事实或动作的答复；`script` 表示 `fail`，包括 `fail failed`。`by` 为 `script` 时，错误码、消息与结果都可能由数据计算得出，并且没有 `about`。
+- **凡是有这些字段的错误，`message` 都由它们写成**，两者因此不会互相矛盾。
+- 没有这些字段的错误只有错误码与位置，所有语法错误都是如此。以后的版本可能为某个错误码增加字段，已有字段的含义不变。
+- `else` 中的 `failed` 记录不含 `about` 与 `by`：它们是给宿主用的。
+
 #### 命令行工具 cotl
 
 独立命令行工具 `cotl` 用于对照能力包与挂载点静态分析 `.cotl` 文件，下表所有子命令均不触发任何真实外部动作。默认情况下，每个文件优先按其自身首行声明的挂载点解析（见[文件级挂载点声明（place）](#文件级挂载点声明place)），因此单条命令可同时检查分属不同挂载点的多个文件；未写首行声明的文件按命令行 `--place` / `--pack` 参数指定的环境解析；若命令行也未指定，则默认按 [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md) 定义的 `run` 挂载点解析（该日常脚本宿主即内置于同一工具的 `cotl run` 子命令）。
@@ -786,16 +817,16 @@ pattern   = "re" text
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
 | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
-| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
+| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
 | `effect` | `effects` | `file`、`line`、`column`、`in`（单行格式化的规则头部或所属动作名）、`said`（这处调用在纯文本清单中的写法）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，即能力包文件里写的列表原文）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`shape`（这些参数中有哪些部分写在文件里；一处也没有写明的参数不列出）、`sources`（以参数名为字段的记录，每项含 `from` 与 `by`：前者是算出参数值的来源，后者是决定它取哪个值的来源）、`by`（决定这处调用本身的来源；以上各项没有来源时省略）、`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `fails` | `effects` | `file`、`line`（动作名或规则所在的行）、`in`（与 `effect` 相同）、`from`（决定某个步骤是否以失败结束运行的来源，以及算出失败信息的来源）。列表中的每个动作或规则，只要有这样的来源，就在其全部调用之后输出一条 |
 | `file` | `effects` | `file`、`role`（命令行上的文件为 `named`，被引用的文件为 `used`，另有 `place` 与 `pack`）、`path`（从命令行上那个文件所在的目录到该文件的相对路径，命令行上的文件自身没有此项）与 `sha256`（文件字节的哈希）。生成清单时读取的每个文件各输出一条，排在调用之前 |
-| `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code` 与 `message` |
+| `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code`、`message`、`by` 与 `about` |
 | `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
-| `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
+| `failure` | `try` | `code`、`message`、`by`、`about`（没有内容时省略），以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
 | `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs` 与 `not_held`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为[与已批准的清单比较](#与已批准的清单比较)所列的计数；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
@@ -1515,3 +1546,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-26：补全 `--json` 输出字段表（见[命令行工具 cotl](#命令行工具-cotl)）：对给正则命名的 `let`，`cotl describe FILE` 的 `gives` 为 `pattern`。允许给正则命名时，工具就已经这样输出，只是上一条修订漏写了这个词。语言规则没有变化。维护者已于 2026-12-26 确认本次修订。
 - 2026-12-26：`cotl effects --since` 改为按类别、名称和字段比较来源，事实则按清单中该处读取的写法比较，不再比较其余措辞（见[与已批准的清单比较](#与已批准的清单比较)）。否则以后的版本只要调整来源的措辞，旧清单中的每处调用都会变成“不同”。`--json` 的输出不变。维护者已于 2026-12-26 确认本次修订。
 - 2026-12-26：Schema 的 `minimum`、`maximum`、`minItems` 与 `maxItems` 在加载文件时与调用时都会校验（见[能力包规范](#能力包pack规范)）。它们原先与其他不读取的关键字一样被忽略，而且没有任何提示：`cotl run` 自己的能力包写明了命令至少有一个词、退出状态在 1 到 255 之间，`cotl check` 却放过了 `proc.run []` 与 `script.fail "no" status=300`；以比例表示宽度的宿主遇到宽度 5，也只能悄悄改正。仍不校验的关键字由 `cotl check --pack FILE` 列给能力包的作者。从此，写有越界字面量的文件会被拒绝；语言的首个正式版本之后不允许再这样收紧（见[稳定性与版本约定](#稳定性与版本约定)），因此须在此之前完成。维护者已于 2026-12-26 确认本次修订。
+- 2026-12-26：诊断与失败除了英文句子之外，还给出它涉及的内容；失败另外说明由谁给出（见[错误涉及的内容](#错误涉及的内容)）。此前，支持八种语言的宿主只能拿到错误码，其余信息要从英文句子里拆；规则会读取用户所复制内容的宿主，则完全不能显示消息，因为无从区分语言自身的措辞与 `fail` 写入的数据。维护者已于 2026-12-26 确认本次修订。

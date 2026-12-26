@@ -46,6 +46,12 @@ Facts are asked of you while a condition or a value is computed. Give your `Fact
 
 A state is given before the call and the answer that build on it. So a program that does things in their order loses nothing that it had promised when it is killed. The time that has passed counts the time that the machine slept: `CLOCK_BOOTTIME` on Linux, and `mach_continuous_time` on macOS.
 
+### Errors in the language of your program
+
+A `Finding` and a `Failure` have a code, a sentence in English, and `about`: [the parts](../reference/cli.md#what-an-error-is-about) that the sentence is made of, as the name of the parameter, the kinds that it takes, and its bounds. Choose your own sentence by the code and by `about.why()`, and put the parts in. No part holds anything that a run was given, so the parts may be shown and logged where the message may not: that may write how a text of the data begins.
+
+`Failure::by` says who gave the failure. With `By::Script` a `fail` of the file made it, and its code and its message may be computed from data.
+
 ### Versions
 
 The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. The Rust interface may change with each version of `0.x`, so ask for one version exactly in your manifest: `cotl-core = "=0.1.0-alpha.50"`.

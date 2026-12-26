@@ -17,6 +17,7 @@ use crate::tables::HashMap;
 use super::code::{
     ENDS_B, ENDS_C, ENDS_D, Entry, Ins, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
 };
+use crate::about::Spot;
 use crate::fits;
 use crate::flow;
 use crate::form::{At, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
@@ -2279,5 +2280,5 @@ fn fits_at_once(param: &Param, known: Known) -> bool {
         },
         Known::Any => return false,
     };
-    schema.one_of.is_none() && fits::refuses(schema, &sample, "").is_none()
+    schema.one_of.is_none() && fits::refuses(schema, &sample, &Spot::Named("")).is_none()
 }

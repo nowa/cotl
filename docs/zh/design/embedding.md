@@ -46,6 +46,12 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 状态总是先于依赖它的调用和应答给出，因此只要按次序执行，程序即使被强制终止，也不会丢失已经承诺的内容。经过的时间包含机器休眠的时间：Linux 上用 `CLOCK_BOOTTIME`，macOS 上用 `mach_continuous_time`。
 
+### 用自己的语言报告错误
+
+`Finding` 与 `Failure` 除了错误码和一句英文说明，还带有 `about`，即构成这句说明的[各个部分](../reference/cli.md#错误涉及的内容)，例如形参名、接受的类型和上下限。你的程序可以根据错误码与 `about.why()` 选择自己的句子，再把这些部分填进去。这些部分不含运行时收到的任何数据，因此即使 `message` 不宜显示（它可能引用数据中文本的开头），它们也可以显示并写入日志。
+
+`Failure::by` 说明失败由谁给出。值为 `By::Script` 时，失败来自文件中的 `fail`，其错误码与消息都可能由数据计算得出。
+
 ### 版本
 
 本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。

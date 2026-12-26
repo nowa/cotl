@@ -1,8 +1,9 @@
 //! What one use of a function is given: its arguments in the order of its parameters,
 //! with `none` for one that was left out.
 
+use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
-use crate::functions::Function;
+use crate::functions::{Function, KindSet};
 use crate::value::{List, Record, Text, Value};
 
 /// The arguments of one use of a function.
@@ -28,20 +29,26 @@ impl<'a> Given<'a> {
         } else {
             String::new()
         };
-        crate::failure::wrong_kind(
-            &[self.value(at)],
-            format!(
-                "`{}` takes {takes}{place}, and this is {}",
-                self.function.name,
-                self.value(at).kind().with_article()
-            ),
-        )
+        let given = self.value(at);
+        let message = format!(
+            "`{}` takes {takes}{place}, and this is {}",
+            self.function.name,
+            given.kind().with_article()
+        );
+        let mut about = Spot::Of(param, &Spot::Named(self.function.name)).about();
+        // The kinds that the message names.
+        let of_param = self.function.params.get(at).map(|param| param.kinds);
+        let mut known = KindSet::named(takes).into_iter().chain(of_param);
+        if let Some(takes) = known.find(|kinds| kinds.to_string() == takes) {
+            about = about.of_kinds(takes, KindSet::one(given.kind()));
+        }
+        crate::failure::wrong_kind(&[given], message).about(about)
     }
 
     /// A failure of the function, with its name before the message.
     #[cold]
     pub(super) fn fail(&self, code: FailureCode, message: &str) -> Box<Failure> {
-        Failure::new(code, format!("`{}`: {message}", self.function.name))
+        Failure::by_language(code, format!("`{}`: {message}", self.function.name))
     }
 
     pub(super) fn text(&self, at: usize) -> Fallible<&'a Text> {

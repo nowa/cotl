@@ -247,20 +247,51 @@ Each line is an object with `kind`:
 | `cotl` | `describe`, first | `version`, that of the tool, and `language`, the version of the language |
 | `function` | `describe function` | `name`, `params`, `gives`, `description` |
 | `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing, `pattern` for a `let` that names a pattern and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it |
-| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
+| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; `about`, [what the error is about](#what-an-error-is-about), where it says something; and `fixed`, which is `true`, where `--fix` put it there |
 | `not_held` | `check` of packs alone | `file`, the pack; `at`, the place of the word in it, as `actions[0].params.properties.width`; and `word`, the word |
 | `file` | `effects`, before the uses of a file | `file`; `role`, which is `named` for a file of the command line, `used` for one that it uses, and `place` or `pack`; `path`, the way to it from the folder of the file of the command line, which itself has none; and `sha256`, the hash of its bytes. One object for each file that the list was made from |
 | `effect` | `effects` | `file`, `line`, `column`, `in`, the rule's head on one line or the action's name, `said`, the use as a list for a person writes it, `name`, `effect`, `program`, the command of the pack's program where the host starts one, as the file of the pack writes it, `with`, the arguments that are written, `computed`, the names of those that are not, `shape`, what the text says of each of those of which it says something, `sources`, under the name of an argument a record with `from` and `by`, lists of [sources](#where-a-use-comes-from), `by`, the list of those that decide about the use itself, each of these left out where it names none, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
 | `fails` | `effects`, behind the uses of an action or of a rule | `file`, `line`, `in`, and `from`, the sources that decide whether a step ends the run with a failure, and those of its message. Left out where there is none |
 | `file`, `effect`, `fails` | `effects --since` | the same fields, for what differs alone, and `since`: `gone`, `added`, or `other`, for a use with `~` and for a text that is another |
-| `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
+| `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code`, `message`, `by` and `about` where its condition failed, which does not hold |
 | `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
 | `gives` | `try` | `value`, what the run would give |
 | `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
-| `failure` | `try` | `code`, `message`, and `file` and `line` where the failure has a place: how the run would fail |
+| `failure` | `try` | `code`, `message`, `by`, `about` where it says something, and `file` and `line` where the failure has a place: how the run would fail |
 | `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`, and of packs alone `packs` and `not_held`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; with `--since`, in the place of `effects`, `added`, `gone`, `other` and `same`, the counts of the uses, and `texts`, that of the texts that are others; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `lets` and `errors`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
 | `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
+
+### What an error is about
+
+The message of a finding and of a failure is a sentence in English, for a person and for an agent. Beside it stands what the sentence is made of, under `about`, for a host that says the error in another language, and for one that must not show what the data held:
+
+| Part | What it is |
+|---|---|
+| `why` | With `bad_arguments`, what does not fit, by which a host chooses its sentence: `missing`, a parameter or a field that is needed is not given; `unknown`, nothing there has the name; `twice`, it is given a second time; `kind`, the value is of another kind; `one_of`, it is none of the values that the schema names; `range`, it is outside the bounds; `count`, the number of its elements is |
+| `name` | The name that the error is about, as a file or a schema writes it: of a parameter, a field, a fact, an action, a function, an event, or a limit of the place. Where several are missing, it is the first |
+| `in` | The name of what has it, as the action or the function of a parameter |
+| `path` | The way from there to the value that does not fit, where that lies further in: a list with the name of each field, and `[]` for an element of a list |
+| `takes` | The kinds of value that are taken there, a list of the words that `kind(x)` gives |
+| `given` | The kinds that the value given may have, a list of the same words: one, while a file runs |
+| `one_of` | The values that the schema names |
+| `least`, `most` | The bounds that hold there, each where there is one. For a `given` of `duration` they are seconds |
+
+So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`.
+
+| Code | Its parts, each where it is known |
+|---|---|
+| `bad_arguments` | `why`, `name`, `in`, `path`; with `kind`, `takes` and `given`; with `one_of`, `one_of`; with `range`, `given`, `least` and `most`; with `count`, `least` and `most` |
+| `bad_kind`, `wrong_kind` | `takes` and `given` where one value alone decides it, and `name` and `in` where that was given to a function |
+| `not_there` | `name`, where the text writes the name of the field |
+| `no_fact`, `no_action`, `no_function`, `no_event`, `not_here`, `event_field` | `name`, and `in` where the text says it |
+| `limit` | `name`, as a place names the limit, and `most` |
+
+- **The parts are of the text and of the schemas, never of the data.** A text that was given, a number outside its bounds, and the name of a field that only the data has are in no part, though the message may write how they begin. So a host can show the parts, and keep them in a log, where the data may be what a person copied.
+- **Who gave the failure** stands beside its code as `by`: `language`, where the language says that the step fails; `host`, for what the host answered for a fact or an action; and `script`, for each `fail`, `fail failed` as well. The code, the message and the result of a failure by `script` may be computed from data, and it has no parts.
+- **The message is written from the parts** wherever there are any, so that the two do not come to say different things.
+- An error without parts says its code and its place, as each error of the syntax does. A later version may give a code more parts, and a part that is there keeps its meaning.
+- The record `failed` in an `else` has neither `about` nor `by`: they are for the host.
 
 ## Exit statuses
 

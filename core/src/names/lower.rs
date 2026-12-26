@@ -1482,7 +1482,8 @@ impl<'a> Lower<'a> {
                     at: value,
                     kinds: schema.kinds,
                     items: schema.items.as_ref().map(|items| items.kinds),
-                    what: format!("`{key}` of the answer `{}`", answer.name).into(),
+                    param: key.into(),
+                    answer: answer.name.as_str().into(),
                 });
             }
             fields.push((FieldKey::Name(Text::new(key)), value));

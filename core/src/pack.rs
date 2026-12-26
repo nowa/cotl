@@ -471,7 +471,11 @@ impl Schema {
     /// a host that takes the arguments of an action from elsewhere, as from a command
     /// line. `what` names what takes the value, as "`to`".
     pub fn refuses(&self, value: &crate::value::Value, what: &str) -> Option<String> {
-        crate::fits::refuses(self, value, what)
+        let at = crate::about::Spot::Said {
+            words: what,
+            name: what,
+        };
+        crate::fits::refuses(self, value, &at).map(|misfit| misfit.message)
     }
 
     /// The value of a fact of this type that has no value now: the empty value of the

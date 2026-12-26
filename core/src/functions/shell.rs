@@ -1526,7 +1526,7 @@ fn looked_into(depth: u32) -> Fallible<()> {
         return Ok(());
     }
     let message = format!("the text runs texts inside one another over {DEEPEST} deep");
-    Err(Failure::new(FailureCode::Limit, message))
+    Err(Failure::by_language(FailureCode::Limit, message))
 }
 
 /// Every call that is written in a text, which is that of a `$(…)` where `brackets`
@@ -1619,7 +1619,7 @@ fn seen_program(
     }
     if before > MOST_BEFORE {
         let message = format!("over {MOST_BEFORE} programs that run a command stand before one");
-        return Err(Failure::new(FailureCode::Limit, message));
+        return Err(Failure::by_language(FailureCode::Limit, message));
     }
     seen.words += words.len();
     seen.work.list_fits(seen.words)?;

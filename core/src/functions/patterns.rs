@@ -63,7 +63,7 @@ pub fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
     let text = text_of(text, "`re.find`")?.as_str();
     match pattern.first_in(text, work)? {
         Some(found) => match_value(&found, text, pattern, &names(), work),
-        None => Err(Failure::new(
+        None => Err(Failure::by_language(
             FailureCode::NotThere,
             "`re.find`: the pattern is not found in the text",
         )),
@@ -115,7 +115,7 @@ fn replaced(
         // A match of another text may stand where this text has no character.
         let (Some(before), true) = (text.get(at..found.start), text.is_char_boundary(found.end))
         else {
-            return Err(Failure::new(
+            return Err(Failure::by_language(
                 FailureCode::WrongKind,
                 "`re.replace`: the matches are of another text",
             ));
@@ -163,7 +163,7 @@ pub fn replace_each(
 ) -> Fallible<Value> {
     let text = text_of(text, "`re.replace`")?.as_str();
     if new.len() != matches.0.len() {
-        return Err(Failure::new(
+        return Err(Failure::by_language(
             FailureCode::WrongKind,
             "`re.replace`: there is not one text for each match",
         ));
