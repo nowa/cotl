@@ -12,9 +12,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse, Loaded, Pack,
-    Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load,
-    ops, read_value, said,
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, LIST_WRITTEN, ListedUse,
+    Loaded, Pack, Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads,
+    laid_out, load, ops, read_value, said,
 };
 use cotl_lsp::{Server, Tool};
 
@@ -547,6 +547,34 @@ fn write_tried(json: &mut Json, tried: &Tried, host: &Host) {
     });
 }
 
+/// A use of the list with its words, as the panel shows them.
+struct ShownUse {
+    listed: ListedUse,
+    said: String,
+    lines: Vec<String>,
+}
+
+/// The list of the file as the panel shows it, whole, or what the file has in its place.
+fn list_shown(loaded: &Loaded, host: &Host) -> Result<Vec<ShownUse>, Box<Finding>> {
+    let mut left = LIST_WRITTEN;
+    let mut all = Vec::new();
+    for mut action in loaded.listed(host, "playground.cotl")? {
+        for listed in std::mem::take(&mut action.uses) {
+            let said = host.use_of(&listed.effect);
+            let lines: Vec<String> = listed.lines().collect();
+            let long =
+                said.len() + action.within.len() + lines.iter().map(String::len).sum::<usize>();
+            left = left.checked_sub(long).ok_or_else(|| action.passes())?;
+            all.push(ShownUse {
+                listed,
+                said,
+                lines,
+            });
+        }
+    }
+    Ok(all)
+}
+
 /// Runs the complete `cotl` analysis pipeline (`check`, `check --fix`, `examples`,
 /// `effects`, `compute`, `try`, `fmt`, and 20-byte bytecode `rows`) and returns RFC 8259 JSON.
 #[must_use]
@@ -605,13 +633,14 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
     let ok = loaded_opt.is_some() && errors_count == 0;
     let examples_passed = examples_total.saturating_sub(bad_examples);
 
-    let listed = loaded_opt.as_ref();
-    let listed = listed.map(|loaded| loaded.listed(&host, "playground.cotl"));
-    let effects: Vec<ListedUse> = listed
-        .into_iter()
-        .flatten()
-        .flat_map(|action| action.uses)
-        .collect();
+    // A list that would pass a bound is none, which is not the list of a file that uses
+    // nothing: the panel says so.
+    let list = loaded_opt.as_ref().map(|loaded| list_shown(loaded, &host));
+    let (effects, no_list) = match list {
+        Some(Ok(effects)) => (effects, None),
+        Some(Err(finding)) => (Vec::new(), Some(finding)),
+        None => (Vec::new(), None),
+    };
     let actions_count = loaded_opt.as_ref().map_or(0, |l| l.heads().count());
     let rules = loaded_opt.as_ref().map(Loaded::rules).unwrap_or_default();
     let rules_count = rules.len();
@@ -665,24 +694,28 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
             fmt.key("text").str(&fmt_text);
         });
 
+        match &no_list {
+            Some(finding) => root.key("no_list").raw(&finding.to_json("playground.cotl")),
+            None => root.key("no_list").null(),
+        }
+
         root.key("effects").array(|arr| {
-            for listed in &effects {
-                let eff = &listed.effect;
-                let use_text = host.use_of(eff);
+            for shown in &effects {
+                let eff = &shown.listed.effect;
                 let kinds = eff.effect.join(", ");
                 arr.item().object(|entry| {
                     entry.key("line").num(eff.line);
                     entry.key("within").str(&eff.within);
                     entry.key("kinds").str(&kinds);
-                    entry.key("use").str(&use_text);
+                    entry.key("use").str(&shown.said);
                     match eff.times {
                         Some(times) => entry.key("times").num(times),
                         None => entry.key("times").null(),
                     }
                     entry.key("deferred").bool(eff.deferred);
                     entry.key("sources").array(|lines| {
-                        for line in listed.lines() {
-                            lines.item().str(&line);
+                        for line in &shown.lines {
+                            lines.item().str(line);
                         }
                     });
                 });
@@ -1016,6 +1049,30 @@ mod tests {
                     err.message
                 )
             })
+    }
+
+    /// A list that would pass its bound is none, and is not shown as the list of a file
+    /// that uses nothing.
+    #[test]
+    fn a_list_that_is_too_long_is_not_shown_as_an_empty_one() {
+        let given = |many: u32| (0..many).map(|at| format!("action a{at}() {{ _all }}\n"));
+        let all = "proc.run [\"true\"]\n".repeat(300);
+        let source =
+            |many| given(many).collect::<String>() + &format!("action _all() {{\n{all}}}\n");
+        let of = |many| match parse_json(&analyze(&source(many), "level3", "")) {
+            Value::Record(report) => report,
+            other => panic!("no record: {other:?}"),
+        };
+        let long = of(300);
+        assert!(long.get_str("ok").is_some_and(Value::holds));
+        let Some(Value::Record(finding)) = long.get_str("no_list") else {
+            panic!("nothing stands in the place of the list");
+        };
+        assert!(
+            matches!(finding.get_str("code"), Some(Value::Text(code)) if code.as_str() == "limit")
+        );
+        assert!(matches!(finding.get_str("line"), Some(Value::Int(219))));
+        assert!(matches!(of(1).get_str("no_list"), Some(Value::None)));
     }
 
     #[test]

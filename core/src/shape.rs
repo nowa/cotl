@@ -348,10 +348,11 @@ fn text(parts: impl Iterator<Item = Option<Text>>) -> Shape {
 
 /// A list of these elements, whole where each of them is.
 fn list(elements: Vec<Shape>) -> Shape {
-    let whole: Option<Vec<Value>> = elements.iter().map(whole).collect();
-    whole.map_or(Shape::List(elements), |whole| {
-        Shape::Written(Value::list(whole))
-    })
+    let values: Option<Vec<Value>> = elements.iter().map(whole).collect();
+    match values {
+        Some(values) => Shape::Written(Value::list(values)),
+        None => Shape::List(elements),
+    }
 }
 
 fn record(fields: Vec<(Text, Shape)>) -> Shape {

@@ -13,17 +13,20 @@
 //! action does in all follows from that, from what it uses upwards, with no call
 //! inside a call: a use that is reached in several ways is listed once, with the
 //! times of the ways added up. So a file takes time in proportion to its text times
-//! the uses that it has, however its parts use one another.
+//! the actions that it gives, however its parts use one another, and memory in
+//! proportion to its text and to the list, which has a bound.
 
 use crate::tables::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::failure::Work;
+use crate::finding::{Code, Finding, Level};
 use crate::form::{At, BlockAt, Body, Callee, Else, FieldKey, Form, Node, Param, Part, Step};
 use crate::functions::FUNCTIONS;
 use crate::host::{Host, Mounted};
 use crate::pack::{Limits, Schema};
 use crate::shape::{Names, Shape};
+use crate::span::Position;
 use crate::time::Ahead;
 use crate::value::{Record, Value};
 
@@ -34,8 +37,8 @@ pub struct Effect {
     pub file: Rc<str>,
     /// Its line.
     pub line: u32,
-    /// The action of the file whose run reaches the use.
-    pub within: String,
+    /// The action of the file whose run reaches the use, or the head of the rule.
+    pub within: Rc<str>,
     /// The name that is used: an action or a fact of a pack.
     pub name: String,
     /// What it does, as its pack writes it: `starts`, `writes`, `reads`.
@@ -49,7 +52,7 @@ pub struct Effect {
     pub computed: Vec<String>,
     /// Of those, the ones of which the text says something, with what it says: in
     /// `["git", "tag", name]` all but the last element is written.
-    pub shapes: Vec<(String, Shape)>,
+    pub shapes: Rc<[(String, Shape)]>,
     /// Whether the use stands in a `defer`.
     pub deferred: bool,
     /// The most times that the use happens in one run, where the text says it.
@@ -131,33 +134,6 @@ enum Item {
     Use(Entry),
     /// A use of another of the three, with where it stands.
     Unit(Unit, Around),
-}
-
-/// The uses that something reaches, each once: one that is reached again, in a
-/// `defer` or outside one as before, has its times added to.
-#[derive(Default)]
-struct Reached {
-    entries: Vec<Entry>,
-    place: HashMap<(u32, bool), usize>,
-}
-
-impl Reached {
-    fn add(&mut self, entry: Entry) {
-        match self.place.get(&(entry.at, entry.deferred)) {
-            Some(&at) => {
-                let known = &mut self.entries[at];
-                known.times = known
-                    .times
-                    .zip(entry.times)
-                    .map(|(a, b)| a.saturating_add(b));
-            }
-            None => {
-                self.place
-                    .insert((entry.at, entry.deferred), self.entries.len());
-                self.entries.push(entry);
-            }
-        }
-    }
 }
 
 /// Where a use stands: how often it may happen, and whether in a `defer`.
@@ -437,13 +413,13 @@ impl Walk<'_, '_> {
                                 self.add(Effect {
                                     file: form.name.clone(),
                                     line,
-                                    within: String::new(),
+                                    within: "".into(),
                                     name: name.to_owned(),
                                     effect,
                                     program: program.map_or(Vec::new(), |of| of.program.clone()),
                                     with,
                                     computed,
-                                    shapes,
+                                    shapes: shapes.into(),
                                     deferred: tried.deferred,
                                     times: tried.times,
                                     place: (form_at, start),
@@ -571,13 +547,13 @@ impl Walk<'_, '_> {
         self.add(Effect {
             file: form.name.clone(),
             line,
-            within: String::new(),
+            within: "".into(),
             name: name.to_owned(),
             effect,
             program: Vec::new(),
             with,
             computed,
-            shapes,
+            shapes: shapes.into(),
             deferred: around.deferred,
             times: around.times,
             place: (form_at, start),
@@ -899,94 +875,328 @@ pub(crate) fn reach<'f>(forms: &'f [Form], host: &Host, names: &Names<'f>) -> Re
     }
 }
 
-/// The uses with an effect of each action that the last of the files gives and of
-/// each of its rules, in the order of the text of each.
-pub(crate) fn of(reach: &Reach<'_>) -> Vec<Vec<Effect>> {
-    let Reach { items, found, .. } = reach;
-    // What each reaches in all, from what it uses upwards.
-    let mut reached: HashMap<Unit, Rc<Vec<Entry>>> = HashMap::default();
-    for group in &reach.groups {
-        let inside: HashSet<Unit> = group.units.iter().copied().collect();
-        let alone = group.is_alone;
-        let mut all = Reached::default();
+/// The most uses that the list of one file has. A use counts once for each action and
+/// each rule that it is listed under.
+pub(crate) const LISTED: usize = 65_536;
+
+/// The most bytes that the list of one file has as a tool writes it.
+pub const LIST_WRITTEN: usize = 64 << 20;
+
+/// Where an action or a rule begins, for what is said of it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Head {
+    is_rule: bool,
+    /// The byte, and how many follow: the name of the action, or the `on` of the rule.
+    bytes: (u32, u32),
+    pub(crate) start: Position,
+}
+
+impl Head {
+    pub(crate) fn new(form: &Form, root: &Root<'_>) -> Self {
+        let begins = &form.line_starts;
+        let line = begins.partition_point(|&begins| begins <= root.start);
+        Self {
+            is_rule: root.is_rule,
+            bytes: (
+                root.start,
+                if root.is_rule {
+                    2
+                } else {
+                    root.name.len() as u32
+                },
+            ),
+            // Before either of the two a line has nothing but ASCII.
+            start: Position {
+                line: line as u32,
+                column: root.start - begins[line - 1] + 1,
+            },
+        }
+    }
+
+    /// What a file has in the place of a list that would pass this bound with what
+    /// begins here.
+    pub(crate) fn passes(self, bound: &str) -> Box<Finding> {
+        let what = if self.is_rule { "rule" } else { "action" };
+        let (at, long) = self.bytes;
+        Box::new(Finding {
+            start: self.start,
+            end: Position {
+                column: self.start.column + long,
+                ..self.start
+            },
+            bytes: (at, at + long),
+            level: Level::Error,
+            code: Code::Limit,
+            message: format!(
+                "the list of what this file may use passes {bound} with this {what}, so the \
+                 file has no list"
+            ),
+            hint: Some(
+                "a part of a list would hide the rest; an action whose name begins with `_` is \
+                 listed only where another reaches it"
+                    .to_owned(),
+            ),
+            nearest: Vec::new(),
+            fix: None,
+        })
+    }
+}
+
+/// Times that are known, of which there are more: none are where one is not known.
+fn more(times: Option<u64>, others: Option<u64>) -> Option<u64> {
+    times.zip(others).map(|(a, b)| a.saturating_add(b))
+}
+
+/// What stands in a group, in the order of its text.
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    /// A use with an effect.
+    Use(Entry),
+    /// A use of another group, by its number.
+    Group(u32, Around),
+}
+
+/// The most uses of a group that are put together for all that use it. One root after
+/// another may come to the same thousands of groups, and so finds the uses of those that
+/// have few at the first. Whoever reaches a group with more has as many in its list,
+/// which has a bound, so there are not many of them.
+const FEW: usize = 32;
+
+/// The uses that a group reaches, each once and with its times, where they are few and
+/// those of each group that it uses are put together.
+fn few(held: &[Held], number: u32, all: &[Vec<Held>], most: usize) -> Option<Vec<Held>> {
+    let mut few: Vec<Entry> = Vec::new();
+    let add = |few: &mut Vec<Entry>, entry: Entry| {
+        let same = |known: &&mut Entry| (known.at, known.deferred) == (entry.at, entry.deferred);
+        match few.iter_mut().find(same) {
+            Some(known) => known.times = more(known.times, entry.times),
+            None => few.push(entry),
+        }
+        few.len() <= most
+    };
+    for held in held {
+        let (of, around) = match *held {
+            Held::Use(entry) if add(&mut few, entry) => continue,
+            Held::Use(_) => return None,
+            // The same again, in a `defer`.
+            Held::Group(used, around) if used == number => {
+                (few.iter().copied().map(Held::Use).collect(), around)
+            }
+            Held::Group(used, _) if all[used as usize].len() > most => return None,
+            Held::Group(used, around) => (all[used as usize].clone(), around),
+        };
+        for held in of {
+            let Held::Use(entry) = held else {
+                return None;
+            };
+            let entry = Entry {
+                at: entry.at,
+                times: around.times(entry.times).times,
+                deferred: entry.deferred || around.deferred,
+            };
+            if !add(&mut few, entry) {
+                return None;
+            }
+        }
+    }
+    Some(few.into_iter().map(Held::Use).collect())
+}
+
+/// What stands in each group, and the number of the group of each unit. A group that
+/// reaches no use with an effect is left out of those that use it. `most` is how many
+/// uses are [`few`].
+fn held(reach: &Reach<'_>, most: usize) -> (HashMap<Unit, u32>, Vec<Vec<Held>>) {
+    let mut numbers: HashMap<Unit, u32> = HashMap::default();
+    let mut all: Vec<Vec<Held>> = Vec::with_capacity(reach.groups.len());
+    for (group, number) in reach.groups.iter().zip(0..) {
+        numbers.extend(group.units.iter().map(|unit| (*unit, number)));
+        // Inside what reaches itself no number of times is known.
+        let known = |times: Option<u64>| times.filter(|_| group.is_alone);
+        let mut held = Vec::new();
+        let mut once: HashMap<(u32, bool), usize> = HashMap::default();
         // Whether one of a group that reaches itself uses another of it in a `defer`.
         let mut put_off = false;
-        for unit in &group.units {
-            for item in &items[unit] {
-                match item {
-                    Item::Use(entry) if alone => all.add(*entry),
-                    // Inside what reaches itself no number of times is known.
-                    Item::Use(entry) => all.add(Entry {
-                        times: None,
-                        ..*entry
-                    }),
-                    Item::Unit(used, around) if inside.contains(used) => {
-                        put_off |= around.deferred;
+        for item in group.units.iter().flat_map(|unit| &reach.items[unit]) {
+            match *item {
+                Item::Use(entry) => held.push(Held::Use(Entry {
+                    times: known(entry.times),
+                    ..entry
+                })),
+                Item::Unit(used, around) => {
+                    let used = numbers[&used];
+                    if used != number && all[used as usize].is_empty() {
+                        continue;
                     }
-                    Item::Unit(used, around) => {
-                        for entry in reached[used].iter() {
-                            let times = around
-                                .times
-                                .zip(entry.times)
-                                .map(|(a, b)| a.saturating_mul(b));
-                            all.add(Entry {
+                    let times = known(around.times);
+                    if used == number {
+                        put_off |= around.deferred;
+                    } else if let Some(&at) = once.get(&(used, around.deferred)) {
+                        if let Held::Group(_, before) = &mut held[at] {
+                            before.times = more(before.times, times);
+                        }
+                    } else {
+                        once.insert((used, around.deferred), held.len());
+                        held.push(Held::Group(used, Around { times, ..around }));
+                    }
+                }
+            }
+        }
+        // What such a group reaches may be reached through that `defer` as well.
+        if put_off && !held.is_empty() {
+            let again = Around {
+                times: None,
+                deferred: true,
+            };
+            held.push(Held::Group(number, again));
+        }
+        let few = few(&held, number, &all, most);
+        all.push(few.unwrap_or(held));
+    }
+    (numbers, all)
+}
+
+/// What a walk from one root after another notes. Each note says of which root it is,
+/// by the number of the root from 1 on, so none is taken back before the next.
+struct Gathered<'h> {
+    held: &'h [Vec<Held>],
+    /// For each use that was found the number of its place in the text.
+    places: Vec<u32>,
+    /// For each group, outside a `defer` and in one, the last root that came to it, and
+    /// how often one run of that root does.
+    come: Vec<[(u32, Option<u64>); 2]>,
+    /// For each place, outside a `defer` and in one, the last root that has it in its
+    /// list, and where in the list.
+    listed: Vec<[(u32, u32); 2]>,
+}
+
+impl Gathered<'_> {
+    /// The uses that a root reaches, each once and with its times, in the order in which
+    /// the text comes to them. `None` where they are more than `most`.
+    fn of(&mut self, root: u32, groups: &[u32], most: usize) -> Option<Vec<Entry>> {
+        let mut once: Vec<Entry> = Vec::new();
+        // The groups that were come to, each behind all that it reaches, and those that
+        // are gone through, with how far. A file may have thousands in a row.
+        let mut done: Vec<(u32, bool)> = Vec::new();
+        let mut open: Vec<(u32, bool, usize)> = Vec::new();
+        for &group in groups {
+            let mut next = Some((group, false));
+            loop {
+                if let Some((group, deferred)) = next.take() {
+                    let come = &mut self.come[group as usize][usize::from(deferred)];
+                    if come.0 != root {
+                        *come = (root, Some(0));
+                        open.push((group, deferred, 0));
+                    }
+                }
+                let Some((group, deferred, at)) = open.last_mut() else {
+                    break;
+                };
+                let Some(held) = self.held[*group as usize].get(*at) else {
+                    done.push((*group, *deferred));
+                    open.pop();
+                    continue;
+                };
+                *at += 1;
+                match *held {
+                    Held::Group(used, around) => next = Some((used, *deferred || around.deferred)),
+                    Held::Use(entry) => {
+                        let deferred = *deferred || entry.deferred;
+                        let place = self.places[entry.at as usize] as usize;
+                        let listed = &mut self.listed[place][usize::from(deferred)];
+                        if listed.0 != root {
+                            if once.len() == most {
+                                return None;
+                            }
+                            *listed = (root, once.len() as u32);
+                            once.push(Entry {
                                 at: entry.at,
-                                times: if alone { times } else { None },
-                                deferred: entry.deferred || around.deferred,
+                                times: Some(0),
+                                deferred,
                             });
                         }
                     }
                 }
             }
         }
-        // What such a group reaches may be reached through that `defer` as well.
-        if put_off {
-            for entry in all.entries.clone() {
-                all.add(Entry {
-                    deferred: true,
-                    ..entry
-                });
+        // The times go from each group to those that it uses, once all that use it have
+        // given it theirs.
+        for &group in groups {
+            let times = &mut self.come[group as usize][0].1;
+            *times = more(*times, Some(1));
+        }
+        for (group, deferred) in done.into_iter().rev() {
+            let come = Around {
+                times: self.come[group as usize][usize::from(deferred)].1,
+                deferred,
+            };
+            for held in &self.held[group as usize] {
+                let (times, one) = match *held {
+                    Held::Use(entry) => {
+                        let place = self.places[entry.at as usize] as usize;
+                        let at = self.listed[place][usize::from(deferred || entry.deferred)].1;
+                        (&mut once[at as usize].times, entry.times)
+                    }
+                    Held::Group(used, around) => {
+                        let deferred = usize::from(deferred || around.deferred);
+                        (&mut self.come[used as usize][deferred].1, around.times)
+                    }
+                };
+                *times = more(*times, come.times(one).times);
             }
         }
-        let all = Rc::new(all.entries);
-        for unit in &group.units {
-            reached.insert(*unit, all.clone());
-        }
+        Some(once)
     }
-    let listed = reach.roots.iter().map(|root| {
-        // A use is one by where it stands in the text. The condition of a rule
-        // stands in the form for the event, and again for `held` and for `every`,
-        // and what a rule uses in its condition and in what follows is reached from
-        // both: each is listed once, with the times added up.
-        let mut once: Vec<Entry> = Vec::new();
-        let mut known: HashMap<((u32, u32), bool), usize> = HashMap::default();
-        for unit in &root.units {
-            for entry in reached[unit].iter() {
-                let place = found[entry.at as usize].place;
-                match known.get(&(place, entry.deferred)) {
-                    Some(&at) => {
-                        once[at].times = once[at]
-                            .times
-                            .zip(entry.times)
-                            .map(|(a, b)| a.saturating_add(b));
-                    }
-                    None => {
-                        known.insert((place, entry.deferred), once.len());
-                        once.push(*entry);
-                    }
-                }
-            }
-        }
-        let once = once.into_iter().map(|entry| {
-            let mut effect = found[entry.at as usize].clone();
-            effect.within = root.name.to_owned();
-            effect.times = entry.times;
-            effect.deferred = entry.deferred;
-            effect
-        });
-        once.collect()
+}
+
+/// The uses with an effect of each action that the last of the files gives and of
+/// each of its rules, in the order of the text of each. Where they are more than
+/// [`LISTED`], what the file has in the place of a list.
+///
+/// Each root is gone through by itself, and the times are given from what uses to what
+/// is used. So what is held on the way is as long as the text: a list of its uses for
+/// each that is reached would be the text times its uses, also where the file gives one
+/// action alone.
+pub(crate) fn of(form: &Form, reach: &Reach<'_>) -> Result<Vec<Vec<Effect>>, Box<Finding>> {
+    gathered(form, reach, FEW)
+}
+
+/// The same, with how many uses of a group are put together for all that use it: the
+/// list is the same with any number.
+fn gathered(form: &Form, reach: &Reach<'_>, few: usize) -> Result<Vec<Vec<Effect>>, Box<Finding>> {
+    let (numbers, held) = held(reach, few);
+    // A use is one by where it stands in the text. The condition of a rule stands in
+    // the form for the event, and again for `held` and for `every`, and what a rule
+    // uses in its condition and in what follows is reached from both: each is listed
+    // once, with the times added up.
+    let mut known: HashMap<(u32, u32), u32> = HashMap::default();
+    let places = reach.found.iter().map(|effect| {
+        let next = known.len() as u32;
+        *known.entry(effect.place).or_insert(next)
     });
-    listed.collect()
+    let places: Vec<u32> = places.collect();
+    let mut gathered = Gathered {
+        come: vec![[(0, None); 2]; held.len()],
+        listed: vec![[(0, 0); 2]; known.len()],
+        held: &held,
+        places,
+    };
+    let mut left = LISTED;
+    let mut all = Vec::with_capacity(reach.roots.len());
+    for (at, root) in reach.roots.iter().enumerate() {
+        let groups: Vec<u32> = root.units.iter().map(|unit| numbers[unit]).collect();
+        let once = gathered.of(at as u32 + 1, &groups, left);
+        let once = once.ok_or_else(|| Head::new(form, root).passes("65,536 uses"))?;
+        left -= once.len();
+        let within: Rc<str> = root.name.into();
+        let once = once.into_iter().map(|entry| Effect {
+            within: within.clone(),
+            times: entry.times,
+            deferred: entry.deferred,
+            ..reach.found[entry.at as usize].clone()
+        });
+        all.push(once.collect());
+    }
+    Ok(all)
 }
 
 /// The actions that the last of the files gives, and after them every action,
@@ -1046,3 +1256,6 @@ pub(crate) fn pieces(forms: &[Form], host: &Host) -> Vec<Piece> {
     }
     pieces
 }
+
+#[cfg(test)]
+mod tests;

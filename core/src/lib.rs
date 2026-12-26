@@ -63,7 +63,7 @@ use std::fmt;
 
 pub use apart::{Sent, SentFailure, UseApart};
 pub use describe::Entry;
-pub use effects::{Effect, Piece};
+pub use effects::{Effect, LIST_WRITTEN, Piece};
 pub use examples::{Call, Condition, READS, Tried};
 pub use failure::{Failure, FailureCode, Fallible, NOT_ASKED, Work};
 pub use finding::{Code, Finding, Fixed, Level};
@@ -523,10 +523,18 @@ impl Loaded {
     /// and that their pack writes an effect for, with the arguments that are written
     /// and the most times of each use where the text says it. What an action or a
     /// function of the file, or of a file that it uses, does is among them.
-    pub fn effects(&self, host: &Host) -> Vec<Effect> {
+    ///
+    /// # Errors
+    ///
+    /// The list has 65,536 uses at most, where a use counts for each action and each
+    /// rule that it is listed under. A file that asks for more has no list, and never a
+    /// part of one, and in its place a finding of the code `limit`. The file itself runs
+    /// as any other.
+    pub fn effects(&self, host: &Host) -> Result<Vec<Effect>, Box<Finding>> {
         let files = self.files();
         let reach = effects::reach(files, host, &shape::Names::new(files));
-        effects::of(&reach).into_iter().flatten().collect()
+        let own = files.last().expect("the file itself");
+        Ok(effects::of(own, &reach)?.into_iter().flatten().collect())
     }
 
     /// What `cotl effects` lists: for each action that the file gives and for each of
@@ -534,7 +542,14 @@ impl Loaded {
     /// computed from and with what decides whether it is made, and what decides whether
     /// a run ends with a failure. `shown` is the name under which the list shows the
     /// file: a host may know it by a longer one.
-    pub fn listed(&self, host: &Host, shown: &str) -> Vec<Listed> {
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Loaded::effects`], and the same where the list would be longer than
+    /// [`LIST_WRITTEN`] as `cotl effects` writes it. What is longer than that by its
+    /// sources is found here. What writes the list finds the rest, with
+    /// [`Listed::passes`].
+    pub fn listed(&self, host: &Host, shown: &str) -> Result<Vec<Listed>, Box<Finding>> {
         sources::of(self.files(), host, shown)
     }
 

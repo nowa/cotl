@@ -430,7 +430,7 @@ impl<'a> Finder<'a> {
                 .get(at)
                 .is_some_and(|name| name.starts_with(beginning))
                 || family.is_some_and(|(family, _)| {
-                    names.binary_search(&&*format!("{family}.*")).is_ok()
+                    names.binary_search(&format!("{family}.*").as_str()).is_ok()
                 })
         };
         for (name, span) in lists.iter().flat_map(|(_, only)| &only.names) {

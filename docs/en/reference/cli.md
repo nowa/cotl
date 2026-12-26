@@ -192,6 +192,8 @@ A step that fails ends the run, so each step before a use decides about it too. 
 
 A tool writes 64 MiB of one call or of one value at most. A value that holds its parts in several places is as long, written, as all that it holds, which may be more than any memory. `cotl try` says on the standard error that it does not write such a value, and ends with 2.
 
+The list of one file has 65,536 uses at most, where a use counts once for each action and each rule that it is listed under, and 64 MiB at most as it is written. A file that asks for more has no list: an error with the code `limit` stands in its place, at the action or the rule with which the list passes a bound, and the status is 2. The list is never cut short, since a part of it would hide the rest. The file itself is checked and run as any other.
+
 ### With `--json`
 
 Each line is an object with `kind`:
