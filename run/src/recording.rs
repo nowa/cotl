@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 use std::fs::{File, OpenOptions, Permissions};
-use std::io::{self, BufRead, BufReader, Write as _};
+use std::io::{self, BufRead, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -22,30 +22,61 @@ use crate::files;
 /// The number of the format.
 pub(crate) const FORMAT: i64 = 1;
 
+/// The most bytes of a line. A text of a script holds a quarter of that, and a value
+/// whose parts are held more than once may take more than any memory to write.
+pub(crate) const LINE: usize = 256 << 20;
+const TOO_LONG: &str = "a line of a recording takes 256 MiB at most, and this one takes more";
+
 /// Whether an action uses nothing that a recording holds a changed script to: it
 /// prints, or it fails by what it was given.
 pub(crate) fn is_free(action: &str) -> bool {
     matches!(action, "out.print" | "out.error" | "script.fail")
 }
 
-/// Writes a text as JSON does. Every control character is escaped, so that a line of
-/// a recording may be shown at a terminal.
-fn put_text(text: &str, out: &mut String) {
+/// Writes a text as JSON does. Every control character is escaped, so that a line of a
+/// recording may be shown at a terminal. `false` says that the whole takes more than
+/// `most` bytes: what stands in `out` then is a part of it.
+fn put_text(text: &str, out: &mut String, most: usize) -> bool {
     out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
+    let mut rest = text;
+    loop {
+        // Each character takes its bytes at the least, so what cannot fit is not read.
+        if out.len() + rest.len() >= most {
+            return false;
+        }
+        let plain = rest.find(|c: char| matches!(c, '"' | '\\') || c.is_control());
+        let (before, after) = rest.split_at(plain.unwrap_or(rest.len()));
+        out.push_str(before);
+        let mut after = after.chars();
+        match after.next() {
+            None => {
+                out.push('"');
+                return true;
+            }
+            Some('"') => out.push_str("\\\""),
+            Some('\\') => out.push_str("\\\\"),
+            Some('\n') => out.push_str("\\n"),
+            Some('\t') => out.push_str("\\t"),
             // The control characters all lie below U+10000.
-            c if c.is_control() => {
+            Some(c) => {
                 let _ = write!(out, "\\u{:04x}", u32::from(c));
             }
-            c => out.push(c),
+        }
+        rest = after.as_str();
+    }
+}
+
+/// A text of a recording in a message, which has nothing in it that a terminal obeys.
+pub(crate) fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.extend(c.escape_debug());
+        } else {
+            out.push(c);
         }
     }
-    out.push('"');
+    out
 }
 
 /// What is still to be written of a value, the last of it first. `true` says that
@@ -60,52 +91,65 @@ enum Left<'v> {
     Pairs(RecordIter<'v>, bool),
 }
 
-/// Writes a value, with its kind.
-pub(crate) fn put(value: &Value, out: &mut String) {
+/// Writes a value, with its kind. `false` says that the whole takes more than `most`
+/// bytes, and that no more was written.
+pub(crate) fn put(value: &Value, out: &mut String, most: usize) -> bool {
     let mut left = vec![Left::Value(value)];
     while let Some(next) = left.pop() {
-        match next {
-            Left::Sign(sign) => out.push_str(sign),
-            Left::Value(value) => put_one(value, &mut left, out),
+        let fits = match next {
+            Left::Sign(sign) => {
+                out.push_str(sign);
+                true
+            }
+            Left::Value(value) => put_one(value, &mut left, out, most),
             Left::List(mut list, first) => {
                 if let Some(value) = list.next() {
                     out.push_str(if first { "" } else { ", " });
                     left.extend([Left::List(list, false), Left::Value(value)]);
                 }
+                true
             }
-            Left::Fields(mut fields, first) => {
-                if let Some((name, value)) = fields.next() {
+            Left::Fields(mut fields, first) => match fields.next() {
+                Some((name, value)) => {
                     out.push_str(if first { "" } else { ", " });
-                    put_text(name.as_str(), out);
+                    let fits = put_text(name.as_str(), out, most);
                     out.push_str(": ");
                     left.extend([Left::Fields(fields, false), Left::Value(value)]);
+                    fits
                 }
-            }
-            Left::Pairs(mut fields, first) => {
-                if let Some((name, value)) = fields.next() {
+                None => true,
+            },
+            Left::Pairs(mut fields, first) => match fields.next() {
+                Some((name, value)) => {
                     out.push_str(if first { "[" } else { ", [" });
-                    put_text(name.as_str(), out);
+                    let fits = put_text(name.as_str(), out, most);
                     out.push_str(", ");
                     left.extend([
                         Left::Pairs(fields, false),
                         Left::Sign("]"),
                         Left::Value(value),
                     ]);
+                    fits
                 }
-            }
+                None => true,
+            },
+        };
+        if !fits || out.len() > most {
+            return false;
         }
     }
+    true
 }
 
 /// Writes a value that holds no others, and the beginning of one that does.
-fn put_one<'v>(value: &'v Value, left: &mut Vec<Left<'v>>, out: &mut String) {
+fn put_one<'v>(value: &'v Value, left: &mut Vec<Left<'v>>, out: &mut String, most: usize) -> bool {
     match value {
         Value::None => out.push_str("null"),
         Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
         Value::Int(int) => {
             let _ = write!(out, "{int}");
         }
-        Value::Text(text) => put_text(text.as_str(), out),
+        Value::Text(text) => return put_text(text.as_str(), out, most),
         // A `num` as a text has its point or its exponent, by which it is told from an
         // `int`.
         Value::Num(_) => put_shown(value, out),
@@ -135,6 +179,7 @@ fn put_one<'v>(value: &'v Value, left: &mut Vec<Left<'v>>, out: &mut String) {
             }
         }
     }
+    true
 }
 
 /// Writes a number, a duration or a time as the text that it is, in UTC.
@@ -147,8 +192,37 @@ fn put_shown(value: &Value, out: &mut String) {
 /// The text of a value.
 pub(crate) fn written(value: &Value) -> String {
     let mut out = String::new();
-    put(value, &mut out);
+    put(value, &mut out, usize::MAX);
     out
+}
+
+/// Whether two values would be written alike. This goes along both at once and as deep
+/// as `one` goes, so that what the recording has says how long it takes, and not what a
+/// script made.
+pub(crate) fn alike(one: &Value, other: &Value) -> bool {
+    let mut left = vec![(one, other)];
+    while let Some(pair) = left.pop() {
+        let holds = match pair {
+            (Value::List(one), Value::List(other)) if one.len() == other.len() => {
+                left.extend(one.iter().zip(other.iter()));
+                true
+            }
+            (Value::Record(one), Value::Record(other)) if one.len() == other.len() => {
+                let fields = || one.iter().zip(other.iter());
+                left.extend(fields().map(|((_, one), (_, other))| (one, other)));
+                fields().all(|((one, _), (other, _))| one == other)
+            }
+            (Value::Text(one), Value::Text(other)) => one == other,
+            (Value::List(_) | Value::Record(_) | Value::Text(_), _)
+            | (_, Value::List(_) | Value::Record(_) | Value::Text(_)) => false,
+            // `3` and `3.0` are equal, and no such answer is the other.
+            (one, other) => written(one) == written(other),
+        };
+        if !holds {
+            return false;
+        }
+    }
+    true
 }
 
 /// What is read of a list or an object that has not ended yet.
@@ -368,20 +442,40 @@ impl Reader<'_> {
 
 /// A line of a recording that is being made: the fields in their order.
 #[derive(Debug)]
-pub(crate) struct Line(String);
+pub(crate) struct Line {
+    text: String,
+    most: usize,
+    /// Whether it takes more than `most` bytes: nothing more is written to it.
+    over: bool,
+}
 
 impl Line {
     pub(crate) fn new() -> Self {
-        Self("{".to_owned())
+        Self::of_most(LINE)
+    }
+
+    fn of_most(most: usize) -> Self {
+        Self {
+            text: "{".to_owned(),
+            most,
+            over: most == 0,
+        }
     }
 
     pub(crate) fn with(mut self, name: &str, value: &Value) -> Self {
-        if self.0.len() > 1 {
-            self.0.push_str(", ");
+        if self.over {
+            return self;
         }
-        put_text(name, &mut self.0);
-        self.0.push_str(": ");
-        put(value, &mut self.0);
+        if self.text.len() > 1 {
+            self.text.push_str(", ");
+        }
+        // The bracket and the end of the line have room as well.
+        let most = self.most.saturating_sub(2);
+        let fits = put_text(name, &mut self.text, most) && {
+            self.text.push_str(": ");
+            put(value, &mut self.text, most)
+        };
+        self.over = !fits;
         self
     }
 
@@ -424,7 +518,10 @@ pub(crate) struct Recorder {
     file: File,
     /// The lines that the system was not given yet.
     lines: String,
-    /// Whether the system refused a line: the recording ends there.
+    /// The most bytes of a line.
+    most: usize,
+    /// Whether the recording has ended before the run: the system refused a line, or
+    /// one was too long.
     broken: bool,
     /// The units that the run had counted at the last line of the order that a changed
     /// script is held to.
@@ -453,11 +550,15 @@ impl Recorder {
             }
             _ => {}
         }
+        if head.over {
+            return Err(TOO_LONG.to_owned());
+        }
         let (beside, file) = new_beside(place).map_err(|error| error.to_string())?;
         let mut recorder = Self {
             path: path.to_owned(),
             file,
             lines: String::new(),
+            most: LINE,
             broken: false,
             base: 0,
             stops: 0,
@@ -477,11 +578,23 @@ impl Recorder {
         Ok(recorder)
     }
 
+    /// A line that is begun. Nothing is written to one behind the end of the recording.
+    fn line(&self) -> Line {
+        Line::of_most(if self.broken { 0 } else { self.most })
+    }
+
     fn add(&mut self, line: Line) {
+        if line.over {
+            // What stands before it is whole, and stays.
+            self.flush();
+            if !self.broken {
+                self.ends_here("limit", TOO_LONG);
+            }
+        }
         if self.broken {
             return;
         }
-        self.lines.push_str(&line.0);
+        self.lines.push_str(&line.text);
         self.lines.push_str("}\n");
         if self.lines.len() > HELD {
             self.flush();
@@ -495,18 +608,23 @@ impl Recorder {
             return;
         }
         if let Err(error) = self.file.write_all(self.lines.as_bytes()) {
-            self.broken = true;
-            crate::script::tell(&format!(
-                "{}: io: the recording ends here: {error}",
-                self.path
-            ));
+            self.ends_here("io", &error.to_string());
         }
         self.lines.clear();
     }
 
+    fn ends_here(&mut self, code: &str, why: &str) {
+        self.broken = true;
+        crate::script::tell(&format!(
+            "{}: {code}: the recording ends here: {why}",
+            self.path
+        ));
+    }
+
     /// A fact that was read.
     pub(crate) fn fact(&mut self, name: &str, args: &[Value], given: &Fallible<Value>) {
-        let line = Line::new()
+        let line = self
+            .line()
             .with("fact", &Value::text(name))
             .with("arguments", &Value::list(args.to_vec()))
             .given(given);
@@ -515,7 +633,8 @@ impl Recorder {
 
     /// A call that is about to be done: the system has its line before that.
     pub(crate) fn call(&mut self, id: u32, action: &str, args: &Record, at: &str, units: u64) {
-        let line = Line::new()
+        let line = self
+            .line()
             .number("call", id)
             .with("action", &Value::text(action))
             .with("arguments", &Value::Record(args.clone()))
@@ -532,7 +651,7 @@ impl Recorder {
 
     pub(crate) fn wait(&mut self, id: u32, time: cotl_core::Duration) {
         let time = Value::Duration(time);
-        self.add(Line::new().number("wait", id).with("time", &time));
+        self.add(self.line().number("wait", id).with("time", &time));
         self.asked.push((id, Asked::Wait));
     }
 
@@ -543,12 +662,13 @@ impl Recorder {
             return;
         }
         let limit = Value::Duration(limit);
-        self.add(Line::new().number("wait_until", id).with("limit", &limit));
+        self.add(self.line().number("wait_until", id).with("limit", &limit));
         self.asked.push((id, Asked::Until(id)));
     }
 
     pub(crate) fn opened(&mut self, stream: u32, fact: &str, args: &[Value], units: u64) {
-        let line = Line::new()
+        let line = self
+            .line()
             .number("stream", stream)
             .with("fact", &Value::text(fact))
             .with("arguments", &Value::list(args.to_vec()));
@@ -557,13 +677,13 @@ impl Recorder {
     }
 
     pub(crate) fn next(&mut self, id: u32, stream: u32, units: u64) {
-        self.add(Line::new().number("next", id).number("of", stream));
+        self.add(self.line().number("next", id).number("of", stream));
         self.asked.push((id, Asked::Next));
         self.base = units;
     }
 
     pub(crate) fn closed(&mut self, stream: u32) {
-        self.add(Line::new().number("closed", stream));
+        self.add(self.line().number("closed", stream));
     }
 
     /// An answer that the run is about to be given. `waited` says that the run had
@@ -578,7 +698,7 @@ impl Recorder {
             }
             _ => id,
         };
-        let mut line = Line::new().number("answer", number);
+        let mut line = self.line().number("answer", number);
         if waited {
             line = line.with("waited", &Value::bool(true));
         }
@@ -603,7 +723,8 @@ impl Recorder {
         let found = stopped.get(self.stops).copied();
         let at = found.unwrap_or(units);
         let since = i64::try_from(at.saturating_sub(self.base)).unwrap_or(i64::MAX);
-        let mut line = Line::new()
+        let mut line = self
+            .line()
             .with("signal", &Value::text(name))
             .with("units", &Value::Int(since));
         if found.is_some() {
@@ -622,7 +743,8 @@ impl Recorder {
     /// The run has ended, and what it left is tidied. `let_go` says that the host did
     /// not await its deferred steps to their end.
     pub(crate) fn end(&mut self, how: &str, status: u8, let_go: bool, runs_on: &[String]) {
-        let mut line = Line::new()
+        let mut line = self
+            .line()
             .with("end", &Value::text(how))
             .with("status", &Value::Int(i64::from(status)));
         if let_go {
@@ -838,8 +960,8 @@ pub(crate) enum Row {
     /// The recording ends without its last line: the host that made it was killed, or
     /// the system took no more of it.
     Cut,
-    /// A line, by its number, that is none of a recording.
-    Bad(usize),
+    /// A line, by its number, that is none of a recording, and why.
+    Bad(usize, Unread),
     /// What was here has had its turn.
     Taken,
 }
@@ -959,17 +1081,37 @@ impl Row {
     }
 }
 
+/// Why a line of a recording is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unread {
+    /// It is none of a recording.
+    None,
+    /// It takes more bytes than a line may.
+    Long,
+}
+
 /// The lines of a recording after its first, read one after another: a recording may be
 /// longer than what fits into memory.
 #[derive(Debug)]
 pub(crate) struct Rows {
     file: BufReader<File>,
+    /// The most bytes of a line.
+    most: usize,
     line: usize,
     /// The last thing that there was: it stays.
     last: Option<Row>,
 }
 
 impl Rows {
+    fn of(file: File) -> Self {
+        Self {
+            file: BufReader::new(file),
+            most: LINE,
+            line: 0,
+            last: None,
+        }
+    }
+
     /// Opens a recording, and reads its first line. Why it is none is said for a person.
     pub(crate) fn open(path: &str) -> Result<(Head, Self), String> {
         let about = std::fs::metadata(path).map_err(|error| error.to_string())?;
@@ -977,13 +1119,13 @@ impl Rows {
             return Err("a recording is a file, and this is none".to_owned());
         }
         let file = File::open(path).map_err(|error| error.to_string())?;
-        let mut rows = Self {
-            file: BufReader::new(file),
-            line: 0,
-            last: None,
-        };
+        let mut rows = Self::of(file);
         let none = || "this is no recording of a run".to_owned();
-        let first = rows.read().map_err(|_| none())?.ok_or_else(none)?;
+        let first = match rows.read() {
+            Ok(first) => first.ok_or_else(none)?,
+            Err(Unread::Long) => return Err(TOO_LONG.to_owned()),
+            Err(Unread::None) => return Err(none()),
+        };
         let Some(Value::Int(format)) = first.get_str("recording") else {
             return Err(none());
         };
@@ -997,18 +1139,21 @@ impl Rows {
     }
 
     /// The next line, whole. Nothing at the end, and where the last line was cut.
-    fn read(&mut self) -> Result<Option<Record>, usize> {
+    fn read(&mut self) -> Result<Option<Record>, Unread> {
         let mut line = Vec::new();
         self.line += 1;
-        let read = self.file.read_until(b'\n', &mut line);
+        let mut file = (&mut self.file).take(self.most as u64);
+        let read = file.read_until(b'\n', &mut line);
         if read.is_err() || line.last() != Some(&b'\n') {
-            return Ok(None);
+            // So many bytes without an end are too many, whatever stands behind them.
+            return if line.len() < self.most {
+                Ok(None)
+            } else {
+                Err(Unread::Long)
+            };
         }
-        let text = std::str::from_utf8(&line).map_err(|_| self.line)?;
-        match read_line(text) {
-            Some(record) => Ok(Some(record)),
-            None => Err(self.line),
-        }
+        let text = std::str::from_utf8(&line).map_err(|_| Unread::None)?;
+        read_line(text).map(Some).ok_or(Unread::None)
     }
 
     /// The next row. The last stays the last, however often it is asked for.
@@ -1017,11 +1162,13 @@ impl Rows {
             return last.clone();
         }
         let row = match self.read() {
-            Ok(Some(line)) => Row::from_line(&line).unwrap_or(Row::Bad(self.line)),
+            Ok(Some(line)) => {
+                Row::from_line(&line).unwrap_or_else(|| Row::Bad(self.line, Unread::None))
+            }
             Ok(None) => Row::Cut,
-            Err(line) => Row::Bad(line),
+            Err(why) => Row::Bad(self.line, why),
         };
-        if matches!(row, Row::End { .. } | Row::Cut | Row::Bad(_)) {
+        if matches!(row, Row::End { .. } | Row::Cut | Row::Bad(..)) {
             self.last = Some(row.clone());
         }
         row
@@ -1042,7 +1189,7 @@ pub(crate) fn at(told: &str, origin: &Origin) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, put, read, written};
+    use super::{Line, Recorder, Row, Rows, Unread, alike, plain, put, read, written};
     use cotl_core::{Duration, Record, Value};
 
     fn same(value: &Value) {
@@ -1130,6 +1277,7 @@ mod tests {
             };
         }
         same(&deep);
+        assert!(alike(&deep, &deep));
     }
 
     #[test]
@@ -1170,13 +1318,158 @@ mod tests {
             written(&read(" [ 1 , \"\\ud83d\\ude00\\/\" ] ").expect("a list")),
             "[1, \"😀/\"]"
         );
-        let mut out = String::new();
-        put(&Value::Int(1), &mut out);
-        assert_eq!(out, "1");
         let line = read("{\"no\": 1}").expect("a record");
         let Value::Record(line) = line else {
             panic!("a record")
         };
         assert!(Row::from_line(&line).is_none());
+    }
+
+    /// Values of each kind, no two of them alike.
+    fn values() -> Vec<Value> {
+        let num = |number: f64| Value::num(number).expect("a number");
+        let time = "{\"$time\": \"2026-01-01T00:00:00Z\"}";
+        let (a, b) = (|| Value::text("a"), || Value::Int(1));
+        vec![
+            Value::None,
+            Value::bool(true),
+            Value::bool(false),
+            Value::Int(3),
+            num(3.0),
+            num(0.0),
+            read("{\"$duration\": \"3ms\"}").expect("a duration"),
+            read(time).expect("a time"),
+            Value::text("3"),
+            Value::text("a \"b\" \\ \n\u{1b}\u{9b} é"),
+            Value::text(""),
+            Value::list(Vec::new()),
+            Value::list(vec![a(), b()]),
+            Value::list(vec![b(), a()]),
+            Value::list(vec![a()]),
+            Value::list(vec![Value::list(vec![a(), b()])]),
+            record(&[]),
+            record(&[("a", b()), ("b", a())]),
+            record(&[("b", a()), ("a", b())]),
+            record(&[("a", b())]),
+            record(&[("b", b())]),
+            record(&[("a", num(1.0))]),
+            record(&[("$a", b()), ("b", Value::list(vec![a()]))]),
+        ]
+    }
+
+    #[test]
+    fn a_value_is_written_where_it_fits_and_no_further() {
+        for value in values() {
+            let whole = written(&value);
+            for most in 0..whole.len() + 3 {
+                let mut out = "{".to_owned();
+                let fits = put(&value, &mut out, most);
+                assert_eq!(fits, whole.len() < most, "{whole} in {most}");
+                assert!(out.len() < most + 40, "{whole} in {most}: {out}");
+                if fits {
+                    assert_eq!(out[1..], whole);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_values_are_alike_where_they_are_written_alike() {
+        let (values, others) = (values(), values());
+        for (at, one) in values.iter().enumerate() {
+            for (to, other) in others.iter().enumerate() {
+                assert_eq!(alike(one, other), at == to, "{one:?} and {other:?}");
+            }
+        }
+    }
+
+    /// Each list holds the one before it twice, so a few of them take more than any
+    /// memory to write.
+    #[test]
+    fn a_value_of_shared_parts_takes_as_long_as_it_may_be_written() {
+        let shared = |times: usize| {
+            (0..times).fold(Value::text("a"), |value, _| {
+                Value::list(vec![value.clone(), value])
+            })
+        };
+        let mut out = String::new();
+        assert!(!put(&shared(60), &mut out, 1000));
+        assert!(out.len() < 1100, "{}", out.len());
+        let recorded = read(&written(&shared(8))).expect("a value");
+        assert!(alike(&recorded, &shared(8)));
+        assert!(!alike(&recorded, &shared(60)));
+    }
+
+    /// The lines of a recording that is made with a bound of so many bytes for a line,
+    /// and what was asked in it.
+    fn recorded(name: &str, most: usize, asks: impl FnOnce(&mut Recorder)) -> String {
+        let at = std::env::temp_dir().join(format!("cotl-{name}-{}", std::process::id()));
+        let path = at.to_str().expect("a path of text");
+        let head = Line::new().with("recording", &Value::Int(1));
+        let mut recorder = Recorder::begin(path, head).expect("a recording");
+        recorder.most = most;
+        asks(&mut recorder);
+        let text = std::fs::read_to_string(&at).expect("a recording");
+        let _ = std::fs::remove_file(&at);
+        text
+    }
+
+    #[test]
+    fn a_recording_ends_before_a_line_that_is_too_long() {
+        let fact = |recorder: &mut Recorder, of: &str| {
+            recorder.fact("env", &[Value::text(of)], &Ok(Value::None));
+        };
+        let line = "{\"fact\": \"env\", \"arguments\": [\"A\"], \"gives\": null}\n";
+        for (most, lines) in [(line.len(), 2), (line.len() - 1, 0)] {
+            let text = recorded("bound", most, |recorder| {
+                fact(recorder, "A");
+                fact(recorder, "A");
+                fact(recorder, "too long by a word");
+                // Nothing stands behind the end, whatever its length is.
+                fact(recorder, "A");
+                recorder.end("done", 0, false, &[]);
+            });
+            assert_eq!(
+                text,
+                format!("{{\"recording\": 1}}\n{}", line.repeat(lines))
+            );
+        }
+    }
+
+    #[test]
+    fn a_recording_whose_first_line_is_too_long_is_not_begun() {
+        let at = std::env::temp_dir().join(format!("cotl-first-{}", std::process::id()));
+        let path = at.to_str().expect("a path of text");
+        let head = Line::of_most(20).with("recording", &Value::Int(1));
+        assert_eq!(head.text, "{\"recording\": 1");
+        let why = Recorder::begin(path, head.with("cotl", &Value::text("1")));
+        assert_eq!(why.err().as_deref(), Some(super::TOO_LONG));
+        assert!(!at.exists());
+    }
+
+    #[test]
+    fn a_line_that_is_too_long_is_not_read() {
+        let at = std::env::temp_dir().join(format!("cotl-long-{}", std::process::id()));
+        let line = "{\"closed\": 1}\n";
+        let row = |text: &str, most: usize| {
+            std::fs::write(&at, text).expect("a file");
+            let mut rows = Rows::of(std::fs::File::open(&at).expect("a file"));
+            rows.most = most;
+            rows.next()
+        };
+        let most = line.len();
+        assert!(matches!(row(line, most), Row::Closed(1)));
+        assert!(matches!(row(line, most - 1), Row::Bad(1, Unread::Long)));
+        assert!(matches!(row("{\"clo", most), Row::Cut));
+        assert!(matches!(row("no\n", most), Row::Bad(1, Unread::None)));
+        let _ = std::fs::remove_file(&at);
+    }
+
+    #[test]
+    fn a_message_has_nothing_that_a_terminal_obeys() {
+        assert_eq!(
+            plain("\u{1b}[31m\u{9b}\n\"é\\"),
+            "\\u{1b}[31m\\u{9b}\\n\"é\\"
+        );
     }
 }

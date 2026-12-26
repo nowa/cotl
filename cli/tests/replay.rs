@@ -650,6 +650,112 @@ fn a_recording_that_was_cut_is_replayed_as_far_as_it_goes() {
     );
 }
 
+/// The text stands ten times in the argument, once in memory: a line for it would take
+/// 300 MiB.
+#[test]
+fn a_recording_ends_where_a_line_would_be_too_long_and_the_run_goes_on() {
+    let folder = Folder::new("long");
+    folder.file("big", &"a".repeat(30 << 20));
+    folder.steps(
+        "a.cotl",
+        "  out.print 1\n  let t = file.read(\"big\")\n  proc.run [\"true\"]\n  out.print [t, t, t, t, t, t, t, t, t, t] else pass\n  proc.run [\"false\"] else pass\n  out.print 2\n  script.fail \"no\"",
+    );
+    let ends = "rec: limit: the recording ends here: a line of a recording takes 256 MiB at most, and this one takes more\n";
+    let fails = "a.cotl:8: failed: no\n";
+    let ended = folder.records("a.cotl");
+    assert_eq!(ended, said(1, "1\n2\n", &format!("{ends}{fails}")));
+    // The call before the long one is there with its answer, and nothing behind it.
+    let text = folder.read("rec");
+    let last: Vec<&str> = text.lines().rev().take(2).collect();
+    assert_eq!(
+        last,
+        [
+            "{\"answer\": 1, \"waited\": true, \"gives\": {\"exit_status\": 0}}",
+            "{\"call\": 1, \"action\": \"proc.run\", \"arguments\": {\"command\": [\"true\"]}, \"at\": \"a.cotl:4\"}"
+        ]
+    );
+    assert!(text.ends_with('\n'));
+    let ended = folder.replays("a.cotl");
+    assert_eq!((ended.0, &*ended.1), (2, "1\n"));
+    assert!(
+        ended.2.starts_with("a.cotl:5: not_recorded: ")
+            && ended.2.ends_with(", and the recording was cut here\n"),
+        "{}",
+        ended.2
+    );
+}
+
+/// A file from somebody else: a line without an end is not read into memory.
+#[test]
+fn a_line_that_is_too_long_ends_a_replay() {
+    let folder = Folder::new("endless");
+    folder.steps("a.cotl", "  out.print 1\n  proc.run [\"true\"]");
+    folder.records("a.cotl");
+    let head = folder.read("rec").lines().next().expect("a line").len() as u64 + 1;
+    let long = 257 << 20;
+    // What is not written of a file takes no room on the disk, and is read as zeros.
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(folder.0.join("rec"))
+        .expect("the recording");
+    file.set_len(head).expect("its first line");
+    file.set_len(head + long).expect("a long line");
+    assert_eq!(
+        folder.replays("a.cotl"),
+        said(
+            2,
+            "",
+            "a.cotl:2: not_recorded: the script calls out.print 1, and line 2 of the recording takes more than 256 MiB\n"
+        )
+    );
+    file.set_len(0).expect("an empty file");
+    file.set_len(long).expect("a long line");
+    assert_eq!(
+        folder.replays("a.cotl"),
+        said(
+            2,
+            "",
+            "cotl run: rec: a line of a recording takes 256 MiB at most, and this one takes more\n"
+        )
+    );
+}
+
+/// What the tool says of a recording has no sign in it that a terminal obeys.
+#[test]
+fn a_message_shows_the_control_characters_of_a_recording() {
+    let folder = Folder::new("signs");
+    folder.steps("a.cotl", "  let a = env(\"WHO\")\n  proc.run [\"true\"]");
+    folder.records("a.cotl");
+    let whole = folder.read("rec");
+    for (from, to) in [
+        ("\"entry\": \"main\"", "\"entry\": \"m!\""),
+        ("\"arguments\": {}", "\"arguments\": {\"a!\": 1}"),
+        (
+            "\"files\": [",
+            "\"files\": [{\"role\": \"place\", \"path\": \"p!\", \"sha256\": \"0\"}, ",
+        ),
+        ("\"fact\": \"env\"", "\"fact\": \"e!\""),
+        ("\"action\": \"proc.run\"", "\"action\": \"p!\""),
+        ("{\"command\": [", "{\"c!\": ["),
+        ("\"at\": \"a.cotl:3\"", "\"at\": \"a!\", \"b\": 1"),
+        ("\"end\": \"done\"", "\"end\": \"d!\""),
+    ] {
+        assert!(whole.contains(from), "{from}: {whole}");
+        let mut text = whole.replacen(from, &to.replace('!', "\\u001b[31m\\u009b"), 1);
+        if to.contains("a!\", \"b") {
+            text = text.replace("[\"true\"]", "[\"no\"]");
+        }
+        folder.file("rec", &text);
+        let ended = folder.replays("a.cotl");
+        assert_eq!(ended.0, 2, "{to}: {ended:?}");
+        assert!(ended.2.contains("\\u{1b}[31m\\u{9b}"), "{to}: {ended:?}");
+        assert!(
+            !ended.2.trim_end().contains(char::is_control),
+            "{to}: {ended:?}"
+        );
+    }
+}
+
 #[test]
 fn the_arguments_of_a_recording_go_to_the_parameters_of_their_names() {
     let folder = Folder::new("arguments");

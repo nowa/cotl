@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.47
+
+26 December 2026.
+
+### Mended
+
+- **A line of a recording has a bound, 256 MiB.** `out.print x` with `--record` did not end where the parts of `x` are held more than once: 35 times `set x = [x, x]` makes a value of a few kilobytes that no memory holds once it is written. The recording ends there now, a line on the standard error says so, and the run goes on. A replay read a line of any length, and reads none that is longer now.
+- **What `cotl run --replay` says of a recording has no control characters.** The names and the paths of a recording were printed as they are, so a file from somebody else could change the colours or the title of a terminal. What the script itself prints is printed as in the run.
+
 ## 0.1.0-alpha.46
 
 26 December 2026.
