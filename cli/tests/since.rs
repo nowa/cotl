@@ -618,6 +618,56 @@ fn the_files_of_a_place_and_of_packs_are_texts_of_the_list() {
     assert!(said.ends_with("; other text: one.json\n"), "{said}");
 }
 
+/// A list from a version that words its sources otherwise says the same as it did.
+#[test]
+fn the_words_of_a_source_are_not_compared() {
+    let folder = Folder::new("words");
+    folder.file(
+        "it.cotl",
+        "action main(who: text) {\n  proc.read [\"git\", who] as a\n  \
+         proc.read [\"curl\", env(\"HOST\") ?? \"\"] as b\n  proc.run [\"sh\", a + b]\n}\n",
+    );
+    folder.keep("list", &["it.cotl"]);
+    let list = std::fs::read_to_string(folder.0.join("list")).expect("the list is there");
+    let since = |list: &str| {
+        folder.file("other", list);
+        let given = folder.cotl(&["effects", "--since", "other", "it.cotl"]);
+        (given.status.code(), out(&given))
+    };
+    let same = "0 added, 0 gone, 0 with other answers, 4 the same\n";
+    let otherwise = list
+        .replace("the answer of ", "what comes of ")
+        .replace("the argument ", "argument ");
+    assert_ne!(otherwise, list);
+    assert_eq!(since(&otherwise), (Some(0), same.to_owned()));
+    // What a source is of is compared.
+    for (one, other) in [
+        ("\"name\": \"who\"", "\"name\": \"whom\""),
+        ("\"kind\": \"argument\"", "\"kind\": \"event\""),
+        (
+            "\"said\": \"env(\\\"HOST\\\")\"",
+            "\"said\": \"env(\\\"HOME\\\")\"",
+        ),
+    ] {
+        let otherwise = list.replace(one, other);
+        assert_ne!(otherwise, list, "{one}");
+        assert_eq!(since(&otherwise).0, Some(1), "{one}");
+    }
+    // A source without its name is none.
+    let less = list
+        .replace("\"name\": \"who\", ", "")
+        .replace(", \"name\": \"who\"", "");
+    assert_ne!(less, list);
+    folder.file("less", &less);
+    let refused = folder.cotl(&["effects", "--since", "less", "it.cotl"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        err(&refused).contains("its `name` is no text"),
+        "{}",
+        err(&refused)
+    );
+}
+
 #[test]
 fn what_is_no_list_of_one_file_is_refused() {
     let folder = Folder::new("refused");

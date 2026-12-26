@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.49
+
+26 December 2026.
+
+### Changed
+
+- **`cotl effects --since` does not compare the words of a source.** It compares its kind, its name and its field, and a fact by its use as the list writes it. So a list stays good when a later version of cotl says `the answer of` otherwise.
+
+### Mended
+
+- **A value that is given on the command line is one value.** `--assume 'NAME=1'` took an `fn`, an `example` or a `let` that names a pattern on the lines behind the value, and left them out without a word. Each is an error now, as another `let` was.
+- **A replay tells a recording that cannot be read from one that was cut.** An error of the disk in the middle of the file ended the replay as if the run had been killed there.
+- **A replay names the pack that is missing.** With several packs in the recording and one of them left out, it named the last one, whichever it was.
+
 ## 0.1.0-alpha.48
 
 26 December 2026.

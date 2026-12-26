@@ -344,6 +344,13 @@ struct Going {
 }
 
 impl Going {
+    /// The work with what the host said last of where the run is to end: at its word, and by
+    /// units. Whichever of the two was said first, both hold.
+    fn looks_anew(&mut self) {
+        let watching = self.work.clone().watching(self.counts.stop);
+        self.work = self.counts.ending(watching);
+    }
+
     /// The steps of a use that another run handed to its host.
     fn of_use(forms: &[Form], of: &UseApart, counts: Counts) -> Self {
         let action = &forms[of.form as usize].actions[of.action as usize];
@@ -815,7 +822,7 @@ impl Run {
     /// from a fact that waited for something, is that end as well.
     pub fn stop_at(&mut self, word: &'static AtomicBool) {
         self.going.counts.stop = Some(word);
-        self.going.work = self.going.work.clone().watching(Some(word));
+        self.going.looks_anew();
     }
 
     /// Ends the run where it has counted so many units of [`Run::units`], as it ends
@@ -824,14 +831,11 @@ impl Run {
     /// ends it once, and they take the place of those that were said before. Where the
     /// run finds that word itself, it stands for the first of the numbers that are left.
     pub fn end_at_units(&mut self, units: Vec<u64>) {
-        let going = &mut self.going;
-        if units.is_empty() && going.counts.ends_at.is_empty() {
+        if units.is_empty() && self.going.counts.ends_at.is_empty() {
             return;
         }
-        going.counts.ends_at = units;
-        going.work = going
-            .counts
-            .ending(going.work.clone().watching(going.counts.stop));
+        self.going.counts.ends_at = units;
+        self.going.looks_anew();
     }
 
     /// The units that the run had counted each time that it found the word of its host

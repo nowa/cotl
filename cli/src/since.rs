@@ -358,15 +358,23 @@ impl<'t> List<'t> {
         way: Word,
         words: &mut Words,
     ) -> Result<Given, String> {
+        // What a list for a person writes of it is there, so that it can be written.
         let (said, kind) = (of.text("said")?, of.text("kind")?);
-        let name = of.text("name").unwrap_or_default();
+        let name = match kind {
+            "any" => "",
+            _ => of.text("name")?,
+        };
         let fields = texts_as_json(&of.texts("fields")?);
         let mut what = format!("{kind}\0{name}\0{fields}");
         let mut stood = None;
         match kind {
             "fact" | "answer" => {
-                what.push('\0');
-                what.push_str(&without_place(said, of.text("file")?, of.number("line")?));
+                // The words round the name of an action are those of the version that made
+                // the list. A fact is written as the file writes it.
+                if kind == "fact" {
+                    what.push('\0');
+                    what.push_str(&without_place(said, of.text("file")?, of.number("line")?));
+                }
                 stood = Some(words.of(stands(within, of)?));
             }
             "kept" => {
@@ -375,6 +383,8 @@ impl<'t> List<'t> {
                 let path = of_file.ok_or("a source is of a file that the list does not have")?;
                 what = format!("{what}\0{}", path.path);
             }
+            "argument" | "event" | "any" => {}
+            // One of a later version.
             _ => {
                 what.push('\0');
                 what.push_str(said);
