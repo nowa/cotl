@@ -205,9 +205,9 @@ pub fn marks(source: &str, host: &Host) -> Marks {
     let mut marker = Marker::new(host);
     marker.file(&parsed.file);
     let mut quoted = marker.quoted;
-    quoted.sort_unstable();
+    crate::order::all(&mut quoted);
     let mut names = marker.out;
-    names.sort_by_key(|(span, ..)| (span.start, span.end));
+    crate::order::by_key(&mut names, |(span, ..)| (span.start, span.end));
     // No two names overlap: a part that a second one would share stays the first's.
     let mut end = 0;
     names.retain(|(span, ..)| {
@@ -296,7 +296,7 @@ pub fn marks(source: &str, host: &Host) -> Marks {
             apart.push((span.start, span.end));
         }
     }
-    marks.sort_by_key(|mark| mark.bytes);
+    crate::order::by_key(&mut marks, |mark| mark.bytes);
     let mut end = 0;
     marks.retain(|mark| {
         let apart = mark.bytes.0 >= end;

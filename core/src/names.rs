@@ -1017,7 +1017,7 @@ impl<'a> Finder<'a> {
         }
         // Each action that reaches one with such a step, with the one that it reaches.
         let mut holders: Vec<&str> = self.held.keys().copied().collect();
-        holders.sort_unstable();
+        crate::order::all(&mut holders);
         let mut reaches: HashMap<&str, &str> = holders.iter().map(|name| (*name, *name)).collect();
         let mut pending: VecDeque<&str> = holders.into();
         while let Some(name) = pending.pop_front() {
@@ -1065,7 +1065,7 @@ impl<'a> Finder<'a> {
         }
         // Each one that reaches a use of something of the run, with the one that has it.
         let mut holders: Vec<Unit<'a>> = self.bound.keys().copied().collect();
-        holders.sort_unstable();
+        crate::order::all(&mut holders);
         let mut reaches: HashMap<Unit<'a>, Unit<'a>> =
             holders.iter().map(|unit| (*unit, *unit)).collect();
         let mut pending: VecDeque<Unit<'a>> = holders.into();
@@ -1124,7 +1124,7 @@ impl<'a> Finder<'a> {
             .enumerate()
             .map(|(at, (unit, _))| (*unit, at))
             .collect();
-        self.edges.sort_unstable();
+        crate::order::all(&mut self.edges);
         self.edges.dedup();
         let mut next: Vec<Vec<usize>> = vec![Vec::new(); self.units.len()];
         for (from, to) in &self.edges {
@@ -1146,7 +1146,7 @@ impl<'a> Finder<'a> {
                 continue;
             }
             let mut component = component.clone();
-            component.sort_unstable();
+            crate::order::all(&mut component);
             closed.push((chain(&next, &component), component, lets_alone));
         }
         for (chain, component, lets_alone) in closed {

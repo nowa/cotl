@@ -337,6 +337,48 @@ fn a_value_that_holds_one_list_many_times_is_counted_within_the_units() {
     assert_eq!(kept.set, 1);
 }
 
+/// Every action of a file has the value of a `keep` as it was written, whatever names the
+/// action has itself and of whatever kinds they are, and a `set` computes its keys and
+/// its value among those names.
+#[test]
+fn a_set_computes_among_the_names_of_its_action() {
+    let loaded = loaded(
+        r#"keep board = {rows: [n * n for n in [1, 2, 3]], marks: {}}
+
+action short(at: int) {
+  set board.rows[at] += at * 10
+  return [board.rows, at]
+}
+
+action long(who: text, at: int, more: list) {
+  let next = at + 1
+  set board.marks[f"{who}-{next}"] = more + [next]
+  return [who, at, more, next, board]
+}
+"#,
+    );
+    let short = [("at", Value::Int(2))];
+    let long = [
+        ("who", Value::text("ann")),
+        ("at", Value::Int(6)),
+        ("more", Value::list(vec![Value::Int(5)])),
+    ];
+    let gives = r#"["ann", 6, [5], 7, {rows: [1, 4, 9], marks: {"ann-7": [5, 7]}}]"#;
+    assert_eq!(
+        ran(&loaded, "short", &short, &mut store()),
+        "[[1, 4, 29], 2]"
+    );
+    assert_eq!(ran(&loaded, "long", &long, &mut store()), gives);
+    // Both on what one host keeps.
+    let mut store = store();
+    assert_eq!(ran(&loaded, "long", &long, &mut store), gives);
+    assert_eq!(ran(&loaded, "short", &short, &mut store), "[[1, 4, 29], 2]");
+    assert_eq!(
+        written(store.here("board")),
+        r#"{rows: [1, 4, 29], marks: {"ann-7": [5, 7]}}"#
+    );
+}
+
 #[test]
 fn a_set_past_what_the_place_keeps_fails_and_the_value_stays() {
     let source = "keep log = []\nkeep other = \"\"\naction add(text) {\n  set log += [text]\n}\naction fill(text) {\n  set other = text\n}\naction both(text) {\n  set log += [text]\n  set other = text\n}\n";

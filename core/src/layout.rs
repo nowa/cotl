@@ -276,7 +276,7 @@ impl Roles {
             &mut roles.named,
             &mut roles.begun,
         ] {
-            places.sort_unstable();
+            crate::order::all(places);
             places.dedup();
         }
         roles

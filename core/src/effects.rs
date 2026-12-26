@@ -765,7 +765,7 @@ fn groups(roots: &[Unit], items: &HashMap<Unit, Vec<Item>>) -> Vec<Vec<Unit>> {
                         break;
                     }
                 }
-                group.sort_unstable();
+                crate::order::all(&mut group);
                 found.push(group);
             }
         }
