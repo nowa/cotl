@@ -19,6 +19,10 @@ cotl-std.workspace = true
 # For the groups of processes and their signals (RFC 0018).
 libc.workspace = true
 
+[dev-dependencies]
+# The rules of `cotl serve` are held against those of this crate.
+cotl-rules.workspace = true
+
 [build-dependencies]
 # The build script reads the packs and the place of this crate and writes the Rust
 # that makes them.

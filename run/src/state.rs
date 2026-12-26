@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 
 use cotl_core::{Failure, FailureCode, Fallible, Record, Sent, Value, kept_size};
 
-use crate::files;
 use crate::told;
 
 /// The number of the form in which a folder is written.
@@ -214,7 +213,7 @@ impl State {
         if self.files.contains_key(known) {
             return Ok(());
         }
-        let hash: String = files::sha256_of(known.as_bytes());
+        let hash: String = cotl_core::sha256(known.as_bytes());
         let path = self.folder.join(format!("{hash}.state"));
         let mut kept = Kept {
             path,
@@ -837,7 +836,7 @@ mod tests {
         );
         // The state of another file under that name is none of this file's.
         fs::write(&written[0], &whole).expect("whole again");
-        let other = written[0].with_file_name(format!("{}.state", files::sha256_of(b"/b.cotl")));
+        let other = written[0].with_file_name(format!("{}.state", cotl_core::sha256(b"/b.cotl")));
         fs::copy(&written[0], &other).expect("copied");
         assert!(state.file("/a.cotl", &["a"]).is_ok());
         assert!(state.file("/b.cotl", &["a"]).is_err());

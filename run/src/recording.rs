@@ -17,8 +17,6 @@ use cotl_core::{
     Work, ops,
 };
 
-use crate::files;
-
 /// The number of the format.
 pub(crate) const FORMAT: i64 = 1;
 
@@ -809,7 +807,7 @@ impl SourceFile {
         Self {
             role: role.to_owned(),
             path,
-            sha256: files::sha256_of(text.as_bytes()),
+            sha256: cotl_core::sha256(text.as_bytes()),
         }
     }
 

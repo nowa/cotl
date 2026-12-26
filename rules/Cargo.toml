@@ -1,0 +1,23 @@
+[package]
+name = "cotl-rules"
+description = "Sets off rules of the language cotl inside your own program: events, waits, `held`, `every`, answers, and a state that outlasts a restart."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "rules", "scheduler", "embedded", "automation"]
+categories = ["date-and-time", "development-tools"]
+# The tests read the pages of the repository, which a package has not.
+exclude = ["/tests"]
+
+[dependencies]
+cotl-core.workspace = true
+
+[dev-dependencies]
+cotl-std.workspace = true
+
+[lints]
+workspace = true

@@ -5,7 +5,7 @@ weight: 30
 description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推导静态类型、运行 20 字节定长寄存器字节码并与参考解释器双轨校验，以及跨重启持久化等待续体。"
 ---
 
-`cotl` 由六个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm` 组成。核心链路 `cotl-core` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
+`cotl` 由七个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-rules`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm` 组成。`cotl-core`、`cotl-rules` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
 
 ## 单次读取，五路同源投影
 
@@ -46,6 +46,7 @@ description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推�
 | `cotl-core` | 词法/语法分析、诊断与自动修复、`cotl fmt` 排版、Form IR、静态类型推导、`effects`、`examples`、20 字节虚拟机与参考解释器 | 全面禁止（`0`） | `0` |
 | `cotl-std` | 标准能力包（`clock`、`env`、`file`）JSON 定义与只读事实实现 | 全面禁止（`0`） | `0` |
 | `cotl-lsp` | 与传输管道解耦的 Language Server Protocol 核心状态机 | 全面禁止（`0`） | `0` |
+| `cotl-rules` | 供宿主内嵌的规则调度器：事件、`held`、`every`、`mode`、应答合并与带版本号的状态 | 全面禁止（`0`） | `0` |
 | `cotl-run` | `cotl run`（Level 3）与 `cotl serve`（Level 2）宿主、进程组与信号多路复用、`--state` 落盘恢复 | 仅 1 个底层 `sys` 模块 | `libc` |
 | `cotl-made` | 按语法生成测试样本的生成器，供属性测试与差分模糊测试使用 | 全面禁止（`0`） | `0` |
 | `cotl-wasm` | 驱动 `cotl.dev` 浏览器试炼场的零 `unsafe` 线性内存桥接层 | `0` 处 `unsafe` 块 | `0` |

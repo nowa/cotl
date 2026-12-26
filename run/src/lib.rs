@@ -33,7 +33,7 @@ mod told;
 mod wire;
 pub mod words;
 
-pub use files::{path_from, sha256_of};
+pub use files::path_from;
 pub use place::{
     BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
     part_of_pack,

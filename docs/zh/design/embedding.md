@@ -32,7 +32,23 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
 3. 用 `loaded.compute` 求值，用 `loaded.listed` 列出副作用及其来源（只需要副作用时用 `loaded.effects`），或用 `run.go` 逐步推进一次运行。清单超出[上限](../reference/limits.md)的文件没有清单，这两个方法会改为返回一条诊断项；要求先看清单再运行的宿主，应把它展示给用户。
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。
+### 运行规则
+
+`cotl-core` 能判断规则的条件是否成立，也会说明一次运行需要什么；至于运行何时开始、等待、结束和恢复，则由 [`cotl-rules`](https://crates.io/crates/cotl-rules) 负责。这样 `held`、`every`、`wait` 与 `mode` 在你的程序里的含义，就与在其他宿主中完全一致。它只依赖 `cotl-core`，不读取时钟，也不读写文件：
+
+1. 用规则文件、`Host`、时区以及之前保存的状态创建 `Rules`；
+2. 发生任何事情时告诉它，并附上当时的时间：`event`、`call_ended`、`next_element`、`facts_changed`；没有别的事情时，用 `time_passed` 告知时间；
+3. 反复调用 `next_output` 取出要做的事，直到取完为止，并按次序逐件完成：保存状态、开始调用、交付应答；当场就完成的调用，先用 `call_ended` 告知结果，再取下一件；
+4. 有新的事情发生时再回来，最迟不晚于 `wake_at` 给出的时间；
+5. 退出时调用 `end`：可以让已保存的运行留待下次启动，也可以终止所有运行并执行其延迟步骤。
+
+求值条件或表达式时，它会向你查询所需的事实。传入你的 `Facts` 即可；如果同一个事实对不同的规则有不同的值，就实现 `RuleFacts`，它会告诉你是哪条规则、哪次运行在查询。
+
+状态总是先于依赖它的调用和应答给出，因此只要按次序执行，程序即使被强制终止，也不会丢失已经承诺的内容。经过的时间包含机器休眠的时间：Linux 上用 `CLOCK_BOOTTIME`，macOS 上用 `mach_continuous_time`。
+
+### 版本
+
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。
 
 ## 现有的宿主
 

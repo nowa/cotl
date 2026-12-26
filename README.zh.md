@@ -142,6 +142,7 @@ cargo build --release -p cotl
 |---|---|
 | `cotl-core` | 语言本身：读取源码并给出诊断项的解析器、运行文件的引擎与参考解释器，以及宿主所需的接口。它不接触文件、时钟和线程，也不含 `unsafe`。 |
 | `cotl-std` | 标准能力包：`clock`、`env` 和 `file`。 |
+| `cotl-rules` | 供其他程序内嵌的规则调度器：负责事件、等待、应答与状态保存，不接触时钟、文件和线程。 |
 | `cotl-run` | 两个宿主 `cotl run` 与 `cotl serve`，连同各自的挂载点和能力包。 |
 | `cotl-lsp` | `cotl lsp` 的语言服务器，不含管道读写部分。 |
 | `cotl-made` | 按语法生成的 cotl 文件，供测试和 fuzzer 使用。 |

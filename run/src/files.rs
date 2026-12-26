@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Time, Value};
+use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Sha256, Time, Value};
 
 use crate::programs::nonce;
 use crate::sys;
@@ -178,120 +178,6 @@ pub fn path_from(file: &str, to: &str) -> String {
     let up = from.map(|_| "..".into());
     let down = to.map(|part| part.as_os_str().to_string_lossy());
     up.chain(down).collect::<Vec<_>>().join("/")
-}
-
-/// The hash of some bytes, as 64 hexadecimal digits.
-pub fn sha256_of(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.take(bytes);
-    hash.end()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// SHA-256, as FIPS 180-4 has it.
-struct Sha256 {
-    state: [u32; 8],
-    /// The bytes that do not fill a block yet.
-    rest: Vec<u8>,
-    bytes: u64,
-}
-
-const ROUNDS: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
-impl Sha256 {
-    fn new() -> Self {
-        Self {
-            state: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-                0x5be0cd19,
-            ],
-            rest: Vec::with_capacity(64),
-            bytes: 0,
-        }
-    }
-
-    fn take(&mut self, mut bytes: &[u8]) {
-        self.bytes += bytes.len() as u64;
-        if !self.rest.is_empty() {
-            let wanted = (64 - self.rest.len()).min(bytes.len());
-            self.rest.extend_from_slice(&bytes[..wanted]);
-            bytes = &bytes[wanted..];
-            if self.rest.len() < 64 {
-                return;
-            }
-            let block: [u8; 64] = self.rest[..].try_into().expect("a block of 64 bytes");
-            self.block(&block);
-            self.rest.clear();
-        }
-        let (blocks, rest) = bytes.as_chunks::<64>();
-        for block in blocks {
-            self.block(block);
-        }
-        self.rest.extend_from_slice(rest);
-    }
-
-    fn block(&mut self, block: &[u8; 64]) {
-        let mut words = [0u32; 64];
-        for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
-            *word = u32::from_be_bytes(*bytes);
-        }
-        for at in 16..64 {
-            let (a, b) = (words[at - 15], words[at - 2]);
-            let small = a.rotate_right(7) ^ a.rotate_right(18) ^ (a >> 3);
-            let large = b.rotate_right(17) ^ b.rotate_right(19) ^ (b >> 10);
-            words[at] = words[at - 16]
-                .wrapping_add(small)
-                .wrapping_add(words[at - 7])
-                .wrapping_add(large);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for at in 0..64 {
-            let big_e = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let chosen = (e & f) ^ (!e & g);
-            let one = h
-                .wrapping_add(big_e)
-                .wrapping_add(chosen)
-                .wrapping_add(ROUNDS[at])
-                .wrapping_add(words[at]);
-            let big_a = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let most = (a & b) ^ (a & c) ^ (b & c);
-            let two = big_a.wrapping_add(most);
-            (h, g, f, e, d, c, b, a) =
-                (g, f, e, d.wrapping_add(one), c, b, a, one.wrapping_add(two));
-        }
-        for (state, add) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *state = state.wrapping_add(add);
-        }
-    }
-
-    fn end(mut self) -> [u8; 32] {
-        let bits = self.bytes.wrapping_mul(8);
-        let mut last = std::mem::take(&mut self.rest);
-        last.push(0x80);
-        while last.len() % 64 != 56 {
-            last.push(0);
-        }
-        last.extend_from_slice(&bits.to_be_bytes());
-        for block in last.as_chunks::<64>().0 {
-            self.block(block);
-        }
-        let mut out = [0u8; 32];
-        for (bytes, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
-            *bytes = word.to_be_bytes();
-        }
-        out
-    }
 }
 
 /// Whether a name fits a part of a pattern: `*` is any characters, `?` is one, and a
@@ -870,37 +756,6 @@ mod tests {
         let words = "the run is being ended by a signal";
         assert!(was_let_go(&Err(Failure::new(FailureCode::Limit, words))));
         assert!(was_let_go(&Err(let_go())));
-    }
-
-    #[test]
-    fn the_hash_is_that_of_the_standard() {
-        let hash = |bytes: &[u8]| -> String {
-            let mut hash = Sha256::new();
-            // In pieces of every length, so that a block is filled in every way.
-            for piece in bytes.chunks(7) {
-                hash.take(piece);
-            }
-            hash.end()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect()
-        };
-        assert_eq!(
-            hash(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            hash(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            hash(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        );
-        assert_eq!(
-            hash(&vec![b'a'; 1_000_000]),
-            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-        );
     }
 
     #[test]
