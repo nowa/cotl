@@ -200,7 +200,21 @@ pub(crate) fn find<'a>(
     if let Some(left) = near {
         *left = finder.near;
     }
-    (finder.found.in_order(), held, of_run, reach)
+    let mut found = finder.found;
+    if found.has_error() || !were_read(used) {
+        for one in finder.unbracketed {
+            found.keep(one);
+        }
+    }
+    (found.in_order(), held, of_run, reach)
+}
+
+/// Whether each file that is used was read. The kinds that values may have are looked at
+/// only then, and in a file without an error: every name is something there.
+pub(crate) fn were_read(used: &[Used<'_>]) -> bool {
+    let read = |exports: &Rc<Exports>| exports.form.is_some();
+    used.iter()
+        .all(|(_, exports)| exports.as_ref().is_some_and(read))
 }
 
 /// How a name of the steps or of a value was given.
@@ -322,6 +336,9 @@ struct Finder<'a> {
     compared_here: bool,
     /// The `first` in whose `where` the reading is.
     first: Option<Span>,
+    /// The calls `min(a, b)`, which the look at the kinds of values tells of with more
+    /// that is known of `a`.
+    unbracketed: Vec<Found>,
     unit: Option<Unit<'a>>,
     /// Who reaches whom.
     edges: Vec<(Unit<'a>, Unit<'a>)>,
@@ -375,6 +392,7 @@ impl<'a> Finder<'a> {
             stream_here: false,
             compared_here: false,
             first: None,
+            unbracketed: Vec::new(),
             unit: None,
             edges: Vec::new(),
             units: Vec::new(),
