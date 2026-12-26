@@ -17,7 +17,6 @@
 )]
 
 mod args;
-mod classes;
 mod lsp;
 mod since;
 mod texts;
@@ -1588,43 +1587,32 @@ fn use_as_json(listed: &ListedUse, host: &Host, texts: &Texts) -> String {
     let effect = &listed.effect;
     let column = &|place: &SourcePlace| texts.column(place);
     let mut line = format!(
-        "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"column\": {}, \"in\": {}, \"said\": {}, \"name\": {}, \"effect\": {}",
+        "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"column\": {}, \"in\": {}, \"said\": {}",
         text_as_json(&effect.file),
         effect.line,
         texts.column_at(&effect.file, listed.at),
         text_as_json(&effect.within),
         text_as_json(&host.use_of(effect)),
-        text_as_json(&effect.name),
-        texts_as_json(&effect.effect),
     );
-    let mut field = |name: &str, value: &str| {
-        line.push_str(&format!(", \"{name}\": {value}"));
+    let mut field = |name: &str, value: &Value| {
+        line.push_str(&format!(", \"{name}\": {}", as_json(value)));
     };
-    // The program that does the action, where the host starts one.
-    if !effect.program.is_empty() {
-        field("program", &texts_as_json(&effect.program));
-    }
-    field("with", &as_json(&Value::Record(effect.with.clone())));
-    field("computed", &texts_as_json(&effect.computed));
-    // What the text says of those, where it says something.
-    if !effect.shapes.is_empty() {
-        let mut shape = Record::default();
-        for (name, of) in effect.shapes.iter() {
-            shape.set(name.as_str().into(), of.as_value());
-        }
-        field("shape", &as_json(&Value::Record(shape)));
+    // How often it is made stands behind what it comes from.
+    let of = effect.as_value();
+    let is_behind = |name: &str| matches!(name, "deferred" | "times");
+    let (behind, before): (Vec<_>, Vec<_>) =
+        of.iter().partition(|(name, _)| is_behind(name.as_str()));
+    for (name, value) in before {
+        field(name.as_str(), value);
     }
     if let Some(sources) = listed.sources(column) {
-        field("sources", &as_json(&sources));
+        field("sources", &sources);
     }
     if !listed.by.is_empty() {
-        field("by", &as_json(&Source::all_as_value(&listed.by, column)));
+        field("by", &Source::all_as_value(&listed.by, column));
     }
-    if effect.deferred {
-        field("deferred", "true");
-    }
-    if let Some(times) = effect.times {
-        field("times", &times.to_string());
+    for (name, value) in behind {
+        field(name.as_str(), value);
     }
     line.push('}');
     line

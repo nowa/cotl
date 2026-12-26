@@ -5,6 +5,7 @@
 mod about;
 mod ahead;
 mod apart;
+mod changes;
 mod check;
 mod describe;
 mod effects;
@@ -53,6 +54,9 @@ use std::fmt;
 
 pub use about::{About, By, Step, Why};
 pub use apart::{Sent, SentFailure, UseApart};
+#[doc(hidden)]
+pub use changes::compared;
+pub use changes::{ChangedFails, ChangedUse, Changes, OtherSources, Since, changes};
 pub use describe::Entry;
 pub use effects::{Effect, LIST_WRITTEN, Piece};
 pub use examples::{Call, Condition, READS, Tried};

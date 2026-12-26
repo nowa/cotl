@@ -18,8 +18,10 @@ cotl-core.workspace = true
 cotl-lsp.workspace = true
 cotl-run.workspace = true
 
-# The tests start the tool with its signals as the system has them.
 [dev-dependencies]
+# The files that the tests make from the grammar. It depends on nothing.
+cotl-made = { path = "../made" }
+# The tests start the tool with its signals as the system has them.
 libc.workspace = true
 
 [lints]

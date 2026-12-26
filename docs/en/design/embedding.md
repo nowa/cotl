@@ -52,6 +52,29 @@ A `Finding` and a `Failure` have a code, a sentence in English, and `about`: [th
 
 `Failure::by` says who gave the failure. With `By::Script` a `fail` of the file made it, and its code and its message may be computed from data.
 
+### An update that the user approves
+
+A user who has approved a file does not have to read all of its list again when the file changes. Keep the text that was approved, with those of the files that it uses, and give each of these one name on both sides. Read both texts with the host that you have now, and show what differs:
+
+```rust
+let before = approved.listed(&host, "rules.cotl")?;
+let now = update.listed(&host, "rules.cotl")?;
+let changes = cotl_core::changes(&before, &now);
+if changes.is_empty() {
+    // The same list: neither a use nor what makes an action fail is another.
+}
+for change in &changes.uses {
+    // `Gone`, `Added` or `Other`, with the use, its arguments and its sources.
+}
+for change in &changes.fails {
+    // `Gone` or `Added`: what decides whether this action or rule fails.
+}
+```
+
+The rules are those of [`cotl effects --since`](../reference/cli.md#a-list-that-was-approved). Where nothing differs and the texts are not the same, say that as well: a condition, a number or the order of the steps may be another.
+
+Read with one host, the two lists do not show what changed in a pack. Of your own packs, tell the user yourself. Where a file brings its pack along, as a plugin may, keep the pack with the text, and read each text with a host that has its own: a pack that now says `starts` in place of `reads` is then a difference.
+
 ### Versions
 
 The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. The Rust interface may change with each version of `0.x`, so ask for one version exactly in your manifest: `cotl-core = "=0.1.0-alpha.50"`.

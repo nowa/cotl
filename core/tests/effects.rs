@@ -280,3 +280,24 @@ fn what_a_used_file_reads_is_listed() {
         assert_eq!(listed(&main("act 1"), lib, "probe"), 0, "{lib}");
     }
 }
+
+/// A list says the most times of a use, and never too small a number: where the count
+/// passes what a whole number holds, it says none.
+#[test]
+fn a_count_that_no_number_holds_is_not_said() {
+    let times = |loops: usize| {
+        let source = format!(
+            "action main() {{\n{}  act 1\n{}}}\n",
+            "for x in range(60000) {\n".repeat(loops),
+            "}\n".repeat(loops)
+        );
+        let host = host();
+        let loaded = load("a.cotl", &source, &host, &mut Lib(String::new())).expect("it loads");
+        loaded.effects(&host).expect("a list")[0].times
+    };
+    assert_eq!(times(0), Some(1));
+    assert_eq!(times(3), Some(60_000_u64.pow(3)));
+    // 60,000 to the fourth is more than an `i64` holds and less than a `u64`, and to the
+    // fifth it is more than either.
+    assert_eq!([times(4), times(5)], [None, None]);
+}

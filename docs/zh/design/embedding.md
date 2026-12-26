@@ -52,6 +52,29 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 `Failure::by` 说明失败由谁给出。值为 `By::Script` 时，失败来自文件中的 `fail`，其错误码与消息都可能由数据计算得出。
 
+### 文件更新后请用户再次批准
+
+用户批准过一个文件，文件更新后不必再从头读一遍清单。保存批准过的源码，连同 `use` 引用的文件，这些文件两次读取时要用同样的名称；再用当前的宿主读取新旧两份源码，展示差异：
+
+```rust
+let before = approved.listed(&host, "rules.cotl")?;
+let now = update.listed(&host, "rules.cotl")?;
+let changes = cotl_core::changes(&before, &now);
+if changes.is_empty() {
+    // The same list: neither a use nor what makes an action fail is another.
+}
+for change in &changes.uses {
+    // `Gone`, `Added` or `Other`, with the use, its arguments and its sources.
+}
+for change in &changes.fails {
+    // `Gone` or `Added`: what decides whether this action or rule fails.
+}
+```
+
+比较的规则与 [`cotl effects --since`](../reference/cli.md#与已批准的清单比较) 相同。如果清单没有差异而源码不同，也应当告诉用户：条件、数值或步骤的次序可能变了。
+
+两份源码用同一个宿主读取时，差异中看不到能力包自身的变化。你自己的能力包改了什么，应由你的程序告诉用户。文件如果自带能力包（例如插件），应把能力包与源码一起保存，并分别用各自的能力包创建宿主来读取：这样，能力包把 `reads` 改成 `starts` 就会成为一处差异。
+
 ### 版本
 
 本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。Rust 接口在 `0.x` 阶段的任何一个版本中都可能变化，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.50"`。

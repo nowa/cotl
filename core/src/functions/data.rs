@@ -7,7 +7,8 @@ use super::given::Given;
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::json::{Json, write_text};
 use crate::ops;
-use crate::time::{self, Zone};
+use crate::pack::Limits;
+use crate::time::{self, Ahead, Zone};
 use crate::value::{Duration, RecordIter, Value};
 
 pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
@@ -222,6 +223,24 @@ pub(crate) fn write_json(
         }
     }
     Ok(())
+}
+
+/// The same on one line, of a value that a file writes, whose length the file bounds.
+pub(crate) fn json_line(value: &Value) -> String {
+    let limits = Limits {
+        text: u64::MAX,
+        ..Limits::default()
+    };
+    let mut out = String::new();
+    let written = write_json(
+        value,
+        None,
+        &Ahead(0),
+        &mut out,
+        &mut Work::new(None, limits),
+    );
+    debug_assert!(written.is_ok(), "nothing bounds the writing");
+    out
 }
 
 pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
