@@ -6,12 +6,22 @@ members = ["core", "std", "run", "lsp", "cli", "made", "wasm"]
 exclude = ["editors"]
 
 [workspace.package]
-version = "0.1.0-alpha.49"
+version = "0.1.0-alpha.50"
 edition = "2024"
-publish = false
+# The version with which GitHub builds and tests every commit.
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+homepage = "https://cotl.dev"
+repository = "https://github.com/nowa/cotl"
 
 [workspace.dependencies]
 libc = "0.2"
+# The interface between the crates may change with each version, so each asks for the others
+# in its own: these are raised with the version above.
+cotl-core = { path = "core", version = "=0.1.0-alpha.50" }
+cotl-lsp = { path = "lsp", version = "=0.1.0-alpha.50" }
+cotl-run = { path = "run", version = "=0.1.0-alpha.50" }
+cotl-std = { path = "std", version = "=0.1.0-alpha.50" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -1,18 +1,24 @@
 [package]
 name = "cotl-std"
-description = "The standard packs of cotl (RFC 0017): clock, env and file, as the data that a host declares and as the facts that it gives. It knows nothing of any host."
+description = "The standard packs of the language cotl for a host: the clock, the environment and files, as declarations and as facts."
 version.workspace = true
-# The language is open source (https://nowa.im/cotty/handbook/engineering/#license); both texts are in the folder above.
-license = "MIT OR Apache-2.0"
 edition.workspace = true
-publish.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "scripting", "embedded"]
+categories = ["compilers"]
+# The tests read the pages of the repository, which a package has not.
+exclude = ["/tests"]
 
 [dependencies]
-cotl-core = { path = "../core" }
+cotl-core.workspace = true
 
 [build-dependencies]
 # The build script reads the packs of this crate and writes the Rust that makes them.
-cotl-core = { path = "../core" }
+cotl-core.workspace = true
 
 [lints]
 workspace = true

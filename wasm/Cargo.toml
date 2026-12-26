@@ -2,16 +2,16 @@
 name = "cotl-wasm"
 description = "WebAssembly playground bridge for cotl.dev: runs cotl-core's checker, static effect analyzer, dry-run tracer, canonical formatter, and bytecode listing in the browser with zero external crates."
 version.workspace = true
-license = "MIT OR Apache-2.0"
+license.workspace = true
 edition.workspace = true
-publish.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-cotl-core = { path = "../core" }
-cotl-lsp = { path = "../lsp" }
+cotl-core.workspace = true
+cotl-lsp.workspace = true
 
 [lints]
 workspace = true

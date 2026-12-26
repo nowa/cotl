@@ -1,18 +1,4 @@
-//! cotl, a language for rules, steps and scripts.
-//!
-//! The language is specified in RFC 0017 of cotty (`docs/en/rfcs/0017-a-language-for-rules-and-steps.md`),
-//! and how this implementation is built in `https://nowa.im/cotty/architecture/cotl/`. This crate
-//! knows nothing of any host: it reaches no file, no clock and no thread. A host gives it
-//! the text of a file and takes what it finds.
-//!
-//! So far it holds the reader of the text: the tokens, the tree, every finding that the
-//! grammar alone gives, and the part that finds each name at a place, with the packs and
-//! the level of that place. Each finding has its place and, where the fix is mechanical,
-//! the text of the fix. It holds the values and the functions of the language as well,
-//! and a first way of running a file that was read: [`Loaded::compute`] computes a value,
-//! and [`Loaded::start`] begins a [`Run`] of an action, which goes on until it ends or
-//! needs its host.
-
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
