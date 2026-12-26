@@ -194,6 +194,10 @@ impl<'a> Finder<'a> {
             }
             return;
         }
+        if self.patterns.contains_key(word) {
+            let message = format!("`{word}` names a pattern, and `set` does not change it");
+            return self.report(Found::syntax(name.span, message));
+        }
         if self.lets.contains(&word) {
             let message = format!(
                 "`{word}` is a `let` of the file, which is computed where it is read, and `set` does not change it"

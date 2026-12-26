@@ -1,7 +1,8 @@
-//! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `split`, `join`,
-//! `lines`, `replace`, `slice`, `pad` and `text`.
+//! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `strip_prefix`,
+//! `strip_suffix`, `split`, `join`, `lines`, `replace`, `slice`, `pad` and `text`.
 
 use super::given::Given;
+use super::{FEW_PARTS, LEAST_PARTS};
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
@@ -53,6 +54,28 @@ pub(super) fn trim(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible
     })
 }
 
+pub(super) fn strip_prefix(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (text, prefix) = (given.text(0)?, given.text(1)?);
+    work.through_text(text.len())?;
+    let rest = text.as_str().strip_prefix(prefix.as_str());
+    Ok(without(text, prefix, rest))
+}
+
+pub(super) fn strip_suffix(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (text, suffix) = (given.text(0)?, given.text(1)?);
+    work.through_text(text.len())?;
+    let rest = text.as_str().strip_suffix(suffix.as_str());
+    Ok(without(text, suffix, rest))
+}
+
+/// What is left of a text without a part of it, or the text where it has not got it.
+fn without(text: &Text, part: &Text, rest: Option<&str>) -> Value {
+    match rest {
+        Some(rest) if !part.is_empty() => Value::text(rest),
+        _ => Value::Text(text.clone()),
+    }
+}
+
 /// The parts of a text as a list, with room for so many of them. Where the parts are
 /// counted by one look at the bytes, the list is made at its size and is not moved as
 /// it grows; where they are not, the room is none.
@@ -82,12 +105,20 @@ fn count_of(byte: u8, text: &str) -> usize {
 }
 
 /// The parts of a text between `sep`, or between runs of white space. With an empty
-/// `sep`, its characters.
+/// `sep`, its characters. With `max`, the last of so many parts is the rest of the text.
 pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
     work.through_text(text.len())?;
     let whole = text.as_str();
     let piece = |piece: &str| Part::of(piece, whole);
+    if let Some(most) = given.may_int(2)? {
+        if most < LEAST_PARTS {
+            return Err(given.fail(FailureCode::OutOfRange, FEW_PARTS));
+        }
+        let most = usize::try_from(most).unwrap_or(usize::MAX);
+        let sep = given.may_text(1)?.map(Text::as_str);
+        return parts(text, first_parts(whole, sep, most).map(piece), 0, work);
+    }
     let Some(sep) = given.may_text(1)? else {
         return parts(text, whole.split_whitespace().map(piece), 0, work);
     };
@@ -123,6 +154,45 @@ pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
         }
         _ => parts(text, whole.split(sep.as_str()).map(piece), 0, work),
     }
+}
+
+/// The parts of a text as [`split`] has them, no more than `most`: the last one is what
+/// is left of the text then, between white space without what stands at its ends.
+fn first_parts<'t>(
+    text: &'t str,
+    sep: Option<&'t str>,
+    most: usize,
+) -> impl Iterator<Item = &'t str> {
+    let mut left = match sep {
+        None => Some(text.trim()).filter(|text| !text.is_empty()),
+        Some("") => Some(text).filter(|text| !text.is_empty()),
+        Some(_) => Some(text),
+    };
+    let mut given = 1;
+    std::iter::from_fn(move || {
+        let rest = left.take()?;
+        if given == most {
+            return Some(rest);
+        }
+        given += 1;
+        let (part, after) = match sep {
+            None => match rest.split_once(char::is_whitespace) {
+                Some((part, after)) => (part, Some(after.trim_start())),
+                None => (rest, None),
+            },
+            Some("") => {
+                let first = rest.chars().next().map_or(0, char::len_utf8);
+                let (part, after) = rest.split_at(first);
+                (part, Some(after).filter(|after| !after.is_empty()))
+            }
+            Some(sep) => match rest.split_once(sep) {
+                Some((part, after)) => (part, Some(after)),
+                None => (rest, None),
+            },
+        };
+        left = after;
+        Some(part)
+    })
 }
 
 /// The elements of a list joined, each written as `text` writes it.

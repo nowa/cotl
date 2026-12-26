@@ -8,6 +8,8 @@
 /// The type that a parameter of an action is written with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParamType {
+    /// `any`: every value. No action that is called from outside its file has it.
+    Any,
     /// `text`, and a parameter that is written without a type.
     Text,
     /// `int`
@@ -34,6 +36,7 @@ impl ParamType {
     /// The type as a head writes it: `int`, or `"fast" | "slow"`.
     pub fn written(&self) -> String {
         match self {
+            Self::Any => "any".to_owned(),
             Self::Text => "text".to_owned(),
             Self::Int => "int".to_owned(),
             Self::Num => "num".to_owned(),

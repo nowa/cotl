@@ -98,7 +98,7 @@ a backslash does go with the character after it."
 (field_access field: (word) @font-lock-property-use-face)")
     (constant . "(trigger event: (name) @font-lock-constant-face)
 (lines events: (name) @font-lock-constant-face)")
-    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bool\" \"list\" \"words\" \"record\"] @font-lock-type-face)")
+    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)")
     (string . "(text) @font-lock-string-face
 (text_with_values) @cotl-ts-mode--text-with-values")
     (string-interpolation . "(value_in_text \"{\" @font-lock-misc-punctuation-face \"}\" @font-lock-misc-punctuation-face)")
@@ -118,7 +118,8 @@ a backslash does go with the character after it."
 [\"for\" \"while\" \"each\" \"in\" \"where\" \"take\" (break) (continue)] @font-lock-keyword-face
 [\"return\" (stop)] @font-lock-keyword-face
 \"fail\" @font-lock-keyword-face
-[\"and\" \"or\" \"not\" \"starts\" \"ends\" \"matches\" \"any\" \"all\" \"count\" \"first\"] @font-lock-keyword-face
+[\"and\" \"or\" \"not\" \"starts\" \"ends\" \"matches\" \"all\" \"count\" \"first\"] @font-lock-keyword-face
+(search what: \"any\" @font-lock-keyword-face)
 (test compare: \"in\" @font-lock-keyword-face)")
     (operator . "[\"==\" \"!=\" \"<\" \"<=\" \">\" \">=\" \"??\" \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"+=\" \"=>\" \"|\"] @font-lock-operator-face")
     (bracket . "[\"(\" \")\" \"[\" \"]\" \"{\" \"}\"] @font-lock-bracket-face")

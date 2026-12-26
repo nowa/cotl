@@ -7,6 +7,17 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.44
+
+26 December 2026.
+
+### New in the language
+
+- **A pattern may have a name.** `let word = re"[a-z]+"` among the items of a file, and then `t matches word` or `re.find(t, word)`, also as `lib.word` from another file. The name is no value: it stands where a pattern may.
+- **`any` is a type of a parameter,** for a function and for an action whose name begins with `_`: `action _log(x: any)`. An action that is called from outside the file names what it takes, and one without a type is a text, as before.
+- **`split(t, sep?, max?)` takes the most parts.** `split("a=b=c", "=", max=2)` is `["a", "b=c"]`. `max` counts the parts and not the cuts, so the 1 of Python is an error whose fix is 2.
+- **`strip_prefix(t, prefix)` and `strip_suffix(t, suffix)`** take one end off a text, once, and give a text that has not got it as it is.
+
 ## 0.1.0-alpha.43
 
 26 December 2026.

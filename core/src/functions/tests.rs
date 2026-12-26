@@ -95,6 +95,57 @@ fn the_functions_of_texts() {
     assert_eq!(gives("split", &[r#""añb""#, r#""""#]), r#"["a", "ñ", "b"]"#);
     assert_eq!(gives("split", &[r#""a::b""#, r#""::""#]), r#"["a", "b"]"#);
     assert_eq!(gives("split", &[r#""a""#, "1"]), "wrong_kind");
+    // The last of `max` parts is the rest, whatever stands between them.
+    for (text, sep, max, parts) in [
+        ("a=b=c", r#""=""#, 2, r#"["a", "b=c"]"#),
+        ("a=b=c", r#""=""#, 3, r#"["a", "b", "c"]"#),
+        ("a=b=c", r#""=""#, 9, r#"["a", "b", "c"]"#),
+        ("a==", r#""=""#, 2, r#"["a", "="]"#),
+        ("a", r#""=""#, 2, r#"["a"]"#),
+        ("", r#""=""#, 2, r#"[""]"#),
+        ("a::b::c", r#""::""#, 2, r#"["a", "b::c"]"#),
+        (" a  b  c ", "null", 2, r#"["a", "b  c"]"#),
+        (" a  b  c ", "null", 3, r#"["a", "b", "c"]"#),
+        (" a  b  c ", "null", 4, r#"["a", "b", "c"]"#),
+        ("  ", "null", 2, "[]"),
+        ("añb", r#""""#, 2, r#"["a", "ñb"]"#),
+        ("añb", r#""""#, 3, r#"["a", "ñ", "b"]"#),
+        ("añb", r#""""#, 4, r#"["a", "ñ", "b"]"#),
+        ("", r#""""#, 2, "[]"),
+    ] {
+        let given = [format!("{text:?}"), sep.to_owned(), max.to_string()];
+        let given: Vec<&str> = given.iter().map(String::as_str).collect();
+        assert_eq!(gives("split", &given), parts, "{given:?}");
+        // With as many parts as there are, it is what it is without a most.
+        let given = [given[0], sep, "9223372036854775807"];
+        assert_eq!(
+            gives("split", &given),
+            gives("split", &given[..2]),
+            "{given:?}"
+        );
+    }
+    for max in ["1", "0", "-1"] {
+        assert_eq!(gives("split", &[r#""a=b""#, r#""=""#, max]), "out_of_range");
+    }
+    for (name, text, part, rest) in [
+        ("strip_prefix", "v1.2", "v", "1.2"),
+        ("strip_prefix", "vv1", "v", "v1"),
+        ("strip_prefix", "1.2", "v", "1.2"),
+        ("strip_prefix", "a", "", "a"),
+        ("strip_prefix", "ñ", "ñ", ""),
+        ("strip_suffix", "a.rs.rs", ".rs", "a.rs"),
+        ("strip_suffix", "a.rs", ".r", "a.rs"),
+        ("strip_suffix", "a", "", "a"),
+        ("strip_suffix", "a", "ba", "a"),
+    ] {
+        let given = [format!("{text:?}"), format!("{part:?}")];
+        assert_eq!(
+            gives(name, &[&given[0], &given[1]]),
+            format!("{rest:?}"),
+            "{name} {given:?}"
+        );
+    }
+    assert_eq!(gives("strip_prefix", &["1", r#""v""#]), "wrong_kind");
     assert_eq!(
         gives("join", &[r#"["zsh", "nvim"]"#, r#"", ""#]),
         r#""zsh, nvim""#

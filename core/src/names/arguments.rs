@@ -54,6 +54,7 @@ impl<'s> Slot<'s> {
     /// parameter takes `none` beside its type: that is how a head says "not given".
     pub(super) fn of_param(param: &'s Param, of_action: bool) -> Self {
         let mut schema = match &param.kind {
+            Some((Type::Any, _)) => None,
             Some((kind, _)) => Some(schema_of(kind)),
             None if of_action => Some(only(Kinds::TEXT)),
             None => None,
@@ -113,6 +114,7 @@ fn only(kinds: Kinds) -> Schema {
 /// another is no JSON on its way, so each type takes its own kind of value alone.
 fn schema_of(kind: &Type) -> Schema {
     match kind {
+        Type::Any => Schema::any(),
         Type::Text => only(Kinds::TEXT),
         Type::Int => only(Kinds::INTEGER),
         Type::Num => only(Kinds::NUM),
@@ -448,6 +450,7 @@ impl<'a> Finder<'a> {
             }
             (Given::Value(value), Takes::Pattern) => match &value.kind {
                 ValueKind::Pattern(text) => self.pattern(text, value.span),
+                ValueKind::Name(name) if self.pattern_named(name).is_some() => {}
                 ValueKind::Text { text, .. } => {
                     let message = format!(
                         "`{}` of {what} is a pattern, which is written with `re` before its quotes",
@@ -463,7 +466,7 @@ impl<'a> Finder<'a> {
                 _ => {
                     self.value(value);
                     let message = format!(
-                        "`{}` of {what} is a pattern, and a pattern is written where it is used: `re\"…\"`",
+                        "`{}` of {what} is a pattern, and this is none: `re\"…\"`, or the name that a `let` of the file gives one",
                         slot.name
                     );
                     let hint = "every pattern of a file is known when the file is read, so none is computed";
@@ -485,6 +488,18 @@ impl<'a> Finder<'a> {
                 }
                 if let Some(schema) = &slot.schema {
                     self.fits(value, schema, &format!("`{}` of {what}", slot.name));
+                }
+                if let (Some(_), "`split`", "max", Some(most)) =
+                    (slot.kinds, what, slot.name, written_int(value))
+                    && most < functions::LEAST_PARTS
+                {
+                    let message = format!("{}, and this is {most}", functions::FEW_PARTS);
+                    let mut found = Found::error(Code::BadArguments, value.span, message)
+                        .hint("`split(t, \"=\", max=2)` cuts a text once, at the first `=`");
+                    if most == 1 {
+                        found = found.fix("2");
+                    }
+                    self.report(found);
                 }
                 // A function of the language: the kind of a value that is written
                 // shows in the text. One that may be left out takes `none` as well.
@@ -811,6 +826,15 @@ fn written(value: &Value) -> Option<(Kinds, &'static str)> {
         },
         _ => return None,
     })
+}
+
+/// An int, where one is written, also one below zero.
+fn written_int(value: &Value) -> Option<i64> {
+    match &value.kind {
+        ValueKind::Int(int) => Some(*int),
+        ValueKind::Negative(inside) => written_int(inside)?.checked_neg(),
+        _ => None,
+    }
 }
 
 /// The kind of a value, where it shows in the text.

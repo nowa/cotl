@@ -49,12 +49,22 @@ pub(crate) fn lower<'a>(
         action_at: HashMap::default(),
         fact_at: HashMap::default(),
         pack_action_at: HashMap::default(),
+        pattern_at: HashMap::default(),
         failed: Vec::new(),
     };
     // The `let`s, the functions and the actions have their numbers before any of them
     // is read: one may be used above the line that writes it.
     for item in &file.items {
         match &item.kind {
+            // A pattern is no value: it is put in where its name stands.
+            ItemKind::Let {
+                value:
+                    tree::Value {
+                        kind: ValueKind::Pattern(_),
+                        ..
+                    },
+                ..
+            } => {}
             ItemKind::Let { name, .. } => {
                 let at = lower.let_at.len() as u32;
                 lower.let_at.entry(&name.text).or_insert(at);
@@ -77,6 +87,14 @@ pub(crate) fn lower<'a>(
     }
     for item in &file.items {
         match &item.kind {
+            ItemKind::Let {
+                value:
+                    tree::Value {
+                        kind: ValueKind::Pattern(_),
+                        ..
+                    },
+                ..
+            } => {}
             ItemKind::Let { name, value } => {
                 let row = lower.row(value);
                 lower.form.lets.push((name.text.clone(), row));
@@ -220,6 +238,8 @@ struct Lower<'a> {
     action_at: HashMap<&'a str, u32>,
     fact_at: HashMap<String, u32>,
     pack_action_at: HashMap<String, u32>,
+    /// The patterns that have a name, by their texts: each is made once.
+    pattern_at: HashMap<&'a str, u32>,
     /// The slots of `failed` in the blocks after `else` that are open, the innermost
     /// last.
     failed: Vec<u32>,
@@ -259,6 +279,7 @@ pub(crate) fn description_of(source: &str, comment: &[Span]) -> Vec<String> {
 /// The type that a parameter is written with, as a host is told of it.
 pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
     match kind {
+        tree::Type::Any => ParamType::Any,
         tree::Type::Text => ParamType::Text,
         tree::Type::Int => ParamType::Int,
         tree::Type::Num => ParamType::Num,
@@ -1001,6 +1022,16 @@ impl<'a> Lower<'a> {
         self.form.patterns.len() as u32 - 1
     }
 
+    /// A pattern that has a name, which may stand in many places.
+    fn named_pattern(&mut self, text: &'a str) -> u32 {
+        if let Some(at) = self.pattern_at.get(text) {
+            return *at;
+        }
+        let at = self.pattern(text);
+        self.pattern_at.insert(text, at);
+        at
+    }
+
     fn body(&mut self, body: &'a tree::Body, span: Span) -> At {
         self.finder.open();
         let mut lets = Vec::with_capacity(body.lets.len());
@@ -1176,6 +1207,15 @@ impl<'a> Lower<'a> {
                         left,
                         pattern: self.pattern(text),
                     },
+                    (Compare::Matches, ValueKind::Name(name))
+                        if self.finder.pattern_named(name).is_some() =>
+                    {
+                        let pattern = self.finder.pattern_named(name).unwrap_or_default();
+                        Node::Matches {
+                            left,
+                            pattern: self.named_pattern(pattern),
+                        }
+                    }
                     (Compare::Matches, ValueKind::Text { text, .. }) => {
                         self.form.stars.push(Stars::new(text));
                         Node::Stars {
@@ -1318,6 +1358,7 @@ impl<'a> Lower<'a> {
                 Some(slot) => (Node::Slot(*slot), 1),
                 None => (Node::Unbuilt("`failed`"), 1),
             },
+            Lookup::Pattern(_) => (Node::Unbuilt("the name of a pattern as a value"), 1),
             Lookup::NotMounted(_) | Lookup::Nothing => {
                 (Node::Unbuilt("a name that nothing has"), words.len())
             }
@@ -1469,6 +1510,17 @@ impl<'a> Lower<'a> {
                     })),
                 ) => {
                     pattern = self.pattern(text);
+                    self.none(span)
+                }
+                (
+                    Takes::Pattern,
+                    Some(tree::Given::Value(tree::Value {
+                        kind: ValueKind::Name(name),
+                        ..
+                    })),
+                ) => {
+                    let named = self.finder.pattern_named(name).unwrap_or_default();
+                    pattern = self.named_pattern(named);
                     self.none(span)
                 }
                 (Takes::ValueOrFunction, Some(tree::Given::Function { name, value })) => {

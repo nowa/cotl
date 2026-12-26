@@ -91,7 +91,10 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
         ))
     };
     match &param.kind {
-        ParamType::Text | ParamType::List | ParamType::Words => Ok(Value::text(word)),
+        // No action that a command line names has an `any`.
+        ParamType::Any | ParamType::Text | ParamType::List | ParamType::Words => {
+            Ok(Value::text(word))
+        }
         ParamType::Int => match by("int") {
             Ok(value @ Value::Int(_)) => Ok(value),
             _ => no("int"),

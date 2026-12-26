@@ -441,7 +441,7 @@ fn the_arguments_of_a_function_are_counted_and_named() {
     );
     let finding = one("rules", "let a = split(folder, by=\"/\")\n");
     assert_eq!(finding.message, "`split` has no parameter `by`");
-    assert_eq!(finding.hint.as_deref(), Some("`split(t, sep?)`"));
+    assert_eq!(finding.hint.as_deref(), Some("`split(t, sep?, max?)`"));
     assert_eq!(
         message("let a = split(folder, \"/\", sep=\"/\")\n"),
         "`sep` of `split` is given twice"
@@ -543,7 +543,9 @@ fn a_pattern_is_written_where_it_is_used() {
         "rules",
         "let a = folder matches re\"^/home\"\nlet b = re.all(folder, re'\\d+')\nlet c = folder matches \"*.rs\"\n",
     );
-    assert_eq!(codes("rules", "let p = re\"a\"\n"), ["1:9 syntax"]);
+    // Under a name it is a pattern still, and no value.
+    fine("rules", "let p = re\"a\"\nlet a = folder matches p\n");
+    assert_eq!(codes("rules", "let p = [re\"a\"]\n"), ["1:10 syntax"]);
     assert_eq!(codes("rules", "let a = len(re\"a\")\n"), ["1:13 syntax"]);
     let source = "let a = re.find(folder, \"[0-9]+\")\n";
     let finding = one("rules", source);
@@ -564,7 +566,7 @@ fn a_pattern_is_written_where_it_is_used() {
     assert!(
         finding
             .message
-            .ends_with("a pattern is written where it is used: `re\"…\"`"),
+            .ends_with("is none: `re\"…\"`, or the name that a `let` of the file gives one"),
         "{}",
         finding.message
     );

@@ -15,7 +15,7 @@ use crate::names::lower;
 use crate::parse;
 use crate::span::Lines;
 use crate::tables::HashMap;
-use crate::tree::{ItemKind, Param};
+use crate::tree::{ItemKind, Param, ValueKind};
 use crate::value::Kind;
 
 /// What a public name of a file is.
@@ -71,6 +71,8 @@ pub struct PublicName {
     /// of [`Kind::ALL`]: every kind where nothing is known, and none where it fails
     /// each time. An action that returns nothing gives `none`.
     pub gives: Vec<Kind>,
+    /// Whether it is a `let` that names a pattern. A pattern is no value, so it gives none.
+    pub pattern: bool,
 }
 
 impl PublicName {
@@ -105,8 +107,12 @@ impl PublicName {
     }
 
     /// The kinds that it may give, as a function of the language says what it gives:
-    /// `int or num`, `any`. Nothing where it fails each time.
+    /// `int or num`, `any`. Nothing where it fails each time, and `pattern` for the name
+    /// of a pattern.
     pub fn gives(&self) -> Option<String> {
+        if self.pattern {
+            return Some("pattern".to_owned());
+        }
         if self.gives.len() == Kind::ALL.len() {
             return Some("any".to_owned());
         }
@@ -162,6 +168,7 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
     let parsed = parse::parse(source, usize::MAX);
     let mut names = Vec::new();
     for item in &parsed.file.items {
+        let pattern = matches!(&item.kind, ItemKind::Let { value, .. } if matches!(value.kind, ValueKind::Pattern(_)));
         let (kind, name, params, gives) = match &item.kind {
             ItemKind::Action(action) => (
                 PublicKind::Action,
@@ -175,6 +182,9 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
                 params_of(source, &function.params, None),
                 kinds(&functions, &function.name.text),
             ),
+            ItemKind::Let { name, .. } if pattern => {
+                (PublicKind::Let, name, Vec::new(), Vec::new())
+            }
             ItemKind::Let { name, .. } => {
                 (PublicKind::Let, name, Vec::new(), kinds(&lets, &name.text))
             }
@@ -190,6 +200,7 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
             description: lower::description_of(source, &item.comment),
             params,
             gives,
+            pattern,
         });
     }
     names

@@ -52,6 +52,7 @@ x in xs   x not in xs    # an element of a list, a key of a record, a part of a 
 t starts "ab"   t ends ".rs"   words starts ["git", "push"]
 t matches "*.env"        # a pattern with stars: * is any run without /, ** any run, ? one character but /
 t matches re"\bgh\s+pr"  # a pattern found anywhere in t
+t matches gh              # the same, where the file has `let gh = re"\bgh\s+pr"`
 a ?? b                   # b when a is none, or when the data has not got what a asks for
 if c then a else b
 
@@ -75,10 +76,11 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
   are not written so: `json.text(x)` writes them.
 - Only `f` and `re` touch a quote: after any other word stands a space, as in `return "a"`.
   There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
-- A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`. It is no value: it is written
-  where it is used, on the right of `matches` or as an argument of `re.find`, `re.all` and
-  `re.replace`. It has no group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no
-  `\1`: match more widely and test what was found with `where`, or take a part as a group.
+- A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`. It is no value: it stands on
+  the right of `matches` or as an argument of `re.find`, `re.all` and `re.replace`, written
+  there or under the name that a `let` of the file gives it. It has no group that looks ahead
+  or behind, as `(?!…)` and `(?<=…)`, and no `\1`: match more widely and test what was found
+  with `where`, or take a part as a group.
 - There is no method on a value: it is `split(t, ",")`, never `t.split(",")`.
 
 ```cotl
@@ -186,7 +188,8 @@ pow(x, power)            # x at a power, which is an int
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 bits of an int
 bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
-lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
 slice(x, from, to?)      # a part of a text or a list; a place past an end is that end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
@@ -235,7 +238,8 @@ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
   `pad(text(n), 6, left=true)`.
 - `floor` and `ceil` give an `int`, as `round` does without `digits`. `pow` of two `int`s is an
   `int` where the power is not below 0. Below 0, and for a `num`, it is a `num`.
-- `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`.
+- `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`. `max` is the
+  most parts, and the last has the rest: `split(line, "=", max=2)` cuts at the first `=`.
 - `min` and `max` fail on an empty list, and `first` when it finds nothing: both with
   `not_there`, which `??` takes. `sum([])` is 0.
 - A time has the fields `year`, `month`, `day`, `hour`, `minute`, `second` and `weekday`, 1
@@ -446,7 +450,8 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
 - The types of a parameter are `text` (for an action, when none is written), `int`, `num`,
   `duration`, `time`, `bool`, `list`, `words`, `record`, or texts with `|` between them. Each
   takes its own kind alone, but `num` takes an `int` too: `5m` is no `num`, and a time is no
-  `text`. `words` is a list whose elements are all texts, as a command is. One
+  `text`. `any` takes every value, in a `fn` and in an action whose name begins with `_`.
+  `words` is a list whose elements are all texts, as a command is. One
   with `=` may be left out, and one whose value after `=` is `none` also takes `none`. In
   `action main(limit = 5m)` the type is still `text`: write `limit: duration = 5m`.
 - `keep` is for a host that keeps, and is an error elsewhere. Its value is written alone: it

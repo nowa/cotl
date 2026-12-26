@@ -30,7 +30,7 @@ use crate::pack::{Answer, Fact, Schema};
 use crate::span::Span;
 use crate::tree::{
     Action, Example, Field, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Name,
-    Param, Rule, Then, Value, ValueKind, Word,
+    Param, Rule, Then, Type, Value, ValueKind, Word,
 };
 
 /// The work that one reading of a text spends on the nearest names to names that
@@ -48,6 +48,8 @@ const PUT_OFF: &str = "the steps of a `defer` use actions that neither wait nor 
 #[derive(Debug, Default)]
 pub(crate) struct Exports {
     lets: HashSet<String>,
+    /// The patterns that a `let` of the file names, by their names.
+    pub(crate) patterns: HashMap<String, Box<str>>,
     functions: HashMap<String, Vec<Head>>,
     actions: HashMap<String, Vec<Head>>,
     /// The number of each of them in the form of the file.
@@ -118,6 +120,20 @@ pub(crate) fn exports(file: &File) -> Exports {
     let (mut lets, mut functions, mut actions) = (0, 0, 0);
     for item in &file.items {
         match &item.kind {
+            // A pattern is no value, and has no number among the values.
+            ItemKind::Let {
+                name,
+                value:
+                    Value {
+                        kind: ValueKind::Pattern(pattern),
+                        ..
+                    },
+            } => {
+                if !name.text.starts_with('_') {
+                    let given = exports.patterns.entry(name.text.to_string());
+                    given.or_insert_with(|| pattern.clone());
+                }
+            }
             ItemKind::Let { name, .. } => {
                 if !name.text.starts_with('_') {
                     exports.lets.insert(name.text.to_string());
@@ -217,6 +233,8 @@ enum Lookup<'a> {
     Local,
     /// A `let` of the file.
     Let(&'a str),
+    /// A `let` of the file that names a pattern, with the text of the pattern.
+    Pattern(&'a str),
     Keep,
     /// A name of a file that this one uses.
     Used,
@@ -264,6 +282,8 @@ struct Finder<'a> {
     /// The work that is left for the nearest names: see [`NEAR_WORK`].
     near: u64,
     lets: HashSet<&'a str>,
+    /// The patterns that a `let` of the file names.
+    patterns: HashMap<&'a str, &'a str>,
     keeps: HashSet<&'a str>,
     functions: HashMap<&'a str, &'a Function>,
     actions: HashMap<&'a str, &'a Action>,
@@ -336,6 +356,7 @@ impl<'a> Finder<'a> {
             found: Kept::of(found),
             near: NEAR_WORK,
             lets: HashSet::default(),
+            patterns: HashMap::default(),
             keeps: HashSet::default(),
             functions: HashMap::default(),
             actions: HashMap::default(),
@@ -489,7 +510,10 @@ impl<'a> Finder<'a> {
         self.open();
         for param in params {
             // A parameter of an action that names no type is a text.
-            let typed = of_action || param.kind.is_some();
+            let typed = match &param.kind {
+                Some((kind, _)) => *kind != Type::Any,
+                None => of_action,
+            };
             let none = matches!(&param.default, Some(value) if value.kind == ValueKind::None);
             let always = typed && !none;
             self.declare(&param.name, Local::Param { always });
@@ -567,6 +591,9 @@ impl<'a> Finder<'a> {
         if let Some(name) = self.lets.get(first) {
             return Lookup::Let(name);
         }
+        if let Some(pattern) = self.patterns.get(first) {
+            return Lookup::Pattern(pattern);
+        }
         if self.keeps.contains(&first) {
             return Lookup::Keep;
         }
@@ -628,6 +655,17 @@ impl<'a> Finder<'a> {
                     // that gains names nor a language that gains functions breaks a file.
                     self.uses.insert(&name.text, path);
                     self.noted.used(&name.text, only.as_ref());
+                    name
+                }
+                ItemKind::Let {
+                    name,
+                    value:
+                        Value {
+                            kind: ValueKind::Pattern(pattern),
+                            ..
+                        },
+                } => {
+                    self.patterns.entry(&name.text).or_insert(pattern);
                     name
                 }
                 ItemKind::Let { name, .. } => {
@@ -703,6 +741,14 @@ impl<'a> Finder<'a> {
                 let hint = "at level 1 a file has `let`, `fn`, `example`, and rules that give a value with `=>`";
                 self.level_one(item.span.to(name.span), "`use`", hint);
             }
+            ItemKind::Let {
+                value:
+                    Value {
+                        kind: ValueKind::Pattern(pattern),
+                        span,
+                    },
+                ..
+            } => self.pattern(pattern, *span),
             ItemKind::Let { name, value } => {
                 self.unit = Some(Unit::Let(&name.text));
                 self.value(value);
@@ -779,6 +825,18 @@ impl<'a> Finder<'a> {
         let hint = "what only computes is a function: `fn NAME(…) = VALUE`";
         self.level_one(item.span.to(action.name.span), "action", hint);
         let what = format!("`{}`", action.name.text);
+        // What calls an action from outside the file says of no value what it is.
+        if !action.name.text.starts_with('_') {
+            for param in &action.params {
+                if let Some((Type::Any, span)) = &param.kind {
+                    let message = format!(
+                        "`any` is no type of a parameter of {what}, which is called from outside this file"
+                    );
+                    let hint = "name the type, or let the name of the action begin with `_`: only this file calls it then";
+                    self.report(Found::syntax(*span, message).hint(hint));
+                }
+            }
+        }
         self.unit = Some(Unit::Action(&action.name.text));
         self.defaults(&what, &action.params, true);
         self.open_params(&action.params, true);

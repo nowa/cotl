@@ -127,6 +127,7 @@ module.exports = grammar({
       'bool',
       'list',
       'words',
+      'any',
       'record',
       seq($.text, repeat(seq('|', $.text))),
     ),

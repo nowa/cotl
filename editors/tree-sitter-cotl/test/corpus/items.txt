@@ -400,3 +400,53 @@ let only = 1
   (let
     name: (word)
     value: (number)))
+
+==================
+A pattern with a name, and a parameter of any type
+==================
+
+let word = re"[a-z]+"
+fn is_word(t: any) = t matches word
+action _log(x: any) {
+  out.print re.replace(x, lib.tag, "-")
+}
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (pattern
+      (pattern_text)))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type)))
+    value: (test
+      left: (name
+        (word))
+      right: (name
+        (word))))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type)))
+    steps: (block
+      (call
+        action: (name
+          (word)
+          (word))
+        value: (function_call
+          function: (name
+            (word)
+            (word))
+          (name
+            (word))
+          (name
+            (word)
+            (word))
+          (text))))))
