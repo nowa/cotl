@@ -4,6 +4,7 @@ use super::arguments::{Slot, Taker, Written, kind};
 use super::only::Of;
 use super::values::Stands;
 use super::{Called, Finder, Local, PUT_OFF, Unit};
+use crate::about::{About, Spot};
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
 use crate::parse::other_language;
@@ -261,7 +262,6 @@ impl<'a> Finder<'a> {
             at,
             step: true,
         };
-        let what = format!("`{text}`");
         let first = &*call.name.words[0].text;
         let single = call.name.words.len() == 1;
         if single && let Some(action) = self.actions.get(first).copied() {
@@ -279,7 +279,7 @@ impl<'a> Finder<'a> {
             let main = action.params.first().map(|param| &*param.name.text);
             self.by_name(
                 &Taker {
-                    what: &what,
+                    what: Spot::Named(&text),
                     name: &text,
                     callee: &callee,
                     closed: true,
@@ -300,7 +300,7 @@ impl<'a> Finder<'a> {
                     let params = &action.params;
                     let callee = self.callee(kind::OF_PACK, params, || Slot::of_schema(params));
                     let taker = Taker {
-                        what: &what,
+                        what: Spot::Named(&text),
                         name: &text,
                         callee: &callee,
                         closed: action.params.closed,
@@ -447,10 +447,9 @@ impl<'a> Finder<'a> {
                 heads.iter().map(Slot::of_head).collect()
             });
             let main = heads.first().map(|head| head.name.as_str());
-            let what = format!("`{text}`");
             self.by_name(
                 &Taker {
-                    what: &what,
+                    what: Spot::Named(&text),
                     name: &text,
                     callee: &callee,
                     closed: true,
@@ -487,7 +486,7 @@ impl<'a> Finder<'a> {
             }
             found
         };
-        self.report(found);
+        self.report(found.about(About::named_in(&given, file)));
     }
 
     /// The names in the arguments of a call whose action is not known here.

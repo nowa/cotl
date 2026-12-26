@@ -938,6 +938,7 @@ impl Head {
             ),
             nearest: Vec::new(),
             fix: None,
+            about: None,
         })
     }
 }

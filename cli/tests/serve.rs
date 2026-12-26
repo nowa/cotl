@@ -1318,7 +1318,7 @@ on job when event.n > 1 {
                 r#"{{"kind": "call", "file": "{file}", "line": 3, "call": "proc.run [\"false\"]"}}"#
             ),
             format!(
-                r#"{{"kind": "run", "file": "{file}", "line": 6, "ended": "failed", "code": "not_there", "message": "the record has no field `n`"}}"#
+                r#"{{"kind": "run", "file": "{file}", "line": 6, "ended": "failed", "code": "not_there", "message": "the record has no field `n`", "by": "language", "about": {{"name": "n"}}}}"#
             ),
         ],
         "{said}"
@@ -1407,7 +1407,7 @@ on line when event.line == "long" {
     };
     let line = |line: u32, more: &str| {
         format!(
-            "{{\"kind\": \"run\", \"file\": \"{file}\", \"line\": {line}, \"ended\": \"failed\", \"code\": \"exit\", \"message\": \"sh ended with status 3\"{more}}}\n"
+            "{{\"kind\": \"run\", \"file\": \"{file}\", \"line\": {line}, \"ended\": \"failed\", \"code\": \"exit\", \"message\": \"sh ended with status 3\", \"by\": \"host\"{more}}}\n"
         )
     };
     assert_eq!(json("short"), line(2, r#", "errors": "one\ntwo""#));

@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.55
+
+27 December 2026.
+
+### New in the hosts
+
+- **An error says what it is about in parts.** A finding and a failure have `about`: the name, what has it, the kinds that are taken and that was given, the bounds, and `why`, which says what does not fit. So a program says an error in its own language without taking the English sentence apart. The parts are of the file and of the schemas alone, never of the data. `cotl check`, `cotl try` and `cotl serve` print them with `--json`. See [What an error is about](../reference/cli.md#what-an-error-is-about).
+- **A failure says who gave it:** the language, the host, or the script with a `fail`. It is `by` in `--json` and in `Failure`.
+
 ## 0.1.0-alpha.54
 
 26 December 2026.

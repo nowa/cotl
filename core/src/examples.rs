@@ -198,7 +198,7 @@ fn work_out_noting(
             // Every ask was answered at once, so nothing is left to wait for, and a
             // run that is worked out hands no use to a host.
             Needs::Answers | Needs::Use { .. } => {
-                let failure = Failure::new(
+                let failure = Failure::by_language(
                     FailureCode::Failed,
                     "the run waits for an answer that an example does not give",
                 );

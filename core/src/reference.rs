@@ -12,6 +12,7 @@
 
 pub(crate) mod steps;
 
+use crate::about::Spot;
 use crate::engine::{Engine, Files, Flow, Gave, Program};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::fits;
@@ -67,7 +68,7 @@ pub trait Facts {
     /// counts as no more than the one it kept is never refused.
     fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {
         let _ = (file, value, size);
-        Err(Failure::new(
+        Err(Failure::by_language(
             FailureCode::Refused,
             format!("this host keeps nothing, and `{name}` is a kept value"),
         ))
@@ -113,7 +114,7 @@ pub(crate) const WALKS: bool = cfg!(any(debug_assertions, not(target_arch = "was
 #[cold]
 fn not_built(at: At) -> Box<Failure> {
     debug_assert!(false, "the value of the node {at} has no row");
-    Failure::new(
+    Failure::by_language(
         FailureCode::Other("not_built".into()),
         "a value of this run cannot be computed by this build",
     )
@@ -166,10 +167,9 @@ impl Reference<'_> {
     fn inside<T>(&mut self, run: impl FnOnce(&mut Self) -> Fallible<T>) -> Fallible<T> {
         let deepest = self.work.limits().depth;
         if self.depth >= deepest {
-            return Err(Failure::new(
-                FailureCode::Limit,
-                format!("functions of the file stand more than {deepest} deep inside one another"),
-            ));
+            let message =
+                format!("functions of the file stand more than {deepest} deep inside one another");
+            return Err(Failure::of_limit("depth", u64::from(deepest), message));
         }
         self.depth += 1;
         let given = run(self);
@@ -271,8 +271,7 @@ impl Reference<'_> {
                 }
                 // The reader lets no use of the file leave out what is needed.
                 (None, None) => {
-                    let why = format!("`{name}` needs `{}`", param.name.as_str());
-                    return Err(fits::bad_arguments(why));
+                    return Err(fits::needs(name, param.name.as_str()));
                 }
             };
             given.push(value);
@@ -296,7 +295,8 @@ impl Reference<'_> {
         });
         if let Some((arg, _)) = unknown {
             let why = format!("`{name}` has no parameter `{}`", in_short(arg.as_str()));
-            return Err(fits::bad_arguments(why));
+            let about = Spot::Named(name).lacks_what_is_given();
+            return Err(fits::bad_arguments(why).about(about));
         }
         // What a host hands over is held to the sizes of values, and counts as what
         // made it.
@@ -320,8 +320,7 @@ impl Reference<'_> {
                     value
                 }
                 (None, None) => {
-                    let why = format!("`{name}` needs `{}`", param.name.as_str());
-                    return Err(fits::bad_arguments(why));
+                    return Err(fits::needs(name, param.name.as_str()));
                 }
             };
             given.push(value);
@@ -334,8 +333,13 @@ impl Reference<'_> {
         let Some(schema) = &param.schema else {
             return Ok(());
         };
-        let what = format!("`{}` of `{name}`", param.name.as_str());
-        fits::held(schema, value, &what, self.work)
+        let of = Spot::Named(name);
+        fits::held(
+            schema,
+            value,
+            &Spot::Of(param.name.as_str(), &of),
+            self.work,
+        )
     }
 
     /// What an action of a pack is given: its arguments by their names. Arguments that
@@ -350,9 +354,8 @@ impl Reference<'_> {
         for (name, value) in args {
             given.set(name.clone(), self.value(*value, slots)?);
         }
-        let what = format!("`{}`", action.name);
-        match fits::refuses_fields(&action.params, &given, &what) {
-            Some(why) => Err(fits::bad_arguments(why)),
+        match fits::refuses_fields(&action.params, &given, &Spot::Named(&action.name)) {
+            Some(misfit) => Err(misfit.failure()),
             None => Ok(given),
         }
     }
@@ -433,7 +436,15 @@ impl Reference<'_> {
                     Node::Index { key, .. } => {
                         if let Ok(base) = &found {
                             found = match self.value(*key, slots) {
-                                Ok(key) => ops::index(base, &key, self.zone, self.work),
+                                Ok(name) => {
+                                    let written =
+                                        matches!(self.form.nodes[*key as usize], Node::Constant(_));
+                                    ops::index(base, &name, self.zone, self.work).map_err(
+                                        |failure| {
+                                            ops::part_not_there(failure, base, &name, written)
+                                        },
+                                    )
+                                }
                                 Err(failure) => Err(failure),
                             };
                         }
@@ -670,7 +681,7 @@ impl Reference<'_> {
                     Quantity::Any => Ok(Value::bool(false)),
                     Quantity::All => Ok(Value::bool(true)),
                     Quantity::Count => Ok(Value::Int(count)),
-                    Quantity::First => Err(Failure::new(
+                    Quantity::First => Err(Failure::by_language(
                         FailureCode::NotThere,
                         "`first` found no such element in the list",
                     )),
@@ -815,7 +826,7 @@ impl Reference<'_> {
                     )),
                 }
             }
-            Node::Unbuilt(what) => Err(Failure::new(
+            Node::Unbuilt(what) => Err(Failure::by_language(
                 FailureCode::Other("not_built".into()),
                 format!("{what} is not built yet"),
             )),

@@ -194,7 +194,7 @@ impl Beside {
         let most = match most {
             Value::Int(most) if *most >= 1 => usize::try_from(*most).unwrap_or(usize::MAX),
             Value::Int(_) => {
-                return Err(Failure::new(
+                return Err(Failure::by_language(
                     FailureCode::OutOfRange,
                     format!("`{word}` takes a whole number of 1 or more"),
                 ));
@@ -462,7 +462,7 @@ impl Beside {
                 let action = &cx.forms[*of as usize].actions[*action as usize];
                 let deepest = cx.work.limits().depth;
                 if around.depth >= deepest {
-                    let failure = Failure::new(
+                    let failure = Failure::by_language(
                         FailureCode::Limit,
                         format!(
                             "actions of the file stand more than {deepest} deep inside one another"

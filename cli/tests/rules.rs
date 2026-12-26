@@ -421,6 +421,67 @@ fn the_summary_of_a_trial_says_the_modifiers_that_would_have_waited() {
     );
 }
 
+/// What an error is about, and who gave it, on each line that says an error.
+#[test]
+fn with_json_an_error_says_what_it_is_about_and_who_gave_it() {
+    let scratch = Scratch::new("about");
+    let rules = scratch.file(
+        "rules.cotl",
+        "on job when event.state > 1 {\n  out.print \"never\"\n}\n",
+    );
+    let script = scratch.file(
+        "script.cotl",
+        r#"action exit(n: int) {
+  script.fail "no" status=n
+}
+
+action own(n: int) {
+  fail {code: "mine", message: f"it was {n}"}
+}
+"#,
+    );
+    let bad = scratch.file(
+        "bad.cotl",
+        "action a() {\n  script.fail \"no\" status=0\n}\n",
+    );
+    let lines = |words: &[&str]| -> Vec<String> {
+        let ended = Command::new(env!("CARGO_BIN_EXE_cotl"))
+            .env_clear()
+            .args(words)
+            .ended();
+        out(&ended).lines().map(str::to_owned).collect()
+    };
+    // Of a rule the first line; else the one before the summary.
+    let said = |words: &[&str]| lines(words).into_iter().rev().nth(1).expect("a line");
+    let set_off = |event: &str| {
+        let at = format!("{rules}:1");
+        let place = ["--place", "serve", "--lines", "job"];
+        lines(&[&["try", "--json", "--event", event, &at][..], &place].concat()).swap_remove(0)
+    };
+    let kinds = set_off(r#"{"state": "blocked"}"#);
+    assert!(kinds.contains(r#""code": "wrong_kind""#), "{kinds}");
+    assert!(kinds.ends_with(r#", "by": "language"}"#), "{kinds}");
+    let none = set_off("{}");
+    let says =
+        r#""the record has no field `state`", "by": "language", "about": {"name": "state"}}"#;
+    assert!(none.ends_with(says), "{none}");
+
+    let tried = |name: &str| {
+        let at = format!("{script}:{name}");
+        said(&["try", "--json", "--assume", "n=300", &at])
+    };
+    let failure = |line: u32, rest: &str| {
+        format!(r#"{{"kind": "failure", {rest}, "file": "{script}", "line": {line}}}"#)
+    };
+    let status = r#""about": {"why": "range", "name": "status", "in": "script.fail", "given": ["int"], "least": 1, "most": 255}"#;
+    let more = r#""code": "bad_arguments", "message": "`status` of `script.fail` is from 1 to 255, and this is more", "by": "language""#;
+    assert_eq!(tried("exit"), failure(2, &format!("{more}, {status}")));
+    let own = r#""code": "mine", "message": "it was 300", "by": "script""#;
+    assert_eq!(tried("own"), failure(6, own));
+    let found = said(&["check", "--json", &bad]);
+    assert!(found.ends_with(&format!("{status}}}")), "{found}");
+}
+
 #[test]
 fn the_effects_of_a_rule_stand_under_its_head() {
     let scratch = Scratch::new("effects");

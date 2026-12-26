@@ -2013,6 +2013,9 @@ impl<'l> Serving<'l> {
         fields.push(("ended", Value::text("failed")));
         fields.push(("code", Value::text(code)));
         fields.push(("message", Value::text(&message)));
+        fields.push(("by", Value::text(failure.by.as_str())));
+        let about = failure.about.as_ref();
+        fields.extend(about.map(|about| ("about", about.to_value())));
         let errors = kept_errors(failure).and_then(told::errors);
         fields.extend(errors.map(|errors| ("errors", errors)));
         let text = format!("failed: {code}: {message}");

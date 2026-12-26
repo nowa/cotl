@@ -23,7 +23,7 @@ pub(crate) use run::{Engine, Files, Gave};
 
 use code::{Place, RowAt};
 
-use crate::failure::{Failure, FailureCode, Fallible};
+use crate::failure::Fallible;
 use crate::kinds::Known;
 use crate::value::{Truth, Value};
 
@@ -34,10 +34,7 @@ impl Engine<'_> {
     pub(crate) fn unit(&mut self, files: &mut Files, unit: u32, depth: u32) -> Fallible<Value> {
         let deepest = self.work.limits().depth;
         if depth >= deepest {
-            return Err(Failure::new(
-                FailureCode::Limit,
-                format!("functions of the file stand more than {deepest} deep inside one another"),
-            ));
+            return Err(run::too_deep(deepest));
         }
         let of = &self.program.units[unit as usize];
         let (entry, gives) = (of.entry, of.gives);

@@ -14,6 +14,7 @@
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
+use crate::about::{About, Spot};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found, Kept};
 use crate::flow::{Domain, Flow, Var, Write};
@@ -23,7 +24,7 @@ use crate::functions::{
     BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, brackets_missing, hint_of,
 };
 use crate::host::{Host, Mounted};
-use crate::names::taken;
+use crate::names::{kinds_taken, taken};
 use crate::pack::{Action, Fact, Kinds, Schema};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
@@ -40,7 +41,7 @@ const TIME: KindSet = KindSet::one(Kind::Time);
 const LIST: KindSet = KindSet::one(Kind::List);
 const RECORD: KindSet = KindSet::one(Kind::Record);
 /// What is written as text inside another.
-const SHOWN: KindSet = KindSet::ANY.without(NONE.with(LIST).with(RECORD));
+const SHOWN: KindSet = KindSet::SHOWN;
 
 /// The kinds that a value may have. With none at all, nothing gives it a value: what
 /// reads it is never reached, or fails before.
@@ -191,7 +192,7 @@ impl<'h> Said<'h> {
 
 /// The kinds of value that a type of JSON Schema takes. Between a value and JSON a
 /// duration is a number and a time is a text, as [`crate::fits`] has it.
-fn kinds_of(types: Kinds) -> KindSet {
+pub(crate) fn kinds_of(types: Kinds) -> KindSet {
     let mut kinds = KindSet::EMPTY;
     for kind in Kind::ALL {
         let json = match kind {
@@ -782,8 +783,14 @@ impl<'h> Look<'_, 'h, '_> {
             }
         }
         for asked in &form.answered {
-            self.typed(asked.at, asked.kinds, &asked.what, None);
-            self.elements_of(asked.at, asked.items, &asked.what);
+            let words = format!("the answer `{}`", asked.answer);
+            let of = Spot::Said {
+                words: &words,
+                name: &asked.answer,
+            };
+            let what = Spot::Of(&asked.param, &of);
+            self.typed(asked.at, asked.kinds, &what, None);
+            self.elements_of(asked.at, asked.items, &what);
         }
     }
 
@@ -800,6 +807,15 @@ impl<'h> Look<'_, 'h, '_> {
 
     fn tell(&mut self, code: Code, span: Span, message: String, hint: Option<String>) {
         let found = Found::error(code, span, message);
+        self.tell_once(match hint {
+            Some(hint) => found.hint(hint),
+            None => found,
+        });
+    }
+
+    /// The same with the parts of what it is about.
+    fn tell_of(&mut self, found: Found, hint: Option<String>, about: About) {
+        let found = found.about(about);
         self.tell_once(match hint {
             Some(hint) => found.hint(hint),
             None => found,
@@ -955,18 +971,19 @@ impl<'h> Look<'_, 'h, '_> {
         }
     }
 
-    /// The elements of a list, where they are held to `takes`. `what` says that they are.
-    fn elements(&mut self, at: At, takes: KindSet, what: &str, all: Option<&str>) {
+    /// The elements of a list, where they are held to `takes`. `what` says that they are,
+    /// and `of` names the list.
+    fn elements(&mut self, at: At, takes: KindSet, what: &str, of: &Spot<'_>, all: Option<&str>) {
+        let element = Spot::Element(of);
         // A list of which every element that it may have is of a kind that is not
         // taken. An empty one has none.
         let kinds = self.of[at as usize].element().kinds.without(NONE);
         if kinds != KindSet::EMPTY && !kinds.meets(takes) {
             let message = format!("{what}, and one of this list is {kinds}");
-            return self.tell(
-                Code::BadArguments,
-                self.span(at),
-                message,
+            return self.tell_of(
+                Found::error(Code::BadArguments, self.span(at), message),
                 all.map(str::to_owned),
+                element.takes(takes, kinds),
             );
         }
         let Some((kinds, span)) = self.unfit(at, takes) else {
@@ -983,11 +1000,11 @@ impl<'h> Look<'_, 'h, '_> {
         } else {
             (kinds == LIST).then_some("`xs + ys` gives the elements of two lists as one list")
         };
-        self.tell(
-            Code::BadArguments,
-            self.span(at),
-            format!("{what}, and one of this list is {kinds}{from}"),
+        let message = format!("{what}, and one of this list is {kinds}{from}");
+        self.tell_of(
+            Found::error(Code::BadArguments, self.span(at), message),
             hint.map(str::to_owned),
+            element.takes(takes, kinds),
         );
     }
 
@@ -1027,11 +1044,10 @@ impl<'h> Look<'_, 'h, '_> {
         } else {
             None
         };
-        self.tell(
-            Code::BadKind,
-            self.span(at),
-            message,
+        self.tell_of(
+            Found::error(Code::BadKind, self.span(at), message),
             hint.map(str::to_owned),
+            About::kinds(kinds, is),
         );
     }
 
@@ -1060,7 +1076,7 @@ impl<'h> Look<'_, 'h, '_> {
     }
 
     /// A value for a parameter that a type of JSON Schema describes. `what` names it.
-    fn typed(&mut self, at: At, takes: Kinds, what: &str, hint: Option<String>) {
+    fn typed(&mut self, at: At, takes: Kinds, what: &Spot<'_>, hint: Option<String>) {
         if self.may(at, kinds_of(takes)) {
             return;
         }
@@ -1069,7 +1085,9 @@ impl<'h> Look<'_, 'h, '_> {
             taken(takes),
             self.shown(at)
         );
-        self.tell(Code::BadArguments, self.span(at), message, hint);
+        let about = what.takes(kinds_taken(takes), self.said(at));
+        let found = Found::error(Code::BadArguments, self.span(at), message);
+        self.tell_of(found, hint, about);
     }
 
     /// A value for a parameter of a head of the file `name`, or of one that it uses.
@@ -1089,18 +1107,20 @@ impl<'h> Look<'_, 'h, '_> {
                 "a parameter of an action that names no type is a text: `{word}: {typed}` in the head of `{name}` takes {kinds}"
             )
         });
-        let what = format!("`{word}` of `{name}`");
+        let of = Spot::Named(name);
+        let what = Spot::Of(word, &of);
         self.typed(at, schema.kinds, &what, hint);
         self.elements_of(at, items_of(schema), &what);
     }
 
     /// The elements of a list for a parameter that has a type for them.
-    fn elements_of(&mut self, at: At, items: Option<Kinds>, what: &str) {
+    fn elements_of(&mut self, at: At, items: Option<Kinds>, of: &Spot<'_>) {
         let Some(items) = items else { return };
         let takes = kinds_of(items);
-        let what = format!("an element of {what} takes {}", taken(items));
+        let what = format!("{} takes {}", Spot::Element(of), taken(items));
         let all = "`[text(x) for x in xs]` gives the elements as texts";
-        self.elements(at, takes, &what, takes.has(Kind::Text).then_some(all));
+        let all = takes.has(Kind::Text).then_some(all);
+        self.elements(at, takes, &what, of, all);
     }
 
     /// The arguments of a fact, in the order of its parameters.
@@ -1111,7 +1131,8 @@ impl<'h> Look<'_, 'h, '_> {
         let params = fact.params.iter().flat_map(|params| &params.properties);
         for ((name, schema), at) in params.zip(args) {
             // One that may be left out and is stands here as `none`.
-            let what = format!("`{name}` of `{}`", fact.name);
+            let of = Spot::Named(&fact.name);
+            let what = Spot::Of(name, &of);
             self.typed(*at, schema.kinds, &what, None);
             self.elements_of(*at, items_of(schema), &what);
         }
@@ -1181,7 +1202,9 @@ impl<'h> Look<'_, 'h, '_> {
                 }
                 self.with_more(function, args);
                 if let (Some(list), Some((takes, what))) = (args.first(), elements_of(function)) {
-                    self.elements(*list, takes, what, None);
+                    let of = Spot::Named(function.name);
+                    let first = function.params.first().map_or("", |param| param.name);
+                    self.elements(*list, takes, what, &Spot::Of(first, &of), None);
                 }
                 for (param, at) in function.params.iter().zip(args) {
                     self.of_language(*at, function.name, param);
@@ -1282,7 +1305,9 @@ impl<'h> Look<'_, 'h, '_> {
             "`{name}` with {with} takes {takes} as `x`, and this is {}",
             self.shown(value)
         );
-        self.tell(Code::BadArguments, self.span(value), message, None);
+        let about = Spot::Of("x", &Spot::Named(name)).takes(takes, self.said(value));
+        let found = Found::error(Code::BadArguments, self.span(value), message);
+        self.tell_of(found, None, about);
     }
 
     /// An argument of a function of the language. One that may be left out and is
@@ -1304,7 +1329,9 @@ impl<'h> Look<'_, 'h, '_> {
             self.shown(at)
         );
         let hint = hint_of(name, param.name).map(str::to_owned);
-        self.tell(Code::BadArguments, self.span(at), message, hint);
+        let about = Spot::Of(param.name, &Spot::Named(name)).takes(param.kinds, self.said(at));
+        let found = Found::error(Code::BadArguments, self.span(at), message);
+        self.tell_of(found, hint, about);
     }
 
     /// A value in the braces of a text.
@@ -1317,7 +1344,9 @@ impl<'h> Look<'_, 'h, '_> {
             self.shown(at)
         );
         let hint = "`json.text(x)` writes a list or a record, and `join(xs, \", \")` the elements of a list";
-        self.tell(Code::BadKind, self.span(at), message, Some(hint.to_owned()));
+        let about = About::kinds(SHOWN, self.said(at));
+        let found = Found::error(Code::BadKind, self.span(at), message);
+        self.tell_of(found, Some(hint.to_owned()), about);
     }
 
     fn key(&mut self, at: At) {
@@ -1418,7 +1447,8 @@ impl<'h> Look<'_, 'h, '_> {
                 };
                 for (name, at) in args {
                     if let Some(schema) = action.params.property(name.as_str()) {
-                        let what = format!("`{}` of `{}`", name.as_str(), action.name);
+                        let of = Spot::Named(&action.name);
+                        let what = Spot::Of(name.as_str(), &of);
                         self.typed(*at, schema.kinds, &what, None);
                         self.elements_of(*at, items_of(schema), &what);
                     }

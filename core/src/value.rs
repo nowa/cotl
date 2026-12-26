@@ -285,7 +285,7 @@ impl Value {
             Json::Bool(truth) => Self::bool(*truth),
             Json::Int(int) => Self::Int(*int),
             Json::Num(num) => Self::num(*num).ok_or_else(|| {
-                Failure::new(
+                Failure::by_language(
                     FailureCode::OutOfRange,
                     "a number of the JSON is past the range of a num",
                 )

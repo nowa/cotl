@@ -7,6 +7,8 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::about::{About, By};
+use crate::functions::KindSet;
 use crate::pack::Limits;
 use crate::span::Origin;
 use crate::value::{Record, Text, Value};
@@ -49,7 +51,19 @@ pub(crate) fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
     } else {
         FailureCode::WrongKind
     };
-    Failure::new(code, message)
+    let mut failure = Failure::by_language(code, message);
+    // Of several values no one alone is the matter.
+    if let [given] = given {
+        failure.about = Some(Box::new(About::given_alone(KindSet::one(given.kind()))));
+    }
+    failure
+}
+
+/// The same failure of one value, where the kinds that are taken are known.
+#[cold]
+pub(crate) fn wrong_kind_of(given: &Value, takes: KindSet, message: String) -> Box<Failure> {
+    let about = About::kinds(takes, KindSet::one(given.kind()));
+    wrong_kind(&[given], message).about(about)
 }
 
 /// The most characters of a word or a name of the data that a message writes.
@@ -130,6 +144,11 @@ pub struct Failure {
     /// The step of a run that failed with it, once nothing took the failure: the
     /// innermost such step. A failure that a host or a value makes has none yet.
     pub at: Option<Origin>,
+    /// Who gave it: a failure that a host makes is the host's.
+    pub by: By,
+    /// What it is about, where the language made it and knows: parts that are of the
+    /// text and of the schemas, and never of the data.
+    pub about: Option<Box<About>>,
 }
 
 /// A value, or the failure in its place. The failure lies behind a pointer, so that
@@ -147,8 +166,8 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl Failure {
-    /// A failure with a code and a message. `bad_arguments`, `refused` and `limit` are
-    /// final: the same call would meet them again.
+    /// A failure of the host, with a code and a message. `bad_arguments`, `refused` and
+    /// `limit` are final: the same call would meet them again.
     pub fn new(code: FailureCode, message: impl Into<String>) -> Box<Self> {
         let is_final = matches!(
             code,
@@ -160,7 +179,29 @@ impl Failure {
             result: Value::None,
             is_final,
             at: None,
+            by: By::Host,
+            about: None,
         })
+    }
+
+    /// The failure of what passes a limit of the place that the host counts itself, by the
+    /// name that the place gives the limit: `kept`, for what outlasts a run. It is a
+    /// failure of the language, whoever counts.
+    pub fn of_limit(name: &str, most: u64, message: impl Into<String>) -> Box<Self> {
+        Self::by_language(FailureCode::Limit, message).about(About::limit(name, most))
+    }
+
+    /// A failure that the language has where a step or a value fails.
+    pub(crate) fn by_language(code: FailureCode, message: impl Into<String>) -> Box<Self> {
+        let mut failure = Self::new(code, message);
+        failure.by = By::Language;
+        failure
+    }
+
+    /// The same failure with the parts of what it is about.
+    pub(crate) fn about(mut self: Box<Self>, about: About) -> Box<Self> {
+        self.about = Some(Box::new(about));
+        self
     }
 
     /// The failure as the record `failed` of the block after `else`: `code`, `message`,
@@ -179,16 +220,21 @@ impl Failure {
     /// The failure that `fail VALUE` makes. With a text, the code is `failed` and the
     /// text is the message. With a record, the failure is that record: `code`, a word
     /// in lower case, `message`, a text, and `result` and `final` where it has them.
-    /// Another kind of value is `wrong_kind`.
+    /// Another kind of value is `wrong_kind`, which is a failure of the language: each
+    /// other one is the script's.
     pub fn from_value(value: &Value) -> Box<Self> {
         let wrong = |what: &str| {
-            Self::new(
+            Self::by_language(
                 FailureCode::WrongKind,
                 format!("`fail` takes a text, or a record with `code` and `message`: {what}"),
             )
         };
         match value {
-            Value::Text(text) => Self::new(FailureCode::Failed, text.as_str()),
+            Value::Text(text) => {
+                let mut failure = Self::new(FailureCode::Failed, text.as_str());
+                failure.by = By::Script;
+                failure
+            }
             Value::Record(record) => {
                 let code = match record.get_str("code") {
                     // No `else` takes a limit, so no file makes one.
@@ -205,6 +251,7 @@ impl Failure {
                     Some(_) => return wrong("its `message` is no text"),
                 };
                 let mut failure = Self::new(code, message);
+                failure.by = By::Script;
                 if let Some(result) = record.get_str("result") {
                     failure.result = result.clone();
                 }
@@ -358,7 +405,7 @@ impl Work {
 
     #[cold]
     fn limit(&self, message: String) -> Box<Failure> {
-        Failure::new(FailureCode::Limit, message)
+        Failure::by_language(FailureCode::Limit, message)
     }
 
     /// The failure of work that passed the limit of its units. Like the other failures
@@ -367,6 +414,7 @@ impl Work {
     #[inline(never)]
     fn spent(&self) -> Box<Failure> {
         self.limit(format!("the work passed the limit of {} units", self.most))
+            .about(About::limit("units", self.most))
     }
 
     #[cold]
@@ -376,6 +424,7 @@ impl Work {
             "a text of {bytes} bytes is over the limit of {}",
             self.limits.text
         ))
+        .about(About::limit("text", self.limits.text))
     }
 
     #[cold]
@@ -385,6 +434,7 @@ impl Work {
             "{elements} elements are over the limit of {}",
             self.limits.list
         ))
+        .about(About::limit("list", self.limits.list))
     }
 
     /// Counts units that the text counts one at a time, all at once: those of the

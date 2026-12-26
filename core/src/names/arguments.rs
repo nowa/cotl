@@ -10,12 +10,13 @@ use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use super::values::taken;
+use super::values::{kinds_taken, taken};
 use super::{Finder, Head, Local, listed};
+use crate::about::{About, Spot, Why};
 use crate::failure::{Work, in_short};
 use crate::finding::{Code, Found};
 use crate::fits::is_one_of;
-use crate::functions::{self, Function, Takes};
+use crate::functions::{self, Function, KindSet, Takes};
 use crate::host::nearest;
 use crate::json::Json;
 use crate::ops::negative;
@@ -37,7 +38,7 @@ pub(super) struct Slot<'s> {
     /// is a text.
     pub(super) untyped: bool,
     /// The kinds of value that a function of the language takes for it.
-    pub(super) kinds: Option<functions::KindSet>,
+    pub(super) kinds: Option<KindSet>,
     /// The least whole number that a function of the language takes for it.
     pub(super) least: Option<functions::Least>,
 }
@@ -222,23 +223,27 @@ impl Taken {
         new
     }
 
-    /// The parameters that must be given and were not, as a message lists them.
-    fn missing(&self, callee: &Callee<'_>) -> Vec<String> {
+    /// The parameters that must be given and were not: the message, which lists them, and
+    /// its parts, which name the first.
+    fn missing(&self, callee: &Callee<'_>, what: &Spot<'_>) -> Option<(String, About)> {
         if self.needed >= callee.needed {
-            return Vec::new();
+            return None;
         }
         let slots = callee.slots.iter().enumerate();
-        slots
+        let names: Vec<&str> = slots
             .filter(|(at, slot)| slot.needed && !self.slots.contains(at))
-            .map(|(_, slot)| format!("`{}`", slot.name))
-            .collect()
+            .map(|(_, slot)| slot.name)
+            .collect();
+        let about = Spot::Of(names.first()?, what).is(Why::Missing);
+        let listing: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+        Some((format!("{what} needs {}", listed(&listing, "and")), about))
     }
 }
 
 /// What takes arguments by their names: an action or an answer.
 pub(super) struct Taker<'s> {
     /// How a message names it: `` `notify` ``.
-    pub(super) what: &'s str,
+    pub(super) what: Spot<'s>,
     /// Its name alone.
     pub(super) name: &'s str,
     pub(super) callee: &'s Callee<'s>,
@@ -298,7 +303,7 @@ impl<'a> Finder<'a> {
     }
 
     /// The values after `=` in a head, each against the type of its parameter.
-    pub(super) fn defaults(&mut self, what: &str, params: &'a [Param], of_action: bool) {
+    pub(super) fn defaults(&mut self, of: &str, params: &'a [Param], of_action: bool) {
         for param in params {
             let Some(default) = &param.default else {
                 continue;
@@ -307,9 +312,9 @@ impl<'a> Finder<'a> {
             let slot = Slot::of_param(param, of_action);
             let Some(schema) = &slot.schema else { continue };
             let before = self.found.len();
-            self.fits(default, schema, &format!("`{}` of {what}", slot.name));
+            self.fits(default, schema, &Spot::Of(slot.name, &Spot::Named(of)));
             if slot.untyped && self.found.len() > before {
-                self.names_its_type(default, slot.name, what.trim_matches('`'));
+                self.names_its_type(default, slot.name, of);
             }
         }
     }
@@ -319,13 +324,14 @@ impl<'a> Finder<'a> {
     /// on, and its place says so.
     pub(super) fn in_order(
         &mut self,
-        what: &str,
+        of: &str,
         callee: &Callee<'_>,
         arguments: &'a [Argument],
         span: Span,
     ) {
         let slots = &callee.slots;
-        let shown = || format!("`{}`", signature(what.trim_matches('`'), slots));
+        let what = Spot::Named(of);
+        let shown = || format!("`{}`", signature(of, slots));
         let mut given = Taken::default();
         let mut placed = 0;
         let mut named: Option<&Word> = None;
@@ -342,7 +348,11 @@ impl<'a> Finder<'a> {
                             "an argument without its name after `{}=`: those that are taken in order stand first",
                             before.text
                         );
-                        self.report(Found::error(Code::BadArguments, start, message).hint(shown()));
+                        self.report(
+                            Found::error(Code::BadArguments, start, message)
+                                .hint(shown())
+                                .about(About::within_alone(of)),
+                        );
                     }
                     placed += 1;
                     if placed > slots.len() {
@@ -356,7 +366,8 @@ impl<'a> Finder<'a> {
                     None => {
                         let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
                         let message = format!("{what} has no parameter `{}`", name.text);
-                        let found = Found::error(Code::BadArguments, name.span, message);
+                        let found = Found::error(Code::BadArguments, name.span, message)
+                            .about(Spot::Of(&name.text, &what).is(Why::Unknown));
                         self.report(found.hint(shown()).nearest(near));
                         self.unchecked(std::slice::from_ref(argument));
                         continue;
@@ -366,8 +377,9 @@ impl<'a> Finder<'a> {
                     Some(slot) if slot == 0 && placed == 0 && slots[slot].needed => {
                         let message =
                             format!("`{}` of {what} stands first, without its name", name.text);
-                        let mut found =
-                            Found::error(Code::BadArguments, name.span, message).hint(shown());
+                        let mut found = Found::error(Code::BadArguments, name.span, message)
+                            .hint(shown())
+                            .about(Spot::Of(&name.text, &what).about());
                         if named.is_none() {
                             placed = 1;
                             found.span = Span {
@@ -388,24 +400,30 @@ impl<'a> Finder<'a> {
                 },
             };
             if !given.give(callee, slot) {
-                let message = format!("`{}` of {what} is given twice", slots[slot].name);
-                self.report(Found::error(Code::BadArguments, start, message));
+                let at = Spot::Of(slots[slot].name, &what);
+                self.report(
+                    Found::error(Code::BadArguments, start, format!("{at} is given twice"))
+                        .about(at.is(Why::Twice)),
+                );
                 self.unchecked(std::slice::from_ref(argument));
                 continue;
             }
-            self.given_to(what, &slots[slot], argument);
+            self.given_to(of, &slots[slot], argument);
         }
         if let Some(extra) = extra {
             let message = format!(
                 "{what} takes {}, and {placed} are written",
                 counted(slots.len())
             );
-            self.report(Found::error(Code::BadArguments, extra, message).hint(shown()));
+            self.report(
+                Found::error(Code::BadArguments, extra, message)
+                    .hint(shown())
+                    .about(About::within_alone(of)),
+            );
         }
-        let missing = given.missing(callee);
-        if !missing.is_empty() {
-            let message = format!("{what} needs {}", listed(&missing, "and"));
-            self.report(Found::error(Code::BadArguments, span, message).hint(shown()));
+        if let Some((message, about)) = given.missing(callee, &what) {
+            let found = Found::error(Code::BadArguments, span, message);
+            self.report(found.hint(shown()).about(about));
         }
     }
 
@@ -456,12 +474,13 @@ impl<'a> Finder<'a> {
     }
 
     /// One argument of a function, against the parameter that takes it.
-    fn given_to(&mut self, what: &str, slot: &Slot<'_>, argument: &'a Argument) {
+    fn given_to(&mut self, of: &str, slot: &Slot<'_>, argument: &'a Argument) {
+        let what = Spot::Named(of);
+        let at = Spot::Of(slot.name, &what);
         match (&argument.value, slot.takes) {
             (Given::Function { name, value }, takes) => {
                 if takes != Takes::ValueOrFunction {
-                    let of = format!("`{}` of {what}", slot.name);
-                    self.function_given(name.span.to(value.span), Some(&of));
+                    self.function_given(name.span.to(value.span), Some(&at.to_string()));
                 }
                 self.open_with(name, Local::Element);
                 self.value(value);
@@ -471,11 +490,10 @@ impl<'a> Finder<'a> {
                 ValueKind::Pattern(text) => self.pattern(text, value.span),
                 ValueKind::Name(name) if self.pattern_named(name).is_some() => {}
                 ValueKind::Text { text, .. } => {
-                    let message = format!(
-                        "`{}` of {what} is a pattern, which is written with `re` before its quotes",
-                        slot.name
-                    );
-                    let mut found = Found::error(Code::BadArguments, value.span, message);
+                    let message =
+                        format!("{at} is a pattern, which is written with `re` before its quotes");
+                    let mut found =
+                        Found::error(Code::BadArguments, value.span, message).about(at.about());
                     // A pattern keeps its backslashes, and a text in double quotes reads them.
                     if !text.contains('\\') && !value.span.of(self.source).contains('\\') {
                         found = found.fix(format!("re{}", value.span.of(self.source)));
@@ -485,11 +503,11 @@ impl<'a> Finder<'a> {
                 _ => {
                     self.value(value);
                     let message = format!(
-                        "`{}` of {what} is a pattern, and this is none: `re\"…\"`, or the name that a `let` of the file gives one",
-                        slot.name
+                        "{at} is a pattern, and this is none: `re\"…\"`, or the name that a `let` of the file gives one"
                     );
                     let hint = "every pattern of a file is known when the file is read, so none is computed";
-                    self.report(Found::error(Code::BadArguments, value.span, message).hint(hint));
+                    let found = Found::error(Code::BadArguments, value.span, message);
+                    self.report(found.hint(hint).about(at.about()));
                 }
             },
             (Given::Value(value), takes) => {
@@ -506,14 +524,15 @@ impl<'a> Finder<'a> {
                     found.fix = Some(format!("x => {}(x)", name.text()));
                 }
                 if let Some(schema) = &slot.schema {
-                    self.fits(value, schema, &format!("`{}` of {what}", slot.name));
+                    self.fits(value, schema, &at);
                 }
                 if let (Some(least), Some(Data::Int(given))) = (slot.least, written_number(value))
                     && given < least.number
                 {
                     let message = format!("{}, and this is {given}", least.why);
-                    let mut found =
-                        Found::error(Code::BadArguments, value.span, message).hint(least.hint);
+                    let mut found = Found::error(Code::BadArguments, value.span, message)
+                        .hint(least.hint)
+                        .about(at.at_least(least.number));
                     // One less is what a count from 0, or of the cuts, comes to.
                     if given == least.number - 1 {
                         found = found.fix(least.number.to_string());
@@ -533,13 +552,11 @@ impl<'a> Finder<'a> {
                         Takes::ValueOrFunction => format!("{kinds} or a function"),
                         _ => kinds.to_string(),
                     };
-                    let message = format!(
-                        "`{}` of {what} takes {taken}, and this is {}",
-                        slot.name,
-                        kind.with_article()
-                    );
-                    let mut found = Found::error(Code::BadArguments, value.span, message);
-                    if let Some(hint) = functions::hint_of(what.trim_matches('`'), slot.name) {
+                    let message =
+                        format!("{at} takes {taken}, and this is {}", kind.with_article());
+                    let mut found = Found::error(Code::BadArguments, value.span, message)
+                        .about(at.takes(kinds, KindSet::one(kind)));
+                    if let Some(hint) = functions::hint_of(of, slot.name) {
                         found = found.hint(hint);
                     }
                     self.report(found);
@@ -571,12 +588,13 @@ impl<'a> Finder<'a> {
             self.value(value);
             match taker.main.and_then(|main| callee.position(main)) {
                 Some(slot) if !given.give(callee, slot) => {
-                    let message = format!(
-                        "`{}` of {what} is given twice: first without its name, and by its name",
-                        slots[slot].name
-                    );
+                    let at = Spot::Of(slots[slot].name, &what);
+                    let message =
+                        format!("{at} is given twice: first without its name, and by its name");
                     self.report(
-                        Found::error(Code::BadArguments, value.span, message).hint(taker.shown()),
+                        Found::error(Code::BadArguments, value.span, message)
+                            .hint(taker.shown())
+                            .about(at.is(Why::Twice)),
                     );
                 }
                 Some(slot) => self.fits_slot(value, &slots[slot], taker),
@@ -586,8 +604,9 @@ impl<'a> Finder<'a> {
                     } else {
                         format!("{what} takes its arguments by their names, and none without one")
                     };
-                    let mut found =
-                        Found::error(Code::BadArguments, value.span, message).hint(taker.shown());
+                    let mut found = Found::error(Code::BadArguments, value.span, message)
+                        .hint(taker.shown())
+                        .about(About::within_alone(what.root()));
                     // Where one parameter alone is still needed, the value is meant for it.
                     let free = (0..slots.len()).filter(|slot| !given.slots.contains(slot));
                     let needed: Vec<usize> = free.filter(|&slot| slots[slot].needed).collect();
@@ -603,8 +622,11 @@ impl<'a> Finder<'a> {
         for (name, value) in written.named {
             self.value(value);
             if twice.contains(&std::ptr::from_ref(*name).addr()) {
-                let message = format!("`{}` of {what} is given twice", name.text);
-                self.report(Found::error(Code::BadArguments, name.span, message));
+                let at = Spot::Of(&name.text, &what);
+                let message = format!("{at} is given twice");
+                self.report(
+                    Found::error(Code::BadArguments, name.span, message).about(at.is(Why::Twice)),
+                );
                 continue;
             }
             match callee.position(&name.text) {
@@ -612,17 +634,17 @@ impl<'a> Finder<'a> {
                 None if taker.closed => {
                     let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
                     let message = format!("{what} has no parameter `{}`", name.text);
-                    let found = Found::error(Code::BadArguments, name.span, message);
+                    let found = Found::error(Code::BadArguments, name.span, message)
+                        .about(Spot::Of(&name.text, &what).is(Why::Unknown));
                     self.report(found.hint(taker.shown()).nearest(near));
                 }
                 None => {}
             }
         }
         self.unnamed(taker, written, &mut given);
-        let missing = given.missing(callee);
-        if !missing.is_empty() {
-            let message = format!("{what} needs {}", listed(&missing, "and"));
-            self.report(Found::error(Code::BadArguments, written.at, message).hint(taker.shown()));
+        if let Some((message, about)) = given.missing(callee, &what) {
+            let found = Found::error(Code::BadArguments, written.at, message);
+            self.report(found.hint(taker.shown()).about(about));
         }
     }
 
@@ -632,7 +654,7 @@ impl<'a> Finder<'a> {
     fn fits_slot(&mut self, value: &'a Value, slot: &Slot<'_>, taker: &Taker<'_>) {
         let Some(schema) = &slot.schema else { return };
         let before = self.found.len();
-        self.fits(value, schema, &format!("`{}` of {}", slot.name, taker.what));
+        self.fits(value, schema, &Spot::Of(slot.name, &taker.what));
         if !slot.untyped || self.found.len() == before {
             return;
         }
@@ -711,7 +733,9 @@ impl<'a> Finder<'a> {
             "{} takes one argument without its name, first, and the others as NAME=VALUE",
             taker.what
         );
-        let mut found = Found::error(Code::BadArguments, span, message).hint(taker.shown());
+        let mut found = Found::error(Code::BadArguments, span, message)
+            .hint(taker.shown())
+            .about(About::within_alone(taker.what.root()));
         if let Some(fix) = fix {
             found = found.fix(fix);
         }
@@ -720,7 +744,7 @@ impl<'a> Finder<'a> {
 
     /// Whether a value that is written fits what takes it. A value that is computed
     /// is checked at use.
-    pub(super) fn fits(&mut self, value: &'a Value, schema: &Schema, what: &str) {
+    pub(super) fn fits(&mut self, value: &'a Value, schema: &Schema, at: &Spot<'_>) {
         if schema.fits_nothing() {
             return;
         }
@@ -728,11 +752,9 @@ impl<'a> Finder<'a> {
             return;
         };
         if !schema.kinds.meets(kinds) {
-            let message = format!(
-                "{what} takes {}, and this is {written}",
-                taken(schema.kinds)
-            );
-            self.report(Found::error(Code::BadArguments, value.span, message));
+            let message = format!("{at} takes {}, and this is {written}", taken(schema.kinds));
+            let about = at.takes(kinds_taken(schema.kinds), kinds_taken(kinds));
+            self.report(Found::error(Code::BadArguments, value.span, message).about(about));
             return;
         }
         if let Some(values) = &schema.one_of
@@ -742,7 +764,7 @@ impl<'a> Finder<'a> {
         {
             let shown: Vec<String> = values.iter().map(shown_value).collect();
             let message = format!(
-                "{what} is {}, and this is {}",
+                "{at} is {}, and this is {}",
                 listed(&shown, "or"),
                 shown_value(&json)
             );
@@ -754,7 +776,11 @@ impl<'a> Finder<'a> {
                 Json::Text(text) => nearest(text, texts),
                 _ => Vec::new(),
             };
-            self.report(Found::error(Code::BadArguments, value.span, message).nearest(near));
+            self.report(
+                Found::error(Code::BadArguments, value.span, message)
+                    .nearest(near)
+                    .about(at.one_of(values)),
+            );
             return;
         }
         if let Some(range) = &schema.numbers
@@ -762,11 +788,9 @@ impl<'a> Finder<'a> {
             && range.side(&number).is_some()
         {
             let shown = in_short(value.span.of(self.source));
-            let message = format!(
-                "{what} is {}, and this is {shown}",
-                range.words_for(&number)
-            );
-            self.report(Found::error(Code::BadArguments, value.span, message));
+            let message = format!("{at} is {}, and this is {shown}", range.words_for(&number));
+            let about = at.range(range, number.kind());
+            self.report(Found::error(Code::BadArguments, value.span, message).about(about));
             return;
         }
         match &value.kind {
@@ -779,13 +803,13 @@ impl<'a> Finder<'a> {
                         count => count.to_string(),
                     };
                     let taken = range.words_with("element");
-                    let message = format!("{what} has {taken}, and this has {has}");
-                    self.report(Found::error(Code::BadArguments, value.span, message));
+                    let message = format!("{at} has {taken}, and this has {has}");
+                    let found = Found::error(Code::BadArguments, value.span, message);
+                    self.report(found.about(at.count(range)));
                 }
                 if let Some(items) = &schema.items {
-                    let what = format!("an element of {what}");
                     for element in elements {
-                        self.fits(element, items, &what);
+                        self.fits(element, items, &Spot::Element(at));
                     }
                 }
             }
@@ -799,32 +823,32 @@ impl<'a> Finder<'a> {
                     };
                     names.insert(&name.text);
                     match schema.property(&name.text) {
-                        Some(property) => self.fits(
-                            &field.value,
-                            property,
-                            &format!("`{}` of {what}", name.text),
-                        ),
+                        Some(property) => {
+                            self.fits(&field.value, property, &Spot::Of(&name.text, at));
+                        }
                         None if schema.closed => {
                             let known = schema.properties.iter().map(|(name, _)| name.as_str());
                             let near = nearest(&name.text, known);
-                            let message = format!("{what} has no field `{}`", name.text);
-                            self.report(
-                                Found::error(Code::BadArguments, name.span, message).nearest(near),
-                            );
+                            let message = format!("{at} has no field `{}`", name.text);
+                            let about = Spot::Of(&name.text, at).is(Why::Unknown);
+                            let found = Found::error(Code::BadArguments, name.span, message);
+                            self.report(found.nearest(near).about(about));
                         }
                         None => {}
                     }
                 }
                 // A key that is computed may be any of them.
-                let missing: Vec<String> = schema
+                let missing: Vec<&String> = schema
                     .required
                     .iter()
                     .filter(|name| whole && !names.contains(name.as_str()))
-                    .map(|name| format!("`{name}`"))
                     .collect();
-                if !missing.is_empty() {
-                    let message = format!("{what} needs the field {}", listed(&missing, "and"));
-                    self.report(Found::error(Code::BadArguments, value.span, message));
+                if let Some(first) = missing.first() {
+                    let listing: Vec<String> =
+                        missing.iter().map(|name| format!("`{name}`")).collect();
+                    let message = format!("{at} needs the field {}", listed(&listing, "and"));
+                    let about = Spot::Of(first, at).is(Why::Missing);
+                    self.report(Found::error(Code::BadArguments, value.span, message).about(about));
                 }
             }
             _ => {}

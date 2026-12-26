@@ -260,6 +260,8 @@ pub(crate) fn same_failure(one: &Failure, other: &Failure) -> bool {
         // reference is in: of a limit, the place is not held to the step.
         && (one.at == other.at || one.code == FailureCode::Limit)
         && same(&one.result, &other.result)
+        && one.by == other.by
+        && one.about == other.about
 }
 
 /// Whether two values, or the failures in their places, are the same.

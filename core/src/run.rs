@@ -238,13 +238,9 @@ impl Counts {
     pub(crate) fn call(&mut self) -> Fallible<()> {
         if self.calls_left == 0 {
             self.refused = true;
-            return Err(Failure::new(
-                FailureCode::Limit,
-                format!(
-                    "the run passed the limit of {} calls",
-                    self.most_calls.unwrap_or(u64::MAX)
-                ),
-            ));
+            let most = self.most_calls.unwrap_or(u64::MAX);
+            let message = format!("the run passed the limit of {most} calls");
+            return Err(Failure::of_limit("calls", most, message));
         }
         self.calls_left -= 1;
         self.calls += 1;
@@ -392,7 +388,7 @@ impl Going {
         zone: &dyn Zone,
     ) -> Needs {
         if self.ended {
-            return Needs::Failed(Failure::new(
+            return Needs::Failed(Failure::by_language(
                 FailureCode::Refused,
                 "the run has ended, and goes on no more",
             ));

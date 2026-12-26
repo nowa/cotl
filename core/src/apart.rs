@@ -25,6 +25,7 @@
 use crate::tables::HashMap;
 use std::collections::hash_map::Entry;
 
+use crate::about::{About, By};
 use crate::failure::{Failure, FailureCode};
 use crate::span::Origin;
 use crate::value::{Duration, Num, Record, Text, Time, Truth, Value};
@@ -364,6 +365,8 @@ pub struct SentFailure {
     result: Sent,
     is_final: bool,
     at: Option<(Box<str>, u32)>,
+    by: By,
+    about: Option<Box<About>>,
 }
 
 impl SentFailure {
@@ -375,6 +378,8 @@ impl SentFailure {
             result: Sent::of(&failure.result),
             is_final: failure.is_final,
             at: failure.at.as_ref().map(|at| ((*at.file).into(), at.line)),
+            by: failure.by,
+            about: failure.about.clone(),
         }
     }
 
@@ -392,6 +397,10 @@ impl SentFailure {
                 put(out, u64::from(*line));
             }
         }
+        out.push(self.by as u8);
+        // No parts are written as an empty text.
+        let about = self.about.as_ref().map(|about| about.to_json());
+        put_text(out, about.as_deref().unwrap_or_default());
     }
 
     /// Reads a failure from the front of the bytes, and leaves what follows it.
@@ -405,6 +414,11 @@ impl SentFailure {
                 0 => None,
                 _ => Some((take_text(bytes)?, u32::try_from(take(bytes)?).ok()?)),
             },
+            by: *By::ALL.get(usize::from(take_byte(bytes)?))?,
+            about: match &*take_text(bytes)? {
+                "" => None,
+                about => Some(Box::new(About::read(about)?)),
+            },
         })
     }
 
@@ -417,6 +431,8 @@ impl SentFailure {
             file: (*file).into(),
             line,
         });
+        failure.by = self.by;
+        failure.about = self.about;
         failure
     }
 }
@@ -588,6 +604,13 @@ mod tests {
         let again: Box<Failure> = sent.into();
         assert_eq!(again.to_string(), "not_there: the list has no element 4");
         assert!(same(&again.result, &Value::Int(3)));
+        assert_eq!((again.by, &again.about), (failure.by, &None));
+        // Of a limit it is said who gave it, and of what number.
+        let limit = Failure::of_limit("kept", 1024, "a value takes more than that");
+        let again = SentFailure::of(&limit).into_failure();
+        assert_ne!(limit.by, failure.by);
+        assert!(limit.about.is_some());
+        assert_eq!((again.by, again.about), (limit.by, limit.about));
     }
 
     #[test]

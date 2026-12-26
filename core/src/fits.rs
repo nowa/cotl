@@ -3,16 +3,33 @@
 //! The arguments of an action are checked when the file is read where they are
 //! written, and here where they are computed. What does not fit is `bad_arguments`.
 
+use crate::about::{About, Spot, Why};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
+use crate::functions::KindSet;
 use crate::json::Json;
-use crate::names::taken;
+use crate::names::{kinds_taken, taken};
 use crate::pack::{Kinds, Limits, Schema};
 use crate::time;
 use crate::value::{Duration, Record, Value};
 
+/// Why a value does not fit: the parts of the error, and the sentence that is made of them.
+#[derive(Debug)]
+pub(crate) struct Misfit {
+    pub(crate) about: About,
+    pub(crate) message: String,
+}
+
+impl Misfit {
+    /// The failure of arguments that do not fit.
+    #[cold]
+    pub(crate) fn failure(self) -> Box<Failure> {
+        bad_arguments(self.message).about(self.about)
+    }
+}
+
 /// Why a value does not fit a schema, as far as the checker reads schemas, or nothing
-/// where it fits. `what` names what takes the value.
-pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<String> {
+/// where it fits. `at` names what takes the value.
+pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<Misfit> {
     let kind = match value {
         Value::None => Kinds::NULL,
         Value::Bool(_) => Kinds::BOOLEAN,
@@ -25,18 +42,24 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<Stri
         Value::Record(_) => Kinds::OBJECT,
     };
     if !schema.kinds.meets(kind) {
-        return Some(format!(
-            "{what} takes {}, and this is {}",
-            taken(schema.kinds),
-            value.kind().with_article()
-        ));
+        return Some(Misfit {
+            about: at.takes(kinds_taken(schema.kinds), KindSet::one(value.kind())),
+            message: format!(
+                "{at} takes {}, and this is {}",
+                taken(schema.kinds),
+                value.kind().with_article()
+            ),
+        });
     }
     if let Some(values) = &schema.one_of
         && !is_one_of(values, value)
     {
-        return Some(format!(
-            "{what} is one of the values that its schema names, and this is none of them"
-        ));
+        return Some(Misfit {
+            about: at.one_of(values),
+            message: format!(
+                "{at} is one of the values that its schema names, and this is none of them"
+            ),
+        });
     }
     // What a value is outside a range by is of the data, and no message says it.
     if let Some(range) = &schema.numbers
@@ -44,7 +67,10 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<Stri
     {
         let is = if side.is_lt() { "less" } else { "more" };
         let taken = range.words_for(value);
-        return Some(format!("{what} is {taken}, and this is {is}"));
+        return Some(Misfit {
+            about: at.range(range, value.kind()),
+            message: format!("{at} is {taken}, and this is {is}"),
+        });
     }
     match value {
         Value::List(elements) => {
@@ -53,15 +79,18 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, what: &str) -> Option<Stri
             {
                 let has = if side.is_lt() { "fewer" } else { "more" };
                 let taken = range.words_with("element");
-                return Some(format!("{what} has {taken}, and this has {has}"));
+                return Some(Misfit {
+                    about: at.count(range),
+                    message: format!("{at} has {taken}, and this has {has}"),
+                });
             }
             let items = schema.items.as_ref()?;
-            let what = format!("an element of {what}");
+            let at = Spot::Element(at);
             elements
                 .iter()
-                .find_map(|element| refuses(items, element, &what))
+                .find_map(|element| refuses(items, element, &at))
         }
-        Value::Record(fields) => refuses_fields(schema, fields, what),
+        Value::Record(fields) => refuses_fields(schema, fields, at),
         _ => None,
     }
 }
@@ -79,14 +108,11 @@ pub(crate) fn is_one_of(values: &[Json], value: &Value) -> bool {
 /// elements are looked at counts a unit for each: such a check is done at every use,
 /// and a file may use an action or a function in a loop. They are counted before the
 /// first is looked at, so the count does not say which of them did not fit.
-pub(crate) fn held(schema: &Schema, value: &Value, what: &str, work: &mut Work) -> Fallible<()> {
+pub(crate) fn held(schema: &Schema, value: &Value, at: &Spot<'_>, work: &mut Work) -> Fallible<()> {
     if let (Value::List(elements), Some(_)) = (value, &schema.items) {
         work.count(elements.len() as u64)?;
     }
-    match refuses(schema, value, what) {
-        Some(why) => Err(bad_arguments(why)),
-        None => Ok(()),
-    }
+    refuses(schema, value, at).map_or(Ok(()), |misfit| Err(misfit.failure()))
 }
 
 /// What a host gives for a parameter of an action of a file, as the parameter takes it.
@@ -115,18 +141,20 @@ pub(crate) fn from_host(schema: Option<&Schema>, value: &Value) -> Value {
 
 /// Why the fields of a record do not fit the schema of an object: the arguments of an
 /// action are such fields.
-pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, what: &str) -> Option<String> {
+pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, at: &Spot<'_>) -> Option<Misfit> {
     for (name, value) in fields.iter() {
         let name = name.as_str();
         match schema.property(name) {
             Some(property) => {
-                let what = format!("`{name}` of {what}");
-                if let Some(why) = refuses(property, value, &what) {
-                    return Some(why);
+                if let Some(misfit) = refuses(property, value, &Spot::Of(name, at)) {
+                    return Some(misfit);
                 }
             }
             None if schema.closed => {
-                return Some(format!("{what} has no field `{}`", in_short(name)));
+                return Some(Misfit {
+                    about: at.lacks_what_is_given(),
+                    message: format!("{at} has no field `{}`", in_short(name)),
+                });
             }
             None => {}
         }
@@ -135,10 +163,20 @@ pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, what: &str) -> Op
         .required
         .iter()
         .find(|name| fields.get_str(name).is_none());
-    missing.map(|name| format!("{what} needs the field `{name}`"))
+    missing.map(|name| Misfit {
+        about: Spot::Of(name, at).is(Why::Missing),
+        message: format!("{at} needs the field `{name}`"),
+    })
+}
+
+/// The failure of a use that leaves out a parameter that is needed.
+#[cold]
+pub(crate) fn needs(name: &str, param: &str) -> Box<Failure> {
+    let at = Spot::Named(name);
+    bad_arguments(format!("{at} needs `{param}`")).about(Spot::Of(param, &at).is(Why::Missing))
 }
 
 /// The failure of arguments that do not fit.
 pub(crate) fn bad_arguments(why: String) -> Box<Failure> {
-    Failure::new(FailureCode::BadArguments, why)
+    Failure::by_language(FailureCode::BadArguments, why)
 }

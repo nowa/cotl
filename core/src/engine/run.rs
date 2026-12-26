@@ -22,6 +22,7 @@ use std::mem::take;
 
 use super::code::{ENDS_B, ENDS_C, ENDS_D, Flow, Ins, K, NOTHING, Op, Program, Unit};
 use super::make::WHATS;
+use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::fits;
 use crate::form::Form;
@@ -209,7 +210,7 @@ struct Doing<'a> {
 /// It stands where a panic would: no file makes the engine end the program.
 #[cold]
 fn broken(what: &str) -> Box<Failure> {
-    Failure::new(
+    Failure::by_language(
         FailureCode::Other("engine".into()),
         format!("the engine met {what}"),
     )
@@ -239,11 +240,10 @@ fn past(op: Op, x: i64, y: i64, work: &mut Work) -> Box<Failure> {
 }
 
 #[cold]
-fn too_deep(deepest: u32) -> Box<Failure> {
-    Failure::new(
-        FailureCode::Limit,
-        format!("functions of the file stand more than {deepest} deep inside one another"),
-    )
+pub(super) fn too_deep(deepest: u32) -> Box<Failure> {
+    let message =
+        format!("functions of the file stand more than {deepest} deep inside one another");
+    Failure::of_limit("depth", u64::from(deepest), message)
 }
 
 #[cold]
@@ -826,7 +826,12 @@ impl Doing<'_> {
                     None => ops::index(base, key, self.zone, self.work)?,
                 }
             }
-            _ => ops::index(base, key, self.zone, self.work)?,
+            _ => match ops::index(base, key, self.zone, self.work) {
+                Ok(part) => part,
+                Err(failure) => {
+                    return Err(ops::part_not_there(failure, base, key, ins.c & K != 0));
+                }
+            },
         };
         self.v.put(ins.a, given);
         self.v.ended(ins);
@@ -1274,13 +1279,17 @@ impl Doing<'_> {
         let (name, params) = (&function.name, &function.params);
         let param = &params[of.param as usize];
         if ins.op == Op::Needs {
-            let why = format!("`{name}` needs `{}`", param.name.as_str());
-            return Err(fits::bad_arguments(why));
+            return Err(fits::needs(name, param.name.as_str()));
         }
         let value = self.v.get(ins.b);
         if let Some(schema) = &param.schema {
-            let what = format!("`{}` of `{name}`", param.name.as_str());
-            fits::held(schema, value, &what, self.work)?;
+            let of = Spot::Named(name);
+            fits::held(
+                schema,
+                value,
+                &Spot::Of(param.name.as_str(), &of),
+                self.work,
+            )?;
         }
         if ins.op == Op::FitsPlain {
             ints[ins.a as usize] = match value {
@@ -1491,7 +1500,7 @@ impl Doing<'_> {
     fn fails(&mut self, ins: &Ins) -> Box<Failure> {
         match ins.op {
             Op::FailWith => Failure::from_value(self.v.get(ins.b)),
-            Op::FailFirst => Failure::new(
+            Op::FailFirst => Failure::by_language(
                 FailureCode::NotThere,
                 "`first` found no such element in the list",
             ),
@@ -1506,7 +1515,7 @@ impl Doing<'_> {
                     .get(ins.d as usize)
                     .copied()
                     .unwrap_or("this");
-                Failure::new(
+                Failure::by_language(
                     FailureCode::Other("not_built".into()),
                     format!("{what} is not built yet"),
                 )

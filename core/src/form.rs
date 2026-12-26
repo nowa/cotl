@@ -407,8 +407,9 @@ pub(crate) struct Answered {
     pub(crate) kinds: crate::pack::Kinds,
     /// What it takes of the elements of a list, where its type says that.
     pub(crate) items: Option<crate::pack::Kinds>,
-    /// The parameter and its answer, as a message names them.
-    pub(crate) what: Box<str>,
+    /// The parameter, and the name of its answer.
+    pub(crate) param: Box<str>,
+    pub(crate) answer: Box<str>,
 }
 
 /// What a function of the file gives.
