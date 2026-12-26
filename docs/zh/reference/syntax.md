@@ -14,7 +14,7 @@ function  = "fn" word "(" [ param { "," param } ] ")" ( "=" body | block )
 kept      = "keep" word "=" value
 action    = "action" word "(" [ param { "," param } ] ")" block
 param     = word [ ":" type ] [ "=" value ]
-type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | text { "|" text }
+type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }
 rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )
 trigger   = name [ text | number | duration ]
 modifier  = "held" duration | "every" duration

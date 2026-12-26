@@ -429,7 +429,11 @@ fn may_open(kind: &ParamType) -> bool {
         | ParamType::Duration
         | ParamType::Time => false,
         ParamType::OneOf(texts) => texts.iter().any(|text| text.starts_with('-')),
-        ParamType::Text | ParamType::List | ParamType::Words | ParamType::Record => true,
+        ParamType::Any
+        | ParamType::Text
+        | ParamType::List
+        | ParamType::Words
+        | ParamType::Record => true,
     }
 }
 

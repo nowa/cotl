@@ -9,7 +9,8 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `len(x)` | 返回字符串的字符数、列表的元素个数或记录的字段个数。 |
 | `kind(x)` | 以字符串形式返回值的类型名称，如 `"text"`、`"list"` 等。 |
 | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
-| `split(t, sep?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）；`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。 |
+| `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
+| `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。 |
 | `replace(t, old, new)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。 |
 | `slice(x, from, to?)` | 截取字符串或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
 | `pad(t, width, left?)` | 在文本后面补空格，直到共有 `width` 个字符；`left` 为 `true` 时补在前面。文本已达到或超过该长度时原样返回。`pad(name, 20)` 用于排名称列，`pad(text(n), 6, left=true)` 用于排数字列。字符数的算法与 `len` 相同，因此终端中占两格的字符只算一个。`left` 只接受 `bool`：`pad(t, 3, "0")` 会被拒绝，并在 `hint` 中指出应写 `text(n, whole=3)`。 |

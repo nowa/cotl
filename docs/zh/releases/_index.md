@@ -7,6 +7,17 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.44
+
+2026 年 12 月 26 日。
+
+### 语言新增
+
+- **正则可以命名。** 在文件顶层写 `let word = re"[a-z]+"`，之后就可以写 `t matches word` 或 `re.find(t, word)`，在其他文件中则写作 `lib.word`。名称不是值，只能写在正则能出现的位置。
+- **新增形参类型 `any`，** 可用于函数和名称以 `_` 开头的私有动作，例如 `action _log(x: any)`。可以从文件外调用的动作仍须写明类型，不写时仍为 `text`。
+- **`split(t, sep?, max?)` 可以限定最多分成几段。** `split("a=b=c", "=", max=2)` 的结果是 `["a", "b=c"]`。`max` 计的是段数而不是切分次数，因此按 Python 的习惯写成 1 会报错，并附带改为 2 的改法。
+- **`strip_prefix(t, prefix)` 与 `strip_suffix(t, suffix)`** 去掉文本的前缀或后缀，只去一次；没有时原样返回。
+
 ## 0.1.0-alpha.43
 
 2026 年 12 月 26 日。

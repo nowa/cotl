@@ -46,6 +46,7 @@
     "bool"
     "list"
     "words"
+    "any"
     "record"
   ] @type.builtin)
 
@@ -136,12 +137,12 @@
   "starts"
   "ends"
   "matches"
-  "any"
   "all"
   "count"
   "first"
 ] @keyword.operator
 
+(search what: "any" @keyword.operator)
 (test compare: "in" @keyword.operator)
 
 ; Marks.

@@ -137,6 +137,8 @@ pub(crate) struct Param {
 /// The type that a parameter is written with.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Type {
+    /// Every value, `none` as well.
+    Any,
     Text,
     Int,
     Num,

@@ -184,10 +184,10 @@ fn describe_prints_the_language_and_its_functions() {
         "{all}"
     );
     // The line of the tool, one for each function, and the summary.
-    assert_eq!(all.lines().count(), 1 + 67 + 1);
+    assert_eq!(all.lines().count(), 1 + 69 + 1);
     assert_eq!(
         all.lines().last(),
-        Some(r#"{"kind": "summary", "functions": 67}"#)
+        Some(r#"{"kind": "summary", "functions": 69}"#)
     );
     // The version of the tool, by a word and by an option.
     for word in ["version", "--version", "-V"] {
@@ -196,7 +196,7 @@ fn describe_prints_the_language_and_its_functions() {
         assert_eq!(out(&said), format!("cotl {version}\n"), "{word}");
     }
     let one = out(&cotl(&["describe", "function", "split"]));
-    assert!(one.starts_with("split(t, sep?) gives"), "{one}");
+    assert!(one.starts_with("split(t, sep?, max?) gives"), "{one}");
     assert_eq!(
         cotl(&["describe", "function", "nothing"]).status.code(),
         Some(2)

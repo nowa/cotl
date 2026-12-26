@@ -100,7 +100,8 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
-lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
 pad(t, width, left?)
 slice(x, from, to?)
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
@@ -196,7 +197,7 @@ on EVENT [when VALUE] => VALUE
 
 `only` after a `use` holds the other file to the facts and the actions of the list. When what you take from it reaches another, `cotl check` says which, and where it stands: [Files](../reference/files.md#only).
 
-A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
+A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. A function and an action whose name begins with `_` may take `any`, which is every value. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
 
 ```cotl
 # Counts word frequencies in pure computation.

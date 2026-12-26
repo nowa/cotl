@@ -100,7 +100,8 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
-lower(t)  upper(t)  trim(t)  split(t, sep?)  join(list, sep?)  lines(t)  replace(t, old, new)
+lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
 pad(t, width, left?)
 slice(x, from, to?)
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
@@ -196,7 +197,7 @@ on EVENT [when VALUE] => VALUE
 
 `use` 之后的 `only` 限定经由被引用文件可以用到哪些事实与动作。取用的内容一旦触及列表之外的名称，`cotl check` 就会指出是哪一个、写在哪里，见[文件](../reference/files.md#only)。
 
-参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
+参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。函数和名称以 `_` 开头的私有动作还可以写 `any`，表示接受任意值。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
 
 ```cotl
 # 纯计算函数内部可使用局部变量与循环，对外无任何副作用。

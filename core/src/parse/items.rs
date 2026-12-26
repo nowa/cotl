@@ -398,7 +398,7 @@ impl Parser<'_> {
         Ok(params)
     }
 
-    /// `type = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | text { "|" text }`
+    /// `type = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }`
     fn kind(&mut self) -> Read<(Type, Span)> {
         let token = self.peek();
         if let Kind::Text(_) = token.kind {
@@ -417,6 +417,7 @@ impl Parser<'_> {
             return Ok((Type::OneOf(texts), token.span.to(self.last())));
         }
         let kind = match self.word_ahead(0) {
+            Some("any") => Type::Any,
             Some("text") => Type::Text,
             Some("int") => Type::Int,
             Some("num") => Type::Num,
@@ -438,7 +439,7 @@ impl Parser<'_> {
                     Some("array") => found.fix("list"),
                     Some("dict" | "map" | "object") => found.fix("record"),
                     _ => found.hint(
-                        "the types are text, int, num, duration, time, bool, list, words and record, and texts with `|` between them: \"a\" | \"b\"",
+                        "the types are text, int, num, duration, time, bool, list, words, record and any, and texts with `|` between them: \"a\" | \"b\"",
                     ),
                 };
                 return self.stop(found);

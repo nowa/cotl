@@ -17,6 +17,9 @@ use crate::tree::{
 /// The hint where the name of a function stands as a value.
 const NO_VALUE: &str = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
 
+/// Where a pattern stands, and the name of one.
+const PATTERN_STANDS: &str = "it stands on the right of `matches`, and as an argument of `re.find`, `re.all` and `re.replace`";
+
 /// The most bytes of a written value that a finding shows as it is written.
 const SHOWN: usize = 40;
 
@@ -59,8 +62,9 @@ impl<'a> Finder<'a> {
                 }
             }
             ValueKind::Pattern(_) => {
-                let message = "a pattern is no value: it stands on the right of `matches`, and as an argument of `re.find`, `re.all` and `re.replace`";
-                self.report(Found::syntax(value.span, message));
+                let message = format!("a pattern is no value: {PATTERN_STANDS}");
+                let hint = "`let NAME = re\"…\"` among the items of the file gives a pattern a name, which stands where the pattern may";
+                self.report(Found::syntax(value.span, message).hint(hint));
             }
             ValueKind::Name(name) => self.name(name, stream_here),
             ValueKind::Call { name, arguments } => {
@@ -143,9 +147,11 @@ impl<'a> Finder<'a> {
             } => {
                 self.compared_here = true;
                 self.value(left);
-                // A pattern is written where it is used, and is no value of its own.
+                // A pattern, written here or under a name, is no value of its own.
                 match (&right.kind, compare) {
                     (ValueKind::Pattern(text), Compare::Matches) => self.pattern(text, right.span),
+                    (ValueKind::Name(name), Compare::Matches)
+                        if self.pattern_named(name).is_some() => {}
                     _ => {
                         self.compared_here = true;
                         self.value(right);
@@ -177,6 +183,20 @@ impl<'a> Finder<'a> {
             Some(hint) => found.hint(hint),
             None => found,
         });
+    }
+
+    /// The pattern that a name stands for: one of a `let` of the file, or of a file that
+    /// it uses. A name of the steps or of the value comes first, as for every name.
+    pub(super) fn pattern_named(&self, name: &Name) -> Option<&'a str> {
+        let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        match (self.lookup(&words), words.as_slice()) {
+            (Lookup::Pattern(pattern), [_]) => Some(pattern),
+            (Lookup::Used, [file, given]) => {
+                let pattern = self.given_by(file)?.patterns.get(*given)?;
+                Some(pattern)
+            }
+            _ => None,
+        }
     }
 
     /// A value with the names that a `let` at its head gives.
@@ -351,7 +371,7 @@ impl<'a> Finder<'a> {
         let found = self.lookup(&words);
         let what = match &found {
             Lookup::Keep => Some("a kept value"),
-            Lookup::Let(_) => Some("a `let` of the file"),
+            Lookup::Let(_) | Lookup::Pattern(_) => Some("a `let` of the file"),
             Lookup::Used => Some("a name of another file"),
             Lookup::Fact { .. } => Some("a fact"),
             _ => None,
@@ -368,6 +388,7 @@ impl<'a> Finder<'a> {
             Lookup::Keep => self.binds(|| format!("the kept value `{}`", words[0])),
             Lookup::Used => self.used_name(name, &words),
             Lookup::Let(target) => self.reach(Unit::Let(target)),
+            Lookup::Pattern(_) => self.pattern_as_value(name.words[0].span, words[0]),
             Lookup::Fact {
                 fact,
                 name: fact_name,
@@ -524,6 +545,7 @@ impl<'a> Finder<'a> {
         let host = self.host;
         let locals = self.locals().map(|(name, _)| name);
         let of_file = self.lets.iter().chain(&self.keeps).copied();
+        let of_file = of_file.chain(self.patterns.keys().copied());
         // A family among the facts stands for its names: `var.file` for `vars.file`.
         let facts = host.facts().map(|fact| fact.name.as_str());
         let known: Vec<&str> = locals.chain(of_file).chain(facts).collect();
@@ -713,6 +735,13 @@ impl<'a> Finder<'a> {
         );
     }
 
+    /// The name of a pattern where a value stands.
+    fn pattern_as_value(&mut self, span: Span, name: &str) {
+        let message =
+            format!("`{name}` names a pattern, and a pattern is no value: {PATTERN_STANDS}");
+        self.report(Found::syntax(span, message));
+    }
+
     /// A name that a used file gives: `ver.limit`. The words after it are fields.
     fn used_name(&mut self, name: &'a Name, words: &[&str]) {
         // A file that was not read is not checked here.
@@ -729,6 +758,10 @@ impl<'a> Finder<'a> {
         }
         let file = words[0];
         let span = name.words[0].span.to(name.words[1].span);
+        if exports.patterns.contains_key(given) {
+            self.pattern_as_value(span, &format!("{file}.{given}"));
+            return;
+        }
         let found = if given.starts_with('_') {
             let message = format!(
                 "`{given}` is the own name of the file that `{file}` names, and is not taken from it"
@@ -743,6 +776,7 @@ impl<'a> Finder<'a> {
             let known: Vec<String> = exports
                 .lets
                 .iter()
+                .chain(exports.patterns.keys())
                 .map(|name| format!("{file}.{name}"))
                 .collect();
             let wanted = format!("{file}.{given}");

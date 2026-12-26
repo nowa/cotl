@@ -66,6 +66,8 @@ fn run_of(name: &str) -> Option<Run> {
         "lower" => Plain(texts::lower),
         "upper" => Plain(texts::upper),
         "trim" => Plain(texts::trim),
+        "strip_prefix" => Plain(texts::strip_prefix),
+        "strip_suffix" => Plain(texts::strip_suffix),
         "split" => Plain(texts::split),
         "join" => Plain(texts::join),
         "lines" => Plain(texts::lines),
@@ -362,10 +364,22 @@ pub static FUNCTIONS: &[Function] = &[
         "A text without the white space at its ends.",
     ),
     function(
+        "strip_prefix",
+        &[needs("t", TEXT), needs("prefix", TEXT)],
+        "text",
+        "A text without `prefix` at its start, once. A text that does not start with it is given as it is.",
+    ),
+    function(
+        "strip_suffix",
+        &[needs("t", TEXT), needs("suffix", TEXT)],
+        "text",
+        "A text without `suffix` at its end, once. A text that does not end with it is given as it is.",
+    ),
+    function(
         "split",
-        &[needs("t", TEXT), may("sep", TEXT)],
+        &[needs("t", TEXT), may("sep", TEXT), may("max", INT)],
         "list",
-        "The parts of a text between `sep`, or between runs of white space. With an empty `sep`, its characters.",
+        "The parts of a text between `sep`, or between runs of white space. With an empty `sep`, its characters. With `max`, from 2, no more than so many parts: the last one is the rest of the text.",
     ),
     function(
         "join",
@@ -754,6 +768,11 @@ pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
     }
 }
 
+/// The least `max` of `split`, and what is said of one below it. Python counts the cuts
+/// where this counts the parts, so its 1 is a 2 here, and would give the whole text.
+pub(crate) const LEAST_PARTS: i64 = 2;
+pub(crate) const FEW_PARTS: &str = "`max` counts the parts and not the cuts, so it is from 2";
+
 /// Whether a function takes one list, where other languages write the values of it one
 /// after the other: the second argument here is a `by`.
 pub(crate) fn takes_one_list(function: &str) -> bool {
@@ -920,7 +939,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 67);
+        assert_eq!(FUNCTIONS.len(), 69);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

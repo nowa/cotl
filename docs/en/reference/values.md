@@ -15,7 +15,7 @@ description: "The kinds of value, every operator, how names are found, and the c
 | `list` | `[1, 2]` | |
 | `record` | `{name: "a", (key): 2}` | Fields with names, in the order in which they were written. A key in round brackets is computed, and must be a text. |
 
-A pattern is not a value. It stands only on the right of `matches` and as an argument of a function `re.*`, written there as it is, so every pattern of a file is known when the file is read.
+A pattern is not a value. It stands only on the right of `matches` and as an argument of a function `re.*`, so every pattern of a file is known when the file is read. A `let` of the file may give a pattern a name, `let word = re"[a-z]+"`. The name stands where the pattern may, and in a file that uses this one it is `lib.word`. It is no value either: anywhere else it is `syntax`, and a `let` among the steps or at the head of a value names no pattern.
 
 | Written | Gives | Fails when |
 |---|---|---|
@@ -56,6 +56,7 @@ A pattern is not a value. It stands only on the right of `matches` and as an arg
 ## Types of parameters
 
 - **A type of a parameter** takes the kind of its name and no other, but for `num`, which takes an `int` too. A duration is no `num` and a time is no `text`, though JSON writes them as a number and as a text. An action whose parameter has a duration after `=` and no type has a text there, `limit = 5m`, and that is an error with the `hint` to write `limit: duration = 5m`.
+- **`any`,** as the type of a parameter, takes every value, `none` as well. It is for a function, where it says what a parameter without a type takes, and for an action whose name begins with `_`. For any other action it is `syntax`: such an action is called from outside the file, as from a command line, whose word `3` may be meant as a text or as an int, and only a type says which.
 - **`words`,** as the type of a parameter, is a list whose elements are all texts, as `shell.words` gives one and as a command is written. A list with any other element is `bad_arguments`, when the file is read where the elements are known, and else at the use. In every other way it is a list: `args: words = []` may be left out, `args: words` may not, and an empty list is one of texts. What a command line gives it is the host's to say, as [`cotl run`](run.md#the-command-line) does.
 
 ## Patterns
