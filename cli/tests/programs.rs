@@ -1101,6 +1101,66 @@ fn the_sources_of_a_use_are_records() {
     );
 }
 
+/// A file whose list would pass a bound has none, and no part of one: an error stands in
+/// its place. The lists of the other files are printed, and the file itself is checked
+/// and run as any other.
+#[test]
+fn a_list_past_its_bound_is_an_error_and_no_part_of_a_list() {
+    let scratch = Scratch::new("bound");
+    let given = |many: u32| -> String {
+        let one = |at| format!("action a{at}() {{ _all }}\n");
+        (0..many).map(one).collect()
+    };
+    let uses = "proc.run [\"true\"]\n".repeat(300);
+    scratch.write(
+        "uses.cotl",
+        &format!("{}action _all() {{\n{uses}}}\n", given(300)),
+    );
+    // Few uses, with a long argument that is written.
+    let long = "x".repeat(400_000);
+    let one = format!("action _all() {{ proc.run [\"echo\", \"{long}\"] }}\n");
+    scratch.write("written.cotl", &(given(200) + &one));
+    // Few uses, with a long source: each line below them names it.
+    let named = "proc.run [\"echo\", x]\n".repeat(200);
+    let named = format!("action a0() {{\nlet x = env(\"{long}\")\n{named}}}\n");
+    scratch.write("named.cotl", &named);
+    scratch.write("short.cotl", "action a0() { proc.run [\"true\"] }\n");
+    let short = "short.cotl:1: starts: proc.run [\"true\"]; in a0; at most 1\n";
+    for (file, bound) in [
+        ("uses.cotl", "65,536 uses"),
+        ("written.cotl", "64 MiB"),
+        ("named.cotl", "64 MiB"),
+    ] {
+        let (status, list, told) = scratch.told(&["effects", file, "short.cotl"]);
+        let says = format!(
+            ": error limit: the list of what this file may use passes {bound} with this action, \
+             so the file has no list"
+        );
+        let lines: Vec<&str> = list.lines().collect();
+        assert_eq!((status, lines.len(), &*told), (2, 3, ""), "{file}");
+        assert!(
+            lines[0].starts_with(file) && lines[0].ends_with(&says),
+            "{}",
+            lines[0]
+        );
+        assert!(list.ends_with(short), "{file}");
+        let (status, list, _) = scratch.told(&["effects", "--json", file, "short.cotl"]);
+        let lines: Vec<&str> = list.lines().collect();
+        assert_eq!((status, lines.len()), (2, 4), "{file}");
+        assert!(
+            lines[0].starts_with(r#"{"kind": "finding""#),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[0].contains(r#""code": "limit""#), "{}", lines[0]);
+        assert_eq!(
+            lines[3],
+            r#"{"kind": "summary", "files": 2, "effects": 1, "errors": 1}"#
+        );
+        assert_eq!(scratch.told(&["check", file]).0, 0, "{file}");
+    }
+}
+
 /// The script of the RFC on `cotl run`, with the list that the two RFCs show of it.
 #[test]
 fn the_rfcs_show_what_the_tool_lists() {

@@ -28,8 +28,8 @@ use args::{Failed, Word, Words};
 
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
-    Limits, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace, Source,
-    Value, Work,
+    Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace,
+    Source, Value, Work,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -117,7 +117,9 @@ written, so a file that cannot be read leaves the others as they are.",
 of an action or a fact that has an effect: what it may start, write, remove and read,
 with the arguments that are written, and the most times of the use where the text says
 it. The lines below a use name its sources: what each argument is computed from, after
-`from`, and what decides, after `by`, which value it has or whether the use is made.",
+`from`, and what decides, after `by`, which value it has or whether the use is made.
+A list is printed whole or not at all: a file whose list would pass 65,536 uses or
+64 MiB has an error in its place.",
     ),
     (
         "try",
@@ -1129,10 +1131,19 @@ impl Printed {
     }
 
     fn line(&mut self, line: &str) {
+        self.write(format_args!("{line}\n"));
+    }
+
+    /// Several lines, each with its end.
+    fn lines(&mut self, lines: &str) {
+        self.write(format_args!("{lines}"));
+    }
+
+    fn write(&mut self, what: std::fmt::Arguments<'_>) {
         if self.ended.is_some() {
             return;
         }
-        if let Err(error) = writeln!(self.out, "{line}") {
+        if let Err(error) = self.out.write_fmt(what) {
             // A reader that has gone away ends the output, and nothing is wrong with
             // that. Anything else is said, on the standard error also where the lines
             // are JSON: the standard output is what cannot be written.
@@ -1464,7 +1475,7 @@ fn use_as_json(listed: &ListedUse) -> String {
     // What the text says of those, where it says something.
     if !effect.shapes.is_empty() {
         let mut shape = Record::default();
-        for (name, of) in &effect.shapes {
+        for (name, of) in effect.shapes.iter() {
             shape.set(name.as_str().into(), of.as_value());
         }
         field("shape", &as_json(&Value::Record(shape)));
@@ -1507,6 +1518,65 @@ fn use_as_text(listed: &ListedUse, host: &Host) -> String {
     )
 }
 
+/// The list of one file as it is written, with how many uses it has.
+#[derive(Default)]
+struct ListOfFile {
+    lines: String,
+    uses: usize,
+}
+
+impl ListOfFile {
+    /// Adds a line, where the list is no longer than a list may be with it.
+    fn line(&mut self, line: &str) -> Option<()> {
+        let fits = self.lines.len() + line.len() < cotl_core::LIST_WRITTEN;
+        fits.then(|| {
+            self.lines.push_str(line);
+            self.lines.push('\n');
+        })
+    }
+
+    /// Adds what an action or a rule has in the list.
+    fn add(&mut self, action: &Listed, file: &str, host: &Host, json: bool) -> Option<()> {
+        for listed in &action.uses {
+            if json {
+                self.line(&use_as_json(listed))?;
+            } else {
+                self.line(&use_as_text(listed, host))?;
+                for line in listed.lines() {
+                    self.line(&format!("  {line}"))?;
+                }
+            }
+        }
+        if json && !action.uses.is_empty() && !action.fails.is_empty() {
+            self.line(&format!(
+                "{{\"kind\": \"fails\", \"file\": {}, \"line\": {}, \"in\": {}, \"from\": {}}}",
+                text_as_json(file),
+                action.line,
+                text_as_json(&action.within),
+                as_json(&Source::all_as_value(&action.fails)),
+            ))?;
+        }
+        self.uses += action.uses.len();
+        Some(())
+    }
+}
+
+/// The list of a file as it is written, whole: nothing of it is printed before it is
+/// known to be no longer than a list may be. A longer one is an error of that file.
+fn list_as_lines(
+    all: &[Listed],
+    file: &str,
+    host: &Host,
+    json: bool,
+) -> Result<ListOfFile, Box<Finding>> {
+    let mut list = ListOfFile::default();
+    for action in all {
+        list.add(action, file, host, json)
+            .ok_or_else(|| action.passes())?;
+    }
+    Ok(list)
+}
+
 /// `cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`: lists
 /// each use of a name that has an effect with what it comes from, and uses nothing.
 fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
@@ -1546,26 +1616,15 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
                 continue;
             }
         };
-        for action in loaded.listed(&host, file) {
-            listed += action.uses.len();
-            for listed in &action.uses {
-                if json {
-                    out.line(&use_as_json(listed));
-                } else {
-                    out.line(&use_as_text(listed, &host));
-                    for line in listed.lines() {
-                        out.line(&format!("  {line}"));
-                    }
-                }
+        let list = loaded.listed(&host, file);
+        match list.and_then(|all| list_as_lines(&all, file, &host, json)) {
+            Ok(list) => {
+                listed += list.uses;
+                out.lines(&list.lines);
             }
-            if json && !action.uses.is_empty() && !action.fails.is_empty() {
-                out.line(&format!(
-                    "{{\"kind\": \"fails\", \"file\": {}, \"line\": {}, \"in\": {}, \"from\": {}}}",
-                    text_as_json(file),
-                    action.line,
-                    text_as_json(&action.within),
-                    as_json(&Source::all_as_value(&action.fails)),
-                ));
+            Err(finding) => {
+                errors += list_errors(&mut out, file, std::slice::from_ref(&*finding), json);
+                status = USE;
             }
         }
     }

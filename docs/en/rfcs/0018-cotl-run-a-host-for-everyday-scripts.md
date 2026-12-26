@@ -14,7 +14,7 @@ affects:
 
 ## Motivation
 
-A script that a person keeps beside their work is the logic that RFC 0017 is about: a few programs started in order, a choice, another try, a clean-up. It is written in a shell, which reads a whole language at each line and finds a misspelt word when it reaches it, or in a general language, which says nothing ahead of what it will start. cotl was measured on such scripts before this RFC was written.
+A script that a person keeps beside their work is the logic that RFC 0017 is about: a few programs started in order, a choice, another try, a clean-up. It is written in a shell, which reads a whole language at each line and finds a misspelt word when it reaches it, or in a general language, which gives no list ahead of what a script may start. cotl was measured on such scripts before this RFC was written.
 
 - **Scripts can be written in cotl, and what they lack is the host's.** Forty scripts were written again in cotl by agents that had one page of the language and one page of a stand-in host: thirty public shell scripts, Python scripts and justfiles, and ten of this repository. All forty programs were read by a checker of the grammar after one round. By the agents' notes 17 do all that their unit does and 23 a part ([Everyday scripts written in cotl](https://nowa.im/cotty/evidence/2026-11-everyday-scripts-written-in-cotl/)).
 - **The first thing left out is the terminal.** The stand-in host collected what a started program wrote and gave it at the end. Fourteen units lost the output that is seen while a program runs, and four the order of its two streams. 28 of the 40 programs print a program's output in a step after it, and 17 wrote an action of their own for that.

@@ -45,7 +45,7 @@ fn uses(source: &str, lib: &'static str) -> Vec<String> {
     let host = host();
     let loaded = load("a.cotl", source, &host, &mut Lib(lib))
         .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
-    let effects = loaded.effects(&host);
+    let effects = loaded.effects(&host).expect("a list");
     effects.iter().map(|effect| host.use_of(effect)).collect()
 }
 
@@ -159,7 +159,7 @@ fn a_shape_is_a_value_that_says_what_it_is() {
     let source =
         "action main(x: text, xs: list) {\n  act [\"a\", f\"{x}/b\"] + xs more={c: x, d: 1}\n}\n";
     let loaded = load("a.cotl", source, &host, &mut Lib("")).expect("a file");
-    let effects = loaded.effects(&host);
+    let effects = loaded.effects(&host).expect("a list");
     let written = |shape: &Shape| {
         let mut out = String::new();
         cotl_core::ops::write(&shape.as_value(), &mut out);
@@ -444,7 +444,7 @@ fn what_is_said_of_an_argument_holds_in_every_run() {
         let Ok(loaded) = load("a.cotl", &source, &host, &mut Lib("")) else {
             continue;
         };
-        let effects = loaded.effects(&host);
+        let effects = loaded.effects(&host).expect("a list");
         let of = |line: u32| -> &Effect {
             let found = effects
                 .iter()

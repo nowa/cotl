@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.39
+
+26 December 2026.
+
+### Mended
+
+- **The list of `cotl effects` has a bound.** It has each use once for each action that reaches it, so a file of 68 KB could ask for 2.7 million uses, and a program that asked for the list held them all. The list of one file now has 65,536 uses and 64 MiB at most. A file that asks for more has no list, and never a part of one: an error with the code `limit` stands in its place, and the status is 2. The file itself runs as before. [Limits](../reference/limits.md) has the rule. In Rust, `Loaded::effects` and `Loaded::listed` give a `Result`, and the playground says that the file has no list.
+
 ## 0.1.0-alpha.37
 
 26 December 2026.

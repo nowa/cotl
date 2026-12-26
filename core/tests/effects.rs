@@ -38,7 +38,7 @@ fn listed(source: &str, lib: &str, name: &str) -> usize {
     let host = host();
     let loaded = load("a.cotl", source, &host, &mut Lib(lib.to_owned()))
         .unwrap_or_else(|findings| panic!("{source}\n{lib}\n{findings:#?}"));
-    let effects = loaded.effects(&host);
+    let effects = loaded.effects(&host).expect("a list");
     let pieces = loaded.pieces(&host);
     let of = |effect: &&cotl_core::Effect| effect.name == name;
     let count = effects.iter().filter(of).count();

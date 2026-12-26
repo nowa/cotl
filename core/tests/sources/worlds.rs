@@ -346,7 +346,7 @@ impl<'a> Held<'a> {
         let mut fails = Named::default();
         for Listed {
             uses, fails: may, ..
-        } in loaded.listed(host, FILES[0])
+        } in loaded.listed(host, FILES[0]).expect("a list")
         {
             of.named(&may, &mut fails);
             for listed in uses {

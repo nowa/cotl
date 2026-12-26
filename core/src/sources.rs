@@ -29,7 +29,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use crate::effects::{self, Effect, Group, Reach, Root};
+use crate::effects::{self, Effect, Group, Head, Reach, Root};
+use crate::finding::Finding;
 use crate::form::Form;
 use crate::host::Host;
 use crate::ops;
@@ -276,7 +277,7 @@ impl ListedUse {
 #[derive(Clone, Debug)]
 pub struct Listed {
     /// The name of the action, or the head of the rule on one line.
-    pub within: String,
+    pub within: Rc<str>,
     /// The line at which it stands in the file.
     pub line: u32,
     /// Its uses with an effect, in the order of the text.
@@ -284,6 +285,17 @@ pub struct Listed {
     /// What decides whether a run of it ends with a failure, and what the message of
     /// that failure is computed from.
     pub fails: Vec<Source>,
+    /// Where it begins.
+    head: Head,
+}
+
+impl Listed {
+    /// What the file has in the place of its list, where the list passes
+    /// [`LIST_WRITTEN`](effects::LIST_WRITTEN) with what is listed here.
+    #[must_use]
+    pub fn passes(&self) -> Box<Finding> {
+        self.head.passes("64 MiB")
+    }
 }
 
 /// What is known of the uses of one root.
@@ -301,11 +313,12 @@ fn line_of(form: &Form, start: u32) -> u32 {
 }
 
 /// The list of the last of the files, which it shows under this name.
-pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Vec<Listed> {
+pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Result<Vec<Listed>, Box<Finding>> {
     let own = forms.len() as u32 - 1;
     let form = &forms[own as usize];
     let names = Names::new(forms);
     let reach = effects::reach(forms, host, &names);
+    let all = effects::of(form, &reach)?;
     let values: usize = forms.iter().map(|form| form.nodes.len()).sum();
     let mut table = Table::new(forms, WORK + WORK_OF_A_VALUE * values as u64);
     let mut keeps = Keeps::new();
@@ -320,11 +333,9 @@ pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Vec<Listed> {
     }
     let shown: Rc<str> = shown.into();
     let teller = Teller::new(&table, host, &names, &keeps, own, shown.clone());
-    let listed = effects::of(&reach)
-        .into_iter()
-        .zip(&reach.roots)
-        .zip(traced);
+    let listed = all.into_iter().zip(&reach.roots).zip(traced);
     let listed = listed.map(|((uses, root), traced)| {
+        let head = Head::new(form, root);
         let uses = uses.into_iter().map(|mut effect| {
             let file = teller.shown_name(effect.place.0);
             let asked = match traced.asked.get(&effect.place) {
@@ -335,18 +346,25 @@ pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Vec<Listed> {
             let (args, by) = teller.used(&effect, asked, &file);
             effect.file = file;
             let at = effect.place.1;
-            ListedUse {
+            let listed = ListedUse {
                 effect,
                 at,
                 args,
                 by,
-            }
+            };
+            teller.fits().then_some(listed)
         });
-        Listed {
-            within: root.name.to_owned(),
-            line: line_of(form, root.start),
-            uses: uses.collect(),
+        let listed = Listed {
+            within: root.name.into(),
+            line: head.start.line,
+            uses: uses.collect::<Option<_>>().unwrap_or_default(),
             fails: teller.tell(&teller.all(&traced.fails), &shown),
+            head,
+        };
+        if teller.fits() {
+            Ok(listed)
+        } else {
+            Err(listed.passes())
         }
     });
     listed.collect()
@@ -456,6 +474,9 @@ struct Teller<'t, 'a> {
     kept_alike: HashSet<&'a str>,
     /// How many sources may still be named.
     left: Cell<usize>,
+    /// How many bytes their words may still have, and `None` once they had more. A fact
+    /// that is written with a long argument has its words at each use that it reaches.
+    words: Cell<Option<usize>>,
 }
 
 impl<'t, 'a> Teller<'t, 'a> {
@@ -478,6 +499,7 @@ impl<'t, 'a> Teller<'t, 'a> {
             alike: HashSet::default(),
             kept_alike: HashSet::default(),
             left: Cell::new(TOLD),
+            words: Cell::new(Some(effects::LIST_WRITTEN)),
         };
         let mut once = HashSet::default();
         for base in table.bases() {
@@ -505,6 +527,11 @@ impl<'t, 'a> Teller<'t, 'a> {
             }
         }
         teller
+    }
+
+    /// Whether the words of all that was named so far are no longer than a list.
+    fn fits(&self) -> bool {
+        self.words.get().is_some()
     }
 
     /// The use of a fact as a file writes it.
@@ -626,9 +653,17 @@ impl<'t, 'a> Teller<'t, 'a> {
             }];
         };
         self.left.set(left);
-        all.into_iter()
+        if !self.fits() {
+            return Vec::new();
+        }
+        let all: Vec<Source> = all
+            .into_iter()
             .map(|atom| self.source(atom, file))
-            .collect()
+            .collect();
+        let words = Source::all_said(&all).len();
+        self.words
+            .set(self.words.get().and_then(|left| left.checked_sub(words)));
+        all
     }
 
     /// A source, as a list writes it below a use that stands in that file.

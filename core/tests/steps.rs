@@ -3741,7 +3741,7 @@ fn what_stands_in_the_else_of_a_step_is_gone_through_whatever_its_action_is() {
     let loaded = load("main.cotl", source, &host, &mut NoFiles)
         .unwrap_or_else(|findings| panic!("{findings:#?}"));
     // `say` has no effect, and what its `else` does is listed all the same.
-    let effects = loaded.effects(&host);
+    let effects = loaded.effects(&host).expect("a list");
     let listed: Vec<String> = effects
         .iter()
         .map(|effect| format!("{}@{} in {}", effect.name, effect.line, effect.within))

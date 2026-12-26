@@ -273,7 +273,7 @@ fn said(source: &str, lib: &str) -> Vec<String> {
     };
     let host = worlds::host();
     let loaded = worlds::loaded(&program, &host).expect(source);
-    let listed = loaded.listed(&host, "a.cotl");
+    let listed = loaded.listed(&host, "a.cotl").expect("a list");
     let uses = listed.iter().flat_map(|action| &action.uses);
     let uses = uses.map(|listed| {
         let lines: Vec<String> = listed.lines().collect();
@@ -523,7 +523,7 @@ fn what_may_make_a_run_fail_is_said_of_the_action() {
     };
     let host = worlds::host();
     let loaded = worlds::loaded(&program, &host).expect("a file");
-    let listed = loaded.listed(&host, "a.cotl");
+    let listed = loaded.listed(&host, "a.cotl").expect("a list");
     let fails: Vec<&str> = listed[0].fails.iter().map(|of| &*of.said).collect();
     assert_eq!(
         fails,
@@ -587,11 +587,33 @@ fn a_long_chain_is_gone_along() {
         let start: String = value.chars().take(40).collect();
         let program = of(format!("({value})"));
         let loaded = worlds::loaded(&program, &host).expect(&start);
-        let listed = loaded.listed(&host, "a.cotl");
+        let listed = loaded.listed(&host, "a.cotl").expect("a list");
         let last = listed[0].uses.last().expect("the use");
         let from: Vec<&str> = last.args[0].from.iter().map(|of| &*of.said).collect();
         assert_eq!(from[0], expected, "{start}");
     }
+}
+
+/// A fact that is written with a long argument has its words at each use that it reaches.
+/// A host has the list in its own memory, so what is longer than a list may be is found
+/// while the sources are named, and not when they are written.
+#[test]
+fn long_words_at_many_uses_are_no_list() {
+    let long = "x".repeat(400_000);
+    let of = |uses: usize| {
+        let act = "act a id=1\n".repeat(uses);
+        let source = format!("action main() {{\nlet a = look(1, \"{long}\")\n{act}}}\n");
+        let program = flows::Program {
+            source,
+            ..flows::Program::default()
+        };
+        let host = worlds::host();
+        let loaded = worlds::loaded(&program, &host).expect("a file");
+        loaded.listed(&host, "a.cotl").map(|all| all[0].uses.len())
+    };
+    assert_eq!(of(100), Ok(101));
+    let found = of(200).expect_err("no list");
+    assert_eq!((found.code.as_str(), found.start.line), ("limit", 1));
 }
 
 /// A bound on the work that a file may ask for: past it every use is of anything.
@@ -605,7 +627,7 @@ fn a_file_that_is_written_to_be_slow_is_not() {
         };
         let loaded = worlds::loaded(&program, &host).expect(name);
         let begins = std::time::Instant::now();
-        let listed = loaded.listed(&host, "a.cotl");
+        let listed = loaded.listed(&host, "a.cotl").expect("a list");
         let took = begins.elapsed();
         let uses: usize = listed.iter().map(|action| action.uses.len()).sum();
         println!("{name}: {uses} uses in {took:?}");

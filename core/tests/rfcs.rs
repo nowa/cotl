@@ -419,7 +419,7 @@ fn a_host_is_asked_for_a_name_of_a_family_as_the_file_writes_it() {
     .expect("the host");
     let source = "action look() {\n  return note.side(\"a\") + var.file\n}\n";
     let loaded = load("family.cotl", source, &host, &mut NoFiles).expect("the file");
-    let effects = loaded.effects(&host);
+    let effects = loaded.effects(&host).expect("a list");
     let told: Vec<(&str, &[String])> = effects
         .iter()
         .map(|effect| (&*effect.name, &*effect.effect))

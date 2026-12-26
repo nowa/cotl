@@ -28,7 +28,7 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`.
 2. Make a `Host` of them, and read a file with `cotl_core::load`.
-3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`.
+3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`. A file whose list would pass its [bound](../reference/limits.md) has none: both give a finding in its place, and a host that shows the list before a run shows that.
 
 The playground of this site is such a program, built for WebAssembly. The Rust interface may change with each release of `0.x`, so name one commit in your manifest.
 

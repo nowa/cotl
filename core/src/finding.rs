@@ -91,6 +91,9 @@ pub enum Code {
     UnfitHead,
     /// A written command for a shell, with `-c` and then a text with values in it.
     ShellPlaceholder,
+    /// The list of what the file may use would be longer than a list may be. The file
+    /// itself has no error.
+    Limit,
 }
 
 impl Code {
@@ -120,6 +123,7 @@ impl Code {
             Self::EventField => "event_field",
             Self::UnfitHead => "unfit_head",
             Self::ShellPlaceholder => "shell_placeholder",
+            Self::Limit => "limit",
         }
     }
 }

@@ -192,6 +192,8 @@ deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", 
 
 **超大共享复合值的输出保护：** 命令行工具格式化打印单次调用或单个返回值的输出上限为 64 MiB。若某个复合值在内部通过多处引用共享同一子结构（构成有向无环图），展开为字面文本后的总长度等于所有分支展开之和，极端情况下可能远超物理内存；`cotl try` 遇到此类超限结果时会在标准错误流打印拒写说明，并以退出码 `2` 终止。
 
+**清单的上限：** 单个文件的清单最多列出 65,536 处调用，写出后最多 64 MiB；同一处调用列在几个动作或规则之下，就计几次。超出任一上限的文件没有清单，在原位置输出错误码为 `limit` 的诊断项，位置指向使清单超限的动作或规则，退出码为 `2`。清单绝不截断，因为只列一部分会让人误以为其余的调用不存在。文件本身仍可照常检查和运行。
+
 ### `--json` 的输出
 
 传入 `--json` 时，每行输出一个以 `kind` 区分类型的 JSON 对象：
@@ -210,7 +212,7 @@ deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", 
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（因含错误而没有列表的文件的错误数）；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数）；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ## 退出状态码

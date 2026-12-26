@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.39
+
+2026 年 12 月 26 日。
+
+### 修复
+
+- **`cotl effects` 的清单有了上限。** 清单把每处调用在每个能到达它的动作下各列一次，因此一份 68 KB 的文件就可能列出 270 万处调用，请求清单的程序要把它们全部留在内存里。现在单个文件的清单最多列出 65,536 处调用，写出后最多 64 MiB。超出的文件没有清单，也不会得到截断的清单：原位置输出错误码为 `limit` 的诊断项，退出码为 2。文件本身照常运行。规则见[资源与执行上限](../reference/limits.md)。在 Rust 接口中，`Loaded::effects` 与 `Loaded::listed` 改为返回 `Result`；Playground 会说明该文件没有清单。
+
 ## 0.1.0-alpha.37
 
 2026 年 12 月 26 日。

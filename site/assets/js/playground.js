@@ -905,6 +905,18 @@ action main(tag = "v0.1.0") {
         );
         return;
       }
+      if (report.no_list) {
+        const why = report.no_list;
+        panelBody.appendChild(
+          el("div", {
+            className: "ide-empty-state",
+            text: isZh
+              ? `这份文件没有副作用清单：清单在第 ${why.line} 行的动作或规则处超出上限，而截断的清单会漏掉其余内容。文件本身仍可运行。`
+              : `This file has no effect manifest: it passes its limit at line ${why.line}, and a part of it would hide the rest. The file itself still runs.`,
+          }),
+        );
+        return;
+      }
       if ((report.effects || []).length === 0) {
         panelBody.appendChild(
           el(
@@ -995,7 +1007,9 @@ action main(tag = "v0.1.0") {
       cntProblems.textContent = String(totalProbs);
       cntProblems.classList.toggle("has-err", report.stats.errors > 0);
     }
-    if (cntEffects) cntEffects.textContent = String(report.stats.effects);
+    if (cntEffects) {
+      cntEffects.textContent = report.no_list ? "–" : String(report.stats.effects);
+    }
 
     if (btnFixAll) {
       btnFixAll.hidden = !(report.stats.fixable > 0 && report.fixed);

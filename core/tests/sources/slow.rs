@@ -103,7 +103,8 @@ pub(crate) fn files(length: usize) -> Vec<(&'static str, String)> {
             text + "}\n"
         }),
         ("many uses that many actions reach", {
-            let count = length.min(1 << 14) / 40;
+            // As many as a list may have.
+            let count = 256;
             let mut text = String::new();
             for at in 0..count {
                 let _ = writeln!(text, "action a{at}(p) {{ _all p }}");
