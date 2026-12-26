@@ -7,6 +7,21 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.54
+
+26 December 2026.
+
+### Changed
+
+- **`cotl serve` is made with `cotl-rules`.** A rule means the same there and in a program that has the crate built in, since one code sets it off.
+- **The time that the machine slept counts for every wait.** An `every 1h` on a laptop came late by the time that its lid was closed. What was due several times meanwhile comes once.
+- **What a source says is taken in the order in which it was said.** Where the end of a call and an event that sets the rule off again came together, the run was ended before it was told that its call was done. It goes on first now.
+- **The folder of `--state` has a new form,** `cotl state 1`. A folder of the form before is read, and is written on in the new one. An older `cotl serve` then refuses it, and changes nothing there.
+
+### Mended
+
+- **A run that failed while it was being ended is told of.** Where a deferred step failed in a run that was ended, by `restart` or as the host ended, the standard error said nothing.
+
 ## 0.1.0-alpha.53
 
 26 December 2026.

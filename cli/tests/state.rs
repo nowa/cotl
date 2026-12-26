@@ -114,7 +114,7 @@ fn what_is_kept_is_there_when_the_host_starts_again() {
     assert!(names.iter().any(|name| name.ends_with(".state")));
     assert_eq!(
         std::fs::read_to_string(Path::new(&state).join("cotl-state")).expect("there"),
-        "cotl state 0\n"
+        "cotl state 1\n"
     );
     // A second host goes on from there, with each value of the kind that it was.
     let ended = ticked(&state, &[&file], &second);

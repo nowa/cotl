@@ -341,16 +341,36 @@ pub(crate) fn stop_is_set() -> bool {
 
 /// Milliseconds of a clock that only goes on.
 fn now() -> u64 {
-    // SAFETY: zeroes are a time, and `clock_gettime` fills the room that it is
-    // given. It is one of the functions that a handler may call.
-    let time = unsafe {
-        let mut time: libc::timespec = std::mem::zeroed();
-        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time);
-        time
-    };
+    let time = read_clock(libc::CLOCK_MONOTONIC);
     (time.tv_sec as u64)
         .saturating_mul(1000)
         .saturating_add(time.tv_nsec as u64 / 1_000_000)
+}
+
+/// The clock of the system that only goes on, and that counts the time which the machine
+/// slept as well.
+#[cfg(target_os = "linux")]
+const PASSED: libc::clockid_t = libc::CLOCK_BOOTTIME;
+#[cfg(not(target_os = "linux"))]
+const PASSED: libc::clockid_t = libc::CLOCK_MONOTONIC;
+
+/// The microseconds that have passed since some moment, with those that the machine
+/// slept.
+pub(crate) fn passed() -> i64 {
+    let time = read_clock(PASSED);
+    time.tv_sec
+        .saturating_mul(1_000_000)
+        .saturating_add(time.tv_nsec / 1000)
+}
+
+fn read_clock(clock: libc::clockid_t) -> libc::timespec {
+    // SAFETY: zeroes are a time, and `clock_gettime` fills the room that it is
+    // given. It is one of the functions that a handler may call.
+    unsafe {
+        let mut time: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(clock, &mut time);
+        time
+    }
 }
 
 /// The signals of a thread of the host, as something to wait on. A thread has one
@@ -635,42 +655,6 @@ impl Drop for Signals {
     }
 }
 
-/// The next moment after `after` at which the clock of the wall shows an hour and a
-/// minute, in the zone of the system: both moments in seconds from the start of 1970
-/// in UTC. On a day whose clock passes over that time, it is the moment that the
-/// system puts in its place.
-pub(crate) fn next_at(hour: u32, minute: u32, after: i64) -> Option<i64> {
-    let moment = libc::time_t::try_from(after).ok()?;
-    // SAFETY: a `tm` of zeroes is one that the two calls may write: it holds numbers
-    // and a pointer that neither reads.
-    let mut now: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: `localtime_r` reads the one number and fills the `tm` that it is given.
-    if unsafe { libc::localtime_r(&moment, &mut now) }.is_null() {
-        return None;
-    }
-    // Today, tomorrow, and the day after where tomorrow has no such time.
-    for day in 0..3 {
-        let mut at = now;
-        at.tm_mday += day;
-        at.tm_hour = hour as libc::c_int;
-        at.tm_min = minute as libc::c_int;
-        at.tm_sec = 0;
-        // The system says whether the time of summer holds then.
-        at.tm_isdst = -1;
-        // SAFETY: `mktime` reads the `tm` and puts its numbers in their ranges.
-        let made = unsafe { libc::mktime(&mut at) };
-        #[allow(
-            clippy::useless_conversion,
-            reason = "what the system counts a time in is narrower on some systems, and is an `i64` on others"
-        )]
-        let made = i64::from(made);
-        if made != -1 && made > after {
-            return Some(made);
-        }
-    }
-    None
-}
-
 /// The seconds that the clocks of the system's zone are ahead of UTC at a moment,
 /// which is given in seconds from the start of 1970 in UTC. Nothing where the system
 /// cannot say.
@@ -679,7 +663,8 @@ pub(crate) fn ahead_at(moment: i64) -> i32 {
     let Some(moment) = libc::time_t::try_from(moment).ok() else {
         return 0;
     };
-    // SAFETY: as in `next_at`: a `tm` of zeroes, which the call fills.
+    // SAFETY: a `tm` of zeroes is one that the call fills: it holds numbers and a
+    // pointer that the call sets.
     let mut shown: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: `localtime_r` reads the one number and fills the `tm` that it is given.
     if unsafe { libc::localtime_r(&moment, &mut shown) }.is_null() {
@@ -1060,6 +1045,33 @@ mod tests {
     /// signal does: a handler of the host writes into the pipe of every seat.
     static ONE: Mutex<()> = Mutex::new(());
 
+    /// The seconds until a rule that names half past eight is set off, where the clock
+    /// of the wall shows a moment.
+    fn half_past_eight(after: i64) -> i64 {
+        use crate::rules::NoFiles;
+        use cotl_core::{Duration, Time};
+        let host = crate::host_of_rules(None, None, false).expect("the host");
+        let setup = cotl_rules::Setup {
+            host,
+            zone: std::rc::Rc::new(crate::script::Shows::System),
+            look_every: None,
+            files: &mut NoFiles,
+            states: &mut |_| None,
+            stop: None,
+            worked_out: false,
+        };
+        let file = cotl_rules::Source {
+            name: "/a.cotl",
+            text: "on clock.at \"08:30\" {\n  stop\n}\n",
+        };
+        let now = cotl_rules::Now {
+            passed: Duration(0),
+            wall: Time::at(after * 1_000_000).expect("a time"),
+        };
+        let rules = cotl_rules::Rules::new(&[file], setup, now).expect("the rules");
+        rules.wake_at().expect("a time of day").0 / 1_000_000
+    }
+
     #[test]
     fn the_next_time_of_day_is_after_the_moment_and_shows_that_time() {
         // Moments of several years, at several times of the day. Half past eight is
@@ -1067,12 +1079,13 @@ mod tests {
         for day in [0i64, 12_345, 19_000, 20_300, 20_500] {
             for second in [0i64, 30_599, 30_600, 30_601, 86_399] {
                 let after = day * 86_400 + second;
-                let next = next_at(8, 30, after).expect("a next time");
+                let next = after + half_past_eight(after);
                 assert!(next > after, "{after}");
                 // A day, and what a zone may move its clock by.
                 assert!(next - after <= 86_400 + 7_200, "{after}: {next}");
                 let moment = libc::time_t::try_from(next).expect("a moment of the system");
-                // SAFETY: as in `next_at`: a `tm` of zeroes, which the call fills.
+                // SAFETY: a `tm` of zeroes is one that the call fills: it holds numbers and a
+                // pointer that the call sets.
                 let mut shown: libc::tm = unsafe { std::mem::zeroed() };
                 // SAFETY: `localtime_r` reads the one number and fills the `tm`.
                 assert!(!unsafe { libc::localtime_r(&moment, &mut shown) }.is_null());
@@ -1082,7 +1095,7 @@ mod tests {
                     "{after}"
                 );
                 // And the one after it is the same time of the next day.
-                let again = next_at(8, 30, next).expect("a next time");
+                let again = next + half_past_eight(next);
                 assert!((again - next - 86_400).abs() <= 7_200, "{after}");
             }
         }
