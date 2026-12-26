@@ -62,11 +62,12 @@ Rewrites files into the one canonical indentation and spacing layout. `--check` 
 
 ```text
 cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE
 ```
 
-Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. The lines below a use name [what it comes from](#where-a-use-comes-from). Nothing runs.
+Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. The lines below a use name [what it comes from](#where-a-use-comes-from). Nothing runs. With `--since`, the file is compared with [a list of it that was approved](#a-list-that-was-approved).
 
-Exit status: 0; 2 where a file has an error, whose findings stand in the place of its list.
+Exit status: 0; 2 where a file has an error, whose findings stand in the place of its list. With `--since`: 0 where the list and every text are the same, 1 where one of them is another, and 2 where they could not be compared.
 
 ### `cotl try`
 
@@ -194,6 +195,43 @@ A tool writes 64 MiB of one call or of one value at most. A value that holds its
 
 The list of one file has 65,536 uses at most, where a use counts once for each action and each rule that it is listed under, and 64 MiB at most as it is written. A file that asks for more has no list: an error with the code `limit` stands in its place, at the action or the rule with which the list passes a bound, and the status is 2. The list is never cut short, since a part of it would hide the rest. The file itself is checked and run as any other.
 
+### A list that was approved
+
+Whoever has read the list of a file and let the file run does not have to read all of it again for the next version. Keep what `cotl effects --json FILE` printed. `cotl effects --since LIST FILE` then prints what differs:
+
+```text
+$ cotl effects --json deploy.cotl > approved.json
+  … deploy.cotl is changed …
+$ cotl effects --since approved.json deploy.cotl
+- deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+    command from the argument server
+    command by the argument dry
+    by the answer of proc.read (line 4), the answer of proc.run (line 7)
++ deploy.cotl:7: reads: env("DEPLOY_HOST"); in main; at most 1
+    by the answer of proc.read (line 4)
++ deploy.cotl:8: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+    command from env("DEPLOY_HOST"), the argument server
+    command by the argument dry
+    by the answer of proc.read (line 4), the answer of proc.run (line 8)
++ deploy.cotl:3: fails: main
+    by env("DEPLOY_HOST")
+2 added, 1 gone, 0 with other answers, 3 the same; other text: deploy.cotl
+```
+
+| Line | What it says |
+|---|---|
+| `- FILE:LINE: …` | The use is gone. |
+| `+ FILE:LINE: …` | The use is added. A use of which any part is another is one that is gone and one that is added. |
+| `~ FILE:LINE: …` | The use is written the same, and another use gives an answer or a fact that goes into it or decides it. The lines below it are those that name such a source. |
+| `- FILE:LINE: fails: ACTION`, `+ FILE:LINE: fails: ACTION` | Sources that decided whether the action fails, or do now. |
+
+- **The place of a use changes nothing.** The file, the line and the column are not compared. An answer is the same where the use that gives it is the same, with its own sources, however many uses lie behind it.
+- **Nothing is taken for harmless.** A use that has a source less, or is made fewer times, is listed too: the source may be a check that was taken out.
+- **The texts are compared as well,** by their SHA-256: that of the file, and those of the files that it uses, of its place and of its packs. `if dry` and `if not dry` have the same list. Where the list is the same and a text is not, the line `the list is the same, and the text is not: a condition, a number or the order of the steps may be another` says so, and the status is 1.
+- **Names.** Another name of a `let`, of a function or of an action that begins with `_` changes nothing. Another name of any other action of the file, of its parameters or of a `keep` does, and so does another name in the head of a rule.
+- **`LIST`** is the output of `cotl effects --json` for one file, whole. The files are known by their paths from the folder of the one that is listed, so a list that is kept beside a file holds on every machine. Give the options `--place`, `--pack` and `--lines` as they were given for the list.
+- **What it does not do.** `cotl run` does not ask for a list. The comparison says something only where the one who writes the file cannot write the list.
+
 ### With `--json`
 
 Each line is an object with `kind`:
@@ -204,15 +242,17 @@ Each line is an object with `kind`:
 | `function` | `describe function` | `name`, `params`, `gives`, `description` |
 | `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it |
 | `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; and `fixed`, which is `true`, where `--fix` put it there |
-| `effect` | `effects` | `file`, `line`, `in`, the rule's head on one line or the action's name, `name`, `effect`, `program`, the command of the pack's program where the host starts one, as the file of the pack writes it, `with`, the arguments that are written, `computed`, the names of those that are not, `shape`, what the text says of each of those of which it says something, `sources`, under the name of an argument a record with `from` and `by`, lists of [sources](#where-a-use-comes-from), `by`, the list of those that decide about the use itself, each of these left out where it names none, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
+| `file` | `effects`, before the uses of a file | `file`; `role`, which is `named` for a file of the command line, `used` for one that it uses, and `place` or `pack`; `path`, the way to it from the folder of the file of the command line, which itself has none; and `sha256`, the hash of its bytes. One object for each file that the list was made from |
+| `effect` | `effects` | `file`, `line`, `column`, `in`, the rule's head on one line or the action's name, `said`, the use as a list for a person writes it, `name`, `effect`, `program`, the command of the pack's program where the host starts one, as the file of the pack writes it, `with`, the arguments that are written, `computed`, the names of those that are not, `shape`, what the text says of each of those of which it says something, `sources`, under the name of an argument a record with `from` and `by`, lists of [sources](#where-a-use-comes-from), `by`, the list of those that decide about the use itself, each of these left out where it names none, `deferred`, where the use stands in a `defer` or is reached through one, and `times`, the most times in one run where the text says it: 1 outside a `for`; inside one, the least of a written `take`, the length of a written list and that of a `range` of written numbers, multiplied through the loops around the use; and in each case times one more than the number of a `retry`. The `each` of a call counts as a `for` around its use. A use that an action or a rule reaches in several ways is one object, with the times of the ways added up, and one more with `deferred` where some of the ways lie in a `defer`. `times` is left out where a `for` around the use has none of the three, where the `retry` of the call is no written number, and where the use stands in a `while`, in a `for` over a stream, or in an action that reaches itself |
 | `fails` | `effects`, behind the uses of an action or of a rule | `file`, `line`, `in`, and `from`, the sources that decide whether a step ends the run with a failure, and those of its message. Left out where there is none |
+| `file`, `effect`, `fails` | `effects --since` | the same fields, for what differs alone, and `since`: `gone`, `added`, or `other`, for a use with `~` and for a text that is another |
 | `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code` and `message` where its condition failed, which does not hold |
 | `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
 | `gives` | `try` | `value`, what the run would give |
 | `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
 | `failure` | `try` | `code`, `message`, and `file` and `line` where the failure has a place: how the run would fail |
-| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `lets` and `errors`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
+| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; with `--since`, in the place of `effects`, `added`, `gone`, `other` and `same`, the counts of the uses, and `texts`, that of the texts that are others; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `lets` and `errors`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
 | `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
 
 ## Exit statuses
@@ -220,7 +260,7 @@ Each line is an object with `kind`:
 | Status | Meaning |
 |---|---|
 | `0` | Success (`check` clean, `fmt --check` formatted, `run` / `try` completed). |
-| `1` | Finding or runtime failure (`check` found errors, `fmt --check` saw unformatted files, `try` rule not set off, or unhandled `fail`). |
+| `1` | Finding or runtime failure (`check` found errors, `fmt --check` saw unformatted files, `try` rule not set off, or unhandled `fail`), or a difference that `effects --since` found. |
 | `2` | Usage, CLI flag, or pre-run load error—nothing was executed or modified. |
 | `1..255` | Propagated exit code of a failed child command in `cotl run`. |
 | `128 + N` | Terminated by Unix signal `N`. |

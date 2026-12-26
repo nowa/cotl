@@ -1985,7 +1985,9 @@ fn the_effects_of_a_file_are_read_from_its_text() {
     assert_eq!(out(&listed), wanted);
 
     let listed = cotl().args(["effects", "--json", &file]).ended();
-    let lines: Vec<String> = out(&listed).lines().map(str::to_owned).collect();
+    let mut lines: Vec<String> = out(&listed).lines().map(str::to_owned).collect();
+    let named = format!("{{\"kind\": \"file\", \"file\": \"{file}\", \"role\": \"named\", ");
+    assert!(lines.remove(0).starts_with(&named));
     // The last line counts those before it.
     assert_eq!(lines.len(), 12);
     assert_eq!(
@@ -1995,24 +1997,25 @@ fn the_effects_of_a_file_are_read_from_its_text() {
     assert_eq!(
         lines[0],
         format!(
-            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 5, \"in\": \"main\", \"name\": \"file.remove\", \"effect\": [\"removes\"], \"with\": {{\"path\": \"/tmp/lock\"}}, \"computed\": [], \"deferred\": true, \"times\": 1}}"
+            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 5, \"column\": 11, \"in\": \"main\", \"said\": \"file.remove \\\"/tmp/lock\\\"\", \"name\": \"file.remove\", \"effect\": [\"removes\"], \"with\": {{\"path\": \"/tmp/lock\"}}, \"computed\": [], \"deferred\": true, \"times\": 1}}"
         )
     );
-    let answer = |name: &str, line: u32| {
+    let answer = |name: &str, line: u32, column: u32| {
         format!(
-            "{{\"said\": \"the answer of {name} (line {line})\", \"kind\": \"answer\", \"name\": \"{name}\", \"file\": \"{file}\", \"line\": {line}}}"
+            "{{\"said\": \"the answer of {name} (line {line})\", \"kind\": \"answer\", \"name\": \"{name}\", \"file\": \"{file}\", \"line\": {line}, \"column\": {column}}}"
         )
     };
-    let (read, ran) = (answer("proc.read", 6), answer("proc.run", 8));
+    let (read, ran) = (answer("proc.read", 6, 3), answer("proc.run", 8, 5));
     let servers =
         "{\"said\": \"the argument servers\", \"kind\": \"argument\", \"name\": \"servers\"}";
     let sources = format!(
         "\"sources\": {{\"command\": {{\"from\": [{read}, {servers}]}}}}, \"by\": [{ran}, {servers}]"
     );
+    let said = r#""proc.run [\"rsync\", \"public/\", f\"{…}:/srv/{…}/\"] within=5m""#;
     assert_eq!(
         lines[2],
         format!(
-            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"in\": \"main\", \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"shape\": {{\"command\": {{\"list\": [{{\"written\": \"rsync\"}}, {{\"written\": \"public/\"}}, {{\"text\": [null, \":/srv/\", null, \"/\"]}}]}}}}, {sources}, \"times\": 9}}"
+            "{{\"kind\": \"effect\", \"file\": \"{file}\", \"line\": 8, \"column\": 5, \"in\": \"main\", \"said\": {said}, \"name\": \"proc.run\", \"effect\": [\"starts\"], \"with\": {{\"within\": 300}}, \"computed\": [\"command\"], \"shape\": {{\"command\": {{\"list\": [{{\"written\": \"rsync\"}}, {{\"written\": \"public/\"}}, {{\"text\": [null, \":/srv/\", null, \"/\"]}}]}}}}, {sources}, \"times\": 9}}"
         )
     );
     assert!(lines[9].ends_with("\"computed\": []}"), "{}", lines[9]);

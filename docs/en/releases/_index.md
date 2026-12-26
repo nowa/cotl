@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.42
+
+26 December 2026.
+
+### New in the tool
+
+- **`cotl effects --since LIST FILE` prints what a new version of a file may do otherwise.** `LIST` is what `cotl effects --json FILE` printed when the file was approved. A use that is gone has `-` before it, one that is added has `+`, and `~` marks a use that is written the same and takes the answer of another use. A line that moved, or another name of a `let`, changes nothing. The texts of the files are compared too, so a condition that was turned round does not go by unsaid. The status is 0 where nothing differs, 1 where something does, and 2 where the two could not be compared. See [A list that was approved](../reference/cli.md#a-list-that-was-approved).
+- **`cotl effects --json` names the files that a list was made from,** each in an object `file` with its hash. An `effect` has the words of its use in `said`, and it and each source with a place have a `column`, which tells two uses on one line apart.
+
 ## 0.1.0-alpha.40
 
 26 December 2026.

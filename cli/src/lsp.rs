@@ -13,6 +13,7 @@ use cotl_lsp::{Frame, Server, Tool};
 use cotl_run::{Disk, Told};
 
 use crate::args::{Failed, Word, Words};
+use crate::texts::OfHost;
 use crate::{RUN, SERVE, Unbuilt, host_of, host_said_by, tell};
 
 /// The tool as the server sees it: the files of the disk, and the places that the
@@ -99,12 +100,12 @@ impl OfDisk {
                 };
                 is_read(Path::new(path), NAMED).map_err(unread)?;
             }
-            return host_of(packs, place, lines).map(Rc::new);
+            return host_of(packs, place, lines, &OfHost::default()).map(Rc::new);
         }
         let own = (place.map(str::to_owned), lines.map(str::to_owned));
         let host = match self.own.iter().position(|(of, _)| *of == own) {
             Some(at) => self.own.remove(at).1,
-            None => Rc::new(host_of(packs, place, lines)?),
+            None => Rc::new(host_of(packs, place, lines, &OfHost::default())?),
         };
         self.own.insert(0, (own, Rc::clone(&host)));
         self.own.truncate(KEPT);
@@ -145,7 +146,8 @@ impl Tool for OfDisk {
         }
         let file = path.map(|path| path.to_string_lossy());
         let file = file.as_deref().unwrap_or_default();
-        let said = host_said_by(file, source, &Told::default(), |at| {
+        let read = OfHost::default();
+        let said = host_said_by(file, source, &Told::default(), &read, |at| {
             self.kept(at.packs, at.place, at.lines)
         });
         match said {

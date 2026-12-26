@@ -54,6 +54,15 @@ release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
 
 What is written in the file is shown as it is, and `…` stands for each part that is computed: here the program is `git`, and the tag is not known before the run. The lines below a use name [what it comes from](../reference/cli.md#where-a-use-comes-from): `from` says what an argument is computed from, and `by` what decides which value it has or whether the use is made. So a file that sends the name of a folder and one that sends what `env("TOKEN")` gave have different lists. Read this list before you run a file that someone else wrote, or that an agent wrote.
 
+Once you have read it, keep it, and read only what differs in the next version:
+
+```sh
+cotl effects --json release.cotl > release.approved.json
+cotl effects --since release.approved.json release.cotl
+```
+
+The status of the second is 0 where the list and every text are the same, and 1 where one of them is another. See [A list that was approved](../reference/cli.md#a-list-that-was-approved).
+
 ## A dry run
 
 `cotl run --dry-run` goes through the script with real arguments and prints each call in place of making it. An `--assume` says what an action or a fact gives:

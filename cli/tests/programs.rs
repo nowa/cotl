@@ -1084,15 +1084,19 @@ fn the_sources_of_a_use_are_records() {
 "#,
     );
     let (status, lines, _) = scratch.told(&["effects", "--json", "s.cotl"]);
-    let lines: Vec<&str> = lines.lines().collect();
+    let mut lines: Vec<&str> = lines.lines().collect();
     assert_eq!(status, 0);
-    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.len(), 6);
+    let named = lines.remove(0);
+    let is_named =
+        named.starts_with(r#"{"kind": "file", "file": "s.cotl", "role": "named", "sha256": ""#);
+    assert!(is_named, "{named}");
     assert!(!lines[0].contains("sources"), "{}", lines[0]);
-    let of = r#""sources": {"text": {"from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2}, {"said": "file.stat(\"a\").size", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3, "fields": ["size"]}]}}, "by": [{"said": "the argument name", "kind": "argument", "name": "name"}], "times": 1}"#;
+    let of = r#""sources": {"text": {"from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2, "column": 3}, {"said": "file.stat(\"a\").size", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3, "column": 14, "fields": ["size"]}]}}, "by": [{"said": "the argument name", "kind": "argument", "name": "name"}], "times": 1}"#;
     assert!(lines[2].ends_with(of), "{}", lines[2]);
     assert_eq!(
         lines[3],
-        r#"{"kind": "fails", "file": "s.cotl", "line": 1, "in": "main", "from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2}, {"said": "file.stat(\"a\")", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3}, {"said": "the answer of out.print (line 4)", "kind": "answer", "name": "out.print", "file": "s.cotl", "line": 4}, {"said": "the argument name", "kind": "argument", "name": "name"}]}"#
+        r#"{"kind": "fails", "file": "s.cotl", "line": 1, "in": "main", "from": [{"said": "the answer of proc.read (line 2)", "kind": "answer", "name": "proc.read", "file": "s.cotl", "line": 2, "column": 3}, {"said": "file.stat(\"a\")", "kind": "fact", "name": "file.stat", "file": "s.cotl", "line": 3, "column": 14}, {"said": "the answer of out.print (line 4)", "kind": "answer", "name": "out.print", "file": "s.cotl", "line": 4, "column": 19}, {"said": "the argument name", "kind": "argument", "name": "name"}]}"#
     );
     assert!(
         lines[4].starts_with(r#"{"kind": "summary""#),
@@ -1146,7 +1150,7 @@ fn a_list_past_its_bound_is_an_error_and_no_part_of_a_list() {
         assert!(list.ends_with(short), "{file}");
         let (status, list, _) = scratch.told(&["effects", "--json", file, "short.cotl"]);
         let lines: Vec<&str> = list.lines().collect();
-        assert_eq!((status, lines.len()), (2, 4), "{file}");
+        assert_eq!((status, lines.len()), (2, 5), "{file}");
         assert!(
             lines[0].starts_with(r#"{"kind": "finding""#),
             "{}",
@@ -1154,7 +1158,7 @@ fn a_list_past_its_bound_is_an_error_and_no_part_of_a_list() {
         );
         assert!(lines[0].contains(r#""code": "limit""#), "{}", lines[0]);
         assert_eq!(
-            lines[3],
+            lines[4],
             r#"{"kind": "summary", "files": 2, "effects": 1, "errors": 1}"#
         );
         assert_eq!(scratch.told(&["check", file]).0, 0, "{file}");

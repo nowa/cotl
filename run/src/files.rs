@@ -155,7 +155,7 @@ pub(crate) fn sha256(path: &str) -> Fallible<Value> {
 }
 
 /// The hash of some bytes, as 64 hexadecimal digits.
-pub(crate) fn sha256_of(bytes: &[u8]) -> String {
+pub fn sha256_of(bytes: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.take(bytes);
     hash.end()

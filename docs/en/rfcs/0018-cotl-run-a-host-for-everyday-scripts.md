@@ -162,7 +162,7 @@ A script says `stay=true` or `keep=true` where it wants otherwise. So `defer` is
 ### Known before it runs
 
 - **All of the file is read first.** A misspelt name in its last line stops the script before its first step, with the line and a fix.
-- **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given. Below each it names what the arguments are computed from and what decides whether it happens: an argument of the command line, a variable of the environment, the answer of a step.
+- **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given. With `--since` it says how a script differs from a list of it that was approved ([RFC 0017](0017-a-language-for-rules-and-steps.md#a-list-that-was-approved)). Below each it names what the arguments are computed from and what decides whether it happens: an argument of the command line, a variable of the environment, the answer of a step.
 - **`cotl run --dry-run`** works the run out for a command line and starts nothing: it prints each call that the run would make.
 
 ### What a host for scripts leaves out
