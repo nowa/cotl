@@ -958,6 +958,104 @@ library.cotl:30: action clean()
     assert!(err(&lines).contains("no file is named"), "{}", err(&lines));
 }
 
+/// An action of which its pack does not say what it does is in the list of a file, and
+/// the author of the pack is told of it.
+#[test]
+fn an_action_whose_pack_does_not_say_what_it_does_is_told_of() {
+    let pack = r#"{"pack": "it", "facts": [{"name": "it.near", "type": {"type": "string"}}],
+ "actions": [
+  {"name": "it.wipe", "main": "path", "params": {"type": "object", "properties": {
+    "path": {"type": "string"}, "log": {"type": "string", "effect": ["writes"]}}}},
+  {"name": "it.rest", "effect": []},
+  {"name": "it.put", "effect": ["writes"]}]}"#;
+    let folder = Folder::new(
+        "unsaid",
+        &[
+            ("it.json", pack),
+            (
+                "place.json",
+                r#"{"place": "p", "level": 3, "packs": ["it"]}"#,
+            ),
+            (
+                "a.cotl",
+                "action a() {\n  it.wipe it.near\n  it.wipe \"b\" log=\"c\"\n  it.rest\n  it.put\n}\n",
+            ),
+        ],
+    );
+    let host = ["--place", "place.json", "--pack", "it.json"];
+    let effects = |more: &[&str]| {
+        let given = folder.cotl(&[&["effects"], &host[..], more].concat());
+        assert_eq!(given.status.code(), Some(0), "{}", err(&given));
+        out(&given)
+    };
+    // One that rests is not listed, and neither is a fact without the word. The word of
+    // a parameter says nothing of the action.
+    let text = effects(&["a.cotl"]);
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        [
+            "a.cotl:2: effect unknown: it.wipe …; in a; at most 1",
+            "  path from it.near",
+            "a.cotl:3: effect unknown: it.wipe \"b\" log=\"c\"; in a; at most 1",
+            "a.cotl:5: writes: it.put; in a; at most 1",
+        ]
+    );
+    let json = effects(&["--json", "a.cotl"]);
+    assert!(
+        json.contains(r#""name": "it.wipe", "effect": null, "#),
+        "{json}"
+    );
+    // The list is read again, and one that names what the action does is another.
+    std::fs::write(folder.0.join("list"), &json).expect("the list is kept");
+    assert_eq!(
+        effects(&["--since", "list", "a.cotl"]),
+        "0 added, 0 gone, 0 with other answers, 3 the same\n"
+    );
+    std::fs::write(
+        folder.0.join("it.json"),
+        pack.replace(
+            r#"{"name": "it.wipe","#,
+            r#"{"name": "it.wipe", "effect": ["removes"],"#,
+        ),
+    )
+    .expect("the pack is changed");
+    let since = folder.cotl(&[&["effects"], &host[..], &["--since", "list", "a.cotl"]].concat());
+    let since = out(&since);
+    let uses: Vec<&str> = since
+        .lines()
+        .filter(|line| line.starts_with(['-', '+', '~']))
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            "- a.cotl:2: effect unknown: it.wipe …; in a; at most 1",
+            "- a.cotl:3: effect unknown: it.wipe \"b\" log=\"c\"; in a; at most 1",
+            "+ a.cotl:2: removes: it.wipe …; in a; at most 1",
+            "+ a.cotl:3: removes, writes: it.wipe \"b\" log=\"c\"; in a; at most 1",
+        ]
+    );
+
+    // The author of the pack.
+    std::fs::write(folder.0.join("it.json"), pack).expect("the pack is as before");
+    let read = folder.cotl(&["check", "--pack", "it.json"]);
+    assert_eq!(read.status.code(), Some(0), "{}", err(&read));
+    assert_eq!(
+        out(&read),
+        "it.json: `it.wipe` has no `effect`: `cotl effects` lists each use of it with \
+         `effect unknown`, and `\"effect\": []` says that it does nothing outside the file\n\
+         1 pack: 1 action has no `effect`\n"
+    );
+    assert_eq!(
+        out(&folder.cotl(&["check", "--json", "--pack", "it.json"])),
+        "{\"kind\": \"no_effect\", \"file\": \"it.json\", \"name\": \"it.wipe\"}\n\
+         {\"kind\": \"summary\", \"packs\": 1, \"not_held\": 0, \"no_effect\": 1}\n"
+    );
+    let described = folder.cotl(&[&["describe"], &host[..], &["action", "it.wipe"]].concat());
+    let described = out(&described);
+    let says = "    effect: unknown, since the pack does not say it\n";
+    assert!(described.contains(says), "{described}");
+}
+
 /// A pack with a range that is held and three words that are not.
 const WIDE: &str = r#"{"pack": "pane", "actions": [{"name": "pane.split", "effect": ["writes"], "params":
   {"type": "object", "properties": {
@@ -1003,7 +1101,7 @@ fn check_of_packs_alone_lists_the_words_that_are_not_held() {
     );
     assert_eq!(
         lines[1..].last(),
-        Some(&r#"{"kind": "summary", "packs": 1, "not_held": 3}"#)
+        Some(&r#"{"kind": "summary", "packs": 1, "not_held": 3, "no_effect": 0}"#)
     );
     assert_eq!(
         out(&folder.cotl(&["check", "--pack", "fine.json"])),

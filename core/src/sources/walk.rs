@@ -1525,7 +1525,7 @@ impl<'t, 'a> Walk<'t, 'a> {
                 (since, tries) = self.tries(call, by, now);
                 let is_listed = known.is_some_and(|of| {
                     let given = args.iter().map(|(name, _)| name.as_str());
-                    !of.effect.of_use(Some(&of.params), given).is_empty()
+                    crate::effects::is_listed(&of.does(given))
                 });
                 let file = self.table.first(self.form);
                 self.table.stand.insert((file, start), Stands::Action(name));

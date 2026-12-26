@@ -167,7 +167,8 @@
         "properties": {
           "exit_status": {"type": "integer", "description": "The status that the program ended with."}
         }
-      }
+      },
+      "effect": []
     },
     {
       "name": "proc.stop",

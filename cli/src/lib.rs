@@ -1384,7 +1384,7 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
         packs.push((path, pack_at(path, &reading.read, Pack::from_json)?));
     }
     let json = reading.json.get();
-    let mut count = 0usize;
+    let (mut count, mut unsaid) = (0usize, 0usize);
     let mut out = Printed::new("check");
     for (path, pack) in &packs {
         for word in pack.not_held() {
@@ -1400,18 +1400,45 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
                 format!("{path}: {}: `{}` is not held", word.at, word.word)
             });
         }
+        for name in pack.without_effect() {
+            unsaid += 1;
+            out.line(&if json {
+                format!(
+                    "{{\"kind\": \"no_effect\", \"file\": {}, \"name\": {}}}",
+                    text_as_json(path),
+                    text_as_json(name)
+                )
+            } else {
+                format!(
+                    "{path}: `{name}` has no `effect`: `cotl effects` lists each use of it with \
+                     `effect unknown`, and `\"effect\": []` says that it does nothing outside \
+                     the file"
+                )
+            });
+        }
     }
     let read = packs.len();
     if json {
         out.line(&format!(
-            "{{\"kind\": \"summary\", \"packs\": {read}, \"not_held\": {count}}}"
+            "{{\"kind\": \"summary\", \"packs\": {read}, \"not_held\": {count}, \"no_effect\": {unsaid}}}"
         ));
     } else {
         let packs = if read == 1 { "pack" } else { "packs" };
-        out.line(&match count {
-            0 => format!("ok: {read} {packs}"),
-            1 => format!("{read} {packs}: 1 word is not held"),
-            _ => format!("{read} {packs}: {count} words are not held"),
+        let words = match count {
+            0 => None,
+            1 => Some("1 word is not held".to_owned()),
+            _ => Some(format!("{count} words are not held")),
+        };
+        let actions = match unsaid {
+            0 => None,
+            1 => Some("1 action has no `effect`".to_owned()),
+            _ => Some(format!("{unsaid} actions have no `effect`")),
+        };
+        let told: Vec<String> = words.into_iter().chain(actions).collect();
+        out.line(&if told.is_empty() {
+            format!("ok: {read} {packs}")
+        } else {
+            format!("{read} {packs}: {}", told.join(", "))
         });
     }
     Ok(ExitCode::from(out.status(0)))
@@ -1622,7 +1649,8 @@ fn use_as_json(listed: &ListedUse, host: &Host, texts: &Texts) -> String {
 struct UseLine<'a> {
     file: &'a str,
     line: i64,
-    effect: &'a [String],
+    /// What it does, where its pack says so.
+    effect: Option<&'a [String]>,
     /// The use as a file writes it.
     used: &'a str,
     within: &'a str,
@@ -1633,7 +1661,8 @@ struct UseLine<'a> {
 
 impl fmt::Display for UseLine<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let effect = self.effect.join(", ");
+        let effect = self.effect.map(|words| words.join(", "));
+        let effect = effect.as_deref().unwrap_or("effect unknown");
         write!(f, "{}:{}: {effect}: ", self.file, self.line)?;
         write!(f, "{}; in {}", self.used, self.within)?;
         if let Some(times) = self.times {
@@ -1654,7 +1683,7 @@ fn use_as_text(listed: &ListedUse, host: &Host) -> String {
     let line = UseLine {
         file: &effect.file,
         line: i64::from(effect.line),
-        effect: &effect.effect,
+        effect: effect.effect.as_deref(),
         used: &host.use_of(effect),
         within: &effect.within,
         times: effect.times.map(|times| times as i64),

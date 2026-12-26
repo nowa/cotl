@@ -1,5 +1,6 @@
-//! The words of a pack's schemas that forbid a value and are not held (RFC 0017,
-//! "Packs"): what the author of a pack is told, who may take them for held.
+//! What the author of a pack is told of it (RFC 0017, "Packs"): the words of its schemas
+//! that forbid a value and are not held, which its author may take for held, and the
+//! actions of which it does not say what they do.
 
 use super::{Node, Pack};
 use crate::json::Json;
@@ -16,6 +17,16 @@ pub struct NotHeld {
 }
 
 impl Pack {
+    /// The names of its actions for which it has no `effect`, in the order in which they
+    /// are written: for the author of the pack. What a use of one does is not known, and a
+    /// list of what a file may do says so. An action that does nothing outside the file has
+    /// `"effect": []`.
+    #[must_use]
+    pub fn without_effect(&self) -> Vec<&str> {
+        let unsaid = self.actions.iter().filter(|of| !of.effect.is_said);
+        unsaid.map(|of| of.name.as_str()).collect()
+    }
+
     /// The words of its schemas that are not held, in the order in which they are
     /// written: for the author of the pack, whose host has to hold its arguments to
     /// them itself. A word that forbids nothing, as `title`, is none of them.

@@ -109,6 +109,7 @@ impl Host {
                 action.of_run = true;
                 action.effect.every.retain(|word| word != STARTS);
                 action.effect.every.insert(0, STARTS.to_owned());
+                action.effect.is_said = true;
             }
         }
         // Each name that is mounted, with the pack that has it.
@@ -972,7 +973,7 @@ mod tests {
                 ),
                 pack(
                     r#"{"pack": "db", "program": ["./db", ""], "facts": [{"name": "db.size"}, {"name": "db.of.*"}],
-                         "actions": [{"name": "db.query", "effect": ["reads"]}, {"name": "db.open", "effect": ["writes", "starts"]}],
+                         "actions": [{"name": "db.query", "effect": ["reads"]}, {"name": "db.open", "effect": ["writes", "starts"]}, {"name": "db.drop"}],
                          "events": [{"name": "db.changed"}]}"#,
                 ),
             ]
@@ -993,14 +994,17 @@ mod tests {
             assert!(matches!(host.action("out.print"), Mounted::Here(action) if !action.of_run));
             // Each is of the run, and starts a program before all that it does.
             for (name, effect) in [
-                ("db.query", ["starts", "reads"]),
-                ("db.open", ["starts", "writes"]),
+                ("db.query", &["starts", "reads"][..]),
+                ("db.open", &["starts", "writes"]),
+                // What it does beside that the pack does not say.
+                ("db.drop", &["starts"]),
             ] {
                 let Mounted::Here(action) = host.action(name) else {
                     panic!("{name} is not mounted");
                 };
                 assert!(action.of_run, "{name}");
                 assert_eq!(action.effect.every, effect, "{name}");
+                assert!(action.effect.is_said, "{name}");
                 assert_eq!(host.from_program(name).map(Pack::name), Some("db"));
             }
             assert!(host.from_program("out.print").is_none());

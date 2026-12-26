@@ -93,6 +93,9 @@ pub struct Effects {
     /// the entry, in that order, each with its words. A parameter without such words is
     /// not here.
     pub(crate) with: Vec<(u32, Vec<String>)>,
+    /// Whether the pack says what every use does. Of an action whose pack does not,
+    /// nobody knows what a use does: [`Action::does`].
+    pub(crate) is_said: bool,
 }
 
 impl Effects {
@@ -111,6 +114,7 @@ impl Effects {
         Ok(Self {
             every: node.texts("effect")?,
             with,
+            is_said: node.get("effect").is_some(),
         })
     }
 
@@ -160,6 +164,16 @@ pub struct Action {
     /// Whether it works on something that the run holds, as a program that the run
     /// started: no action of the file that a call with `parallel` uses reaches it.
     pub(crate) of_run: bool,
+}
+
+impl Action {
+    /// What a use with these arguments does, by their names, and `None` where the pack
+    /// does not say it: an action does something, so that such a use is listed as one of
+    /// which it is not known what it does.
+    pub(crate) fn does<'n>(&self, given: impl Iterator<Item = &'n str>) -> Option<Vec<String>> {
+        let of_use = || self.effect.of_use(Some(&self.params), given);
+        self.effect.is_said.then(of_use)
+    }
 }
 
 /// Something that a rule may hear.

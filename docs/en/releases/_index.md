@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.57
+
+27 December 2026.
+
+### Changed
+
+- **An action whose pack does not say what it does is in the list.** `cotl effects` left out each use of an action whose pack has no `effect` for it, so that a program that asks for permission by the list asked for too little. Such a use is listed with `effect unknown`, and `effect` is `null` with `--json`. An action that does nothing outside the file has `"effect": []`.
+- **For a program that has the language built in:** `Effect::effect` is an `Option`, and `None` says that it is not known what the use does.
+
+### New in the tool
+
+- **`cotl check --pack FILE`** names each action of a pack that has no `effect`. A host in Rust has them from `Pack::without_effect`.
+
 ## 0.1.0-alpha.56
 
 27 December 2026.
