@@ -44,7 +44,24 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 Facts are asked of you while a condition or a value is computed. Give your `Facts`, or a `RuleFacts` where a fact differs from rule to rule: it is told which rule asks, and which run.
 
+For the events of the clock, `clock.at` and `clock.tick`, mount the pack `cotl_rules::clock()`: the crate sets them off itself. The pack `cotl_std::clock()` has the fact `clock.now` beside them, which your `Facts` has to give, as [`cotl-std`](https://crates.io/crates/cotl-std) does with `Standard::fact`.
+
 A state is given before the call and the answer that build on it. So a program that does things in their order loses nothing that it had promised when it is killed. The time that has passed counts the time that the machine slept: `CLOCK_BOOTTIME` on Linux, and `mach_continuous_time` on macOS.
+
+### Values and JSON
+
+`Value::from_json` and `Record::from_json` read a text of JSON as `json.parse` does, and `to_json` writes one as `json.text` does. Both take limits: one value may hold the same list many times over, and be small in memory and very long as a text.
+
+JSON has no times. Where a pack says that a text is one, with the `format` `date-time`, `with_times` makes the text a time, as `cotl serve` does with the lines of its source:
+
+```rust
+let limits = host.place().limits();
+let fields = Record::from_json(text, limits)?;
+let event = host.event_named("build.done").expect("an event of the place");
+let fields = event.with_times(fields);
+```
+
+For what an action gave, `host.gives("build.start")` gives the schema, and for a fact `host.fact_type("build.last")`: `schema.with_times(value)` does the same by it. A duration is a number of seconds in JSON and stays one. `Time::parse` and `Time::text` read and write one moment.
 
 ### Errors in the language of your program
 

@@ -302,4 +302,6 @@ host    {"kind": "answer", "event": 9}
 - A `call` is a use of an action of the pack. The source says `done`, with `gives` where the
   action gives something, or `failed`, with `code`, `message` and `final`.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, a time as its text.
+  Where the pack says `"format": "date-time"` of a text in an event or in what an action gives,
+  the rule has a time: `event.at.hour`.
 - When the host ends it closes the source's input, and sends TERM after 5 s.

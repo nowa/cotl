@@ -122,10 +122,7 @@ impl Made {
     pub(crate) fn starts(self) -> Result<World, NotRead> {
         let place = Place::from_json(&self.place).expect("the place");
         let own = Pack::from_json(PACK).expect("the pack");
-        let clock = cotl_std::packs()
-            .into_iter()
-            .find(|pack| pack.name() == "clock");
-        let host = Host::new(place, vec![own, clock.expect("the clock")]).expect("the host");
+        let host = Host::new(place, vec![own, cotl_rules::clock()]).expect("the host");
         let sources = self.files.iter();
         let sources: Vec<Source<'_>> = sources.map(|(name, text)| Source { name, text }).collect();
         let zone = Rc::new(Clocks::default());

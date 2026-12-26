@@ -175,6 +175,7 @@ fn spoken(
         .arg("serve")
         .args(words(scratch, options, rules, pack, steps))
         .env("HOOK_TOKEN", "t")
+        .env("TZ", "UTC")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -628,7 +629,7 @@ rest
         told,
         [
             "cotl serve: a line of the source is passed over: a line of the kind `ping` is none that the host takes",
-            "cotl serve: a line of the source is passed over: the line is no object of JSON: `json.parse`: the text is no JSON: this begins no value of JSON (at byte 0)",
+            "cotl serve: a line of the source is passed over: the line is no object of JSON: the text is no JSON: this begins no value of JSON (at byte 0)",
             "cotl serve: a line of the source is passed over: a `hello` is its first line alone",
             "cotl serve: an event of the source is refused: `door.open` is no event of its pack",
             "cotl serve: a line of the source is passed over: the `fields` of the event `tool.use` are no object",
@@ -1091,6 +1092,99 @@ rest
             "3: failed: wrong_kind: `+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are a text and an int",
         ]
     );
+}
+
+/// JSON has no times: a text is one where the pack says so, in an event, in what an
+/// action gives, and in the event that `cotl try` is given.
+#[test]
+fn a_time_that_the_source_says_is_a_time_in_the_rule() {
+    let scratch = Scratch::new("times");
+    let pack = r#"{
+  "pack": "timed",
+  "version": 1,
+  "actions": [{"name": "job.last", "effect": ["reads"], "gives": {"type": "array", "items":
+    {"type": "object", "properties": {"ended": {"type": "string", "format": "date-time"}}}}}],
+  "events": [{"name": "job.done", "fields": {"type": "object", "properties": {
+    "at": {"type": ["string", "null"], "format": "date-time"}, "note": {"type": "string"}}}},
+    {"name": "job.begun", "fields": {"type": "object", "properties": {"at": {"type": "string"}}}}]
+}"#;
+    let rules = r#"on job.done when event.at != none and event.at.hour == 9 {
+  job.last as last
+  out.print f"{event.at.minute} {event.note} {last[0].ended - event.at}"
+}
+
+on job.done when event.at == none {
+  out.print "no time"
+}
+"#;
+    let steps = r#"say '{"kind": "hello", "protocol": 0, "pack": "timed", "version": 1}'
+hear
+say '{"kind": "event", "name": "job.done", "fields": {"at": "2026-12-27T09:05:00Z", "note": "2026-12-27T09:05:00Z"}}'
+hear
+say '{"kind": "done", "call": 1, "gives": [{"ended": "2026-12-27T09:06:30Z"}]}'
+say '{"kind": "event", "name": "job.done", "fields": {"at": null}}'
+say '{"kind": "event", "name": "job.done", "fields": {"at": "soon"}}'
+rest
+"#;
+    let (ended, heard) = spoken(&scratch, &[], rules, pack, steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    let mut lines: Vec<String> = out(&ended).lines().map(str::to_owned).collect();
+    lines.sort();
+    assert_eq!(lines, ["5 2026-12-27T09:05:00Z 90s", "no time"]);
+    // What says no time stays a text, and a field of it is an error where it is read.
+    let told = err(&ended);
+    assert_eq!(told.lines().count(), 1, "{told}");
+    assert!(told.contains("1: failed: "), "{told}");
+
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+            "only": ["out.*"], "units": 10000000, "calls": 10000, "parallel": 64}"#,
+    );
+    let words = |event: &str| {
+        let at = format!("{}:1", scratch.path("rules.cotl"));
+        let tried = cotl()
+            .env("TZ", "UTC")
+            .args(["try", &at, "--place", &place, "--pack"])
+            .arg(scratch.path("pack.json"))
+            .args(["--event", event])
+            .args([
+                "--assume",
+                "job.last=[{ended: time.parse(\"2026-12-27T09:06:30Z\")}]",
+            ])
+            .ended();
+        (tried.status.code(), out(&tried) + &err(&tried))
+    };
+    let (status, said) = words(r#"{"at": "2026-12-27T09:05:00Z", "note": "it"}"#);
+    assert_eq!(status, Some(0), "{said}");
+    assert!(said.contains("out.print \"5 it 90s\""), "{said}");
+    let (status, said) = words(r#"{"at": "2026-12-27T10:05:00Z", "note": "it"}"#);
+    assert_eq!(status, Some(1), "{said}");
+
+    // Of two events of one rule it is that which sets it off: the first, or the one that
+    // is named.
+    let two = scratch.file(
+        "two.cotl",
+        "on job.done, job.begun {\n  out.print kind(event.at)\n}\n",
+    );
+    for (more, expected) in [
+        (&[][..], "time"),
+        (&["--assume", "event_name=\"job.done\""], "time"),
+        (&["--assume", "event_name=\"job.begun\""], "text"),
+    ] {
+        let tried = cotl()
+            .args(["try", &format!("{two}:1"), "--place", &place, "--pack"])
+            .arg(scratch.path("pack.json"))
+            .args(["--event", r#"{"at": "2026-12-27T09:05:00Z"}"#])
+            .args(more)
+            .ended();
+        let said = out(&tried) + &err(&tried);
+        assert!(
+            said.contains(&format!("out.print \"{expected}\"")),
+            "{more:?}\n{said}"
+        );
+    }
 }
 
 #[test]

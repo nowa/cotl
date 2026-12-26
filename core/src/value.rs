@@ -279,7 +279,7 @@ impl Value {
     /// counts as what makes the value: the texts in it, and the elements and the fields
     /// of its lists and its records, none of which is larger than it may be. What was
     /// read as JSON is 64 deep at most.
-    pub(crate) fn from_json(json: &Json, work: &mut Work) -> crate::failure::Fallible<Self> {
+    pub(crate) fn of_json(json: &Json, work: &mut Work) -> crate::failure::Fallible<Self> {
         Ok(match json {
             Json::Null => Self::None,
             Json::Bool(truth) => Self::bool(*truth),
@@ -298,7 +298,7 @@ impl Value {
                 work.make_list(values.len())?;
                 let mut list = Vec::with_capacity(values.len());
                 for value in values {
-                    list.push(Self::from_json(value, work)?);
+                    list.push(Self::of_json(value, work)?);
                 }
                 Self::list(list)
             }
@@ -307,7 +307,7 @@ impl Value {
                 let mut record = Record::default();
                 for (name, value) in fields {
                     work.through_text(name.len())?;
-                    record.set(Text::new(name.as_str()), Self::from_json(value, work)?);
+                    record.set(Text::new(name.as_str()), Self::of_json(value, work)?);
                 }
                 Self::Record(record)
             }
@@ -1563,7 +1563,7 @@ mod tests {
     fn a_value_from_json() {
         let json = Json::read(r#"{"a": [1, 2.5, "x", null, true], "b": {"c": {}}}"#).unwrap();
         let mut work = Work::new(None, Limits::default());
-        let value = Value::from_json(&json, &mut work).unwrap();
+        let value = Value::of_json(&json, &mut work).unwrap();
         // Two fields, five elements, one field and a text, and the names of three fields.
         assert_eq!(work.units(), 2 + 5 + 1 + 1 + 3);
         let mut small = Work::new(
@@ -1574,10 +1574,7 @@ mod tests {
             },
         );
         assert_eq!(
-            Value::from_json(&json, &mut small)
-                .unwrap_err()
-                .code
-                .as_str(),
+            Value::of_json(&json, &mut small).unwrap_err().code.as_str(),
             "limit"
         );
         let Value::Record(record) = &value else {

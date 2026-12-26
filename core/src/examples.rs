@@ -376,6 +376,22 @@ pub(crate) fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<
     no_event_of(rule, given)
 }
 
+/// The event by which a trial sets off the rule on that line, by its name.
+pub(crate) fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str> {
+    let form = loaded.main();
+    let mut rules = form.rules.iter();
+    let rule = rules.find(|rule| stands_on(form, rule.span, line))?;
+    let of = match given.get_str("event_name") {
+        Some(Value::Text(name)) => rule
+            .triggers
+            .iter()
+            .find(|of| *of.event == *name.as_str())?,
+        Some(_) => return None,
+        None => rule.triggers.first()?,
+    };
+    Some(&of.event)
+}
+
 /// Works out the rule or the action that stands on a line of the file, with what is
 /// given as an example gives it: the event, arguments, facts, and what each action
 /// gives, under their names. Nothing where neither stands there.
@@ -611,7 +627,7 @@ pub(crate) fn empty(kind: &Schema) -> Value {
     let first = kind.one_of.as_ref().and_then(|values| values.first());
     let first = first.and_then(|first| {
         let mut free = Work::new(None, Limits::default());
-        Value::from_json(first, &mut free).ok()
+        Value::of_json(first, &mut free).ok()
     });
     if kinds.has(Kinds::NULL) {
         Value::None

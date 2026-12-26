@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.58
+
+2026 年 12 月 27 日。
+
+### 宿主新增
+
+- **在程序中读写值与 JSON。** 新增 `Value::from_json`、`Value::to_json`、`Record` 的同名方法，以及 `Time::parse` 与 `Time::text`，规则与 `json.parse`、`json.text`、`time.parse`、`time.text` 相同，读写 JSON 时都要传入上限。事件和 Schema 的 `with_times` 会按能力包的声明把文本还原为时间。见[值与 JSON](../design/embedding.md#值与-json)。
+- **按名称取得能力包。** `cotl_std::clock()`、`env()` 与 `file()` 各给出一个能力包；`cotl_rules::clock()` 只含两个时钟事件，适合不提供 `clock.now` 的程序。
+
+### 修复
+
+- **事件源传来的时间在规则中就是时间值。** 此前，能力包声明某个字段是时间，检查器便放行 `event.at.hour`，宿主交出的却是文本，运行到该处便会失败。事件源动作的返回值、为脚本提供动作的程序（`cotl run --pack`）以及 `cotl try --event` 也有同样的问题。
+
 ## 0.1.0-alpha.57
 
 2026 年 12 月 27 日。

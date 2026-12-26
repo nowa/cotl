@@ -88,7 +88,7 @@ assert_eq!(greeted, ["door.greet Ada"]);
 ```
 
 - **State.** At a place that keeps, `Output::Keep` hands over what is to be kept for a file, before anything that builds on it. Put its bytes in the place of those you have, as a whole, and give them back through `Setup::states` when the program starts again: the kept values are there, and the runs that waited go on. From version 0.1.0 on, each version reads the kept values that any version before it wrote.
-- **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `clock` of [`cotl-std`](https://crates.io/crates/cotl-std). `Setup::zone` says how far the clocks of a day are ahead of UTC.
+- **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. `Setup::zone` says how far the clocks of a day are ahead of UTC.
 - **Sleep.** Every wait goes by the time that has passed, and that counts the time that the machine slept. What was due several times meanwhile comes once.
 - **The end.** `Rules::end` ends the runs with their deferred steps, whose calls you still do, or lets those that are kept stand for the next start.
 - **What you hold for a run,** as a program that you started for it: say so with `Rules::holds`, and the run is not kept while it waits. Nothing in its text could make that thing again.

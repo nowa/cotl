@@ -28,6 +28,30 @@ pub fn packs() -> Vec<Pack> {
     packs_ready()
 }
 
+/// The pack `clock`: the fact `clock.now`, and the events `clock.at` and `clock.tick`. A
+/// host that mounts it gives the fact ([`Standard::fact`] does) and sets off the events.
+/// One that has rules through the crate `cotl-rules`, and gives no `clock.now`, mounts
+/// `cotl_rules::clock()` in its place, which has the events alone.
+pub fn clock() -> Pack {
+    named("clock")
+}
+
+/// The pack `env`: the variables of the environment.
+pub fn env() -> Pack {
+    named("env")
+}
+
+/// The pack `file`: what a file reads of the files of the host.
+pub fn file() -> Pack {
+    named("file")
+}
+
+fn named(name: &str) -> Pack {
+    let mut packs = packs_ready().into_iter();
+    let pack = packs.find(|pack| pack.name() == name);
+    pack.expect("the packs of this crate have these names")
+}
+
 include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 
 /// The facts of the standard packs, as a host gives them.
@@ -229,6 +253,11 @@ fn refused(written: &str, error: &std::io::Error) -> Box<Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_pack_is_had_by_its_name() {
+        assert_eq!([clock(), env(), file()].to_vec(), packs());
+    }
 
     /// A folder of this test alone, which is removed when the test ends.
     struct Scratch(PathBuf);

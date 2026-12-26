@@ -8,7 +8,8 @@
 //! action of the pack. A line is read as `json.parse` reads a text, within the
 //! limits of the place, and written as `json.text` writes a value: `none` as `null`,
 //! a duration as its seconds, and a time as its text, in UTC, so that a line is the
-//! same on every machine.
+//! same on every machine. A text that the pack calls a time is one again where the host
+//! takes the fields of an event and what a call gave (`Schema::with_times`).
 //!
 //! What the host says is written without a wait. A source that does not read leaves
 //! it in the pipe, and past that here, up to what a text of the place may be.
@@ -18,9 +19,7 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
-use cotl_core::{
-    Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Value, Work, function_named,
-};
+use cotl_core::{Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Value};
 
 use crate::sys;
 
@@ -90,9 +89,7 @@ fn passed(of: &'static str, why: impl Into<String>) -> Passed {
 
 /// Reads a line of a source.
 pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
-    let json = function_named("json.parse").expect("a function of the language");
-    let mut work = Work::new(None, limits);
-    let object = match json.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
+    let object = match Value::from_json(line, limits) {
         Ok(Value::Record(object)) => object,
         Ok(_) => return Err(passed("line", "the line is no object of JSON")),
         // Something in the line is more than a value of the place may be. Where
@@ -300,12 +297,7 @@ struct Fields {
 /// object, or that has a field of these twice.
 fn walk(line: &str, limits: Limits) -> Option<Fields> {
     let bytes = line.as_bytes();
-    let json = function_named("json.parse").expect("a function of the language");
-    let read = |written: &str| {
-        let mut work = Work::new(None, limits);
-        json.call(&[Value::text(written)], None, &Ahead(0), &mut work)
-            .ok()
-    };
+    let read = |written: &str| Value::from_json(written, limits).ok();
     let (mut kind, mut id, mut name, mut call) = (None, None, None, None);
     let mut at = spaces(bytes, 0);
     if bytes.get(at) != Some(&b'{') {
@@ -521,12 +513,7 @@ fn one_word(word: &str) -> &str {
 
 /// Writes an object as a line, without its line feed.
 fn line(object: Record, limits: Limits) -> Fallible<String> {
-    let json = function_named("json.text").expect("a function of the language");
-    let mut work = Work::new(None, limits);
-    match json.call(&[Value::Record(object)], None, &Ahead(0), &mut work)? {
-        Value::Text(text) => Ok(text.as_str().to_owned()),
-        _ => unreachable!("`json.text` gives a text"),
-    }
+    object.to_json(&Ahead(0), limits)
 }
 
 fn object(kind: &str) -> Record {

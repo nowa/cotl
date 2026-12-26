@@ -200,6 +200,9 @@ fn mark(bytes: &[u8], at: &mut usize, marks: &[u8]) -> Option<u8> {
     })
 }
 
+/// What is said of a text that is read as a moment and says none.
+pub(crate) const NO_TIME: &str = "the text is no time of RFC 3339, as `2026-11-30T09:05:00+08:00` and `2026-11-30T01:05:00Z` are";
+
 /// Reads a moment from its text of RFC 3339: a date, `T` or a space, a time with or
 /// without a part of a second, and `Z` or how far the clocks stand from UTC. A part of
 /// a second finer than a microsecond is cut. The second 60, which a leap second is

@@ -34,7 +34,7 @@ use texts::{OfHost, Role, Texts};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Failure, Finding, Function, Host, LANGUAGE,
     LayoutError, Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record,
-    SaidPlace, Source, SourcePlace, Value, Work, nearest_line,
+    SaidPlace, Source, SourcePlace, Value, nearest_line,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -1881,18 +1881,13 @@ fn kept_list(path: &str) -> Result<String, String> {
 /// A value as JSON writes it, on one line: nothing where that takes more than the
 /// tool writes of one value.
 fn json_most(value: &Value) -> Option<String> {
-    let json = cotl_core::function_named("json.text").expect("a function of the language");
     // The line is the tool's, and no text of a file: it may be as long as the tool
     // writes, and the writing ends there.
     let limits = Limits {
         text: cotl_run::WRITTEN as u64,
         ..Limits::default()
     };
-    let mut work = Work::new(None, limits);
-    match json.call(std::slice::from_ref(value), None, &Ahead(0), &mut work) {
-        Ok(Value::Text(text)) => Some(text.as_str().to_owned()),
-        _ => None,
-    }
+    value.to_json(&Ahead(0), limits).ok()
 }
 
 /// What the object of a failure says of it: its code, its message, who gave it, and what
@@ -1937,6 +1932,8 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
     let mut target = None;
     let mut given = Record::default();
+    // Whether the event came as JSON, which has no times.
+    let mut as_json_given = false;
     // The names that were given a value: each once.
     let mut named: Vec<&str> = Vec::new();
     let mut words = Words::new("try", arguments);
@@ -1958,6 +1955,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 }
                 named.push("event");
                 given.set("event".into(), Value::Record(event_of(written)?));
+                as_json_given = true;
             }
             Word::Option(name, behind) => {
                 if !reading.takes(&mut words, name, behind)? {
@@ -2028,6 +2026,15 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         Which::Line(line) => {
             if let Some(message) = loaded.no_event_on(*line, &given) {
                 return Err(words.wrong(message));
+            }
+            // JSON has no times: a text is one where the pack says so of the field.
+            if as_json_given {
+                let of = loaded.event_on(*line, &given);
+                let of = of.and_then(|name| host.event_named(name));
+                if let (Some(of), Some(Value::Record(event))) = (of, given.get_str("event")) {
+                    let event = of.with_times(event.clone());
+                    given.set("event".into(), Value::Record(event));
+                }
             }
             let tried = loaded.try_action(*line, &given, &source, &host, &Ahead(0));
             tried.ok_or_else(|| {
@@ -2229,9 +2236,7 @@ fn condition_said(
 
 /// The event of `--event`: an object of JSON, as the record `event` of a rule.
 fn event_of(written: &str) -> Result<Record, Failed> {
-    let json = cotl_core::function_named("json.parse").expect("a function of the language");
-    let mut work = Work::new(None, Limits::default());
-    match json.call(&[Value::text(written)], None, &Ahead(0), &mut work) {
+    match Value::from_json(written, Limits::default()) {
         Ok(Value::Record(event)) => Ok(event),
         Ok(_) => Err(Failed::wrong("try", "--event takes an object of JSON")),
         Err(failure) => Err(Failed::wrong(

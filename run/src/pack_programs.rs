@@ -58,10 +58,12 @@ fn command_of(pack: &Pack, folder: &Path) -> Vec<String> {
 }
 
 /// A use of an action that the program was asked for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Called {
     /// The number of what the run asked.
     ask: u32,
+    /// The name of the action, by which the pack says what it gives.
+    action: Box<str>,
     /// Where the line of the call ends in what the program was told. Until the
     /// `hello` came, the line is held back and ends nowhere.
     upto: u64,
@@ -141,6 +143,7 @@ impl PackProgram {
         let line = protocol::call(self.called, action, args, None, limits)?;
         let mut call = Called {
             ask: id,
+            action: action.into(),
             upto: u64::MAX,
         };
         if self.hello_by.is_some() {
@@ -329,6 +332,13 @@ impl PackProgram {
     fn heard(&mut self, line: &str, now: Instant, limits: Limits, answers: &mut Vec<(u32, Reply)>) {
         match protocol::read(line, limits) {
             Ok(Said::Done { call, gives }) => {
+                // A time comes as its text, and is one by what the pack says.
+                let called = self.calls.get(&call);
+                let schema = called.and_then(|called| self.pack.gives(&called.action));
+                let gives = match schema {
+                    Some(schema) => schema.with_times(gives),
+                    None => gives,
+                };
                 self.call_is_over(call, Reply::Gave(gives), now, answers);
             }
             Ok(Said::Failed { call, failure }) => {

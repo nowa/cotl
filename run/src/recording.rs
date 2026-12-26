@@ -13,8 +13,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use cotl_core::{
-    Ahead, Failure, FailureCode, Fallible, Limits, Num, Origin, Record, RecordIter, Reply, Value,
-    Work, ops,
+    Ahead, Failure, FailureCode, Fallible, Num, Origin, Record, RecordIter, Reply, Time, Value, ops,
 };
 
 /// The number of the format.
@@ -305,14 +304,7 @@ fn kind_of(fields: Record) -> Option<Value> {
             let read = cotl_core::written_value(text.as_str())?;
             matches!(read, Value::Duration(_)).then_some(read)
         }
-        ("$time", Value::Text(_)) => {
-            let parse = cotl_core::function_named("time.parse")?;
-            let mut work = Work::new(None, Limits::default());
-            let read = parse
-                .call(std::slice::from_ref(value), None, &Ahead(0), &mut work)
-                .ok()?;
-            matches!(read, Value::Time(_)).then_some(read)
-        }
+        ("$time", Value::Text(text)) => Time::parse(text.as_str()).ok().map(Value::Time),
         ("$record", Value::List(pairs)) => {
             let mut record = Record::default();
             for pair in pairs.iter() {

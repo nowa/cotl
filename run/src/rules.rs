@@ -29,8 +29,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
-    Ahead, DataError, Event, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
-    Origin, Pack, Place, Record, Reply, Time, UseError, Used, Value, Work, function_named, load,
+    DataError, Event, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits, Origin,
+    Pack, Place, Record, Reply, Time, UseError, Used, Value, load,
 };
 use cotl_rules::{
     Asker, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
@@ -297,6 +297,8 @@ struct Called {
     /// The run, and the number under which the rules are told how the call ended.
     run: u64,
     number: u64,
+    /// The name of the action, by which the pack says what it gives.
+    action: Box<str>,
     /// Where the line of the call ends among the bytes that the source was told.
     upto: u64,
 }
@@ -1452,7 +1454,16 @@ impl<'l> Serving<'l> {
     fn said_by_the_source(&mut self, watches: &[Sourced], line: &str, now: Instant) {
         match protocol::read(line, self.limits) {
             Ok(Said::Event(event)) => self.event(watches, event, now),
-            Ok(Said::Done { call, gives }) => self.call_is_over(call, Reply::Gave(gives), now),
+            Ok(Said::Done { call, gives }) => {
+                // A time comes as its text, and is one by what the pack says.
+                let called = self.calls.get(&call);
+                let schema = called.and_then(|called| self.host.gives(&called.action));
+                let gives = match schema {
+                    Some(schema) => schema.with_times(gives),
+                    None => gives,
+                };
+                self.call_is_over(call, Reply::Gave(gives), now);
+            }
             Ok(Said::Failed { call, failure }) => {
                 self.call_is_over(call, Reply::Failed(failure), now);
             }
@@ -1547,7 +1558,8 @@ impl<'l> Serving<'l> {
             );
             self.say_once("event id".to_owned(), &line, now);
         }
-        self.came(event.name, event.fields, event.id, rules, now);
+        let fields = of.with_times(event.fields);
+        self.came(event.name, fields, event.id, rules, now);
     }
 
     /// Tells the rules an event, and does what comes of it.
@@ -1924,6 +1936,7 @@ impl<'l> Serving<'l> {
                     let call = Called {
                         run,
                         number,
+                        action: action.into(),
                         upto: self.says.as_ref().map_or(0, Says::said),
                     };
                     self.calls.insert(self.called, call);
@@ -1969,10 +1982,8 @@ impl<'l> Serving<'l> {
     /// object where the line is one of JSON, and the field `line` otherwise.
     fn fields_of(&self, line: &str) -> Result<Record, Box<Failure>> {
         if line.trim_start().starts_with('{') {
-            let json = function_named("json.parse").expect("a function of the language");
-            let mut work = Work::new(None, self.limits);
-            match json.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
-                Ok(Value::Record(fields)) => return Ok(fields),
+            match Record::from_json(line, self.limits) {
+                Ok(fields) => return Ok(fields),
                 // An object that is more than a value of the place may be.
                 Err(failure) if failure.code == FailureCode::Limit => return Err(failure),
                 _ => {}

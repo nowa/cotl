@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use cotl_core::{Ahead, Finding, Limits, Record, Value, Work, function_named};
+use cotl_core::{Ahead, Finding, Limits, Record, Value};
 
 use crate::script::{shown, tell, tell_errors};
 use crate::tables::HashMap;
@@ -114,14 +114,11 @@ fn object(kind: &str, fields: Vec<(&str, Value)>) -> String {
     for (name, value) in fields {
         object.set(name.into(), value);
     }
-    let json = function_named("json.text").expect("a function of the language");
-    let mut work = Work::new(None, Limits::default());
-    match json.call(&[Value::Record(object)], None, &Ahead(0), &mut work) {
-        Ok(Value::Text(text)) => text.as_str().to_owned(),
-        // What is more than a text may be is not said in parts.
-        _ => r#"{"kind": "host", "message": "what the host says here is more than a text may be"}"#
-            .to_owned(),
-    }
+    // What is more than a text may be is not said in parts.
+    let too_much =
+        r#"{"kind": "host", "message": "what the host says here is more than a text may be"}"#;
+    let written = object.to_json(&Ahead(0), Limits::default());
+    written.unwrap_or_else(|_| too_much.to_owned())
 }
 
 /// Something of the host itself. The line for a person begins with the name of the

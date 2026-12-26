@@ -8,12 +8,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
-use std::sync::LazyLock;
 
 use cotl_core::compared::{self, At, Differs, Given, Part, Told, Word, Words};
-use cotl_core::{
-    Ahead, Function, LIST_WRITTEN, Limits, Record, Since, Value, Work, function_named,
-};
+use cotl_core::{LIST_WRITTEN, Limits, Record, Since, Value};
 
 use crate::texts::Role;
 use crate::{UseLine, fails_line};
@@ -60,9 +57,6 @@ impl Way {
 /// An object of a list: its fields, each asked for by its name and as what it is.
 struct Fields(Record);
 
-static PARSE: LazyLock<&'static Function> =
-    LazyLock::new(|| function_named("json.parse").expect("a function of the language"));
-
 impl Fields {
     /// Reads a line of a list, or says why it is none.
     fn of_line(line: &str) -> Result<Self, String> {
@@ -71,8 +65,7 @@ impl Fields {
             list: u64::MAX,
             ..Limits::default()
         };
-        let mut work = Work::new(None, limits);
-        match PARSE.call(&[Value::text(line)], None, &Ahead(0), &mut work) {
+        match Value::from_json(line, limits) {
             Ok(Value::Record(fields)) => Ok(Self(fields)),
             Ok(_) => Err("it is no object".to_owned()),
             Err(failure) => Err(failure.message.clone()),
