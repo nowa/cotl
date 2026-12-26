@@ -384,6 +384,49 @@ fn values_without_the_brackets_of_a_list_are_told_once() {
     assert!(named[0].0.starts_with("`by` of `max` takes"), "{named:?}");
 }
 
+/// The same where the kinds of the values are not looked at: beside another error, and in
+/// a file whose used files nobody hands over. What the text itself says is told there.
+#[test]
+fn values_without_brackets_are_told_beside_another_error() {
+    let told = |found: &[Finding], source: &str| {
+        let min = found.iter().filter(|one| one.message.starts_with("`min`"));
+        let fixed = min.map(|one| {
+            let fixed = one.fixed(source)?;
+            Some(fixed.split_once("min(")?.1.split_once(")\n")?.0.to_owned())
+        });
+        fixed.collect::<Vec<_>>()
+    };
+    for (values, fix) in [
+        ("1, 2", Some("[1, 2]")),
+        ("\"a\", \"b\"", Some("[\"a\", \"b\"]")),
+        ("1, n", Some("[1, n]")),
+        ("[1], 2", None),
+        ("n, 5", None),
+    ] {
+        let want = [fix.map(str::to_owned)];
+        for head in ["let a = ", "fn f(n) = ", "keep k = "] {
+            if values.contains('n') && !head.starts_with("fn") {
+                continue;
+            }
+            let source = format!("{head}min({values})\naction b() {{ return nope }}\n");
+            let found = findings(&source);
+            assert_eq!(found.len(), 2, "{source}: {found:?}");
+            assert_eq!(told(&found, &source), want, "{source}");
+        }
+        let source = format!("use \"lib.cotl\" as lib\nfn f(n) = min({values})\n");
+        let found = crate::check(&source, &host());
+        assert_eq!(told(&found, &source), want, "{source}: {found:?}");
+        // Where they are looked at, it is told once.
+        let found = findings(&source);
+        assert_eq!(told(&found, &source).len(), 1, "{source}: {found:?}");
+    }
+    // Neither of the two says its kind, and one that is right says nothing.
+    for values in ["n, n", "xs, \"a\"", "[1, 2]"] {
+        let source = format!("fn f(n, xs) = min({values})\naction b() {{ return nope }}\n");
+        assert_eq!(findings(&source).len(), 1, "{source}");
+    }
+}
+
 #[test]
 fn a_parameter_without_a_type_says_how_it_gets_one() {
     let source =

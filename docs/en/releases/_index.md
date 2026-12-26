@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.46
+
+26 December 2026.
+
+### Mended
+
+- **`min(1, 2)` was not told of beside another error.** Since alpha.43 a call of `min` or `max` without the brackets of a list was one error in place of two, but only in a file that had no other error. Where the text shows that the brackets are missing, it is told at once again, as `min("a", "b")` and `max(xs, 5)` do.
+- **The hint of `never_none` asked for brackets that were there.** `t == (clock.now ?? t)` has the hint and the fix of alpha.42 again, `or`. In `first x in xs where (on ?? true)` the fix changed nothing, and is gone.
+
 ## 0.1.0-alpha.45
 
 26 December 2026.

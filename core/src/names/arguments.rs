@@ -402,7 +402,7 @@ impl<'a> Finder<'a> {
 
     /// Whether a call is `min(a, b)` or `min(a, b, c)`: values that stand where one list
     /// is taken. Of two, the first may be a list all the same, so that is told once the
-    /// kinds of both are known.
+    /// kinds of both are known, or at the end of this look where no other follows it.
     pub(super) fn without_brackets(&mut self, function: &str, arguments: &'a [Argument]) -> bool {
         let values = arguments.iter().map(|argument| match &argument.value {
             Given::Value(value) if argument.name.is_none() => Some(value),
@@ -427,11 +427,20 @@ impl<'a> Finder<'a> {
         for value in &values {
             self.value(value);
         }
+        let span = first.span.to(last.span);
+        let (message, hint) = functions::without_brackets(function);
+        let found = Found::error(Code::BadArguments, span, message).hint(hint);
+        let no_list = values.len() > 2
+            || written_kind(first).is_some_and(|kind| !matches!(kind, Kind::List | Kind::None));
+        let found = if no_list {
+            found.fix(format!("[{}]", span.of(self.source)))
+        } else {
+            found
+        };
         if values.len() > 2 {
-            let span = first.span.to(last.span);
-            let (message, hint) = functions::without_brackets(function);
-            let found = Found::error(Code::BadArguments, span, message).hint(hint);
-            self.report(found.fix(format!("[{}]", span.of(self.source))));
+            self.report(found);
+        } else {
+            self.unbracketed.push(found);
         }
         true
     }

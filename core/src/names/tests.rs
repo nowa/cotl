@@ -268,6 +268,38 @@ fn a_default_that_is_never_taken_is_a_warning() {
     ] {
         assert_eq!(of(value), never(shown, None), "{value}");
     }
+    // Brackets that are written already are not what is missing.
+    let hint = |value: &str| {
+        let source =
+            format!("action a(n: int, on: bool = true, xs: list = []) {{\n  return {value}\n}}\n");
+        let found = check(&source, &host("actions"));
+        assert_eq!(found.len(), 1, "{value}: {found:?}");
+        assert_eq!(found[0].fix, None, "{value}");
+        found[0].hint.clone().unwrap_or_default()
+    };
+    let compared = "`??` is read before a comparison";
+    for value in [
+        "1 > n ?? 1",
+        "n ?? 1 > 1",
+        "(1 > n ?? 1)",
+        "(1) > (n) ?? (1)",
+        "1 > (n) ?? 1",
+    ] {
+        assert!(hint(value).starts_with(compared), "{value}");
+    }
+    for value in [
+        "1 > (n ?? 1)",
+        "(n ?? 1) > 1",
+        "1 > ((n) ?? 1)",
+        "((n ?? 1)) > (1)",
+        "first x in xs where (n ?? 1)",
+        "first x in xs where x == (n ?? 1)",
+    ] {
+        assert!(
+            hint(value).starts_with("a parameter that may be"),
+            "{value}"
+        );
+    }
     // What may be `none`, or fails where the data has not got it.
     for value in [
         "m ?? 1",
@@ -1302,6 +1334,22 @@ fn the_warnings() {
         ),
         ("plain_braces", true, true)
     );
+    // Beside a comparison `or` is what is meant only where brackets hold the `??` alone.
+    for (value, fixed) in [
+        (
+            "folder == (folder ?? \"/\")",
+            Some("folder == (folder or \"/\")"),
+        ),
+        ("folder == folder ?? \"/\"", None),
+    ] {
+        let finding = one("rules", &format!("let a = {value}\n"));
+        let fixed = fixed.map(|fixed| format!("let a = {fixed}\n"));
+        assert_eq!(
+            finding.fixed(&format!("let a = {value}\n")),
+            fixed,
+            "{value}"
+        );
+    }
     // `??` after a fact that always has a value.
     let source = "let a = folder ?? \"/\"\nlet b = program ?? \"sh\"\nlet c = agent.kind ?? 1\n";
     let finding = one("rules", source);

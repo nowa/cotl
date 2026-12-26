@@ -39,6 +39,15 @@ const fn is_literal(value: &Value) -> bool {
     }
 }
 
+/// What takes a value with a `??` that has no round brackets of its own.
+#[derive(Clone, Copy, Debug)]
+struct Beside {
+    /// A comparison stands beside it.
+    compared: bool,
+    /// The `first` whose `where` ends with it.
+    first: Option<Span>,
+}
+
 impl<'a> Finder<'a> {
     pub(super) fn value(&mut self, value: &'a Value) {
         let stream_here = std::mem::take(&mut self.stream_here);
@@ -77,10 +86,17 @@ impl<'a> Finder<'a> {
             }
             ValueKind::Default(values) => {
                 let whole = value.span;
+                // Round brackets that are written belong to the span of what they hold.
+                let open = values.last().is_none_or(|last| last.span.end == whole.end);
+                let first = self.first.filter(|first| open && first.end == whole.end);
+                let beside = Beside {
+                    compared: compared && open,
+                    first,
+                };
                 for (at, value) in values.iter().enumerate() {
                     self.value(value);
                     if let Some(after) = values.get(at + 1) {
-                        self.never_none(whole, value, after, compared);
+                        self.never_none(value, after, beside);
                     }
                 }
             }
@@ -244,9 +260,8 @@ impl<'a> Finder<'a> {
     }
 
     /// `??` after what always has a value: a value that is written, a parameter whose
-    /// type does not take `none`, and a fact of the place. `whole` is the value with its
-    /// `??`, and `compared` whether that stands beside a comparison.
-    fn never_none(&mut self, whole: Span, value: &'a Value, after: &'a Value, compared: bool) {
+    /// type does not take `none`, and a fact of the place.
+    fn never_none(&mut self, value: &'a Value, after: &'a Value, beside: Beside) {
         let name = match &value.kind {
             ValueKind::Name(name) => name,
             _ if is_literal(value) => {
@@ -257,7 +272,7 @@ impl<'a> Finder<'a> {
                     "a value that is written".to_owned()
                 };
                 let hint = "`??` stands after what may be `none`, or may not be there";
-                return self.never_taken(whole, (value, after), &shown, compared, hint);
+                return self.never_taken(value, after, beside, &shown, hint);
             }
             _ => return,
         };
@@ -270,7 +285,7 @@ impl<'a> Finder<'a> {
                     "a parameter that may be `none` has it after its `=`, as `{}: TYPE = none`",
                     word.text
                 );
-                self.never_taken(whole, (value, after), &shown, compared, &hint);
+                self.never_taken(value, after, beside, &shown, &hint);
             }
             return;
         }
@@ -293,8 +308,8 @@ impl<'a> Finder<'a> {
         let shown = format!("the fact `{fact_name}`");
         let hint = "`or` takes the value after it when the one before it does not hold, as an empty text does not";
         // Beside a comparison `or` would take the comparison before it.
-        if compared || self.ends_a_first(whole).is_some() {
-            return self.never_taken(whole, (value, after), &shown, compared, hint);
+        if beside.compared || beside.first.is_some() {
+            return self.never_taken(value, after, beside, &shown, hint);
         }
         let Some(mark) = self.mark_between(value.span, after.span, "??") else {
             return;
@@ -307,25 +322,20 @@ impl<'a> Finder<'a> {
         );
     }
 
-    /// The `first` whose `where` ends with a value.
-    fn ends_a_first(&self, value: Span) -> Option<Span> {
-        self.first.filter(|first| first.end == value.end)
-    }
-
     /// The warning on a `??` between two values, of which the first, `shown`, always has
     /// a value. `x > 0 ?? 1` is `x > (0 ?? 1)`, so beside a comparison the brackets are
     /// what is missing, and in the `where` of a `first` they belong round the `first`.
     fn never_taken(
         &mut self,
-        whole: Span,
-        (value, after): (&Value, &Value),
+        value: &Value,
+        after: &Value,
+        beside: Beside,
         shown: &str,
-        compared: bool,
         hint: &str,
     ) {
         let message = never_taken(shown);
         // Where the `first` ends with this value, its brackets end before the `??`.
-        if let Some(first) = self.ends_a_first(whole) {
+        if let Some(first) = beside.first {
             let until = Span::new(first.start as usize, value.span.end as usize);
             let rest = Span::new(value.span.end as usize, first.end as usize);
             let fix = format!("({}){}", until.of(self.source), rest.of(self.source));
@@ -340,7 +350,7 @@ impl<'a> Finder<'a> {
         let Some(mark) = self.mark_between(value.span, after.span, "??") else {
             return;
         };
-        let hint = if compared {
+        let hint = if beside.compared {
             "`??` is read before a comparison, so `a > 0 ?? 1` is `a > (0 ?? 1)`: round brackets go round what may be `none` and its `??`"
         } else {
             hint

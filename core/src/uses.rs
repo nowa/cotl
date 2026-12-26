@@ -236,13 +236,8 @@ impl<'h, 'f> Reader<'h, 'f> {
             }
             // Which kinds a value may have is looked at once every name is something:
             // not where a file that is used was not read.
-            let read = |(_, exports): &Given<'_>| {
-                exports
-                    .as_ref()
-                    .is_some_and(|exports| exports.form.is_some())
-            };
             let mut gives = Gives::default();
-            if used.iter().all(read) {
+            if names::were_read(&used) {
                 let told;
                 (told, gives) =
                     ahead::look(&made, self.host, &self.forms, &self.gives, source, found);

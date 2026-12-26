@@ -271,6 +271,10 @@ impl Kept {
         self.errors >= MOST
     }
 
+    pub(crate) fn has_error(&self) -> bool {
+        self.errors > 0
+    }
+
     /// The findings in the order of the text.
     pub(crate) fn in_order(mut self) -> Vec<Found> {
         crate::order::by_key(&mut self.found, |found| (found.span.start, found.span.end));
