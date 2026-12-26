@@ -1075,38 +1075,4 @@ mod table {
         assert_eq!(functions_near("pathname"), ["path.name"]);
         assert_eq!(functions_near("name"), ["path.name"]);
     }
-
-    #[test]
-    fn every_function_of_the_specification_is_in_the_table() {
-        let rfc = include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md");
-        let start = rfc
-            .find("#### The language: functions")
-            .expect("the section of the functions");
-        let table = rfc[start..]
-            .lines()
-            .skip_while(|line| !line.starts_with("| Function |"))
-            .skip(2);
-        let mut named = Vec::new();
-        for row in table.take_while(|line| line.starts_with('|')) {
-            let cell = row
-                .trim_start_matches("| ")
-                .split(" | ")
-                .next()
-                .unwrap_or("");
-            // A cell holds calls in code ticks, as `split(t, sep?)`.
-            for call in cell.split('`').skip(1).step_by(2) {
-                if let Some((name, _)) = call.split_once('(') {
-                    named.push(name.to_owned());
-                }
-            }
-        }
-        named.sort();
-        named.dedup();
-        let mut table: Vec<String> = FUNCTIONS
-            .iter()
-            .map(|function| function.name.to_owned())
-            .collect();
-        table.sort();
-        assert_eq!(named, table);
-    }
 }

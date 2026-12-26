@@ -574,6 +574,35 @@ fn deferred_steps_that_do_not_end_hold_the_host_for_a_time_and_no_longer() {
     assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
+/// And they have as long where the host ends since its source did: a run that waits for a
+/// time is ended then, where nothing is kept.
+#[test]
+fn deferred_steps_that_do_not_end_hold_a_host_without_a_source_no_longer() {
+    let scratch = Scratch::new("no-end-source");
+    let long = own_time(76);
+    let file = scratch.file(
+        "rules.cotl",
+        &format!(
+            r#"on job {{
+  defer {{ out.print "outer" }}
+  defer {{
+    proc.run ["sleep", "{long}"]
+    out.print "after it"
+  }}
+  wait 1h
+}}
+"#
+        ),
+    );
+    let began = Instant::now();
+    let ended = with_source(&file, "job", "echo go");
+    let took = began.elapsed();
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(out(&ended), "");
+    assert!((14..25).contains(&took.as_secs()), "{took:?}");
+    assert_eq!(running_as(&format!("sleep {long}")), "");
+}
+
 /// A program that `restart` gave up and that is on its way out still is told of the
 /// signal as the others are: one that ends at the second does not hold the host until it
 /// would be killed.

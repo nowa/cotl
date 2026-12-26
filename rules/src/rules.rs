@@ -16,7 +16,7 @@ use cotl_core::{
 use crate::asked::Asked;
 use crate::clock::Clock;
 use crate::files::{self, NotRead, Read, Source, no_longer};
-use crate::state::{Kept, State};
+use crate::state::{Kept, State, Unread};
 
 /// The time at which a host tells something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,19 @@ pub struct Now {
     /// The time of the wall.
     pub wall: Time,
 }
+
+impl Now {
+    /// The time that has passed when the clock of the wall shows this, as that clock is
+    /// now. For a time that is over it is less than what has passed.
+    const fn passed_at(self, wall: i64) -> i64 {
+        let left = wall.saturating_sub(self.wall.micros());
+        self.passed.0.saturating_add(left)
+    }
+}
+
+/// What a host has of the state of a file: its bytes, `None` where it has none, and why where
+/// it has one and cannot read it.
+pub type Stored = Result<Option<Vec<u8>>, String>;
 
 /// What the rules are made with.
 pub struct Setup<'a> {
@@ -41,8 +54,10 @@ pub struct Setup<'a> {
     /// The files that the rules' files use.
     pub files: &'a mut dyn Files,
     /// What is kept of a file, by its name: the bytes of the last [`State`] of it that
-    /// the host kept, or nothing where it has none. Asked only at a place that keeps.
-    pub states: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    /// the host kept. Asked only at a place that keeps. Where the host cannot read what it
+    /// has, the rules do not start: with nothing in its place they would begin anew, and
+    /// the next state would take the place of the old one.
+    pub states: &'a mut dyn FnMut(&str) -> Stored,
     /// A word that the host sets, from another thread or at a signal, to end a run that
     /// computes and asks for nothing ([`Run::stop_at`]). The run puts it back, leaves its
     /// blocks with their deferred steps, and has ended as stopped.
@@ -293,6 +308,10 @@ struct Going {
     run: Run,
     /// What it waits for.
     asks: Vec<Ask>,
+    /// Where a host before this one began its wait, the time of the wall at which that
+    /// ends, in microseconds. What has passed by then is reckoned anew with each time
+    /// that the host tells, since the clock of the wall may be set.
+    until: Option<i64>,
     /// The streams that it goes through: the run's number of each, and the host's.
     streams: Vec<(u32, u64)>,
     /// The event that set it off, where that waits for an answer.
@@ -596,7 +615,7 @@ impl Rules {
     /// Reads the states of the files, and takes up the runs that waited in them.
     fn takes_states(
         &mut self,
-        states: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        states: &mut dyn FnMut(&str) -> Stored,
         now: Now,
     ) -> Result<(), NotRead> {
         // The files of the rules first, and then those that they use and that have a
@@ -609,14 +628,24 @@ impl Rules {
                 names.push(name);
             }
         }
+        // A file has its state by its name, so no two texts have the same.
+        for name in &names {
+            let mut texts = self.files.iter().filter_map(|file| file.hash_of(name));
+            let first = texts.next();
+            if texts.any(|hash| Some(hash) != first) {
+                return Err(NotRead::SameName((*name).to_owned()));
+            }
+        }
         let mut waited = Vec::new();
         for name in names {
             let mut kept = Kept::default();
-            if let Some(bytes) = states(name) {
-                let (values, runs) = State::read(&bytes).map_err(|why| NotRead::State {
-                    file: name.to_owned(),
-                    why,
-                })?;
+            let unread = |why| NotRead::State {
+                file: name.to_owned(),
+                why,
+            };
+            let bytes = states(name).map_err(|why| unread(Unread::ByTheHost(why)))?;
+            if let Some(bytes) = bytes {
+                let (values, runs) = State::read(&bytes).map_err(unread)?;
                 let all = self.files.iter().flat_map(|file| file.loaded.keeps());
                 let keeps: Vec<&str> = all
                     .filter(|(file, _)| *file == name)
@@ -705,10 +734,8 @@ impl Rules {
             self.rules.iter().position(same)
         });
         let rule = rule.ok_or_else(of_no_rule)?;
-        // The time that is left was counted by the clock of the wall, since the host
-        // that kept the run was another.
-        let left = at.saturating_sub(now.wall.micros()).max(0);
-        let ends = now.passed.0.saturating_add(left);
+        // The host that kept the run was another, so its wait ends by the clock of the wall.
+        let ends = now.passed_at(*at);
         let ask = match run.waits() {
             Some(Waiting::Time { id, .. }) => Ask {
                 id,
@@ -737,6 +764,7 @@ impl Rules {
             rule,
             run,
             asks: vec![ask],
+            until: Some(*at),
             streams: Vec::new(),
             asked: None,
             began: false,
@@ -800,6 +828,19 @@ impl Rules {
         let runs = self.going.iter().flat_map(|going| &going.asks);
         let first = clocks.chain(answers).chain(runs.filter_map(Ask::due)).min();
         first.map(Duration)
+    }
+
+    /// Whether the rules were ended, and every run that goes on is being ended: what the
+    /// host waits for by then is only what their deferred steps do. A host gives them a
+    /// time, and says [`End::AtOnce`] after it. Known once [`Rules::next_output`] has
+    /// nothing more.
+    #[must_use]
+    pub fn leaves_runs(&self) -> bool {
+        let waits = |rule: &Ruled| !rule.waiting.is_empty() || rule.next.is_some();
+        self.ending.is_some()
+            && !self.going.is_empty()
+            && self.going.iter().all(|going| going.ending)
+            && !self.rules.iter().any(waits)
     }
 
     /// Whether the rules were ended, and no run goes on. Known once
@@ -1016,6 +1057,15 @@ impl Rules {
         };
         for Store { kept, .. } in &mut self.stores {
             kept.changed |= std::mem::take(&mut kept.failed);
+        }
+        for going in &mut self.going {
+            let Some(until) = going.until else { continue };
+            let ends = self.now.passed_at(until);
+            for ask in &mut going.asks {
+                if let Waits::Time { at: end } | Waits::Until { limit: end, .. } = &mut ask.waits {
+                    *end = ends;
+                }
+            }
         }
     }
 
@@ -1314,6 +1364,7 @@ impl Rules {
             rule: at,
             run,
             asks: Vec::new(),
+            until: None,
             streams: Vec::new(),
             asked: event.asked,
             began: false,
@@ -1442,6 +1493,7 @@ impl Rules {
             }
             Needs::Wait { id, time, .. } => {
                 going.began = true;
+                going.until = None;
                 let at = now.saturating_add(time.0);
                 going.asks.push(Ask {
                     id,
@@ -1453,7 +1505,10 @@ impl Rules {
             Needs::Until { id, limit, again } => {
                 let running = runs.filter(|_| again);
                 // A step that looks again waits as it did.
-                going.began |= running.is_none();
+                if running.is_none() {
+                    going.began = true;
+                    going.until = None;
+                }
                 let limit = running.unwrap_or(now.saturating_add(limit.0));
                 if limit <= now {
                     Next::Goes(Some((id, Reply::AtLimit)))
@@ -1719,7 +1774,7 @@ mod tests {
             zone: Rc::new(Ahead(0)),
             look_every: None,
             files: &mut Nothing,
-            states: &mut |_| None,
+            states: &mut |_| Ok(None),
             stop: None,
             worked_out: false,
         };

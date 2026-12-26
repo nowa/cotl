@@ -34,7 +34,7 @@ pub enum Why {
 
 impl Why {
     /// Every one of them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: &'static [Self] = &[
         Self::Missing,
         Self::Unknown,
         Self::Twice,
@@ -80,7 +80,7 @@ pub enum By {
 
 impl By {
     /// Every one of them.
-    pub const ALL: [Self; 3] = [Self::Language, Self::Host, Self::Script];
+    pub const ALL: &'static [Self] = &[Self::Language, Self::Host, Self::Script];
 
     /// The word, as `--json` prints it.
     pub const fn as_str(self) -> &'static str {
@@ -445,7 +445,7 @@ impl About {
             match name.as_str() {
                 "why" => {
                     let word = text(part)?;
-                    about.why = Some(Why::ALL.into_iter().find(|why| why.as_str() == word)?);
+                    about.why = Some(*Why::ALL.iter().find(|why| why.as_str() == word)?);
                 }
                 "name" => about.name = Some(text(part)?),
                 "in" => about.within = Some(text(part)?),

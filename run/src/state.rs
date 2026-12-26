@@ -369,7 +369,7 @@ mod tests {
             zone: std::rc::Rc::new(crate::script::Shows::System),
             look_every: None,
             files: &mut NoFiles,
-            states: &mut |_| before.clone(),
+            states: &mut |_| Ok(before.clone()),
             stop: None,
             worked_out: false,
         };

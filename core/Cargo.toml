@@ -11,7 +11,8 @@ readme = "README.md"
 keywords = ["language", "scripting", "embedded", "interpreter", "rules"]
 categories = ["compilers", "parser-implementations"]
 # The tests read the pages of the repository, which a package has not.
-exclude = ["/tests"]
+# The tests of the modules read three files of cases, so these go with them.
+exclude = ["/tests/*", "!/tests/nums.jsonl", "!/tests/patterns.jsonl", "!/tests/shell.jsonl"]
 
 [dev-dependencies]
 # The files that the tests make from the grammar. It depends on nothing.

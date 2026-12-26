@@ -222,6 +222,22 @@ action main() {
   let root = path.parent(script.dir)
   let errors = []
 
+  # The version of crates.io that a reader is told to ask for, one on every page
+  let told = flat(
+    [
+      [f"{page} {version}" for version in asked_versions(file.read(path.join(root, page)))]
+      for page in [
+        "cli/README.md",
+        "core/README.md",
+        "docs/en/design/embedding.md",
+        "docs/zh/design/embedding.md"
+      ]
+    ]
+  )
+  if len(told) < 4 or len(unique([split(of, " ")[1] for of in told])) != 1 {
+    set errors += [f"The pages do not ask for one published version: {join(told, ", ")}"]
+  }
+
   # 1. Bilingual parity & Chinese prose checks
   _check_bilingual root as bi
   set errors += bi.errors
@@ -616,6 +632,10 @@ fn check_banned_prose(rel_label, prose_rows) {
   }
   return errs
 }
+
+# The versions that a page asks for exactly, as `"=1.2.3"` and `--version 1.2.3`.
+fn asked_versions(text) =
+  [m.groups[0] for m in re.all(text, re"(?:\"=|--version )([0-9]+\.[0-9]+\.[0-9a-z.-]*[0-9a-z])")]
 
 fn first_code_line(code) {
   for ln in lines(code) {

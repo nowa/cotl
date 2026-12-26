@@ -7,14 +7,14 @@ use cotl_core::{Duration, Failure, FailureCode, Time, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cotl_rules::{Asker, End, NotRead, Now, Output, RuleFacts, Unread};
-use world::{Made, occurrence, world};
+use world::{Made, World, occurrence, world};
 
 fn failed(message: &str) -> Box<Failure> {
     Failure::new(FailureCode::Refused, message)
 }
 
 /// A `for` goes through a stream at a place of level 3 alone.
-fn at_level_3(rules: &str) -> world::World {
+fn at_level_3(rules: &str) -> World {
     let mut made = Made::of(rules);
     made.place = r#"{"place": "test", "level": 3, "packs": ["t", "clock"], "keeps": true}"#.into();
     made.starts().unwrap_or_else(|why| panic!("{why}"))
@@ -480,6 +480,103 @@ fn kept_values_and_runs_that_wait_are_there_when_the_host_starts_again() {
     assert_eq!(late.after(0.0), ["keep house.cotl", "1: note Ada 1"]);
 }
 
+/// A machine without a clock of its own starts with a time that is long over, and has it
+/// set once it has asked the network.
+#[test]
+fn a_wait_that_is_taken_up_ends_at_its_time_when_the_clock_is_set() {
+    const DAYS: f64 = 3.0 * 86_400.0;
+    let rules = "on came {\n  wait 1h\n  note \"a\"\n  wait 1h\n  note \"b\"\n}";
+    let mut w = world(rules);
+    w.event("came", "");
+    let mut again = w.starts_again(600.0 - DAYS, |_| {}).expect("the rules");
+    assert_eq!(again.says(), ["run 1 of rule 0 goes on"]);
+    let left = |again: &World| {
+        let at = again.rules.wake_at().expect("the wait").0;
+        (at - again.made.passed) / Duration::SECOND
+    };
+    assert_eq!(left(&again), DAYS as i64 + 3000);
+    // The clock is set, and the wait has not ended yet: the rules say when it does.
+    let set = |w: &mut World, seconds: f64| w.made.wall += (seconds * 1e6) as i64;
+    set(&mut again, DAYS);
+    assert_eq!(again.told(), [""; 0]);
+    assert_eq!(left(&again), 3000);
+    // It is set back, and forward past the end.
+    set(&mut again, -60.0);
+    assert_eq!(again.told(), [""; 0]);
+    assert_eq!(left(&again), 3060);
+    set(&mut again, DAYS);
+    assert_eq!(again.told(), ["keep house.cotl", "1: note a"]);
+    // The next wait is one of this host, and goes by what passes.
+    assert_eq!(again.ended(1, Ok(Value::None)), ["keep house.cotl"]);
+    set(&mut again, DAYS);
+    assert_eq!(again.told(), [""; 0]);
+    assert_eq!(left(&again), 3600);
+
+    // So does the limit of a `wait until`, also of one that has looked again since.
+    let mut w = world("on came { wait until door up to 1h else { note \"shut\" } }");
+    w.is("door", Value::bool(false));
+    w.event("came", "");
+    let mut again = w.starts_again(-DAYS, |_| {}).expect("the rules");
+    again.says();
+    assert_eq!(again.facts_changed(), [""; 0]);
+    set(&mut again, DAYS + 3540.0);
+    assert_eq!(again.facts_changed(), [""; 0]);
+    assert_eq!(left(&again), 60);
+    set(&mut again, 60.0);
+    assert_eq!(again.told(), ["keep house.cotl", "1: note shut"]);
+}
+
+/// A file has its state by its name.
+#[test]
+fn two_files_of_one_name_are_refused() {
+    let refused = |made: Made| match made.starts() {
+        Err(NotRead::SameName(file)) => file,
+        other => panic!(
+            "the files are refused: {:?}",
+            other.map(|_| "they were read")
+        ),
+    };
+    let rules = "keep n = 0\non came { set n = n + 1 }";
+    let mut made = Made::of(rules);
+    made.files.push(("house.cotl".into(), rules.into()));
+    assert_eq!(refused(made.clone()), "house.cotl");
+    made.place = made.place.replace(r#""keeps": true"#, r#""keeps": false"#);
+    for (_, text) in &mut made.files {
+        *text = "on came { note \"a\" }".into();
+    }
+    assert_eq!(refused(made), "house.cotl");
+
+    // A file that another uses, with a `keep`: the same text is the same file, and another
+    // text is another one.
+    let uses = "use \"count.cotl\" as count\non went { note f\"{count.shown()}\" }";
+    let count = "keep n = 0\nfn shown() = n\non came { set n = n + 1 }";
+    let mut made = Made::of(uses);
+    made.files.push(("count.cotl".into(), count.into()));
+    made.used.insert("count.cotl".into(), count.into());
+    let mut w = made.clone().starts().unwrap_or_else(|why| panic!("{why}"));
+    w.event("came", "");
+    assert_eq!(w.event("went", ""), ["run 2 of rule 0 begins", "1: note 1"]);
+    made.used
+        .insert("count.cotl".into(), format!("{count} # another"));
+    assert_eq!(refused(made), "count.cotl");
+}
+
+#[test]
+fn a_state_that_the_host_does_not_read_is_not_begun_anew() {
+    let w = world("keep n = 0\non came { set n = n + 1 }");
+    let of = |made: &mut Made| {
+        let why = "the disk does not answer".to_owned();
+        made.states.insert("house.cotl".into(), Err(why));
+    };
+    let Err(why) = w.starts_again(0.0, of) else {
+        panic!("the rules start with nothing in its place");
+    };
+    assert_eq!(
+        why.to_string(),
+        "the state of house.cotl is not read: the disk does not answer"
+    );
+}
+
 #[test]
 fn a_run_that_waits_for_more_than_a_time_is_not_kept() {
     let mut w = world("on came { note \"a\"; note \"b\" }");
@@ -518,7 +615,7 @@ fn a_run_whose_texts_have_changed_is_let_go_and_its_values_stay() {
 fn the_two_numbers_of_a_state_are_read_apart() {
     let mut w = world("keep n = 0\non came { set n = 7; wait 1h }\non went { note f\"{n}\" }");
     w.event("came", "");
-    let state = w.made.states["house.cotl"].clone();
+    let state = w.made.states["house.cotl"].clone().expect("a state");
     let line = b"cotl state 0 0\n";
     assert!(state.starts_with(line), "{state:?}");
     let with = |forms: &str| [forms.as_bytes(), &state[line.len()..]].concat();
@@ -526,7 +623,7 @@ fn the_two_numbers_of_a_state_are_read_apart() {
     let other = |made: &mut Made| {
         let mut other = with("cotl state 0 1\n");
         other.extend(b"and more");
-        made.states.insert("house.cotl".into(), other);
+        made.states.insert("house.cotl".into(), Ok(other));
     };
     let mut again = w.starts_again(0.0, other).expect("the rules");
     let said = again.says();
@@ -546,7 +643,7 @@ fn the_two_numbers_of_a_state_are_read_apart() {
         (Vec::new(), Unread::NoState),
     ] {
         let of = |made: &mut Made| {
-            made.states.insert("house.cotl".into(), bytes);
+            made.states.insert("house.cotl".into(), Ok(bytes));
         };
         match w.starts_again(0.0, of) {
             Err(NotRead::State { file, why }) => {
@@ -884,7 +981,10 @@ fn a_host_that_ends_lets_its_runs_go_on_to_where_they_wait() {
     w.end(End::AsTheyWait);
     assert_eq!(w.event("came", ""), [""; 0]);
     assert_eq!(w.event("may", ""), ["answer 1: nothing"]);
+    assert!(!w.rules.leaves_runs());
     assert_eq!(w.ended(1, Ok(Value::None)), ["2: note out (deferred)"]);
+    // The run is being ended, and another waits its turn behind it.
+    assert!(!w.rules.leaves_runs());
     let said = w.ended(2, Ok(Value::None));
     assert_eq!(
         said,
@@ -892,8 +992,25 @@ fn a_host_that_ends_lets_its_runs_go_on_to_where_they_wait() {
     );
     assert!(!w.rules.is_over());
     w.ended(3, Ok(Value::None));
+    // Nothing is left but the deferred steps of the last.
+    assert!(w.rules.leaves_runs());
     assert_eq!(w.ended(4, Ok(Value::None)), ["run 2 stopped"]);
-    assert!(w.rules.is_over());
+    assert!(w.rules.is_over() && !w.rules.leaves_runs());
+}
+
+/// A host gives a time to the deferred steps that are left, and none to a run that is on
+/// its way still.
+#[test]
+fn a_run_that_goes_on_is_not_one_that_is_being_ended() {
+    let mut made = Made::of("on came { defer { note \"out\" }; wait 1h }\non went { note \"a\" }");
+    made.place = made.place.replace(r#""keeps": true"#, r#""keeps": false"#);
+    let mut w = made.starts().unwrap_or_else(|why| panic!("{why}"));
+    w.event("came", "");
+    w.event("went", "");
+    assert_eq!(w.end(End::AsTheyWait), ["2: note out (deferred)"]);
+    assert!(!w.rules.leaves_runs());
+    assert_eq!(w.ended(1, Ok(Value::None)), ["run 2 done"]);
+    assert!(w.rules.leaves_runs());
 }
 
 #[test]

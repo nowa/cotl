@@ -140,7 +140,7 @@ impl Ours {
                 zone: Rc::new(Ahead(0)),
                 look_every: None,
                 files: &mut Nothing,
-                states: &mut |_| None,
+                states: &mut |_| Ok(None),
                 stop: None,
                 worked_out: false,
             },

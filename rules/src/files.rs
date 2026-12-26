@@ -31,6 +31,10 @@ pub enum NotRead {
         /// What is wrong.
         message: String,
     },
+    /// Two files have this name: two of those that are given, or a file that keeps
+    /// something and another that is given or used. By its name a file has its state, and
+    /// by it the host is told of the file.
+    SameName(String),
     /// The state of a file is not read.
     State {
         /// The file.
@@ -61,6 +65,10 @@ impl fmt::Display for NotRead {
                 line,
                 message,
             } => write!(f, "{file}:{line}: {message}"),
+            Self::SameName(file) => write!(
+                f,
+                "two files have the name {file}: a file has its state by its name, so each needs one of its own"
+            ),
             Self::State { file, why } => write!(f, "the state of {file} is not read: {why}"),
         }
     }
@@ -77,12 +85,35 @@ pub(crate) struct Read {
     pub(crate) hashes: Value,
 }
 
+impl Read {
+    /// The hash of the text that was read under this name.
+    pub(crate) fn hash_of(&self, name: &str) -> Option<&str> {
+        let Value::List(files) = &self.hashes else {
+            return None;
+        };
+        let is_it = |of: &&Record| matches!(of.get_str("file"), Some(Value::Text(file)) if file.as_str() == name);
+        let mut files = files.iter().filter_map(|file| match file {
+            Value::Record(file) => Some(file),
+            _ => None,
+        });
+        match files.find(is_it)?.get_str("hash") {
+            Some(Value::Text(hash)) => Some(hash.as_str()),
+            _ => None,
+        }
+    }
+}
+
 /// Reads the files. Each with an error is told, and then none is read.
 pub(crate) fn read(
     sources: &[Source<'_>],
     host: &Host,
     files: &mut dyn Files,
 ) -> Result<Vec<Read>, NotRead> {
+    for (at, source) in sources.iter().enumerate() {
+        if sources[..at].iter().any(|of| of.name == source.name) {
+            return Err(NotRead::SameName(source.name.to_owned()));
+        }
+    }
     let mut read = Vec::with_capacity(sources.len());
     let mut wrong = Vec::new();
     for source in sources {

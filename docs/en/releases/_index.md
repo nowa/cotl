@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.60
+
+27 December 2026.
+
+### Changed
+
+- **For a program that has the rules built in:** `Setup::states` gives a `Result`, so that a host can say that it has a state and cannot read it, and the rules do not start with nothing in its place. Two rule files of one name are refused. `Why::ALL` and `By::ALL` are slices.
+
+### Mended
+
+- **A wait goes by the clock as it is.** A run that a host took up from its state waited for as long as the clock had been wrong where that was set after the start, as on a machine that has its time from the network.
+- **Deferred steps do not hold a host whose source has ended.** They have 15 seconds, as at a signal.
+- **The package of `cotl-core`** holds the cases that its own tests read, so that they run from it.
+
 ## 0.1.0-alpha.59
 
 27 December 2026.
