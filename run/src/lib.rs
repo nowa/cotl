@@ -31,6 +31,7 @@ mod told;
 mod wire;
 pub mod words;
 
+pub use files::sha256_of;
 pub use place::{
     BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
     part_of_pack,

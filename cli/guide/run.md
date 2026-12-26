@@ -85,6 +85,10 @@ cotl effects FILE                   # lists what the file may start, write, remo
                                     # `…` for each part of an argument that is computed, and below
                                     # each use what an argument is computed `from`, and what decides
                                     # `by` which value it has or whether the use is made
+cotl effects --json FILE > LIST     # keeps that list, for a file that was read and approved
+cotl effects --since LIST FILE      # prints what differs since then: `-` gone, `+` added, `~` a use
+                                    # that takes what another use gives; status 1 where the list or
+                                    # a text is another
 ```
 
 Every command of the tool reads its options as a script reads its words: `--NAME VALUE` or

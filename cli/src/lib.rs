@@ -17,19 +17,25 @@
 )]
 
 mod args;
+mod classes;
 mod lsp;
+mod since;
+mod texts;
 
 use std::cell::Cell;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use args::{Failed, Word, Words};
+use since::Unread;
+use texts::{OfHost, Role, Texts};
 
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, FUNCTIONS, Finding, Function, Host, LANGUAGE, LayoutError,
     Limits, Listed, ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace,
-    Source, Value, Work,
+    Source, SourcePlace, Value, Work,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -112,14 +118,20 @@ written, so a file that cannot be read leaves the others as they are.",
     ),
     (
         "effects",
-        "cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
+        "cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+         cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE",
         "effects lists, for each action that a file gives and for each of its rules, each use
 of an action or a fact that has an effect: what it may start, write, remove and read,
 with the arguments that are written, and the most times of the use where the text says
 it. The lines below a use name its sources: what each argument is computed from, after
 `from`, and what decides, after `by`, which value it has or whether the use is made.
 A list is printed whole or not at all: a file whose list would pass 65,536 uses or
-64 MiB has an error in its place.",
+64 MiB has an error in its place.
+With --since, a file is compared with a list of it that was kept, as effects --json
+printed it, and what differs is printed: - is gone, + is added, and ~ is a use that is
+written the same and comes from what another use gives. The texts are compared too, by
+their hashes. The status is 0 where the list and every text are the same, 1 where one of
+them is another, and 2 where they could not be compared.",
     ),
     (
         "try",
@@ -437,13 +449,20 @@ struct Where<'a> {
     brought: bool,
     /// Whether the place `serve` keeps: it does where the host is given a folder.
     keeps: bool,
+    /// The files of the place and of the packs, as they are read.
+    read: &'a OfHost,
 }
 
 /// The place that is named with its packs, or the place `run` where neither is named
 /// or the place is named so. The place `serve` has the pack of a source beside its
 /// own: the event of a plain source, by its name, or the one pack that is named. The
 /// place `run` has the packs of programs beside its own.
-fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result<Host, Unbuilt> {
+fn host_of(
+    packs: &[String],
+    place: Option<&str>,
+    lines: Option<&str>,
+    read: &OfHost,
+) -> Result<Host, Unbuilt> {
     host_that(Where {
         packs,
         place,
@@ -451,6 +470,7 @@ fn host_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Result
         of: None,
         brought: false,
         keeps: true,
+        read,
     })
 }
 
@@ -464,6 +484,7 @@ fn described_at(packs: &[String], place: Option<&str>) -> Result<Host, Unbuilt> 
         of: None,
         brought: false,
         keeps: false,
+        read: &OfHost::default(),
     })
 }
 
@@ -514,21 +535,25 @@ fn of_place(path: &str, why: String) -> Unbuilt {
 }
 
 /// The text of the file of a place.
-fn place_text(path: &str) -> Result<String, Unbuilt> {
-    cotl_run::text_of(path).map_err(|error| of_place(path, error.to_string()))
+fn place_text(path: &str, read: &OfHost) -> Result<Rc<str>, Unbuilt> {
+    let text = read.text(Role::Place, path);
+    text.map_err(|error| of_place(path, error.to_string()))
 }
 
 /// A pack that is named, read as its host reads it.
 fn pack_at(
     path: &str,
-    read: impl FnOnce(&str) -> Result<Pack, cotl_core::DataError>,
+    read: &OfHost,
+    made: impl FnOnce(&str) -> Result<Pack, cotl_core::DataError>,
 ) -> Result<Pack, Unbuilt> {
     let unread = |why: String| Unbuilt::Pack {
         path: path.to_owned(),
         why,
     };
-    let text = cotl_run::text_of(path).map_err(|error| unread(error.to_string()))?;
-    read(&text).map_err(|error| unread(error.to_string()))
+    let text = read
+        .text(Role::Pack, path)
+        .map_err(|error| unread(error.to_string()))?;
+    made(&text).map_err(|error| unread(error.to_string()))
 }
 
 /// The host of rules: its place by its name, or the file of a place, with the name of
@@ -540,7 +565,7 @@ fn host_of_serve(at: Where<'_>) -> Result<Host, Unbuilt> {
             cotl_run::lines_pack(name)
                 .map_err(|why| Unbuilt::Other(format!("--lines {name}: {why}")))?,
         ),
-        (None, [path]) => Some(pack_at(path, Pack::from_json)?),
+        (None, [path]) => Some(pack_at(path, at.read, Pack::from_json)?),
         _ => {
             return Err(Unbuilt::Other(format!(
                 "the place `{SERVE}` takes one source: the event of --lines, or the one pack of --pack"
@@ -551,7 +576,7 @@ fn host_of_serve(at: Where<'_>) -> Result<Host, Unbuilt> {
     // a folder to keep in is a matter of its start, and none of the file.
     match at.place {
         Some(path) if path != SERVE => {
-            let written = place_text(path)?;
+            let written = place_text(path, at.read)?;
             cotl_run::host_of_rules(Some(&written), source.as_ref(), true)
                 .map_err(|why| of_place(path, why.to_string()))
         }
@@ -576,11 +601,11 @@ fn host_of_run(at: Where<'_>) -> Result<Host, Unbuilt> {
     }
     let mut packs = Vec::with_capacity(at.packs.len());
     for path in at.packs {
-        packs.push(pack_at(path, cotl_run::pack_of_program)?);
+        packs.push(pack_at(path, at.read, cotl_run::pack_of_program)?);
     }
     match at.place {
         Some(path) if path != RUN => {
-            let written = place_text(path)?;
+            let written = place_text(path, at.read)?;
             cotl_run::host_with(Some(&written), &packs)
                 .map_err(|why| of_place(path, why.to_string()))
         }
@@ -607,12 +632,12 @@ fn host_that(at: Where<'_>) -> Result<Host, Unbuilt> {
     }
     let mut read = Vec::with_capacity(packs.len());
     for path in packs {
-        read.push(pack_at(path, Pack::from_json)?);
+        read.push(pack_at(path, at.read, Pack::from_json)?);
     }
     let place = match place {
         Some(path) => {
             let of_data = |error: cotl_core::DataError| of_place(path, error.to_string());
-            let place = Place::from_json(&place_text(path)?).map_err(of_data)?;
+            let place = Place::from_json(&place_text(path, at.read)?).map_err(of_data)?;
             // A place with no pack named beside it is a place of this tool, as `cotl
             // run --place` takes one: its packs are those of `cotl run`.
             if packs.is_empty() {
@@ -665,8 +690,13 @@ fn told_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Told {
 /// says beside it. A file without the line has none of its own, and is read where the
 /// command line says. A line that says otherwise than the command line, or that names
 /// what this tool cannot take, is a finding of the file, and the file is not read.
-fn host_said(file: &str, source: &str, told: &Told) -> Result<Option<Host>, Box<Finding>> {
-    host_said_by(file, source, told, host_that)
+fn host_said(
+    file: &str,
+    source: &str,
+    told: &Told,
+    read: &OfHost,
+) -> Result<Option<Host>, Box<Finding>> {
+    host_said_by(file, source, told, read, host_that)
 }
 
 /// [`host_said`], with the host built by `build` from where the file is read:
@@ -675,6 +705,7 @@ fn host_said_by<H>(
     file: &str,
     source: &str,
     told: &Told,
+    read: &OfHost,
     build: impl FnOnce(Where<'_>) -> Result<H, Unbuilt>,
 ) -> Result<Option<H>, Box<Finding>> {
     let Some(said) = cotl_core::said(source) else {
@@ -717,6 +748,7 @@ fn host_said_by<H>(
         of,
         brought: cotl_run::brings_packs(&said, told),
         keeps: true,
+        read,
     };
     match build(at) {
         Ok(host) => Ok(Some(host)),
@@ -933,6 +965,8 @@ struct Reading<'j> {
     packs: Vec<String>,
     place: Option<String>,
     lines: Option<String>,
+    /// The files of the host that the options name, as they are read.
+    read: OfHost,
 }
 
 impl<'j> Reading<'j> {
@@ -942,6 +976,7 @@ impl<'j> Reading<'j> {
             packs: Vec::new(),
             place: None,
             lines: None,
+            read: OfHost::default(),
         }
     }
 
@@ -977,8 +1012,8 @@ impl<'j> Reading<'j> {
 
     /// The host that the options name.
     fn host(&self) -> Result<Host, Failed> {
-        let host = host_of(&self.packs, self.place.as_deref(), self.lines.as_deref())?;
-        Ok(host)
+        let (place, lines) = (self.place.as_deref(), self.lines.as_deref());
+        Ok(host_of(&self.packs, place, lines, &self.read)?)
     }
 
     /// The host at which the files are read that say no place of their own. Where each
@@ -1000,10 +1035,10 @@ impl<'j> Reading<'j> {
         match self.host() {
             Err(_) if is_file && sources.iter().all(names_host) => {
                 let path = self.place.as_deref().unwrap_or_default();
-                Place::from_json(&place_text(path)?)
+                Place::from_json(&place_text(path, &self.read)?)
                     .map_err(|error| of_place(path, error.to_string()))?;
                 for path in &self.packs {
-                    pack_at(path, Pack::from_json)?;
+                    pack_at(path, &self.read, Pack::from_json)?;
                 }
                 Ok(cotl_run::host())
             }
@@ -1335,7 +1370,7 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             let found = cotl_core::check_file(&known, source, host, &mut Disk);
             (found, host.place().limits().file)
         };
-        let read = |source: &str| match host_said(file, source, &told) {
+        let read = |source: &str| match host_said(file, source, &told, &OfHost::default()) {
             Ok(Some(own)) => at(&own, source),
             Ok(None) => at(&host, source),
             Err(finding) => (vec![*finding], u64::MAX),
@@ -1420,9 +1455,10 @@ fn loaded_at(
     told: &Told,
     of_told: &Host,
 ) -> Result<(Loaded, Host), Vec<Finding>> {
-    let own = host_said(file, source, told).map_err(|finding| vec![*finding])?;
-    let host = own.unwrap_or_else(|| of_told.clone());
     let known = Disk::known_as(Path::new(file));
+    let read = &OfHost::default();
+    let own = host_said(file, source, told, read).map_err(|finding| vec![*finding])?;
+    let host = own.unwrap_or_else(|| of_told.clone());
     let loaded = cotl_core::load(&known, source, &host, &mut Disk)?;
     Ok((loaded, host))
 }
@@ -1453,13 +1489,16 @@ fn texts_as_json(texts: &[String]) -> String {
 }
 
 /// A use with an effect as `cotl effects --json` writes it.
-fn use_as_json(listed: &ListedUse) -> String {
+fn use_as_json(listed: &ListedUse, host: &Host, texts: &Texts) -> String {
     let effect = &listed.effect;
+    let column = &|place: &SourcePlace| texts.column(place);
     let mut line = format!(
-        "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"in\": {}, \"name\": {}, \"effect\": {}",
+        "{{\"kind\": \"effect\", \"file\": {}, \"line\": {}, \"column\": {}, \"in\": {}, \"said\": {}, \"name\": {}, \"effect\": {}",
         text_as_json(&effect.file),
         effect.line,
+        texts.column_at(&effect.file, listed.at),
         text_as_json(&effect.within),
+        text_as_json(&host.use_of(effect)),
         text_as_json(&effect.name),
         texts_as_json(&effect.effect),
     );
@@ -1480,11 +1519,11 @@ fn use_as_json(listed: &ListedUse) -> String {
         }
         field("shape", &as_json(&Value::Record(shape)));
     }
-    if let Some(sources) = listed.sources() {
+    if let Some(sources) = listed.sources(column) {
         field("sources", &as_json(&sources));
     }
     if !listed.by.is_empty() {
-        field("by", &as_json(&Source::all_as_value(&listed.by)));
+        field("by", &as_json(&Source::all_as_value(&listed.by, column)));
     }
     if effect.deferred {
         field("deferred", "true");
@@ -1497,24 +1536,58 @@ fn use_as_json(listed: &ListedUse) -> String {
 }
 
 /// The line of a use with an effect for a person.
+struct UseLine<'a> {
+    file: &'a str,
+    line: i64,
+    effect: &'a [String],
+    /// The use as a file writes it.
+    used: &'a str,
+    within: &'a str,
+    times: Option<i64>,
+    is_deferred: bool,
+    program: &'a [String],
+}
+
+impl fmt::Display for UseLine<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let effect = self.effect.join(", ");
+        write!(f, "{}:{}: {effect}: ", self.file, self.line)?;
+        write!(f, "{}; in {}", self.used, self.within)?;
+        if let Some(times) = self.times {
+            write!(f, "; at most {times}")?;
+        }
+        if self.is_deferred {
+            f.write_str("; deferred")?;
+        }
+        if !self.program.is_empty() {
+            write!(f, "; program {}", texts_as_json(self.program))?;
+        }
+        Ok(())
+    }
+}
+
 fn use_as_text(listed: &ListedUse, host: &Host) -> String {
     let effect = &listed.effect;
+    let line = UseLine {
+        file: &effect.file,
+        line: i64::from(effect.line),
+        effect: &effect.effect,
+        used: &host.use_of(effect),
+        within: &effect.within,
+        times: effect.times.map(|times| times as i64),
+        is_deferred: effect.deferred,
+        program: &effect.program,
+    };
+    line.to_string()
+}
+
+/// The object of a list with the sources of what makes an action or a rule fail.
+fn fails_line(file: &str, line: i64, within: &str, from: &Value) -> String {
     format!(
-        "{}:{}: {}: {}; in {}{}{}{}",
-        effect.file,
-        effect.line,
-        effect.effect.join(", "),
-        host.use_of(effect),
-        effect.within,
-        effect
-            .times
-            .map_or(String::new(), |times| format!("; at most {times}")),
-        if effect.deferred { "; deferred" } else { "" },
-        if effect.program.is_empty() {
-            String::new()
-        } else {
-            format!("; program {}", texts_as_json(&effect.program))
-        }
+        "{{\"kind\": \"fails\", \"file\": {}, \"line\": {line}, \"in\": {}, \"from\": {}}}",
+        text_as_json(file),
+        text_as_json(within),
+        as_json(from),
     )
 }
 
@@ -1535,26 +1608,27 @@ impl ListOfFile {
         })
     }
 
-    /// Adds what an action or a rule has in the list.
-    fn add(&mut self, action: &Listed, file: &str, host: &Host, json: bool) -> Option<()> {
+    /// Adds what an action or a rule has in the list, as lines for a person.
+    fn add(&mut self, action: &Listed, host: &Host) -> Option<()> {
         for listed in &action.uses {
-            if json {
-                self.line(&use_as_json(listed))?;
-            } else {
-                self.line(&use_as_text(listed, host))?;
-                for line in listed.lines() {
-                    self.line(&format!("  {line}"))?;
-                }
+            self.line(&use_as_text(listed, host))?;
+            for line in listed.lines() {
+                self.line(&format!("  {line}"))?;
             }
         }
-        if json && !action.uses.is_empty() && !action.fails.is_empty() {
-            self.line(&format!(
-                "{{\"kind\": \"fails\", \"file\": {}, \"line\": {}, \"in\": {}, \"from\": {}}}",
-                text_as_json(file),
-                action.line,
-                text_as_json(&action.within),
-                as_json(&Source::all_as_value(&action.fails)),
-            ))?;
+        self.uses += action.uses.len();
+        Some(())
+    }
+
+    /// The same as objects of JSON.
+    fn add_json(&mut self, action: &Listed, file: &str, host: &Host, texts: &Texts) -> Option<()> {
+        for listed in &action.uses {
+            self.line(&use_as_json(listed, host, texts))?;
+        }
+        if !action.uses.is_empty() && !action.fails.is_empty() {
+            let from = Source::all_as_value(&action.fails, &|place| texts.column(place));
+            let line = i64::from(action.line);
+            self.line(&fails_line(file, line, &action.within, &from))?;
         }
         self.uses += action.uses.len();
         Some(())
@@ -1563,29 +1637,59 @@ impl ListOfFile {
 
 /// The list of a file as it is written, whole: nothing of it is printed before it is
 /// known to be no longer than a list may be. A longer one is an error of that file.
-fn list_as_lines(
-    all: &[Listed],
+fn list_of(
     file: &str,
-    host: &Host,
+    source: &str,
+    told: &Told,
+    of_told: (&Host, &OfHost),
     json: bool,
-) -> Result<ListOfFile, Box<Finding>> {
+) -> Result<ListOfFile, Vec<Finding>> {
+    let one = |finding: Box<Finding>| vec![*finding];
+    let mut texts = Texts::of(file, source);
+    let read = OfHost::default();
+    let own = host_said(file, source, told, &read).map_err(one)?;
+    let (host, read) = match own {
+        Some(host) => (host, &read),
+        None => (of_told.0.clone(), of_told.1),
+    };
+    let known = texts.known().to_owned();
+    let loaded = cotl_core::load(&known, source, &host, &mut texts)?;
+    texts.of_host(read);
+    let all = loaded.listed(&host, file).map_err(one)?;
     let mut list = ListOfFile::default();
-    for action in all {
-        list.add(action, file, host, json)
-            .ok_or_else(|| action.passes())?;
+    if json {
+        for line in texts.lines() {
+            // The uses behind these lines are held to the bound with them.
+            list.lines.push_str(&line);
+            list.lines.push('\n');
+        }
+    }
+    for action in &all {
+        let added = if json {
+            list.add_json(action, file, &host, &texts)
+        } else {
+            list.add(action, &host)
+        };
+        added.ok_or_else(|| one(action.passes()))?;
     }
     Ok(list)
 }
 
-/// `cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`: lists
-/// each use of a name that has an effect with what it comes from, and uses nothing.
+/// `cotl effects [--json] [--since LIST] [--place FILE] [--pack FILE]… [--lines NAME]
+/// FILE …`: lists each use of a name that has an effect with what it comes from, or what
+/// differs from a list that was kept, and uses nothing.
 fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
     let mut files = Vec::new();
+    let mut since = None;
     let mut words = Words::new("effects", arguments);
     while let Some(word) = words.word()? {
         match word {
             Word::Option("--help", _) => return help(Some("effects")),
+            Word::Option("--since", behind) => {
+                let takes = "the file of a list, as `cotl effects --json` printed it";
+                since = Some(words.once("--since", behind, takes)?);
+            }
             Word::Option(name, behind) => {
                 if !reading.takes(&mut words, name, behind)? {
                     return Err(words.no_option(name));
@@ -1598,43 +1702,68 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
     if files.is_empty() {
         return Err(words.wrong("no file is named"));
     }
+    if since.is_some() && files.len() > 1 {
+        return Err(words.wrong("--since compares one file with its list, and more are named"));
+    }
     let json = reading.json.get();
+    let kept = match since {
+        Some(path) => Some((path, kept_list(path)?)),
+        None => None,
+    };
     let sources = sources_of(&files)?;
     let of_told = reading.host_for(&sources)?;
     let told = reading.told();
+    let of_told = (&of_told, &reading.read);
     let mut out = Printed::new("effects");
     // What the last line of JSON counts: the uses that are listed, and the errors of
     // the files that have no list.
     let (mut listed, mut errors) = (0usize, 0usize);
     let mut status = 0;
     for (file, source) in files.iter().copied().zip(&sources) {
-        let (loaded, host) = match loaded_at(file, source, &told, &of_told) {
-            Ok(loaded) => loaded,
+        let list = match list_of(file, source, &told, of_told, json || kept.is_some()) {
+            Ok(list) => list,
             Err(findings) => {
                 errors += list_errors(&mut out, file, &findings, json);
                 status = USE;
                 continue;
             }
         };
-        let list = loaded.listed(&host, file);
-        match list.and_then(|all| list_as_lines(&all, file, &host, json)) {
-            Ok(list) => {
-                listed += list.uses;
-                out.lines(&list.lines);
-            }
-            Err(finding) => {
-                errors += list_errors(&mut out, file, std::slice::from_ref(&*finding), json);
-                status = USE;
-            }
+        if let Some((path, kept)) = &kept {
+            let now = format!("{}{}\n", list.lines, effects_summary(1, list.uses, 0));
+            let answer = since::compare(kept, &now, json).map_err(|unread| match unread {
+                Unread::Kept(why) => format!(
+                    "cotl effects: {path}: this is no list that `cotl effects --json` printed \
+                     of one file: {why}"
+                ),
+                Unread::Now(why) => {
+                    format!("cotl effects: {file}: its list cannot be compared: {why}")
+                }
+            })?;
+            out.lines(&answer.lines);
+            return Ok(ExitCode::from(out.status(u8::from(!answer.is_same))));
         }
+        listed += list.uses;
+        out.lines(&list.lines);
     }
     if json {
-        out.line(&format!(
-            "{{\"kind\": \"summary\", \"files\": {}, \"effects\": {listed}, \"errors\": {errors}}}",
-            files.len()
-        ));
+        out.line(&effects_summary(files.len(), listed, errors));
     }
     Ok(ExitCode::from(out.status(status)))
+}
+
+/// The last line of `cotl effects --json`.
+fn effects_summary(files: usize, uses: usize, errors: usize) -> String {
+    format!(
+        "{{\"kind\": \"summary\", \"files\": {files}, \"effects\": {uses}, \"errors\": {errors}}}"
+    )
+}
+
+/// The text of a list that was kept.
+fn kept_list(path: &str) -> Result<String, String> {
+    let read = std::fs::File::open(path)
+        .map_err(NotRead::from)
+        .and_then(|file| cotl_run::text_within(file, since::LIST_READ));
+    read.map_err(|error| format!("cotl: {path}: {error}"))
 }
 
 /// A value as JSON writes it, on one line: nothing where that takes more than the
@@ -1721,7 +1850,8 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut out = Printed::new("try");
     // The file's own place, where its first line says one. What is worked out has a
     // limit of units and of calls at every place.
-    let own = host_said(&file, &source, &told).map_err(|finding| vec![*finding]);
+    let own =
+        host_said(&file, &source, &told, &OfHost::default()).map_err(|finding| vec![*finding]);
     let loaded = own.and_then(|own| {
         let host = own.unwrap_or(of_told).worked_out();
         let loaded = cotl_core::load(&known, &source, &host, &mut Disk)?;

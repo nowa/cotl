@@ -54,6 +54,15 @@ release.cotl:9: prints: out.print f"tagged {…}"; in main; at most 1
 
 写在文件里的内容会原样显示，运行时才能算出的部分显示为 `…`：这里能看出启动的程序是 `git`，标签名则要到运行时才知道。每处调用的下方列出它的[来源](../reference/cli.md#调用的来源)：`from` 表示参数由什么算出，`by` 表示参数取哪个值、或者这处调用是否发生由什么决定。因此，发送文件夹名称的文件和发送 `env("TOKEN")` 的文件，清单是不同的。运行别人或 agent 写的文件之前，先看一遍这份清单。
 
+看过之后把清单保存下来，文件更新时就只需要看不同之处：
+
+```sh
+cotl effects --json release.cotl > release.approved.json
+cotl effects --since release.approved.json release.cotl
+```
+
+清单与全部正文都相同时，第二条命令的退出码为 0，任何一项不同时为 1。见[与已批准的清单比较](../reference/cli.md#与已批准的清单比较)。
+
 ## 空跑
 
 `cotl run --dry-run` 用真实参数走完整个脚本，但只打印每次调用，不实际执行。`--assume` 用来指定某个动作或事实的返回值：

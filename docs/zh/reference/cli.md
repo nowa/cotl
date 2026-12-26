@@ -62,11 +62,12 @@ cotl fmt [--check] -
 
 ```text
 cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE
 ```
 
-列出文件中每个公开动作和每条规则可能产生的外部影响（`starts`、`writes`、`reads`、`removes`、`prints` 等），不运行任何内容。每一项附带源码中写明的参数；能从源码判断时，还会给出一次运行中的最多调用次数（`at most N`）；写在 `defer` 中的调用标有 `deferred`。以 `_` 开头的私有动作，在被公开动作或规则调用时一并列出。每处调用的下方列出它的[来源](#调用的来源)。
+列出文件中每个公开动作和每条规则可能产生的外部影响（`starts`、`writes`、`reads`、`removes`、`prints` 等），不运行任何内容。每一项附带源码中写明的参数；能从源码判断时，还会给出一次运行中的最多调用次数（`at most N`）；写在 `defer` 中的调用标有 `deferred`。以 `_` 开头的私有动作，在被公开动作或规则调用时一并列出。每处调用的下方列出它的[来源](#调用的来源)。传入 `--since` 时，将文件[与已批准的清单比较](#与已批准的清单比较)。
 
-退出码：正常返回 `0`；文件含错误时返回 `2`，并在原列表位置输出错误诊断项。
+退出码：正常返回 `0`；文件含错误时返回 `2`，并在原列表位置输出错误诊断项。传入 `--since` 时，清单与全部正文都相同返回 `0`，任何一项不同返回 `1`，无法比较返回 `2`。
 
 ### `cotl try`
 
@@ -194,6 +195,43 @@ deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", 
 
 **清单的上限：** 单个文件的清单最多列出 65,536 处调用，写出后最多 64 MiB；同一处调用列在几个动作或规则之下，就计几次。超出任一上限的文件没有清单，在原位置输出错误码为 `limit` 的诊断项，位置指向使清单超限的动作或规则，退出码为 `2`。清单绝不截断，因为只列一部分会让人误以为其余的调用不存在。文件本身仍可照常检查和运行。
 
+### 与已批准的清单比较
+
+读过一份文件的清单并批准运行之后，文件再有改动时，不必从头重读。把 `cotl effects --json FILE` 的输出保存下来，之后用 `cotl effects --since LIST FILE` 只看不同之处：
+
+```text
+$ cotl effects --json deploy.cotl > approved.json
+  … deploy.cotl is changed …
+$ cotl effects --since approved.json deploy.cotl
+- deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+    command from the argument server
+    command by the argument dry
+    by the answer of proc.read (line 4), the answer of proc.run (line 7)
++ deploy.cotl:7: reads: env("DEPLOY_HOST"); in main; at most 1
+    by the answer of proc.read (line 4)
++ deploy.cotl:8: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", f"{…}:/srv/site/"]; in main; at most 3
+    command from env("DEPLOY_HOST"), the argument server
+    command by the argument dry
+    by the answer of proc.read (line 4), the answer of proc.run (line 8)
++ deploy.cotl:3: fails: main
+    by env("DEPLOY_HOST")
+2 added, 1 gone, 0 with other answers, 3 the same; other text: deploy.cotl
+```
+
+| 输出行 | 含义 |
+|---|---|
+| `- FILE:LINE: …` | 减少了这处调用。 |
+| `+ FILE:LINE: …` | 增加了这处调用。一处调用只要有任何一项不同，就列为减少一处、增加一处。 |
+| `~ FILE:LINE: …` | 调用的写法不变，但传入它或决定它的某个结果或事实改由另一处调用给出。下方只列出含有这类来源的行。 |
+| `- FILE:LINE: fails: ACTION`、`+ FILE:LINE: fails: ACTION` | 决定动作是否失败的来源，减少的和增加的各成一项。 |
+
+- **移动位置不算改动。** 文件、行号与列号都不参与比较。一个结果是否相同，要看给出它的那处调用是否相同，包括那处调用自身的来源，并一直追溯到最上游。
+- **不替使用者判断改动是否无害。** 来源变少、次数变少的调用同样会列出：少掉的那个来源，可能正是被删掉的一道检查。
+- **正文也要比较，** 方法是计算 SHA-256，范围包括文件本身，以及它引用的文件、挂载点文件和能力包文件。`if dry` 与 `if not dry` 的清单是相同的。清单相同而正文不同时，输出中会写明 `the list is the same, and the text is not: a condition, a number or the order of the steps may be another`，退出码为 `1`。
+- **改名：** `let`、函数和以 `_` 开头的动作改名，不产生差异。文件中其他动作及其形参、`keep` 的值改名，以及规则头部中的名称改变，都会列出。
+- **`LIST`** 必须是 `cotl effects --json` 对单个文件的完整输出。各个文件以相对于被列出文件所在目录的路径来识别，因此随文件一起保存的清单，在任何机器上都有效。生成清单时用过的 `--place`、`--pack` 和 `--lines`，比较时要照样写上。
+- **它不做什么：** `cotl run` 不会索要清单。只有文件的编写者无法改写这份清单时，比较的结果才有意义。
+
 ### `--json` 的输出
 
 传入 `--json` 时，每行输出一个以 `kind` 区分类型的 JSON 对象：
@@ -204,15 +242,17 @@ deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", 
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
 | `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
-| `effect` | `effects` | `file`、`line`、`in`（单行格式化的规则头部或所属动作名）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，与能力包文件的写法一致）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`shape`（这些参数中有哪些部分写在文件里；一处也没有写明的参数不列出）、`sources`（按参数名给出含 `from` 与 `by` 的记录，两者都是[来源](#调用的来源)列表）、`by`（决定这处调用是否发生的来源列表）；以上两个字段没有来源时省略；`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
+| `file` | `effects`（位于一个文件的各处调用之前） | `file`；`role`（命令行上的文件为 `named`，被引用的文件为 `used`，另有 `place` 与 `pack`）；`path`（从命令行上那个文件所在的目录到该文件的相对路径，命令行上的文件自身没有此项）；`sha256`（文件字节的哈希）。生成清单时读取的每个文件各输出一条 |
+| `effect` | `effects` | `file`、`line`、`column`、`in`（单行格式化的规则头部或所属动作名）、`said`（这处调用在纯文本清单中的写法）、`name`、`effect`、`program`（动作所属的能力包由宿主启动外部程序提供时，该程序的启动命令，与能力包文件的写法一致）、`with`（静态字面传入的参数）、`computed`（需运行时动态计算的参数名列表）、`shape`（这些参数中有哪些部分写在文件里；一处也没有写明的参数不列出）、`sources`（按参数名给出含 `from` 与 `by` 的记录，两者都是[来源](#调用的来源)列表）、`by`（决定这处调用是否发生的来源列表）；以上两个字段没有来源时省略；`deferred`（当该调用位于 `defer` 内或经由 `defer` 间接到达时为 `true`），以及静态可推导时的单次运行最大调用次数 `times`：`for` 循环外计为 `1`；`for` 循环内取字面 `take` 上限、字面列表长度与字面数字 `range` 长度三者中的最小值，跨多层外围循环连乘，再乘以 `1 + 字面 retry 次数`（调用自带的 `each` 视同外包一层 `for`）。同一动作或规则经由多条分支路径到达同一调用点时合并为一条记录并将各路径次数相加；若其中部分路径位于 `defer` 内，则单独拆分出一条带 `deferred` 的记录。若外围某层 `for` 不具备上述三种静态上界之一、`retry` 次数非字面常数，或调用处于 `while`、流式 `for` 或递归动作内部，则省略 `times` 字段 |
 | `fails` | `effects`（位于一个动作或一条规则的各处调用之后） | `file`、`line`、`in`，以及 `from`（决定某个步骤是否以失败结束运行的来源，以及失败消息的来源）。没有这类来源时不输出 |
+| `file`、`effect`、`fails` | `effects --since` | 字段与上面相同，只输出有差异的对象，并附加 `since`：`gone`、`added` 或 `other`，后者用于以 `~` 列出的调用和正文有变化的文件 |
 | `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code` 与 `message` |
 | `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`，以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数）；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ## 退出状态码
@@ -220,7 +260,7 @@ deploy.cotl:7: starts: proc.run ["rsync", "-a", "--delete"] + … + ["public/", 
 | 退出码 | 含义 |
 |---|---|
 | `0` | 成功（静态检查无错误、格式已规范、脚本或空跑正常完成）。 |
-| `1` | 检查或运行期失败（`check` 发现错误、`fmt --check` 发现格式差异、`try` 规则未触发或脚本抛出未捕获 `fail`）。 |
+| `1` | 检查或运行期失败（`check` 发现错误、`fmt --check` 发现格式差异、`try` 规则未触发或脚本抛出未捕获 `fail`），或 `effects --since` 发现差异。 |
 | `2` | 命令行参数错误或运行前装载失败——未对外部环境执行任何操作。 |
 | `1..255` | `cotl run` 中外部子进程失败且未被 `else` 捕获时透传该子进程退出码。 |
 | `128 + N` | 被 Unix 信号 `N` 终止。 |

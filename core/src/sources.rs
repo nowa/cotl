@@ -181,9 +181,11 @@ pub struct Source {
 }
 
 impl Source {
-    /// The same as a value, for a program that reads the list.
+    /// The same as a value, for a program that reads the list. `column` says of a place the
+    /// column that it has in the text of its file, which the host has at hand: with it a
+    /// place tells one use from another on its line.
     #[must_use]
-    pub fn as_value(&self) -> Value {
+    pub fn as_value(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Value {
         let mut of = Record::default();
         of.set("said".into(), Value::text(self.said.clone()));
         of.set("kind".into(), Value::text(self.kind.as_str()));
@@ -193,6 +195,7 @@ impl Source {
         if let Some(place) = &self.place {
             of.set("file".into(), Value::text(&*place.file));
             of.set("line".into(), Value::Int(i64::from(place.line)));
+            of.set("column".into(), Value::Int(i64::from(column(place))));
         }
         if !self.fields.is_empty() {
             let fields = self.fields.iter().map(|name| Value::text(name.clone()));
@@ -203,8 +206,8 @@ impl Source {
 
     /// The same of several.
     #[must_use]
-    pub fn all_as_value(all: &[Self]) -> Value {
-        Value::list(all.iter().map(Self::as_value).collect())
+    pub fn all_as_value(all: &[Self], column: &dyn Fn(&SourcePlace) -> u32) -> Value {
+        Value::list(all.iter().map(|source| source.as_value(column)).collect())
     }
 
     /// Several as a list for a person writes them. Of those that are written the same the
@@ -256,15 +259,15 @@ impl ListedUse {
     }
 
     /// What its arguments come from, under their names, and `None` where none has a
-    /// source.
+    /// source. `column` is that of [`Source::as_value`].
     #[must_use]
-    pub fn sources(&self) -> Option<Value> {
+    pub fn sources(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Option<Value> {
         let mut all = Record::default();
         for arg in &self.args {
             let mut of = Record::default();
             for (word, sources) in [("from", &arg.from), ("by", &arg.by)] {
                 if !sources.is_empty() {
-                    of.set(word.into(), Source::all_as_value(sources));
+                    of.set(word.into(), Source::all_as_value(sources, column));
                 }
             }
             all.set(arg.name.as_str().into(), Value::Record(of));

@@ -910,7 +910,8 @@ fn effects_names_the_program_as_the_pack_writes_it() {
          a.cotl:5: starts, writes: db.close; in main; at most 1; program [\"./db-pack\", \"-u\"]\n"
     );
     let listed = out(&cotl(&scratch, &["effects", "--json", "a.cotl"]));
-    let first = listed.lines().next().unwrap_or_default();
+    let is_use = |line: &&str| line.starts_with("{\"kind\": \"effect\"");
+    let first = listed.lines().find(is_use).unwrap_or_default();
     assert!(
         first.contains(r#""effect": ["starts", "reads"], "program": ["./db-pack", "-u"], "#),
         "{first}"
