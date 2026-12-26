@@ -251,6 +251,8 @@ pub struct Work {
     limits: Limits,
     /// The word of the host, where it gave one.
     stop: Option<&'static AtomicBool>,
+    /// The units with which the work ends as at that word, where a host said so.
+    ends_at: u64,
 }
 
 /// How many units are counted between two looks at the word of a host.
@@ -267,6 +269,7 @@ impl Work {
             most,
             limits,
             stop: None,
+            ends_at: u64::MAX,
         }
     }
 
@@ -283,13 +286,25 @@ impl Work {
         self
     }
 
+    /// The same work, which ends once so many units are counted as it does where a look
+    /// finds the word of the host set. It is said last.
+    pub(crate) fn ending_at(mut self, units: Option<u64>) -> Self {
+        self.ends_at = units.unwrap_or(u64::MAX);
+        self.bound = self.bound.min(self.ends_at.saturating_sub(1));
+        self
+    }
+
     /// Whether the word of the host is set, which is put back with this. A run asks
     /// when a failure of a limit has come: with the word set, the host has ended the
     /// run, whether a look of this work found the word or the host gave the failure
     /// itself, as from a fact that waited.
     pub(crate) fn take_stopped(&mut self) -> bool {
-        self.stop
-            .is_some_and(|stop| stop.swap(false, Ordering::Relaxed))
+        let at_units = self.units >= self.ends_at;
+        if at_units {
+            self.ends_at = u64::MAX;
+        }
+        let word = self.stop;
+        word.is_some_and(|stop| stop.swap(false, Ordering::Relaxed)) || at_units
     }
 
     /// The units that were counted.
@@ -332,12 +347,12 @@ impl Work {
     #[cold]
     #[inline(never)]
     fn look(&mut self) -> Fallible<()> {
-        if let Some(stop) = self.stop
-            && stop.load(Ordering::Relaxed)
-        {
+        let word = self.stop;
+        if word.is_some_and(|stop| stop.load(Ordering::Relaxed)) || self.units >= self.ends_at {
             return Err(self.limit("the host ended the run".to_owned()));
         }
-        self.bound = self.most.min(self.units.saturating_add(SLICE));
+        let next = self.units.saturating_add(SLICE);
+        self.bound = self.most.min(next).min(self.ends_at.saturating_sub(1));
         Ok(())
     }
 

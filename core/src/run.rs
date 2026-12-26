@@ -182,6 +182,10 @@ pub(crate) struct Counts {
     stop: Option<&'static AtomicBool>,
     /// Whether the host has ended the run by that word.
     stopped: bool,
+    /// The units that the run had counted each time that it found that word.
+    pub(crate) stopped_at: Vec<u64>,
+    /// The units at which the host has the run end, as at that word.
+    pub(crate) ends_at: Vec<u64>,
 }
 
 impl Counts {
@@ -210,6 +214,8 @@ impl Counts {
             next_id: 0,
             stop: None,
             stopped: false,
+            stopped_at: Vec::new(),
+            ends_at: Vec::new(),
         }
     }
 
@@ -245,12 +251,19 @@ impl Counts {
         Ok(())
     }
 
+    /// The work, which ends where the host said by units that the run is to end.
+    fn ending(&self, work: Work) -> Work {
+        let next = self.ends_at.iter().min();
+        work.ending_at(next.map(|units| units.saturating_sub(self.units)))
+    }
+
     /// The run has waited: the work between two waits begins anew.
     pub(crate) fn rested(&mut self, work: &mut Work) {
         // What is left of the tenth of the deferred steps stays what it is.
         if !self.over {
             self.units += work.units();
-            *work = Work::new(self.most_units, self.limits).watching(self.stop);
+            let fresh = Work::new(self.most_units, self.limits).watching(self.stop);
+            *work = self.ending(fresh);
         }
     }
 
@@ -273,6 +286,16 @@ impl Counts {
     /// are left are not done.
     pub(crate) fn tenth(&mut self, work: &mut Work) -> bool {
         let stopped = work.take_stopped();
+        if stopped {
+            let at = self.units + work.units();
+            self.stopped_at.push(at);
+            // The first of what was to end the run by its units has done so, or the word
+            // of the host stands for it.
+            let first = (0..self.ends_at.len()).min_by_key(|of| self.ends_at[*of]);
+            if let Some(first) = first {
+                self.ends_at.remove(first);
+            }
+        }
         self.stopped |= stopped;
         let spent = stopped || work.is_spent() || std::mem::take(&mut self.refused);
         if !spent {
@@ -286,8 +309,9 @@ impl Counts {
         self.units += work.units();
         // A tenth, and a whole one where the tenth is a part of one: a place that
         // lets a run make any call lets its deferred steps make one.
-        *work = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
+        let tenth = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
             .watching(self.stop);
+        *work = self.ending(tenth);
         self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
         true
     }
@@ -437,9 +461,10 @@ impl Going {
         } else {
             counts.most_units
         };
-        self.work = Work::new(most, counts.limits)
+        let work = Work::new(most, counts.limits)
             .counted(counted.units)
             .watching(counts.stop);
+        self.work = counts.ending(work);
         // Steps that begin after a limit are deferred ones. Steps that go on are told
         // of the limit as they are of one that they reached: they fail with it now.
         if counts.over && self.begins.is_some() {
@@ -791,6 +816,28 @@ impl Run {
     pub fn stop_at(&mut self, word: &'static AtomicBool) {
         self.going.counts.stop = Some(word);
         self.going.work = self.going.work.clone().watching(Some(word));
+    }
+
+    /// Ends the run where it has counted so many units of [`Run::units`], as it ends
+    /// where it finds the word of its host set, [`Run::stop_at`]: a host that does a run
+    /// again ends it so where [`Run::stopped_at`] said that it was. Each of the numbers
+    /// ends it once, and they take the place of those that were said before. Where the
+    /// run finds that word itself, it stands for the first of the numbers that are left.
+    pub fn end_at_units(&mut self, units: Vec<u64>) {
+        let going = &mut self.going;
+        if units.is_empty() && going.counts.ends_at.is_empty() {
+            return;
+        }
+        going.counts.ends_at = units;
+        going.work = going
+            .counts
+            .ending(going.work.clone().watching(going.counts.stop));
+    }
+
+    /// The units that the run had counted each time that it found the word of its host
+    /// set while it computed.
+    pub fn stopped_at(&self) -> &[u64] {
+        &self.going.counts.stopped_at
     }
 
     /// Says that the host does uses apart from the run, at most so many at a time:

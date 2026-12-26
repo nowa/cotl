@@ -106,5 +106,5 @@ fn every_row_of_the_endings_is_read_at_the_place() {
         assert!(found.is_empty(), "{row}: {found:#?}\n{source}");
         read += 1;
     }
-    assert_eq!(read, 42);
+    assert_eq!(read, 52);
 }

@@ -258,3 +258,73 @@ action main() {
     assert!(stopped);
     assert!(!WORD.load(Ordering::Relaxed));
 }
+
+#[test]
+fn a_run_ends_by_its_units_where_a_word_ended_it() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    static NONE: AtomicBool = AtomicBool::new(false);
+    // One that computes in its steps, one within a function that computes much between
+    // two looks, and one whose deferred step is ended as well: `ticks` sets the word.
+    for source in [
+        r#"
+action main() {
+  let n = ticks
+  defer { say "left" }
+  while true {
+    set n += 1
+    if n % 100000 == 0 { say text(n) }
+  }
+}
+"#,
+        r#"
+fn spin(n) {
+  let all = range(5000)
+  while true { let a = sum([x + n for x in all]) }
+}
+action main() { say text(spin(ticks)) }
+"#,
+        r#"
+action main() {
+  defer { say "outer" }
+  defer { _tidies }
+  let n = ticks
+  while true { }
+}
+action _tidies() {
+  let n = ticks
+  while true { set n += 1 }
+}
+"#,
+    ] {
+        let loaded = loaded(source);
+        let mut then = loaded.start("main", Record::default()).expect("main");
+        then.stop_at(&WORD);
+        WORD.store(false, Ordering::Relaxed);
+        let mut desk = Desk::new(&WORD);
+        let how = desk.goes_on(&mut then);
+        assert_eq!(how, ENDED, "{source}");
+        let stopped = then.stopped_at().to_vec();
+        assert_eq!(stopped.len(), source.matches("ticks").count(), "{source}");
+
+        // No word is set for the second run, which is told the units alone.
+        for units in [stopped.clone(), stopped.iter().rev().copied().collect()] {
+            let mut again = loaded.start("main", Record::default()).expect("main");
+            again.end_at_units(units);
+            let mut other = Desk::new(&NONE);
+            assert_eq!(other.goes_on(&mut again), how, "{source}");
+            assert_eq!(other.asked, desk.asked, "{source}");
+            assert_eq!(again.stopped_at(), stopped, "{source}");
+            assert_eq!(again.units(), then.units(), "{source}");
+            assert!(again.is_stopped());
+        }
+    }
+    // Units that are taken back, and those that a run does not come to, end nothing.
+    let loaded = loaded("action main() {\n  let n = 0\n  while n < 100000 { set n += 1 }\n}\n");
+    for (first, second) in [(vec![5000], vec![]), (vec![u64::MAX], vec![9_000_000])] {
+        let mut run = loaded.start("main", Record::default()).expect("main");
+        run.end_at_units(first);
+        run.end_at_units(second);
+        assert_eq!(Desk::new(&NONE).goes_on(&mut run), "done");
+        assert!(run.stopped_at().is_empty());
+    }
+}

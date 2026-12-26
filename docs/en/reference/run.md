@@ -15,7 +15,7 @@ description: "How a script is read, started, ended and tried out."
 
 ## The command line
 
-`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE [WORD …]`
+`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] [--record FILE | --replay FILE] FILE [WORD …]`
 
 | Option | Does |
 |---|---|
@@ -24,6 +24,8 @@ description: "How a script is read, started, ended and tried out."
 | `--place FILE` | Takes the place from a file, with the packs of this host. The place may have less than `run` and nothing more: one that mounts a name that `run` does not, that keeps, or that has a higher level, more uses side by side or a larger limit is refused, and the message says each thing that is more. The first line of the script may name the file in place of the option. |
 | `--pack FILE` | Mounts the pack of this file beside those of the place, and may stand several times ([Packs from a program](#packs-from-a-program)). |
 | `--parallel WAY` | Says how the uses of an action of the file by a call with `parallel` are done. `threads`, which is taken without the option: by threads of the host, as many at a time as the call says. `processes`: by processes of the tool, as many, so that a use which ends by a fault fails with `lost` and the run goes on. `turns`: in the run, as the uses of `concurrent`. |
+| `--record FILE` | Writes what the run asks and what it is answered into a file that only the person can open ([A recording and its replay](#a-recording-and-its-replay)). |
+| `--replay FILE` | Does the run again from such a file: each answer is the recording's, and nothing is done outside. |
 
 The options of the tool stand before `FILE`, and are read as every command of the tool [reads its words](cli.md#how-the-words-are-read): a value is the next word or stands behind `=`, an option of one value is given once and an `--assume` once for a name, `--` ends the options, and `--help` or `-h` prints what `cotl run` takes. A word before `FILE` that begins with `-` and is none of these is refused, with the lines of the command's use. Every word after `FILE` is the script's. The words become the arguments of the entry:
 
@@ -72,6 +74,38 @@ The usage is one line with the name of the script and the parameters as the comm
 What `main` returns is not used.
 
 **Errors that were kept and that nobody took.** Where a run ends as failed, and the failure is that of a step with `errors="keep"`, the host writes the kept text on the standard error, before the line of the table. The step showed it nowhere, and the script did not take the failure, so without this the person would read that a program ended with status 2 and not why. A step that is to say nothing in any case has `errors="drop"`.
+
+## A recording and its replay
+
+A run computes from its text, its arguments and what the machine answers. `cotl run --record last.rec FILE` writes those answers down, in the order in which the run was given them, and `cotl run --replay last.rec FILE` does the run again with them: on another machine and a year later it prints the same, fails at the same line and ends with the same status. A replay starts no program, writes no file, and waits for nothing.
+
+**The recording** is a text of lines, each an object of JSON: first the version of the tool, the hashes of the files, the entry, its arguments and the facts of the machine; then each fact, each call, each wait and each answer, as they came; and last how the run ended.
+
+- Only the person can open the file, whatever the mask is and whatever stood at its place. It holds all that the script read and what programs answered, passwords as well.
+- Each call is in the file before it is done. A run that fails or that a signal ends has a whole recording, and that of a killed host ends at what the run was doing.
+- What a program writes on the script's own output, as `proc.run` lets it, does not pass through the host and is not in the recording. A replay with `--trace` shows where those calls stood.
+- The uses of `parallel` take turns while a run is recorded, so that there is one order of the answers. The programs that they start run side by side as they would.
+- What stands at the place of the recording has to be a file or nothing. Where the disk is full, the recording ends there, a line on the standard error says so, and the run goes on.
+
+**The script may have changed.** Calls and their answers, streams and their elements, the looks of a `wait until` and signals have one order in the recording, and the script is held to it:
+
+| The script | The replay |
+|---|---|
+| Uses `out.print`, `out.error` or `script.fail` | They are the script's own. A line that prints a value may be put in and taken out anywhere. |
+| Calls an action | The next call of the recording has to be the same, with the same arguments. Otherwise the replay stops: what came after was answered by a machine on which that call had been made. |
+| Reads a fact | It is given what the run read of the same fact with the same arguments before the next call. Where the run did not read it there, the replay stops, since a call may have changed it. |
+| Reads `env`, `script.input`, or a fact as `script.dir` | Nothing changes these while a script runs, so a reading anywhere in the recording answers. |
+| Has a `wait` or a `wait until` | No time passes. A `wait until` looks as often as that of the recording did, with the facts of each look, whatever its limit is now. |
+| Goes through a stream | Its elements come as they came. The script may end the `for` sooner. |
+| Ends while the recording has more calls | The run has ended as it ended, and a line on the standard error says how many calls were not made. |
+
+**A replay that stops** guesses no answer. It ends with status 2 and says what the script asked and what the recording has there:
+
+```text
+deploy.cotl:6: not_recorded: the script calls proc.run ["make", "release"], and the recording has proc.run ["make", "build"] here (deploy.cotl:6)
+```
+
+No `else` and no `retry` of the script takes that, and no `defer` is done. The entry and its arguments are those of the recording: no word stands behind the script. `--place` and `--pack` are given as they were for the run. `--dry-run`, `--assume` and `--parallel` do not go with `--replay`, nor `--dry-run`, `--parallel threads` and `--parallel processes` with `--record`.
 
 ## The place
 

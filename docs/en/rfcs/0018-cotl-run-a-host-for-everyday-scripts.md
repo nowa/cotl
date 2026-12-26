@@ -165,6 +165,11 @@ A script says `stay=true` or `keep=true` where it wants otherwise. So `defer` is
 - **`cotl effects`** lists each program that the file may start and each file that it may write or remove, with the arguments that are written and, where the text says it, the most times each can happen. Inside a `while` and a `for` over lines no number can be given. With `--since` it says how a script differs from a list of it that was approved ([RFC 0017](0017-a-language-for-rules-and-steps.md#a-list-that-was-approved)). Below each it names what the arguments are computed from and what decides whether it happens: an argument of the command line, a variable of the environment, the answer of a step.
 - **`cotl run --dry-run`** works the run out for a command line and starts nothing: it prints each call that the run would make.
 
+### The same run once more
+
+- **`cotl run --record FILE`** does the run, and writes down each thing that the run asked of the host and what it was answered: the facts that it read, the calls that it made with what they gave, the lines that it was given.
+- **`cotl run --replay FILE`** does the run again from that file. No program is started, no file is written and no time is waited: each answer is the one of then. A script that failed at night is looked into in the morning without a second deploy, and a changed script is tried against what the machine answered that night. Beside it, `cotl effects --since` says what a new version may do that the old one did not.
+
 ### What a host for scripts leaves out
 
 The packs hold what at least three of the forty measured programs used, and what those need. Anything else is a program away: a script that wants an archive starts `tar`, and one that wants a page starts `curl`. The facts of the script and of its machine are the exception. The count could not tell them from the names that a program gives, and they are what a script cannot learn without starting a program. The hash of a file and the lines that come one at a time are here by another count, that of the 119 Python scripts: two of the forty programs asked for a hash, and 38 of those 119 import `hashlib`.
@@ -229,6 +234,7 @@ Invariants, beside those of RFC 0017:
 5. A run that failed never ends with status 0.
 6. `cotl run --dry-run`, `cotl effects` and `cotl check` use no action.
 7. A run does one step at a time. The uses of a call for each element with `concurrent` take turns at their steps, and what they wait for goes on side by side. The uses of an action of the file by a call with `parallel` are runs of their own, which a worker of the host does apart, and a script gives the same whether they are done so or take turns.
+8. A replay starts no program, sends no signal, writes and removes no file, and waits for no time. It reads the recording, the files of the script, and the files of `--place` and `--pack`, and nothing else of the machine. Of the actions it does `out.print` and `out.error` alone.
 
 ### Format and semantics
 
@@ -243,12 +249,14 @@ Invariants, beside those of RFC 0017:
 
 #### The command line
 
-`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE [WORD …]`
+`cotl run [--dry-run [--assume NAME=VALUE …] | --record FILE | --replay FILE] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE [WORD …]`
 
 | Option | Does |
 |---|---|
 | `--dry-run` | Works the run out and uses no action: prints each call that it would make on the standard output, as `cotl try` does for the entry with these arguments, each as a line of `--trace` is. Each action gives `none`, or what an `--assume NAME=VALUE` before `FILE` says for it, where `VALUE` is a value as a file writes it and `NAME` an action or a fact of the place; a use of `script.fail` ends the run there, as failed, where no `else` follows it. A fact is read as in a run, or is what an `--assume` says for it, for any arguments; a stream is given a list, and gives its elements. No time is waited, as in an example of RFC 0017. The standard input is read where it is no terminal; at a terminal, `script.input` is empty and `script.lines` has no line. A `for` over the lines of a program has no line, since no program is started. The run is held to the limits that RFC 0017 gives a run that is worked out and not done, and the output says where it stopped: the line of a failure and the status are those of a run. No use is done apart, and a call that takes more than 64 MiB to write fails with `limit`. |
 | `--trace` | Prints each call on the standard error before it is done, with its file and line. A line is `FILE:LINE: ` and the call as a file writes it: the main argument without its name, the others as `NAME=VALUE`, and each value as RFC 0017 has a file write a value. A call that takes more than 64 MiB to write has `…` for its arguments. |
+| `--record FILE` | Does the run, and writes to `FILE` what it asked and what it was answered ([A recording and its replay](#a-recording-and-its-replay)). |
+| `--replay FILE` | Does the run again from that file, and does nothing outside. The entry and its arguments are those of the recording, so no word stands behind the script. |
 | `--place FILE` | Takes the place from a file, with the packs of this host. The place may have less than `run` and nothing more: one that mounts a name that `run` does not, that keeps, or that has a higher level, more uses side by side or a larger limit is refused, and the message says each thing that is more. The first line of the script may name the file in place of the option. |
 | `--pack FILE` | Mounts the pack of this file beside those of the place, and may stand several times ([Packs from a program](#packs-from-a-program)). |
 | `--parallel WAY` | Says how the uses of an action of the file by a call with `parallel` are done. `threads`, which is taken without the option: by threads of the host, as many at a time as the call says. `processes`: by processes of the tool, as many, so that a use which ends by a fault fails with `lost` and the run goes on. `turns`: in the run, as the uses of `concurrent`. |
@@ -295,6 +303,7 @@ The usage is one line with the name of the script and the parameters as the comm
 | Ended as failed with `signal`, and the `result` names a signal | 128 and the signal's number | That line, and nothing where the signal is PIPE. |
 | Ended as failed otherwise | 1 | That line. |
 | Did not start: an error of the file, or of the command line | 2 | The findings, or the usage. |
+| A replay that came to a question which its recording does not answer | 2 | One line, `FILE:LINE: not_recorded: MESSAGE`, or `replay_differs` in place of `not_recorded` ([A recording and its replay](#a-recording-and-its-replay)). |
 | Ended at a signal | 128 and the signal's number | Nothing. |
 
 What `main` returns is not used.
@@ -457,6 +466,82 @@ action main(customer) {
 - The message of `exit`, `signal` and `late` names the program, and none of its arguments.
 - `bad_arguments`, `refused` and `limit` are those of RFC 0017.
 - **A text for a shell with a value inside it.** A written command, in `command` or in `pipe`, whose program is `sh`, `bash`, `zsh`, `dash` or `fish`, with `-c` and then a text with values, is an error when the file is read, `shell_placeholder`, as in cotty. Its `hint` shows the value handed over as an argument of its own: `["sh", "-c", "grep \"$1\" notes", "sh", word]`.
+
+#### A recording and its replay
+
+A run computes from three things: its text, its arguments, and what the host answers. So the answers, in the order in which the run was given them, are enough to do it again.
+
+**The file.** A recording is a text of lines, each an object of JSON.
+
+| Line | Has |
+|---|---|
+| The first | `recording`, the number of the format, which is 1; `cotl`, the version of the tool; `began`, the time; `files`, the script, each file that it uses, and each file of a place and of a pack: `role`, which is `named` for the script and otherwise `used`, `place` or `pack`, `path`, the way to it from the folder of the script, which itself has none, and `sha256`, as `cotl effects --json` has them; `entry`, the name of the action; `arguments`, those that the command line gave; `script`, the facts `script.path`, `script.dir`, `script.cwd`, `script.tool`, `script.os`, `script.arch` and `script.terminal` |
+| A fact | `fact`, its name; `arguments`, a list; and what it gave |
+| A call of an action | `call`, its number; `action`; `arguments`, a record; `at`, the file and the line |
+| A stream that is opened, and closed | `stream`, its number, with `fact` and `arguments`; `closed`, its number |
+| A step that begins to wait for something else | `wait`, its number, and `time`; `wait_until`, its number, and `limit`; or `next`, its number, and `of`, the stream whose element is asked for |
+| An answer | `answer`, the number of the call or of the step that waits; `waited`, which is `true` where the run had nothing left to do but wait when it came; and what came: what it gave; `passed` for a time; `look` for a `wait until` that computes its value again; `at_limit` for its limit; `ended` for a stream without another element |
+| A signal | `signal`, its name; `units`, the units that the run had counted since the last line of the order that a changed script is held to, which is below; and `computing`, which is `true` where the signal came upon the run while it computed |
+| The last | `end`, which is `done`, `failed` or `signal`; `status`; `let_go`, which is `true` where a second signal came or the time of the deferred steps was over, so that the host did not await them, and the status says which signal it was; and `runs_on`, the programs that the host could not end, where there are some |
+
+- What something gave is `gives` with a value, or `fails` with `code`, `message`, `result` and `final`.
+- **A value keeps its kind.** `none`, a `bool`, a text, a list and a record are `null`, `true` or `false`, a string, an array and an object. An `int` is a number without a point and without an exponent, and a `num` is one with a point or an exponent, `3.0`. A duration is `{"$duration": "1500ms"}` and a time is `{"$time": "2026-12-26T08:09:47.6Z"}`, each written as RFC 0017 has a value written as a text. A record with a name that begins with `$` is `{"$record": [[NAME, VALUE], …]}`. So `clock.now`, the `modified` of a file and an argument of the type `duration` are read again as what they were, and not as the text and the number that RFC 0017 gives JSON for them. A value is read again however deep its lists and records stand inside one another.
+- **An answer has a line of its own,** which stands where the run was given it, and not at the call. With several uses at a time the lines say which program ended first, how often a `wait until` looked, and where a signal came between two answers.
+- What a program writes to the script's own output, as `proc.run` lets it without `output`, does not pass through the host, and is not in a recording. What `out.print` and `out.error` were given is.
+
+**Recording.**
+
+- The file is begun when the script was read without an error and its arguments were taken, and before the first step. What stands under `FILE` has to be a file or nothing: a link, a folder or a device is refused, with status 2, and nothing is done.
+- **The mode is 0600, whatever stood there.** The host makes a new file beside `FILE` that only the person can open, writes the first line, and then gives it the name `FILE`. A file that was there under that name is not written to: its mode, wider or not, is no matter, and who had it open reads nothing of the recording. The mask of the person does not change the mode.
+- **What was asked is in the file before it is done.** Each line of a call is handed to the system before the call begins, and all lines before the host waits and before it ends. A run that fails, or that a signal ends, has a whole recording. The recording of a host that was killed ends at what the run was doing; the facts that it had read since its last call may be missing.
+- Where the system refuses to write the file further, as on a full disk, the run goes on and the recording ends there. The host says so on the standard error, `FILE: io: the recording ends here: MESSAGE`, and the status stays that of the run: what the script did was done.
+- **The uses of `parallel` take turns** in the run while it is recorded, as with `--parallel turns`: one order of the answers is written down, and threads have none. The programs that the uses start run side by side as they would. What the uses compute is done on one core, so a script that computes much in them takes longer while it is recorded. `--parallel threads` and `--parallel processes` are refused beside `--record`.
+
+**Replaying.**
+
+- The script is read and checked as for a run. `--place` and `--pack` are given as they were for the run, since they say how the file is read; the line of a refusal names one that the recording has and the command line has not.
+- **Every answer is the recording's.** That holds for a fact of the machine as well: `script.dir` is the folder of then, `script.terminal` says whether there was a terminal then, and on another machine or in another folder a replay gives the same. `file.temp` gives the path of then, makes nothing there, and at the end nothing is removed. What `proc.start` gave holds the `pid` of then, which is a number for the calls that follow and names no program: no signal is sent to it. A `within`, an `idle` and a `wait` take no time.
+- `out.print` and `out.error` write, to the outputs of the replay. A replay shows nothing for what the programs of the run wrote there themselves; with `--trace` it prints each call before it takes its answer, and so shows where they stood.
+- **The unchanged script.** The script is unchanged where the tool has the version of the recording and the files have their hashes: the script itself, whatever its name is now; the used files, each by its `path`; and those of a place and of packs by their `role`, wherever they lie now. Then the replay asks what the run asked, line for line, and ends as it ended, with its status and its line on the standard error. This holds for a run that a signal ended too, also in the middle of a computation, or while it read a fact: units are counted from the text, so the count says where it was. Where a question is another than the recording's, the replay ends with `replay_differs` and status 2: that is a fault of cotl, or a file that was changed by hand.
+- **A changed script,** or another version of the tool. Calls and their answers, streams that are opened, their elements, the looks of a `wait until` and signals stand in the recording in one order, and the replay goes along it. The calls of `out.print`, `out.error` and `script.fail` are not of that order, nor are their answers:
+
+  | The script | The replay |
+  |---|---|
+  | Calls an action | It has to be what comes next in that order: a call with the same name and the same arguments. Its line may be another. Otherwise the replay stops, so too where a `concurrent 2` was made a `concurrent 4`: the recording has an answer there before the third call. |
+  | Leaves a call out, or makes two in another order | It stops at the next call that it makes: what came after was answered by a machine on which the call had been made. |
+  | Uses `out.print`, `out.error` or `script.fail` | They are not held to the recording: each is done as in a run. A line that prints a value may be put in and taken out anywhere. Those that the recording has are passed over: none of them stands between two readings of a fact, before a `wait`, or among the calls that were not made. |
+  | Reads a fact | It is given the next reading of the same fact with the same arguments that stands before the next line of that order. Where the script reads it more often there, it is given the last of these again, but for `clock.now`. A reading that the script leaves out is passed over. |
+  | Reads `env`, `script.input`, or a fact of the first line | Nothing changes these while a script runs, so a reading that stands anywhere in the recording answers, and the facts of the first line also where the run never read them. |
+  | Reads another fact, or one that stands only before an earlier call or behind a later one | It stops: a call between the two may have changed it. The message says where the recording has it. |
+  | Has a `wait` | Where the recording has one of the same time before the next call, it passes where that one passed. Any other passes at once, and one that was left out is passed over. |
+  | Has a `wait until` whose value does not hold at once | It takes the next one that the recording has before the next call, looks as often as that one looked, with the facts of each look, and comes to its limit where that one did, whatever its own limit is. It goes on where its value holds sooner. Where it would look once more than the recording has, or the recording has none, it stops. One that is left out is passed over, with its looks. |
+  | Goes through a stream | Opening it is held to the order as a call is: the next has to be a stream of the same fact with the same arguments, so that a `file.lines("a")` which became a `file.lines("b")` stops there. Its elements come as they came. Where the script ends a `for` sooner, the rest is passed over. Where it asks for more, it stops, and so does another `for` over the lines of a program or of the standard input of which some were passed over. |
+  | Comes to a signal | The run is ended by it as it was then, with its deferred steps, as far as they were awaited then, and with the status of the signal. That is where the order has the signal: when the script has been given what stands before it, and next asks for something of the order or waits. Where the signal came while the run read a fact, it is when the script reads that fact there, for which the run was given nothing. Where it computes or prints there without an end, it is when it has counted more units since the line before in the order than the run had. |
+  | Ends while the recording has more calls | The run has ended as it ended, with its status. A line on the standard error says how many calls of the recording were not made, and names the first. |
+
+  The entry is the recording's. Its arguments go to the parameters of the same names: a name that the head no longer has, a value of another type, and a new parameter without a default end the replay before the first step, with status 2. A parameter that the command line did not give has the default that the script has now.
+- **A replay that stops** does not guess an answer. It ends with status 2, on the standard error stands `FILE:LINE: not_recorded: ` with what the script asked and what the recording has there, and the steps end where they are: it is no failure of the script, so no `else` and no `retry` takes it, and no `defer` is done. It stops so too at the end of a recording that was cut. The status 2 tells it from a script that failed then and fails so again, unless the script ends with 2 itself; the line tells the two apart in any case.
+- `--dry-run`, `--assume`, `--parallel` and `--record` are refused beside `--replay`, as `--dry-run` and `--assume` are beside `--record`. `--trace` goes with both. A recording whose number of the format the tool does not know is refused with status 2.
+
+The script of [A script is an action](#a-script-is-an-action), after a night on which the server did not answer:
+
+```text
+$ cotl run --record last.rec deploy.cotl web1 2> /dev/null
+$ cotl run --replay last.rec deploy.cotl
+deploy.cotl:7: exit: rsync ended with status 255
+$ echo $?
+255
+$ sed -i 's/"build"/"release"/' deploy.cotl
+$ cotl run --replay last.rec deploy.cotl
+deploy.cotl:6: not_recorded: the script calls proc.run ["make", "release"], and the recording has proc.run ["make", "build"] here (deploy.cotl:6)
+$ echo $?
+2
+$ sed -n 2,5p last.rec
+{"call": 1, "action": "proc.read", "arguments": {"command": ["git", "status", "--porcelain"]}, "at": "deploy.cotl:4"}
+{"answer": 1, "gives": ""}
+{"call": 2, "action": "proc.run", "arguments": {"command": ["make", "build"]}, "at": "deploy.cotl:6"}
+{"answer": 2, "gives": {"exit_status": 0}}
+```
 
 #### The tool
 
@@ -739,6 +824,16 @@ How a run ends:
 | `proc.start ["cat"] input_open=true as p`, then `proc.write p text="a" close=true`, then `proc.write p text="b"` | 1, `bad_arguments` |
 | `for line in script.lines { out.print line }`, with an input of the two lines `a` and `b` | 0, with those two lines |
 | `while true { }`, and INT after 1 s | 130 |
+| `out.print kind(clock.now)`, then `out.print f"{file.stat("a").modified.year} {text(3.0)}"`, with `--record`, and its `--replay` in an empty folder of another machine | The same output and status both times |
+| `proc.run ["sh", "-c", "sleep $1; exit $1", "sh", text(n)] each n in [3, 1, 2] parallel 3`, with `--record`, and its `--replay` | 3 both times, and no program is started and no second passes the second time |
+| `while true { }` with `--record` and INT after 1 s, and its `--replay` | 130 both times |
+| `file.temp as t`, then `proc.start ["sleep", "9"] as p`, then `proc.stop p`, with `--record`; then a file is made at the path that `t` had, and `--replay` | 0 both times, and the file is there |
+| `proc.run ["false"]` with `--record`, and a `--replay` of the same file with the line `out.print env("HOME")` before the step, where nothing had read `HOME` | 2, with a line `not_recorded` that names `env` |
+| The same, with `out.print script.cwd` in place of that line | 1, with the folder of the recording |
+| `let a = file.read("a")`, then `proc.run ["true"]`, with `--record`, and a `--replay` with the two steps the other way round | 2, with a line `not_recorded` that says where the recording has `file.read` |
+| `wait until file.exists("a") up to 1m`, which held at its third look, with `--record`, and `--replay` with the limit `1s` | 0 both times, and no time passes the second time |
+| `script.fail "no"` with `--record FILE`, where `FILE` is there with the mode 0644 | 1, and `FILE` has the mode 0600 and a line `end` |
+| `out.print 1` with `--record FILE` where `FILE` is a link, and with `--replay FILE` and a word behind the script | 2, and nothing is done |
 | `defer { proc.run ["sh", "-c", "sleep 1; echo cleaned"] }`, then `out.print "body"`, and TERM to the host alone while that `sleep` runs | 143, with the lines `body` and `cleaned` |
 
 ### Known implementations
@@ -780,6 +875,13 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **Processes alone for the uses of `parallel`,** as the pools of Python. A use took 1.2 µs to hand to a thread and 3.2 µs to a process, and eight workers held 2.2 MiB as threads and 5.0 MiB as processes, with the same time for the work itself ([cotl on many cores](https://nowa.im/cotty/evidence/2026-12-cotl-on-many-cores/)). Not chosen as what is done without an option: threads take less of both, and with them a fault in a use ends the host. `--parallel processes` is there for a script that would rather lose one use.
 - **The output of uses side by side held back,** and written whole when each has ended, as GNU parallel does. Not chosen as the default: goal 2 has a program's output seen as it is written, and a program whose output is held is no longer at a terminal. `proc.read` and `to` do it where it is wanted.
 - **A limit of work for a run,** as the places of cotty have. Not chosen: a script that reads the lines of a log as they come would end at any number, and the person who started it can end it. RFC 0017 keeps a limit for what is worked out and not done.
+- **Values that look like a secret masked in a recording.** Not chosen: the script would be given another value than then, so rule and failure could differ, and no list of patterns finds every secret. The mode of the file and a plain word about what it holds are what can be kept.
+- **The values of a recording as RFC 0017 has a value in JSON.** Not chosen: a time would come back as a text and a duration as a number, and a script that reads `.year` would fail in its replay and not in its run. The text of a value as a file writes it keeps the kinds, but a tool that reads JSON could not look into it.
+- **Every fact of a changed script held to its place, as calls are.** One rule less. Not chosen: a reading that computes nothing new, put in or left out, would stop the replay, and to look at a value is what a replay is for. A reading changes nothing outside, so what came after it was answered the same with it and without.
+- **A fact answered from anywhere in the recording.** Not chosen but for what no step can change: a file that was read before a program ran says nothing of the file after it.
+- **A call that the recording does not have, answered with `none` or with an `--assume`,** as a dry run does. Not chosen: the run would go on from an answer that nobody gave, and what it does then would look like what it did. `--dry-run --assume` is there for that question.
+- **Threads that are recorded,** each with an order of its own. Not chosen: which use printed or failed first is an order between them, and a second kind of order would have to be written down and kept.
+- **Every run recorded without being asked,** the last one kept. Not chosen: a file with the secrets of a run would lie there that nobody asked for.
 
 ## Compatibility and migration
 
@@ -797,6 +899,8 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **A value that begins with `-`** is still an argument that a program may read as an option. cotty refuses such a text where a program gave it; here the words of the command line are the person's own, and passing options on is what a wrapping script is for. A text that a file or a program gave is not held to that rule in version 0, by open question 7: the one who writes the script writes `"--"` before it.
 - **The environment** of the script reaches the programs it starts, as in a shell, with what it holds.
 - **`--trace` prints commands whole,** with their arguments, and only when it is asked for. The line for a failure names the program alone.
+- **A recording holds in clear what the run was given:** each variable of the environment and each file that the script read, what its programs wrote where the script took it, the lines of its standard input, and every argument, a token among them. It is made with a mode that only the person can read, and nothing in it is masked: a masked answer could not be given again, and a file that looks clean would be handed on. Whoever gives it to somebody else gives all of this. A variable that the script did not read is not in it.
+- **A replay does nothing that its recording could ask for.** What a recording from somebody else says reaches the script as values, and the script can print them and nothing more.
 - **A temporary file** is made with a mode that only the person can read.
 - **A file with a mode is never open to more than the mode says.** What `file.write` and `file.mkdir` make with `mode` has the mode before it holds anything, and the folders that `file.mkdir` makes above such a folder have no more than it. A text that a step gives a program as its `input` is held in a file without a name, which only the person could open while it had one. `mask` gives a step the mask for the files of its `to` and its `errors_to` and for what its programs make themselves, so a script that writes what others must not read says so where it writes it. The host has no mask of its own to set: one that stayed would be a state between steps, as a folder that stays would be, and each step says where its programs start and with which mask.
 
@@ -813,6 +917,8 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **No questions to the person,** no network, no short option beside a long one, no rules. Each is a program away or an open question, and each will be asked for.
 - **Text only.** What `proc.read` and `file.read` give is UTF-8 up to the limit of a text. Bytes go from program to program through `pipe` and files.
 - **A script is slower to start than a shell's,** by the reading of the host's packs, of the whole file and of its examples. The time is measured, and stands in the verification.
+- **A recording is as large as what the run was given and what it handed on.** A script that reads a log of 1 GB line by line has a recording that is larger than the log.
+- **A replay says what the script does with the answers of then.** It does not say whether a program would answer so today, nor whether a shorter `wait` would have been long enough.
 - **Numbers from one sample.** The bar for the packs is three of forty programs, written by one model against one page.
 
 ## Verification
@@ -823,6 +929,7 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **Each row of the vectors** is a test. For the endings, a test looks for the programs and the files that must be gone, among them a program that a started program began, also after INT and TERM, and after a failure inside a `defer`. A test sends TERM to the host alone in the middle of deferred steps: that `defer` is done to its end where its step waits for a program, where it waits for the end of a started program, and where its steps are each answered at once; a second TERM ends it with its program; and with no second one the program is ended after the 15 s. Other tests hold that a signal to the whole group ends that program, with an `else` after its step and without one; that a run with uses side by side, of which one computes at the signal, ends that program with the rest at once; and that what a deferred step writes to an output that nobody reads is let go: where a step of the run wrote to nobody first, where the deferred step is the first that does, and where another use is in the middle of deferred steps then.
 - **Level 3 at this host.** Tests for the lines of a program that writes slowly, that writes a line over the limit, and that writes bytes which are no text; for uses side by side, the failure of the earliest element, the await of the others, and a signal; for uses apart, each script started three ways, with threads, with processes and in turns, which must give the same; and for a dry run of a loop that would not end. The scripts that agents wrote again for RFC 0017's verification were written against this host's page: 74 programs for 37 scripts, of which a check read 61 at the first try and all after one round ([Scripts written in cotl at its third level by agents of two makers](https://nowa.im/cotty/evidence/2026-11-python-scripts-written-in-cotl-at-level-3/)). The notes of 20 of them say that the script cannot end with a status that it chooses; `script.fail` is for that, by open question 11.
 - **Nothing is started** by `--dry-run`, `effects` and `check`: they are tested in a build of the host that has no action.
+- **Recordings.** A generator makes scripts with uses side by side, `wait until`, streams, deferred steps and calls that fail. Each is recorded, some with a signal at any moment and some with a second one. The files that it read are taken away, and its replay has to give the same output of the script, the same status and the same line for a failure, also where lines that print were put into the script. A replay is a host of its own, whose code has no action but `out.print` and `out.error`. Each row of the table for a changed script is a test.
 - **The way from words to arguments** is a target of [the fuzzer](https://nowa.im/cotty/architecture/fuzzing/), with the usage as its only other outcome.
 - **The time to start,** for a script of ten steps, beside `sh`, `python3`, `dash` and `just` on the same steps. Measured ([What a script takes to start](https://nowa.im/cotty/evidence/2026-12-what-a-script-takes-to-start/)): with ten steps that each start a program, `cotl run` took 1.90 ms, `sh`, which was bash, 2.26 ms and `python3` 13.49 ms; with no step that starts one, 0.46 ms, 0.38 ms and 5.50 ms. In a later run with `dash` and `just`, the same two scripts took 1.95 ms and 0.42 ms under `cotl run`, 1.64 ms and 0.25 ms under `dash`, and 5.81 ms and 0.58 ms under `just`. Since 2026-12-05 the host holds its packs in the program and parses none at a start: in run 3 of [Packs made at build time](https://nowa.im/cotty/evidence/2026-12-packs-made-at-build-time/), the script of ten steps that start programs took 2.04 ms under `cotl run`, 2.60 ms under bash and 1.74 ms under `dash`, and the script of no step 0.43 ms, 0.48 ms and 0.29 ms. The budget: `cotl run` takes less time than bash, `python3` and `just` on the same steps, in the same run on the same machine, whether the steps start programs or not. Outside the budget, and said here: `dash` ends before it on every script, in the four runs of that record by 0.22 to 0.31 ms where ten steps start programs and by 0.11 to 0.18 ms where none does.
 
@@ -854,7 +961,7 @@ A crate `cotl-run`, open source under MIT OR Apache-2.0 as the other crates of c
 4. The packs `files`, `out` and `script`.
 5. `proc.start`, `proc.wait` and `proc.stop`, the end of a run, and signals.
 6. The lines of a file, of the input and of a program, and uses side by side.
-7. `--dry-run` and `--trace`.
+7. `--dry-run` and `--trace`, and later `--record` and `--replay`.
 8. The guide, and the forty units again.
 
 Beside this order, by the maintainer's decision of 2026-12-01: the uses of `parallel` on threads and in processes, before the guide.
@@ -895,3 +1002,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2026-12-25: a script takes actions from a program, whose pack the first line or `--pack` names ([Packs from a program](#packs-from-a-program)). `cotl run` had its own packs alone. Of the 119 Python scripts of the sample, 4 work with a database, 6 open a connection of their own, and 1 keeps one for HTTP, by a count that is not a kept run: `curl` in a step does not do for these, since each would connect anew. The facts of such a pack are not mounted. `--place FILE` narrows a script that begins with `place run`, and the tool says which host the file of a place beside `--pack` belongs to ([The tool](#the-tool)). The maintainer confirmed this revision on 2026-12-25.
 - 2026-12-25: a program of a pack that has ended answers nothing more, also where something that it started still holds its output, and a line that is too long or no text fails the use that its beginning names ([Packs from a program](#packs-from-a-program)). A use waited until the last holder of the output was gone, and one bad line failed every use that waited. A place that lists nothing but packs with a `program` is read as one of `cotl run` ([The tool](#the-tool)): `cotl effects` left out there that each use starts a program. The maintainer confirmed this revision on 2026-12-25.
 - 2026-12-26: the example of `cotl effects` in [Quick start](#quick-start) shows the list for a person, with the sources that RFC 0017 gives each use from this day on ([Sources of a use](0017-a-language-for-rules-and-steps.md#sources-of-a-use)). It showed the objects of `--json`. The maintainer confirmed this revision on 2026-12-26.
+- 2026-12-26: `cotl run` takes `--record FILE` and `--replay FILE` ([A recording and its replay](#a-recording-and-its-replay)). A run that failed on a machine could be looked into only by running it again there, with everything that it does. A recording has what the run asked and was answered, in its order, and a replay does the run again from it and does nothing outside. `cotl serve` has neither. The maintainer confirmed this revision on 2026-12-26.

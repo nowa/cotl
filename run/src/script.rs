@@ -30,6 +30,7 @@ use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
 use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
+use crate::recording::{self, Head, Recorder, Rows, SourceFile};
 use crate::started::{self, HELD, Started, Wrote};
 use crate::state::State;
 use crate::step_files::{Opened, Opening, StepFiles};
@@ -37,7 +38,7 @@ use crate::sys::{self, Signals};
 use crate::told;
 use crate::wire::{self, Frames, ToProcess};
 use crate::words::{self, Words};
-use crate::{Named, Told, files};
+use crate::{Named, Told, files, replay};
 use std::fmt::Write as _;
 
 /// The options of `cotl run` that stand before the file.
@@ -59,6 +60,12 @@ pub struct Options {
     pub assume: Vec<(String, Value)>,
     /// How the uses of a call with `parallel` are done.
     pub parallel: Parallel,
+    /// The file that is written what the run asks and what it is answered. The uses of
+    /// `parallel` take turns in such a run.
+    pub record: Option<String>,
+    /// The file of a run that was recorded, which is done again from it: nothing is
+    /// done outside.
+    pub replay: Option<String>,
 }
 
 /// How the uses of an action of the file by a call with `parallel` are done.
@@ -195,6 +202,23 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         Ok(text) => text,
         Err(error) => return not_started(&format!("cotl run: {file}: {error}")),
     };
+    let replays = options.replay.is_some();
+    if replays && !words.is_empty() {
+        return not_started(
+            "cotl run: a replay has the entry and the arguments of its recording, and no word \
+             stands behind the script",
+        );
+    }
+    if options.dry && (replays || options.record.is_some()) || replays && options.record.is_some() {
+        return not_started("cotl run: a run is worked out, recorded or replayed, one of them");
+    }
+    let recording = match &options.replay {
+        None => None,
+        Some(path) => match Rows::open(path) {
+            Ok(recording) => Some((path, recording)),
+            Err(why) => return not_started(&format!("cotl run: {path}: {why}")),
+        },
+    };
     // Where the script is read: what its first line says, with what the command
     // line says (RFC 0017, "The language: a file that says its place").
     let At {
@@ -202,10 +226,16 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
         place,
         packs,
         programs,
+        paths,
     } = match at_place(&options, file, &text) {
         Ok(at) => at,
         Err(why) => return not_started(&why),
     };
+    if let Some((path, (head, _))) = &recording
+        && let Some(why) = lacks(head, &paths)
+    {
+        return not_started(&format!("cotl run: {path}: {why}"));
+    }
     // What is assumed is of a run that is worked out: in a run that is done it
     // would stand in the place of a fact of the machine.
     if !options.dry && !options.assume.is_empty() {
@@ -235,6 +265,35 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
             tell(&shown(file, finding));
         }
         return NOT_STARTED;
+    }
+    let sources = || {
+        let from = |path: &str| Some(files::path_from(&known, &Disk::known_as(Path::new(path))));
+        let mut sources = vec![SourceFile::new("named", None, &text)];
+        for (_, used) in &kept.0 {
+            let source = SourceFile::new(
+                "used",
+                Some(files::path_from(&known, &used.name)),
+                &used.text,
+            );
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        for (role, path, text) in &paths {
+            sources.push(SourceFile::new(role, from(path), text));
+        }
+        sources
+    };
+    if let Some((path, (head, rows))) = recording {
+        let of = replay::Of {
+            path,
+            file,
+            known: &known,
+            host: &host,
+            loaded: &loaded,
+            trace: options.trace,
+        };
+        return replay::run(&of, head, rows, &sources());
     }
     // The name of the script in what is told of it: the last part of its path.
     let name = Path::new(file)
@@ -268,7 +327,11 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     // of cores: a use that waits takes none, and the person wrote the number. A
     // run that is worked out does nothing, and one that is held to `units` or to
     // `calls` counts them in one run: neither hands a use over.
-    let hands_over = options.parallel != Parallel::Turns && !options.dry && loaded.may_hand_out();
+    let hands_over = options.parallel != Parallel::Turns
+        && !options.dry
+        && options.record.is_none()
+        && loaded.may_hand_out();
+    let sources = options.record.is_some().then(sources);
     let workers = hands_over.then(|| {
         let shared = Shared {
             trace: options.trace,
@@ -295,10 +358,42 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     );
     script.workers = workers;
     script.programs = programs;
+    if let Some(sources) = sources
+        && let Err(why) = script.records(sources, &head.name, &arguments)
+    {
+        return not_started(&format!("cotl run: {why}"));
+    }
     let ended = script.go(&loaded, &head.name, arguments);
     script.tidy();
-    let status = script.status(ended);
-    script.with_what_runs_on(status)
+    let how = match &ended {
+        Ended::Done(_) => "done",
+        Ended::Failed(_) => "failed",
+        Ended::Signal(_) => "signal",
+    };
+    let status = status_of(ended, file, &known);
+    let runs_on = programs::taken_run_on();
+    let status = with_what_runs_on(file, &runs_on, status);
+    if let Some(mut recorder) = script.recorder.take() {
+        recorder.end(how, status, script.let_go, &runs_on);
+    }
+    status
+}
+
+/// What a recording has of the files of the host and the command line has not, where
+/// there is some: a script is replayed at the place at which it was run.
+fn lacks(head: &Head, paths: &[(&'static str, String, String)]) -> Option<String> {
+    for (role, what) in [("place", "place"), ("pack", "pack")] {
+        let had: Vec<&SourceFile> = head.files.iter().filter(|of| of.role == role).collect();
+        let has = paths.iter().filter(|(of, _, _)| *of == role).count();
+        if has < had.len() {
+            let path = had[has].path.as_deref().unwrap_or("");
+            return Some(format!(
+                "the run was recorded with the file of a {what}, `{path}` from the folder of the \
+                 script: `--{role} FILE` names it"
+            ));
+        }
+    }
+    None
 }
 
 /// Writes a line on the standard error. Where nothing reads it, nothing is told, and
@@ -327,6 +422,8 @@ struct At {
     packs: Vec<String>,
     /// The programs of those packs, none of which is started.
     programs: Vec<PackProgram>,
+    /// The files of the place and of the packs: what each is, its path and its text.
+    paths: Vec<(&'static str, String, String)>,
 }
 
 /// The place of a script and the packs that it takes from programs: what the line of
@@ -402,11 +499,18 @@ fn at_place(options: &Options, file: &str, text: &str) -> Result<At, String> {
             None => format!("cotl run: {why}"),
         },
     })?;
+    let of_place = place
+        .iter()
+        .map(|(path, text)| ("place", (*path).clone(), text.clone()));
+    let of_packs = both.packs.iter().zip(&texts);
+    let of_packs = of_packs.map(|(path, text)| ("pack", path.clone(), text.clone()));
+    let paths = of_place.chain(of_packs).collect();
     Ok(At {
         host,
         place: place.map(|(_, text)| text),
         packs: texts,
         programs,
+        paths,
     })
 }
 
@@ -464,14 +568,24 @@ fn said_with(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding>
 
 /// Says a line on the standard error for each program that this process was to end
 /// and could not, since the system refused the signal, and gives how many they are.
-fn say_what_runs_on(file: &str) -> usize {
-    let run_on = programs::taken_run_on();
-    for what in &run_on {
+fn say_what_runs_on(file: &str, run_on: &[String]) -> usize {
+    for what in run_on {
         tell(&format!(
             "{file}: refused: {what} runs on: the system does not let this host signal it"
         ));
     }
     run_on.len()
+}
+
+/// The status of a run that has ended and was tidied, with such a line for each program
+/// that it left. A run that left one has not ended as done: where it would end with 0,
+/// it ends as failed.
+pub(crate) fn with_what_runs_on(file: &str, run_on: &[String], status: u8) -> u8 {
+    if say_what_runs_on(file, run_on) > 0 && status == 0 {
+        FAILED
+    } else {
+        status
+    }
 }
 
 /// The entry of a script: `main`, or the action that the first word names. What is
@@ -600,7 +714,7 @@ pub(crate) enum Came {
 }
 
 /// What an action did when it was used.
-enum Did {
+pub(crate) enum Did {
     /// It is done, and this is the answer.
     Gave(Reply),
     /// It goes on: its answer comes later.
@@ -863,6 +977,10 @@ pub(crate) struct Script<'a> {
     began_to_wait: bool,
     /// Whether the run is written down where it waits, in the folder of the host.
     written: bool,
+    /// Where the run is recorded, what writes the recording.
+    recorder: Option<Recorder>,
+    /// Whether the run was let go at a signal before its deferred steps were done.
+    let_go: bool,
 }
 
 fn bad(message: String) -> Box<Failure> {
@@ -1063,6 +1181,71 @@ impl<'a> Script<'a> {
             number: 0,
             began_to_wait: false,
             written: false,
+            recorder: None,
+            let_go: false,
+        }
+    }
+
+    /// Has the run recorded, from its beginning on.
+    fn records(
+        &mut self,
+        files: Vec<SourceFile>,
+        entry: &str,
+        args: &Record,
+    ) -> Result<(), String> {
+        let Some(path) = self.options.record.clone() else {
+            return Ok(());
+        };
+        // A replay gives the path of the tool also to a script that asks for it only now.
+        TOOL.get_or_init(|| std::env::current_exe().ok());
+        let mut script = Record::default();
+        for name in replay::OF_THE_RUN {
+            // One that the system does not give fails where the script reads it.
+            if let Ok(value) = self.read_fact(name, &[]) {
+                script.set((*name).into(), value);
+            }
+        }
+        let head = Head {
+            cotl: env!("CARGO_PKG_VERSION").to_owned(),
+            files,
+            entry: entry.to_owned(),
+            arguments: args.clone(),
+            script,
+        };
+        let began = self.read_fact("clock.now", &[]).unwrap_or(Value::None);
+        let begun = Recorder::begin(&path, head.line(began));
+        self.recorder = Some(begun.map_err(|why| format!("{path}: {why}"))?);
+        Ok(())
+    }
+
+    /// Goes on with the run by an answer to what it asked. `waited` says that the run
+    /// had nothing left to do but wait for it.
+    fn answers_run(&mut self, run: &mut Run, id: u32, reply: Reply, waited: bool) -> Needs {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.answer(id, &reply, waited, run.units());
+        }
+        let zone = self.zone;
+        run.go(Some((id, reply)), self, &zone)
+    }
+
+    /// A signal ends the run, which has a line in the recording of the run.
+    fn records_signal(&mut self, run: &Run, signal: i32) {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.signal(&sys::name(signal), run.stopped_at(), run.units());
+        }
+    }
+
+    /// The run is let go where it stands. Where it had found the word of the signal by
+    /// which that comes, the recording says so: a replay ends the run where it was.
+    fn records_the_last(&mut self, run: &Run) {
+        self.let_go = true;
+        let signal = self.ending.map_or(sys::TERM, |(signal, _)| signal);
+        while self
+            .recorder
+            .as_ref()
+            .is_some_and(|recorder| recorder.owes(run.stopped_at()))
+        {
+            self.records_signal(run, signal);
         }
     }
 
@@ -1322,12 +1505,7 @@ impl<'a> Script<'a> {
     /// up, and the run goes on to its end. The programs of its steps are on their
     /// way out from here, with `signal` where one is given.
     fn give_up_what_was_asked(&mut self, signal: Option<i32>) {
-        let given_up = || {
-            Reply::Failed(Failure::new(
-                FailureCode::Limit,
-                "the run is being ended by a signal",
-            ))
-        };
+        let given_up = || Reply::Failed(files::let_go());
         for mut job in std::mem::take(&mut self.jobs) {
             job.let_go_of_output();
             if let Some(signal) = signal {
@@ -1518,14 +1696,18 @@ impl<'a> Script<'a> {
                 return ended;
             }
             needs = match self.wait() {
-                Woke::Answer(id, reply) => run.go(Some((id, reply)), self, &zone),
+                Woke::Answer(id, reply) => self.answers_run(run, id, reply, true),
                 Woke::Signal(signal) => {
+                    self.records_signal(run, signal);
                     self.end(signal);
                     run.end(self, &zone)
                 }
                 // The deferred steps have had their time, or a second signal came:
                 // the run is let go where it stands.
-                Woke::GiveUp => return self.ended_at_a_signal(),
+                Woke::GiveUp => {
+                    self.records_the_last(run);
+                    return self.ended_at_a_signal();
+                }
             };
         }
     }
@@ -1558,9 +1740,11 @@ impl<'a> Script<'a> {
                     // not ended once more: what its other uses had asked is given
                     // up, and answered.
                     Some(Woke::Signal(signal)) if over || run.is_stopped() => {
+                        self.records_signal(run, signal);
                         self.end_of_stopped(signal);
                     }
                     Some(Woke::Signal(signal)) => {
+                        self.records_signal(run, signal);
                         self.end(signal);
                         let ended = run.end(self, &zone);
                         match needs {
@@ -1604,7 +1788,10 @@ impl<'a> Script<'a> {
                         needs = ended;
                         continue;
                     }
-                    Some(_) => return Came::Ended(self.ended_at_a_signal()),
+                    Some(_) => {
+                        self.records_the_last(run);
+                        return Came::Ended(self.ended_at_a_signal());
+                    }
                 }
             }
             // A run that does more than wait is no longer where it was written down:
@@ -1639,7 +1826,7 @@ impl<'a> Script<'a> {
                         deferred,
                     };
                     match self.does(run, wanted) {
-                        Did::Gave(reply) => run.go(Some((id, reply)), self, &zone),
+                        Did::Gave(reply) => self.answers_run(run, id, reply, false),
                         Did::Waits => run.go(None, self, &zone),
                         // What read the output has gone, and the run is being
                         // ended already: what a deferred step writes is let go,
@@ -1647,7 +1834,7 @@ impl<'a> Script<'a> {
                         // is done as well.
                         Did::Broken if deferred && self.ending.is_some() => {
                             self.broken = true;
-                            run.go(Some((id, let_go())), self, &zone)
+                            self.answers_run(run, id, let_go(), false)
                         }
                         // Under a loop with many runs, the loop ends them all, as
                         // PIPE would: this one first, in its next turns.
@@ -1676,6 +1863,7 @@ impl<'a> Script<'a> {
                                     job.signal(sys::PIPE);
                                 }
                             }
+                            self.records_signal(run, sys::PIPE);
                             self.end(sys::PIPE);
                             if deferred {
                                 self.answers.push_back((id, let_go()));
@@ -1699,6 +1887,9 @@ impl<'a> Script<'a> {
                     run.go(Some((id, Reply::AtLimit)), self, &zone)
                 }
                 Needs::Wait { id, time, .. } => {
+                    if let Some(recorder) = &mut self.recorder {
+                        recorder.wait(id, time);
+                    }
                     let time = Duration::from_micros(u64::try_from(time.0).unwrap_or(0));
                     self.timers.push(Timer {
                         id,
@@ -1710,6 +1901,9 @@ impl<'a> Script<'a> {
                     run.go(None, self, &zone)
                 }
                 Needs::Until { id, limit, again } => {
+                    if let Some(recorder) = &mut self.recorder {
+                        recorder.until(id, limit, again);
+                    }
                     let now = Instant::now();
                     let limit = Duration::from_micros(u64::try_from(limit.0).unwrap_or(0));
                     let running = self.looking_until.take().filter(|_| again);
@@ -1731,6 +1925,12 @@ impl<'a> Script<'a> {
                     run.go(None, self, &zone)
                 }
                 Needs::Next { id, stream, opens } => {
+                    if let Some(recorder) = &mut self.recorder {
+                        if let Some((fact, args)) = &opens {
+                            recorder.opened(stream, fact, args, run.units());
+                        }
+                        recorder.next(id, stream, run.units());
+                    }
                     let opened = match opens {
                         Some((fact, args)) => self.open(stream, &fact, &args),
                         None => Ok(()),
@@ -1738,8 +1938,8 @@ impl<'a> Script<'a> {
                     // A line that is there is given at once, and one that is still
                     // to come is waited for with everything else.
                     match opened.map(|()| self.line(stream)) {
-                        Err(failure) => run.go(Some((id, Reply::Failed(failure))), self, &zone),
-                        Ok(Some(reply)) => run.go(Some((id, reply)), self, &zone),
+                        Err(failure) => self.answers_run(run, id, Reply::Failed(failure), false),
+                        Ok(Some(reply)) => self.answers_run(run, id, reply, false),
                         Ok(None) => {
                             let idle_at = self.idle(stream).map(|idle| Instant::now() + idle);
                             self.asks.push(Ask {
@@ -1751,6 +1951,9 @@ impl<'a> Script<'a> {
                     }
                 }
                 Needs::Close { id, stream } => {
+                    if let Some(recorder) = &mut self.recorder {
+                        recorder.closed(stream);
+                    }
                     self.streams.retain(|(number, _)| *number != stream);
                     run.go(Some((id, Reply::Go)), self, &zone)
                 }
@@ -1818,7 +2021,13 @@ impl<'a> Script<'a> {
             state.borrow_mut().written();
         }
         if self.options.trace && !self.options.dry {
-            self.trace(&at, &action, &args);
+            trace(self.host, self.told(&at.file), &at, &action, &args);
+        }
+        if self.recorder.is_some() {
+            let told = recording::at(self.told(&at.file), &at);
+            if let Some(recorder) = &mut self.recorder {
+                recorder.call(id, &action, &args, &told, run.units());
+            }
         }
         let did = if self.options.dry {
             self.would_call(&at, &action, &args)
@@ -1930,7 +2139,7 @@ impl<'a> Script<'a> {
     fn ended_inside(&mut self, taken: sys::Taken) -> Box<Failure> {
         self.early.push(taken);
         sys::stop_again();
-        Failure::new(FailureCode::Limit, "the run is being ended by a signal")
+        files::let_go()
     }
 
     /// A signal ends a run that found the word of the host itself. Such a run leaves
@@ -1944,12 +2153,7 @@ impl<'a> Script<'a> {
         if self.ending.is_none() {
             self.ending = Some((signal, Instant::now() + TIDY));
         }
-        let given_up = || {
-            Reply::Failed(Failure::new(
-                FailureCode::Limit,
-                "the run is being ended by a signal",
-            ))
-        };
+        let given_up = || Reply::Failed(files::let_go());
         let jobs: Vec<u32> = self.jobs.iter().map(|job| job.id).collect();
         self.give_up_jobs(false);
         for id in jobs {
@@ -2243,16 +2447,6 @@ impl<'a> Script<'a> {
             .ok_or_else(started::not_started)
     }
 
-    /// Prints a call on the standard error before it is done, with its file and
-    /// line, as a file writes the call.
-    fn trace(&self, at: &Origin, action: &str, args: &Record) {
-        let written = self.host.written_most(action, args, WRITTEN);
-        let call = written.unwrap_or_else(|| format!("{action} …"));
-        let line = Some(i64::from(at.line));
-        let fields = vec![("call", Value::text(&call))];
-        told::at("call", self.told(&at.file), line, &call, fields);
-    }
-
     /// The name of a file in what is told of it: the script as the person wrote it,
     /// and a file that it uses by its whole path.
     fn told<'f>(&self, file: &'f str) -> &'f str
@@ -2271,7 +2465,7 @@ impl<'a> Script<'a> {
         };
         let path = |name: &str| text(args, name).unwrap_or("");
         match action {
-            "out.print" | "out.error" => self.print(action == "out.error", args),
+            "out.print" | "out.error" => print(action == "out.error", args, self.zone),
             "script.fail" => Did::Gave(Reply::Failed(script_fail(args))),
             "file.write" => done(files::write(
                 path("path"),
@@ -2522,31 +2716,6 @@ impl<'a> Script<'a> {
         }
     }
 
-    /// `out.print` and `out.error`: the value as a text with values writes it, and
-    /// then `end`.
-    fn print(&mut self, to_errors: bool, args: &Record) -> Did {
-        let mut written = String::new();
-        let value = args.get_str("text").unwrap_or(&Value::None);
-        if let Err(failure) = ops::show(value, &self.zone, &mut written) {
-            return Did::Gave(Reply::Failed(failure));
-        }
-        written.push_str(text(args, "end").unwrap_or("\n"));
-        let wrote = if to_errors {
-            io::stderr().lock().write_all(written.as_bytes())
-        } else {
-            let mut out = io::stdout().lock();
-            out.write_all(written.as_bytes()).and_then(|()| out.flush())
-        };
-        match wrote {
-            Ok(()) => Did::Gave(Reply::Gave(Value::None)),
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Did::Broken,
-            Err(error) => Did::Gave(Reply::Failed(files::io_failure(format!(
-                "the standard {}: {error}",
-                if to_errors { "error" } else { "output" }
-            )))),
-        }
-    }
-
     /// What `proc.run` or `proc.read` was asked for, from its arguments.
     fn asked(&self, starts: Starts, args: &Record, beside: bool) -> Fallible<Asked> {
         let how = self.how(starts, args, beside)?;
@@ -2687,6 +2856,9 @@ impl<'a> Script<'a> {
 
     /// Waits for the first of the things that the run waits for.
     fn wait(&mut self) -> Woke {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.flush();
+        }
         let stdin = io::stdin();
         loop {
             // What the threads tell comes before a signal is looked for: a use that
@@ -3204,65 +3376,6 @@ impl<'a> Script<'a> {
         let _ = io::stdout().flush();
     }
 
-    /// The status of a run that has ended and was tidied, with a line on the standard
-    /// error for each program that the host was to end and could not, since the
-    /// system refused the signal. A run that left such a program has not ended as
-    /// done: where it would end with 0, it ends as failed.
-    fn with_what_runs_on(&self, status: u8) -> u8 {
-        if say_what_runs_on(self.file) > 0 && status == 0 {
-            FAILED
-        } else {
-            status
-        }
-    }
-
-    /// The status of a run that has ended, with the line for a failure on the
-    /// standard error.
-    fn status(&self, ended: Ended) -> u8 {
-        let failure = match ended {
-            Ended::Done(_) => return 0,
-            // 128 and the signal's number, and nothing is printed.
-            Ended::Signal(signal) => return 128u8.saturating_add(signal as u8),
-            Ended::Failed(failure) => failure,
-        };
-        if let Some(errors) = kept_errors(&failure) {
-            tell_errors(errors);
-        }
-        let field = |name: &str| match &failure.result {
-            Value::Record(result) => result.get_str(name).cloned(),
-            _ => None,
-        };
-        let (status, quiet) = match (field("exit_status"), field("signal")) {
-            (Some(Value::Int(status)), _) if (1..=255).contains(&status) => (status as u8, false),
-            (_, Some(Value::Text(name))) if failure.code.as_str() == "signal" => {
-                match sys::number(name.as_str()) {
-                    Some(signal) => (128u8.saturating_add(signal as u8), signal == sys::PIPE),
-                    None => (FAILED, false),
-                }
-            }
-            _ => (FAILED, false),
-        };
-        if !failure.message.is_empty() && !quiet {
-            let mut line = String::new();
-            if let Some(at) = &failure.at {
-                let _ = write!(line, "{}:{}: ", self.told(&at.file), at.line);
-            } else {
-                let _ = write!(line, "{}: ", self.file);
-            }
-            let _ = write!(line, "{}: ", failure.code.as_str());
-            // The message stays one line, whatever a program or a file put into it.
-            for c in failure.message.chars() {
-                if c.is_control() {
-                    line.extend(c.escape_default());
-                } else {
-                    line.push(c);
-                }
-            }
-            tell(&line);
-        }
-        status
-    }
-
     /// The text of the standard input, to its end: read at the first use, and kept.
     /// The lines that a `for` took before are not in it, and after it there are none.
     fn input(&mut self) -> Fallible<Value> {
@@ -3557,7 +3670,7 @@ pub fn serve_process() -> u8 {
     serve(&shared, signals, &inbox, &mut tell);
     // A worker is a host of its own for its uses, and says such a line itself: the
     // status of the run is its host's, which is not told.
-    say_what_runs_on(&shared.known);
+    say_what_runs_on(&shared.known, &programs::taken_run_on());
     0
 }
 
@@ -3568,8 +3681,95 @@ enum Woke {
     GiveUp,
 }
 
+/// `out.print` and `out.error`: the value as a text with values writes it, and
+/// then `end`.
+pub(crate) fn print(to_errors: bool, args: &Record, zone: Shows) -> Did {
+    let mut written = String::new();
+    let value = args.get_str("text").unwrap_or(&Value::None);
+    if let Err(failure) = ops::show(value, &zone, &mut written) {
+        return Did::Gave(Reply::Failed(failure));
+    }
+    written.push_str(text(args, "end").unwrap_or("\n"));
+    let wrote = if to_errors {
+        io::stderr().lock().write_all(written.as_bytes())
+    } else {
+        let mut out = io::stdout().lock();
+        out.write_all(written.as_bytes()).and_then(|()| out.flush())
+    };
+    match wrote {
+        Ok(()) => Did::Gave(Reply::Gave(Value::None)),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Did::Broken,
+        Err(error) => Did::Gave(Reply::Failed(files::io_failure(format!(
+            "the standard {}: {error}",
+            if to_errors { "error" } else { "output" }
+        )))),
+    }
+}
+
+/// The status of a run that has ended, with the line for a failure on the
+/// standard error.
+pub(crate) fn status_of(ended: Ended, file: &str, known: &str) -> u8 {
+    let failure = match ended {
+        Ended::Done(_) => return 0,
+        // 128 and the signal's number, and nothing is printed.
+        Ended::Signal(signal) => return 128u8.saturating_add(signal as u8),
+        Ended::Failed(failure) => failure,
+    };
+    if let Some(errors) = kept_errors(&failure) {
+        tell_errors(errors);
+    }
+    let field = |name: &str| match &failure.result {
+        Value::Record(result) => result.get_str(name).cloned(),
+        _ => None,
+    };
+    let (status, quiet) = match (field("exit_status"), field("signal")) {
+        (Some(Value::Int(status)), _) if (1..=255).contains(&status) => (status as u8, false),
+        (_, Some(Value::Text(name))) if failure.code.as_str() == "signal" => {
+            match sys::number(name.as_str()) {
+                Some(signal) => (128u8.saturating_add(signal as u8), signal == sys::PIPE),
+                None => (FAILED, false),
+            }
+        }
+        _ => (FAILED, false),
+    };
+    if !failure.message.is_empty() && !quiet {
+        let mut line = String::new();
+        if let Some(at) = &failure.at {
+            let _ = write!(
+                line,
+                "{}:{}: ",
+                if &*at.file == known { file } else { &at.file },
+                at.line
+            );
+        } else {
+            let _ = write!(line, "{}: ", file);
+        }
+        let _ = write!(line, "{}: ", failure.code.as_str());
+        // The message stays one line, whatever a program or a file put into it.
+        for c in failure.message.chars() {
+            if c.is_control() {
+                line.extend(c.escape_default());
+            } else {
+                line.push(c);
+            }
+        }
+        tell(&line);
+    }
+    status
+}
+
+/// Prints a call of an action before it is done, as a file writes it, with its file and
+/// line on the standard error.
+pub(crate) fn trace(host: &Host, file: &str, at: &Origin, action: &str, args: &Record) {
+    let written = host.written_most(action, args, WRITTEN);
+    let call = written.unwrap_or_else(|| format!("{action} …"));
+    let line = Some(i64::from(at.line));
+    let fields = vec![("call", Value::text(&call))];
+    told::at("call", file, line, &call, fields);
+}
+
 /// `script.fail`: it always fails, with the message and the status that it is given.
-fn script_fail(args: &Record) -> Box<Failure> {
+pub(crate) fn script_fail(args: &Record) -> Box<Failure> {
     let status = match args.get_str("status") {
         None | Some(Value::None) => 1,
         Some(Value::Int(status)) if (1..=255).contains(status) => *status,
@@ -3629,6 +3829,17 @@ impl Facts for Script<'_> {
     }
 
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
+        let given = self.read_fact(name, args);
+        if let Some(recorder) = &mut self.recorder {
+            recorder.fact(name, args, &given);
+        }
+        given
+    }
+}
+
+impl Script<'_> {
+    /// Gives a fact as it is now.
+    fn read_fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
         if self.apart && self.host.of_run(name) {
             return Err(of_run(name));
         }
