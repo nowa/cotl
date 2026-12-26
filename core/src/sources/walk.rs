@@ -19,7 +19,7 @@ use crate::tree::{Operator, Quantity};
 use crate::value::Value;
 
 use super::known::{Base, Inner, Of, Set, Stands, Table};
-use super::{Rule, holds};
+use super::{Way, holds};
 
 /// Where a use stands: the number of its file, and the byte at which it begins.
 pub(super) type Place = (u32, u32);
@@ -96,11 +96,11 @@ struct Named {
 impl Named {
     /// One of the two, where these decided which. `at` is the place where they meet.
     fn or(&self, other: &Self, by: &Set, at: u32) -> Self {
-        if self == other || (!holds(Rule::Wrote) && self.of == other.of) {
+        if self == other || (!holds(Way::Wrote) && self.of == other.of) {
             return self.clone();
         }
         Self {
-            of: if holds(Rule::Met) {
+            of: if holds(Way::Met) {
                 self.of.or(&other.of).decided(by)
             } else {
                 self.of.or(&other.of)
@@ -167,10 +167,10 @@ impl Now {
     /// What decides whether a step is come to, in a block that these decide of.
     fn here(&self, by: &Set) -> Set {
         let mut all = by.clone();
-        if holds(Rule::After) {
+        if holds(Way::After) {
             all.add(&self.after);
         }
-        if holds(Rule::Inside) {
+        if holds(Way::Inside) {
             all.add(&self.inside);
         }
         all
@@ -205,17 +205,27 @@ impl Now {
     }
 }
 
-/// How many values one may stand in. The reader lets brackets stand 64 deep, a chain of
-/// one operator is gone along and not into, and between two brackets stand operators of
-/// a few kinds. So no text has as many, and past them nothing more is worked out.
+/// How many values one may stand in. The reader lets brackets stand 64 deep, and a chain
+/// of one operator is gone along and not into. So only a text that is written for it has
+/// as many, and past them nothing more is worked out: every use comes from anything.
 const DEEPEST: usize = 512;
 
-/// What stands around a step, where a failure in it is looked at by itself.
+/// Which failures are taken where one is looked at by itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    None,
+    /// `??` takes a failure that says that something is not there, and no other. Which of
+    /// the two it is that a value fails with, nothing here tells: so what it may fail on
+    /// decides what comes behind it, and is what all of it may fail on as well.
+    Absent,
+    All,
+}
+
+/// What stands around a step or a value, where a failure in it is looked at by itself.
 struct Around {
-    /// What the steps before may have failed on.
+    /// What was before it may have failed on.
     fails: Set,
-    /// Whether a failure is taken here.
-    takes: bool,
+    takes: Takes,
 }
 
 /// Steps that were put off, with the names as they may be when their block is left.
@@ -351,14 +361,41 @@ impl<'t, 'a> Walk<'t, 'a> {
     /// Uses the condition of a rule, and gives what decides whether it holds. One that
     /// fails does not hold, and ends no run.
     pub(super) fn condition(&mut self, when: &Summary, args: &[Of]) -> Set {
-        let mut now = Now::default();
-        self.around.push(Around {
-            fails: Set::default(),
-            takes: true,
+        let (mut now, by) = (Now::default(), Set::default());
+        let (holds, failed) = self.apart(Takes::All, &by, &mut now, |walk, now| {
+            walk.enter(when, args, &by, now).0
         });
-        let (holds, _) = self.enter(when, args, &Set::default(), &mut now);
+        holds.all().with(&failed)
+    }
+
+    /// Goes through something whose failures are looked at by themselves, and gives what
+    /// those are of as well. One that is not taken is one of what stands around it.
+    fn apart<T>(
+        &mut self,
+        takes: Takes,
+        by: &Set,
+        now: &mut Now,
+        through: impl FnOnce(&mut Self, &mut Now) -> T,
+    ) -> (T, Set) {
+        let here = now.here(by);
+        let come = std::mem::replace(&mut now.come, here.clone());
+        let before = now.failed();
+        let (fails, raised) = (std::mem::take(&mut now.fails), now.raised.take());
+        self.around.push(Around {
+            fails: before,
+            takes,
+        });
+        let of = through(self, now);
         self.around.pop();
-        holds.all().with(&now.failed())
+        now.come = come;
+        let failed = now.failed();
+        if takes == Takes::All {
+            (now.fails, now.raised) = (fails, raised);
+        } else {
+            now.come_to(&here.without(&now.come), &fails);
+            either(&mut now.raised, raised.as_ref());
+        }
+        (of, failed)
     }
 
     /// Notes a use that is listed. `fails` is what may fail before it in what is used
@@ -368,15 +405,15 @@ impl<'t, 'a> Walk<'t, 'a> {
         // An argument before it may have ended in the `fail` of a function as well.
         let mut fails = fails.clone().with(&now.failed());
         for around in self.around.iter().rev() {
-            if around.takes {
-                // The run goes on behind a failure that is taken, without this use.
-                if holds(Rule::Taken) {
-                    by.add(&fails);
-                }
-                fails.clone_from(&around.fails);
-            } else {
+            if around.takes == Takes::None {
                 fails.add(&around.fails);
+                continue;
             }
+            // The run goes on behind a failure that is taken, without this use.
+            if holds(Way::Taken) {
+                by.add(&fails);
+            }
+            fails.clone_from(&around.fails);
         }
         let asked = self.found.asked.entry(place).or_default();
         for (name, from, decided) in args {
@@ -393,7 +430,7 @@ impl<'t, 'a> Walk<'t, 'a> {
     /// The uses that were found since then may be made again, where these decide it: for
     /// the next element of a list, or once more after a failure.
     fn again(&mut self, since: usize, by: &Set, fails: &Set, now: &Now) {
-        if !holds(Rule::Again) {
+        if !holds(Way::Again) {
             return;
         }
         let mut places = self.asks.split_off(since);
@@ -507,7 +544,7 @@ impl<'t, 'a> Walk<'t, 'a> {
             let of = match arg {
                 Some(value) => self.value(*value, by, now),
                 None => match used.defaults.get(at) {
-                    Some(Some(default)) if holds(Rule::Default) => {
+                    Some(Some(default)) if holds(Way::Default) => {
                         self.enter(default, &[], by, now).0
                     }
                     _ => Of::default(),
@@ -566,7 +603,7 @@ impl<'t, 'a> Walk<'t, 'a> {
     ) -> Of {
         if is_listed {
             self.ask(place, given, by, &Set::default(), now);
-        } else if holds(Rule::Asked) {
+        } else if holds(Way::Asked) {
             for (_, from, decided) in &given {
                 gives.from.add(from);
                 gives.by.add(decided);
@@ -617,6 +654,7 @@ impl<'t, 'a> Walk<'t, 'a> {
         self.depth += 1;
         let of = self.computed_by(at, by, now);
         self.depth -= 1;
+        self.table.spend(of.weight());
         of
     }
 
@@ -674,43 +712,20 @@ impl<'t, 'a> Walk<'t, 'a> {
                     Node::Default { first, second, .. } => Some((*first, *second)),
                     _ => None,
                 });
-                // A failure of the first is taken by the first `??`, and one of a later
-                // by that behind it.
-                let here = now.here(by);
-                let come = std::mem::replace(&mut now.come, here.clone());
-                let fails = std::mem::take(&mut now.fails);
-                self.around.push(Around {
-                    fails,
-                    takes: false,
-                });
-                for _ in &rest {
-                    self.around.push(Around {
-                        fails: Set::default(),
-                        takes: true,
-                    });
-                }
-                let before = now.raised.take();
-                let mut raised = None;
-                let mut one = self.value(first, by, now);
-                for second in rest {
-                    self.around.pop();
-                    let failed = now.failed();
-                    now.fails = Set::default();
-                    if now.raised.take().is_some() {
-                        // The failure of a `fail` is not taken. What fails before it is,
-                        // and then it is not come to.
-                        either(&mut raised, Some(&failed));
+                let Some((last, rest)) = rest.split_last() else {
+                    return self.value(first, by, now);
+                };
+                let (one, failed) = self.apart(Takes::Absent, by, now, |walk, now| {
+                    let mut one = walk.value(first, by, now);
+                    for second in rest {
+                        let failed = now.failed();
+                        let (other, decided) = walk.behind(&one, &failed, *second, by, now);
+                        one = one.or(&other).decided(&decided);
                     }
-                    let decided = failed.with(&one.all());
-                    let other = self.value(second, &by.clone().with(&decided), now);
-                    one = one.or(&other).decided(&decided);
-                }
-                either(&mut now.raised, raised.as_ref());
-                now.come = come;
-                let around = self.around.pop().expect("what was put there");
-                now.come_to(&here.without(&now.come), &around.fails);
-                either(&mut now.raised, before.as_ref());
-                one
+                    one
+                });
+                let (other, decided) = self.behind(&one, &failed, *last, by, now);
+                one.or(&other).decided(&decided)
             }
             Node::And { .. } | Node::Or { .. } => {
                 let is_and = matches!(form.nodes[at as usize], Node::And { .. });
@@ -934,6 +949,14 @@ impl<'t, 'a> Walk<'t, 'a> {
         }
     }
 
+    /// The right side of a `??`, and what decides whether it is come to: what the left
+    /// side is, and what that failed on.
+    fn behind(&mut self, one: &Of, failed: &Set, second: At, by: &Set, now: &mut Now) -> (Of, Set) {
+        let decided = failed.clone().with(&one.all());
+        let other = self.value(second, &by.clone().with(&decided), now);
+        (other, decided)
+    }
+
     /// What a test decides. One that is no `true` and no `false` is a failure.
     fn tested(&mut self, test: At, by: &Set, now: &mut Now) -> Set {
         self.truth(test, by, now).all()
@@ -981,7 +1004,11 @@ impl<'t, 'a> Walk<'t, 'a> {
         } else if let (Some(first), Some(Node::Constant(Value::Text(key)))) = (values.first(), key)
         {
             let element = Table::element(first);
-            compared = Some(self.table.field(&element, key.as_str()).all());
+            let part = key
+                .as_str()
+                .split('.')
+                .fold(element, |of, name| self.table.field(&of, name));
+            compared = Some(part.all());
         }
         now.risk(&whole.all(), by);
         let name = FUNCTIONS[function as usize].name;
@@ -1307,26 +1334,19 @@ impl<'t, 'a> Walk<'t, 'a> {
                 otherwise,
             } => {
                 // The limit is computed first, and no `else` takes a failure of it.
-                let limit = self.value(*limit, by, now).all();
+                let limit = self.taken(*limit, by, now).all();
                 now.risk(&limit, by);
-                let takes = otherwise.is_some();
-                let here = now.here(by);
-                let come = std::mem::replace(&mut now.come, here.clone());
-                let fails = std::mem::take(&mut now.fails);
-                self.around.push(Around { fails, takes });
-                let decided = self.read_again(*test, &limit, by, now).with(&limit);
-                // At its limit it fails.
-                now.risk(&decided, by);
-                let failed = now.failed();
-                now.come = come;
-                let around = self.around.pop().expect("what was put there");
-                if !takes {
-                    now.come_to(&here, &around.fails);
-                    self.raised(now);
-                    return;
-                }
-                now.fails = around.fails;
-                now.raised = None;
+                let takes = if otherwise.is_some() {
+                    Takes::All
+                } else {
+                    Takes::None
+                };
+                let ((), failed) = self.apart(takes, by, now, |walk, now| {
+                    let decided = walk.read_again(*test, &limit, by, now).with(&limit);
+                    // At its limit it fails.
+                    now.risk(&decided, by);
+                });
+                self.raised(now);
                 if let Some(Else::Steps {
                     block,
                     failed: slot,
@@ -1362,7 +1382,7 @@ impl<'t, 'a> Walk<'t, 'a> {
             Step::Break | Step::Continue => {
                 let here = now.here(by);
                 now.inside.add(&here);
-                if let Some(left) = self.left.last_mut().filter(|_| holds(Rule::Left)) {
+                if let Some(left) = self.left.last_mut().filter(|_| holds(Way::Left)) {
                     let names = match left.take() {
                         Some(left) => meet(&left, &now.names, &here, start),
                         None => now.names.clone(),
@@ -1390,21 +1410,16 @@ impl<'t, 'a> Walk<'t, 'a> {
 
     fn raised(&mut self, now: &mut Now) {
         if let Some(raised) = now.raised.take()
-            && holds(Rule::Raised)
+            && holds(Way::Raised)
         {
             now.after.add(&raised);
             either(&mut self.found.raises, Some(&raised));
         }
     }
 
-    fn call(&mut self, call: &'a Call, start: u32, by: &Set, now: &mut Now) {
-        let takes = call.otherwise.is_some();
-        let here = now.here(by);
-        let come = std::mem::replace(&mut now.come, here.clone());
-        // What the call may fail on is looked at by itself.
-        let fails = std::mem::take(&mut now.fails);
-        self.around.push(Around { fails, takes });
-        let said = std::mem::take(&mut self.found.said);
+    /// Makes the uses of a call, one for each element where it has an `each`. Gives what
+    /// they give, and what they were asked with.
+    fn called(&mut self, call: &'a Call, start: u32, by: &Set, now: &mut Now) -> (Of, Set) {
         let mut inside = by.clone();
         let mut many = None;
         if let Some(each) = &call.each {
@@ -1433,12 +1448,22 @@ impl<'t, 'a> Walk<'t, 'a> {
             self.kept_again(call, &inside.clone().with(&raised), now);
             of = Of::list(of).decided(decided);
         }
-        let failed = now.failed();
-        now.come = come;
-        let around = self.around.pop().expect("what was put there");
+        (of, asked)
+    }
+
+    fn call(&mut self, call: &'a Call, start: u32, by: &Set, now: &mut Now) {
+        let takes = if call.otherwise.is_some() {
+            Takes::All
+        } else {
+            Takes::None
+        };
+        let said = std::mem::take(&mut self.found.said);
+        // What the call may fail on is looked at by itself.
+        let ((of, asked), failed) = self.apart(takes, by, now, |walk, now| {
+            walk.called(call, start, by, now)
+        });
         let said = std::mem::replace(&mut self.found.said, said);
-        if !takes {
-            now.come_to(&here, &around.fails);
+        if takes == Takes::None {
             self.found.said.add(&said);
             self.raised(now);
             if let Some(slot) = call.result {
@@ -1446,8 +1471,6 @@ impl<'t, 'a> Walk<'t, 'a> {
             }
             return;
         }
-        now.fails = around.fails;
-        now.raised = None;
         // A failure that is taken here kept the action from a `stop` behind it.
         if let Callee::OfFile { form, action, .. } = &call.action
             && let Some(used) = self.known.get(&Unit::Action(*form, *action))
@@ -1467,7 +1490,7 @@ impl<'t, 'a> Walk<'t, 'a> {
         {
             let message = asked.with(&failed).with(&said);
             now.name(slot, Of::plain(message, Set::default()), start);
-            let failed = if holds(Rule::Behind) {
+            let failed = if holds(Way::Behind) {
                 failed
             } else {
                 Set::default()
@@ -1546,7 +1569,7 @@ impl<'t, 'a> Walk<'t, 'a> {
             return;
         };
         let used = self.known.get(&Unit::Action(*form, *action)).cloned();
-        let Some(used) = used.filter(|_| holds(Rule::Again)) else {
+        let Some(used) = used.filter(|_| holds(Way::Again)) else {
             return;
         };
         let decided = now.here(by).with(&self.failed_before(now));

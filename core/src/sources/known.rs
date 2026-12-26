@@ -28,6 +28,9 @@ const DEEP: usize = 3;
 /// The most parts of a value that something is known of.
 const PARTS: usize = 256;
 
+/// How many sources of a set are gone through in the time that a value of a few takes.
+const AT_ONCE: usize = 16;
+
 /// Where a source comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Base {
@@ -176,6 +179,16 @@ impl Of {
             Inner::Plain | Inner::Source(_) => false,
             Inner::Record(fields) => fields.values().any(|of| of.is_large(depth + 1, parts)),
             Inner::List(element) => element.is_large(depth + 1, parts),
+        }
+    }
+
+    /// The work that it takes to go through its parts with what is known of each.
+    pub(super) fn weight(&self) -> usize {
+        let own = 1 + (self.from.0.len() + self.by.0.len()) / AT_ONCE;
+        match &self.inner {
+            Inner::Plain | Inner::Source(_) => own,
+            Inner::Record(fields) => own + fields.values().map(Self::weight).sum::<usize>(),
+            Inner::List(element) => own + element.weight(),
         }
     }
 
@@ -403,6 +416,7 @@ impl<'a> Table<'a> {
         for name in path.clone() {
             of = self.field(&of, &name);
         }
+        self.spend(of.weight());
         Some(of)
     }
 

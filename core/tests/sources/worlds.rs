@@ -136,6 +136,14 @@ impl World {
     fn fails(&self, of: usize, firing: usize, more: u64, one_in: u64) -> bool {
         mixed(self.draw(of, firing, 3) ^ more).is_multiple_of(one_in)
     }
+
+    /// The code with which it fails: a `??` takes the one of them.
+    fn code(&self, of: usize, firing: usize, more: u64) -> FailureCode {
+        match mixed(self.draw(of, firing, 3) ^ more) >> 32 & 1 {
+            0 => FailureCode::NotThere,
+            _ => FailureCode::Failed,
+        }
+    }
 }
 
 fn written(value: &Value) -> String {
@@ -192,8 +200,8 @@ impl Desk<'_> {
             });
         }
         if self.world.fails(id, self.firing, more, 16) {
-            let text = format!("m{id};f");
-            return Err(Failure::new(FailureCode::NotThere, text));
+            let code = self.world.code(id, self.firing, more);
+            return Err(Failure::new(code, format!("m{id};f")));
         }
         let kind = match name {
             "nums" => "int",
@@ -492,7 +500,8 @@ impl<'a> Held<'a> {
             desk.seen.calls.entry(id).or_default().push(given.collect());
         }
         if desk.world.fails(id, desk.firing, more, 8) {
-            return Reply::Failed(Failure::new(FailureCode::NotThere, message));
+            let code = desk.world.code(id, desk.firing, more);
+            return Reply::Failed(Failure::new(code, message));
         }
         Reply::Gave(desk.world.of_kind("record", id, desk.firing, more))
     }

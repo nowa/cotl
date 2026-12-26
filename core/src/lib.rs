@@ -87,7 +87,7 @@ pub use shape::Shape;
 pub use shell::{ShellCode, shell_code};
 pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, SourcePlace};
 #[doc(hidden)]
-pub use sources::{Rule, leave_out};
+pub use sources::{Way, leave_out};
 pub use span::{Origin, Position};
 pub use time::{Ahead, Zone};
 pub use uses::{Files, UseError, Used};
