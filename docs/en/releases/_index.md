@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.53
+
+26 December 2026.
+
+### New in the hosts
+
+- **Rules in a program of your own.** The new crate `cotl-rules` sets off rules inside a Rust program that has `cotl-core` built in: events and their answers, `held`, `every`, `wait`, `wait until` and `mode`, the events of the clock, and a state with the kept values and the runs that wait. It reads no clock and no file, and starts no thread: the program tells it what came, and it says what is to be done. See [Embed cotl in your program](../design/embedding.md#rules).
+
+### Changed
+
+- **For a program that has `cotl-run` built in:** `sha256_of` is `cotl_core::sha256` now.
+
 ## 0.1.0-alpha.52
 
 26 December 2026.

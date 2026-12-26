@@ -1,0 +1,407 @@
+//! A host for the tests: a clock that stands until a test moves it, facts that a test
+//! sets, and a row of short lines for what the rules say.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
+
+use cotl_core::{
+    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
+    UseError, Used, Value, Zone, read_value,
+};
+use cotl_rules::{End, Ended, NotRead, Now, Occurrence, Output, Rules, Setup, Source};
+
+/// 1 May 2026, 08:00 in UTC.
+const START: i64 = 1_777_622_400;
+
+/// Events with an answer and without one, an action, a stream, and facts.
+const PACK: &str = r#"{
+  "pack": "t",
+  "version": 0,
+  "facts": [
+    {"name": "door", "type": {"type": "boolean"}},
+    {"name": "level", "type": {"type": "integer"}},
+    {"name": "knocks", "type": {"type": "string"}, "stream": true, "effect": ["reads"],
+     "params": {"type": "object", "properties": {"at": {"type": "string"}}, "required": ["at"]}}
+  ],
+  "actions": [
+    {"name": "note", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "ask.name", "effect": ["reads"], "gives": {"type": "string"}, "params": {"type": "object"}}
+  ],
+  "events": [
+    {"name": "came", "fields": {"type": "object"}},
+    {"name": "went", "fields": {"type": "object"}},
+    {"name": "may", "within": 5, "fields": {"type": "object"},
+     "answers": [{"name": "deny"}, {"name": "allow"}, {"name": "ask"}],
+     "combine": ["deny", "ask", "allow"]},
+    {"name": "who", "fields": {"type": "object"},
+     "answers": [{"name": "it", "main": "text",
+       "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}],
+     "combine": "first"}
+  ]
+}"#;
+
+/// A zone that a test puts forward.
+#[derive(Debug, Default)]
+pub(crate) struct Clocks(Cell<i32>);
+
+impl Zone for Clocks {
+    fn ahead(&self, _: Time) -> i32 {
+        self.0.get()
+    }
+}
+
+/// The files that the rules use, by their names.
+struct Others(BTreeMap<String, String>);
+
+impl Files for Others {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        let text = self.0.get(path);
+        let text = text.ok_or_else(|| UseError::new(format!("no file `{path}`")))?;
+        Ok(Used {
+            name: path.to_owned(),
+            text: text.clone(),
+        })
+    }
+}
+
+/// The facts that a test sets.
+#[derive(Debug, Default)]
+struct Set(BTreeMap<String, Value>);
+
+impl Facts for Set {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        let value = self.0.get(name).cloned();
+        value.ok_or_else(|| {
+            let message = format!("no fact `{name}` is set");
+            Failure::new(FailureCode::NotThere, message)
+        })
+    }
+}
+
+/// How a test's host is made.
+#[derive(Clone, Debug)]
+pub(crate) struct Made {
+    pub(crate) files: Vec<(String, String)>,
+    pub(crate) used: BTreeMap<String, String>,
+    pub(crate) place: String,
+    pub(crate) look_every: Option<i64>,
+    pub(crate) stop: Option<&'static AtomicBool>,
+    pub(crate) worked_out: bool,
+    pub(crate) states: BTreeMap<String, Vec<u8>>,
+    /// The time that has passed, in microseconds, and the time of the wall.
+    pub(crate) passed: i64,
+    pub(crate) wall: i64,
+}
+
+impl Made {
+    pub(crate) fn of(rules: &str) -> Self {
+        Self {
+            files: vec![("house.cotl".to_owned(), rules.to_owned())],
+            used: BTreeMap::new(),
+            place: r#"{"place": "test", "level": 2, "packs": ["t", "clock"], "keeps": true, "units": 100000, "calls": 1000}"#
+                .to_owned(),
+            look_every: None,
+            stop: None,
+            worked_out: false,
+            states: BTreeMap::new(),
+            passed: 0,
+            wall: START * Duration::SECOND,
+        }
+    }
+
+    pub(crate) fn now(&self) -> Now {
+        Now {
+            passed: Duration(self.passed),
+            wall: Time::at(self.wall).expect("a moment"),
+        }
+    }
+
+    pub(crate) fn starts(self) -> Result<World, NotRead> {
+        let place = Place::from_json(&self.place).expect("the place");
+        let own = Pack::from_json(PACK).expect("the pack");
+        let clock = cotl_std::packs()
+            .into_iter()
+            .find(|pack| pack.name() == "clock");
+        let host = Host::new(place, vec![own, clock.expect("the clock")]).expect("the host");
+        let sources = self.files.iter();
+        let sources: Vec<Source<'_>> = sources.map(|(name, text)| Source { name, text }).collect();
+        let zone = Rc::new(Clocks::default());
+        let rules = Rules::new(
+            &sources,
+            Setup {
+                host,
+                zone: zone.clone(),
+                look_every: self
+                    .look_every
+                    .map(|every| Duration(every * Duration::SECOND)),
+                files: &mut Others(self.used.clone()),
+                states: &mut |name| self.states.get(name).cloned(),
+                stop: self.stop,
+                worked_out: self.worked_out,
+            },
+            self.now(),
+        )?;
+        Ok(World {
+            rules,
+            made: self,
+            facts: Set::default(),
+            zone,
+            answers: BTreeMap::new(),
+            kept: 0,
+            awaited: 0,
+            opens_at: None,
+        })
+    }
+}
+
+/// The host, while the rules run.
+pub(crate) struct World {
+    pub(crate) rules: Rules,
+    pub(crate) made: Made,
+    facts: Set,
+    pub(crate) zone: Rc<Clocks>,
+    /// What a call of an action gives at once. Without an entry, the test says how the
+    /// call ends.
+    answers: BTreeMap<String, Fallible<Value>>,
+    /// How many states were given.
+    pub(crate) kept: usize,
+    /// How many events came that take an answer: each is called by its number.
+    awaited: i64,
+    /// The text of the note that opens the door once it is done.
+    pub(crate) opens_at: Option<String>,
+}
+
+/// Rules that are read, at a place that keeps.
+pub(crate) fn world(rules: &str) -> World {
+    let made = Made::of(rules).starts();
+    made.unwrap_or_else(|why| panic!("{why}\n{rules}"))
+}
+
+fn said(value: &Value) -> String {
+    match value {
+        Value::None => "none".to_owned(),
+        Value::Text(text) => text.as_str().to_owned(),
+        Value::Int(int) => int.to_string(),
+        Value::Time(time) => format!("+{}s", time.micros() / Duration::SECOND - START),
+        other => format!("{other:?}"),
+    }
+}
+
+fn said_fields(fields: &Record) -> String {
+    let fields = fields.iter().map(|(_, value)| said(value));
+    fields.collect::<Vec<_>>().join(" ")
+}
+
+impl World {
+    /// Lets time pass, so many seconds, without telling the rules.
+    pub(crate) fn later(&mut self, seconds: f64) -> &mut Self {
+        let micros = (seconds * 1e6).round() as i64;
+        self.made.passed += micros;
+        self.made.wall += micros;
+        self
+    }
+
+    /// Sets a fact without telling the rules.
+    pub(crate) fn is(&mut self, fact: &str, value: Value) -> &mut Self {
+        self.facts.0.insert(fact.to_owned(), value);
+        self
+    }
+
+    /// Says that every call of an action ends at once, with this.
+    pub(crate) fn gives(&mut self, action: &str, value: Fallible<Value>) -> &mut Self {
+        self.answers.insert(action.to_owned(), value);
+        self
+    }
+
+    /// The clocks of the zone, so many hours ahead of UTC.
+    pub(crate) fn hours_ahead(&mut self, hours: i32) -> &mut Self {
+        self.zone.0.set(hours * 3600);
+        self
+    }
+
+    /// Lets time pass, and tells the rules, however often they want to be told.
+    pub(crate) fn after(&mut self, seconds: f64) -> Vec<String> {
+        let until = self.made.passed + (seconds * 1e6).round() as i64;
+        let mut said = self.says();
+        while let Some(at) = self.rules.wake_at().filter(|at| at.0 <= until) {
+            let step = (at.0 - self.made.passed).max(0);
+            self.made.passed += step;
+            self.made.wall += step;
+            let now = self.made.now();
+            self.rules.time_passed(now);
+            said.extend(self.says());
+        }
+        let step = until - self.made.passed;
+        self.made.passed += step;
+        self.made.wall += step;
+        said
+    }
+
+    /// Tells the rules the time, once.
+    pub(crate) fn told(&mut self) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.time_passed(now);
+        self.says()
+    }
+
+    /// An event comes, with fields written as a record of cotl, or with none.
+    pub(crate) fn event(&mut self, name: &str, fields: &str) -> Vec<String> {
+        self.event_for(name, fields, None)
+    }
+
+    pub(crate) fn event_for(
+        &mut self,
+        name: &str,
+        fields: &str,
+        rules: Option<Vec<usize>>,
+    ) -> Vec<String> {
+        let mut came = occurrence(name, fields, rules);
+        let takes = ["may", "who"].contains(&name);
+        self.awaited += i64::from(takes);
+        came.id = Value::Int(self.awaited);
+        let answered = self.rules.event(came, self.made.now());
+        assert_eq!(answered.expect("an event of the place"), takes);
+        self.says()
+    }
+
+    /// A call ends.
+    pub(crate) fn ended(&mut self, number: u64, how: Fallible<Value>) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.call_ended(number, how, now);
+        self.says()
+    }
+
+    /// The next element of a stream comes, or its end.
+    pub(crate) fn element(&mut self, number: u64, element: Option<&str>) -> Vec<String> {
+        let now = self.made.now();
+        let element = Ok(element.map(Value::text));
+        self.rules.next_element(number, element, now);
+        self.says()
+    }
+
+    pub(crate) fn facts_changed(&mut self) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.facts_changed(now);
+        self.says()
+    }
+
+    pub(crate) fn not_kept(&mut self, file: &str) -> Vec<String> {
+        self.rules.not_kept(file);
+        self.says()
+    }
+
+    pub(crate) fn end(&mut self, how: End) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.end(how, now);
+        self.says()
+    }
+
+    /// The host is killed, and another starts with what it kept, so many seconds after.
+    pub(crate) fn starts_again(
+        &self,
+        after: f64,
+        change: impl FnOnce(&mut Made),
+    ) -> Result<World, NotRead> {
+        let mut made = self.made.clone();
+        made.wall += (after * 1e6).round() as i64;
+        // Another host counts the time that has passed from a moment of its own.
+        made.passed = 77;
+        change(&mut made);
+        let mut again = made.starts()?;
+        again.facts.0.clone_from(&self.facts.0);
+        again.answers.clone_from(&self.answers);
+        Ok(again)
+    }
+
+    /// Does what the rules say, and gives it as lines.
+    pub(crate) fn says(&mut self) -> Vec<String> {
+        std::iter::from_fn(|| self.next()).collect()
+    }
+
+    /// Does the next thing that the rules say, and gives it as a line.
+    pub(crate) fn next(&mut self) -> Option<String> {
+        let output = self.rules.next_output(&mut self.facts)?;
+        Some(match output {
+            Output::Keep { file, state } => {
+                self.kept += 1;
+                self.made.states.insert(file.to_string(), state.bytes());
+                format!("keep {file}")
+            }
+            Output::Call {
+                number,
+                action,
+                args,
+                at,
+                deferred,
+                ..
+            } => {
+                let put_off = if deferred { " (deferred)" } else { "" };
+                let args = said_fields(&args);
+                assert!(at.line > 0, "a call stands on a line");
+                let line = format!("{number}: {action} {args}{put_off}");
+                if self.opens_at.as_ref() == Some(&args) {
+                    self.is("door", Value::bool(true));
+                }
+                if let Some(gives) = self.answers.get(&action).cloned() {
+                    let now = self.made.now();
+                    self.rules.call_ended(number, gives, now);
+                }
+                line
+            }
+            Output::Open {
+                stream, fact, args, ..
+            } => {
+                let args: Vec<String> = args.iter().map(said).collect();
+                format!("open {stream}: {fact} {}", args.join(" "))
+            }
+            Output::Next { number, stream } => format!("{number}: next of {stream}"),
+            Output::Close { stream } => format!("close {stream}"),
+            Output::GiveUp { number } => format!("give up {number}"),
+            Output::Answer { event, answer } => match answer {
+                Some(answer) => format!("answer {}: {}", said(&event), said_fields(&answer)),
+                None => format!("answer {}: nothing", said(&event)),
+            },
+            Output::Began {
+                run, rule, goes_on, ..
+            } => {
+                let begins = if goes_on { "goes on" } else { "begins" };
+                format!("run {run} of rule {rule} {begins}")
+            }
+            Output::Ended { run, how, .. } => match how {
+                Ended::Done => format!("run {run} done"),
+                Ended::Stopped => format!("run {run} stopped"),
+                Ended::Stands => format!("run {run} stands"),
+                Ended::Failed(failure) => {
+                    format!(
+                        "run {run} failed: {}: {}",
+                        failure.code.as_str(),
+                        failure.message
+                    )
+                }
+                other => panic!("an end that the tests do not know: {other:?}"),
+            },
+            Output::ConditionFailed { rule, failure, .. } => {
+                format!("condition of rule {rule} failed: {}", failure.message)
+            }
+            Output::LetGo { file, line, why } => format!("let go {file}:{line:?}: {why}"),
+            other => panic!("an output that the tests do not know: {other:?}"),
+        })
+    }
+}
+
+pub(crate) fn occurrence(name: &str, fields: &str, rules: Option<Vec<usize>>) -> Occurrence {
+    let fields = match read_value(if fields.is_empty() { "{}" } else { fields }) {
+        Ok(Value::Record(fields)) => fields,
+        other => panic!("the fields are a record: {other:?}"),
+    };
+    Occurrence {
+        name: name.to_owned(),
+        fields,
+        id: Value::None,
+        awaited: true,
+        rules,
+    }
+}

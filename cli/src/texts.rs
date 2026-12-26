@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use cotl_core::{Files, SourcePlace, UseError, Used};
-use cotl_run::{Disk, NotRead, path_from, sha256_of};
+use cotl_core::{Files, SourcePlace, UseError, Used, sha256};
+use cotl_run::{Disk, NotRead, path_from};
 
 use crate::text_as_json;
 
@@ -136,7 +136,7 @@ impl Texts {
             name: name.to_owned(),
             role,
             path,
-            sha256: sha256_of(text.as_bytes()),
+            sha256: sha256(text.as_bytes()),
         });
     }
 

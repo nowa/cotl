@@ -32,7 +32,6 @@ use cotl_core::{
     load,
 };
 
-use crate::files;
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Said, Says};
@@ -231,7 +230,7 @@ impl Files for Hashed {
     fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
         let used = Disk.used(from, path)?;
         if !self.0.iter().any(|(name, _)| *name == used.name) {
-            let hash = files::sha256_of(used.text.as_bytes());
+            let hash = cotl_core::sha256(used.text.as_bytes());
             self.0.push((used.name.clone(), hash));
         }
         Ok(used)
@@ -718,7 +717,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     let mut unkept = false;
     let keeping = OnceCell::new();
     for file in &read {
-        let own = files::sha256_of(file.text.as_bytes());
+        let own = cotl_core::sha256(file.text.as_bytes());
         let mut hashed = Hashed(vec![(file.known.clone(), own)]);
         match load(&file.known, &file.text, &host, &mut hashed) {
             Ok(of) => {
@@ -2450,7 +2449,9 @@ impl<'l> Serving<'l> {
     /// began.
     fn begin_what_waits(&mut self, now: Instant) -> bool {
         let mut went = false;
-        while let Some(at) = self.freed.pop() {
+        while !self.freed.is_empty() {
+            // Those that were freed first begin first.
+            let at = self.freed.remove(0);
             let rule = &mut self.rules[at];
             if matches!(self.phase, Phase::Ending(_)) || !rule.going.is_empty() {
                 continue;

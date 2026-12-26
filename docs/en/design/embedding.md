@@ -32,7 +32,23 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 2. Make a `Host` of them, and read a file with `cotl_core::load`.
 3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`. A file whose list would pass its [bound](../reference/limits.md) has none: both give a finding in its place, and a host that shows the list before a run shows that.
 
-The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) is on crates.io. The Rust interface may change with each version of `0.x`, so ask for one version exactly in your manifest: `cotl-core = "=0.1.0-alpha.50"`.
+### Rules
+
+`cotl-core` says when a rule's condition holds and what its run asks for. When runs begin, wait, end and are taken up again is the work of [`cotl-rules`](https://crates.io/crates/cotl-rules), so that `held`, `every`, `wait` and `mode` mean in your program what they mean elsewhere. It has no dependency but `cotl-core`, and reads no clock and no file:
+
+1. Make `Rules` of the files, the `Host`, the time zone, and the states that you kept.
+2. Tell it what came, each time with the time: `event`, `call_ended`, `next_element`, `facts_changed`, or `time_passed` where nothing came.
+3. Take what is to be done with `next_output` until there is nothing more, and do each before the next: a state to keep, a call to begin, an answer to hand over. A call that has ended at once is told with `call_ended` before you take the next.
+4. Come back when something else comes, and at `wake_at` at the latest.
+5. End with `end`, which lets the runs that are kept stand for the next start, or ends every run with its deferred steps.
+
+Facts are asked of you while a condition or a value is computed. Give your `Facts`, or a `RuleFacts` where a fact differs from rule to rule: it is told which rule asks, and which run.
+
+A state is given before the call and the answer that build on it. So a program that does things in their order loses nothing that it had promised when it is killed. The time that has passed counts the time that the machine slept: `CLOCK_BOOTTIME` on Linux, and `mach_continuous_time` on macOS.
+
+### Versions
+
+The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. The Rust interface may change with each version of `0.x`, so ask for one version exactly in your manifest: `cotl-core = "=0.1.0-alpha.50"`.
 
 ## Hosts today
 

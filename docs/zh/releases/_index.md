@@ -7,6 +7,18 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.53
+
+2026 年 12 月 26 日。
+
+### 宿主新增
+
+- **在自己的程序中运行规则。** 新增 crate `cotl-rules`，供内嵌了 `cotl-core` 的 Rust 程序调度规则：支持事件与应答、`held`、`every`、`wait`、`wait until`、`mode`、时钟事件，以及包含持久值与等待中运行的状态。它不读取时钟和文件，也不启动线程：程序告诉它发生了什么，它回答接下来该做什么。见[嵌入到自己的程序](../design/embedding.md#运行规则)。
+
+### 变更
+
+- **内嵌 `cotl-run` 的程序需要注意：** `sha256_of` 已改为 `cotl_core::sha256`。
+
 ## 0.1.0-alpha.52
 
 2026 年 12 月 26 日。
