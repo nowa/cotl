@@ -80,7 +80,7 @@ impl Looked {
             let gives = |number: &u32| items[*number as usize].name.is_some();
             let mut numbers: Vec<u32> = (0..items.len() as u32).filter(gives).collect();
             // Those of one name stay in the order of the text.
-            numbers.sort_by_key(|number| name_of(number));
+            cotl_core::order::by_key(&mut numbers, |number| name_of(number));
             numbers
         });
         let from = by_name.partition_point(|number| name_of(number) < name);
@@ -166,7 +166,7 @@ pub(crate) fn uses_here(file: &Looked, at: u32) -> Vec<(u32, u32)> {
         .filter(|(_, given)| *given == at)
         .map(|(bytes, _)| *bytes);
     let mut places: Vec<(u32, u32)> = marks.chain(quoted).collect();
-    places.sort_unstable();
+    cotl_core::order::all(&mut places);
     places
 }
 

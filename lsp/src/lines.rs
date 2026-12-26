@@ -78,7 +78,7 @@ impl Positions {
     /// Finds the positions of these bytes in one pass over the text.
     pub(crate) fn of(text: &str, offsets: impl Iterator<Item = usize>) -> Self {
         let mut offsets: Vec<usize> = offsets.collect();
-        offsets.sort_unstable();
+        cotl_core::order::all(&mut offsets);
         offsets.dedup();
         let mut walk = Walk::new(text);
         Self(

@@ -503,7 +503,7 @@ pub(crate) fn of(
     }
     let lines = Lines::new(source);
     let mut elements = std::mem::take(&mut finder.elements);
-    elements.sort_by_key(|element| element.span.start);
+    crate::order::by_key(&mut elements, |element| element.span.start);
     let mut found = Vec::new();
     for element in elements {
         let from = element.leads.iter().find_map(|lead| {

@@ -4,6 +4,11 @@
 //! each kind of node, which calls itself for the parts of a value. It counts a unit at
 //! each operation, as RFC 0017 says. The tests and the fuzzer use it, to hold the
 //! engine to what the text says.
+//!
+//! The steps of a run are here too, and those are what every run goes through: where it
+//! is done with the rows of the engine, they hand each value to its row, and no node is
+//! walked. So a module for the web, which holds nothing against anything, is built
+//! without the walk ([`WALKS`]).
 
 pub(crate) mod steps;
 
@@ -98,6 +103,22 @@ fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
     crate::failure::wrong_kind(given, message)
 }
 
+/// Whether this build can walk the nodes of a value. A module for the web cannot,
+/// unless it checks itself: each kilobyte of it is fetched before a page can use it.
+pub(crate) const WALKS: bool = cfg!(any(debug_assertions, not(target_arch = "wasm32")));
+
+/// A value that can be computed in neither way: it has no row in a run that is done with
+/// rows, or this build does not walk its nodes. No text comes here, and a build that
+/// checks itself ends where one does.
+#[cold]
+fn not_built(at: At) -> Box<Failure> {
+    debug_assert!(false, "the value of the node {at} has no row");
+    Failure::new(
+        FailureCode::Other("not_built".into()),
+        "a value of this run cannot be computed by this build",
+    )
+}
+
 /// The name of a field, where a key in round brackets gives one: a text.
 fn key_of(key: Value) -> Fallible<Text> {
     match key {
@@ -113,8 +134,29 @@ fn key_of(key: Value) -> Fallible<Text> {
 }
 
 impl Reference<'_> {
-    /// Computes a value in slots of its own.
+    /// The engine and its places, where a run is done with its rows.
+    fn engine(&mut self) -> Option<(Engine<'_>, &mut Files)> {
+        let rows = self.rows.as_mut()?;
+        let engine = Engine {
+            program: rows.program,
+            forms: self.forms,
+            facts: &mut *self.facts,
+            zone: self.zone,
+            work: &mut *self.work,
+        };
+        Some((engine, &mut *rows.files))
+    }
+
+    /// Computes a value in slots of its own. One that a run needs is a unit of the
+    /// engine: the value after `=` of a parameter of an action.
     pub(crate) fn row(&mut self, row: &Row) -> Fallible<Value> {
+        let (form, depth) = (self.form_at, self.depth);
+        if let Some((mut engine, files)) = self.engine() {
+            let Some(of) = engine.program.value_row(form, row.value) else {
+                return Err(not_built(row.value));
+            };
+            return engine.unit(files, of.unit, depth);
+        }
         let mut slots = vec![Value::None; row.slots as usize];
         self.inside(|reference| reference.value(row.value, &mut slots))
     }
@@ -147,31 +189,32 @@ impl Reference<'_> {
     }
 
     /// The value of a node among the names of what is under way. Where a run is done
-    /// with the rows of the engine and the value has a row, the row computes it.
+    /// with the rows of the engine, the row of the value computes it.
     fn value(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
-        // A value that is written and a name that is read are read here: a row for
-        // them would do nothing but hand the names over and back.
-        let lies = matches!(
-            self.form.nodes.get(at as usize),
-            Some(Node::Constant(_) | Node::Slot(_))
-        );
-        if let Some(rows) = &mut self.rows
-            && !lies
-            && let Some(row) = rows.program.value_row(self.form_at, at)
-        {
-            let mut engine = Engine {
-                program: rows.program,
-                forms: self.forms,
-                facts: &mut *self.facts,
-                zone: self.zone,
-                work: &mut *self.work,
-            };
-            return match engine.row(rows.files, row, slots, self.depth)? {
-                Gave::Val(value) | Gave::Step(_, value) => Ok(value),
-                Gave::Plain(plain) => Ok(Value::Int(plain)),
-            };
+        let (form, form_at, depth) = (self.form, self.form_at, self.depth);
+        let Some((mut engine, files)) = self.engine() else {
+            return self.compute(at, slots);
+        };
+        match &form.nodes[at as usize] {
+            // A value that is written and a name that is read are read here: a row for
+            // them would do nothing but hand the names over and back.
+            Node::Constant(value) => return Ok(value.clone()),
+            Node::Slot(slot) => return Ok(slots[*slot as usize].clone()),
+            // A `let` of a file is a unit, and so is the value of a `keep`, which every
+            // action of the file shares: a row is among the names of one of them.
+            Node::FileLet { form, number } => {
+                let unit = engine.program.of[*form as usize].lets[*number as usize];
+                return engine.unit(files, unit, depth);
+            }
+            _ => {}
         }
-        self.compute(at, slots)
+        let Some(row) = engine.program.value_row(form_at, at) else {
+            return Err(not_built(at));
+        };
+        match engine.row(files, row, slots, depth)? {
+            Gave::Val(value) | Gave::Step(_, value) => Ok(value),
+            Gave::Plain(plain) => Ok(Value::Int(plain)),
+        }
     }
 
     /// A step of an action that is done as a whole, among the names of the use that
@@ -183,16 +226,10 @@ impl Reference<'_> {
         step: u32,
         slots: &mut [Value],
     ) -> Option<Fallible<(Flow, Value)>> {
-        let rows = self.rows.as_mut()?;
-        let row = rows.program.step_row(self.form_at, block, step)?;
-        let mut engine = Engine {
-            program: rows.program,
-            forms: self.forms,
-            facts: &mut *self.facts,
-            zone: self.zone,
-            work: &mut *self.work,
-        };
-        Some(match engine.row(rows.files, row, slots, self.depth) {
+        let (form, depth) = (self.form_at, self.depth);
+        let (mut engine, files) = self.engine()?;
+        let row = engine.program.step_row(form, block, step)?;
+        Some(match engine.row(files, row, slots, depth) {
             Ok(Gave::Step(flow, value)) => Ok((flow, value)),
             Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
             Ok(Gave::Plain(_)) => Ok((Flow::Next, Value::None)),
@@ -332,6 +369,9 @@ impl Reference<'_> {
     /// turn of the loop. The units, and the order in which the parts are computed, are
     /// those of the calls inside one another that this stands for.
     fn compute(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
+        if !WALKS {
+            return Err(not_built(at));
+        }
         let form = self.form;
         // The nodes whose left part is being computed, the outermost first.
         let mut open: Vec<At> = Vec::new();

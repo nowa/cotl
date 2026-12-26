@@ -38,6 +38,8 @@ mod marks;
 mod names;
 mod opens;
 pub mod ops;
+#[doc(hidden)]
+pub mod order;
 mod pack;
 mod parse;
 mod pattern;
@@ -696,7 +698,8 @@ impl Loaded {
 
     /// Computes a `let` of the file and checks itself in any build: by the engine, and
     /// by the reference with what the host answered the first time. A difference
-    /// between the two ends the program.
+    /// between the two ends the program. A module for the web has no reference, and so
+    /// can neither do this nor the like of it, unless it is a build that checks itself.
     #[doc(hidden)]
     pub fn compute_checked(
         &self,

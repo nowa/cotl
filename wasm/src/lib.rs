@@ -761,7 +761,7 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
                 for rule in &rules {
                     lines_to_try.push(rule.line);
                 }
-                lines_to_try.sort_unstable();
+                cotl_core::order::all(&mut lines_to_try);
                 lines_to_try.dedup();
 
                 for line in lines_to_try {

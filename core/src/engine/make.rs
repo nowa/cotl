@@ -209,8 +209,6 @@ pub(crate) fn make(forms: &[Form]) -> Program {
             of.functions
                 .push(unit(&mut program, &function.kinds, function.gives));
         }
-        // The value after `=` of a parameter of an action is computed by the steps of
-        // the run that uses the action, and has no row.
         for action in &form.actions {
             of.actions
                 .push(unit(&mut program, &action.kinds, Known::Any));
@@ -259,9 +257,9 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         maker.file();
     }
     let mut program = maker.program;
-    program
-        .marks
-        .sort_by_key(|mark| (mark.start, std::cmp::Reverse(mark.end)));
+    crate::order::by_key(&mut program.marks, |mark| {
+        (mark.start, std::cmp::Reverse(mark.end))
+    });
     program
 }
 
@@ -335,6 +333,17 @@ impl<'a> Maker<'a> {
             self.function(unit, function);
         }
         for (number, action) in form.actions.iter().enumerate() {
+            // The value after `=` of a parameter is a unit that the steps of a run do,
+            // where a use of the action begins. They find it by its node.
+            for row in action.params.iter().filter_map(|of| of.default.as_ref()) {
+                let unit = self.program.units.len() as u32;
+                let of = layout(&row.kinds, kind_of(form, row.value));
+                self.program.units.push(of);
+                self.row(unit, row);
+                self.program.of[at].values[row.value as usize] =
+                    self.program.units[unit as usize].entry;
+                self.program.of[at].value_units[row.value as usize] = unit;
+            }
             let unit = self.program.of[at].actions[number];
             self.action(unit, action);
         }

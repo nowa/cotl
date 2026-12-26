@@ -9,7 +9,7 @@
 
 use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
 use super::{Loop, Maker, Making, Val, WHAT_FOR, is_plain};
-use crate::form::{Action, At, BlockAt, Body, Callee, Else, Function, Node, Step};
+use crate::form::{Action, At, BlockAt, Body, Callee, Else, Function, Node, Step, Tries};
 use crate::kinds::Known;
 use crate::tree::Operator;
 use crate::value::Value;
@@ -160,6 +160,9 @@ impl Maker<'_> {
                         Callee::OfFile { args, .. } => values.extend(args.iter().flatten()),
                     }
                     if let Some(retry) = &call.retry {
+                        if let Tries::Value(times) = retry.times {
+                            values.push(times);
+                        }
                         values.extend(retry.wait);
                     }
                     if let Some(each) = &call.each {
@@ -170,7 +173,20 @@ impl Maker<'_> {
                     }
                     otherwise(&call.otherwise, &mut blocks);
                 }
-                _ => {}
+                // The value of the `keep` itself is a unit: every action shares it.
+                Step::Keep { places, value, .. } => {
+                    values.extend(places);
+                    values.push(*value);
+                }
+                // The steps that are done as a whole.
+                Step::Let { .. }
+                | Step::Set { .. }
+                | Step::Return(_)
+                | Step::Stop
+                | Step::Break
+                | Step::Continue
+                | Step::Fail(_)
+                | Step::Unbuilt(_) => {}
             }
             for value in values {
                 if self.program.of[at].values[value as usize] != NOTHING {

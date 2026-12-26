@@ -632,7 +632,7 @@ impl<'t, 'a> Teller<'t, 'a> {
             let is_own = file == self.table.first(self.own);
             (kind, !is_own, file, at, path)
         };
-        all.sort_by(|a, b| key(a).cmp(&key(b)));
+        crate::order::by(&mut all, |a, b| key(a).cmp(&key(b)));
         all.dedup_by(|part, whole| self.holds(*whole, *part));
         (all.len() <= NAMED).then_some(all)
     }

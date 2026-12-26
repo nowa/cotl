@@ -2248,6 +2248,51 @@ fn ran_with(files: &[(&str, &str)], source: &str, action: &str) -> (Vec<String>,
     (desk.asked, how)
 }
 
+/// What the steps of a run compute where a use begins: the number of a `retry`, and the
+/// value after `=` of a parameter that a use leaves out, or the host that begins the
+/// action. Each has a row, in the file of the run and in one that it uses.
+#[test]
+fn what_a_use_begins_with_is_computed() {
+    let lib = r#"
+let unit = 3
+fn more(n) = n + unit
+
+action load(key: text, most: int = more(1 + 1), tags: list = [f"t{n}" for n in [1, 2]]) {
+  say f"{key} {most} {join(tags, '+')}"
+}
+"#;
+    let source = r#"
+use "lib.cotl" as lib
+
+action _own(a: text, b: int = 2 * 4) { say f"{a} {b}" }
+
+action main(tries: int = 1 + 2, name: text = f"n{1 + 1}") {
+  flaky "a" times=2 retry (tries - 1) as got
+  say f"{got} {name}"
+  lib.load "x"
+  lib.load "y" most=1
+  _own "z"
+  _own f"{n}" each n in [1, 2] concurrent 2
+}
+"#;
+    let (asked, how) = ran_with(&[("lib.cotl", lib)], source, "main");
+    assert_eq!(
+        asked,
+        [
+            "flaky key=\"a\" times=2",
+            "flaky key=\"a\" times=2",
+            "flaky key=\"a\" times=2",
+            "say text=\"ok:a n2\"",
+            "say text=\"x 5 t1+t2\"",
+            "say text=\"y 1 t1+t2\"",
+            "say text=\"z 8\"",
+            "say text=\"1 8\"",
+            "say text=\"2 8\"",
+        ]
+    );
+    assert_eq!(how, "done null");
+}
+
 #[test]
 fn what_a_used_file_gives_is_run() {
     let source = r#"

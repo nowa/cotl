@@ -951,7 +951,7 @@ impl<T: Tool> Server<T> {
             let mut held = self.tool.entries(&folder, entries);
             held.truncate(entries);
             entries -= held.len();
-            held.sort();
+            cotl_core::order::all(&mut held);
             // A folder that says that it is a cache holds nothing that a person
             // wrote. One that the editor has open is looked through all the same.
             let tagged = held.contains(&(TAG.to_owned(), false)) && !self.folders.contains(&folder);

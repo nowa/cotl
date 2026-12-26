@@ -319,7 +319,7 @@ impl Host {
                 .map(|(name, _)| name)
                 .filter(|name| !there(name))
                 .collect();
-            names.sort_unstable();
+            crate::order::all(&mut names);
             more.extend(names.iter().map(|name| format!("it mounts `{name}`")));
         };
         mounts(&self.facts, &|name| {
@@ -524,9 +524,9 @@ impl Host {
             let mut names = params.iter().flat_map(|params| &params.properties);
             names.position(|(of, _)| of == name).unwrap_or(usize::MAX)
         };
-        let mut given: Vec<Rc<str>> = given.cloned().collect();
-        given.sort_by_cached_key(|name| place(name));
-        given
+        let mut given: Vec<_> = given.map(|name| (place(name), Rc::clone(name))).collect();
+        crate::order::by_key(&mut given, |(place, _)| *place);
+        given.into_iter().map(|(_, name)| name).collect()
     }
 
     /// The failure of a use of an action that never gives: one that is mounted here
@@ -775,7 +775,7 @@ pub fn nearest_within<'a>(
     if *left == 0 {
         return Vec::new();
     }
-    near.sort();
+    crate::order::all(&mut near);
     near.dedup();
     near.into_iter()
         .take(3)

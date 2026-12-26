@@ -392,7 +392,8 @@ pub(crate) struct Of {
     pub(crate) function_defaults: Vec<Vec<Option<u32>>>,
     pub(crate) actions: Vec<u32>,
     /// The first instruction of the row of each value that the steps of an action
-    /// compute one at a time, by the number of its node.
+    /// compute one at a time, by the number of its node. The value after `=` of a
+    /// parameter of an action is among them, as a unit of its own.
     pub(crate) values: Vec<u32>,
     /// The first instruction of the row of each step that is done as a whole, by its
     /// block and its number in it.

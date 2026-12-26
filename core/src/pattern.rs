@@ -210,7 +210,7 @@ type Ranges = Vec<(u32, u32)>;
 
 /// Puts ranges in order and joins those that meet.
 fn joined(ranges: &mut Ranges) {
-    ranges.sort_unstable();
+    crate::order::all(ranges);
     let mut joined: Ranges = Vec::with_capacity(ranges.len());
     for (low, high) in ranges.drain(..) {
         match joined.last_mut() {
