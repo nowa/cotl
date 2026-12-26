@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.45
+
+26 December 2026.
+
+### New in the tool
+
+- **`cotl run --record FILE` writes down what a run asks of the machine and what it is answered, and `cotl run --replay FILE` does the run again from that.** A replay prints what the run printed, fails where it failed and ends with its status, on another machine and without starting a program, writing a file or waiting. The script may be changed for it: a line that prints a value may be put in anywhere, and where the script asks for something that the run did not ask, the replay ends with status 2 and says what. The file has every fact and every answer that the script got, so only the person can open it. See [A recording and its replay](../reference/run.md#a-recording-and-its-replay).
+
 ## 0.1.0-alpha.44
 
 26 December 2026.

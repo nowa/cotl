@@ -113,9 +113,20 @@ pub(crate) fn stat(path: &str, follow: bool) -> Fallible<Value> {
 /// word, it does its deferred steps before the loop has its turn, and what those do
 /// is not ended by the signal that ended the run.
 pub(crate) fn ended() -> Option<Box<Failure>> {
-    sys::stop_is_set()
-        .then(|| Failure::new(FailureCode::Limit, "the run is being ended by a signal"))
+    sys::stop_is_set().then(let_go)
 }
+
+/// The failure of what the host lets go of because a signal ends the run.
+pub(crate) fn let_go() -> Box<Failure> {
+    Failure::new(FailureCode::Limit, LET_GO)
+}
+
+/// Whether a fact failed so: the signal that let go of it ended the run right there.
+pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
+    matches!(gave, Err(failure) if failure.code == FailureCode::Limit && failure.message == LET_GO)
+}
+
+const LET_GO: &str = "the run is being ended by a signal";
 
 /// `file.sha256(path)`: the hash of the bytes of a file, as 64 hexadecimal digits.
 pub(crate) fn sha256(path: &str) -> Fallible<Value> {
@@ -152,6 +163,21 @@ pub(crate) fn sha256(path: &str) -> Fallible<Value> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     Ok(Value::text(digits))
+}
+
+/// The way to a file from the folder of another. Both are whole paths with links
+/// followed, so it is the same wherever the folder that has the two of them lies.
+pub fn path_from(file: &str, to: &str) -> String {
+    let folder = Path::new(file).parent().unwrap_or(Path::new(""));
+    let mut from = folder.components().peekable();
+    let mut to = Path::new(to).components().peekable();
+    while from.peek().is_some() && from.peek() == to.peek() {
+        from.next();
+        to.next();
+    }
+    let up = from.map(|_| "..".into());
+    let down = to.map(|part| part.as_os_str().to_string_lossy());
+    up.chain(down).collect::<Vec<_>>().join("/")
 }
 
 /// The hash of some bytes, as 64 hexadecimal digits.

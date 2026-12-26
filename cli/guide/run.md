@@ -80,6 +80,8 @@ cotl run --dry-run FILE ...         # works the run out and does nothing: prints
 cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ...
                                     # in a dry run an action gives none, or what --assume says for it;
                                     # a fact is read, or is what --assume says
+cotl run --record last.rec FILE ... # writes down what the run asks and what it is answered
+cotl run --replay last.rec FILE     # does that run again from the recording, and nothing outside
 cotl try FILE:main                  # works out the action of that name, and does nothing
 cotl try FILE:LINE                  # the same for the action on a line
 cotl effects FILE                   # lists what the file may start, write, remove and read, with
@@ -115,6 +117,21 @@ A signal ended the run                                     128 and the signal's 
   So a failure that no step takes ends the script as the program ended.
 - `script.fail "why" status=2` ends the script with a status of your choosing. `fail "why"`
   ends it with 1. What `main` returns is not used.
+
+## The same run once more
+
+A run that `--record` wrote down is done again by `--replay`: each call and each fact gives
+what it gave then, no program is started, no file is written, and no `wait` takes time. The
+entry and its arguments are those of the recording. The unchanged script prints the same and
+ends with the same status.
+
+The script may be changed meanwhile, to look at a value or to mend it. `out.print`,
+`out.error` and `script.fail` are its own. Every other call has to be the next call of the
+recording, with the same arguments, and a fact has to be one that the run read before that
+call. Where the script asks for something else, the replay ends with status 2 and a line
+`FILE:LINE: not_recorded: ...` that says what the script asks and what the recording has:
+no `else` takes that. The recording holds all that the script read, passwords as well, and
+only the person can open the file.
 
 ## What ends with the run
 

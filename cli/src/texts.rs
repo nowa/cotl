@@ -8,7 +8,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use cotl_core::{Files, SourcePlace, UseError, Used};
-use cotl_run::{Disk, NotRead, sha256_of};
+use cotl_run::{Disk, NotRead, path_from, sha256_of};
 
 use crate::text_as_json;
 
@@ -148,16 +148,7 @@ impl Texts {
     /// whole paths, with links followed, so it is the same wherever the folder that has
     /// the two of them lies.
     fn path_to(&self, known: &str) -> String {
-        let folder = Path::new(&self.known).parent().unwrap_or(Path::new(""));
-        let mut from = folder.components().peekable();
-        let mut to = Path::new(known).components().peekable();
-        while from.peek().is_some() && from.peek() == to.peek() {
-            from.next();
-            to.next();
-        }
-        let up = from.map(|_| "..".into());
-        let down = to.map(|part| part.as_os_str().to_string_lossy());
-        up.chain(down).collect::<Vec<_>>().join("/")
+        path_from(&self.known, known)
     }
 
     /// Takes in the files of the host with which the file was read: that of the place,

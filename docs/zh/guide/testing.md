@@ -79,6 +79,22 @@ release.cotl:7: failed: there are changes that are not committed
 
 退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
 
+## 事后重现同一次运行
+
+有的失败只出现在另一台机器上，或者一个月才在夜里出现一次；等到第二天早上去查，磁盘空间可能已经恢复了。这类脚本可以在运行时录下它得到的应答：
+
+```sh
+cotl run --record last.rec release.cotl 1.4.0
+```
+
+之后在自己的机器上执行 `cotl run --replay last.rec release.cotl`，就能把那次运行重做一遍：每个程序、每个文件都给出当时的应答，不对外执行任何操作，也不会真的等待，最后在同一行以同样的状态结束。想看某个值，就在那里加一行 `out.print`；写好了修复，也可以拿改过的脚本来重放。只要脚本请求的内容与录制一致，重放就会继续；一旦请求了别的内容，重放以状态码 2 结束，并指出差别：
+
+```text
+release.cotl:6: not_recorded: the script calls proc.read ["git", "status", "--porcelain", "--untracked-files=no"], and the recording has proc.read ["git", "status", "--porcelain"] here (release.cotl:6)
+```
+
+因此，重放能确认修复后的脚本走了另一条路，但不能确认这条路走得通，后者仍要实际运行一次。录制文件包含脚本读到的全部内容，包括密码，只有你本人可以打开。完整规则见[录制与重放](../reference/run.md#录制与重放)。
+
 ## 在持续集成中使用
 
 ```sh

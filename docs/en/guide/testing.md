@@ -79,6 +79,22 @@ release.cotl:7: failed: there are changes that are not committed
 
 The status is that of a real run, here 1. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
 
+## The same run once more
+
+A script that fails on another machine, or one night in thirty, is hard to look at: by the morning the disk has room again. Let it write down what it was answered:
+
+```sh
+cotl run --record last.rec release.cotl 1.4.0
+```
+
+`cotl run --replay last.rec release.cotl` then does that run again, on your machine: each program and each file answers as it did then, nothing is done outside, and no time is waited. It ends at the same line with the same status. Put an `out.print` where you want to see a value, or write the repair, and replay the changed script: it goes along the recording as long as it asks for the same, and ends with status 2 where it asks for something else, with a line that says what:
+
+```text
+release.cotl:6: not_recorded: the script calls proc.read ["git", "status", "--porcelain", "--untracked-files=no"], and the recording has proc.read ["git", "status", "--porcelain"] here (release.cotl:6)
+```
+
+So a repair is seen to go another way, and it is not seen whether that way holds: this takes a run. The recording holds all that the script read, passwords as well, and only you can open the file. [A recording and its replay](../reference/run.md#a-recording-and-its-replay) has the rules.
+
 ## In continuous integration
 
 ```sh

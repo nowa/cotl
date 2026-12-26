@@ -46,7 +46,8 @@ const COMMANDS: [(&str, &str, &str); 11] = [
     (
         "run",
         "cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
-         [--pack FILE]… [--parallel threads|processes|turns] FILE [WORD …]",
+         [--pack FILE]… [--parallel threads|processes|turns]
+         [--record FILE | --replay FILE] FILE [WORD …]",
         "run runs a script: the words after the file are the arguments of its action main, or
 name another of its actions. The options stand before the file, and every word after
 it is the script's. With --trace, each call is printed before it is done. With
@@ -64,7 +65,13 @@ file after its place, as `place run pack \"FILE\"`. With --place, only the packs
 The uses of an action of the file by a call with `parallel` are done by threads, as
 many at a time as the call says; with --parallel processes by processes of the tool,
 and with --parallel turns they take turns in the run, as those of a call with
-`concurrent` do.",
+`concurrent` do.
+With --record, a file is written what the run asks of the machine and what it is
+answered, and with --replay the run is done again from that file: the answers are those
+of the recording, nothing is done outside, and no time is waited. The script may be
+another by then: where it asks for something that the run did not, the replay ends with
+status 2 and says what. The file holds all that the script read, and only the person
+can open it.",
     ),
     (
         "serve",
@@ -836,6 +843,7 @@ fn assumes<'a>(
 /// starts for `--parallel processes`, and is no command for a person.
 fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
     let mut options = Options::default();
+    let mut parallel_named = false;
     let mut words = Words::new("run", arguments);
     let file = loop {
         match words.word()? {
@@ -861,6 +869,15 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
                     return Err(words.wrong(format!("--parallel takes {takes}")));
                 };
                 options.parallel = parallel;
+                parallel_named = true;
+            }
+            Some(Word::Option("--record", behind)) => {
+                let path = words.once("--record", behind, "the file of the recording")?;
+                options.record = Some(path.to_owned());
+            }
+            Some(Word::Option("--replay", behind)) => {
+                let path = words.once("--replay", behind, "the file of a recording")?;
+                options.replay = Some(path.to_owned());
             }
             Some(Word::Option("--place", behind)) => {
                 let path = words.once("--place", behind, "the file of a place")?;
@@ -885,7 +902,29 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
     if !options.dry && !options.assume.is_empty() {
         return Err(words.wrong("--assume says what a run with --dry-run assumes"));
     }
+    let kinds = [
+        ("--dry-run", options.dry),
+        ("--record", options.record.is_some()),
+        ("--replay", options.replay.is_some()),
+    ];
+    let mut kinds = kinds.iter().filter(|(_, given)| *given);
+    if let (Some((one, _)), Some((other, _))) = (kinds.next(), kinds.next()) {
+        return Err(words.wrong(format!("{one} and {other} do not go together")));
+    }
+    if parallel_named && options.replay.is_some() {
+        return Err(words.wrong("--parallel says how uses are done, and --replay does none"));
+    }
+    if parallel_named && options.record.is_some() && options.parallel != Parallel::Turns {
+        return Err(words.wrong("the uses of a run with --record take turns"));
+    }
     let script: Vec<String> = words.rest().cloned().collect();
+    if options.replay.is_some() && !script.is_empty() {
+        return Err(Failed::wrong(
+            "run",
+            "the entry and its arguments are those of the recording: no word stands behind \
+             the file",
+        ));
+    }
     Ok(ExitCode::from(cotl_run::run(options, file, &script)))
 }
 

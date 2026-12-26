@@ -13,13 +13,16 @@ Every capability of the language and its two standard hosts lives inside one bin
 
 ```text
 cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
-         [--pack FILE]… [--parallel threads|processes|turns] FILE [WORD …]
+         [--pack FILE]… [--parallel threads|processes|turns]
+         [--record FILE | --replay FILE] FILE [WORD …]
 ```
 
 Runs `FILE` as a Level 3 script. Options before `FILE` belong to `cotl run`; every word after `FILE` is parsed against the parameters of `action main(...)` (or selects a named public action when `main` is omitted).
 
 - `--dry-run`: evaluates the control flow without executing external actions; mocked values come from `--assume` (written as `cotl` literals, e.g. `--assume proc.read='"v1.2"'`).
 - `--trace`: prints `FILE:LINE: CALL` to stderr before each host call executes.
+- `--record FILE`: writes what the run asks of the machine and what it is answered to `FILE`, as [A recording and its replay](run.md#a-recording-and-its-replay) says.
+- `--replay FILE`: does the run again from such a file. Nothing is done outside, and no word stands behind the script: its arguments are in the recording.
 - `--place FILE`: restricts the script to a custom JSON place that mounts a subset of `run`.
 - `--pack FILE`: mounts the actions of a pack whose file names a `program`, as [Packs from a program](run.md#packs-from-a-program) says. It is given once for each pack.
 
