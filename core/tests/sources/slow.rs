@@ -143,6 +143,42 @@ pub(crate) fn files(length: usize) -> Vec<(&'static str, String)> {
             let _ = writeln!(text, "act k{} id=1", count - 1);
             text + "}\n"
         }),
+        ("a long chain of defaults that are listed", {
+            let links = length / "e() ?? ".len();
+            let chain = "e() ?? ".repeat(links);
+            format!("fn e() = look(1)\naction main() {{ act {chain}\"a\" id=1 }}\n")
+        }),
+        (
+            "values of many parts that are used often",
+            parts(length, "", "if r == r { act r id=1 more=r }\n"),
+        ),
+        (
+            "values of many parts that two ways leave",
+            parts(length, "", "if r == a { set r.f1 = look(1) }\n"),
+        ),
+        (
+            "values of many parts that a loop sets",
+            parts(length, "", "for e in many(1) { set r.f2 = r.f1 + e }\n"),
+        ),
+        (
+            "values of many parts that a function is given",
+            parts(
+                length,
+                "fn of(x) = [x, x, x, x.f1, x.f2, x, x, x]\n",
+                "set r.f1 = of(r)\n",
+            ),
+        ),
+        (
+            "values of many parts that an action is given",
+            parts(
+                length,
+                &format!(
+                    "action _of(x: record) {{\n{}}}\n",
+                    "act x id=1 more=x\n".repeat(200)
+                ),
+                "_of r\n",
+            ),
+        ),
         (
             "records of many fields",
             grown(
@@ -169,4 +205,26 @@ pub(crate) fn files(length: usize) -> Vec<(&'static str, String)> {
             ),
         ),
     ]
+}
+
+/// Steps on a record of which as much is known as is held of a value: two hundred
+/// fields, each of two hundred sources.
+pub(crate) fn parts(length: usize, head: &str, step: &str) -> String {
+    let mut text = format!("{head}action main() {{\n");
+    for at in 0..250 {
+        let _ = writeln!(text, "let n{at} = look({at})");
+    }
+    let sum = |from: usize, to: usize| {
+        let all: Vec<String> = (from..to).map(|at| format!("n{at}")).collect();
+        all.join(" + ")
+    };
+    let _ = writeln!(text, "let a = {}\nlet b = {}", sum(0, 200), sum(50, 250));
+    let fields: Vec<String> = (0..200)
+        .map(|at| format!("f{at}: {}", if at % 2 == 0 { "a" } else { "b" }))
+        .collect();
+    let _ = writeln!(text, "let r = {{{}}}", fields.join(", "));
+    while text.len() + step.len() + 2 < length {
+        text.push_str(step);
+    }
+    text + "}\n"
 }

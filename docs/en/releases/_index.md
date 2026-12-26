@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.40
+
+26 December 2026.
+
+### Mended
+
+- **`cotl effects` left out a source where a `??` stands before it.** `??` takes a failure that says that something is not there, and no other: `(1 / q) ?? 0` fails where `q` is 0. The list took each failure on the left side of a `??` for one that is taken. So `q` was missing from `fails`, and from the `by` of a use in an `else` that such a failure leads to. The list now names it. It may name a source behind a `??` that ends no run, as the text does not say which failure a value ends with.
+- **`cotl effects` left out what `sort` and `unique` compare,** where `by` names a field of a field, as `by="user.id"`. It names the source of that field now.
+- **A long chain of `??` made the list slow.** The time grew with the square of the length of the chain, and now grows with the length.
+
 ## 0.1.0-alpha.39
 
 26 December 2026.

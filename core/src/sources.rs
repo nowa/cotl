@@ -52,12 +52,12 @@ const WORK_OF_A_VALUE: u64 = 16;
 /// The most sources that a list names in all.
 const TOLD: usize = 1 << 18;
 
-/// The rules by which a source comes to a use otherwise than through the value that is
+/// The ways by which a source comes to a use otherwise than through the value that is
 /// computed from it. Each is one that a list could lack, and a test shows that it finds
 /// a list without it.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rule {
+pub enum Way {
     /// What decides about a `return`, a `stop` or a `fail` decides about the steps
     /// behind it.
     After,
@@ -88,7 +88,7 @@ pub enum Rule {
     Asked,
 }
 
-impl Rule {
+impl Way {
     /// All of them.
     pub const ALL: [Self; 12] = [
         Self::After,
@@ -107,18 +107,18 @@ impl Rule {
 }
 
 thread_local! {
-    static LEFT_OUT: Cell<Option<Rule>> = const { Cell::new(None) };
+    static LEFT_OUT: Cell<Option<Way>> = const { Cell::new(None) };
 }
 
-/// Leaves out a rule in this thread. A test needs it, and a build for people has it not.
+/// Leaves out a way in this thread. A test needs it, and a build for people has it not.
 #[doc(hidden)]
-pub fn leave_out(rule: Option<Rule>) {
-    LEFT_OUT.set(rule);
+pub fn leave_out(way: Option<Way>) {
+    LEFT_OUT.set(way);
 }
 
-/// Whether a rule holds.
-fn holds(rule: Rule) -> bool {
-    !cfg!(debug_assertions) || LEFT_OUT.get() != Some(rule)
+/// Whether a list follows this way.
+fn holds(way: Way) -> bool {
+    !cfg!(debug_assertions) || LEFT_OUT.get() != Some(way)
 }
 
 /// What kind of thing a source is.
@@ -341,6 +341,8 @@ pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Result<Vec<Listed>
             let asked = match traced.asked.get(&effect.place) {
                 Some(asked) => asked,
                 None if is_spent => &Asked::any(&effect),
+                // It stands in the value after the `=` of a parameter that every use
+                // gives an argument for. No run makes it, so nothing decides about it.
                 None => &Asked::default(),
             };
             let (args, by) = teller.used(&effect, asked, &file);
@@ -442,7 +444,7 @@ fn begun(walk: &mut Walk<'_, '_>, root: &Root<'_>) -> Set {
             let base = Base::Argument(at as u32, param.name.as_str().into());
             let mut argument = walk.table.source(base);
             if let Some(default) = &whole.defaults[at]
-                && holds(Rule::Default)
+                && holds(Way::Default)
             {
                 // Whoever begins the action gives the argument, or leaves it out.
                 let decided = argument.all();
@@ -743,7 +745,7 @@ impl<'t, 'a> Teller<'t, 'a> {
 
 /// The kept values among the sources of a set.
 fn kept_in(table: &Table<'_>, set: &Set) -> BTreeSet<(u32, u32)> {
-    if set.is_any() || !holds(Rule::Kept) {
+    if set.is_any() || !holds(Way::Kept) {
         return BTreeSet::new();
     }
     let bases = set.atoms().iter().map(|atom| &table.atom(*atom).0);

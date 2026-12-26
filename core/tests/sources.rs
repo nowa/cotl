@@ -7,8 +7,8 @@ mod worlds;
 
 use std::collections::BTreeMap;
 
-use cotl_core::{Rule, leave_out};
-use cotl_made::{Numbers, flows};
+use cotl_core::{Way, leave_out};
+use cotl_made::{Bytes, Numbers, flows};
 use worlds::{Counted, Held, Miss};
 
 /// What was found in many programs: the misses of each, by its number.
@@ -21,8 +21,8 @@ struct Found {
     misses: BTreeMap<u64, Miss>,
 }
 
-/// Holds the programs of these numbers against runs, without one of the rules.
-fn held(numbers: std::ops::Range<u64>, left_out: Option<Rule>) -> Found {
+/// Holds the programs of these numbers against runs, without one of the ways.
+fn held(numbers: std::ops::Range<u64>, left_out: Option<Way>) -> Found {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
@@ -150,52 +150,53 @@ fn a_call_that_is_another_names_what_made_it_so() {
     assert!(misses == 0, "{misses} programs\n{}", shown.join("\n"));
 }
 
-/// For each rule a program that has a miss without it.
-const WITHOUT: [(Rule, &str); 12] = [
+/// For each way a program that has a miss without it.
+const WITHOUT: [(Way, &str); 12] = [
     (
-        Rule::After,
+        Way::After,
         "if look(1) == \"stop\" { stop }\nact \"a\" id=2",
     ),
     (
-        Rule::Inside,
+        Way::Inside,
         "for e in many(1) {\nif look(2) == \"stop\" { break }\nact \"a\" id=3\n}",
     ),
     (
-        Rule::Met,
+        Way::Met,
         "let n = \"\"\nif look(1) == \"a\" { set n = \"b\" }\nact n id=2",
     ),
     (
-        Rule::Left,
+        Way::Left,
         "let n = \"\"\nfor e in many(1) {\nif look(2) == \"a\" {\nset n = look(3)\nbreak\n}\n\
          set n = \"b\"\n}\nact n id=4",
     ),
     (
-        Rule::Wrote,
+        Way::Wrote,
         "let l = [look(1), look(2)]\nlet n = l[0]\nif look(3) == \"a\" { set n = l[1] }\nact n id=4",
     ),
     (
-        Rule::Raised,
+        Way::Raised,
         "_held else pass\n}\nfn held(t) {\nif t == \"stop\" { fail \"no\" }\nreturn t\n}\n\
          action _held() {\nlet n = held(kt)\nact \"a\" id=1",
     ),
-    (Rule::Behind, "act \"a\" id=1 else { act \"b\" id=2 }"),
+    (Way::Behind, "act \"a\" id=1 else { act \"b\" id=2 }"),
     (
-        Rule::Taken,
+        Way::Taken,
         "_both else pass\n}\naction _both() {\nact \"a\" id=1\nact \"b\" id=2",
     ),
-    (Rule::Again, "act \"a\" id=1 each e in [1, 2] else pass"),
-    (Rule::Kept, "act kt id=1\nset kt = look(2)"),
+    (Way::Again, "act \"a\" id=1 each e in [1, 2] else pass"),
+    (Way::Kept, "act kt id=1\nset kt = look(2)"),
     (
-        Rule::Default,
+        Way::Default,
         "_said\n}\naction _said(t = look(1)) {\nact t id=2",
     ),
-    (Rule::Asked, "act near(1, look(2)) id=3"),
+    (Way::Asked, "act near(1, look(2)) id=3"),
 ];
 
 #[test]
-fn a_rule_that_is_left_out_is_found() {
+#[cfg_attr(not(debug_assertions), ignore = "a build for people has all ways")]
+fn a_way_that_is_left_out_is_found() {
     let host = worlds::host();
-    for (rule, steps) in WITHOUT {
+    for (way, steps) in WITHOUT {
         let program = flows::Program {
             source: format!(
                 "keep kt = \"\"\naction main(p: text, q: int, r: list, s: record) {{\n{steps}\n}}\n"
@@ -204,8 +205,8 @@ fn a_rule_that_is_left_out_is_found() {
             is_rule: false,
             uses: 4,
         };
-        let misses = |rule: Option<Rule>| {
-            leave_out(rule);
+        let misses = |way: Option<Way>| {
+            leave_out(way);
             let held = Held::new(&program, &host).expect("a program without an error");
             let mut count = Counted::default();
             let mut all = std::collections::BTreeSet::new();
@@ -216,50 +217,51 @@ fn a_rule_that_is_left_out_is_found() {
             all
         };
         let found = misses(None);
-        assert!(found.is_empty(), "{rule:?}: {found:?}");
+        assert!(found.is_empty(), "{way:?}: {found:?}");
         assert!(
-            !misses(Some(rule)).is_empty(),
-            "without {rule:?} nothing is found"
+            !misses(Some(way)).is_empty(),
+            "without {way:?} nothing is found"
         );
     }
     assert!(
-        Rule::ALL
+        Way::ALL
             .iter()
             .zip(WITHOUT)
-            .all(|(rule, (of, _))| *rule == of)
+            .all(|(way, (of, _))| *way == of)
     );
 }
 
-/// A program that is generated and has a miss without the rule. `COTL_STORM` looks for
+/// A program that is generated and has a miss without the way. `COTL_STORM` looks for
 /// others, where the generator is another than it was. What a `fail` of a function is
-/// decided by is mostly named for another reason too, so `Rule::Raised` has a program by
+/// decided by is mostly named for another reason too, so `Way::Raised` has a program by
 /// hand alone.
-const FOUND_BY: [(Rule, u64); 11] = [
-    (Rule::After, 4),
-    (Rule::Inside, 11),
-    (Rule::Met, 27),
-    (Rule::Left, 1348),
-    (Rule::Wrote, 27),
-    (Rule::Behind, 23),
-    (Rule::Taken, 2),
-    (Rule::Again, 22),
-    (Rule::Kept, 22),
-    (Rule::Default, 1),
-    (Rule::Asked, 46),
+const FOUND_BY: [(Way, u64); 11] = [
+    (Way::After, 10),
+    (Way::Inside, 997),
+    (Way::Met, 59),
+    (Way::Left, 2209),
+    (Way::Wrote, 304),
+    (Way::Behind, 34),
+    (Way::Taken, 17),
+    (Way::Again, 28),
+    (Way::Kept, 36),
+    (Way::Default, 2),
+    (Way::Asked, 49),
 ];
 
 #[test]
-fn a_rule_that_is_left_out_is_found_by_a_generated_program() {
-    for (rule, number) in FOUND_BY {
-        let found = held(programs(number..number + 1), Some(rule));
+#[cfg_attr(not(debug_assertions), ignore = "a build for people has all ways")]
+fn a_way_that_is_left_out_is_found_by_a_generated_program() {
+    for (way, number) in FOUND_BY {
+        let found = held(programs(number..number + 1), Some(way));
         let all: Vec<&u64> = found.misses.keys().take(12).collect();
         println!(
-            "without {rule:?} a miss in {} programs: {all:?}",
+            "without {way:?} a miss in {} programs: {all:?}",
             found.misses.len()
         );
         assert!(
             !all.is_empty() || std::env::var_os("COTL_STORM").is_some(),
-            "nothing is found without {rule:?}"
+            "nothing is found without {way:?}"
         );
     }
 }
@@ -308,6 +310,11 @@ fn a_use_names_what_it_is_computed_from_and_what_decides() {
         (
             "act (if p == \"a\" then p else \"b\") id=2",
             "act: value from the argument p",
+        ),
+        // What the left side of a `??` failed on, where it is no part of the value.
+        (
+            "act ({a: look(1), b: \"c\"}.b ?? look(2)) id=3",
+            "act: value from look(2); value by look(1)",
         ),
         // Steps that end the run, and those that end a loop.
         (
@@ -459,6 +466,97 @@ fn an_argument_with_a_default_comes_from_that_as_well() {
             "act: value from look(1), the argument p"
         ]
     );
+}
+
+/// The value after the `=` of a parameter is listed also where every use gives an
+/// argument. No run computes it then, and it has no source.
+#[test]
+fn a_default_that_no_use_leaves_out_comes_from_nothing() {
+    let of = |used: &str| {
+        let steps = "action _one(x: text = look(1, p())) { act x id=2 }\nfn p() = look(3)";
+        said(&format!("action main() {{ {used} }}\n{steps}\n"), "")
+    };
+    assert_eq!(of("_one \"a\""), ["look: ", "look: ", "act: "]);
+    assert_eq!(
+        of("_one"),
+        [
+            "look: ",
+            "look: x from look(3)",
+            "act: value from look(1, …)"
+        ]
+    );
+}
+
+/// `??` takes a failure that says that something is not there. Which failure a value ends
+/// with, a list does not know: so what the left side may fail on is what all may fail on.
+#[test]
+fn a_failure_that_a_default_does_not_take_goes_on() {
+    for (value, by) in [
+        ("(1 / q) ?? 0", "the argument q"),
+        ("look(2) ?? (1 / q)", "look(2), the argument q"),
+        ("look(2)[0] ?? (1 / q) ?? 0", "look(2), the argument q"),
+        (
+            "(if q > 1 then look(2) else 0) ?? 0",
+            "look(2), the argument q",
+        ),
+        (
+            "(1 / len(look(2))) ?? (1 % q) ?? 0",
+            "look(2), the argument q",
+        ),
+    ] {
+        let source = format!(
+            "action main(q: int) {{\n_one q=q else {{ act \"a\" id=1 }}\n}}\n\
+             action _one(q: int) {{\nlet x = {value}\n}}\n"
+        );
+        let act = said(&source, "").pop();
+        assert_eq!(act, Some(format!("act: by {by}")), "{value}");
+        assert_eq!(fails(&source), by, "{value}");
+    }
+    // A `fail` before it is in the way of a use behind it, where an `else` takes that.
+    let source = "action main(p: text) {\nact _of(p) + (look(1) ?? \"b\") id=2 else pass\n}\n\
+                  fn _of(x) {\nif x == \"a\" { fail \"no\" }\nreturn \"b\"\n}\n";
+    assert_eq!(said(source, "")[0], "look: by the argument p");
+}
+
+/// What may end the first action of a file with a failure, beside the uses that it makes.
+fn fails(source: &str) -> String {
+    let program = flows::Program {
+        source: source.to_owned(),
+        ..flows::Program::default()
+    };
+    let host = worlds::host();
+    let loaded = worlds::loaded(&program, &host).expect(source);
+    let listed = loaded.listed(&host, "a.cotl").expect("a list");
+    let fails = listed[0].fails.iter().map(|of| &*of.said);
+    let fails: Vec<&str> = fails.filter(|of| !of.starts_with("the answer")).collect();
+    fails.join(", ")
+}
+
+/// A key goes along the fields that it names, as `user.id` does.
+#[test]
+fn elements_are_compared_by_the_field_of_a_field() {
+    for way in ["sort", "unique"] {
+        let steps = format!(
+            "let all = [{{of: {{id: p}}, n: \"x\"}}, {{of: {{id: q}}, n: \"y\"}}]\n\
+             act {way}(all, by=\"of.id\")[0].n id=1"
+        );
+        assert_eq!(
+            said_last(&steps),
+            "act: value by the argument p, the argument q",
+            "{way}"
+        );
+    }
+}
+
+/// A maker whose choices are all made comes to its end.
+#[test]
+fn a_program_is_made_of_few_bytes() {
+    for length in 0..64 {
+        for byte in [0, 1, 7, 99, 255] {
+            let bytes = vec![byte; length];
+            assert!(!flows::program(Bytes(&bytes)).source.is_empty());
+        }
+    }
 }
 
 /// A run that fails before it keeps a value leaves the one that was, so what may fail
@@ -614,6 +712,32 @@ fn long_words_at_many_uses_are_no_list() {
     assert_eq!(of(100), Ok(101));
     let found = of(200).expect_err("no list");
     assert_eq!((found.code.as_str(), found.start.line), ("limit", 1));
+}
+
+/// To go through the parts of a value is work, at a use of it and in what it is given
+/// to. A file that asks for more than there is has uses that come from anything.
+#[test]
+fn the_parts_of_a_value_are_work() {
+    let first = "action first() { act look(300) id=1 }\n";
+    let given = format!(
+        "{first}action _of(x: record) {{\n{}}}\n",
+        "act x id=1 more=x\n".repeat(200)
+    );
+    for (head, step, few) in [(first, "act r id=1 more=r\n", 20), (&*given, "_of r\n", 1)] {
+        let of = |steps: usize| {
+            let length = slow::parts(0, head, step).len() + steps * step.len();
+            let said = said(&slow::parts(length, head, step), "");
+            said.into_iter()
+                .find(|said| said.starts_with("act"))
+                .expect("a use")
+        };
+        assert_eq!(of(few), "act: value from look(300)", "{step}");
+        assert_eq!(
+            of(100 * few),
+            "act: value from anything; by anything",
+            "{step}"
+        );
+    }
 }
 
 /// A bound on the work that a file may ask for: past it every use is of anything.

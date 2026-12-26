@@ -327,7 +327,7 @@ impl<C: Choices> Maker<C> {
     }
 
     fn int(&mut self, room: usize, r: usize) -> String {
-        match self.below(if room == 0 { 4 } else { 11 }) {
+        match self.below(if room == 0 { 4 } else { 12 }) {
             0 | 1 => self.below(4).to_string(),
             2 | 3 => self.fact("nums", room),
             4 => format!("len({})", self.value(Kind::Text, r)),
@@ -339,6 +339,11 @@ impl<C: Choices> Maker<C> {
             ),
             7 => format!("({} % 3)", self.value(Kind::Int, r)),
             8 => format!("{}.b", self.value(Kind::Record, r)),
+            // By 0 it fails, and no `??` takes that.
+            9 => {
+                let (a, b) = (self.value(Kind::Int, r), self.value(Kind::Int, r));
+                self.default(format!("({a} % {b})"), Kind::Int, room)
+            }
             _ => {
                 let list = self.value(Kind::List, r);
                 self.with(Kind::Text, |maker, x| {
@@ -350,7 +355,7 @@ impl<C: Choices> Maker<C> {
     }
 
     fn list(&mut self, room: usize, r: usize) -> String {
-        match self.below(if room == 0 { 3 } else { 14 }) {
+        match self.below(if room == 0 { 3 } else { 15 }) {
             0 => {
                 let count = self.below(3);
                 let all: Vec<String> = (0..count).map(|_| self.value(Kind::Text, r)).collect();
@@ -388,6 +393,20 @@ impl<C: Choices> Maker<C> {
                     format!("{x} => {}", maker.value(Kind::Text, r))
                 });
                 format!("[g.key + join(g.items, \"+\") for g in group({list}, {by})]")
+            }
+            13 => {
+                let list = self.value(Kind::List, r);
+                let way = ["sort", "unique"][self.below(2)];
+                self.with(Kind::Text, |maker, x| {
+                    let other = maker.value(Kind::Text, r);
+                    let key = match maker.below(3) {
+                        0 => other,
+                        1 => format!("(if {x} == {other} then \"b\" else \"a\")"),
+                        _ => format!("(if {x} > {other} then \"b\" else \"a\")"),
+                    };
+                    let all = format!("[{{k: {{v: {key}}}, n: {x}}} for {x} in {list}]");
+                    format!("[e.n for e in {way}({all}, by=\"k.v\")]")
+                })
             }
             _ => format!("{}.c", self.value(Kind::Record, r)),
         }
@@ -626,7 +645,7 @@ impl<C: Choices> Maker<C> {
         self.line(&format!("if {test} {{"));
         // What is done before the steps are left stands, and what is behind it is not.
         let outside = self.names.len();
-        while self.chance(35) {
+        for _ in 0..self.below(4) / 2 {
             match depth {
                 0 => self.set(),
                 _ => self.step(depth - 1),
