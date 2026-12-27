@@ -522,6 +522,47 @@ fn a_rule_reads_and_sets_kept_values() {
     assert_eq!(written(store.here("quiet")), "true");
 }
 
+/// A function of steps has places of its own, and one that is a value has none.
+#[test]
+fn a_condition_that_fails_inside_a_function_says_which_step_it_was() {
+    let lib = "fn is_new(r) {\n  let n = r.n\n\n  return n > 0\n}\n";
+    let rows = [
+        // The argument, which stands in the condition.
+        (
+            "fn is_new(n) {\n  return n > 0\n}\n\non tick when is_new(event.n) {\n  note \"a\"\n}\n",
+            ("rules.cotl", 5),
+        ),
+        // A function that is one value.
+        (
+            "fn is_new(r) = r.n > 0\n\non tick when is_new(event) {\n  note \"a\"\n}\n",
+            ("rules.cotl", 3),
+        ),
+        // A step of a function, of one that another function uses, and of one of another file.
+        (
+            "fn is_new(r) {\n  let n = r.n\n  return n > 0\n}\n\non tick when is_new(event) {\n  note \"a\"\n}\n",
+            ("rules.cotl", 2),
+        ),
+        (
+            "fn is_new(r) {\n  let n = r.n\n  return n > 0\n}\nfn both(r) = is_new(r) and r.n < 9\n\non tick when both(event) {\n  note \"a\"\n}\n",
+            ("rules.cotl", 2),
+        ),
+        (
+            "use \"lib.cotl\" as lib\n\non tick when lib.is_new(event) {\n  note \"a\"\n}\n",
+            ("lib.cotl", 2),
+        ),
+    ];
+    for (source, place) in rows {
+        let loaded = loaded_with(source, "", &mut Disk(vec![("lib.cotl", lib)]));
+        for by in [None, Some("tick")] {
+            let holds = loaded.holds(0, by, &Record::default(), &mut store(), &Ahead(0));
+            let failure = holds.expect("the rule").expect_err("the event has no `n`");
+            assert_eq!(failure.code, FailureCode::NotThere, "{source}");
+            let at = failure.at.expect("a place");
+            assert_eq!((&*at.file, at.line), place, "{source} {by:?}");
+        }
+    }
+}
+
 /// A condition is computed at once, and says what a run of it would: a build that checks
 /// itself compares the two, with the units of each.
 #[test]

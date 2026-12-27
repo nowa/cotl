@@ -417,6 +417,13 @@ impl Work {
         Ok(())
     }
 
+    /// Whether so many units more pass nothing that a count is held against: not the limit
+    /// of the place, and not the place of the next look at the word of the host.
+    #[inline]
+    pub(crate) fn is_free_for(&self, units: u64) -> bool {
+        self.units.saturating_add(units) <= self.bound
+    }
+
     /// Whether so many units more are within the limit of the place.
     pub(crate) fn has_room(&self, units: u64) -> bool {
         self.units.saturating_add(units) <= self.most

@@ -934,7 +934,11 @@ impl Loaded {
         let holds = match reference.whole_step(action.block, 0, &mut slots) {
             Some(Ok((_, value))) => Ok(value.holds()),
             Some(Err(mut failure)) => {
-                failure.at = Some(main.origin((action.block, 0)));
+                // One of a step inside a function that the condition uses has the place of
+                // that step.
+                if failure.at.is_none() {
+                    failure.at = Some(main.origin((action.block, 0)));
+                }
                 Err(failure)
             }
             None => Err(Failure::by_language(
