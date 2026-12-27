@@ -8,6 +8,7 @@ use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::functions::KindSet;
 use crate::json::Json;
 use crate::names::{kinds_taken, taken};
+use crate::ops;
 use crate::pack::{Kinds, Limits, Schema};
 use crate::time;
 use crate::value::{Duration, Record, Value};
@@ -61,27 +62,25 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
             ),
         });
     }
-    // What a value is outside a range by is of the data, and no message says it.
+    // The message says the value, and no part of the error has it: that is of the data.
     if let Some(range) = &schema.numbers
-        && let Some(side) = range.side(value)
+        && range.leaves_out(value)
     {
-        let is = if side.is_lt() { "less" } else { "more" };
-        let taken = range.words_for(value);
+        let mut shown = String::new();
+        ops::write(value, &mut shown);
         return Some(Misfit {
             about: at.range(range, value.kind()),
-            message: format!("{at} is {taken}, and this is {is}"),
+            message: format!("{at} {}", range.said_of(value, &shown)),
         });
     }
     match value {
         Value::List(elements) => {
             if let Some(range) = &schema.elements
-                && let Some(side) = range.side_of_count(elements.len())
+                && range.leaves_out_count(elements.len())
             {
-                let has = if side.is_lt() { "fewer" } else { "more" };
-                let taken = range.words_with("element");
                 return Some(Misfit {
                     about: at.count(range),
-                    message: format!("{at} has {taken}, and this has {has}"),
+                    message: format!("{at} {}", range.said_of_count(elements.len())),
                 });
             }
             let items = schema.items.as_ref()?;

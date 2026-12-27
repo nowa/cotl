@@ -13,7 +13,7 @@ use std::rc::Rc;
 use super::values::{kinds_taken, taken};
 use super::{Finder, Head, Local, listed};
 use crate::about::{About, Spot, Why};
-use crate::failure::{Work, in_short};
+use crate::failure::Work;
 use crate::finding::{Code, Found};
 use crate::fits::is_one_of;
 use crate::functions::{self, Function, KindSet, Takes};
@@ -785,10 +785,10 @@ impl<'a> Finder<'a> {
         }
         if let Some(range) = &schema.numbers
             && let Some(number) = written_number(value)
-            && range.side(&number).is_some()
+            && range.leaves_out(&number)
         {
-            let shown = in_short(value.span.of(self.source));
-            let message = format!("{at} is {}, and this is {shown}", range.words_for(&number));
+            let shown = value.span.of(self.source);
+            let message = format!("{at} {}", range.said_of(&number, shown));
             let about = at.range(range, number.kind());
             self.report(Found::error(Code::BadArguments, value.span, message).about(about));
             return;
@@ -796,14 +796,9 @@ impl<'a> Finder<'a> {
         match &value.kind {
             ValueKind::List(elements) => {
                 if let Some(range) = &schema.elements
-                    && range.side_of_count(elements.len()).is_some()
+                    && range.leaves_out_count(elements.len())
                 {
-                    let has = match elements.len() {
-                        0 => "none".to_owned(),
-                        count => count.to_string(),
-                    };
-                    let taken = range.words_with("element");
-                    let message = format!("{at} has {taken}, and this has {has}");
+                    let message = format!("{at} {}", range.said_of_count(elements.len()));
                     let found = Found::error(Code::BadArguments, value.span, message);
                     self.report(found.about(at.count(range)));
                 }

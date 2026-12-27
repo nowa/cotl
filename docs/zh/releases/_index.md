@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.72
+
+2026 年 12 月 27 日。
+
+### 变更
+
+- **计算得出的值越界时，报错也会写出实际的值。** `script.fail "no" status=n` 失败时，报错以 `is from 1 to 255, and this is 300` 结尾，与 `cotl check` 对字面量的说法一致；此前只说 `and this is more`。列表则写出元素个数：`has 1 or more elements, and this has none`。供程序读取的错误字段仍只含取值范围，不含实际的值。
+
 ## 0.1.0-alpha.66
 
 2026 年 12 月 27 日。

@@ -3,6 +3,7 @@
 //! (RFC 0017, "Packs").
 
 use super::{Node, Read};
+use crate::failure::in_short;
 use crate::json::Json;
 use crate::ops::compare;
 use crate::value::{Duration, Value};
@@ -68,26 +69,40 @@ impl Range {
         Ok(range)
     }
 
-    /// On which side of the range a value lies: `Less` below it, `Greater` above it,
-    /// and nothing where it is in it. A duration is as many seconds, and what is no
-    /// number has no side.
-    pub(crate) fn side(&self, value: &Value) -> Option<Ordering> {
+    /// Whether a value lies outside the range. A duration is as many seconds, and what is
+    /// no number lies outside none.
+    pub(crate) fn leaves_out(&self, value: &Value) -> bool {
         let is = |end: &Option<Json>, side| {
             let end = end.as_ref();
             end.is_some_and(|end| against(value, &number(end)) == Some(side))
         };
-        if is(&self.least, Ordering::Less) {
-            Some(Ordering::Less)
-        } else if is(&self.greatest, Ordering::Greater) {
-            Some(Ordering::Greater)
-        } else {
-            None
-        }
+        is(&self.least, Ordering::Less) || is(&self.greatest, Ordering::Greater)
     }
 
-    /// The side of a list with so many elements.
-    pub(crate) fn side_of_count(&self, count: usize) -> Option<Ordering> {
-        self.side(&Value::Int(i64::try_from(count).unwrap_or(i64::MAX)))
+    /// Whether a list with so many elements lies outside it.
+    pub(crate) fn leaves_out_count(&self, count: usize) -> bool {
+        self.leaves_out(&Value::Int(i64::try_from(count).unwrap_or(i64::MAX)))
+    }
+
+    /// What is said of a value that it leaves out, which `shown` writes: `is from 1 to
+    /// 255, and this is 300`. It is the same where the value is written and where it is
+    /// computed.
+    pub(crate) fn said_of(&self, value: &Value, shown: &str) -> String {
+        let taken = match value {
+            Value::Duration(_) => self.words_with("second"),
+            _ => self.words(),
+        };
+        format!("is {taken}, and this is {}", in_short(shown))
+    }
+
+    /// What is said of a list with so many elements that it leaves out: `has 1 or more
+    /// elements, and this has none`.
+    pub(crate) fn said_of_count(&self, count: usize) -> String {
+        let taken = self.words_with("element");
+        match count {
+            0 => format!("has {taken}, and this has none"),
+            _ => format!("has {taken}, and this has {count}"),
+        }
     }
 
     /// What is in it, in words: `from 1 to 255`, `1 or more`, `at most 255`, or the
@@ -105,18 +120,10 @@ impl Range {
     }
 
     /// [`Self::words`] with what is counted, which `one` names, as `element`.
-    pub(crate) fn words_with(&self, one: &str) -> String {
+    fn words_with(&self, one: &str) -> String {
         let ends_at_one = self.greatest == Some(Json::Int(1));
         let is_one = ends_at_one && (self.least.is_none() || self.least == self.greatest);
         format!("{} {one}{}", self.words(), if is_one { "" } else { "s" })
-    }
-
-    /// The words for a value that is outside it: those of a duration are seconds.
-    pub(crate) fn words_for(&self, value: &Value) -> String {
-        match value {
-            Value::Duration(_) => self.words_with("second"),
-            _ => self.words(),
-        }
     }
 }
 

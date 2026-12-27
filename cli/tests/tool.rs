@@ -1199,7 +1199,7 @@ fn a_range_of_the_packs_of_run_is_held_when_a_script_is_read_and_when_it_runs() 
     );
     let more = folder.cotl(&["run", "computed.cotl", "300"]);
     assert_eq!(more.status.code(), Some(1));
-    let says = "bad_arguments: `status` of `script.fail` is from 1 to 255, and this is more";
+    let says = "bad_arguments: `status` of `script.fail` is from 1 to 255, and this is 300";
     assert!(err(&more).contains(says), "{}", err(&more));
 
     // The list says that the word may make the step fail, and that a written one does not.
