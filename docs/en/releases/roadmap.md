@@ -10,7 +10,6 @@ This is the order of work, without dates. Each item is designed in the open befo
 ## Before 0.1.0
 
 - **The Rust interface is a list.** Which names of `cotl-core`, `cotl-rules` and `cotl-std` a host may count on through every `0.1.x`, as [Compatibility](compatibility.md) describes it.
-- **The memory of patterns has a bound when a file is loaded,** as it has one while they are used.
 - **How well agents write cotl from its documentation is measured** three times more: fifty automations from other tools, written again in today's grammar; programs that need `defer`, `retry` and `take`; and examples with `given`, for functions that read facts. A form that is written wrongly more often than rightly gets another form.
 
 ## In 0.1.x

@@ -16,7 +16,7 @@
 
 use std::rc::Rc;
 
-use super::{Inst, Look, Pattern, is_word};
+use super::{Code, Inst, Look, is_word};
 use crate::failure::Fallible;
 use crate::tables::HashMap;
 
@@ -79,7 +79,67 @@ impl Side {
 /// are at, in order.
 type Ways = (Side, Rc<[u32]>);
 
+/// The automaton of a pattern, with the instructions that it goes by.
 pub(super) struct Automaton {
+    code: Rc<Code>,
+    learned: Learned,
+}
+
+impl Automaton {
+    /// The automaton of a pattern, without the states that a text will need. `None` for a
+    /// pattern that tells more characters apart than a class has bits for.
+    pub(super) fn new(code: Rc<Code>) -> Option<Self> {
+        let learned = Learned::new(&code)?;
+        Some(Self { code, learned })
+    }
+
+    /// Whether it may hold another number of bytes than [`Self::settled`] gave last.
+    #[inline]
+    pub(super) fn has_grown(&self) -> bool {
+        self.learned.grown
+    }
+
+    /// How many bytes it holds.
+    pub(super) fn settled(&mut self) -> usize {
+        self.learned.grown = false;
+        self.bytes()
+    }
+
+    /// How many bytes it holds, with the room that its tables have for more, and with the
+    /// instructions that it goes by.
+    pub(super) fn bytes(&self) -> usize {
+        self.code.bytes() + self.learned.bytes()
+    }
+
+    /// Whether the pattern is found in a text. `look_to` is told how far the text was
+    /// looked at, once at least. `None` where the automaton gives the text up.
+    #[inline]
+    pub(super) fn found(
+        &mut self,
+        text: &str,
+        look_to: impl FnMut(usize) -> Fallible<()>,
+    ) -> Fallible<Option<bool>> {
+        self.learned.found(&self.code, text, look_to)
+    }
+
+    /// How many states are kept, and how often they were let go.
+    #[cfg(test)]
+    pub(super) fn kept(&self) -> (usize, u64) {
+        (self.learned.states.len(), self.learned.anew - 1)
+    }
+
+    /// How many ways the states hold together.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> usize {
+        let states = &self.learned.states;
+        let held = states.iter().map(|(_, ways)| ways.len()).sum();
+        assert_eq!(self.learned.held, held);
+        held
+    }
+}
+
+/// What the automaton of a pattern learned of the texts that it looked at.
+struct Learned {
     /// The instructions that tell characters apart, each once.
     asked: Vec<Inst>,
     /// The class of each ASCII character that was met. The characters of one class are the
@@ -93,6 +153,9 @@ pub(super) struct Automaton {
     /// The table: for each class a row with the next state of each state.
     next: Vec<u16>,
     states: Vec<Ways>,
+    /// What each state says at the end of the text, where that was asked: [`MATCHED`],
+    /// [`DEAD`], or else [`UNKNOWN`].
+    ends: Vec<u16>,
     numbers: HashMap<Ways, u16>,
     /// The ways that the states hold together.
     held: usize,
@@ -100,7 +163,7 @@ pub(super) struct Automaton {
     anew: u64,
     /// How often it went on with every way, as the matcher does.
     steps: usize,
-    /// Whether it may hold more, or less, than when [`Self::settled`] was asked last.
+    /// Whether it may hold more, or less, than when [`Automaton::settled`] was asked last.
     grown: bool,
     /// Whether the pattern asks what stands before a place, other than the edge.
     sides: bool,
@@ -116,12 +179,11 @@ pub(super) struct Automaton {
     reached: Vec<bool>,
 }
 
-impl Automaton {
-    /// The automaton of a pattern, without the states that a text will need. `None` for a
-    /// pattern that tells more characters apart than a class has bits for.
-    pub(super) fn new(pattern: &Pattern) -> Option<Self> {
+impl Learned {
+    /// Nothing but what the instructions say.
+    fn new(code: &Code) -> Option<Self> {
         let mut asked: Vec<Inst> = Vec::new();
-        for inst in &pattern.insts {
+        for inst in &code.insts {
             if matches!(inst, Inst::Char(_) | Inst::Fold(_) | Inst::Class(_))
                 && !asked.contains(inst)
             {
@@ -131,7 +193,7 @@ impl Automaton {
                 asked.push(*inst);
             }
         }
-        let sides = pattern.insts.iter().any(|inst| {
+        let sides = code.insts.iter().any(|inst| {
             matches!(
                 inst,
                 Inst::Look(Look::LineStart | Look::WordEdge | Look::NotWordEdge)
@@ -144,25 +206,22 @@ impl Automaton {
             classes: Vec::new(),
             next: Vec::new(),
             states: Vec::new(),
+            ends: Vec::new(),
             numbers: HashMap::default(),
             held: 0,
             anew: 0,
             steps: 0,
             grown: true,
             sides,
-            idle: match (pattern.at_start, sides) {
+            idle: match (code.at_start, sides) {
                 (true, _) => 0,
                 (false, true) => 4,
                 (false, false) => 2,
             },
-            rest: if pattern.at_start || sides {
-                UNKNOWN
-            } else {
-                1
-            },
+            rest: if code.at_start || sides { UNKNOWN } else { 1 },
             rests: [false; 256],
             stack: Vec::new(),
-            reached: vec![false; pattern.insts.len()],
+            reached: vec![false; code.insts.len()],
         };
         this.begin();
         Some(this)
@@ -173,6 +232,7 @@ impl Automaton {
     fn begin(&mut self) {
         self.next.fill(UNKNOWN);
         self.states.clear();
+        self.ends.clear();
         self.numbers.clear();
         self.held = 0;
         self.anew += 1;
@@ -184,20 +244,8 @@ impl Automaton {
         }
     }
 
-    /// Whether it may hold another number of bytes than [`Self::settled`] gave last.
-    #[inline]
-    pub(super) fn has_grown(&self) -> bool {
-        self.grown
-    }
-
-    /// How many bytes it holds.
-    pub(super) fn settled(&mut self) -> usize {
-        self.grown = false;
-        self.bytes()
-    }
-
     /// How many bytes it holds, with the room that its tables have for more.
-    pub(super) fn bytes(&self) -> usize {
+    fn bytes(&self) -> usize {
         fn table<T>(of: &Vec<T>) -> usize {
             of.capacity() * size_of::<T>()
         }
@@ -209,6 +257,7 @@ impl Automaton {
             + table(&self.reached)
             + table(&self.stack)
             + table(&self.states)
+            + table(&self.ends)
             + self.numbers.capacity() * size_of::<(Ways, u16)>()
             // The ways of a state lie behind the two counts of an `Rc`.
             + self.states.len() * 2 * size_of::<usize>()
@@ -222,6 +271,7 @@ impl Automaton {
         let number = self.states.len() as u16;
         self.held += ways.1.len();
         self.states.push(ways.clone());
+        self.ends.push(UNKNOWN);
         self.numbers.insert(ways, number);
         number
     }
@@ -237,10 +287,10 @@ impl Automaton {
 
     /// The class of a character that has none yet, kept for the next time. `NO_CLASS`
     /// where there are as many as there can be.
-    fn class(&mut self, pattern: &Pattern, character: char) -> u8 {
+    fn class(&mut self, code: &Code, character: char) -> u8 {
         let mut says = u128::from(is_word(character)) | (u128::from(character == '\n') << 1);
         for (at, inst) in self.asked.iter().enumerate() {
-            says |= u128::from(pattern.takes(*inst, character)) << (at + 2);
+            says |= u128::from(code.takes(*inst, character)) << (at + 2);
         }
         let count = self.classes.len() as u8;
         let class = match self.classes.binary_search_by_key(&says, |(says, _)| *says) {
@@ -271,10 +321,10 @@ impl Automaton {
 
     /// The state behind a character that the table does not know yet.
     #[cold]
-    fn learn(&mut self, pattern: &Pattern, from: u16, character: char) -> u16 {
+    fn learn(&mut self, code: &Code, from: u16, character: char) -> u16 {
         // A class, a state or both come to it here, and nowhere else.
         self.grown = true;
-        let class = self.class(pattern, character);
+        let class = self.class(code, character);
         // The class was not kept, and the state behind it is known.
         let known = usize::from(class) * MOST_STATES + usize::from(from);
         if let Some(next) = self.next.get(known)
@@ -284,7 +334,7 @@ impl Automaton {
         }
         let anew = self.anew;
         self.steps += 1;
-        let next = self.step(pattern, from, Some(character));
+        let next = self.step(code, from, Some(character));
         // Where the states were let go, `from` is no more.
         if class != NO_CLASS && anew == self.anew {
             self.next[known] = next;
@@ -295,9 +345,19 @@ impl Automaton {
         next
     }
 
+    /// What a state says at the end of the text, kept for the next text that ends in it.
+    #[cold]
+    fn end(&mut self, code: &Code, from: u16) -> u16 {
+        // Room to go the ways in may come to it here.
+        self.grown = true;
+        let end = self.step(code, from, None);
+        self.ends[usize::from(from)] = end;
+        end
+    }
+
     /// Goes on with every way of a state: the state behind a character, or at the end of
     /// the text where there is none.
-    fn step(&mut self, pattern: &Pattern, from: u16, character: Option<char>) -> u16 {
+    fn step(&mut self, code: &Code, from: u16, character: Option<char>) -> u16 {
         let (before, ways) = self.states[usize::from(from)].clone();
         let after = Side::of(character);
         self.reached.fill(false);
@@ -308,7 +368,7 @@ impl Automaton {
                 if std::mem::replace(&mut self.reached[pc as usize], true) {
                     continue;
                 }
-                match pattern.insts[pc as usize] {
+                match code.insts[pc as usize] {
                     Inst::Match => {
                         self.stack.clear();
                         return MATCHED;
@@ -330,7 +390,7 @@ impl Automaton {
                         }
                     }
                     inst => {
-                        if character.is_some_and(|character| pattern.takes(inst, character)) {
+                        if character.is_some_and(|character| code.takes(inst, character)) {
                             on.push(pc + 1);
                         }
                     }
@@ -341,7 +401,7 @@ impl Automaton {
             return DEAD;
         }
         // A match may begin behind the character as well.
-        if !pattern.at_start {
+        if !code.at_start {
             on.push(0);
         }
         if on.is_empty() {
@@ -360,7 +420,7 @@ impl Automaton {
     /// that nothing more is to be known, the place is the one where that was seen.
     fn go(
         &mut self,
-        pattern: &Pattern,
+        code: &Code,
         text: &str,
         mut at: usize,
         to: usize,
@@ -385,7 +445,7 @@ impl Automaton {
             let known = usize::from(class) * MOST_STATES + usize::from(state);
             let next = match self.next.get(known) {
                 Some(next) if *next != UNKNOWN => *next,
-                _ => self.learn(pattern, state, character),
+                _ => self.learn(code, state, character),
             };
             if next >= DEAD {
                 return (next, at);
@@ -396,11 +456,9 @@ impl Automaton {
         (state, at)
     }
 
-    /// Whether the pattern is found in a text. `look_to` is told how far the text was
-    /// looked at. `None` where the automaton gives the text up.
-    pub(super) fn found(
+    fn found(
         &mut self,
-        pattern: &Pattern,
+        code: &Code,
         text: &str,
         mut look_to: impl FnMut(usize) -> Fallible<()>,
     ) -> Fallible<Option<bool>> {
@@ -410,7 +468,7 @@ impl Automaton {
             // Where nothing was met and every match begins with one character, what lies
             // before that is stepped over.
             if state < self.idle
-                && let Some(first) = pattern.first
+                && let Some(first) = code.first
             {
                 let Some(before) = text[at..].find(first) else {
                     return look_to(text.len()).map(|()| Some(false));
@@ -423,31 +481,25 @@ impl Automaton {
                 }
             }
             let to = (at + BLOCK).min(text.len());
-            (state, at) = self.go(pattern, text, at, to, state);
-            match state {
-                MATCHED => return look_to(at).map(|()| Some(true)),
-                DEAD => return look_to(text.len()).map(|()| Some(false)),
-                _ => look_to(at)?,
+            (state, at) = self.go(code, text, at, to, state);
+            // It is told in one place, so that the telling can stand here itself.
+            let (looked, found) = match state {
+                MATCHED => (at, Some(true)),
+                DEAD => (text.len(), Some(false)),
+                _ => (at, None),
+            };
+            look_to(looked)?;
+            if found.is_some() {
+                return Ok(found);
             }
             if self.anew != anew && (self.steps - steps) * TOO_FEW > at {
                 return Ok(None);
             }
         }
-        let found = self.step(pattern, state, None) == MATCHED;
-        look_to(text.len()).map(|()| Some(found))
-    }
-
-    /// How many states are kept, and how often they were let go.
-    #[cfg(test)]
-    pub(super) fn kept(&self) -> (usize, u64) {
-        (self.states.len(), self.anew - 1)
-    }
-
-    /// How many ways the states hold together.
-    #[cfg(test)]
-    pub(super) fn held(&self) -> usize {
-        let held = self.states.iter().map(|(_, ways)| ways.len()).sum();
-        assert_eq!(self.held, held);
-        held
+        let end = match self.ends[usize::from(state)] {
+            UNKNOWN => self.end(code, state),
+            end => end,
+        };
+        look_to(text.len()).map(|()| Some(end == MATCHED))
     }
 }

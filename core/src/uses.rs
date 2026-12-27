@@ -115,8 +115,8 @@ pub(crate) struct Reader<'h, 'f> {
     forms: Vec<Form>,
     /// Which kinds of value each of those files gives, by the number of its form.
     gives: Vec<Gives<'h>>,
-    /// What the automata of the patterns of all these files hold.
-    automata: Together,
+    /// What the patterns of all these files hold.
+    patterns: Together,
     /// Whether a file is loaded whatever kinds its values have.
     any_kinds: bool,
     /// The work that is left for the nearest names, where a host has one amount of
@@ -133,7 +133,7 @@ impl<'h, 'f> Reader<'h, 'f> {
             read: HashMap::default(),
             forms: Vec::new(),
             gives: Vec::new(),
-            automata: Together::default(),
+            patterns: Together::default(),
             any_kinds: false,
             near: None,
         }
@@ -237,7 +237,7 @@ impl<'h, 'f> Reader<'h, 'f> {
             made.uses = uses;
             made.line_starts = crate::span::Lines::new(source).starts();
             for pattern in &mut made.patterns {
-                pattern.hold_within(&self.automata);
+                pattern.hold_within(&self.patterns);
             }
             if CHECKS {
                 made.ahead = ahead::of_nodes(&made, own);
