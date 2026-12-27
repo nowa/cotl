@@ -12,7 +12,7 @@ use crate::functions::{read_json, write_json};
 use crate::host::{Host, Mounted};
 use crate::pack::{Event, Limits, Pack, Schema};
 use crate::time::{self, Zone};
-use crate::value::{Record, Text, Time, Value};
+use crate::value::{Record, Time, Value};
 
 impl Value {
     /// The value that a text of JSON is, as `json.parse` reads it: an object is a record,
@@ -22,8 +22,9 @@ impl Value {
     /// # Errors
     ///
     /// `bad_input` where the text is no JSON or has a number that the language does not
-    /// hold, and `limit` where a text, a list or an object of it is more than `limits` let a
-    /// value be.
+    /// hold, and `limit` where a text, the name of a member, a list or an object of it is
+    /// more than `limits` let a value be. They bound each part, and not the whole: the text
+    /// is read to its end first, so a program that is sent one looks at its length before.
     pub fn from_json(text: &str, limits: Limits) -> Fallible<Self> {
         read_json(text, "", &mut Work::new(None, limits))
     }
@@ -116,26 +117,35 @@ impl Schema {
             || self.items.as_ref().is_some_and(|of| of.has_times())
     }
 
+    /// Whether it says anything of a value by which that, or something in it, may be a time.
+    fn may_have_times(&self) -> bool {
+        self.is_time() || !self.properties.is_empty() || self.items.is_some()
+    }
+
+    /// Goes through the value and asks the schema for what stands in it: so the work is that
+    /// of the value, however much more the schema names.
     fn puts_times(&self, value: &mut Value) {
         match value {
+            // A text is read as `time.parse` reads it, with the space round it.
             Value::Text(text) if self.is_time() => {
-                if let Some(moment) = time::read(text.as_str()) {
+                if let Some(moment) = time::read(text.as_str().trim()) {
                     *value = Value::Time(moment);
                 }
             }
             Value::List(list) => {
-                if let Some(items) = self.items.as_ref().filter(|items| items.has_times()) {
+                let items = self.items.as_ref();
+                if let Some(items) = items.filter(|items| items.may_have_times()) {
                     for element in list.change() {
                         items.puts_times(element);
                     }
                 }
             }
             Value::Record(record) => {
-                for (name, member) in &self.properties {
-                    if member.has_times()
-                        && let Some(field) = record.change(&Text::new(name.as_str()))
-                    {
-                        member.puts_times(field);
+                for at in 0..record.len() {
+                    let member = record.field(at);
+                    let member = member.and_then(|(name, _)| self.property(name.as_str()));
+                    if let Some(member) = member.filter(|member| member.may_have_times()) {
+                        member.puts_times(record.value_mut(at));
                     }
                 }
             }
@@ -262,6 +272,74 @@ mod tests {
         assert_eq!(failure.expect_err("too long").code, FailureCode::Limit);
     }
 
+    /// A name of a member is a text of the value as any other.
+    #[test]
+    fn the_name_of_a_member_is_held_to_the_limit_of_a_text() {
+        let limits = Limits {
+            text: 5,
+            ..Limits::default()
+        };
+        for (text, fits) in [(r#"{"12345": 1}"#, true), (r#"[{"123456": 1}]"#, false)] {
+            let read = Value::from_json(text, limits);
+            assert_eq!(read.is_ok(), fits, "{text}");
+            if let Err(failure) = read {
+                assert_eq!(failure.code, FailureCode::Limit);
+            }
+        }
+    }
+
+    /// The times of a value are looked for by what stands in it. Each level of a schema was
+    /// gone through anew for each element, which took minutes for a schema as this one.
+    #[test]
+    fn times_are_put_in_in_time_in_proportion_to_the_value() {
+        use std::fmt::Write as _;
+        const LEVELS: usize = 16;
+        let mut members = String::new();
+        for at in 0..2_000 {
+            let _ = write!(members, r#""m{at}": {{"type": "string"}}, "#);
+        }
+        let moment = r#""at": {"type": "string", "format": "date-time"}"#;
+        let mut schema = format!(r#"{{"type": "object", "properties": {{{members}{moment}}}}}"#);
+        let mut value = String::from(r#"{"at": "2026-12-27T01:00:00Z"}"#);
+        for _ in 0..LEVELS {
+            let items = format!(r#"{{"type": "array", "items": {schema}}}"#);
+            schema = format!(r#"{{"type": "object", "properties": {{"in": {items}}}}}"#);
+            value = format!(r#"{{"in": [{value}]}}"#);
+        }
+        let pack = format!(
+            r#"{{"pack": "p", "actions": [{{"name": "p.a", "effect": [], "gives": {{"type": "array", "items": {schema}}}}}]}}"#
+        );
+        let pack = Pack::from_json(&pack).expect("the pack");
+        let gives = pack.gives("p.a").expect("it gives a list");
+        let all = Value::list(vec![read(&value); 40_000]);
+        let began = std::time::Instant::now();
+        let Value::List(all) = gives.with_times(all) else {
+            panic!("a list stays one");
+        };
+        assert!(began.elapsed() < std::time::Duration::from_secs(20));
+        assert_eq!(all.len(), 40_000);
+        for one in [all.iter().next(), all.iter().last()] {
+            let mut one = one.expect("there are many").clone();
+            for _ in 0..LEVELS {
+                let Value::Record(of) = &one else {
+                    panic!("a level is a record")
+                };
+                let Some(Value::List(of)) = of.get_str("in") else {
+                    panic!("one with a list")
+                };
+                one = of.get(0).expect("one stands in it");
+            }
+            let Value::Record(of) = &one else {
+                panic!("the last is a record")
+            };
+            assert!(
+                of.get_str("at")
+                    .expect("it")
+                    .equals(&at("2026-12-27T01:00:00Z"))
+            );
+        }
+    }
+
     #[test]
     fn a_moment_goes_through_its_text() {
         let moment = Time::parse(" 2026-11-30T09:05:00.25+08:00\n").unwrap();
@@ -278,7 +356,7 @@ mod tests {
         let host = host();
         let event = host.event_named("build.done").expect("the event");
         let text = r#"{"at": "2026-12-27T01:00:00Z", "note": "2026-12-27T01:00:00Z",
-          "steps": ["2026-12-27T01:00:01Z", "soon", 3], "by": {"since": "2026-12-27T01:00:02Z"},
+          "steps": [" 2026-12-27T01:00:01Z\n", "soon", 3], "by": {"since": "2026-12-27T01:00:02Z"},
           "more": "2026-12-27T01:00:00Z"}"#;
         let fields = Record::from_json(text, Limits::default()).unwrap();
         let fields = event.with_times(fields);

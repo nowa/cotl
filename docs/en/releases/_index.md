@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.62
+
+27 December 2026.
+
+### Mended
+
+- **`cotl effects --since`** takes time in proportion to the kept list, also for one that was written to keep the comparison busy. With `--json` it prints JSON as well where a line of the kept list has a space at its end.
+- **A time in the fields of an event** may have space round it, as in an argument and for `time.parse`. It stayed a text, and the condition of the rule failed.
+- **`Value::from_json`** holds the names of members to the limit of a text, as its documentation says.
+- **`cotl check --pack`** says of a pack with a `program` what `cotl effects` lists for an action without `effect`: `starts` where the host starts that program.
+- **The playground** knows what each action of its place `cotty` does, and lists none of them with `effect unknown`.
+
 ## 0.1.0-alpha.61
 
 27 December 2026.

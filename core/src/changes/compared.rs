@@ -34,7 +34,7 @@ impl<K: Eq + Hash> Numbered<K> {
 }
 
 /// A text of one of the lists, by its number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Word(u32);
 
 /// The numbers of the texts. Both lists have theirs from one of these.
@@ -249,7 +249,8 @@ pub enum Part {
         since: Since,
         /// Its number.
         at: usize,
-        /// Of a use with other answers the ways by which such an answer comes to it.
+        /// Of a use with other answers the ways by which such an answer comes to it, each
+        /// once and in the order of their numbers: a use may have thousands.
         others: Vec<Word>,
     },
     /// What makes an action or a rule fail.
@@ -279,6 +280,9 @@ struct Compared<'a> {
     pair: HashMap<usize, usize>,
     /// The class of the place at which a use of either list stands.
     places: [HashMap<Word, Class>; 2],
+    /// Of each action and rule of either list the numbers of its objects among those that
+    /// say what makes one fail.
+    fails: [HashMap<Word, Vec<usize>>; 2],
 }
 
 /// What is put into classes: the uses of the kept list, those of the list as it is now, and
@@ -383,11 +387,19 @@ impl<'a> Compared<'a> {
             let of_place = |(stands, place): (Word, Thing)| (stands, classes[place.at()]);
             places.into_iter().map(of_place).collect()
         });
+        let fails = lists.map(|list| {
+            let mut of_within: HashMap<Word, Vec<usize>> = HashMap::default();
+            for (nth, fails) in list.fails.iter().enumerate() {
+                of_within.entry(fails.within).or_default().push(nth);
+            }
+            of_within
+        });
         Self {
             lists,
             since,
             pair,
             places,
+            fails,
         }
     }
 
@@ -435,7 +447,10 @@ impl<'a> Compared<'a> {
             }
         }
         let others = counts.into_iter().filter(|(_, count)| *count != 0);
-        others.map(|((way, _), _)| way).collect()
+        let mut ways: Vec<Word> = others.map(|((way, _), _)| way).collect();
+        crate::order::all(&mut ways);
+        ways.dedup();
+        ways
     }
 
     /// The sources that only one of the lists has of what makes the actions and the rules
@@ -449,12 +464,11 @@ impl<'a> Compared<'a> {
         printed: &[HashSet<Word>; 2],
     ) -> Vec<(usize, usize)> {
         let all = |side: usize| {
-            let of = self.lists[side].fails.iter().enumerate();
-            of.filter(move |(_, fails)| fails.within == within)
-                .flat_map(|(nth, fails)| {
-                    let sources = fails.sources.iter().enumerate();
-                    sources.map(move |(at, of)| ((nth, at), of))
-                })
+            let of_within = self.fails[side].get(&within).into_iter().flatten();
+            of_within.flat_map(move |&nth| {
+                let sources = self.lists[side].fails[nth].sources.iter().enumerate();
+                sources.map(move |(at, of)| ((nth, at), of))
+            })
         };
         let mut others: HashMap<Source, usize> = HashMap::default();
         for (_, of) in all(1 - side) {

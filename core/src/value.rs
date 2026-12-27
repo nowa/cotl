@@ -306,7 +306,7 @@ impl Value {
                 work.make_list(fields.len())?;
                 let mut record = Record::default();
                 for (name, value) in fields {
-                    work.through_text(name.len())?;
+                    work.make_text(name.len())?;
                     record.set(Text::new(name.as_str()), Self::of_json(value, work)?);
                 }
                 Self::Record(record)

@@ -20,7 +20,8 @@ impl Pack {
     /// The names of its actions for which it has no `effect`, in the order in which they
     /// are written: for the author of the pack. What a use of one does is not known, and a
     /// list of what a file may do says so. An action that does nothing outside the file has
-    /// `"effect": []`.
+    /// `"effect": []`. Where the host starts the [`Pack::program`], the list has `starts` for
+    /// each of its actions, with or without an `effect`.
     #[must_use]
     pub fn without_effect(&self) -> Vec<&str> {
         let unsaid = self.actions.iter().filter(|of| !of.effect.is_said);

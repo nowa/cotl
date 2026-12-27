@@ -258,3 +258,16 @@ fn what_differs_stands_in_the_order_of_the_later_file() {
         ["- put in w", "+ put in n", "- put in x", "+ put in z",]
     );
 }
+
+#[test]
+fn what_makes_each_of_the_rules_of_one_head_fail_is_compared() {
+    let first = "on tick {\n  put 1 more=setting(\"a\")\n}\n";
+    let (with, without) = (
+        "on tick {\n  put 2\n  say 3\n}\n",
+        "on tick {\n  put 2\n}\n",
+    );
+    let (with, without) = (format!("{first}{with}"), format!("{first}{without}"));
+    let more = "fails on tick by the answer of say (line 6)";
+    assert_eq!(since(&with, &without), (vec![format!("- {more}")], 3));
+    assert_eq!(since(&without, &with), (vec![format!("+ {more}")], 3));
+}

@@ -127,11 +127,14 @@ pub fn changes<'a>(before: &'a [Listed], now: &'a [Listed]) -> Changes<'a> {
         match part {
             Part::Use { since, at, others } => {
                 let listed = side(since).uses[at];
-                let ways = ways(listed).filter(|of| others.contains(&of.way(&mut words)));
+                let is_other = |of: &OtherSources<'_>| {
+                    let way = of.way(&mut words);
+                    others.binary_search(&way).is_ok()
+                };
                 changes.uses.push(ChangedUse {
                     since,
                     listed,
-                    others: ways.collect(),
+                    others: ways(listed).filter(is_other).collect(),
                 });
             }
             Part::Fails { since, at, sources } => {
