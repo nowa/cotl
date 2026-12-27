@@ -1312,12 +1312,31 @@ pub(crate) struct Looked {
 impl Looked {
     /// Counts the bytes that were looked at since the last count: the units of the
     /// text, times the size of the pattern.
+    ///
+    /// Where the units end among them, each block of the text is counted by itself. So a
+    /// match that passes the limit has counted the same, however much of the text was
+    /// looked at in one go: the automaton takes more at once than the ways do, and which
+    /// of the two looks is a matter of what the pattern was asked before.
     fn count(&mut self, bytes: usize, size: u64, work: &mut Work) -> Fallible<()> {
         self.bytes += bytes as u64;
         let blocks = self.bytes.div_ceil(64);
         if blocks > self.counted {
-            work.count((blocks - self.counted).saturating_mul(size))?;
+            let units = (blocks - self.counted).saturating_mul(size);
+            if !work.is_free_for(units) {
+                return self.count_each(blocks, size, work);
+            }
+            work.count(units)?;
             self.counted = blocks;
+        }
+        Ok(())
+    }
+
+    /// Counts up to a block, one block after another.
+    #[cold]
+    fn count_each(&mut self, blocks: u64, size: u64, work: &mut Work) -> Fallible<()> {
+        while self.counted < blocks {
+            work.count(size)?;
+            self.counted += 1;
         }
         Ok(())
     }
@@ -2327,6 +2346,54 @@ mod tests {
                 Some(1),
             ] {
                 assert_eq!(units(false, most), units(true, most), "{most:?}");
+            }
+        }
+    }
+
+    /// The two look at a text in steps of their own: the automaton goes through a block of
+    /// it at once, and steps over what no match begins in.
+    #[test]
+    fn a_limit_is_passed_at_the_same_count_by_both_ways() {
+        let x = |count: usize| "x".repeat(count);
+        let wide = |count: usize| "\u{6587}".repeat(count);
+        let rows = [
+            // What a match begins with stands at the end of a block.
+            ("ab", x(127) + "ac" + &x(200)),
+            ("ab", x(63) + "ab" + &x(200)),
+            ("ab", x(300)),
+            // Nothing can match from a place on, inside a block and at its end.
+            ("^[ax]{3}b", x(300)),
+            ("^[ax]{70}b", x(300)),
+            ("^[ax]{63}b", x(300)),
+            ("^[ax]{64}b", x(300)),
+            // A character lies in two blocks.
+            ("a\u{6587}+b", "a".to_owned() + &wide(90)),
+            ("^\u{6587}{21}b", wide(90)),
+            ("^\u{6587}{22}b", wide(90)),
+            ("\u{6587}{30}b", x(62) + &wide(90) + "b"),
+        ];
+        for (of, text) in rows {
+            let units = |by_ways: bool, most: u64| {
+                let pattern = pattern(of);
+                // The automaton is made at the first use.
+                pattern.kept.until.set(Some(0));
+                let mut work = Work::new(Some(most), Limits::default());
+                let found = if by_ways {
+                    let mut looked = Looked::default();
+                    Machine::new(&pattern)
+                        .search(&text, 0, false, true, &mut looked, &mut work)
+                        .map(|found| found.is_some())
+                } else {
+                    let found = pattern.found(&text, &mut work);
+                    assert!(pattern.kept.automaton.borrow().is_some(), "{of}");
+                    found
+                };
+                (found.map_err(|failure| failure.code), work.units())
+            };
+            let (found, all) = units(true, u64::MAX);
+            assert!(found.is_ok(), "{of}");
+            for most in 0..=all {
+                assert_eq!(units(false, most), units(true, most), "{of}: {most}");
             }
         }
     }

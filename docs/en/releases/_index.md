@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.73
+
+27 December 2026.
+
+### Mended
+
+- **A condition that fails inside a function names the step that failed.** Since alpha.67 `on … when is_new(event)` named the line of the condition where a step of `is_new` failed, and a program that has the language built in ended there in a build that checks itself.
+- **A match that passes the units of its place counts the same each time.** Since alpha.68 a pattern that was asked before could count a few units more past the limit than one that was not. What a limit refuses is as before.
+
 ## 0.1.0-alpha.72
 
 27 December 2026.
