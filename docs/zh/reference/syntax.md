@@ -115,9 +115,13 @@ pattern   = "re" text
 | `x = 1` | `let x = 1`、`set x = 1` | `syntax` | 否 |
 | `c ? a : b` | `if c then a else b` | `syntax` | 否 |
 | `xs.len()` | `len(xs)` | `no_function` | 否 |
+| `length(xs)`、`str(x)`、`parseInt(t)`、`JSON.parse(t)` | `len(xs)`、`text(x)`、`int(t)`、`json.parse(t)` | `no_function` | 能 |
+| `t.startsWith("a")`、`contains(xs, x)` | `t starts "a"`、`x in xs` | `no_function` | 否 |
+| `xs.map(x => x + 1)`、`xs.filter(x => x > 1)` | `[x + 1 for x in xs]`、`[x for x in xs where x > 1]` | `no_function` | 否 |
+| `xs.push(x)` | `xs + [x]`、`set xs += [x]` | `no_function`、`no_action` | 否 |
 | `"n: " + 1` | `f"n: {1}"` | `bad_kind` | 否 |
 | `a & b`、`a << 2` | `bit.and(a, b)`、`bit.left(a, 2)` | `syntax` | 否 |
-| `0X1F` | `0x1F` | `syntax` | 是 |
+| `0X1F` | `0x1F` | `syntax` | 能 |
 | `wait 5` | `wait 5s` | `bad_kind` | 否 |
 | `try { }` | `else { }`、`defer { }` | `syntax` | 否 |
 | `throw "x"`、`raise "x"` | `fail "x"` | `syntax` | 否 |

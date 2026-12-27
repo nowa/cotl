@@ -5,6 +5,7 @@ use super::only::Of;
 use super::values::Stands;
 use super::{Called, Finder, Local, PUT_OFF, Unit};
 use crate::about::{About, Spot};
+use crate::elsewhere::step_that_adds;
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
 use crate::parse::other_language;
@@ -529,6 +530,11 @@ impl<'a> Finder<'a> {
         if let Some((kind, hint)) = gives_a_value {
             let message =
                 format!("`{text}` is {kind}: it gives a value, and a step uses an action");
+            self.report(Found::error(Code::NoAction, at, message).hint(hint));
+            return;
+        }
+        if let Some(hint) = step_that_adds(text) {
+            let message = format!("no action is named `{text}`");
             self.report(Found::error(Code::NoAction, at, message).hint(hint));
             return;
         }

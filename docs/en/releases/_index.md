@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.61
+
+27 December 2026.
+
+### New in the tool
+
+- **The names that other languages have for functions.** `length(xs)`, `str(x)`, `parseInt(t, 16)`, `JSON.stringify(x)` and their like are mended by `cotl check --fix`. For `t.startsWith("a")`, `contains(xs, x)`, `xs.map(x => x + 1)` and `xs.push(x)` the finding writes the form of cotl with the names of the text: `t starts "a"`, `x in xs`, `[x + 1 for x in xs]`, `xs + [x]`. A list that is asked for its `length` as the text runs names `len(x)`.
+
 ## 0.1.0-alpha.60
 
 27 December 2026.

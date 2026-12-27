@@ -4,6 +4,7 @@ use super::arguments::{Slot, Taker, Written, kind, signature};
 use super::only::Of;
 use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::about::{About, Spot};
+use crate::elsewhere::{Here, here};
 use crate::finding::{Code, Found};
 use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, function_named};
 use crate::host::{Mounted, nearest, nearest_within};
@@ -716,8 +717,7 @@ impl<'a> Finder<'a> {
                 self.answered(answer, name, &text, arguments);
             }
             Called::Nothing => {
-                self.unchecked(arguments);
-                self.no_function(name, &text, span);
+                self.no_function(name, &text, arguments, span);
             }
         }
     }
@@ -888,10 +888,9 @@ impl<'a> Finder<'a> {
             self.in_order(&name.text(), &callee, arguments, span);
             return;
         }
-        self.unchecked(arguments);
         // `folder.split("/")`, where a name of the steps is that of a used file as well.
         if self.local(file).is_some() && function_named(&given).is_some() {
-            self.no_function(name, &name.text(), span);
+            self.no_function(name, &name.text(), arguments, span);
             return;
         }
         let found = if given.starts_with('_') {
@@ -927,11 +926,18 @@ impl<'a> Finder<'a> {
 
     /// The names in arguments whose parameters are not known here.
     pub(super) fn unchecked(&mut self, arguments: &'a [Argument]) {
+        self.unchecked_of(arguments, false);
+    }
+
+    /// The same, where a function among them is what other languages give there.
+    fn unchecked_of(&mut self, arguments: &'a [Argument], takes_function: bool) {
         for argument in arguments {
             match &argument.value {
                 Given::Value(value) => self.value(value),
                 Given::Function { name, value } => {
-                    self.function_given(name.span.to(value.span), None);
+                    if !takes_function {
+                        self.function_given(name.span.to(value.span), None);
+                    }
                     self.open_with(name, Local::Element);
                     self.value(value);
                     self.close();
@@ -955,8 +961,13 @@ impl<'a> Finder<'a> {
     }
 
     /// A name with brackets that is no function.
-    fn no_function(&mut self, name: &'a Name, text: &str, span: Span) {
+    fn no_function(&mut self, name: &'a Name, text: &str, arguments: &'a [Argument], span: Span) {
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        let elsewhere = self.known_elsewhere(&words, text);
+        let takes_function = elsewhere
+            .as_ref()
+            .is_some_and(|(here, _)| here.takes_function());
+        self.unchecked_of(arguments, takes_function);
         // A function after a value and a dot: `folder.split("/")`. The name of a function
         // has few words, so only the last ones can be one.
         let from = words.len().saturating_sub(LONGEST_NAME).max(1);
@@ -1031,6 +1042,24 @@ impl<'a> Finder<'a> {
             self.report(Found::error(Code::NoFunction, name.span(), message).hint(hint));
             return;
         }
+        if let Some((here, before)) = elsewhere {
+            let found = |message| Found::error(Code::NoFunction, name.span(), message);
+            self.report(match (here, before) {
+                (Here::Function(ours, _), None) => {
+                    let found = found(format!("`{text}` is written `{ours}`"));
+                    match here.renamed(arguments) {
+                        Some(ours) => found.fix(ours),
+                        None => found.hint(here.hint(self.source, None, arguments)),
+                    }
+                }
+                (_, before) => found(format!("no function is named `{text}`")).hint(here.hint(
+                    self.source,
+                    before.as_deref(),
+                    arguments,
+                )),
+            });
+            return;
+        }
         let of_language = FUNCTIONS.iter().map(|function| function.name);
         let of_file = self.functions.keys().copied();
         let asked = host.facts().filter(|fact| fact.params.is_some());
@@ -1040,6 +1069,23 @@ impl<'a> Finder<'a> {
         let near = nearest_within(text, known, &mut self.near);
         let message = format!("no function is named `{text}`");
         self.report(Found::error(Code::NoFunction, name.span(), message).nearest(near));
+    }
+}
+
+impl<'a> Finder<'a> {
+    /// What a function of another language is here, and the value that it stands after:
+    /// `startsWith(t, p)`, and `t.startsWith(p)` where `t` is a name that is there.
+    fn known_elsewhere(&self, words: &[&str], text: &str) -> Option<(Here, Option<String>)> {
+        if let Some(here) = here(text) {
+            return Some((here, None));
+        }
+        let (last, before) = words.split_last()?;
+        if before.is_empty()
+            || matches!(self.lookup(before), Lookup::Nothing | Lookup::NotMounted(_))
+        {
+            return None;
+        }
+        Some((here(last)?, Some(before.join("."))))
     }
 }
 

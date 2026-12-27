@@ -115,6 +115,10 @@ These forms of other languages are errors when the file is read. The message nam
 | `x = 1` | `let x = 1`, `set x = 1` | `syntax` | no |
 | `c ? a : b` | `if c then a else b` | `syntax` | no |
 | `xs.len()` | `len(xs)` | `no_function` | no |
+| `length(xs)`, `str(x)`, `parseInt(t)`, `JSON.parse(t)` | `len(xs)`, `text(x)`, `int(t)`, `json.parse(t)` | `no_function` | yes |
+| `t.startsWith("a")`, `contains(xs, x)` | `t starts "a"`, `x in xs` | `no_function` | no |
+| `xs.map(x => x + 1)`, `xs.filter(x => x > 1)` | `[x + 1 for x in xs]`, `[x for x in xs where x > 1]` | `no_function` | no |
+| `xs.push(x)` | `xs + [x]`, `set xs += [x]` | `no_function`, `no_action` | no |
 | `"n: " + 1` | `f"n: {1}"` | `bad_kind` | no |
 | `a & b`, `a << 2` | `bit.and(a, b)`, `bit.left(a, 2)` | `syntax` | no |
 | `0X1F` | `0x1F` | `syntax` | yes |

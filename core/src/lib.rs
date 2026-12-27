@@ -10,6 +10,7 @@ mod changes;
 mod check;
 mod describe;
 mod effects;
+mod elsewhere;
 mod engine;
 mod examples;
 mod failure;
