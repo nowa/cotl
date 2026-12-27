@@ -1,6 +1,7 @@
 //! Each function with what it is given and what it gives, written as JSON.
 
 use super::*;
+use crate::failure::{Failure, FailureCode};
 use crate::json::Json;
 use crate::pack::Limits;
 use crate::time::Ahead;
@@ -3928,4 +3929,124 @@ fn toml_is_bounded_and_counts() {
         given.unwrap_err().message,
         "the work passed the limit of 100000 units"
     );
+}
+
+/// What `json.parse` gives, and what it counts, within some limits.
+fn parsed(text: &str, units: Option<u64>, limits: Limits) -> (Fallible<Value>, u64) {
+    let mut work = Work::new(units, limits);
+    let value = super::read_json(text, "", &mut work);
+    (value, work.units())
+}
+
+/// The same by way of a tree, as every text was read before there was a shorter way.
+fn parsed_by_tree(text: &str, units: Option<u64>, limits: Limits) -> (Fallible<Value>, u64) {
+    let mut work = Work::new(units, limits);
+    let value = work.through_text(text.len()).and_then(|()| {
+        let tree = Json::read(text).map_err(|error| {
+            Failure::by_language(
+                FailureCode::BadInput,
+                format!("the text is no JSON: {error}"),
+            )
+        })?;
+        Value::of_json(&tree, &mut work)
+    });
+    (value, work.units())
+}
+
+#[test]
+fn a_text_of_json_is_read_as_its_tree_is() {
+    let many = |count: usize, twice: &str| {
+        let members: Vec<String> = (0..count).map(|at| format!("\"n{at}\": {at}")).collect();
+        format!("{{{}{twice}}}", members.join(", "))
+    };
+    let deep = |levels: usize| "[".repeat(levels) + &"]".repeat(levels);
+    let long = "x".repeat(200);
+    let texts = [
+        "null".to_owned(),
+        " [1, -2.5e3, true, false, null, \"\", \"a\\n\\u00e9\\ud83d\\ude00b\", 9223372036854775808] ".to_owned(),
+        r#"[{"a": 1, "b": "x"}, {"a": 2, "b": "y"}, {"b": 1, "a": 2}, {"a": {"a": 1}}, {}]"#.to_owned(),
+        r#"[{"a": 1, "b": "x"}, {"a": 2}, {}, {"a": 3, "b": 4, "c": 5}, {"a": 6, "b": 7}]"#.to_owned(),
+        r#"{"a\u0062": 1, "ab": 2}"#.to_owned(),
+        r#"{"a": 1, "b": {"a": 1}, "a": 3}"#.to_owned(),
+        many(8, ""),
+        many(9, ""),
+        many(100, ""),
+        many(100, ", \"n7\": 1"),
+        many(9, ", \"n8\": 1"),
+        deep(64),
+        deep(65),
+        format!("[\"{long}\", [1, 2, 3, 4, 5], \"{long}\"]"),
+        format!("{{\"{long}\": [1, 2, 3, 4, 5]}}"),
+        // Past the limits, and no JSON: the text is no JSON, wherever it stops being it.
+        format!("[\"{long}\", [1, 2, 3, 4, 5], \"{long}\"] x"),
+        format!("[[1, 2, 3, 4, 5], \"{long}\", tru]"),
+        "[1, 2".to_owned(),
+        "[1 2]".to_owned(),
+        "{\"a\" 1}".to_owned(),
+        "{a: 1}".to_owned(),
+        "\"a\nb\"".to_owned(),
+        "\"a\\x\"".to_owned(),
+        "\"\\ud83d\"".to_owned(),
+        "1e999".to_owned(),
+        "01".to_owned(),
+        String::new(),
+    ];
+    let narrow = [
+        Limits::default(),
+        Limits {
+            text: 100,
+            ..Limits::default()
+        },
+        Limits {
+            list: 4,
+            ..Limits::default()
+        },
+        Limits {
+            text: 100,
+            list: 4,
+            ..Limits::default()
+        },
+    ];
+    let mut failed = 0;
+    for text in &texts {
+        for limits in narrow {
+            let free = parsed_by_tree(text, None, limits).1;
+            for units in [None, Some(free), free.checked_sub(1), Some(free / 2)] {
+                let (one, counted) = parsed(text, units, limits);
+                let (other, by_tree) = parsed_by_tree(text, units, limits);
+                match (&one, &other) {
+                    (Ok(one), Ok(other)) => assert!(crate::check::same(one, other), "{text}"),
+                    (Err(one), Err(other)) => {
+                        failed += 1;
+                        assert!(
+                            crate::check::same_failure(one, other),
+                            "{text}: {one:?} {other:?}"
+                        );
+                    }
+                    _ => panic!("{text}: {one:?} and {other:?}"),
+                }
+                assert_eq!(counted, by_tree, "{text} with {units:?}");
+            }
+        }
+    }
+    assert!(failed > 100, "{failed}");
+}
+
+#[test]
+fn the_objects_of_a_list_hold_the_texts_of_their_names_together() {
+    let (value, _) = parsed(
+        r#"[{"name": 1, "size": 2}, {"name": 3, "size": 4}, {"size": 5}]"#,
+        None,
+        Limits::default(),
+    );
+    let Ok(Value::List(list)) = value else {
+        panic!("a list");
+    };
+    let name = |record: usize, at: usize| match &list.as_slice()[record] {
+        Value::Record(record) => record.field(at).expect("a field").0.as_str().as_ptr(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(name(0, 0), name(1, 0));
+    assert_eq!(name(0, 1), name(1, 1));
+    assert_ne!(name(2, 0), name(1, 1));
 }

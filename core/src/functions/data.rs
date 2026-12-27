@@ -5,7 +5,7 @@ use crate::tables::HashMap;
 
 use super::given::Given;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
-use crate::json::{Json, write_text};
+use crate::json::{Json, JsonError, read_value, write_text};
 use crate::ops;
 use crate::pack::Limits;
 use crate::time::{self, Ahead, Zone};
@@ -18,12 +18,37 @@ pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
 /// Reads a text as JSON. `of` stands before the message where it is none.
 pub(crate) fn read_json(text: &str, of: &str, work: &mut Work) -> Fallible<Value> {
     work.through_text(text.len())?;
-    match Json::read(text) {
-        Ok(json) => Value::of_json(&json, work),
-        Err(error) => Err(Failure::by_language(
+    let no_json = |error: JsonError| {
+        Failure::by_language(
             FailureCode::BadInput,
             format!("{of}the text is no JSON: {error}"),
-        )),
+        )
+    };
+    if let Some((value, units)) = read_value(text, work.limits()).map_err(no_json)?
+        && work.has_room(units)
+    {
+        if cfg!(debug_assertions) {
+            same_by_tree(text, &value, units);
+        }
+        return work.count(units).map(|()| value);
+    }
+    // Something is past a limit: which of all that is comes first is told in the order in
+    // which the values are made from a tree.
+    Value::of_json(&Json::read(text).map_err(no_json)?, work)
+}
+
+/// Holds a value that was read straight from a text, and what it counts, against the one
+/// that is made from a tree.
+fn same_by_tree(text: &str, value: &Value, units: u64) {
+    let mut work = Work::new(None, Limits::default());
+    let tree = Json::read(text).expect("it was read as JSON");
+    // The limits of the place may be wider than the ones that a place has without its word.
+    if let Ok(by_tree) = Value::of_json(&tree, &mut work) {
+        assert!(
+            crate::check::same(value, &by_tree) && units == work.units(),
+            "a value and its tree differ on {text:?}: {units} units and {}",
+            work.units()
+        );
     }
 }
 
