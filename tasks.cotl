@@ -6,7 +6,11 @@ let repo_scripts = [
   "tasks.cotl",
   "tools/verify.cotl",
   "editors/queries.cotl",
-  "editors/zed/dev.cotl"
+  "editors/zed/dev.cotl",
+  "bench/bench.cotl",
+  "bench/src/programs.cotl",
+  "bench/start/empty.cotl",
+  "bench/start/ten.cotl"
 ]
 
 # Builds the optimized release `cotl` CLI binary.
@@ -73,6 +77,12 @@ action verify() {
   wasm
   site
   _cotl ["run", "tools/verify.cotl"]
+}
+
+# Counts what the language takes and holds it against bench/baseline.json (needs Valgrind).
+action bench() {
+  _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench"]
+  _cotl ["run", "bench/bench.cotl", "check", path.join([script.dir, "target", "release"])]
 }
 
 # Installs the `cotl` CLI binary into ~/.cargo/bin.

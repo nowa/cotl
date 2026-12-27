@@ -1,0 +1,119 @@
+-- The programs of src/programs.cotl in Lua, each written as its cotl is. Lua has no
+-- patterns with a choice, no JSON and no times of its own, so those are left out.
+--
+--     reference.lua DATA TIMINGS      the least of so many timings, in nanoseconds a thing
+--
+-- DATA is a file that returns what `cotl-bench data` prints, as a table.
+local given = dofile(arg[1])
+local timings = tonumber(arg[2])
+local of = {}
+
+function of.cond(folder, job, mode)
+  local vim = false
+  for _, word in ipairs(job) do
+    if word == "vim" then vim = true break end
+  end
+  return folder:sub(1, 5) == "/srv/" and not vim and mode == "normal"
+end
+
+function of.sum_of(n)
+  local s, i = 0, 0
+  while i < n do
+    s = s + i
+    i = i + 1
+  end
+  return s
+end
+
+local function fib(n)
+  if n < 2 then return n end
+  return fib(n - 1) + fib(n - 2)
+end
+of.fib = fib
+
+function of.words(items)
+  local counts, n = {}, 0
+  for _, w in ipairs(items) do
+    if not counts[w] then n = n + 1 end
+    counts[w] = (counts[w] or 0) + 1
+  end
+  return n
+end
+
+function of.append(items)
+  local out = {}
+  for _, w in ipairs(items) do out[#out + 1] = w end
+  return #out
+end
+
+-- A text that grows by `..` is copied at each step: a table is how Lua joins many.
+function of.join_of(items)
+  local out = {}
+  for _, w in ipairs(items) do out[#out + 1] = w end
+  return table.concat(out):sub(1, 1) == "w"
+end
+
+function of.fields(log)
+  local n = 0
+  for _, line in ipairs(log) do
+    local f = {}
+    for word in line:gmatch("[^ ]+") do f[#f + 1] = word end
+    if f[8] == "500" then n = n + 1 end
+  end
+  return n
+end
+
+function of.records(files)
+  local large = {}
+  for _, f in ipairs(files) do
+    if f.size > 2048 then
+      large[#large + 1] = { name = f.name, kb = f.size // 1024, kind = f.kind }
+    end
+  end
+  local groups, sums = {}, {}
+  for _, f in ipairs(large) do
+    local g = groups[f.kind]
+    if not g then
+      g = { kind = f.kind, kb = 0 }
+      groups[f.kind] = g
+      sums[#sums + 1] = g
+    end
+    g.kb = g.kb + f.kb
+  end
+  return #sums
+end
+
+function of.order(files)
+  local sorted = { table.unpack(files) }
+  table.sort(sorted, function(a, b) return a.size < b.size end)
+  return sorted[1].size
+end
+
+function of.texts(files)
+  local n = 0
+  for _, f in ipairs(files) do
+    n = n + #string.format("%s: %d KB of %s", f.name, f.size // 1024, f.kind:upper())
+  end
+  return n
+end
+
+local function least(name, things, rounds, ...)
+  local best = math.huge
+  for _ = 1, timings do
+    local clock = os.clock()
+    for _ = 1, rounds do of[name](...) end
+    best = math.min(best, os.clock() - clock)
+  end
+  print(string.format("%s %.3f", name, best * 1e9 / (rounds * things)))
+end
+
+least("cond", 1, 10000, given.folder, given.job, given.mode)
+least("sum_of", 100000, 4, 100000)
+least("fib", 21891, 10, 20)
+least("words", #given.items, 10, given.items)
+least("append", #given.items, 10, given.items)
+least("join_of", #given.items, 10, given.items)
+least("fields", #given.log, 10, given.log)
+least("records", #given.files, 10, given.files)
+least("order", #given.files, 10, given.files)
+least("texts", #given.files, 10, given.files)

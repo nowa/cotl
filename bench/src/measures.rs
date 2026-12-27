@@ -1,0 +1,335 @@
+//! The measures, and the hosts that they run in.
+
+use std::hint::black_box;
+use std::path::Path;
+use std::rc::Rc;
+
+use cotl_core::{
+    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Needs,
+    Pack, Place, Record, Reply, Time, UseError, Used, Value, laid_out, load,
+};
+use cotl_lsp::{Server, Tool};
+use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
+
+use crate::data::{self, COMMANDS, FILES, ITEMS, LINES};
+
+/// One round of a measure, made ready.
+pub(crate) type Round = Box<dyn FnMut()>;
+
+/// Something that is measured.
+pub(crate) struct Measure {
+    pub(crate) name: &'static str,
+    /// The rounds of one count: enough that the count is mostly theirs.
+    pub(crate) rounds: u32,
+    /// What one round does so many of: turns, elements, lines, events or edits.
+    pub(crate) things: u32,
+    pub(crate) ready: Box<dyn Fn() -> Round>,
+}
+
+/// The blocks of the file that is read, and the lines of one.
+const BLOCKS: u32 = 100;
+const LINES_OF_A_BLOCK: u32 = 18;
+const READ: u32 = BLOCKS * LINES_OF_A_BLOCK;
+
+pub(crate) fn measures() -> Vec<Measure> {
+    let mut all = Vec::new();
+    let mut add = |name, rounds, things, ready: Box<dyn Fn() -> Round>| {
+        all.push(Measure {
+            name,
+            rounds,
+            things,
+            ready,
+        });
+    };
+    // The `let`s of programs.cotl.
+    for (name, rounds, things) in [
+        ("cond", 10_000, 1),
+        ("sum_of", 4, 100_000),
+        ("fib", 10, 21_891),
+        ("words", 10, ITEMS),
+        ("append", 10, ITEMS),
+        ("join_of", 10, ITEMS),
+        ("fields", 10, LINES),
+        ("records", 10, FILES),
+        ("order", 10, FILES),
+        ("pattern", 10, LINES),
+        ("texts", 10, FILES),
+        ("json_read", 10, FILES),
+        ("json_write", 10, FILES),
+        ("shell_seen", 4, COMMANDS),
+        ("times", 10, FILES),
+    ] {
+        add(name, rounds, things, Box::new(move || a_program(name)));
+    }
+    add("action", 20, 1_000, Box::new(|| an_action(1_000)));
+    add(
+        "host",
+        20,
+        1,
+        Box::new(|| Box::new(|| drop(black_box(cotl_run::host())))),
+    );
+    add(
+        "load",
+        4,
+        READ,
+        Box::new(|| of_a_file(|text, host, _| drop(black_box(loaded(text, host))))),
+    );
+    add(
+        "format",
+        4,
+        READ,
+        Box::new(|| of_a_file(|text, _, _| drop(black_box(laid_out(text))))),
+    );
+    add(
+        "effects",
+        4,
+        READ,
+        Box::new(|| {
+            of_a_file(|_, host, file| {
+                black_box(file.listed(host, "grown.cotl").expect("a list"));
+            })
+        }),
+    );
+    add(
+        "examples",
+        100,
+        BLOCKS,
+        Box::new(|| {
+            of_a_file(|text, host, file| {
+                assert!(
+                    file.examples(text, host, &Ahead(0)).is_empty(),
+                    "each holds"
+                );
+            })
+        }),
+    );
+    for (name, rounds, rules) in [
+        ("rules_1", 1_000, 1),
+        ("rules_100", 200, 100),
+        ("rules_1000", 20, 1_000),
+    ] {
+        add(name, rounds, 1, Box::new(move || an_event(rules)));
+    }
+    add(
+        "rules_load",
+        4,
+        1_000,
+        Box::new(|| {
+            let text = data::rules(1_000);
+            Box::new(move || drop(black_box(rules_of(&text))))
+        }),
+    );
+    add("edit", 4, 1, Box::new(|| an_edit(false)));
+    add("complete", 4, 1, Box::new(|| an_edit(true)));
+    all
+}
+
+/// The host of a place, with the pack of what the programs and the rules read and do.
+fn desk(place: &str) -> Host {
+    let pack = Pack::from_json(include_str!("desk.json")).expect("the pack");
+    let place = Place::from_json(place).expect("the place");
+    Host::new(place, vec![pack]).expect("the host")
+}
+
+fn loaded(text: &str, host: &Host) -> Loaded {
+    load("bench.cotl", text, host, &mut NoFiles).unwrap_or_else(|found| panic!("{found:?}"))
+}
+
+struct NoFiles;
+
+impl Files for NoFiles {
+    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+        Err(UseError::new(format!("no file `{path}`")))
+    }
+}
+
+/// The facts of the pack.
+struct Desk(Vec<(&'static str, Value)>);
+
+impl Facts for Desk {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        let found = self.0.iter().find(|(of, _)| *of == name);
+        let none = || Failure::new(FailureCode::NotThere, format!("no fact `{name}`"));
+        found.map(|(_, value)| value.clone()).ok_or_else(none)
+    }
+}
+
+fn programs() -> Loaded {
+    loaded(
+        include_str!("programs.cotl"),
+        &desk(include_str!("programs.place.json")),
+    )
+}
+
+/// A `let` of programs.cotl, computed as a host computes it.
+fn a_program(name: &'static str) -> Round {
+    let (programs, mut desk) = (programs(), Desk(data::facts()));
+    Box::new(move || {
+        let computed = programs.compute(black_box(name), &mut desk, &Ahead(0));
+        black_box(computed.expect("the `let`").value.expect("a value"));
+    })
+}
+
+/// A run of an action that uses an action of the host in each of so many turns.
+fn an_action(turns: i64) -> Round {
+    let programs = programs();
+    Box::new(move || {
+        let mut args = Record::default();
+        args.set("n".into(), Value::Int(turns));
+        let mut run = programs.start("each", args).expect("the action");
+        let mut answer = None;
+        while let Needs::Call { id, .. } = run.go(answer.take(), &mut Desk(Vec::new()), &Ahead(0)) {
+            answer = Some((id, Reply::Gave(Value::None)));
+        }
+        assert_eq!(run.calls(), turns as u64, "each turn has a call");
+    })
+}
+
+/// Something that is done with a file of [`BLOCKS`] blocks at the place of `cotl run`.
+fn of_a_file(mut each: impl FnMut(&str, &Host, &Loaded) + 'static) -> Round {
+    let (text, host) = (data::grown(BLOCKS), cotl_run::host());
+    let file = loaded(&text, &host);
+    Box::new(move || each(&text, &host, &file))
+}
+
+/// The moment at which everything happens.
+fn now() -> Now {
+    Now {
+        passed: Duration(0),
+        wall: Time::at(0).expect("a moment"),
+    }
+}
+
+fn rules_of(text: &str) -> Rules {
+    let setup = Setup {
+        host: desk(include_str!("rules.place.json")),
+        zone: Rc::new(Ahead(0)),
+        look_every: None,
+        files: &mut NoFiles,
+        states: &mut |_| Ok(None),
+        stop: None,
+        worked_out: false,
+    };
+    let source = Source {
+        name: "rules.cotl",
+        text,
+    };
+    Rules::new(&[source], setup, now()).unwrap_or_else(|why| panic!("{why:?}"))
+}
+
+/// An event that sets one of so many rules off, up to the end of its run.
+fn an_event(rules: u32) -> Round {
+    let mut of = rules_of(&data::rules(rules));
+    let mut fields = Record::default();
+    fields.set("kind".into(), Value::text(format!("k{}", rules / 2)));
+    fields.set("name".into(), Value::text("someone"));
+    let mut desk = Desk(Vec::new());
+    Box::new(move || {
+        let came = Occurrence {
+            name: "came".to_owned(),
+            fields: fields.clone(),
+            ..Occurrence::default()
+        };
+        of.event(came, now()).expect("an event of the place");
+        let mut calls = 0;
+        while let Some(output) = of.next_output(&mut desk) {
+            if let Output::Call { number, .. } = output {
+                calls += 1;
+                of.call_ended(number, Ok(Value::None), now());
+            }
+        }
+        assert_eq!(calls, 1, "one rule is set off");
+    })
+}
+
+/// The tool of an editor that holds one document.
+struct Editor(Rc<Host>);
+
+impl Files for Editor {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
+        NoFiles.used(from, path)
+    }
+}
+
+impl Tool for Editor {
+    fn host(&mut self, _: Option<&Path>, _: &str) -> (Rc<Host>, Option<Box<Finding>>) {
+        (Rc::clone(&self.0), None)
+    }
+
+    fn known_as(&self, path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    fn entries(&mut self, _: &Path, _: usize) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+
+    fn text(&mut self, _: &Path, _: u64) -> Option<String> {
+        None
+    }
+}
+
+/// A key pressed in the middle of a file of [`BLOCKS`] blocks, up to the diagnostics, and
+/// with `complete` the names that are offered there after it.
+fn an_edit(complete: bool) -> Round {
+    const URI: &str = "file:///w/grown.cotl";
+    // The `let` of the block in the middle, and the end of its line.
+    const LINE: u32 = BLOCKS / 2 * LINES_OF_A_BLOCK + 7;
+    let mut server = Server::new(Editor(Rc::new(cotl_run::host())));
+    let mut say = move |body: &str| {
+        let mut said = server.take(body.as_bytes());
+        said.extend(server.settle());
+        said
+    };
+    say(r#"{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}"#);
+    say(r#"{"jsonrpc": "2.0", "method": "initialized", "params": {}}"#);
+    // The document is sent whole with each change of it, as the server asks an editor to.
+    let text = data::grown(BLOCKS);
+    let written = |text: &str| data::json(&Value::text(text));
+    let opened = say(&format!(
+        r#"{{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {{"textDocument": {{"uri": "{URI}", "languageId": "cotl", "version": 0, "text": {}}}}}}}"#,
+        written(&text)
+    ));
+    assert_eq!(opened.len(), 1, "the diagnostics of the document");
+    let line = text
+        .lines()
+        .nth(LINE as usize)
+        .expect("the line")
+        .to_owned();
+    assert!(line.starts_with("  let kind = "), "{line}");
+    let typed = [format!("{line}\n  p"), line.clone()].map(|typed| {
+        // The key is pressed, and taken back in the next round.
+        written(&text.replacen(&line, &typed, 1))
+    });
+    let mut version = 0;
+    Box::new(move || {
+        let text = &typed[version % 2];
+        version += 1;
+        let said = say(&format!(
+            r#"{{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {{"textDocument": {{"uri": "{URI}", "version": {version}}}, "contentChanges": [{{"text": {text}}}]}}}}"#
+        ));
+        assert_eq!(said.len(), 1, "the diagnostics of the change");
+        if complete {
+            let said = say(&format!(
+                r#"{{"jsonrpc": "2.0", "id": 1, "method": "textDocument/completion", "params": {{"textDocument": {{"uri": "{URI}"}}, "position": {{"line": {}, "character": 3}}}}}}"#,
+                LINE + 1
+            ));
+            assert!(
+                said[0].contains(r#""label": "proc""#),
+                "the names that are offered"
+            );
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn each_measure_does_two_rounds() {
+        for of in super::measures() {
+            let mut round = (of.ready)();
+            round();
+            round();
+        }
+    }
+}

@@ -1,0 +1,13 @@
+# Ten steps that each start a program and wait for it.
+action main() {
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+  proc.run ["/usr/bin/true"]
+}

@@ -1,0 +1,113 @@
+# The programs whose speed is held. The first seven are those that the engine was made
+# beside CPython and Lua with, the others are the everyday work of a script. reference.py
+# and reference.lua write each of them in the same way.
+
+place "programs.place.json" pack "desk.json"
+
+fn total(n: int) {
+  let s = 0
+  let i = 0
+  while i < n {
+    set s += i
+    set i += 1
+  }
+  return s
+}
+
+fn fibonacci(n: int) = if n < 2 then n else fibonacci(n - 1) + fibonacci(n - 2)
+
+fn counted(list: list) {
+  let counts = {}
+  for w in list {
+    set counts[w] = (counts[w] ?? 0) + 1
+  }
+  return len(counts)
+}
+
+fn appended(list: list) {
+  let out = []
+  for w in list {
+    set out += [w]
+  }
+  return len(out)
+}
+
+fn joined(list: list) {
+  let out = ""
+  for w in list {
+    set out += w
+  }
+  return out starts "w"
+}
+
+fn with_500(list: list) {
+  let n = 0
+  for line in list {
+    let f = split(line, " ")
+    if f[7] == "500" {
+      set n += 1
+    }
+  }
+  return n
+}
+
+fn largest(list: list) {
+  let large = [{name: f.name, kb: floor(f.size / 1024), kind: f.kind} for f in list where f.size > 2048]
+  let sums = [{kind: g.key, kb: sum([f.kb for f in g.items])} for g in group(large, by="kind")]
+  return len(sums)
+}
+
+fn seen_in_order(list: list) = sort(list, by=f => f.size)[0].size
+
+fn slow_answers(list: list) = len([l for l in list where l matches re"/p/\d+7 HTTP/1\.1\" 5\d\d "])
+
+fn told(list: list) {
+  let n = 0
+  for f in list {
+    let line = f"{f.name}: {floor(f.size / 1024)} KB of {upper(f.kind)}"
+    set n += len(line)
+  }
+  return n
+}
+
+fn dangerous(list: list) {
+  let n = 0
+  for line in list {
+    for c in shell.seen(line) {
+      if c.program == "git" and "push" in c.words and shell.flag(c, "force", "f") {
+        set n += 1
+      }
+    }
+  }
+  return n
+}
+
+fn late(list: list) {
+  let first = time.parse("2026-05-01T08:00:00Z")
+  return len([t for t in list where time.parse(t) - first > 12h])
+}
+
+let cond = folder starts "/srv/" and "vim" not in job and mode == "normal"
+let sum_of = total(100000)
+let fib = fibonacci(20)
+let words = counted(items)
+let append = appended(items)
+let join_of = joined(items)
+let fields = with_500(log)
+let records = largest(files)
+let order = seen_in_order(files)
+let pattern = slow_answers(log)
+let texts = told(files)
+let json_read = len(json.parse(written))
+let json_write = len(json.text(files))
+let shell_seen = dangerous(commands)
+let times = late(dates)
+
+action each(n: int) {
+  let s = 0
+  for i in range(n) {
+    tick n=i
+    set s += i
+  }
+  return s
+}
