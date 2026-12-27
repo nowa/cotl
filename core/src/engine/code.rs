@@ -21,6 +21,8 @@ pub(crate) const NOTHING: u32 = u32::MAX;
 pub(crate) const ENDS_B: u8 = 2;
 pub(crate) const ENDS_C: u8 = 4;
 pub(crate) const ENDS_D: u8 = 8;
+/// The next instruction jumps by the plain number that this one gives.
+pub(crate) const JUMPS: u8 = 16;
 
 /// What an instruction does. Its parts are `a`, `b`, `c` and `d`; `i` stands for a
 /// place of the file of plain numbers, `v` for a value, which lies in a place of the
@@ -47,6 +49,12 @@ pub(crate) enum Op {
     /// `i[a] = i[b] + c`, with `c` a written number.
     IntAddI,
     IntSubI,
+    /// `i[a] += c`, a written number, and → `d` where `i[a] < i[b]`, or on past the next
+    /// instruction where not: that is the comparison, which is done alone where the units
+    /// are past the limit.
+    StepLess,
+    /// The same with `b` a written number.
+    StepLessI,
     /// `i[a] = -i[b]`
     IntNeg,
     /// `i[a]` is whether `i[b] < i[c]`, and so on.
@@ -139,6 +147,7 @@ pub(crate) enum Op {
     /// The record `v[a]` gets the field `v[b]` with the value `v[c]`.
     RecordSet,
     /// `v[a]` is a text without characters.
+    /// It has room for `d` bytes.
     TextNew,
     /// The text `v[b]` is put at the end of the text `v[a]`.
     TextPut,
@@ -449,7 +458,8 @@ pub(crate) struct Program {
     /// The units of each file.
     pub(crate) of: Vec<Of>,
     pub(crate) params: Vec<ParamAt>,
-    pub(crate) facts: Vec<Entry>,
+    /// The names of the facts that the files ask.
+    pub(crate) facts: Vec<Box<str>>,
     pub(crate) patterns: Vec<Entry>,
     pub(crate) stars: Vec<Entry>,
     /// Where each use of a field by a written name found it last.

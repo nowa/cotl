@@ -15,7 +15,7 @@ mod steps;
 use crate::tables::HashMap;
 
 use super::code::{
-    ENDS_B, ENDS_C, ENDS_D, Entry, Ins, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
+    ENDS_B, ENDS_C, ENDS_D, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -164,6 +164,8 @@ struct Maker<'a> {
     labels: Vec<u32>,
     /// The instructions whose part `d` is a label.
     jumps: Vec<usize>,
+    /// Whether a label stands at the next instruction.
+    at_label: bool,
     loops: Vec<Loop>,
 }
 
@@ -263,6 +265,7 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         running: 0,
         labels: Vec::new(),
         jumps: Vec::new(),
+        at_label: false,
         loops: Vec::new(),
     };
     for (at, form) in forms.iter().enumerate() {
@@ -450,9 +453,11 @@ impl<'a> Maker<'a> {
             self.emit(Ins::new(Op::Count));
         }
         self.labels[label as usize] = self.program.code.len() as u32;
+        self.at_label = true;
     }
 
     fn emit(&mut self, mut ins: Ins) -> usize {
+        self.at_label = false;
         self.running += std::mem::take(&mut self.owe);
         while self.running > MOST_OWED {
             let mut count = Ins::new(Op::Count);
@@ -472,11 +477,60 @@ impl<'a> Maker<'a> {
         self.program.code.len() - 1
     }
 
+    /// As [`Self::here`] for a label that everything that jumps to it stands before: where
+    /// nothing does, there is no label, and what is owed is counted later.
+    fn here_if_met(&mut self, label: Label) {
+        let code = &self.program.code;
+        if self.jumps.iter().rev().any(|at| code[*at].d == label) {
+            self.here(label);
+        }
+    }
+
     /// An instruction that may go on at a label.
     fn jump(&mut self, mut ins: Ins, to: Label) {
         ins.d = to;
+        self.with_the_last(&ins);
         let at = self.emit(ins);
         self.jumps.push(at);
+    }
+
+    /// Lets the instruction before a jump do both at once, where it makes the plain number
+    /// that the jump asks for. The jump stands behind it as before, and is done alone where
+    /// the units of both are past the limit. Where a label stands between the two, they are
+    /// left apart: what jumps there does the second without the first.
+    fn with_the_last(&mut self, jump: &Ins) {
+        self.running += std::mem::take(&mut self.owe);
+        let Some(last) = self.program.code.len().checked_sub(1) else {
+            return;
+        };
+        if self.at_label || self.running > MOST_OWED {
+            return;
+        }
+        let before = &mut self.program.code[last];
+        match (before.op, jump.op) {
+            // One more, and a comparison with another number: the end of a turn of most
+            // loops.
+            (Op::IntAddI, Op::IfIntLess | Op::IfIntLessI)
+                if before.a == before.b
+                    && before.a == jump.b
+                    && !(jump.op == Op::IfIntLess && jump.c == jump.b) =>
+            {
+                before.op = if jump.op == Op::IfIntLess {
+                    Op::StepLess
+                } else {
+                    Op::StepLessI
+                };
+                (before.b, before.d) = (jump.c, jump.d);
+                before.units = self.running as u16;
+                self.jumps.push(last);
+            }
+            (Op::Order | Op::Equal | Op::In | Op::Starts, Op::IfZero | Op::UnlessZero)
+                if before.a == jump.b =>
+            {
+                before.ends |= JUMPS;
+            }
+            _ => {}
+        }
     }
 
     /// An instruction with a place that it writes and up to three values that it reads.
@@ -569,7 +623,7 @@ impl<'a> Maker<'a> {
         };
         let facts = &mut self.program.facts;
         *self.facts.entry(entry).or_insert_with(|| {
-            facts.push(entry);
+            facts.push(self.form.facts[at as usize].clone());
             facts.len() as u32 - 1
         })
     }
@@ -1371,9 +1425,7 @@ impl<'a> Maker<'a> {
             Node::List(elements) => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
-                let mut ins = Ins::new(Op::MakeList);
-                ins.d = elements.len() as u32;
-                self.emit(ins);
+                self.make_list(elements.len());
                 let first = self.arguments(elements);
                 let mut ins = Ins::new(Op::List);
                 (ins.a, ins.b, ins.c) = (v, first, elements.len() as u32);
@@ -1383,9 +1435,7 @@ impl<'a> Maker<'a> {
             Node::Record(fields) => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
-                let mut ins = Ins::new(Op::MakeList);
-                ins.d = fields.len() as u32;
-                self.emit(ins);
+                self.make_list(fields.len());
                 if let Some(like) = with_names_of(fields) {
                     // The values are made first, so a field may read the name that the
                     // record is for.
@@ -1416,9 +1466,17 @@ impl<'a> Maker<'a> {
             Node::TextWith(parts) => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
-                let text = self.val_temp();
+                // It is put together where it goes, where no part of it can read that place.
+                let direct = self.is_temp(v);
+                let text = if direct { v } else { self.val_temp() };
                 let mut ins = Ins::new(Op::TextNew);
                 ins.a = text;
+                // Room for what is written, and for a word or a number at each value.
+                let room = parts.iter().map(|part| match part {
+                    Part::Text(written) => written.len().min(1 << 12),
+                    Part::Value(_) => 12,
+                });
+                ins.d = room.sum::<usize>().min(1 << 16) as u32;
                 self.emit(ins);
                 for part in parts {
                     let step = self.mark();
@@ -1442,11 +1500,13 @@ impl<'a> Maker<'a> {
                 let mut ins = Ins::new(Op::TextDone);
                 ins.a = text;
                 self.emit(ins);
-                let text = Val {
-                    at: text,
-                    temp: true,
-                };
-                self.op(Op::Move, v, true, [Some(text), None, None], 0);
+                if !direct {
+                    let text = Val {
+                        at: text,
+                        temp: true,
+                    };
+                    self.op(Op::Move, v, true, [Some(text), None, None], 0);
+                }
                 val(v, self)
             }
             Node::Search {
@@ -1938,6 +1998,14 @@ impl<'a> Maker<'a> {
         cur
     }
 
+    /// A list of so many elements, or a record of so many fields, is counted, and held to
+    /// the limit of the place.
+    fn make_list(&mut self, elements: usize) {
+        let mut ins = Ins::new(Op::MakeList);
+        ins.d = elements as u32;
+        self.emit(ins);
+    }
+
     /// A field of a record that is put together: its name, which is a text, and its
     /// value.
     fn field(&mut self, record: u32, key: &FieldKey, value: At) {
@@ -2009,8 +2077,13 @@ impl<'a> Maker<'a> {
             self.jump(ins, end);
         }
         self.next(held, index, slot, end);
+        let straight = take.is_none();
+        let (body, next) = (self.label(), self.label());
+        if straight {
+            self.here(body);
+        }
         if let Some(filter) = filter {
-            self.cond(filter, head, false, 0);
+            self.cond(filter, if straight { next } else { head }, false, 0);
         }
         if let Some(key) = key {
             // The record always has room: it gets no more fields than the list has
@@ -2033,7 +2106,12 @@ impl<'a> Maker<'a> {
             (ins.a, ins.b, ins.c) = (taken, taken, 1);
             self.emit(ins);
         }
-        self.jump(Ins::new(Op::Jump), head);
+        self.here_if_met(next);
+        if straight {
+            self.again(held, index, slot, body);
+        } else {
+            self.jump(Ins::new(Op::Jump), head);
+        }
         self.here(end);
         self.free(held, held + 1);
         let built = Val {
@@ -2048,12 +2126,12 @@ impl<'a> Maker<'a> {
     fn keys(&mut self, first: u32, by: Given) -> u32 {
         let keys = self.val_temp();
         let index = self.int_temp();
-        let (head, end) = (self.label(), self.label());
+        let (body, end) = (self.label(), self.label());
         let mut ins = Ins::new(Op::KeysBegin);
         (ins.a, ins.b, ins.c) = (keys, first, index);
         self.jump(ins, end);
-        self.here(head);
         self.next(first, index, by.slot, end);
+        self.here(body);
         let step = self.mark();
         let key = self.operand(by.value);
         let mut ins = Ins::new(Op::ListPush);
@@ -2061,7 +2139,7 @@ impl<'a> Maker<'a> {
         ins.ends = u8::from(key.temp) * ENDS_B;
         self.emit(ins);
         self.release(step);
-        self.jump(Ins::new(Op::Jump), head);
+        self.again(first, index, by.slot, body);
         self.here(end);
         keys
     }

@@ -20,7 +20,7 @@
 
 use std::mem::take;
 
-use super::code::{ENDS_B, ENDS_C, ENDS_D, Flow, Ins, K, NOTHING, Op, Program, Unit};
+use super::code::{ENDS_B, ENDS_C, ENDS_D, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit};
 use super::make::WHATS;
 use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -30,7 +30,7 @@ use crate::functions::{FUNCTIONS, patterns};
 use crate::ops::{self, Stars};
 use crate::reference::Facts;
 use crate::time::Zone;
-use crate::value::{Record, Text, Truth, Value};
+use crate::value::{Record, Text, Truth, Value, same};
 
 /// A use of a unit that waits for a unit that it uses: where it goes on, and where its
 /// places begin and end.
@@ -70,8 +70,13 @@ pub(crate) struct Files {
     frames: Vec<Frame>,
     catches: Vec<Catch>,
     held: Vec<patterns::Matches>,
-    /// Where a value is written as a text before it is put at the end of one.
-    text: String,
+}
+
+impl Files {
+    /// Whether no place holds a value, as after every row that no other one waits for.
+    pub(crate) fn are_empty(&self) -> bool {
+        self.vals.iter().all(|value| matches!(value, Value::None))
+    }
 }
 
 /// What a row gave.
@@ -161,9 +166,13 @@ impl Vals<'_> {
     }
 
     /// Empties the places of the file from one to another, by where they lie in it.
+    /// Most of them hold nothing by then.
+    #[inline]
     fn empty_in_file(&mut self, from: usize, to: usize) {
         for value in &mut self.file[from..to] {
-            *value = Value::None;
+            if !matches!(value, Value::None) {
+                *value = Value::None;
+            }
         }
     }
 
@@ -180,6 +189,9 @@ impl Vals<'_> {
     /// hold parts of a value, whatever its other parts name.
     #[inline(always)]
     fn ended_two(&mut self, ins: &Ins) {
+        if ins.ends & (ENDS_B | ENDS_C) == 0 {
+            return;
+        }
         if ins.ends & ENDS_B != 0 {
             self.put(ins.b, Value::None);
         }
@@ -201,7 +213,6 @@ struct Doing<'a> {
     frames: &'a mut Vec<Frame>,
     catches: &'a mut Vec<Catch>,
     held: &'a mut Vec<patterns::Matches>,
-    text: &'a mut String,
     /// Where the plain places of the use begin in their file.
     ib: usize,
     /// How deep the unit of the row stands, and how deep a unit may.
@@ -237,7 +248,7 @@ fn said(result: Fallible<Value>) -> Box<Failure> {
 fn past(op: Op, x: i64, y: i64, work: &mut Work) -> Box<Failure> {
     let (x, y) = (Value::Int(x), Value::Int(y));
     said(match op {
-        Op::IntAdd | Op::IntAddI => ops::add(&x, &y, work),
+        Op::IntAdd | Op::IntAddI | Op::StepLess | Op::StepLessI => ops::add(&x, &y, work),
         Op::IntSub | Op::IntSubI => ops::subtract(&x, &y),
         Op::IntMul => ops::multiply(&x, &y),
         _ => ops::negative(&x),
@@ -321,6 +332,13 @@ fn bumped(
     true
 }
 
+/// Whether a text begins with another.
+#[inline]
+fn begins_with(text: &Text, part: &Text) -> bool {
+    let (text, part) = (text.as_str().as_bytes(), part.as_str().as_bytes());
+    text.get(..part.len()).is_some_and(|text| same(text, part))
+}
+
 /// A plain number of a value that is known to be an `int` or a `bool`.
 #[inline]
 fn plain_of(value: &Value) -> Fallible<i64> {
@@ -358,7 +376,6 @@ impl Engine<'_> {
             frames,
             catches,
             held,
-            text,
         } = files;
         if ints_file.len() < of.ints as usize {
             ints_file.resize(of.ints as usize, 0);
@@ -382,7 +399,6 @@ impl Engine<'_> {
             frames,
             catches,
             held,
-            text,
             ib: 0,
             depth,
             deepest,
@@ -429,6 +445,20 @@ impl Engine<'_> {
                         }
                     }};
                 }
+                // One more, and on where the comparison says. Where the units are past
+                // the limit, the comparison behind it is done alone.
+                macro_rules! step {
+                    ($most:expr) => {{
+                        int!(ints[ins.a as usize], i64::from(ins.c as i32), checked_add);
+                        if doing.work.count_within(u64::from(ins.units)) {
+                            pc = if ints[ins.a as usize] < $most {
+                                ins.d as usize
+                            } else {
+                                pc + 1
+                            };
+                        }
+                    }};
+                }
                 match ins.op {
                     Op::Count => {
                         count!();
@@ -459,6 +489,8 @@ impl Engine<'_> {
                             other => break 'step said(other),
                         }
                     }
+                    Op::StepLess => step!(ints[ins.b as usize]),
+                    Op::StepLessI => step!(i64::from(ins.b as i32)),
                     Op::IntNeg => {
                         let x = ints[ins.b as usize];
                         match x.checked_neg() {
@@ -510,7 +542,7 @@ impl Engine<'_> {
                     Op::ReturnInt => {
                         count!();
                         let given = ints[ins.b as usize];
-                        match doing.leave() {
+                        match doing.leave(doing.v.base) {
                             Some(back) => {
                                 // What the use gives lies in its first plain place.
                                 ints[0] = given;
@@ -549,12 +581,20 @@ impl Engine<'_> {
                     }
                     Op::Index => tried!(doing.index(ins)),
                     Op::IndexOr => tried!(doing.index_or(ins)),
-                    Op::Equal | Op::Order | Op::In | Op::Starts => tried!(doing.tells(ints, ins)),
+                    Op::Equal | Op::Order | Op::In | Op::Starts => {
+                        pc = tried!(doing.tells(ints, ins, &code[pc], pc));
+                    }
                     Op::Stars | Op::StarsOf | Op::Matches => tried!(doing.matches(ints, ins)),
                     Op::IfEqual | Op::UnlessEqual => pc = tried!(doing.if_equal(ins, pc)),
                     Op::IfHolds | Op::UnlessHolds | Op::UnlessNone => {
                         pc = tried!(doing.if_holds(ins, pc))
                     }
+                    // In one count where both are within the limits, and else one after
+                    // the other.
+                    Op::MakeList
+                        if u64::from(ins.d) <= doing.work.limits().list
+                            && (doing.work)
+                                .count_within(u64::from(ins.units) + u64::from(ins.d)) => {}
                     Op::MakeList | Op::List | Op::ListRoom | Op::ListPush => {
                         tried!(doing.list(ins))
                     }
@@ -626,13 +666,13 @@ impl Doing<'_> {
         Ok(())
     }
 
-    /// A use of a unit ends: its places of values are emptied, and the use that waited
-    /// for it goes on at the instruction that is given. `None` where no use waited, and
-    /// the row ends.
+    /// A use of a unit ends: its places of values are emptied, from the one that is given
+    /// on, and the use that waited for it goes on at the instruction that is given. `None`
+    /// where no use waited, and the row ends.
     #[inline]
-    fn leave(&mut self) -> Option<usize> {
-        if self.v.base != self.v.end {
-            self.v.empty_in_file(self.v.base, self.v.end);
+    fn leave(&mut self, from: usize) -> Option<usize> {
+        if from < self.v.end {
+            self.v.empty_in_file(from, self.v.end);
         }
         let frame = self.frames.pop()?;
         (self.ib, self.v.base, self.v.end) =
@@ -647,7 +687,8 @@ impl Doing<'_> {
     fn give_back(&mut self, ins: &Ins) -> Result<usize, Value> {
         let given = self.v.own(ins.b, true);
         let first = self.v.base;
-        match self.leave() {
+        // Where the value goes there is nothing to empty.
+        match self.leave(first + usize::from(!self.frames.is_empty())) {
             Some(back) => {
                 self.v.file[first] = given;
                 Ok(back)
@@ -857,7 +898,7 @@ impl Doing<'_> {
             },
         };
         self.v.put(ins.a, given);
-        self.v.ended(ins);
+        self.v.ended_two(ins);
         Ok(())
     }
 
@@ -888,37 +929,56 @@ impl Doing<'_> {
         Ok(())
     }
 
-    /// What two values are to each other, as a plain number.
+    /// What two values are to each other, as a plain number. Gives the place of the next
+    /// instruction, which stands at `at`: where it jumps by that number, that is done here.
     #[inline(never)]
-    fn tells(&mut self, ints: &mut [i64], ins: &Ins) -> Fallible<()> {
-        self.work.count_entered(u64::from(ins.units))?;
-        let (x, y) = (self.v.get(ins.b), self.v.get(ins.c));
-        // Two texts are what conditions compare most: they are compared here, as the
-        // operations compare them.
-        let tells = match (ins.op, x, y) {
-            (Op::Equal, Value::Text(x), Value::Text(y)) => {
-                self.work.through_text(x.len().min(y.len()))?;
-                (x == y) != (ins.d != 0)
+    fn tells(&mut self, ints: &mut [i64], ins: &Ins, next: &Ins, at: usize) -> Fallible<usize> {
+        // Two texts, and two whole numbers, are what conditions compare most: they are
+        // compared here, with the units in one count, where that is within the limit.
+        let units = u64::from(ins.units);
+        let tells = match (ins.op, self.v.get(ins.b), self.v.get(ins.c)) {
+            (Op::Equal | Op::Starts, Value::Text(x), Value::Text(y)) => {
+                let through = (x.len().min(y.len()) as u64).div_ceil(64);
+                (self.work.count_within(units + through)).then(|| match (ins.op, ins.d) {
+                    (Op::Equal, no) => (x == y) != (no != 0),
+                    (_, 0) => begins_with(x, y),
+                    _ => x.as_str().ends_with(y.as_str()),
+                })
             }
-            (Op::Starts, Value::Text(text), Value::Text(part)) => {
-                self.work.through_text(text.len().min(part.len()))?;
-                if ins.d != 0 {
-                    text.as_str().ends_with(part.as_str())
-                } else {
-                    text.as_str().starts_with(part.as_str())
-                }
+            (Op::Order, Value::Int(x), Value::Int(y)) => {
+                (self.work.count_within(units)).then(|| match ins.d {
+                    0 => x < y,
+                    1 => x <= y,
+                    2 => x > y,
+                    _ => x >= y,
+                })
             }
-            _ => self.tells_by_operation(ins)?,
+            _ => None,
+        };
+        let tells = match tells {
+            Some(tells) => {
+                self.v.ended_two(ins);
+                tells
+            }
+            None => self.tells_slowly(ins)?,
         };
         ints[ins.a as usize] = i64::from(tells);
-        self.v.ended(ins);
-        Ok(())
+        if ins.ends & JUMPS == 0 || !self.work.count_within(u64::from(next.units)) {
+            return Ok(at);
+        }
+        Ok(if tells == (next.op == Op::UnlessZero) {
+            next.d as usize
+        } else {
+            at + 1
+        })
     }
 
-    /// What two values are to each other, as the operations say it.
-    fn tells_by_operation(&mut self, ins: &Ins) -> Fallible<bool> {
+    /// The same, as the operations say it.
+    #[inline(never)]
+    fn tells_slowly(&mut self, ins: &Ins) -> Fallible<bool> {
+        self.work.count_entered(u64::from(ins.units))?;
         let (x, y) = (self.v.get(ins.b), self.v.get(ins.c));
-        Ok(match ins.op {
+        let tells = match ins.op {
             Op::Equal => ops::equal(x, y, self.work)? != (ins.d != 0),
             Op::Order => {
                 let order = ops::order(x, y, self.work)?;
@@ -931,7 +991,9 @@ impl Doing<'_> {
             }
             Op::In => ops::within(x, y, self.work)? != (ins.d != 0),
             _ => ops::starts(x, y, ins.d != 0, self.work)?,
-        })
+        };
+        self.v.ended_two(ins);
+        Ok(tells)
     }
 
     /// `matches`, with stars or a pattern.
@@ -1091,7 +1153,9 @@ impl Doing<'_> {
     #[inline(never)]
     fn text(&mut self, ins: &Ins) -> Fallible<()> {
         match ins.op {
-            Op::TextNew => self.v.put(ins.a, Value::Text(Text::default())),
+            Op::TextNew => self
+                .v
+                .put(ins.a, Value::Text(Text::with_room(ins.d as usize))),
             Op::TextDone => {
                 self.work.count_entered(u64::from(ins.units))?;
                 if let Value::Text(whole) = self.v.at(ins.a) {
@@ -1099,19 +1163,25 @@ impl Doing<'_> {
                 }
             }
             _ => {
-                self.text.clear();
-                match (ins.op, self.v.get(ins.b)) {
-                    (Op::TextPut, Value::Text(written)) => self.text.push_str(written.as_str()),
-                    (_, value) => ops::show(value, self.zone, self.text)?,
-                }
+                // The text is taken out of its place while it is added to, so that the
+                // value is read where it lies.
+                let Value::Text(mut whole) = take(self.v.at_mut(ins.a)) else {
+                    return Err(broken("a text that is put together, and is none"));
+                };
+                let shown = match self.v.get(ins.b) {
+                    Value::Text(written) => {
+                        whole.characters_mut().push_str(written.as_str());
+                        Ok(())
+                    }
+                    value => ops::show(value, self.zone, whole.characters_mut()),
+                };
+                let long = whole.len();
+                self.v.put(ins.a, Value::Text(whole));
+                shown?;
                 if ins.ends & ENDS_B != 0 {
                     self.v.put(ins.b, Value::None);
                 }
-                let Value::Text(whole) = self.v.at_mut(ins.a) else {
-                    return Err(broken("a text that is put together, and is none"));
-                };
-                whole.push_str(self.text);
-                self.work.text_fits(whole.len())?;
+                self.work.text_fits(long)?;
             }
         }
         Ok(())
@@ -1229,16 +1299,16 @@ impl Doing<'_> {
     #[inline(never)]
     fn fact(&mut self, ins: &Ins) -> Fallible<()> {
         self.work.count_entered(u64::from(ins.units))?;
-        let entry = self.program.facts[ins.d as usize];
-        let name = &self.forms[entry.form as usize].facts[entry.at as usize];
-        let count = ins.c as usize;
-        let args = self.v.some(ins.b, count);
-        args.iter().for_each(Value::hand_over);
-        let given = self.facts.fact(name, args);
-        if count != 0 {
-            self.v.empty(ins.b, count);
-        }
-        let given = given?;
+        let name = &*self.program.facts[ins.d as usize];
+        let given = if ins.c == 0 {
+            self.facts.fact(name, &[])?
+        } else {
+            let args = self.v.some(ins.b, ins.c as usize);
+            args.iter().for_each(Value::hand_over);
+            let given = self.facts.fact(name, args);
+            self.v.empty(ins.b, ins.c as usize);
+            given?
+        };
         // A fact that is read counts as a function that made what it gives.
         given.hand_over();
         given.count_made(self.work)?;
@@ -1352,24 +1422,20 @@ impl Doing<'_> {
     /// the row goes on with is given.
     #[inline(never)]
     fn again(&mut self, ints: &mut [i64], ins: &Ins, next: usize) -> Fallible<usize> {
-        let units = u64::from(ins.units);
-        let place = ints[ins.b as usize];
-        let Value::List(list) = self.v.at(ins.a) else {
-            return self.next(ints, ins, next);
-        };
-        let Some(element) = usize::try_from(place)
-            .ok()
-            .and_then(|place| list.get(place))
-        else {
-            self.work.count_entered(units)?;
-            return Ok(next);
-        };
-        // What is owed, and one for the element that is gone through, in one count:
-        // past the limit it leaves what the two counts leave one after the other.
-        self.work.count_entered(units + 1)?;
-        ints[ins.b as usize] = place + 1;
-        self.v.put(ins.c, element);
-        Ok(ins.d as usize)
+        // The list is another place than the element, and its values are made, about
+        // always: the element goes from the one to the other.
+        let (list, to) = (self.v.base + ins.a as usize, self.v.base + ins.c as usize);
+        let place = &mut ints[ins.b as usize];
+        if let Ok([Value::List(list), to]) = self.v.file.get_disjoint_mut([list, to])
+            && let Some(element) = list.made_at(*place as usize)
+            // What is owed, and one for the element that is gone through, in one count.
+            && self.work.count_within(u64::from(ins.units) + 1)
+        {
+            *place += 1;
+            *to = element.clone();
+            return Ok(ins.d as usize);
+        }
+        self.next(ints, ins, next)
     }
 
     /// The next element of a list that is gone through, and a jump: where there is
@@ -1477,16 +1543,17 @@ impl Doing<'_> {
     fn push(&mut self, ins: &Ins) -> Fallible<()> {
         // A list that the name alone holds, with room for one more: the four counts
         // of the text are one, which past the limit leaves what the four leave.
-        let element = self.v.get(ins.b).clone();
-        if let Value::List(list) = self.v.at_mut(ins.a)
-            && let Some(values) = list.alone_mut()
-            && (values.len() as u64) < self.work.limits().list
-        {
-            self.work.count_entered(u64::from(ins.units) + 3)?;
-            values.push(element);
-            return Ok(());
+        if ins.b & K == 0 {
+            let (to, from) = (self.v.base + ins.a as usize, self.v.base + ins.b as usize);
+            if let Ok([Value::List(list), element]) = self.v.file.get_disjoint_mut([to, from])
+                && let Some(values) = list.alone_mut()
+                && (values.len() as u64) < self.work.limits().list
+                && self.work.count_within(u64::from(ins.units) + 3)
+            {
+                values.push(element.clone());
+                return Ok(());
+            }
         }
-        drop(element);
         self.work.count_entered(u64::from(ins.units))?;
         self.work.make_list(1)?;
         self.work.count(1)?;
@@ -1564,14 +1631,6 @@ impl Files {
         }
         if self.vals.len() < vals as usize {
             self.vals.resize(vals as usize, Value::None);
-        }
-    }
-
-    /// Before the places are kept for the next row: a long text that was written
-    /// here on its way into another is let go.
-    pub(crate) fn rest(&mut self) {
-        if self.text.capacity() > 4096 {
-            self.text = String::new();
         }
     }
 }
