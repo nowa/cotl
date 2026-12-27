@@ -17,12 +17,14 @@
 //! holds it, take the same characters of a text.
 
 mod automaton;
+mod held;
 
-use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
 use automaton::Automaton;
+use held::Held;
+pub(crate) use held::Together;
 
 use crate::CHECKS;
 use crate::failure::{Fallible, Work};
@@ -107,125 +109,58 @@ impl Outside {
     }
 }
 
-/// A pattern, ready to be matched.
-#[derive(Clone, Debug)]
+/// A pattern that was read. What it is matched with is made at its first use.
+#[derive(Debug)]
 pub struct Pattern {
-    insts: Vec<Inst>,
-    classes: Vec<Class>,
+    text: Rc<str>,
     /// How many of its groups capture.
     groups: usize,
     size: u64,
+    held: Rc<Held>,
+}
+
+impl Clone for Pattern {
+    fn clone(&self) -> Self {
+        Self {
+            text: self.text.clone(),
+            groups: self.groups,
+            size: self.size,
+            held: self.held.beside(),
+        }
+    }
+}
+
+/// What the matcher goes by, made of the text of a pattern.
+#[derive(Debug)]
+struct Code {
+    insts: Vec<Inst>,
+    classes: Vec<Class>,
     /// The character that every match begins with, where there is one.
     first: Option<char>,
     /// Whether a match can only begin where the text does.
     at_start: bool,
-    /// What answers whether the pattern is found.
-    kept: Kept,
 }
 
-/// How much of the texts that a pattern is asked about the matcher looks at before the
-/// automaton is made. Until then making it would cost more than it saves. A build that
-/// checks itself makes it at once, so that every test holds the two against each other.
-const MADE_BEHIND: usize = if CHECKS { 0 } else { 512 };
-
-/// The same after the automaton gave a text up: making one again and again for nothing is
-/// to cost little beside what the matcher takes.
-const MADE_AGAIN_BEHIND: usize = if CHECKS { 0 } else { 1 << 18 };
-
-/// The most bytes that the automata of the patterns of a file, and of the files that it
-/// uses, hold together. One alone holds up to some 400 KB, and a file has room for tens of
-/// thousands of patterns. Where the bytes are taken, the matcher looks at a text.
-const MOST_HELD: usize = 16 << 20;
-
-/// What the automata of some patterns hold together, in bytes, and the most that they may.
-#[derive(Clone)]
-pub(crate) struct Together(Rc<(Cell<usize>, usize)>);
-
-impl Default for Together {
-    fn default() -> Self {
-        Self::up_to(MOST_HELD)
-    }
-}
-
-impl Together {
-    fn up_to(most: usize) -> Self {
-        Self(Rc::new((Cell::new(0), most)))
+impl Code {
+    /// How many bytes it holds.
+    fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.insts.capacity() * size_of::<Inst>()
+            + self.classes.capacity() * size_of::<Class>()
+            + self.classes.iter().map(Class::bytes).sum::<usize>()
     }
 
-    /// Whether there is room for one more.
-    fn has_room(&self) -> bool {
-        self.0.0.get() < self.0.1
-    }
-}
-
-/// The automaton of a pattern, which goes on with what it learned from one text to the
-/// next.
-struct Kept {
-    /// How much more the matcher looks at before the automaton is made. `None` where a
-    /// pattern has none.
-    until: Cell<Option<usize>>,
-    automaton: RefCell<Option<Box<Automaton>>>,
-    /// What the automaton holds, as it is counted in `together`.
-    bytes: Cell<usize>,
-    together: Together,
-}
-
-impl Kept {
-    /// Nothing is learned yet.
-    fn within(together: Together) -> Self {
-        Self {
-            until: Cell::new(Some(MADE_BEHIND)),
-            automaton: RefCell::new(None),
-            bytes: Cell::new(0),
-            together,
+    /// Whether an instruction that takes a character takes this one.
+    #[inline(always)]
+    fn takes(&self, inst: Inst, character: char) -> bool {
+        match inst {
+            Inst::Char(wanted) => wanted == character,
+            Inst::Fold(wanted) => wanted == folded(character),
+            Inst::Any => true,
+            Inst::AnyButLine => character != '\n',
+            Inst::Class(class) => self.classes[class as usize].takes(character),
+            _ => false,
         }
-    }
-
-    /// The automaton holds so many bytes now. Whether all of them together may.
-    fn holds(&self, bytes: usize) -> bool {
-        let (all, most) = &*self.together.0;
-        all.set(all.get() - self.bytes.replace(bytes) + bytes);
-        all.get() <= *most
-    }
-
-    /// Counts what the automaton holds now, and lets it go where that is too much or
-    /// where it gave a text up.
-    #[cold]
-    #[inline(never)]
-    fn settle(&self, automaton: &mut Option<Box<Automaton>>, gave_up: bool) {
-        let bytes = automaton
-            .as_mut()
-            .map_or(0, |automaton| automaton.settled());
-        if !self.holds(bytes) || gave_up {
-            self.let_go(automaton);
-        }
-    }
-
-    /// Lets the automaton go. The matcher looks at a while of texts before there is
-    /// another.
-    fn let_go(&self, automaton: &mut Option<Box<Automaton>>) {
-        *automaton = None;
-        self.holds(0);
-        self.until.set(Some(MADE_AGAIN_BEHIND));
-    }
-}
-
-impl Drop for Kept {
-    fn drop(&mut self) {
-        self.holds(0);
-    }
-}
-
-/// What was learned stays with the pattern that learned it.
-impl Clone for Kept {
-    fn clone(&self) -> Self {
-        Self::within(self.together.clone())
-    }
-}
-
-impl fmt::Debug for Kept {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Kept")
     }
 }
 
@@ -458,6 +393,12 @@ struct Class {
 }
 
 impl Class {
+    /// How many bytes lie behind it.
+    fn bytes(&self) -> usize {
+        let outside = self.set.outside.as_ref().map_or(0, Vec::capacity);
+        (self.set.ranges.capacity() + outside) * size_of::<(u32, u32)>()
+    }
+
     fn takes(&self, character: char) -> bool {
         let found = if self.fold {
             self.set.has(&[
@@ -1244,6 +1185,16 @@ impl Writer {
 impl Pattern {
     /// Reads a pattern.
     pub fn new(text: &str) -> Result<Self, PatternError> {
+        let (_, size, groups, _) = Self::read(text)?;
+        Ok(Self {
+            text: text.into(),
+            groups,
+            size,
+            held: Held::within(Together::default()),
+        })
+    }
+
+    fn read(text: &str) -> Result<(Node, u64, usize, Vec<Class>), PatternError> {
         let mut parser = Parser {
             text,
             at: 0,
@@ -1258,47 +1209,48 @@ impl Pattern {
         if size > MOST_SIZE {
             return parser.fail(0, format!("the size of the pattern is {size}, and the most is {MOST_SIZE}: each repetition with a count is as many copies of what it repeats"));
         }
+        Ok((node, size, parser.groups as usize, parser.classes))
+    }
+
+    /// The instructions, which are made at the first use.
+    #[inline]
+    fn code(&self) -> Rc<Code> {
+        self.held.code().unwrap_or_else(|| self.made())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn made(&self) -> Rc<Code> {
+        let (node, _, _, classes) = Self::read(&self.text).expect("it was read before");
         let mut writer = Writer { insts: Vec::new() };
         writer.node(&node);
         writer.put(Inst::Match);
+        // It is held for long, and counted with the room that it has.
+        writer.insts.shrink_to_fit();
         let first = match writer.insts.first() {
             Some(Inst::Char(character)) => Some(*character),
             _ => None,
         };
         let at_start = matches!(writer.insts.first(), Some(Inst::Look(Look::Start)));
-        Ok(Self {
+        let code = Rc::new(Code {
             insts: writer.insts,
-            classes: parser.classes,
-            groups: parser.groups as usize,
-            size,
+            classes,
             first,
             at_start,
-            kept: Kept::within(Together::default()),
-        })
+        });
+        self.held.keep_code(&code);
+        code
     }
 
-    /// Whether an instruction that takes a character takes this one.
-    #[inline(always)]
-    fn takes(&self, inst: Inst, character: char) -> bool {
-        match inst {
-            Inst::Char(wanted) => wanted == character,
-            Inst::Fold(wanted) => wanted == folded(character),
-            Inst::Any => true,
-            Inst::AnyButLine => character != '\n',
-            Inst::Class(class) => self.classes[class as usize].takes(character),
-            _ => false,
-        }
-    }
-
-    /// Counts what its automaton holds with that of the others of these patterns.
+    /// Counts what it holds with what the others of these patterns do.
     pub(crate) fn hold_within(&mut self, together: &Together) {
-        self.kept = Kept::within(together.clone());
+        self.held = Held::within(together.clone());
     }
 
     /// Whether what the two hold is counted together.
     #[cfg(test)]
     pub(crate) fn is_held_with(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.kept.together.0, &other.kept.together.0)
+        self.held.together().is(other.held.together())
     }
 
     /// The size of the pattern: the number of its characters, where an escape and a
@@ -1388,16 +1340,29 @@ pub(crate) struct Looked {
 }
 
 impl Looked {
+    /// A use begins, and counts one block of a text before anything is made for it: the
+    /// pattern is gone through for an empty text, and for a match that ends where the
+    /// text begins, as well.
+    fn begun(size: u64, work: &mut Work) -> Fallible<Self> {
+        work.count(size)?;
+        Ok(Self {
+            bytes: 0,
+            counted: 1,
+        })
+    }
+
     /// Counts the bytes that were looked at since the last count: the units of the
-    /// text, times the size of the pattern.
+    /// text, which are one for an empty text, times the size of the pattern.
     ///
     /// Where the units end among them, each block of the text is counted by itself. So a
     /// match that passes the limit has counted the same, however much of the text was
     /// looked at in one go: the automaton takes more at once than the ways do, and which
     /// of the two looks is a matter of what the pattern was asked before.
+    #[inline]
     fn count(&mut self, bytes: usize, size: u64, work: &mut Work) -> Fallible<()> {
         self.bytes += bytes as u64;
-        let blocks = self.bytes.div_ceil(64);
+        // The blocks that they begin, and one where there are none.
+        let blocks = self.bytes.saturating_sub(1) / 64 + 1;
         if blocks > self.counted {
             let units = (blocks - self.counted).saturating_mul(size);
             if !work.is_free_for(units) {
@@ -1420,6 +1385,14 @@ impl Looked {
     }
 }
 
+/// What a use begins with that finds no automaton.
+enum Anew {
+    /// One was made.
+    Made(Box<Automaton>, Looked),
+    /// The matcher looked at the text.
+    Found(bool),
+}
+
 impl Pattern {
     fn look(look: Look, text: &str, at: usize) -> bool {
         let before = || text[..at].chars().next_back();
@@ -1436,52 +1409,65 @@ impl Pattern {
 
     /// Whether the pattern is found anywhere in a text.
     pub fn found(&self, text: &str, work: &mut Work) -> Fallible<bool> {
-        let mut looked = Looked::default();
-        let mut kept = self.kept.automaton.borrow_mut();
-        if kept.is_none()
-            && let Some(until) = self.kept.until.get()
-        {
-            // A use costs something for an empty text too.
-            let until = until.checked_sub(text.len() + 16);
-            self.kept.until.set(until);
-            if until.is_none() {
-                if self.kept.together.has_room() {
-                    *kept = Automaton::new(self).map(Box::new);
-                } else {
-                    self.kept.let_go(&mut kept);
-                }
-            }
-        }
-        let Some(automaton) = &mut *kept else {
-            let found = Machine::new(self).search(text, 0, false, true, &mut looked, work)?;
-            return Ok(found.is_some());
+        let (mut automaton, mut looked) = match self.held.take() {
+            // Nothing is to be made, and the automaton counts its first block itself.
+            Some(automaton) => (automaton, Looked::default()),
+            None => match self.found_anew(text, work)? {
+                Anew::Found(found) => return Ok(found),
+                Anew::Made(automaton, looked) => (automaton, looked),
+            },
         };
         let mut counted = 0;
-        let found = automaton.found(self, text, |to| {
+        let found = automaton.found(text, |to| {
             let bytes = to - counted;
             counted = to;
             looked.count(bytes, self.size, work)
         });
-        // It has grown by this text whether or not the units were enough for the whole.
-        if automaton.has_grown() || matches!(found, Ok(None)) {
-            self.kept.settle(&mut kept, matches!(found, Ok(None)));
-        }
-        let Some(found) = found? else {
-            // What was counted is not counted again.
-            looked.bytes = 0;
-            let found = Machine::new(self).search(text, 0, false, true, &mut looked, work)?;
-            return Ok(found.is_some());
+        let found = match found {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) => {
+                drop(automaton);
+                self.held.gave_up();
+                // What was counted is not counted again.
+                looked.bytes = 0;
+                return self.found_by_ways(text, &mut looked, work);
+            }
+            Err(failure) => Err(failure),
         };
-        if CHECKS {
+        // It has grown by this text whether or not the units were enough for the whole.
+        self.held.put(automaton);
+        if CHECKS && let Ok(found) = found {
             self.same_by_ways(text, found, looked.bytes);
         }
-        Ok(found)
+        found
+    }
+
+    /// Where there is no automaton: one that is made now, where it is due, and else what
+    /// the matcher finds. A use counts its first block before anything is made for it.
+    #[inline(never)]
+    fn found_anew(&self, text: &str, work: &mut Work) -> Fallible<Anew> {
+        let mut looked = Looked::begun(self.size, work)?;
+        if self.held.is_due(text.len())
+            && let Some(automaton) = Automaton::new(self.code())
+        {
+            return Ok(Anew::Made(Box::new(automaton), looked));
+        }
+        self.found_by_ways(text, &mut looked, work).map(Anew::Found)
+    }
+
+    fn found_by_ways(&self, text: &str, looked: &mut Looked, work: &mut Work) -> Fallible<bool> {
+        let found = Machine::new(self).search(text, 0, false, true, looked, work)?;
+        Ok(found.is_some())
     }
 
     /// Holds what the automaton said, and how many bytes it looked at, against the
     /// matcher.
     fn same_by_ways(&self, text: &str, found: bool, bytes: u64) {
-        let (mut looked, mut work) = (Looked::default(), Work::new(None, Limits::default()));
+        let mut work = Work::new(None, Limits::default());
+        let mut looked = Looked {
+            bytes: 0,
+            counted: 1,
+        };
         let by_ways = Machine::new(self).search(text, 0, false, true, &mut looked, &mut work);
         if let Ok(by_ways) = by_ways {
             assert_eq!(
@@ -1494,7 +1480,8 @@ impl Pattern {
 
     /// The first match in a text.
     pub(crate) fn first_in(&self, text: &str, work: &mut Work) -> Fallible<Option<Found>> {
-        Machine::new(self).search(text, 0, true, false, &mut Looked::default(), work)
+        let mut looked = Looked::begun(self.size, work)?;
+        Machine::new(self).search(text, 0, true, false, &mut looked, work)
     }
 
     /// Every match in a text, one after another. An empty match that stands directly
@@ -1506,7 +1493,8 @@ impl Pattern {
         work: &mut Work,
     ) -> Fallible<Vec<Found>> {
         let mut all = Vec::new();
-        let (mut machine, mut looked) = (Machine::new(self), Looked::default());
+        let mut looked = Looked::begun(self.size, work)?;
+        let mut machine = Machine::new(self);
         let (mut at, mut last_end) = (0, None);
         while at <= text.len() {
             let Some(found) = machine.search(text, at, with_groups, false, &mut looked, work)?
@@ -1536,6 +1524,7 @@ impl Pattern {
 /// read, and at the next. It is made once for the searches of one use.
 struct Machine<'p> {
     pattern: &'p Pattern,
+    code: Rc<Code>,
     now: Threads,
     next: Threads,
     stack: Vec<Thread>,
@@ -1543,9 +1532,11 @@ struct Machine<'p> {
 
 impl<'p> Machine<'p> {
     fn new(pattern: &'p Pattern) -> Self {
-        let insts = pattern.insts.len();
+        let code = pattern.code();
+        let insts = code.insts.len();
         Self {
             pattern,
+            code,
             now: Threads::new(insts),
             next: Threads::new(insts),
             stack: Vec::new(),
@@ -1555,7 +1546,7 @@ impl<'p> Machine<'p> {
     /// Puts a way into the ways that are open at a place of the text, with every way
     /// that follows from it without a character, the preferred first.
     fn open(
-        pattern: &Pattern,
+        code: &Code,
         threads: &mut Threads,
         stack: &mut Vec<Thread>,
         thread: Thread,
@@ -1576,7 +1567,7 @@ impl<'p> Machine<'p> {
                     groups: None,
                 })
             };
-            match pattern.insts[pc as usize] {
+            match code.insts[pc as usize] {
                 Inst::Jump(to) => {
                     reached(threads);
                     thread.pc = to;
@@ -1627,6 +1618,7 @@ impl<'p> Machine<'p> {
         work: &mut Work,
     ) -> Fallible<Option<Found>> {
         let pattern = self.pattern;
+        let code = &*self.code;
         let unset = Rc::new(vec![
             UNSET;
             if with_groups { 2 * pattern.groups } else { 0 }
@@ -1646,8 +1638,8 @@ impl<'p> Machine<'p> {
                     // No way is open: a match begins at the start of the text, where
                     // the pattern says so, and with its first character, where it has
                     // one. What lies between is looked at and stepped over.
-                    let skip = match pattern.first {
-                        _ if pattern.at_start && at > 0 => None,
+                    let skip = match code.first {
+                        _ if code.at_start && at > 0 => None,
                         Some(first) => text[at..].find(first),
                         None => Some(0),
                     };
@@ -1666,7 +1658,7 @@ impl<'p> Machine<'p> {
                     groups: Some(unset.clone()),
                 };
                 Self::open(
-                    pattern,
+                    code,
                     &mut self.now,
                     &mut self.stack,
                     start,
@@ -1682,7 +1674,7 @@ impl<'p> Machine<'p> {
                 let Some(groups) = &thread.groups else {
                     continue;
                 };
-                let takes = match (pattern.insts[thread.pc as usize], character) {
+                let takes = match (code.insts[thread.pc as usize], character) {
                     (Inst::Match, _) => {
                         found = Some(Found {
                             start: thread.start,
@@ -1693,7 +1685,7 @@ impl<'p> Machine<'p> {
                         break;
                     }
                     (_, None) => false,
-                    (inst, Some(character)) => pattern.takes(inst, character),
+                    (inst, Some(character)) => code.takes(inst, character),
                 };
                 if takes {
                     let on = Thread {
@@ -1702,7 +1694,7 @@ impl<'p> Machine<'p> {
                         groups: Some(groups.clone()),
                     };
                     Self::open(
-                        pattern,
+                        code,
                         &mut self.next,
                         &mut self.stack,
                         on,
@@ -2295,7 +2287,7 @@ mod tests {
     /// that the ways say the same.
     fn by_both(pattern: &Pattern, automaton: &mut Automaton, text: &str) -> bool {
         let mut looked = 0;
-        let found = automaton.found(pattern, text, |to| {
+        let found = automaton.found(text, |to| {
             assert!(to >= looked, "it goes on");
             looked = to;
             Ok(())
@@ -2351,11 +2343,11 @@ mod tests {
         ] {
             let pattern = pattern(of);
             // One that goes on from text to text, and one that begins with each.
-            let mut kept = Automaton::new(&pattern).expect("an automaton");
+            let mut kept = Automaton::new(pattern.code()).expect("an automaton");
             let mut found = 0;
             for text in &texts {
                 let says = by_both(&pattern, &mut kept, text);
-                let mut new = Automaton::new(&pattern).expect("an automaton");
+                let mut new = Automaton::new(pattern.code()).expect("an automaton");
                 assert_eq!(says, by_both(&pattern, &mut new, text), "{of} in {text:?}");
                 found += usize::from(says);
             }
@@ -2367,7 +2359,7 @@ mod tests {
     fn an_automaton_keeps_a_bounded_number_of_states() {
         // Which of the last twenty characters were an `a`: a million states.
         let many = pattern("a.{20}c");
-        let mut automaton = Automaton::new(&many).expect("an automaton");
+        let mut automaton = Automaton::new(many.code()).expect("an automaton");
         for text in texts("ab", 20, 3_000) {
             assert!(!by_both(&many, &mut automaton, &text));
             assert!(by_both(
@@ -2380,7 +2372,7 @@ mod tests {
         assert!(states <= 256 && let_go > 20, "{states}, {let_go}");
         // States of many ways each are let go sooner.
         let wide = pattern("a.{20}c|(?:[ab]?){900}d");
-        let mut automaton = Automaton::new(&wide).expect("an automaton");
+        let mut automaton = Automaton::new(wide.code()).expect("an automaton");
         for text in texts("ab", 4, 300) {
             assert!(!by_both(&wide, &mut automaton, &text));
             assert!(automaton.held() <= 1 << 16, "{}", automaton.held());
@@ -2391,70 +2383,233 @@ mod tests {
     }
 
     #[test]
-    fn the_automata_of_some_patterns_are_bounded_together() {
-        const MOST: usize = 16 << 10;
-        let made = |of: &str, together: &Together| {
-            let mut pattern = pattern(of);
-            pattern.hold_within(together);
-            // The automaton is made at the first use.
-            pattern.kept.until.set(Some(0));
-            pattern
-        };
-        let has = |pattern: &Pattern| pattern.kept.automaton.borrow().is_some();
-        let found = |pattern: &Pattern, text: &str| {
-            let mut work = Work::new(None, Limits::default());
-            pattern.found(text, &mut work).unwrap()
-        };
+    fn what_a_state_says_at_the_end_goes_with_it() {
+        // Whether the last character but twenty is an `a`: each state says its own at the
+        // end, and there are more of them than are kept.
+        let ends = pattern("a.{20}$");
+        let mut automaton = Automaton::new(ends.code()).expect("an automaton");
+        let mut found = 0;
+        for text in texts("ab", 200, 60) {
+            // The second time every state is known, and what it said is.
+            let once = by_both(&ends, &mut automaton, &text);
+            assert_eq!(by_both(&ends, &mut automaton, &text), once, "{text}");
+            found += usize::from(once);
+        }
+        assert!((50..150).contains(&found), "{found}");
+        assert!(automaton.kept().1 > 5, "{:?}", automaton.kept());
+        // The way to the end of an empty text takes room as well, and it is told.
+        let many = pattern("a|b|c|d|e|f|g|h|i|j");
+        let mut automaton = Automaton::new(many.code()).expect("an automaton");
+        let before = automaton.settled();
+        assert!(!by_both(&many, &mut automaton, ""));
+        assert!(automaton.bytes() > before && automaton.has_grown());
+        automaton.settled();
+        assert!(!by_both(&many, &mut automaton, ""));
+        assert!(!automaton.has_grown());
+    }
 
+    /// A pattern that is held with others, whose automaton is made at the first use.
+    fn held_with(together: &Together, of: &str) -> Pattern {
+        let mut pattern = pattern(of);
+        pattern.hold_within(together);
+        pattern.held.due_now();
+        pattern
+    }
+
+    #[test]
+    fn a_pattern_holds_nothing_before_it_is_used() {
+        let long = pattern("(?:a{1000}){9}");
+        assert_eq!(long.held.has(), (false, false));
+        assert_eq!(long.held.together().bytes(), 0);
+        // What asks for more than whether it is found needs no automaton.
+        assert!(long.first_in("b", &mut free()).unwrap().is_none());
+        assert_eq!(long.held.has(), (true, false));
+        // Nine thousand instructions, and the room that they lie in is counted.
+        assert!(long.held.bytes() >= 9_000 * size_of::<Inst>());
+        assert_eq!(long.held.bytes(), long.held.weighs());
+        // So are the characters of a class, which count as one in the size.
+        let every_other: String = (0..2_000)
+            .filter_map(|at| char::from_u32(0x4e00 + 2 * at))
+            .collect();
+        let class = pattern(&format!("[{every_other}]"));
+        assert_eq!(class.size(), 1);
+        assert!(class.first_in("b", &mut free()).unwrap().is_none());
+        assert!(class.held.bytes() >= 2_000 * size_of::<(u32, u32)>());
+        assert_eq!(class.held.bytes(), class.held.weighs());
+        // The automaton is held beside them.
+        let alone = long.held.bytes();
+        long.held.due_now();
+        assert!(!long.found("b", &mut free()).unwrap());
+        assert_eq!(long.held.has(), (true, true));
+        assert!(long.held.bytes() > alone);
+        // A copy has made nothing yet, and counts with it.
+        let copy = long.clone();
+        assert_eq!(copy.held.has(), (false, false));
+        assert!(copy.is_held_with(&long));
+    }
+
+    #[test]
+    fn what_some_patterns_hold_is_bounded_together() {
+        const MOST: usize = 24 << 10;
         let together = Together::up_to(MOST);
-        let held = || together.0.0.get();
-        let mut patterns: Vec<Pattern> = (1..=12)
-            .map(|count| made(&format!("[a-f]x{{{count}}}[0-9]y"), &together))
+        let patterns: Vec<Pattern> = (1..=12)
+            .map(|count| held_with(&together, &format!("[a-f]x{{{count}}}[0-9]y")))
             .collect();
         let text = "abcdef ax1 bxx2z ".repeat(40);
+        let mut let_go = 0;
         for _ in 0..3 {
             for (pattern, count) in patterns.iter().zip(1..) {
                 let there = format!("{text}c{}3y", "x".repeat(count));
-                assert!(!found(pattern, &text) && found(pattern, &there), "{count}");
-                assert!(held() <= MOST, "{} after {count}", held());
+                let before = patterns.iter().filter(|one| one.held.has().0).count();
+                assert!(!pattern.found(&text, &mut free()).unwrap(), "{count}");
+                assert!(pattern.found(&there, &mut free()).unwrap(), "{count}");
+                // The one that was used keeps what it has, whatever the others hold. One
+                // that had to let go makes both again.
+                assert_eq!(pattern.held.has(), (true, true), "{count}");
+                let with: Vec<_> = patterns.iter().filter(|one| one.held.has().0).collect();
+                if with.len() <= before && before > 1 {
+                    // All the others let go at once, and not one after another.
+                    let_go += usize::from(with.len() == 1);
+                }
+                let each = patterns.iter().map(|one| one.held.weighs());
+                assert_eq!(together.bytes(), each.sum::<usize>(), "after {count}");
+                assert!(together.bytes() <= MOST, "{}", together.bytes());
+                assert!(
+                    patterns
+                        .iter()
+                        .all(|one| one.held.bytes() == one.held.weighs())
+                );
+                assert_eq!(together.listed(), with.len(), "after {count}");
             }
         }
-        let with = patterns.iter().filter(|pattern| has(pattern)).count();
-        assert!(with > 0 && with < patterns.len(), "{with}");
-        let each = patterns.iter().map(|pattern| pattern.kept.bytes.get());
-        assert_eq!(held(), each.sum::<usize>());
+        assert!(let_go > 2, "{let_go}");
+    }
 
-        // What goes gives back what it held, and another has room.
-        patterns.retain(|pattern| !has(pattern));
-        assert_eq!(held(), 0);
-        patterns[0].kept.until.set(Some(0));
-        assert!(!found(&patterns[0], &text));
-        assert!(has(&patterns[0]) && held() > 0);
-
-        // It is counted as it grows: by a kind of character, by a state, and by both.
+    #[test]
+    fn a_pattern_that_goes_gives_back_what_it_held() {
         let together = Together::default();
-        let grows = made("[a-f]x+[0-9]y", &together);
-        for text in ["z", "y", "x", "1", "a", "ax", "axx1", "axx1y", "\u{6587}"] {
-            assert_eq!(found(&grows, text), text == "axx1y");
-            let holds = grows
-                .kept
-                .automaton
-                .borrow()
-                .as_ref()
-                .map(|kept| kept.bytes());
-            assert_eq!(holds, Some(grows.kept.bytes.get()), "after {text}");
+        let stays = held_with(&together, "a+b");
+        assert!(stays.found("aab", &mut free()).unwrap());
+        let alone = together.bytes();
+        assert_eq!(alone, stays.held.bytes());
+        for _ in 0..1_000 {
+            let copy = stays.clone();
+            assert!(copy.found("aab", &mut free()).unwrap());
+            assert!(together.bytes() > alone);
+            drop(copy);
+            assert_eq!(together.bytes(), alone);
+            // Those that are gone do not pile up in the list.
+            assert!(together.listed() <= 8, "{}", together.listed());
         }
+    }
 
-        // One that gives a text up lets it go as well.
+    #[test]
+    fn a_pattern_that_is_too_much_alone_holds_nothing() {
+        let together = Together::up_to(4 << 10);
+        let small = held_with(&together, "a+b");
+        assert!(small.first_in("aab", &mut free()).unwrap().is_some());
+        assert_eq!(small.held.has(), (true, false));
+        let long = held_with(&together, "(?:ab?){900}c");
+        for _ in 0..3 {
+            assert!(!long.found("abab", &mut free()).unwrap());
+            assert!(long.found(&("a".repeat(900) + "c"), &mut free()).unwrap());
+            assert_eq!(long.held.has(), (false, false));
+            assert_eq!((together.bytes(), together.listed()), (0, 0));
+        }
+        assert!(small.first_in("aab", &mut free()).unwrap().is_some());
+        assert_eq!(together.bytes(), small.held.bytes());
+
+        // Its instructions may have room where they and the automaton have none.
+        assert!(small.found("aab", &mut free()).unwrap());
+        let both = held_with(&Together::default(), "a+b");
+        assert!(both.found("aab", &mut free()).unwrap());
+        assert_eq!(both.held.has(), (true, true));
+        let together = Together::up_to(both.held.bytes() - 1);
+        let small = held_with(&together, "a+b");
+        assert!(small.first_in("aab", &mut free()).unwrap().is_some());
+        assert_eq!(small.held.has(), (true, false));
+        assert!(small.found("aab", &mut free()).unwrap());
+        // A build that checks itself makes the instructions once more, for the ways.
+        assert_eq!(small.held.has(), (CHECKS, false));
+        assert_eq!(small.held.bytes(), small.held.weighs());
+        assert_eq!(together.bytes(), small.held.weighs());
+    }
+
+    #[test]
+    fn what_a_pattern_holds_is_counted_as_it_grows() {
+        // By a kind of character, by a state, and by both.
+        let together = Together::default();
+        let grows = held_with(&together, "[a-f]x+[0-9]y");
+        for text in ["z", "y", "x", "1", "a", "ax", "axx1", "axx1y", "\u{6587}"] {
+            assert_eq!(grows.found(text, &mut free()).unwrap(), text == "axx1y");
+            assert_eq!(grows.held.has(), (true, true));
+            assert_eq!(grows.held.bytes(), grows.held.weighs(), "after {text}");
+        }
         drop(grows);
-        assert_eq!(together.0.0.get(), 0);
-        let gives_up = made("a.{20}c", &together);
+        assert_eq!(together.bytes(), 0);
+
+        // One that gives a text up lets its automaton go, and keeps the instructions.
+        let gives_up = held_with(&together, "a.{20}c");
         let short = "ab".repeat(20);
-        assert!(!found(&gives_up, &short) && has(&gives_up));
-        assert!(together.0.0.get() > 0);
+        assert!(!gives_up.found(&short, &mut free()).unwrap());
+        assert_eq!(gives_up.held.has(), (true, true));
         let long = texts("ab", 1, 9_000).remove(0) + &"ab".repeat(2_000);
-        assert!(!found(&gives_up, &long) && !has(&gives_up));
-        assert_eq!(together.0.0.get(), 0);
+        assert!(!gives_up.found(&long, &mut free()).unwrap());
+        assert_eq!(gives_up.held.has(), (true, false));
+        assert_eq!(together.bytes(), gives_up.held.weighs());
+        // And it may have another, behind a while of texts.
+        if CHECKS {
+            assert!(!gives_up.found(&short, &mut free()).unwrap());
+            assert_eq!(gives_up.held.has(), (true, true));
+        }
+    }
+
+    /// One block of a text is counted before anything is made for the use: an empty text,
+    /// and a match that ends where the text begins, go through the pattern as well.
+    #[test]
+    fn a_use_counts_one_block_at_least() {
+        let long = "(?:a{1000})?";
+        let size = pattern(long).size();
+        assert!(size > 1_000);
+        let units = |of: &str, by: &dyn Fn(&Pattern, &mut Work)| {
+            let mut work = free();
+            by(&pattern(of), &mut work);
+            work.units()
+        };
+        for (text, blocks) in [
+            ("", 1),
+            ("hello", 1),
+            (&*"b".repeat(64), 1),
+            (&*"b".repeat(65), 1),
+        ] {
+            let found = units(long, &|pattern, work| {
+                assert!(pattern.found(text, work).unwrap());
+            });
+            let first = units(long, &|pattern, work| {
+                assert_eq!(pattern.first_in(text, work).unwrap().unwrap().end, 0);
+            });
+            assert_eq!((found, first), (blocks * size, blocks * size), "{text:?}");
+        }
+        // Every match of one use counts the text once, and each match is an element.
+        let all = units("a*", &|pattern, work| {
+            assert_eq!(pattern.all_in("", false, work).unwrap().len(), 1);
+        });
+        assert_eq!(all, pattern("a*").size() + 1);
+        // Behind the first block it counts as before.
+        for (bytes, blocks) in [(1, 1), (64, 1), (65, 2), (128, 2), (129, 3)] {
+            let text = "b".repeat(bytes);
+            let units = units("a", &|pattern, work| {
+                assert!(!pattern.found(&text, work).unwrap());
+            });
+            assert_eq!(units, blocks, "{bytes}");
+        }
+        // The empty pattern has the size 0.
+        assert_eq!(
+            units("", &|pattern, work| assert!(
+                pattern.found("", work).unwrap()
+            )),
+            0
+        );
     }
 
     #[test]
@@ -2466,18 +2621,16 @@ mod tests {
         ];
         for (text, is_there) in texts.iter().zip([false, true]) {
             let given_up = |pattern: &Pattern| {
-                let mut automaton = Automaton::new(pattern).expect("an automaton");
-                automaton.found(pattern, text, |_| Ok(())).unwrap()
+                let mut automaton = Automaton::new(pattern.code()).expect("an automaton");
+                automaton.found(text, |_| Ok(())).unwrap()
             };
             assert_eq!(given_up(&pattern(of)), None);
             let units = |by_ways: bool, most: Option<u64>| {
                 let pattern = pattern(of);
                 let mut work = Work::new(most, Limits::default());
                 let found = if by_ways {
-                    let mut looked = Looked::default();
-                    Machine::new(&pattern)
-                        .search(text, 0, false, true, &mut looked, &mut work)
-                        .map(|found| found.is_some())
+                    Looked::begun(pattern.size, &mut work)
+                        .and_then(|mut looked| pattern.found_by_ways(text, &mut looked, &mut work))
                 } else {
                     pattern.found(text, &mut work)
                 };
@@ -2527,16 +2680,16 @@ mod tests {
             let units = |by_ways: bool, most: u64| {
                 let pattern = pattern(of);
                 // The automaton is made at the first use.
-                pattern.kept.until.set(Some(0));
+                pattern.held.due_now();
                 let mut work = Work::new(Some(most), Limits::default());
                 let found = if by_ways {
-                    let mut looked = Looked::default();
-                    Machine::new(&pattern)
-                        .search(&text, 0, false, true, &mut looked, &mut work)
-                        .map(|found| found.is_some())
+                    Looked::begun(pattern.size, &mut work)
+                        .and_then(|mut looked| pattern.found_by_ways(&text, &mut looked, &mut work))
                 } else {
                     let found = pattern.found(&text, &mut work);
-                    assert!(pattern.kept.automaton.borrow().is_some(), "{of}");
+                    // Nothing is made where the units are not enough for one block.
+                    let made = most >= pattern.size();
+                    assert_eq!(pattern.held.has(), (made, made), "{of}: {most}");
                     found
                 };
                 (found.map_err(|failure| failure.code), work.units())
@@ -2561,7 +2714,7 @@ mod tests {
         };
         let classes: Vec<String> = (0..9).map(|bit| format!("[{}]a", class(bit))).collect();
         let kinds = pattern(&classes.join("|"));
-        let mut automaton = Automaton::new(&kinds).expect("an automaton");
+        let mut automaton = Automaton::new(kinds.code()).expect("an automaton");
         for character in all.iter().chain(&all) {
             let is_first = *character == all[0];
             assert_eq!(
@@ -2572,7 +2725,7 @@ mod tests {
         // The same with a few states, so that none of the table is let go.
         let kinds: Vec<String> = (0..9).map(|bit| format!("[{}]", class(bit))).collect();
         let kinds = pattern(&format!("[xy](?:{})", kinds.join("|")));
-        let mut automaton = Automaton::new(&kinds).expect("an automaton");
+        let mut automaton = Automaton::new(kinds.code()).expect("an automaton");
         for character in &all {
             assert!(!by_both(&kinds, &mut automaton, &character.to_string()));
         }
@@ -2587,7 +2740,7 @@ mod tests {
         let long: String = (0..200)
             .filter_map(|at| char::from_u32(0x4e00 + at))
             .collect();
-        assert!(Automaton::new(&pattern(&long)).is_none());
+        assert!(Automaton::new(pattern(&long).code()).is_none());
         for _ in 0..3 {
             assert!(found(&long, &format!("a{long}")));
             assert!(!found(&long, &long[3..]));

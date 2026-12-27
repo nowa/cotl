@@ -844,3 +844,36 @@ let texts = [x for x in ["abcdefgh", "abcdefgx", "abcdefghijklmnopq", "abcdefgh-
     let texts = ["abcdefgh", "abc", ""].map(Value::text);
     assert_eq!(shown[5], format!("{:?}", Value::list(texts.to_vec())));
 }
+
+/// A match goes through its pattern for an empty text too, and where it ends as the text
+/// begins. So it counts the size of the pattern once at least, in each kind of use.
+#[test]
+fn a_match_counts_the_size_of_its_pattern_once_at_least() {
+    let uses = [
+        "\"\" matches re\"(?:LONG)?\"",
+        "\"hello\" matches re\"(?:LONG)?\"",
+        "\"hello\" matches re\"^(?:LONG)?\"",
+        "re.find(\"hello\", re\"^(?:LONG)?\")",
+        "re.all(\"\", re\"(?:LONG)?\")",
+        "re.all(\"hello\", re\"(?:LONG)?\")",
+        "re.replace(\"\", re\"(?:LONG)?\", \"-\")",
+        "\"\" matches \"LONG\"",
+        "\"\" matches lower(\"LONG\")",
+    ];
+    for used in uses {
+        let with = |count: usize| format!("let x = {used}").replace("LONG", &"a".repeat(count));
+        let units = |count: usize| computed(&with(count), "x", None, None).units;
+        // Neither text is longer than 64 bytes, so that only the match differs.
+        assert_eq!(units(60) - units(1), 59, "{used}");
+        at_every_limit(&with(60), &["x"], None);
+    }
+    // Behind the first 64 bytes a text counts as it did.
+    let of = |bytes: usize| {
+        let source = format!("let x = \"{}\" matches re\"a\"", "b".repeat(bytes));
+        computed(&source, "x", None, None).units
+    };
+    assert_eq!(
+        (of(64) - of(1), of(65) - of(64), of(129) - of(65)),
+        (0, 1, 1)
+    );
+}

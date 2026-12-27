@@ -403,11 +403,12 @@ impl Stars {
         Self { parts, length }
     }
 
-    /// Whether the whole of a text fits the pattern. The units of the text are
-    /// multiplied by the length of the pattern, and the time is at most in proportion
-    /// to the one times the other.
+    /// Whether the whole of a text fits the pattern. The units of the text, which are one
+    /// for an empty text, are multiplied by the length of the pattern, and the time is at
+    /// most in proportion to the one times the other.
     pub fn fits(&self, text: &str, work: &mut Work) -> Fallible<bool> {
-        work.count((text.len() as u64).div_ceil(64).saturating_mul(self.length))?;
+        let blocks = (text.len() as u64).div_ceil(64).max(1);
+        work.count(blocks.saturating_mul(self.length))?;
         let parts = &self.parts;
         // Every place of the pattern that the text read so far may have reached.
         let mut reached = vec![false; parts.len() + 1];

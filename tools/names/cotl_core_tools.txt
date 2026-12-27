@@ -72,7 +72,8 @@ cotl_core::tools::Pattern: fn found(&self, text: &str, work: &mut Work) -> Falli
 cotl_core::tools::Pattern: fn groups(&self) -> usize
 cotl_core::tools::Pattern: fn new(text: &str) -> Result<Self, PatternError>
 cotl_core::tools::Pattern: fn size(&self) -> u64
-cotl_core::tools::Pattern: is Clone, Debug
+cotl_core::tools::Pattern: impl Clone for Pattern
+cotl_core::tools::Pattern: is Debug
 cotl_core::tools::Pattern: struct
 cotl_core::tools::PatternError: at: usize
 cotl_core::tools::PatternError: hint: Option<&'static str>

@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.76
+
+28 December 2026.
+
+### Changed
+
+- **A match counts the size of its pattern once at least.** An empty text, and a match that ends where the text begins, counted nothing for the pattern, however large it was: `"" matches re"(a{1000}){9}"` is nine thousand steps of a pattern. They count the size of the pattern once now, for patterns with stars too. A file that matches such texts reaches the limit of its place sooner. See [Limits](../reference/limits.md).
+
+### New in the hosts
+
+- **A pattern takes memory from its first use on.** When a file is loaded its patterns are read and checked, and nothing is made of them. What their uses make has the bound of 16 MiB for a file that alpha.74 brought for a part of it. Where that is full, all but the pattern in use let go of what they have, and make it again when they are used.
+
 ## 0.1.0-alpha.74
 
 27 December 2026.
