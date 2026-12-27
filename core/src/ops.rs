@@ -279,6 +279,18 @@ pub fn order(a: &Value, b: &Value, work: &mut Work) -> Fallible<Ordering> {
 /// the text.
 pub fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
     match (a, b) {
+        (Value::Text(sought), Value::List(list)) => {
+            for element in list {
+                work.count(1)?;
+                if let Value::Text(element) = element {
+                    work.through_text(sought.len().min(element.len()))?;
+                    if sought == element {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        }
         (_, Value::List(list)) => {
             for element in list {
                 work.count(1)?;
@@ -897,6 +909,25 @@ pub(crate) fn write_duration(given: Duration, out: &mut String) {
     }
 }
 
+/// Writes a whole number in decimal.
+pub(crate) fn write_int(int: i64, out: &mut String) {
+    let mut left = int.unsigned_abs();
+    let mut digits = ['0'; 20];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = char::from(b'0' + (left % 10) as u8);
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    if int < 0 {
+        out.push('-');
+    }
+    out.extend(&digits[at..]);
+}
+
 /// Writes a value as text, as `f"{x}"` and `text(x)` give it: a text as it is, a
 /// number in decimal, `true` and `false`, a duration as the language writes one, and a
 /// time as RFC 3339 writes it in the zone of the host. A list, a record and `none`
@@ -904,9 +935,7 @@ pub(crate) fn write_duration(given: Duration, out: &mut String) {
 pub fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()> {
     match value {
         Value::Text(text) => out.push_str(text.as_str()),
-        Value::Int(int) => {
-            let _ = write!(out, "{int}");
-        }
+        Value::Int(int) => write_int(*int, out),
         Value::Num(num) => write_num(num.get(), out),
         Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
         Value::Duration(given) => write_duration(*given, out),

@@ -388,7 +388,17 @@ fn whole(given: &Given<'_>, whole: fn(f64) -> f64) -> Fallible<Value> {
 }
 
 pub(super) fn floor(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
-    whole(given, f64::floor)
+    whole(given, |num| {
+        // Below this every number with a part behind the point is held, and an int that is
+        // cut is one that a `num` holds: what a processor does at once.
+        const WHOLE: f64 = 4_503_599_627_370_496.0;
+        if num.abs() < WHOLE {
+            let cut = num as i64 as f64;
+            if cut > num { cut - 1.0 } else { cut }
+        } else {
+            num.floor()
+        }
+    })
 }
 
 pub(super) fn ceil(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {

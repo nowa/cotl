@@ -698,3 +698,149 @@ let mixed = [text(n) for n in sort([2, 1.5, 3, 2.0, -1])]
     assert_eq!(shown[2], texts(&["90s", "90s", "2m", "1h"]));
     assert_eq!(shown[3], texts(&["-1", "1.5", "2", "2.0", "3"]));
 }
+
+#[test]
+fn a_step_and_a_comparison_that_are_done_at_once() {
+    let source = r#"
+fn up(n: int) {
+  let i = 0
+  let all = 0
+  while i < n {
+    set all += i
+    set i += 1
+  }
+  return [i, all]
+}
+fn by_threes() {
+  let i = -5
+  while i < 7 { set i += 3 }
+  return i
+}
+fn itself() {
+  let i = 0
+  let turns = 0
+  while turns < 3 {
+    set turns += 1
+    set i += 1
+    if i < i { return "less" }
+  }
+  return [i, turns]
+}
+fn skips(n: int) {
+  let i = 0
+  let odd = 0
+  while i < n {
+    set i += 1
+    if i % 2 == 0 { continue }
+    set odd += i
+  }
+  return odd
+}
+fn past() {
+  let i = 9223372036854775805
+  while i < 9223372036854775807 { set i += 2 }
+  return i
+}
+fn over() {
+  let i = 9223372036854775806
+  while i != 0 { set i += 5 }
+  return i
+}
+fn words(all) {
+  let met = []
+  for w in all {
+    if w == "stop" { break }
+    if w starts "a" or w in ["b", "cc"] { set met += [w] }
+  }
+  return met
+}
+let one = up(5)
+let two = by_threes()
+let three = itself()
+let four = skips(7)
+let five = past()
+let six = over()
+let seven = words(["ab", "b", "x", "cc", "stop", "a"])
+let none_of = up(0)
+"#;
+    let names = [
+        "one", "two", "three", "four", "five", "six", "seven", "none_of",
+    ];
+    let shown = at_every_limit(source, &names, None);
+    assert_eq!(shown[0], shown_list("5 10"));
+    assert_eq!(shown[1], "Int(7)");
+    assert_eq!(shown[2], shown_list("3 3"));
+    assert_eq!(shown[3], "Int(16)");
+    assert_eq!(shown[4], "Int(9223372036854775807)");
+    assert!(shown[5].starts_with("OutOfRange: "), "{}", shown[5]);
+    assert_eq!(
+        shown[6],
+        format!(
+            "{:?}",
+            Value::list(["ab", "b", "cc"].map(Value::text).to_vec())
+        )
+    );
+    assert_eq!(shown[7], shown_list("0 0"));
+}
+
+#[test]
+fn a_text_that_is_put_together_where_it_goes() {
+    let source = r#"
+fn doubled(t) {
+  let t = f"<{t}>"
+  set t = f"{t}{len(t)}{t}"
+  return t
+}
+let shown = f"{1}, {-2.5}, {true}, {90s}, {"in" + "side"}{""}, {[1][0]}"
+let twice = doubled("ab")
+let fails = f"{1}{json.parse("[1, 2]")}"
+let numbers = [text(n) for n in [0, -1, 10, 9223372036854775807, -9223372036854775807 - 1]]
+let long = len(f"{join(["x" for x in range(0, 300)], "")}|{7}")
+"#;
+    let shown = at_every_limit(
+        source,
+        &["shown", "twice", "fails", "numbers", "long"],
+        None,
+    );
+    let text = |text: &str| format!("{:?}", Value::text(text));
+    assert_eq!(shown[0], text("1, -2.5, true, 90s, inside, 1"));
+    assert_eq!(shown[1], text("<ab>4<ab>"));
+    assert!(shown[2].starts_with("WrongKind: "), "{}", shown[2]);
+    let numbers = [
+        "0",
+        "-1",
+        "10",
+        "9223372036854775807",
+        "-9223372036854775808",
+    ];
+    assert_eq!(
+        shown[3],
+        format!("{:?}", Value::list(numbers.map(Value::text).to_vec()))
+    );
+    assert_eq!(shown[4], "Int(302)");
+}
+
+#[test]
+fn a_list_that_is_built_of_what_a_filter_leaves() {
+    let source = r#"
+let evens = [x * 2 for x in range(0, 6) where x % 2 == 0]
+let first_two = [x for x in range(0, 9) where x > 3 take 2]
+let nothing = [x for x in range(0, 4) where x > 9]
+let named = {(text(x)): x for x in range(0, 4) where x != 2}
+let sorted = sort([{n: 2}, {n: 1}], by=r => r.n)
+let texts = [x for x in ["abcdefgh", "abcdefgx", "abcdefghijklmnopq", "abcdefgh-abcdefgh", "ab", "abc", ""] where x in ["abcdefgh", "abcdefghijklmnopz", "abcdefgh+abcdefgh", "ac", "abc", ""]]
+"#;
+    let names = ["evens", "first_two", "nothing", "named", "sorted", "texts"];
+    let shown = at_every_limit(source, &names, None);
+    assert_eq!(shown[0], shown_list("0 4 8"));
+    assert_eq!(shown[1], shown_list("4 5"));
+    assert_eq!(shown[2], format!("{:?}", Value::list(Vec::new())));
+    assert_eq!(shown[3].matches("Int(").count(), 3, "{}", shown[3]);
+    assert!(
+        shown[4].find("Int(1)") < shown[4].find("Int(2)"),
+        "{}",
+        shown[4]
+    );
+    let texts = ["abcdefgh", "abc", ""].map(Value::text);
+    assert_eq!(shown[5], format!("{:?}", Value::list(texts.to_vec())));
+}

@@ -806,6 +806,19 @@ impl Text {
         Rc::strong_count(&self.0) - self.0.lent.get() as usize == 1 && !self.0.handed.0.get()
     }
 
+    /// A text without characters that has room for so many bytes.
+    pub(crate) fn with_room(bytes: usize) -> Self {
+        Self::new(String::with_capacity(bytes))
+    }
+
+    /// The characters of a text that is put together, to add to.
+    pub(crate) fn characters_mut(&mut self) -> &mut String {
+        let characters = Rc::make_mut(&mut self.0);
+        characters.hash.set(0);
+        characters.handed.0.set(false);
+        &mut characters.text
+    }
+
     /// Puts characters at its end: in place where this is its only holder, and in a
     /// text of its own otherwise. Where only lists of its parts hold it beside this
     /// holder, it is copied as well, once: they keep the text as it was.
@@ -829,8 +842,25 @@ impl Text {
 
 impl PartialEq for Text {
     fn eq(&self, other: &Self) -> bool {
-        self.same_place(other) || self.0.text == other.0.text
+        self.same_place(other) || same(self.0.text.as_bytes(), other.0.text.as_bytes())
     }
+}
+
+/// Whether two rows of bytes are the same. Names and words are short, and are compared here
+/// by their first and their last bytes, which for a short one are all of them.
+#[inline]
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
+    fn ends<const N: usize>(a: &[u8], b: &[u8]) -> bool {
+        a.first_chunk::<N>() == b.first_chunk::<N>() && a.last_chunk::<N>() == b.last_chunk::<N>()
+    }
+    a.len() == b.len()
+        && match a.len() {
+            0 => true,
+            1..4 => ends::<1>(a, b) && a[a.len() / 2] == b[b.len() / 2],
+            4..8 => ends::<4>(a, b),
+            8..=16 => ends::<8>(a, b),
+            _ => a == b,
+        }
 }
 
 impl Eq for Text {}
@@ -1036,6 +1066,12 @@ impl List {
         let parts = self.0.parts.as_ref()?;
         let part = parts.places.get(at)?;
         Some(Value::Text(parts.text(part, self.0.handed.0.get()).clone()))
+    }
+
+    /// The element at a place of a list whose values are made.
+    #[inline]
+    pub(crate) fn made_at(&self, at: usize) -> Option<&Value> {
+        self.0.values.get()?.get(at)
     }
 
     /// The characters of the element at a place, where the list has it and it is a

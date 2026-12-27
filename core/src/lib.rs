@@ -683,7 +683,7 @@ impl Loaded {
         let value = match self.places.try_borrow_mut() {
             Ok(mut places) => {
                 let value = engine.unit(&mut places, unit, 0);
-                places.rest();
+                debug_assert!(places.are_empty(), "a place still holds a value");
                 value
             }
             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
@@ -942,9 +942,6 @@ impl Loaded {
                 "the condition of a rule is no step that gives a value",
             )),
         };
-        if let Ok(places) = &mut places {
-            places.rest();
-        }
         (holds, work.units())
     }
 

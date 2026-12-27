@@ -287,26 +287,25 @@ impl Maker<'_> {
                     self.jump(ins, end);
                 }
                 self.next(held, index, *slot, end);
+                let straight = take.is_none();
+                let (body, next) = (self.label(), self.label());
+                if straight {
+                    self.here(body);
+                }
                 if let Some(filter) = filter {
-                    self.cond(*filter, head, false, 0);
+                    self.cond(*filter, if straight { next } else { head }, false, 0);
                 }
                 if let Some((_, done)) = take {
                     let mut ins = Ins::new(Op::IntAddI);
                     (ins.a, ins.b, ins.c) = (done, done, 1);
                     self.emit(ins);
                 }
-                // With no `where` and no `take`, the next element is asked for at
-                // the end of the steps, which goes back to them where there is one.
-                let straight = filter.is_none() && take.is_none();
-                let body = self.label();
-                if straight {
-                    self.here(body);
-                }
-                let next = self.label();
+                // With no `take`, the next element is asked for at the end of the steps,
+                // which goes back to them where there is one.
                 self.loops.push(Loop { end, next });
                 self.block(*block);
                 self.loops.pop();
-                self.here(next);
+                self.here_if_met(next);
                 if straight {
                     self.again(held, index, *slot, body);
                 } else {
@@ -326,7 +325,7 @@ impl Maker<'_> {
                 self.loops.push(Loop { end, next });
                 self.block(*block);
                 self.loops.pop();
-                self.here(next);
+                self.here_if_met(next);
                 self.owe += 1;
                 self.cond(*test, body, true, 0);
                 self.here(end);
