@@ -25,7 +25,7 @@ Both are the same on an idle machine and on a busy one. That is why the check us
 `cotl run tasks.cotl bench` builds the release binaries, counts every measure and compares it with [baseline.json](baseline.json). It needs Valgrind and `getconf`. A figure more than 2% over its baseline fails the check. GitHub runs it for every pull request.
 
 - **A figure that has to rise** is written into the baseline in the same pull request, which gives the reason. The maintainer decides whether the reason holds.
-- **A figure that falls** passes. Write it into the baseline as well, or a later loss of the same size goes unnoticed.
+- **A figure that falls** passes, and the job prints the new baseline. Write it into the file as well, or a later loss of the same size goes unnoticed.
 - **The compiler, the C library and Valgrind** change the figures too. The baseline names the versions with which it was counted, those of the job on GitHub, and the check fails where they differ. The job then prints the new baseline, ready to be committed.
 
 On another machine, compare two builds instead. Each argument is a folder with the binaries `cotl` and `cotl-bench`:

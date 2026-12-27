@@ -58,7 +58,7 @@ impl Set {
     }
 
     fn of(mut all: Vec<Atom>) -> Self {
-        crate::order::all(&mut all);
+        all.sort();
         all.dedup();
         if all.last() == Some(&ANY) || all.len() > MOST {
             return Self::any();

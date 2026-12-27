@@ -126,7 +126,7 @@ impl<'a> Lists<'a> {
                 }
             }
         }
-        crate::order::all(&mut starred);
+        starred.sort();
         let mut beginnings: Vec<(&'a str, u64, Option<usize>)> = Vec::new();
         for (text, bits) in starred {
             if let Some(last) = beginnings.last_mut().filter(|last| last.0 == text) {
@@ -362,7 +362,7 @@ impl<'a> Finder<'a> {
         }
         self.fit(&lists);
         let mut taken = std::mem::take(&mut self.noted.taken);
-        crate::order::by_key(&mut taken, |taken| taken.file);
+        taken.sort_by_key(|taken| taken.file);
         let used = self.used;
         let mut files = Files::default();
         let mut numbers: HashMap<usize, usize> = HashMap::default();
@@ -422,7 +422,7 @@ impl<'a> Finder<'a> {
         let mut names: Vec<&str> = facts
             .chain(host.actions().map(|action| &*action.name))
             .collect();
-        crate::order::all(&mut names);
+        names.sort();
         let begins = |beginning: &str| {
             let at = names.partition_point(|name| *name < beginning);
             let family = beginning.rsplit_once('.').filter(|(_, last)| is_word(last));
@@ -508,7 +508,7 @@ impl<'a> Finder<'a> {
             .into_iter()
             .filter_map(|(unit, uses)| Some((*unit?, uses)))
             .collect();
-        crate::order::all(&mut uses);
+        uses.sort();
         uses.dedup();
         Reach {
             file: String::new(),

@@ -448,7 +448,7 @@ impl<'a> Compared<'a> {
         }
         let others = counts.into_iter().filter(|(_, count)| *count != 0);
         let mut ways: Vec<Word> = others.map(|((way, _), _)| way).collect();
-        crate::order::all(&mut ways);
+        ways.sort();
         ways.dedup();
         ways
     }

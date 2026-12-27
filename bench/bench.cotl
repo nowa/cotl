@@ -37,11 +37,19 @@ action check(bin = "target/release") {
     out.error f"The baseline was counted with {kept.by}, and this is {by}."
   }
   _show was=kept.measures now=counts
-  let raised = [c for c in _changes(kept.measures, counts) where is_more(c.was, c.now)]
-  if raised != [] or by != kept.by or sort(keys(kept.measures)) != sort(keys(counts)) {
+  let changes = _changes(kept.measures, counts)
+  let raised = [c for c in changes where is_more(c.was, c.now)]
+  let fallen = [c for c in changes where is_more(c.now, c.was)]
+  let is_other = by != kept.by or sort(keys(kept.measures)) != sort(keys(counts))
+  if raised != [] or fallen != [] or is_other {
     out.print "\nThe counts of this run, as `keep` writes them:\n"
     out.print _written(by, counts)
+  }
+  if raised != [] or is_other {
     script.fail f"{len(raised)} counts are more than 2% over the baseline"
+  }
+  if fallen != [] {
+    out.print f"{len(fallen)} counts are more than 2% under the baseline: write the new ones into it"
   }
   out.print "ok: no count is more than 2% over the baseline"
 }

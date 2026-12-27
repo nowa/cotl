@@ -909,6 +909,6 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
         }
     }
     // In the order of the text: the examples of values were computed first.
-    crate::order::by_key(&mut findings, |(span, _, _)| span.start);
+    findings.sort_by_key(|(span, _, _)| span.start);
     findings
 }

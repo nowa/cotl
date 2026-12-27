@@ -806,7 +806,7 @@ fn groups(roots: &[Unit], items: &HashMap<Unit, Vec<Item>>) -> Vec<Vec<Unit>> {
                         break;
                     }
                 }
-                crate::order::all(&mut group);
+                group.sort();
                 found.push(group);
             }
         }

@@ -258,9 +258,9 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         maker.file();
     }
     let mut program = maker.program;
-    crate::order::by_key(&mut program.marks, |mark| {
-        (mark.start, std::cmp::Reverse(mark.end))
-    });
+    program
+        .marks
+        .sort_by_key(|mark| (mark.start, std::cmp::Reverse(mark.end)));
     program
 }
 
@@ -1436,8 +1436,15 @@ impl<'a> Maker<'a> {
             Node::Call { function, args, by } => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
+                // What was left out at the end is not handed over: a function finds `none`
+                // for it. So `split(t, " ")` has two arguments, though it may have three.
+                let nodes = &self.form.nodes;
+                let is_given =
+                    |at: &At| !matches!(nodes[*at as usize], Node::Constant(Value::None));
+                let given = args.iter().rposition(is_given).unwrap_or(0) + 1;
+                let args = &args[..given.min(args.len())];
                 // One or two arguments without names are read where they lie.
-                match (by, &args[..]) {
+                match (by, args) {
                     (None, [one]) => {
                         let one = self.operand(*one);
                         self.op(Op::CallFn1, v, true, [Some(one), None, None], *function);
