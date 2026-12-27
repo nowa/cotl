@@ -474,7 +474,7 @@ action own(n: int) {
         format!(r#"{{"kind": "failure", {rest}, "file": "{script}", "line": {line}}}"#)
     };
     let status = r#""about": {"why": "range", "name": "status", "in": "script.fail", "given": ["int"], "least": 1, "most": 255}"#;
-    let more = r#""code": "bad_arguments", "message": "`status` of `script.fail` is from 1 to 255, and this is more", "by": "language""#;
+    let more = r#""code": "bad_arguments", "message": "`status` of `script.fail` is from 1 to 255, and this is 300", "by": "language""#;
     assert_eq!(tried("exit"), failure(2, &format!("{more}, {status}")));
     let own = r#""code": "mine", "message": "it was 300", "by": "script""#;
     assert_eq!(tried("own"), failure(6, own));

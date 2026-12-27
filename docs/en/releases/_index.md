@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.72
+
+27 December 2026.
+
+### Changed
+
+- **A value outside the bounds of an action is said where it is computed as well.** The failure of `script.fail "no" status=n` ends with `is from 1 to 255, and this is 300`, as `cotl check` says it of a value that is written. It said `and this is more`. A list has its count: `has 1 or more elements, and this has none`. The parts that a program reads of the error have the bounds and not the value, as before.
+
 ## 0.1.0-alpha.66
 
 27 December 2026.

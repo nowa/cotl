@@ -43,13 +43,8 @@ fn list(count: i64) -> Value {
 }
 
 /// A schema, a value as a file writes it, the same value computed, and what is said of
-/// it where it is written and where it is computed: nothing where it is taken.
-type Row = (
-    &'static str,
-    &'static str,
-    Value,
-    Option<(&'static str, &'static str)>,
-);
+/// it, both where it is written and where it is computed: nothing where it is taken.
+type Row = (&'static str, &'static str, Value, Option<&'static str>);
 
 fn rows() -> Vec<Row> {
     let num = |number| Value::num(number).expect("a num");
@@ -74,28 +69,19 @@ fn rows() -> Vec<Row> {
             status,
             "0",
             Value::Int(0),
-            Some((
-                "`x` is from 1 to 255, and this is 0",
-                "`x` is from 1 to 255, and this is less",
-            )),
+            Some("`x` is from 1 to 255, and this is 0"),
         ),
         (
             status,
             "300",
             Value::Int(300),
-            Some((
-                "`x` is from 1 to 255, and this is 300",
-                "`x` is from 1 to 255, and this is more",
-            )),
+            Some("`x` is from 1 to 255, and this is 300"),
         ),
         (
             status,
             "-1",
             Value::Int(-1),
-            Some((
-                "`x` is from 1 to 255, and this is -1",
-                "`x` is from 1 to 255, and this is less",
-            )),
+            Some("`x` is from 1 to 255, and this is -1"),
         ),
         (part, "0", Value::Int(0), None),
         (part, "1.0", num(1.0), None),
@@ -103,19 +89,13 @@ fn rows() -> Vec<Row> {
             part,
             "1.5",
             num(1.5),
-            Some((
-                "`x` is from 0 to 1, and this is 1.5",
-                "`x` is from 0 to 1, and this is more",
-            )),
+            Some("`x` is from 0 to 1, and this is 1.5"),
         ),
         (
             part,
             "-0.5",
             num(-0.5),
-            Some((
-                "`x` is from 0 to 1, and this is -0.5",
-                "`x` is from 0 to 1, and this is less",
-            )),
+            Some("`x` is from 0 to 1, and this is -0.5"),
         ),
         // A duration is as many seconds: 300ms is not above 0.3, whose nearest number
         // of 64 bits is a little below it.
@@ -124,38 +104,26 @@ fn rows() -> Vec<Row> {
             third,
             "301ms",
             time(301_000),
-            Some((
-                "`x` is at most 0.3 seconds, and this is 301ms",
-                "`x` is at most 0.3 seconds, and this is more",
-            )),
+            Some("`x` is at most 0.3 seconds, and this is 301ms"),
         ),
         (minute, "1m", time(60_000_000), None),
         (
             minute,
             "2m",
             time(120_000_000),
-            Some((
-                "`x` is from 1 to 60 seconds, and this is 2m",
-                "`x` is from 1 to 60 seconds, and this is more",
-            )),
+            Some("`x` is from 1 to 60 seconds, and this is 2m"),
         ),
         (
             minute,
             "-2s",
             time(-2_000_000),
-            Some((
-                "`x` is from 1 to 60 seconds, and this is -2s",
-                "`x` is from 1 to 60 seconds, and this is less",
-            )),
+            Some("`x` is from 1 to 60 seconds, and this is -2s"),
         ),
         (
             least,
             "0",
             Value::Int(0),
-            Some((
-                "`x` is 0.5 or more, and this is 0",
-                "`x` is 0.5 or more, and this is less",
-            )),
+            Some("`x` is 0.5 or more, and this is 0"),
         ),
         // A range says nothing of a value of another type.
         (either, "\"a\"", Value::text("a"), None),
@@ -164,10 +132,7 @@ fn rows() -> Vec<Row> {
             either,
             "9",
             Value::Int(9),
-            Some((
-                "`x` is 10 or more, and this is 9",
-                "`x` is 10 or more, and this is less",
-            )),
+            Some("`x` is 10 or more, and this is 9"),
         ),
         (any, "\"abcd\"", Value::text("abcd"), None),
         (any, "[1, 2, 3, 4]", list(4), None),
@@ -175,27 +140,16 @@ fn rows() -> Vec<Row> {
             any,
             "4",
             Value::Int(4),
-            Some((
-                "`x` is at most 3, and this is 4",
-                "`x` is at most 3, and this is more",
-            )),
+            Some("`x` is at most 3, and this is 4"),
         ),
-        (
-            one,
-            "8",
-            Value::Int(8),
-            Some(("`x` is 7, and this is 8", "`x` is 7, and this is more")),
-        ),
+        (one, "8", Value::Int(8), Some("`x` is 7, and this is 8")),
         // No number is rounded: the int above 2^53 is above the bound.
         (great, "9007199254740992", Value::Int(1 << 53), None),
         (
             great,
             "9007199254740993",
             Value::Int((1 << 53) + 1),
-            Some((
-                "`x` is at most 9007199254740992, and this is 9007199254740993",
-                "`x` is at most 9007199254740992, and this is more",
-            )),
+            Some("`x` is at most 9007199254740992, and this is 9007199254740993"),
         ),
         // A range beside alternatives is held, whichever a value is of.
         (alternatives, "none", Value::None, None),
@@ -204,29 +158,20 @@ fn rows() -> Vec<Row> {
             alternatives,
             "6",
             Value::Int(6),
-            Some((
-                "`x` is at most 5, and this is 6",
-                "`x` is at most 5, and this is more",
-            )),
+            Some("`x` is at most 5, and this is 6"),
         ),
         (
             part,
             "2s",
             time(2_000_000),
-            Some((
-                "`x` is from 0 to 1 seconds, and this is 2s",
-                "`x` is from 0 to 1 seconds, and this is more",
-            )),
+            Some("`x` is from 0 to 1 seconds, and this is 2s"),
         ),
         (command, "[1]", list(1), None),
         (
             command,
             "[]",
             list(0),
-            Some((
-                "`x` has 1 or more elements, and this has none",
-                "`x` has 1 or more elements, and this has fewer",
-            )),
+            Some("`x` has 1 or more elements, and this has none"),
         ),
         (pair, "[1, 2]", list(2), None),
         (pair, "[1, 2, 3]", list(3), None),
@@ -234,28 +179,19 @@ fn rows() -> Vec<Row> {
             pair,
             "[1]",
             list(1),
-            Some((
-                "`x` has from 2 to 3 elements, and this has 1",
-                "`x` has from 2 to 3 elements, and this has fewer",
-            )),
+            Some("`x` has from 2 to 3 elements, and this has 1"),
         ),
         (
             pair,
             "[1, 2, 3, 4]",
             list(4),
-            Some((
-                "`x` has from 2 to 3 elements, and this has 4",
-                "`x` has from 2 to 3 elements, and this has more",
-            )),
+            Some("`x` has from 2 to 3 elements, and this has 4"),
         ),
         (
             few,
             "[1, 2]",
             list(2),
-            Some((
-                "`x` has at most 1 element, and this has 2",
-                "`x` has at most 1 element, and this has more",
-            )),
+            Some("`x` has at most 1 element, and this has 2"),
         ),
     ]
 }
@@ -264,10 +200,27 @@ fn rows() -> Vec<Row> {
 fn a_value_outside_a_range_is_refused_where_it_is_written_and_where_it_is_computed() {
     for (schema, written, value, says) in rows() {
         let found = (read(schema, written), used(schema, &value));
-        let (read, used) = (found.0.as_deref(), found.1.as_deref());
-        assert_eq!(read, says.map(|(read, _)| read), "{schema} {written}");
-        assert_eq!(used, says.map(|(_, used)| used), "{schema} {written}");
+        assert_eq!(found.0.as_deref(), says, "{schema} {written}");
+        assert_eq!(found.1.as_deref(), says, "{schema} {written}");
     }
+}
+
+/// A message is no longer for a number that is: one that is written long is said by how
+/// it begins, and one that decimal does not write in few digits as the language writes it.
+#[test]
+fn a_long_number_does_not_make_a_long_message() {
+    let part = r#"{"type": "number", "minimum": 0, "maximum": 1}"#;
+    let says = read(part, &format!("-0.{}", "1".repeat(400))).expect("it is below 0");
+    let begins = "1".repeat(97);
+    assert_eq!(
+        says,
+        format!("`x` is from 0 to 1, and this is -0.{begins}…")
+    );
+    let great = Value::num(1e150).expect("a num");
+    assert_eq!(
+        used(part, &great).as_deref(),
+        Some("`x` is from 0 to 1, and this is num(\"1e+150\")")
+    );
 }
 
 /// The kind of these values is known when the file is made ready, and what they are is
@@ -286,7 +239,11 @@ fn a_value_of_a_known_kind_is_held_when_the_action_is_used() {
         }
     }
     let host = host(r#"{"type": "number", "maximum": 5}"#);
-    for computed in ["n * 2", "n / 2 + 0.5", "len(range(n))"] {
+    for (computed, given) in [
+        ("n * 2", "40"),
+        ("n / 2 + 0.5", "10.5"),
+        ("len(range(n))", "20"),
+    ] {
         let text = format!("action a(n: int) {{\n  p.do x={computed}\n}}\n");
         let loaded = load("a.cotl", &text, &host, &mut Nothing).expect("the file");
         let goes = |n: i64| {
@@ -299,7 +256,7 @@ fn a_value_of_a_known_kind_is_held_when_the_action_is_used() {
         match goes(20) {
             Needs::Failed(failure) => {
                 assert_eq!(failure.code, FailureCode::BadArguments);
-                let says = "`x` of `p.do` is at most 5, and this is more";
+                let says = format!("`x` of `p.do` is at most 5, and this is {given}");
                 assert_eq!(failure.message, says, "{computed}");
             }
             other => panic!("{computed} is more than the range has: {other:?}"),
