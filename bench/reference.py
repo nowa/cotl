@@ -1,0 +1,141 @@
+"""The programs of src/programs.cotl in Python, each written as its cotl is.
+
+    reference.py DATA TIMINGS      the least of so many timings, in nanoseconds a thing
+
+DATA is what `cotl-bench data` prints. A line is a name and its time. Where Python has a
+shorter way that the cotl does not take, the longer one stands here on purpose.
+"""
+
+# ruff: noqa: D103, FURB192, PERF402
+
+import json
+import re
+import sys
+import time
+from datetime import datetime, timedelta
+
+with open(sys.argv[1], encoding="utf-8") as file:
+    GIVEN = json.load(file)
+TIMINGS = int(sys.argv[2])
+SLOW = re.compile(r'/p/\d+7 HTTP/1\.1" 5\d\d ')
+
+
+def cond(folder, job, mode):
+    return folder.startswith("/srv/") and "vim" not in job and mode == "normal"
+
+
+def sum_of(n):
+    s = 0
+    i = 0
+    while i < n:
+        s += i
+        i += 1
+    return s
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+def words(items):
+    counts = {}
+    for w in items:
+        counts[w] = counts.get(w, 0) + 1
+    return len(counts)
+
+
+def append(items):
+    out = []
+    for w in items:
+        out.append(w)
+    return len(out)
+
+
+def join_of(items):
+    out = ""
+    for w in items:
+        out += w
+    return out.startswith("w")
+
+
+def fields(log):
+    n = 0
+    for line in log:
+        f = line.split(" ")
+        if f[7] == "500":
+            n += 1
+    return n
+
+
+def records(files):
+    large = [
+        {"name": f["name"], "kb": f["size"] // 1024, "kind": f["kind"]}
+        for f in files
+        if f["size"] > 2048
+    ]
+    groups = {}
+    for f in large:
+        groups.setdefault(f["kind"], []).append(f)
+    return len(
+        [{"kind": k, "kb": sum([f["kb"] for f in g])} for k, g in groups.items()]
+    )
+
+
+def order(files):
+    return sorted(files, key=lambda f: f["size"])[0]["size"]
+
+
+def pattern(log):
+    return len([line for line in log if SLOW.search(line)])
+
+
+def texts(files):
+    n = 0
+    for f in files:
+        line = f"{f['name']}: {f['size'] // 1024} KB of {f['kind'].upper()}"
+        n += len(line)
+    return n
+
+
+def json_read(written):
+    return len(json.loads(written))
+
+
+def json_write(files):
+    return len(json.dumps(files))
+
+
+def times(dates):
+    first = datetime.fromisoformat("2026-05-01T08:00:00Z")
+    late = timedelta(hours=12)
+    return len([t for t in dates if datetime.fromisoformat(t) - first > late])
+
+
+def least(done, things, rounds, *given):
+    best = float("inf")
+    for _ in range(TIMINGS):
+        clock = time.perf_counter_ns()
+        for _ in range(rounds):
+            done(*given)
+        best = min(best, time.perf_counter_ns() - clock)
+    return best / (rounds * things)
+
+
+items, log, files = GIVEN["items"], GIVEN["log"], GIVEN["files"]
+for of, things, rounds, *given in [
+    (cond, 1, 10_000, GIVEN["folder"], GIVEN["job"], GIVEN["mode"]),
+    (sum_of, 100_000, 4, 100_000),
+    (fib, 21_891, 10, 20),
+    (words, len(items), 10, items),
+    (append, len(items), 10, items),
+    (join_of, len(items), 10, items),
+    (fields, len(log), 10, log),
+    (records, len(files), 10, files),
+    (order, len(files), 10, files),
+    (pattern, len(log), 10, log),
+    (texts, len(files), 10, files),
+    (json_read, len(files), 10, GIVEN["written"]),
+    (json_write, len(files), 10, files),
+    (times, len(GIVEN["dates"]), 10, GIVEN["dates"]),
+]:
+    print(of.__name__, f"{least(of, things, rounds, *given):.3f}")

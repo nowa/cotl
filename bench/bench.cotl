@@ -1,0 +1,202 @@
+#!/usr/bin/env -S cotl run
+# What the language takes, held against baseline.json. README.md says how to read it.
+#
+# Instructions are counted, not timed: a machine that does other work counts the same.
+
+let baseline = path.join([script.dir, "baseline.json"])
+
+# By how much a count may be over the baseline before `check` fails.
+let most_more = 0.02
+
+fn is_more(was, now) = now > was * (1 + most_more)
+
+example is_more(1000, 1020) gives false
+example is_more(1000, 1021) gives true
+
+fn change(was, now) = f"{text(num(round((now / was - 1) * 1000)) / 10, digits=1)}%"
+
+example change(1000, 1021) gives "2.1%"
+example change(1000, 995) gives "-0.5%"
+
+# The instructions of a program, and the most bytes that its heap held, as Valgrind says them.
+fn instructions(said) = int(replace(re.find(said, re"I +refs: +([0-9,]+)").groups[0], ",", ""))
+fn heap(said) = int(replace(re.find(said, re"At t-gmax: +([0-9,]+) bytes").groups[0], ",", ""))
+
+example instructions("==7== \n==7== I   refs:      3,038,401\n") gives 3038401
+example heap("==7== At t-gmax: 98,317 bytes in 744 blocks\n") gives 98317
+
+# The scripts that are started as whole programs, beside the measures of `cotl-bench`.
+let scripts = ["empty", "ten"]
+
+# Counts each measure and holds it against the baseline.
+action check(bin = "target/release") {
+  let kept = json.parse(file.read(baseline))
+  _made_by bin as by
+  _count_all bin as counts
+  if by != kept.by {
+    out.error f"The baseline was counted with {kept.by}, and this is {by}."
+  }
+  _show was=kept.measures now=counts
+  let raised = [c for c in _changes(kept.measures, counts) where is_more(c.was, c.now)]
+  if raised != [] or by != kept.by or sort(keys(kept.measures)) != sort(keys(counts)) {
+    out.print "\nThe counts of this run, as `keep` writes them:\n"
+    out.print _written(by, counts)
+    script.fail f"{len(raised)} counts are more than 2% over the baseline"
+  }
+  out.print "ok: no count is more than 2% over the baseline"
+}
+
+# Counts each measure and writes the baseline.
+action keep(bin = "target/release") {
+  _made_by bin as by
+  _count_all bin as counts
+  file.write baseline text=_written(by, counts)
+  out.print f"{len(counts)} measures, counted with {by}"
+}
+
+# Counts each measure in two builds, each a folder with `cotl` and `cotl-bench`.
+action compare(old, new = "target/release") {
+  _count_all old as was
+  _count_all new as now
+  _show was=was now=now
+}
+
+fn _written(by, counts) = json.text({by: by, measures: counts}, 2) + "\n"
+
+fn _changes(was, now) = flat([_both(name, was=was[name], now=now[name]) for name in keys(now)])
+
+fn _both(name, was, now) = [
+  {name: f"{name} {of}", was: was[of], now: now[of]} for of in ["instructions", "heap"]
+]
+
+action _show(was: record, now: record) {
+  for c in _changes(was, now) {
+    out.print f"{pad(c.name, 28)}{pad(text(c.was), 12, true)}{pad(text(c.now), 12, true)}{pad(change(c.was, c.now), 9, true)}"
+  }
+}
+
+# What the counts depend on beside the program.
+action _made_by(bin) {
+  proc.read [path.join(bin, "cotl-bench"), "rustc"] as rustc
+  proc.read ["valgrind", "--version"] as valgrind
+  proc.read ["getconf", "GNU_LIBC_VERSION"] as libc
+  return f"rustc {trim(rustc)}, {trim(valgrind)}, {trim(libc)}"
+}
+
+# Every measure of a build: a record of the names, each with what one of its things takes.
+action _count_all(bin) {
+  proc.read [path.join(bin, "cotl-bench")] as listed
+  let measures = [split(line) for line in lines(trim(listed))]
+  _count_start bin=bin name=name each name in scripts parallel 2 as started
+  _count bin=bin name=of[0] rounds=int(of[1]) things=int(of[2]) each of in measures parallel 8 as counted
+  return {(c.name): {instructions: c.instructions, heap: c.heap} for c in started + counted}
+}
+
+action _count(bin, name, rounds: int, things: int) {
+  let program = [path.join(bin, "cotl-bench"), name]
+  _valgrind program + [text(rounds)] tool="cachegrind" as with_rounds
+  _valgrind program + ["0"] tool="cachegrind" as without
+  _valgrind program + ["1"] tool="dhat" as held
+  let each = (instructions(with_rounds) - instructions(without)) / (rounds * things)
+  return {name: name, instructions: round(each, 1), heap: heap(held)}
+}
+
+action _count_start(bin, name) {
+  let program = [path.join(bin, "cotl"), "run", path.join([script.dir, "start", f"{name}.cotl"])]
+  _valgrind program tool="cachegrind" as counted
+  _valgrind program tool="dhat" as held
+  return {name: f"start_{name}", instructions: instructions(counted), heap: heap(held)}
+}
+
+# The C library copies a large text by one instruction of the processor or by a loop, as it lies
+# in memory, and Valgrind counts the two differently. So the loop is always taken.
+let tunables = "glibc.cpu.x86_rep_movsb_threshold=1000000000:glibc.cpu.x86_rep_stosb_threshold=1000000000"
+
+# What a tool of Valgrind says of a program. The program sees the same environment each time.
+action _valgrind(program: list, tool) {
+  let options = if tool == "cachegrind" then ["--cache-sim=no", "--cachegrind-out-file=/dev/null"] else ["--dhat-out-file=/dev/null"]
+  let beside = env("VALGRIND_LIB")
+  proc.run ["valgrind", f"--tool={tool}"] + options + program
+    inherit_env=false output="drop" errors="keep"
+    env=merge({PATH: env("PATH"), GLIBC_TUNABLES: tunables}, if beside == none then {} else {VALGRIND_LIB: beside}) as ran
+  return ran.errors
+}
+
+# Times each measure in one build or in two, in turns and on one processor, beside the same
+# programs in Python and Lua and the same scripts in bash and dash. The least of all the timings
+# is shown. Times are told only from a machine that does nothing else: its load stands first.
+action times(builds: list, rounds: int = 5, timings: int = 15, cpu = "2") {
+  let on = ["taskset", "-c", cpu]
+  let first = path.join(builds[0], "cotl-bench")
+  proc.read ["uptime"] as load
+  out.print trim(load)
+  file.temp dir=true as folder
+  proc.read [first, "data"] as data
+  file.write path.join(folder, "data.json") text=data
+  file.write path.join(folder, "data.lua") text=f"return {_as_lua(json.parse(data))}\n"
+  proc.read [first] as listed
+  let measures = [split(line) for line in lines(trim(listed))]
+  let took = {}
+  for _round in range(rounds) {
+    for build in builds {
+      for of in measures {
+        proc.read on + [path.join(build, "cotl-bench"), of[0], of[1], text(timings)] as said
+        set took = _least(took, row=of[0], column=build, ns=num(trim(said)))
+      }
+      for name in scripts {
+        _time_start on + [first, "start", text(timings), path.join(build, "cotl"), "run", _script(name, ending="cotl")] as ns
+        set took = _least(took, row=f"start_{name}", column=build, ns=ns)
+      }
+    }
+    for other in _others(folder, timings) {
+      if proc.which(other.command[0]) != none {
+        proc.read on + other.command as said
+        for line in lines(trim(said)) {
+          let of = split(line)
+          set took = _least(took, row=of[0], column=other.name, ns=num(of[1]))
+        }
+      }
+    }
+    for shell in ["bash", "dash"] {
+      if proc.which(shell) != none {
+        for name in scripts {
+          _time_start on + [first, "start", text(timings), shell, _script(name, ending="sh")] as ns
+          set took = _least(took, row=f"start_{name}", column=shell, ns=ns)
+        }
+      }
+    }
+  }
+  out.print "nanoseconds for one thing of each measure, the least of all timings"
+  for row in entries(took) {
+    let shown = [f"{column.key} {column.value}" for column in entries(row.value)]
+    out.print f"{pad(row.key, 14)}{join(shown, ", ")}"
+  }
+}
+
+fn _script(name, ending) = path.join([script.dir, "start", f"{name}.{ending}"])
+
+fn _others(folder, timings) = [
+  {name: "python", command: ["python3", path.join(script.dir, "reference.py"), path.join(folder, "data.json"), text(timings)]},
+  {name: "lua", command: ["lua", path.join(script.dir, "reference.lua"), path.join(folder, "data.lua"), text(timings)]}
+]
+
+fn _least(took: record, row, column, ns) {
+  let of = took[row] ?? {}
+  return merge(took, {(row): merge(of, {(column): min([ns, of[column] ?? ns])})})
+}
+
+example _least({a: {x: 2.0}}, row="a", column="x", ns=1.5) gives {a: {x: 1.5}}
+example _least({a: {x: 2.0}}, row="a", column="y", ns=3) gives {a: {x: 2.0, y: 3}}
+
+fn _as_lua(x) = if kind(x) == "list" then _table([_as_lua(e) for e in x])
+  else if kind(x) == "record" then _table([f"{e.key} = {_as_lua(e.value)}" for e in entries(x)])
+  else json.text(x)
+
+fn _table(parts: list) = f"{{{join(parts, ", ")}}}"
+
+example _as_lua({a: [1, "x\n"]}) gives "{a = {1, \"x\\n\"}}"
+
+action _time_start(command: list) {
+  proc.read command as said
+  return num(trim(said))
+}

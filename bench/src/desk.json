@@ -1,0 +1,22 @@
+{
+  "pack": "desk",
+  "version": 0,
+  "facts": [
+    {"name": "items"},
+    {"name": "log"},
+    {"name": "files"},
+    {"name": "written", "type": {"type": "string"}},
+    {"name": "commands"},
+    {"name": "dates"},
+    {"name": "folder"},
+    {"name": "job"},
+    {"name": "mode"}
+  ],
+  "actions": [
+    {"name": "tick", "effect": [],
+     "params": {"type": "object", "properties": {"n": {"type": "integer"}}}},
+    {"name": "note", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [{"name": "came", "fields": {"type": "object"}}]
+}

@@ -2,11 +2,11 @@
 
 [workspace]
 resolver = "3"
-members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm"]
+members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench"]
 exclude = ["editors"]
 
 [workspace.package]
-version = "0.1.0-alpha.62"
+version = "0.1.0-alpha.63"
 edition = "2024"
 # The version with which GitHub builds and tests every commit.
 rust-version = "1.100"
@@ -18,11 +18,11 @@ repository = "https://github.com/nowa/cotl"
 libc = "0.2"
 # The interface between the crates may change with each version, so each asks for the others
 # in its own: these are raised with the version above.
-cotl-core = { path = "core", version = "=0.1.0-alpha.62" }
-cotl-lsp = { path = "lsp", version = "=0.1.0-alpha.62" }
-cotl-rules = { path = "rules", version = "=0.1.0-alpha.62" }
-cotl-run = { path = "run", version = "=0.1.0-alpha.62" }
-cotl-std = { path = "std", version = "=0.1.0-alpha.62" }
+cotl-core = { path = "core", version = "=0.1.0-alpha.63" }
+cotl-lsp = { path = "lsp", version = "=0.1.0-alpha.63" }
+cotl-rules = { path = "rules", version = "=0.1.0-alpha.63" }
+cotl-run = { path = "run", version = "=0.1.0-alpha.63" }
+cotl-std = { path = "std", version = "=0.1.0-alpha.63" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

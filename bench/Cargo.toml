@@ -1,0 +1,17 @@
+[package]
+name = "cotl-bench"
+description = "What the language takes: programs, files, rules and edits whose instructions bench.cotl counts."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cotl-core.workspace = true
+cotl-lsp.workspace = true
+cotl-rules.workspace = true
+cotl-run.workspace = true

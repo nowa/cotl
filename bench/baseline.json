@@ -1,0 +1,121 @@
+{
+  "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
+  "measures": {
+    "start_empty": {
+      "instructions": 796284,
+      "heap": 77487
+    },
+    "start_ten": {
+      "instructions": 1234746,
+      "heap": 103712
+    },
+    "cond": {
+      "instructions": 2151.6,
+      "heap": 1441284
+    },
+    "sum_of": {
+      "instructions": 113.1,
+      "heap": 1441286
+    },
+    "fib": {
+      "instructions": 245.3,
+      "heap": 1441283
+    },
+    "words": {
+      "instructions": 445.2,
+      "heap": 1441285
+    },
+    "append": {
+      "instructions": 274.1,
+      "heap": 1630949
+    },
+    "join_of": {
+      "instructions": 401.3,
+      "heap": 1441287
+    },
+    "fields": {
+      "instructions": 2339.6,
+      "heap": 1441286
+    },
+    "records": {
+      "instructions": 5712.1,
+      "heap": 1622786
+    },
+    "order": {
+      "instructions": 1257.2,
+      "heap": 1441285
+    },
+    "pattern": {
+      "instructions": 8763.8,
+      "heap": 1441287
+    },
+    "texts": {
+      "instructions": 4716.1,
+      "heap": 1441285
+    },
+    "json_read": {
+      "instructions": 10844.2,
+      "heap": 2193964
+    },
+    "json_write": {
+      "instructions": 2213.3,
+      "heap": 1441290
+    },
+    "shell_seen": {
+      "instructions": 28832.9,
+      "heap": 1441290
+    },
+    "times": {
+      "instructions": 1316.6,
+      "heap": 1441285
+    },
+    "action": {
+      "instructions": 3805.0,
+      "heap": 141567
+    },
+    "host": {
+      "instructions": 371724.8,
+      "heap": 72034
+    },
+    "load": {
+      "instructions": 40774.0,
+      "heap": 7224426
+    },
+    "format": {
+      "instructions": 30805.7,
+      "heap": 5720002
+    },
+    "effects": {
+      "instructions": 46334.5,
+      "heap": 5346315
+    },
+    "examples": {
+      "instructions": 6527.3,
+      "heap": 4976132
+    },
+    "rules_1": {
+      "instructions": 21198.5,
+      "heap": 43662
+    },
+    "rules_100": {
+      "instructions": 698973.9,
+      "heap": 916195
+    },
+    "rules_1000": {
+      "instructions": 12220057.8,
+      "heap": 8465896
+    },
+    "rules_load": {
+      "instructions": 90431.5,
+      "heap": 8465916
+    },
+    "edit": {
+      "instructions": 58743145.3,
+      "heap": 5212836
+    },
+    "complete": {
+      "instructions": 115350491.5,
+      "heap": 5212840
+    }
+  }
+}

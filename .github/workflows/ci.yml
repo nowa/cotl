@@ -36,3 +36,20 @@ jobs:
         run: |
           rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tasks.cotl verify
+
+  bench:
+    name: Hold the performance baseline
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned Rust toolchain and Valgrind
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends valgrind
+
+      - name: Count instructions and heap, and compare them with bench/baseline.json
+        run: |
+          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench
+          ./target/release/cotl run tasks.cotl bench

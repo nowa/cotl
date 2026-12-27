@@ -5,7 +5,7 @@ weight: 30
 description: "How cotl-core parses once into a flat IR, infers static kinds, runs 20-byte register bytecode alongside a reference interpreter, and serializes waiting continuations."
 ---
 
-`cotl` is implemented across seven clean Rust crates (`cotl-core`, `cotl-std`, `cotl-rules`, `cotl-run`, `cotl-lsp`, `cotl-made`, and `cotl`), plus `cotl-wasm` for the browser playground. Everything in `cotl-core`, `cotl-rules` and `cotl-lsp` forbids `unsafe` and performs zero I/O.
+`cotl` is implemented across seven clean Rust crates (`cotl-core`, `cotl-std`, `cotl-rules`, `cotl-run`, `cotl-lsp`, `cotl-made`, and `cotl`), plus `cotl-wasm` for the browser playground and `cotl-bench` for the [performance baseline](https://github.com/nowa/cotl/blob/main/bench/README.md). Everything in `cotl-core`, `cotl-rules` and `cotl-lsp` forbids `unsafe` and performs zero I/O.
 
 ## One reading, five projections
 
@@ -50,4 +50,5 @@ When a Level 2 host with `--state FOLDER` suspends a run at `wait`, `wait until`
 | `cotl-run` | `cotl run` (Level 3) and `cotl serve` (Level 2) hosts, process groups, signal multiplexing, `--state` persistence | 1 Unix `sys` module | `libc` |
 | `cotl-made` | Grammar-driven program generator for property tests and differential fuzzing | Forbidden (`0`) | `0` |
 | `cotl-wasm` | Safe buffered WebAssembly linear-memory bridge powering `cotl.dev` | `0` unsafe blocks | `0` |
+| `cotl-bench` | Programs, files, rules and edits whose instructions and heap are held against a recorded baseline; not published | Forbidden (`0`) | `0` |
 | `cotl` | Unified CLI binary (`run`, `serve`, `check`, `fmt`, `effects`, `try`, `describe`, `guide`, `lsp`) | Forbidden (`0`) | via `cotl-run` |
