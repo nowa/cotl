@@ -288,7 +288,8 @@ impl Kept {
 
     /// The findings in the order of the text.
     pub(crate) fn in_order(mut self) -> Vec<Found> {
-        crate::order::by_key(&mut self.found, |found| (found.span.start, found.span.end));
+        self.found
+            .sort_by_key(|found| (found.span.start, found.span.end));
         self.found
     }
 }
@@ -423,7 +424,7 @@ impl Finding {
                 finding.fix.is_some() && start <= end && source.get(start..end).is_some()
             })
             .collect();
-        crate::order::by_key(&mut ordered, |finding| finding.bytes);
+        ordered.sort_by_key(|finding| finding.bytes);
         let (mut text, mut put_in) = (String::with_capacity(source.len()), Vec::new());
         // The end of the last part that was changed, and where that part began.
         let (mut done, mut began) = (0usize, None);

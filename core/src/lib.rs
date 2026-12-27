@@ -28,8 +28,6 @@ mod marks;
 mod names;
 mod opens;
 pub mod ops;
-#[doc(hidden)]
-pub mod order;
 mod pack;
 mod parse;
 mod pattern;
@@ -661,9 +659,14 @@ impl Loaded {
     /// values of one file, as the conditions of a key are, does not look through
     /// all of them for each.
     fn number(&self, name: &str) -> Option<usize> {
+        let lets = &self.main().lets;
+        // A few names are gone through in less time than one is hashed in.
+        if lets.len() <= 16 {
+            return lets.iter().position(|(of, _)| **of == *name);
+        }
         let numbers = self.numbers.get_or_init(|| {
             let mut numbers = tables::HashMap::default();
-            for (number, (of, _)) in self.main().lets.iter().enumerate() {
+            for (number, (of, _)) in lets.iter().enumerate() {
                 numbers.entry(Box::<str>::from(&**of)).or_insert(number);
             }
             numbers

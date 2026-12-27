@@ -505,6 +505,8 @@ impl Value {
     pub(crate) fn hand_over(&self) {
         match self {
             Self::Text(text) => text.0.handed.0.set(true),
+            Self::List(list) if list.0.handed.0.get() => {}
+            Self::Record(record) if record.0.handed.0.get() => {}
             Self::List(_) | Self::Record(_) => self.hand_over_inside(),
             _ => {}
         }

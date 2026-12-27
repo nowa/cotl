@@ -434,7 +434,7 @@ impl<'t, 'a> Walk<'t, 'a> {
             return;
         }
         let mut places = self.asks.split_off(since);
-        crate::order::all(&mut places);
+        places.sort();
         places.dedup();
         for place in places {
             self.ask(place, Vec::new(), by, fails, now);

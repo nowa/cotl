@@ -321,7 +321,7 @@ impl Host {
                 .map(|(name, _)| name)
                 .filter(|name| !there(name))
                 .collect();
-            crate::order::all(&mut names);
+            names.sort();
             more.extend(names.iter().map(|name| format!("it mounts `{name}`")));
         };
         mounts(&self.facts, &|name| {
@@ -527,7 +527,7 @@ impl Host {
             names.position(|(of, _)| of == name).unwrap_or(usize::MAX)
         };
         let mut given: Vec<_> = given.map(|name| (place(name), Rc::clone(name))).collect();
-        crate::order::by_key(&mut given, |(place, _)| *place);
+        given.sort_by_key(|(place, _)| *place);
         given.into_iter().map(|(_, name)| name).collect()
     }
 
@@ -813,7 +813,7 @@ pub fn nearest_within<'a>(
     if *left == 0 {
         return Vec::new();
     }
-    crate::order::all(&mut near);
+    near.sort();
     near.dedup();
     near.into_iter()
         .take(3)

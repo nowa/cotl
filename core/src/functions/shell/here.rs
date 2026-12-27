@@ -179,7 +179,7 @@ impl<'a> Table<'a> {
             lines.push((line, begins));
             begins = at;
         }
-        crate::order::all(&mut lines);
+        lines.sort();
         Self {
             lines,
             found: HashMap::default(),
@@ -201,7 +201,7 @@ impl<'a> Table<'a> {
                 })
                 .map(|(_, begins)| *begins)
                 .collect();
-            crate::order::all(&mut begins);
+            begins.sort();
             begins
         });
         let at = begins.partition_point(|begins| *begins < from);
