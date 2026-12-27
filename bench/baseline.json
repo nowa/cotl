@@ -2,119 +2,119 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "measures": {
     "start_empty": {
-      "instructions": 794526,
+      "instructions": 797117,
       "heap": 77487
     },
     "start_ten": {
-      "instructions": 1233362,
+      "instructions": 1235874,
       "heap": 103712
     },
     "cond": {
-      "instructions": 1939.5,
-      "heap": 1441284
+      "instructions": 1953.2,
+      "heap": 1441412
     },
     "sum_of": {
       "instructions": 113.0,
-      "heap": 1441286
+      "heap": 1441414
     },
     "fib": {
-      "instructions": 245.1,
-      "heap": 1441283
+      "instructions": 245.0,
+      "heap": 1441411
     },
     "words": {
-      "instructions": 444.8,
-      "heap": 1441285
+      "instructions": 444.9,
+      "heap": 1441413
     },
     "append": {
-      "instructions": 273.7,
-      "heap": 1630038
+      "instructions": 273.6,
+      "heap": 1630166
     },
     "join_of": {
       "instructions": 401.3,
-      "heap": 1441287
+      "heap": 1441415
     },
     "fields": {
-      "instructions": 2154.1,
-      "heap": 1441286
+      "instructions": 2151.6,
+      "heap": 1441414
     },
     "records": {
-      "instructions": 5723.6,
-      "heap": 1621875
+      "instructions": 5720.3,
+      "heap": 1622003
     },
     "order": {
-      "instructions": 1250.9,
-      "heap": 1441285
+      "instructions": 1258.2,
+      "heap": 1441413
     },
     "pattern": {
-      "instructions": 8761.6,
-      "heap": 1441287
+      "instructions": 1702.5,
+      "heap": 1441415
     },
     "texts": {
-      "instructions": 4712.7,
-      "heap": 1441285
+      "instructions": 4715.0,
+      "heap": 1441413
     },
     "json_read": {
-      "instructions": 10843.7,
-      "heap": 2193053
+      "instructions": 10843.2,
+      "heap": 2193181
     },
     "json_write": {
-      "instructions": 2209.0,
-      "heap": 1441290
+      "instructions": 2209.4,
+      "heap": 1441418
     },
     "shell_seen": {
-      "instructions": 28818.9,
-      "heap": 1441290
+      "instructions": 28886.6,
+      "heap": 1441418
     },
     "times": {
-      "instructions": 1312.2,
-      "heap": 1441285
+      "instructions": 1312.0,
+      "heap": 1441413
     },
     "action": {
-      "instructions": 3870.9,
-      "heap": 141567
+      "instructions": 3870.8,
+      "heap": 141695
     },
     "host": {
-      "instructions": 371283.8,
+      "instructions": 371371.4,
       "heap": 72034
     },
     "load": {
-      "instructions": 39760.5,
+      "instructions": 39804.2,
       "heap": 7224426
     },
     "format": {
-      "instructions": 30782.4,
+      "instructions": 30778.1,
       "heap": 5720002
     },
     "effects": {
-      "instructions": 40625.7,
+      "instructions": 40547.8,
       "heap": 5346199
     },
     "examples": {
-      "instructions": 6535.8,
+      "instructions": 6542.2,
       "heap": 4976132
     },
     "rules_1": {
-      "instructions": 16802.9,
+      "instructions": 16802.8,
       "heap": 43830
     },
     "rules_100": {
-      "instructions": 211816.2,
+      "instructions": 211815.7,
       "heap": 916195
     },
     "rules_1000": {
-      "instructions": 1953305.3,
+      "instructions": 1953300.6,
       "heap": 8465896
     },
     "rules_load": {
-      "instructions": 90410.3,
+      "instructions": 90408.3,
       "heap": 8465916
     },
     "edit": {
-      "instructions": 57581909.8,
+      "instructions": 57596928.3,
       "heap": 5212836
     },
     "complete": {
-      "instructions": 107219496.3,
+      "instructions": 107120556.5,
       "heap": 5212840
     }
   }
