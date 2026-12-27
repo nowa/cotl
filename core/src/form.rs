@@ -6,6 +6,8 @@
 //! Everything that computes reads this form, and nothing but the part that makes it
 //! reads the tree.
 
+use std::rc::Rc;
+
 use crate::functions::KindSet;
 use crate::head::ActionHead;
 use crate::kinds::Known;
@@ -14,7 +16,7 @@ use crate::pack::{Answer, Schema};
 use crate::pattern::Pattern;
 use crate::span::{Origin, Position, Span};
 use crate::tree::{Mode, Operator, Quantity};
-use crate::value::{Text, Value};
+use crate::value::{Names, Text, Value};
 
 /// The number of a node of a value.
 pub(crate) type At = u32;
@@ -342,8 +344,13 @@ pub(crate) struct Call {
 #[derive(Debug)]
 pub(crate) enum Callee {
     /// An action of a pack, by its number among those that the file uses, with its
-    /// arguments by their names, in the order of the text.
-    OfPack { action: u32, args: Vec<(Text, At)> },
+    /// arguments by their names, in the order of the text. The records of them have
+    /// these names together.
+    OfPack {
+        action: u32,
+        args: Vec<(Text, At)>,
+        names: Rc<Names>,
+    },
     /// An action of a file, the file itself or one that it uses, with its arguments
     /// in the order of its parameters. One that is left out has the value after `=`
     /// of its parameter.

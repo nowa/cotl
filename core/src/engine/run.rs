@@ -148,6 +148,11 @@ impl Vals<'_> {
         &self.file[self.base + from as usize..self.base + from as usize + count]
     }
 
+    /// So many places from one on, to change.
+    fn some_mut(&mut self, from: u32, count: usize) -> &mut [Value] {
+        &mut self.file[self.base + from as usize..self.base + from as usize + count]
+    }
+
     /// Empties so many places from one on.
     fn empty(&mut self, from: u32, count: usize) {
         for value in &mut self.file[self.base + from as usize..self.base + from as usize + count] {
@@ -553,7 +558,9 @@ impl Engine<'_> {
                     Op::MakeList | Op::List | Op::ListRoom | Op::ListPush => {
                         tried!(doing.list(ins))
                     }
-                    Op::RecordNew | Op::KeyText | Op::RecordSet => tried!(doing.record(ins)),
+                    Op::RecordNew | Op::RecordLike | Op::KeyText | Op::RecordSet => {
+                        tried!(doing.record(ins))
+                    }
                     Op::TextNew | Op::TextPut | Op::TextShow | Op::TextDone => {
                         tried!(doing.text(ins))
                     }
@@ -815,6 +822,17 @@ impl Doing<'_> {
         Ok(())
     }
 
+    /// A field that a written name asks for, looked for first where the instruction found
+    /// it last. `at` is the number of its place among those of the program and one more,
+    /// and 0 for a name that is not written.
+    #[inline]
+    fn field<'v>(&self, record: &'v Record, name: &Text, at: u32) -> Option<&'v Value> {
+        match self.program.fields.get((at as usize).wrapping_sub(1)) {
+            Some(last) => record.get_at(name, last),
+            None => record.get(name),
+        }
+    }
+
     #[inline(never)]
     fn index(&mut self, ins: &Ins) -> Fallible<()> {
         self.work.count_entered(u64::from(ins.units))?;
@@ -825,6 +843,11 @@ impl Doing<'_> {
                     Some(element) => element,
                     None => ops::index(base, key, self.zone, self.work)?,
                 }
+            }
+            (Value::Record(record), Value::Text(name))
+                if let Some(value) = self.field(record, name, ins.d) =>
+            {
+                value.clone()
             }
             _ => match ops::index(base, key, self.zone, self.work) {
                 Ok(part) => part,
@@ -1025,6 +1048,15 @@ impl Doing<'_> {
     fn record(&mut self, ins: &Ins) -> Fallible<()> {
         match ins.op {
             Op::RecordNew => self.v.put(ins.a, Value::Record(Record::default())),
+            Op::RecordLike => {
+                let values = self.v.some_mut(ins.c, ins.d as usize);
+                let values: Vec<Value> = values.iter_mut().map(take).collect();
+                let record = match self.v.get(ins.b) {
+                    Value::Record(like) => like.like(values),
+                    _ => return Err(broken("the names of a record, and none")),
+                };
+                self.v.put(ins.a, Value::Record(record));
+            }
             Op::KeyText => {
                 let key = self.v.get(ins.b);
                 if !matches!(key, Value::Text(_)) {
@@ -1157,7 +1189,7 @@ impl Doing<'_> {
             (Value::List(list), Value::Int(place)) => {
                 ops::place(*place, list.len()).and_then(|place| list.text_at(place))
             }
-            (Value::Record(record), Value::Text(name)) => match record.get(name) {
+            (Value::Record(record), Value::Text(name)) => match self.field(record, name, index.d) {
                 Some(Value::Text(text)) => Some(text.as_str()),
                 _ => None,
             },
@@ -1208,8 +1240,8 @@ impl Doing<'_> {
         }
         let given = given?;
         // A fact that is read counts as a function that made what it gives.
-        given.count_made(self.work)?;
         given.hand_over();
+        given.count_made(self.work)?;
         self.v.put(ins.a, given);
         Ok(())
     }

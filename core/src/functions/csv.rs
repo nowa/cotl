@@ -13,7 +13,7 @@ use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::ops;
 use crate::tables::HashSet;
 use crate::time::Zone;
-use crate::value::{Kind, List, Record, Text, Value};
+use crate::value::{Kind, List, Names, Record, Text, Value};
 
 /// What some programs write before the first character of a file.
 const MARK: char = '\u{feff}';
@@ -185,18 +185,17 @@ pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
         }
     }
     let mut list = Vec::new();
+    let count = names.len();
+    let names = Names::of(names);
     while let Some((line, fields)) = rows.next(work)? {
-        if fields.len() != names.len() {
+        if fields.len() != count {
             return Err(rows.fail(&format!(
                 "the row on line {line} has {}, and the head has {}",
                 counted(fields.len()),
-                names.len()
+                count
             )));
         }
-        let mut record = Record::default();
-        for (name, field) in names.iter().zip(fields) {
-            record.add(name.clone(), field);
-        }
+        let record = Record::of_names(names.clone(), fields);
         push(&mut list, Value::Record(record), work)?;
     }
     Ok(Value::list(list))

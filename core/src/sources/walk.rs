@@ -1504,7 +1504,7 @@ impl<'t, 'a> Walk<'t, 'a> {
         // The arguments are computed once, and so is how often it is tried.
         let (since, tries);
         let gave = match &call.action {
-            Callee::OfPack { action, args } => {
+            Callee::OfPack { action, args, .. } => {
                 let name = &*self.form().pack_actions[*action as usize].name;
                 let known = match self.host.action(name) {
                     Mounted::Here(of) => Some(of),

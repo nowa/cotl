@@ -4032,21 +4032,43 @@ fn a_text_of_json_is_read_as_its_tree_is() {
     assert!(failed > 100, "{failed}");
 }
 
-#[test]
-fn the_objects_of_a_list_hold_the_texts_of_their_names_together() {
-    let (value, _) = parsed(
-        r#"[{"name": 1, "size": 2}, {"name": 3, "size": 4}, {"size": 5}]"#,
-        None,
-        Limits::default(),
-    );
-    let Ok(Value::List(list)) = value else {
+/// Where each field of each record of a list has its name.
+fn places_of_names(list: &Value) -> Vec<Vec<*const u8>> {
+    let Value::List(list) = list else {
         panic!("a list");
     };
-    let name = |record: usize, at: usize| match &list.as_slice()[record] {
-        Value::Record(record) => record.field(at).expect("a field").0.as_str().as_ptr(),
+    let names = |record: &Value| match record {
+        Value::Record(record) => record
+            .iter()
+            .map(|(name, _)| name.as_str().as_ptr())
+            .collect(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(name(0, 0), name(1, 0));
-    assert_eq!(name(0, 1), name(1, 1));
-    assert_ne!(name(2, 0), name(1, 1));
+    list.iter().map(names).collect()
+}
+
+#[test]
+fn the_objects_of_a_list_hold_their_names_together() {
+    let text = r#"[{"a": 1, "b": 2}, {"a": 3, "b": 4}, {"b": 5}, {"b": 6}, {"b": 7, "a": 8}, {}, {"b": 9, "c": 0}, {"b": 1, "b2": {"b": 1}}]"#;
+    let (value, _) = parsed(text, None, Limits::default());
+    let value = value.expect("a value");
+    let names = places_of_names(&value);
+    assert_eq!(names[0], names[1]);
+    assert_ne!(names[1][1], names[2][0]);
+    assert_eq!(names[2], names[3]);
+    let counts: Vec<usize> = names.iter().map(Vec::len).collect();
+    assert_eq!(counts, [2, 2, 1, 1, 2, 0, 2, 2]);
+    assert_eq!(written(&value), text);
+    // A record that gets one more field has names of its own, and the others have theirs.
+    let Value::List(mut list) = value else {
+        panic!("a list");
+    };
+    let Some(Value::Record(first)) = list.change().first_mut() else {
+        panic!("a record");
+    };
+    first.set(Text::new("c"), Value::Int(1));
+    first.set(Text::new("a"), Value::Int(9));
+    let (first, second) = (list.get(0).unwrap(), list.get(1).unwrap());
+    assert_eq!(written(&first), r#"{"a": 9, "b": 2, "c": 1}"#);
+    assert_eq!(written(&second), r#"{"a": 3, "b": 4}"#);
 }

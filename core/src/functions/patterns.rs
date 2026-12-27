@@ -4,11 +4,13 @@
 //! are run: what runs a file holds each pattern that the file writes, read once, and
 //! hands it over here.
 
+use std::rc::Rc;
+
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::pattern::{Found, Pattern};
 use crate::time::Zone;
-use crate::value::{List, Record, Text, Value};
+use crate::value::{List, Names, Record, Text, Value};
 
 fn text_of<'a>(value: &'a Value, what: &str) -> Fallible<&'a Text> {
     match value {
@@ -33,7 +35,7 @@ fn match_value(
     found: &Found,
     text: &str,
     pattern: &Pattern,
-    names: &(Text, Text),
+    names: &Rc<Names>,
     work: &mut Work,
 ) -> Fallible<Value> {
     work.make_text(found.end - found.start)?;
@@ -48,14 +50,16 @@ fn match_value(
             None => Value::None,
         });
     }
-    let mut record = Record::default();
-    record.set(names.0.clone(), Value::text(&text[found.start..found.end]));
-    record.set(names.1.clone(), Value::list(groups));
-    Ok(Value::Record(record))
+    let values = vec![
+        Value::text(&text[found.start..found.end]),
+        Value::list(groups),
+    ];
+    Ok(Value::Record(Record::of_names(names.clone(), values)))
 }
 
-fn names() -> (Text, Text) {
-    (Text::new("text"), Text::new("groups"))
+/// The names of a match, which all matches of one use hold together.
+fn names() -> Rc<Names> {
+    Names::of(["text", "groups"].map(Text::from))
 }
 
 /// `re.find(t, pattern)`: `{text, groups}` of the first match. It fails without one.

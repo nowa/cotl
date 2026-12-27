@@ -25,3 +25,12 @@ pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, Keys>;
     reason = "this is the one place that names the set of the standard library, with the keys of the build"
 )]
 pub(crate) type HashSet<T> = std::collections::HashSet<T, Keys>;
+
+/// A table by hashes that were made with the keys of the build already, and are not hashed
+/// once more.
+#[expect(
+    clippy::disallowed_types,
+    reason = "its hasher gives back a hash that was made with the keys of the build, so the fuzzer's build fixes this table too"
+)]
+pub(crate) type Hashed<V> =
+    std::collections::HashMap<u64, V, std::hash::BuildHasherDefault<crate::value::Kept>>;

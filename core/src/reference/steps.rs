@@ -1483,9 +1483,13 @@ impl Machine {
             }
             // Its arguments are computed once, and are those of every try.
             let given = match &call.action {
-                Callee::OfPack { action, args } => {
+                Callee::OfPack {
+                    action,
+                    args,
+                    names,
+                } => {
                     let action = &form.pack_actions[*action as usize];
-                    cx.given_to_pack(action, args, &mut frame.slots)
+                    cx.given_to_pack(action, names, args, &mut frame.slots)
                         .map(Given::OfPack)
                 }
                 Callee::OfFile {

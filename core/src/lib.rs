@@ -902,14 +902,15 @@ impl Loaded {
         let mut work = Work::new(self.units, self.limits);
         let mut slots = vec![Value::None; action.slots as usize];
         // The event and its name, as every action of a rule has them. What a host hands
-        // over is held to the sizes of values, and counts as what made it; and the host
+        // over is held to the sizes of values, and counts as what made it: for the first
+        // rule that is asked it is gone through, and for the others it is known. The host
         // holds it still.
         let (event, by) = (Value::Record(event.clone()), Value::text(by));
         for given in [&by, &event] {
+            given.hand_over();
             if let Err(failure) = given.count_made(&mut work) {
                 return (Err(failure), work.units());
             }
-            given.hand_over();
         }
         slots[0] = event;
         slots[1] = by;

@@ -519,6 +519,7 @@ impl Value {
         while let Some(value) = next {
             let held = match value {
                 Self::List(list) if !list.0.handed.0.replace(true) => {
+                    list.0.counted.forget();
                     if let (None, Some(parts)) = (list.0.values.get(), &list.0.parts) {
                         let read = parts.places.iter().filter_map(|part| part.text.get());
                         read.for_each(|text| text.0.handed.0.set(true));
@@ -526,8 +527,9 @@ impl Value {
                     list.0.values.get().map(Vec::as_slice)
                 }
                 Self::Record(record) if !record.0.handed.0.replace(true) => {
+                    record.0.counted.forget();
                     // A name is a text that `keys` gives.
-                    let names = record.0.names.iter();
+                    let names = record.0.names.all.iter();
                     names.for_each(|name| name.0.handed.0.set(true));
                     Some(record.0.values.as_slice())
                 }
@@ -544,29 +546,48 @@ impl Value {
         }
     }
 
-    /// Counts a list or a record that was made, with what it holds.
+    /// Counts a list or a record that was made, with what it holds. One that was handed
+    /// over is gone through once, however often a host gives it.
     #[inline(never)]
     fn count_inside(&self, work: &mut Work) -> crate::failure::Fallible<()> {
+        let counted = match self {
+            Self::List(list) if list.0.handed.0.get() => &list.0.counted,
+            Self::Record(record) if record.0.handed.0.get() => &record.0.counted,
+            _ => return self.count_all(work).map(|_| ()),
+        };
+        if counted.fits(work.limits()) && work.count_within(counted.units.get().into()) {
+            return Ok(());
+        }
+        let before = work.units();
+        let longest = self.count_all(work)?;
+        counted.keep(work.units() - before, longest);
+        Ok(())
+    }
+
+    /// Counts everything that a value holds, and gives how long the longest text in it is,
+    /// and the longest list or record.
+    fn count_all(&self, work: &mut Work) -> crate::failure::Fallible<Longest> {
         let mut pending: Vec<&Self> = Vec::new();
         let mut value = self;
+        let mut longest = Longest::default();
         loop {
             match value {
-                Self::Text(text) => work.make_text(text.len())?,
+                Self::Text(text) => longest.text(text, work)?,
                 Self::List(list) => {
-                    work.make_list(list.len())?;
+                    longest.list(list.len(), work)?;
                     for element in list {
                         match element {
-                            Self::Text(text) => work.make_text(text.len())?,
+                            Self::Text(text) => longest.text(text, work)?,
                             Self::List(_) | Self::Record(_) => pending.push(element),
                             _ => {}
                         }
                     }
                 }
                 Self::Record(record) => {
-                    work.make_list(record.len())?;
+                    longest.list(record.len(), work)?;
                     for (_, field) in record.iter() {
                         match field {
-                            Self::Text(text) => work.make_text(text.len())?,
+                            Self::Text(text) => longest.text(text, work)?,
                             Self::List(_) | Self::Record(_) => pending.push(field),
                             _ => {}
                         }
@@ -576,7 +597,7 @@ impl Value {
             }
             match pending.pop() {
                 Some(inside) => value = inside,
-                None => return Ok(()),
+                None => return Ok(longest),
             }
         }
     }
@@ -631,6 +652,82 @@ impl fmt::Debug for Handed {
 }
 
 impl Clone for Handed {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// How long the longest text of a value is, and its longest list or record.
+#[derive(Clone, Copy, Default)]
+struct Longest {
+    text: usize,
+    list: usize,
+}
+
+impl Longest {
+    #[inline]
+    fn text(&mut self, text: &Text, work: &mut Work) -> crate::failure::Fallible<()> {
+        self.text = self.text.max(text.len());
+        work.make_text(text.len())
+    }
+
+    #[inline]
+    fn list(&mut self, elements: usize, work: &mut Work) -> crate::failure::Fallible<()> {
+        self.list = self.list.max(elements);
+        work.make_list(elements)
+    }
+}
+
+/// What it took to count a list or a record that was handed over, with everything in it.
+/// Such a value is not changed where it lies as long as it says that it was handed over,
+/// so what a host gives again and again, as an event to a thousand rules, is gone through
+/// once.
+#[derive(Default)]
+struct Counted {
+    /// The units, and 0 where they are not known.
+    units: Cell<u32>,
+    /// The longest text, and the longest list or record, each as the power of two that is
+    /// no less: a limit that is less than that is held against the value itself.
+    text: Cell<u8>,
+    list: Cell<u8>,
+}
+
+impl Counted {
+    fn forget(&self) {
+        self.units.set(0);
+    }
+
+    fn keep(&self, units: u64, longest: Longest) {
+        let power = |most: usize| {
+            most.checked_next_power_of_two()
+                .map(|most| most.ilog2() as u8)
+        };
+        if let (Ok(units), Some(text), Some(list)) = (
+            u32::try_from(units),
+            power(longest.text),
+            power(longest.list),
+        ) {
+            self.units.set(units);
+            self.text.set(text);
+            self.list.set(list);
+        }
+    }
+
+    /// Whether the units are known, and nothing in the value is past the limits.
+    fn fits(&self, limits: Limits) -> bool {
+        let within = |limit: u64, power: &Cell<u8>| limit >> power.get() != 0;
+        self.units.get() != 0 && within(limits.text, &self.text) && within(limits.list, &self.list)
+    }
+}
+
+impl fmt::Debug for Counted {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("_")
+    }
+}
+
+/// A copy is handed to nobody, and may be changed.
+impl Clone for Counted {
     fn clone(&self) -> Self {
         Self::default()
     }
@@ -791,6 +888,7 @@ struct Elements {
     /// The text and its parts, until the list is changed.
     parts: Option<Parts>,
     handed: Handed,
+    counted: Counted,
 }
 
 impl Drop for Elements {
@@ -893,6 +991,7 @@ impl List {
             values: OnceCell::from(values),
             parts: None,
             handed: Handed::default(),
+            counted: Counted::default(),
         }))
     }
 
@@ -902,6 +1001,7 @@ impl List {
             values: OnceCell::new(),
             parts: Some(Parts::new(whole, places)),
             handed: Handed::default(),
+            counted: Counted::default(),
         }))
     }
 
@@ -1081,13 +1181,70 @@ const FEW: usize = 8;
 
 #[derive(Clone, Debug, Default)]
 struct Fields {
-    names: Vec<Text>,
+    names: Held,
+    /// As many as there are names.
     values: Vec<Value>,
-    /// Where each name is, once the record has more than a few fields. A name is
-    /// hashed by the hash that its text keeps, and two names that lie in one place are
-    /// equal before their bytes are compared.
-    places: Option<Places>,
     handed: Handed,
+    counted: Counted,
+}
+
+/// The names of the fields of a record, in their order, each once.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Names {
+    all: Vec<Text>,
+    /// Where each name is, once there are more than a few. A name is hashed by the hash
+    /// that its text keeps, and two names that lie in one place are equal before their
+    /// bytes are compared.
+    places: Option<Places>,
+}
+
+/// Who holds the names of a record. A record that is put together field by field has them
+/// for itself, with nothing to follow and no memory of their own. Records that one place
+/// of a file makes, or that are read from the rows of one text, hold them together, and
+/// take the memory of their values alone. A record that is given one more field has names
+/// of its own from then on.
+#[derive(Clone)]
+enum Held {
+    Alone(Names),
+    Together(Rc<Names>),
+}
+
+/// Two records that are the same are shown the same, whoever holds the names.
+impl fmt::Debug for Held {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, out)
+    }
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self::Alone(Names::default())
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = Names;
+
+    #[inline]
+    fn deref(&self) -> &Names {
+        match self {
+            Self::Alone(names) => names,
+            Self::Together(names) => names,
+        }
+    }
+}
+
+impl Held {
+    /// The names to change: those of this record alone.
+    fn own(&mut self) -> &mut Names {
+        if let Self::Together(names) = self {
+            *self = Self::Alone(Rc::unwrap_or_clone(std::mem::take(names)));
+        }
+        match self {
+            Self::Alone(names) => names,
+            Self::Together(names) => Rc::make_mut(names),
+        }
+    }
 }
 
 /// The table of a record's names. Its hasher gives back the hash that a text keeps,
@@ -1157,9 +1314,9 @@ impl PartialEq for dyn Name + '_ {
 
 impl Eq for dyn Name + '_ {}
 
-/// A hasher that gives back the hash that a text keeps.
+/// A hasher that gives back the hash that a text keeps, or any that was made before.
 #[derive(Default)]
-struct Kept(u64);
+pub(crate) struct Kept(u64);
 
 impl Hasher for Kept {
     fn finish(&self) -> u64 {
@@ -1183,27 +1340,97 @@ impl Drop for Fields {
     }
 }
 
-impl Fields {
+/// Where a use of a field by its name found it last. Records of one kind have it there as a
+/// rule, whether they hold their names together or not.
+#[derive(Debug, Default)]
+pub(crate) struct FieldAt(Cell<u32>);
+
+impl Record {
+    /// The value of a field, looked for first where the use found it last.
+    #[inline]
+    pub(crate) fn get_at(&self, name: &Text, last: &FieldAt) -> Option<&Value> {
+        let at = last.0.get() as usize;
+        if self.0.names.all.get(at).is_some_and(|own| own == name) {
+            return self.0.values.get(at);
+        }
+        self.find_at(name, last)
+    }
+
+    #[inline(never)]
+    fn find_at(&self, name: &Text, last: &FieldAt) -> Option<&Value> {
+        let at = self.0.place(name)?;
+        last.0.set(at as u32);
+        self.0.values.get(at)
+    }
+}
+
+impl Names {
+    /// Names, of which none stands twice.
+    pub(crate) fn of(names: impl IntoIterator<Item = Text>) -> Rc<Self> {
+        let mut all = Self::default();
+        names.into_iter().for_each(|name| all.add(name));
+        Rc::new(all)
+    }
+
+    pub(crate) fn as_slice(&self) -> &[Text] {
+        &self.all
+    }
+
+    /// The first so many of the names.
+    pub(crate) fn first(&self, count: usize) -> Self {
+        let mut first = Self::default();
+        self.all
+            .iter()
+            .take(count)
+            .for_each(|name| first.add(name.clone()));
+        first
+    }
+
     fn place(&self, name: &Text) -> Option<usize> {
         match &self.places {
             Some(places) => places.get(name).map(|at| *at as usize),
-            None => self.names.iter().position(|own| own == name),
+            None => self.all.iter().position(|own| own == name),
         }
     }
 
-    /// Adds a field that the record does not have, at its end.
-    fn add(&mut self, name: Text, value: Value) {
-        let at = self.names.len();
+    /// Where a name is, by its characters. No text is made of them.
+    pub(crate) fn place_of(&self, name: &str) -> Option<usize> {
+        match &self.places {
+            Some(places) => {
+                let sought = Sought {
+                    hash: hash_of(name),
+                    characters: name,
+                };
+                places.get(&sought as &dyn Name).map(|at| *at as usize)
+            }
+            None => self.all.iter().position(|own| own.as_str() == name),
+        }
+    }
+
+    /// Puts a name at the end that is not among them.
+    pub(crate) fn add(&mut self, name: Text) {
+        let at = self.all.len();
         if let Some(places) = &mut self.places {
             places.insert(name.clone(), at as u32);
         } else if at >= FEW {
-            let names = self.names.iter().chain([&name]);
+            let names = self.all.iter().chain([&name]);
             let places = names
                 .enumerate()
                 .map(|(at, name)| (name.clone(), at as u32));
             self.places = Some(places.collect());
         }
-        self.names.push(name);
+        self.all.push(name);
+    }
+}
+
+impl Fields {
+    fn place(&self, name: &Text) -> Option<usize> {
+        self.names.place(name)
+    }
+
+    /// Adds a field that the record does not have, at its end.
+    fn add(&mut self, name: Text, value: Value) {
+        self.names.own().add(name);
         self.values.push(value);
     }
 }
@@ -1217,6 +1444,35 @@ impl List {
 }
 
 impl Record {
+    /// A record with names that it holds together with others, and as many values.
+    pub(crate) fn of_names(names: Rc<Names>, values: Vec<Value>) -> Self {
+        debug_assert_eq!(names.all.len(), values.len(), "{names:?}");
+        Self(Rc::new(Fields {
+            names: Held::Together(names),
+            values,
+            handed: Handed::default(),
+            counted: Counted::default(),
+        }))
+    }
+
+    /// The same record, with names that others can hold together with it.
+    pub(crate) fn sharing(self) -> Self {
+        Self::of_names(self.names(), self.0.values.clone())
+    }
+
+    /// A record with the names of this one, and as many values of its own.
+    pub(crate) fn like(&self, values: Vec<Value>) -> Self {
+        Self::of_names(self.names(), values)
+    }
+
+    /// Its names, for others to hold.
+    fn names(&self) -> Rc<Names> {
+        match &self.0.names {
+            Held::Together(names) => names.clone(),
+            Held::Alone(names) => Rc::new(names.clone()),
+        }
+    }
+
     /// Says of each field that it was handed over between the run and its host: see
     /// [`Handed`].
     pub(crate) fn hand_over(&self) {
@@ -1225,12 +1481,12 @@ impl Record {
 
     /// How many fields it has.
     pub fn len(&self) -> usize {
-        self.0.names.len()
+        self.0.names.all.len()
     }
 
     /// Whether it has no field.
     pub fn is_empty(&self) -> bool {
-        self.0.names.is_empty()
+        self.0.names.all.is_empty()
     }
 
     /// The value of a field, where the record has it.
@@ -1240,28 +1496,19 @@ impl Record {
 
     /// The value of a field by the characters of its name. No text is made of them.
     pub fn get_str(&self, name: &str) -> Option<&Value> {
-        let at = match &self.0.places {
-            Some(places) => {
-                let sought = Sought {
-                    hash: hash_of(name),
-                    characters: name,
-                };
-                *places.get(&sought as &dyn Name)? as usize
-            }
-            None => self.0.names.iter().position(|own| own.as_str() == name)?,
-        };
+        let at = self.0.names.place_of(name)?;
         Some(&self.0.values[at])
     }
 
     /// The field at a place in the order in which they were written, where the
     /// record has that many.
     pub(crate) fn field(&self, at: usize) -> Option<(&Text, &Value)> {
-        Some((self.0.names.get(at)?, self.0.values.get(at)?))
+        Some((self.0.names.all.get(at)?, self.0.values.get(at)?))
     }
 
     /// Its fields, in the order in which they were written.
     pub fn iter(&self) -> RecordIter<'_> {
-        RecordIter(self.0.names.iter().zip(self.0.values.iter()))
+        RecordIter(self.0.names.all.iter().zip(self.0.values.iter()))
     }
 
     /// Whether this is the only holder of the record, so that it may be changed in place.
@@ -1664,5 +1911,63 @@ mod tests {
         let held = one.clone();
         drop(one);
         assert!(held.equals(&other));
+    }
+
+    #[test]
+    fn what_was_handed_over_is_counted_the_same_every_time() {
+        let long = "x".repeat(100);
+        let value = || {
+            let mut inside = Record::default();
+            inside.set(Text::new("name"), Value::text(&*long));
+            let row = Value::list(vec![Value::Record(inside), Value::Int(1), Value::Int(2)]);
+            Value::list(vec![row.clone(), row, Value::text("y")])
+        };
+        let counted = |value: &Value, units: Option<u64>, limits: Limits| {
+            let mut work = Work::new(units, limits);
+            let failure = value.count_made(&mut work).err();
+            (failure.map(|failure| failure.message.clone()), work.units())
+        };
+        let of = |text: u64, list: u64| Limits {
+            text,
+            list,
+            ..Limits::default()
+        };
+        // 3 + 1, and twice 3 + 1 + 2.
+        let units = 16;
+        let mine = value();
+        let handed = value();
+        handed.hand_over();
+        for limits in [
+            of(1000, 1000),
+            of(100, 3),
+            of(128, 4),
+            of(127, 4),
+            of(128, 3),
+        ] {
+            for most in [None, Some(units), Some(units - 1), Some(3), Some(0)] {
+                let wanted = counted(&mine, most, limits);
+                assert_eq!(wanted.0.is_none(), most.is_none_or(|most| most >= units));
+                for _ in 0..3 {
+                    assert_eq!(counted(&handed, most, limits), wanted, "{most:?}");
+                }
+            }
+        }
+        // A limit that something in it is past, also after it was counted within others.
+        for limits in [of(99, 1000), of(1000, 2), of(1, 1)] {
+            let wanted = counted(&mine, None, limits);
+            assert!(wanted.0.is_some());
+            assert_eq!(counted(&handed, None, limits), wanted);
+        }
+        // One that is changed after that is another.
+        let Value::List(mut list) = handed.clone() else {
+            unreachable!("it is a list");
+        };
+        drop(handed);
+        list.change().push(Value::Int(3));
+        let more = Value::List(list);
+        assert_eq!(counted(&more, None, of(1000, 1000)).1, units + 1);
+        more.hand_over();
+        assert_eq!(counted(&more, None, of(1000, 1000)).1, units + 1);
+        assert_eq!(counted(&more, None, of(1000, 1000)).1, units + 1);
     }
 }
