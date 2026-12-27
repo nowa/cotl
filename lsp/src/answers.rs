@@ -1,6 +1,7 @@
 //! What stands at a place of a document, and which names may be written there.
 
-use cotl_core::{Entry, FUNCTIONS, Function, Host, Item, Mark, Marks, What, function_named};
+use cotl_core::tools::{FUNCTIONS, Function, Item, Mark, Marks, What, function_named};
+use cotl_core::{Entry, Host};
 
 use crate::tables::HashSet;
 
@@ -35,7 +36,7 @@ pub(crate) fn name_at(marks: &Marks, offset: usize) -> Option<Mark> {
         what: What::Text,
         given: false,
         bytes,
-        given_at: Some(cotl_core::GivenAt::Here(given)),
+        given_at: Some(cotl_core::tools::GivenAt::Here(given)),
     })
 }
 
@@ -132,9 +133,9 @@ impl<'a> Known<'a> {
     /// The kind that the protocol has for it.
     fn kind(self) -> u32 {
         match self {
-            Self::Entry(Entry::Fact, _) => VARIABLE,
             Self::Entry(Entry::Action, _) => METHOD,
             Self::Entry(Entry::Event, _) => EVENT,
+            Self::Entry(_, _) => VARIABLE,
             Self::Function(_) => FUNCTION,
         }
     }

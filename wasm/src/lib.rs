@@ -11,10 +11,11 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use cotl_core::tools::{LIST_WRITTEN, ops};
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, LIST_WRITTEN, ListedUse,
-    Loaded, Pack, Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads,
-    laid_out, load, ops, read_value, said,
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse, Loaded, Pack,
+    Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load,
+    read_value, said,
 };
 use cotl_lsp::{Server, Tool};
 

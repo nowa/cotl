@@ -83,12 +83,7 @@ include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 /// folder that nothing says.
 pub fn pack_of_program(text: &str) -> Result<Pack, DataError> {
     let pack = Pack::from_json(text)?;
-    let wrong = |at: &str, message: String| {
-        Err(DataError {
-            at: at.to_owned(),
-            message,
-        })
-    };
+    let wrong = |at: &str, message: String| Err(DataError::new(at, message));
     let Some(program) = pack.program() else {
         let message = format!(
             "the pack `{}` names no `program`, and nothing here would do its actions",

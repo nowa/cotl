@@ -4,11 +4,10 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
 
 use cotl_core::{
-    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
-    UseError, Used, Value, Zone, read_value,
+    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, StopWord,
+    Time, UseError, Used, Value, Zone, read_value,
 };
 use cotl_rules::{End, Ended, NotRead, Now, Occurrence, Output, Rules, Setup, Source};
 
@@ -88,7 +87,7 @@ pub(crate) struct Made {
     pub(crate) used: BTreeMap<String, String>,
     pub(crate) place: String,
     pub(crate) look_every: Option<i64>,
-    pub(crate) stop: Option<&'static AtomicBool>,
+    pub(crate) stop: Option<StopWord>,
     pub(crate) worked_out: bool,
     /// The bytes of each, or why the host does not read them.
     pub(crate) states: BTreeMap<String, Result<Vec<u8>, String>>,
@@ -127,21 +126,17 @@ impl Made {
         let sources = self.files.iter();
         let sources: Vec<Source<'_>> = sources.map(|(name, text)| Source { name, text }).collect();
         let zone = Rc::new(Clocks::default());
-        let rules = Rules::new(
-            &sources,
-            Setup {
-                host,
-                zone: zone.clone(),
-                look_every: self
-                    .look_every
-                    .map(|every| Duration(every * Duration::SECOND)),
-                files: &mut Others(self.used.clone()),
-                states: &mut |name| self.states.get(name).cloned().transpose(),
-                stop: self.stop,
-                worked_out: self.worked_out,
-            },
-            self.now(),
-        )?;
+        let mut files = Others(self.used.clone());
+        let mut states = |name: &str| self.states.get(name).cloned().transpose();
+        let mut setup = Setup::new(host, zone.clone(), &mut files, &mut states);
+        if let Some(every) = self.look_every {
+            setup = setup.look_every(Duration(every * Duration::SECOND));
+        }
+        if let Some(word) = &self.stop {
+            setup = setup.stop_at(word.clone());
+        }
+        let setup = setup.worked_out(self.worked_out);
+        let rules = Rules::new(&sources, setup, self.now())?;
         Ok(World {
             rules,
             made: self,
@@ -256,10 +251,10 @@ impl World {
         fields: &str,
         rules: Option<Vec<usize>>,
     ) -> Vec<String> {
-        let mut came = occurrence(name, fields, rules);
+        let came = occurrence(name, fields, rules);
         let takes = ["may", "who"].contains(&name);
         self.awaited += i64::from(takes);
-        came.id = Value::Int(self.awaited);
+        let came = came.id(Value::Int(self.awaited));
         let answered = self.rules.event(came, self.made.now());
         assert_eq!(answered.expect("an event of the place"), takes);
         self.says()
@@ -323,7 +318,7 @@ impl World {
     pub(crate) fn next(&mut self) -> Option<String> {
         let output = self.rules.next_output(&mut self.facts)?;
         Some(match output {
-            Output::Keep { file, state } => {
+            Output::Keep { file, state, .. } => {
                 self.kept += 1;
                 self.made.states.insert(file.to_string(), Ok(state.bytes()));
                 format!("keep {file}")
@@ -355,10 +350,10 @@ impl World {
                 let args: Vec<String> = args.iter().map(said).collect();
                 format!("open {stream}: {fact} {}", args.join(" "))
             }
-            Output::Next { number, stream } => format!("{number}: next of {stream}"),
-            Output::Close { stream } => format!("close {stream}"),
-            Output::GiveUp { number } => format!("give up {number}"),
-            Output::Answer { event, answer } => match answer {
+            Output::Next { number, stream, .. } => format!("{number}: next of {stream}"),
+            Output::Close { stream, .. } => format!("close {stream}"),
+            Output::GiveUp { number, .. } => format!("give up {number}"),
+            Output::Answer { event, answer, .. } => match answer {
                 Some(answer) => format!("answer {}: {}", said(&event), said_fields(&answer)),
                 None => format!("answer {}: nothing", said(&event)),
             },
@@ -384,7 +379,9 @@ impl World {
             Output::ConditionFailed { rule, failure, .. } => {
                 format!("condition of rule {rule} failed: {}", failure.message)
             }
-            Output::LetGo { file, line, why } => format!("let go {file}:{line:?}: {why}"),
+            Output::LetGo {
+                file, line, why, ..
+            } => format!("let go {file}:{line:?}: {why}"),
             other => panic!("an output that the tests do not know: {other:?}"),
         })
     }
@@ -395,11 +392,9 @@ pub(crate) fn occurrence(name: &str, fields: &str, rules: Option<Vec<usize>>) ->
         Ok(Value::Record(fields)) => fields,
         other => panic!("the fields are a record: {other:?}"),
     };
-    Occurrence {
-        name: name.to_owned(),
-        fields,
-        id: Value::None,
-        awaited: true,
-        rules,
+    let came = Occurrence::new(name, fields).awaited(true);
+    match rules {
+        Some(rules) => came.for_rules(rules),
+        None => came,
     }
 }

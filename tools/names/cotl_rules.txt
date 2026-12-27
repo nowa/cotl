@@ -1,0 +1,97 @@
+cotl_rules: fn clock() -> Pack
+cotl_rules: type Stored = Result<Option<Vec<u8>>, String>
+cotl_rules::Asker: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_rules::Asker: rule: usize
+cotl_rules::Asker: run: Option<u64>
+cotl_rules::Asker: struct, may grow
+cotl_rules::End: All
+cotl_rules::End: AsTheyWait
+cotl_rules::End: AtOnce
+cotl_rules::End: WaitingStand
+cotl_rules::End: enum
+cotl_rules::End: is Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Send, Sync
+cotl_rules::Ended: Done
+cotl_rules::Ended: Failed(Box<Failure>)
+cotl_rules::Ended: Stands
+cotl_rules::Ended: Stopped
+cotl_rules::Ended: enum, may grow
+cotl_rules::Ended: is Clone, Debug
+cotl_rules::NoEvent: impl fmt::Display for NoEvent
+cotl_rules::NoEvent: impl std::error::Error for NoEvent
+cotl_rules::NoEvent: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_rules::NoEvent: struct NoEvent(pub String)
+cotl_rules::NotRead: Clock { file: String, line: u32, message: String }
+cotl_rules::NotRead: Files(Vec<(String, Vec<Finding>)>)
+cotl_rules::NotRead: SameName(String)
+cotl_rules::NotRead: State { file: String, why: Unread }
+cotl_rules::NotRead: enum, may grow
+cotl_rules::NotRead: impl fmt::Display for NotRead
+cotl_rules::NotRead: impl std::error::Error for NotRead
+cotl_rules::NotRead: is Debug, Send, Sync
+cotl_rules::Now: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_rules::Now: passed: Duration
+cotl_rules::Now: struct
+cotl_rules::Now: wall: Time
+cotl_rules::Occurrence: fn awaited(mut self, awaited: bool) -> Self
+cotl_rules::Occurrence: fn for_rules(mut self, rules: Vec<usize>) -> Self
+cotl_rules::Occurrence: fn id(mut self, id: Value) -> Self
+cotl_rules::Occurrence: fn new(name: impl Into<String>, fields: Record) -> Self
+cotl_rules::Occurrence: is Clone, Debug
+cotl_rules::Occurrence: struct
+cotl_rules::Output: Answer { event: Value, answer: Option<Record> }
+cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool }
+cotl_rules::Output: Call { number: u64, run: u64, action: String, args: Record, at: Origin, deferred: bool }
+cotl_rules::Output: Close { stream: u64 }
+cotl_rules::Output: ConditionFailed { rule: usize, event: Value, failure: Box<Failure> }
+cotl_rules::Output: Ended { run: u64, rule: usize, how: Ended }
+cotl_rules::Output: GiveUp { number: u64 }
+cotl_rules::Output: Keep { file: Rc<str>, state: State }
+cotl_rules::Output: LetGo { file: Rc<str>, line: Option<i64>, why: String }
+cotl_rules::Output: Next { number: u64, stream: u64 }
+cotl_rules::Output: Open { stream: u64, run: u64, fact: String, args: Vec<Value> }
+cotl_rules::Output: enum, may grow
+cotl_rules::Output: is Debug
+cotl_rules::Rule: file: Rc<str>
+cotl_rules::Rule: head: RuleHead
+cotl_rules::Rule: is Clone, Debug
+cotl_rules::Rule: struct, may grow
+cotl_rules::RuleFacts: fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value>
+cotl_rules::RuleFacts: trait
+cotl_rules::Rules: fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now)
+cotl_rules::Rules: fn end(&mut self, how: End, now: Now)
+cotl_rules::Rules: fn event(&mut self, came: Occurrence, now: Now) -> Result<bool, NoEvent>
+cotl_rules::Rules: fn facts_changed(&mut self, now: Now)
+cotl_rules::Rules: fn holds(&mut self, run: u64, holds: bool)
+cotl_rules::Rules: fn is_over(&self) -> bool
+cotl_rules::Rules: fn leaves_runs(&self) -> bool
+cotl_rules::Rules: fn loaded(&self, file: &str) -> Option<&Loaded>
+cotl_rules::Rules: fn new(sources: &[Source<'_>], setup: Setup<'_>, now: Now) -> Result<Self, NotRead>
+cotl_rules::Rules: fn next_element(&mut self, number: u64, element: Fallible<Option<Value>>, now: Now)
+cotl_rules::Rules: fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output>
+cotl_rules::Rules: fn not_kept(&mut self, file: &str)
+cotl_rules::Rules: fn rules(&self) -> &[Rule]
+cotl_rules::Rules: fn time_passed(&mut self, now: Now)
+cotl_rules::Rules: fn wake_at(&self) -> Option<Duration>
+cotl_rules::Rules: impl fmt::Debug for Rules
+cotl_rules::Rules: struct
+cotl_rules::Setup: fn look_every(mut self, every: Duration) -> Self
+cotl_rules::Setup: fn new(host: Host, zone: Rc<dyn Zone>, files: &'a mut dyn Files, states: &'a mut dyn FnMut(&str) -> Stored) -> Self
+cotl_rules::Setup: fn stop_at(mut self, word: impl Into<StopWord>) -> Self
+cotl_rules::Setup: fn worked_out(mut self, worked_out: bool) -> Self
+cotl_rules::Setup: impl fmt::Debug for Setup<'_>
+cotl_rules::Setup: struct
+cotl_rules::Source: is Clone, Copy, Debug, Send, Sync
+cotl_rules::Source: name: &'a str
+cotl_rules::Source: struct
+cotl_rules::Source: text: &'a str
+cotl_rules::State: fn bytes(&self) -> Vec<u8>
+cotl_rules::State: fn is_empty(&self) -> bool
+cotl_rules::State: is Clone, Debug
+cotl_rules::State: struct
+cotl_rules::Unread: ByTheHost(String)
+cotl_rules::Unread: Later(u32)
+cotl_rules::Unread: NoState
+cotl_rules::Unread: enum, may grow
+cotl_rules::Unread: impl fmt::Display for Unread
+cotl_rules::Unread: impl std::error::Error for Unread
+cotl_rules::Unread: is Clone, Debug, Eq, PartialEq, Send, Sync

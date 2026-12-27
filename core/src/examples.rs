@@ -32,6 +32,7 @@ pub(crate) const CALLS: u64 = 10_000;
 
 /// A call that a run which was worked out would make.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Call {
     /// The name of the action.
     pub action: String,
@@ -47,6 +48,7 @@ pub struct Call {
 /// An action that was worked out and not done, as `cotl try` shows it: the calls
 /// that it would make, in order, and what it would give, or its failure.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Tried {
     /// The name of the action, or the head of the rule, on one line.
     pub action: String,
@@ -72,6 +74,7 @@ pub struct Tried {
 
 /// The condition of a rule that was tried: what decided whether it is set off.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Condition {
     /// The value after `when` on one line, as the file writes it.
     pub said: String,

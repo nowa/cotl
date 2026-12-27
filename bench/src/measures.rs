@@ -201,15 +201,9 @@ fn now() -> Now {
 }
 
 fn rules_of(text: &str) -> Rules {
-    let setup = Setup {
-        host: desk(include_str!("rules.place.json")),
-        zone: Rc::new(Ahead(0)),
-        look_every: None,
-        files: &mut NoFiles,
-        states: &mut |_| Ok(None),
-        stop: None,
-        worked_out: false,
-    };
+    let host = desk(include_str!("rules.place.json"));
+    let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(None));
+    let setup = Setup::new(host, Rc::new(Ahead(0)), files, states);
     let source = Source {
         name: "rules.cotl",
         text,
@@ -225,11 +219,7 @@ fn an_event(rules: u32) -> Round {
     fields.set("name".into(), Value::text("someone"));
     let mut desk = Desk(Vec::new());
     Box::new(move || {
-        let came = Occurrence {
-            name: "came".to_owned(),
-            fields: fields.clone(),
-            ..Occurrence::default()
-        };
+        let came = Occurrence::new("came", fields.clone());
         of.event(came, now()).expect("an event of the place");
         let mut calls = 0;
         while let Some(output) = of.next_output(&mut desk) {

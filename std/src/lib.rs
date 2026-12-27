@@ -414,11 +414,8 @@ mod tests {
         let scratch = Scratch::new("limits");
         std::fs::write(scratch.0.join("eight"), "12345678").unwrap();
         std::fs::write(scratch.0.join("nine"), "123456789").unwrap();
-        let limits = Limits {
-            text: 8,
-            list: 2,
-            ..Limits::default()
-        };
+        let mut limits = Limits::default();
+        (limits.text, limits.list) = (8, 2);
         let standard = Standard::new(&scratch.0, limits);
         assert!(fact(&standard, "file.read", "eight").is_ok());
         assert_eq!(code(fact(&standard, "file.read", "nine")), "limit");

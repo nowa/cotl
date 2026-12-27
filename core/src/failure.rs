@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::about::{About, By};
@@ -15,6 +16,7 @@ use crate::value::{Record, Text, Value};
 
 /// The code of a failure.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FailureCode {
     /// A field, a place or an element that was asked for is not there, or a part of
     /// `none` was asked for.
@@ -132,6 +134,7 @@ pub const NOT_ASKED: &str = "the host answered what the run did not ask";
 
 /// A failure.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Failure {
     /// Its code.
     pub code: FailureCode,
@@ -297,9 +300,46 @@ pub struct Work {
     most: u64,
     limits: Limits,
     /// The word of the host, where it gave one.
-    stop: Option<&'static AtomicBool>,
+    stop: Option<StopWord>,
     /// The units with which the work ends as at that word, where a host said so.
     ends_at: u64,
+}
+
+/// The word by which a host ends a run that computes and asks it for nothing, set from
+/// another thread or at a signal: a flag that lives as long as the program, or one that
+/// the host shares with its runs. Both become one with `into()`, which
+/// [`crate::Run::stop_at`] does itself.
+///
+/// A signal handler sets a flag of the first kind. A host with several runs at a time,
+/// each of which it ends alone, gives each run a flag of the second kind.
+#[derive(Clone, Debug)]
+pub struct StopWord(Flag);
+
+#[derive(Clone, Debug)]
+enum Flag {
+    Lasting(&'static AtomicBool),
+    Shared(Arc<AtomicBool>),
+}
+
+impl StopWord {
+    fn word(&self) -> &AtomicBool {
+        match &self.0 {
+            Flag::Lasting(word) => word,
+            Flag::Shared(word) => word,
+        }
+    }
+}
+
+impl From<&'static AtomicBool> for StopWord {
+    fn from(word: &'static AtomicBool) -> Self {
+        Self(Flag::Lasting(word))
+    }
+}
+
+impl From<Arc<AtomicBool>> for StopWord {
+    fn from(word: Arc<AtomicBool>) -> Self {
+        Self(Flag::Shared(word))
+    }
 }
 
 /// How many units are counted between two looks at the word of a host.
@@ -324,9 +364,9 @@ impl Work {
     /// one: once the word is set, the next look fails the work with `limit`, as work
     /// that has passed its units fails. The word stays set until the run takes it,
     /// with [`Work::take_stopped`].
-    pub(crate) fn watching(mut self, stop: Option<&'static AtomicBool>) -> Self {
+    pub(crate) fn watching(mut self, stop: Option<StopWord>) -> Self {
         self.stop = stop;
-        self.bound = match stop {
+        self.bound = match self.stop {
             Some(_) => self.most.min(self.units.saturating_add(SLICE)),
             None => self.most,
         };
@@ -350,8 +390,8 @@ impl Work {
         if at_units {
             self.ends_at = u64::MAX;
         }
-        let word = self.stop;
-        word.is_some_and(|stop| stop.swap(false, Ordering::Relaxed)) || at_units
+        let word = self.stop.as_ref();
+        word.is_some_and(|stop| stop.word().swap(false, Ordering::Relaxed)) || at_units
     }
 
     /// The units that were counted.
@@ -394,8 +434,10 @@ impl Work {
     #[cold]
     #[inline(never)]
     fn look(&mut self) -> Fallible<()> {
-        let word = self.stop;
-        if word.is_some_and(|stop| stop.load(Ordering::Relaxed)) || self.units >= self.ends_at {
+        let word = self.stop.as_ref();
+        if word.is_some_and(|stop| stop.word().load(Ordering::Relaxed))
+            || self.units >= self.ends_at
+        {
             return Err(self.limit("the host ended the run".to_owned()));
         }
         let next = self.units.saturating_add(SLICE);
@@ -491,7 +533,7 @@ impl Work {
 
     /// Fails with `limit` where a text of so many bytes is longer than a text may be.
     #[inline]
-    pub fn text_fits(&self, bytes: usize) -> Fallible<()> {
+    pub(crate) fn text_fits(&self, bytes: usize) -> Fallible<()> {
         if bytes as u64 > self.limits.text {
             return Err(self.too_long(bytes));
         }
@@ -510,7 +552,7 @@ impl Work {
 
     /// Counts a text that is made, which must not be longer than the limit of a text.
     #[inline]
-    pub fn make_text(&mut self, bytes: usize) -> Fallible<()> {
+    pub(crate) fn make_text(&mut self, bytes: usize) -> Fallible<()> {
         self.text_fits(bytes)?;
         self.through_text(bytes)
     }
@@ -518,7 +560,7 @@ impl Work {
     /// Counts the elements of a list or the fields of a record that is made, which must
     /// not be more than the limit of a list.
     #[inline]
-    pub fn make_list(&mut self, elements: usize) -> Fallible<()> {
+    pub(crate) fn make_list(&mut self, elements: usize) -> Fallible<()> {
         self.list_fits(elements)?;
         self.count(elements as u64)
     }

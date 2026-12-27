@@ -63,7 +63,7 @@ pub trait Facts {
 
     /// A `set` of a kept value: the host keeps `value` under the name, for this
     /// run and for those after it. `size` is what the value counts as,
-    /// [`crate::kept_size`]. A host refuses with `limit` what would pass what its
+    /// `cotl_core::tools::kept_size`. A host refuses with `limit` what would pass what its
     /// place keeps for one file, and what it kept before then stays; a value that
     /// counts as no more than the one it kept is never refused.
     fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {

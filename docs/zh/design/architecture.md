@@ -5,7 +5,7 @@ weight: 30
 description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推导静态类型、运行 20 字节定长寄存器字节码并与参考解释器双轨校验，以及跨重启持久化等待续体。"
 ---
 
-`cotl` 由七个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-rules`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm` 和维护[性能基线](https://github.com/nowa/cotl/blob/main/bench/README.zh.md)的 `cotl-bench` 组成。`cotl-core`、`cotl-rules` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
+`cotl` 由七个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-rules`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm`、维护[性能基线](https://github.com/nowa/cotl/blob/main/bench/README.zh.md)的 `cotl-bench` 和守住 [Rust 接口承诺](../releases/compatibility.md#rust-接口)的 `cotl-compat` 组成。`cotl-core`、`cotl-rules` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
 
 ## 单次读取，五路同源投影
 
@@ -51,4 +51,5 @@ description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推�
 | `cotl-made` | 按语法生成测试样本的生成器，供属性测试与差分模糊测试使用 | 全面禁止（`0`） | `0` |
 | `cotl-wasm` | 驱动 `cotl.dev` 浏览器试炼场的零 `unsafe` 线性内存桥接层 | `0` 处 `unsafe` 块 | `0` |
 | `cotl-bench` | 性能基线的测量程序：统计各类程序、文件、规则与编辑操作的指令数和堆内存，并与已记录的基线比较；不发布 | 全面禁止（`0`） | `0` |
+| `cotl-compat` | 按某个版本编写、此后不再改动的宿主程序，每个兼容版本都必须能编译并运行它们；不发布 | 全面禁止（`0`） | `0` |
 | `cotl` | 统一命令行工具（`run`、`serve`、`check`、`fmt`、`effects`、`try`、`describe`、`guide`、`lsp`） | 全面禁止（`0`） | 经 `cotl-run` |

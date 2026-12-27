@@ -1,0 +1,27 @@
+{
+  "pack": "desk",
+  "version": 1,
+  "facts": [
+    {"name": "desk.ready", "type": {"type": "boolean"}},
+    {"name": "desk.log", "stream": true}
+  ],
+  "actions": [
+    {"name": "desk.open", "main": "app", "effect": ["starts"],
+     "params": {"type": "object", "properties": {"app": {"type": "string"}, "size": {"type": "integer"}}, "required": ["app"]},
+     "gives": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+    {"name": "desk.note", "main": "text", "effect": ["writes"],
+     "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
+  ],
+  "events": [
+    {"name": "desk.came",
+     "fields": {"type": "object", "properties": {"who": {"type": "string"}}, "required": ["who"]}},
+    {"name": "desk.may",
+     "fields": {"type": "object", "properties": {"what": {"type": "string"}}, "required": ["what"]},
+     "answers": [
+       {"name": "deny", "main": "why",
+        "params": {"type": "object", "properties": {"why": {"type": "string"}}, "required": ["why"]}},
+       {"name": "allow"}
+     ],
+     "combine": ["deny", "allow"]}
+  ]
+}

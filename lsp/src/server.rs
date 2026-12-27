@@ -6,9 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use cotl_core::{
-    Files, Finding, GivenAt, Host, LayoutError, Mark, Marks, Part, SaidPlace, UseError, Used, Value,
-};
+use cotl_core::tools::{GivenAt, Mark, Marks};
+use cotl_core::{Files, Finding, Host, LayoutError, Part, SaidPlace, UseError, Used, Value};
 
 use crate::answers;
 use crate::json::{
@@ -672,7 +671,7 @@ impl<T: Tool> Server<T> {
             && marks
             && read.marks.is_none()
         {
-            read.marks = Some(cotl_core::marks(&open.text, &read.host));
+            read.marks = Some(cotl_core::tools::marks(&open.text, &read.host));
         }
         Ok(open.read.as_ref().map(|read| (&*open, read)))
     }
@@ -934,7 +933,7 @@ impl<T: Tool> Server<T> {
             }
             let marks = read
                 .marks
-                .get_or_insert_with(|| cotl_core::marks(&open.text, &read.host));
+                .get_or_insert_with(|| cotl_core::tools::marks(&open.text, &read.host));
             let of = Text {
                 name: open.name.clone(),
                 uri,
@@ -1146,7 +1145,7 @@ impl<T: Tool> Server<T> {
                 let why = "the layout of the document is over the limit of a file: its lines stand many levels in";
                 return Err((REQUEST_FAILED, why.to_owned()));
             }
-            Err(LayoutError::Fault) => {
+            Err(_) => {
                 let why = "what was laid out does not read as the document reads: a fault of cotl, and the document is left as it is";
                 return Err((INTERNAL, why.to_owned()));
             }
@@ -1185,7 +1184,7 @@ impl<T: Tool> Server<T> {
             let why = "no name that a file gives stands there";
             return Err((REQUEST_FAILED, why.to_owned()));
         };
-        if !cotl_core::is_word(new) {
+        if !cotl_core::tools::is_word(new) {
             let shown: String = new.chars().take(80).collect();
             let why = format!(
                 "`{shown}` is no name: a name is written with the letters a to z, digits and `_`, and no digit first"

@@ -6,11 +6,10 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
 
 use cotl_core::{
     Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
-    Record, Reply, RuleHead, Run, Time, Value, Waiting, Zone, answer_of,
+    Record, Reply, RuleHead, Run, StopWord, Time, Value, Waiting, Zone, answer_of,
 };
 
 use crate::asked::Asked;
@@ -42,32 +41,74 @@ impl Now {
 /// it has one and cannot read it.
 pub type Stored = Result<Option<Vec<u8>>, String>;
 
-/// What the rules are made with.
+/// What the rules are made with: what every host gives, by [`Setup::new`], and what one
+/// host needs and another does not, by the methods.
 pub struct Setup<'a> {
-    /// The packs and the place, which says whether anything is kept.
-    pub host: Host,
-    /// The time zone, asked anew each time.
-    pub zone: Rc<dyn Zone>,
+    host: Host,
+    zone: Rc<dyn Zone>,
+    look_every: Option<Duration>,
+    files: &'a mut dyn Files,
+    states: &'a mut dyn FnMut(&str) -> Stored,
+    stop: Option<StopWord>,
+    worked_out: bool,
+}
+
+impl<'a> Setup<'a> {
+    /// A setup of four things that every host has:
+    ///
+    /// - `host` has the packs and the place, which says whether anything is kept.
+    /// - `zone` is the time zone, asked anew each time.
+    /// - `files` reads the files that the rules' files use.
+    /// - `states` gives what is kept of a file, by its name: the bytes of the last
+    ///   [`State`] of it that the host kept. It is asked only at a place that keeps.
+    ///   Where the host cannot read what it has, the rules do not start: with nothing in
+    ///   its place they would begin anew, and the next state would take the place of the
+    ///   old one.
+    pub fn new(
+        host: Host,
+        zone: Rc<dyn Zone>,
+        files: &'a mut dyn Files,
+        states: &'a mut dyn FnMut(&str) -> Stored,
+    ) -> Self {
+        Self {
+            host,
+            zone,
+            look_every: None,
+            files,
+            states,
+            stop: None,
+            worked_out: false,
+        }
+    }
+
     /// For a host that cannot tell when its facts change: the time after which each
     /// `wait until` and each `held` looks at them again.
-    pub look_every: Option<Duration>,
-    /// The files that the rules' files use.
-    pub files: &'a mut dyn Files,
-    /// What is kept of a file, by its name: the bytes of the last [`State`] of it that
-    /// the host kept. Asked only at a place that keeps. Where the host cannot read what it
-    /// has, the rules do not start: with nothing in its place they would begin anew, and
-    /// the next state would take the place of the old one.
-    pub states: &'a mut dyn FnMut(&str) -> Stored,
+    #[must_use]
+    pub fn look_every(mut self, every: Duration) -> Self {
+        self.look_every = Some(every);
+        self
+    }
+
     /// A word that the host sets, from another thread or at a signal, to end a run that
-    /// computes and asks for nothing ([`Run::stop_at`]). The run puts it back, leaves its
-    /// blocks with their deferred steps, and has ended as stopped.
-    pub stop: Option<&'static AtomicBool>,
+    /// computes and asks for nothing ([`Run::stop_at`]): a `&'static AtomicBool` or an
+    /// `Arc<AtomicBool>`. The run puts it back, leaves its blocks with their deferred
+    /// steps, and has ended as stopped.
+    #[must_use]
+    pub fn stop_at(mut self, word: impl Into<StopWord>) -> Self {
+        self.stop = Some(word.into());
+        self
+    }
+
     /// Whether the runs are only worked out, as `cotl serve --dry-run` does: no time is
     /// waited, a `wait until` whose value does not hold is at its limit, and the steps of
     /// an `every` are done once. The host does no call then, and says what each gives.
     /// The kept values are read and set, and no state is given. The runs that wait in one
     /// are left as they are.
-    pub worked_out: bool,
+    #[must_use]
+    pub fn worked_out(mut self, worked_out: bool) -> Self {
+        self.worked_out = worked_out;
+        self
+    }
 }
 
 impl fmt::Debug for Setup<'_> {
@@ -89,22 +130,52 @@ pub struct Rule {
     pub head: RuleHead,
 }
 
-/// An event that came.
-#[derive(Clone, Debug, Default)]
+/// An event that came: its name and its fields, by [`Occurrence::new`], and what the
+/// host says of it beside them, by the methods.
+#[derive(Clone, Debug)]
 pub struct Occurrence {
-    /// The name of the event.
-    pub name: String,
-    /// Its fields.
-    pub fields: Record,
-    /// What the host calls the event, or `none`. It comes back with the runs that the
-    /// event sets off and with its answer.
-    pub id: Value,
+    name: String,
+    fields: Record,
+    id: Value,
+    awaited: bool,
+    rules: Option<Vec<usize>>,
+}
+
+impl Occurrence {
+    /// An event that no one waits for an answer of, for every rule that names it.
+    pub fn new(name: impl Into<String>, fields: Record) -> Self {
+        Self {
+            name: name.into(),
+            fields,
+            id: Value::None,
+            awaited: false,
+            rules: None,
+        }
+    }
+
+    /// What the host calls the event. It comes back with the runs that the event sets off
+    /// and with its answer, and is `none` where nothing is said.
+    #[must_use]
+    pub fn id(mut self, id: Value) -> Self {
+        self.id = id;
+        self
+    }
+
     /// Whether someone waits for an answer. An event that takes none has none.
-    pub awaited: bool,
-    /// The rules that it is for, by their places in [`Rules::rules`]. A rule may ask an
-    /// event for something, as `file.changed "notes"` does, and what fits it is the
-    /// host's to say. `None` is every rule that names the event.
-    pub rules: Option<Vec<usize>>,
+    #[must_use]
+    pub fn awaited(mut self, awaited: bool) -> Self {
+        self.awaited = awaited;
+        self
+    }
+
+    /// The rules that the event is for, by their places in [`Rules::rules`]. A rule may
+    /// ask an event for something, as `file.changed "notes"` does, and what fits it is the
+    /// host's to say.
+    #[must_use]
+    pub fn for_rules(mut self, rules: Vec<usize>) -> Self {
+        self.rules = Some(rules);
+        self
+    }
 }
 
 /// An event that no pack of the place has.
@@ -126,6 +197,7 @@ impl std::error::Error for NoEvent {}
 pub enum Output {
     /// The state of a file, which takes the place of the one that the host has of it, as
     /// a whole. Where it cannot be kept, the host says so with [`Rules::not_kept`].
+    #[non_exhaustive]
     Keep {
         /// The name of the file.
         file: Rc<str>,
@@ -135,6 +207,7 @@ pub enum Output {
     /// A use of an action. The host begins it, and says how it ended with
     /// [`Rules::call_ended`], at once or later. Where it says so before it takes the next
     /// output, the run goes on before anything else does.
+    #[non_exhaustive]
     Call {
         /// The number under which the host says how it ended.
         number: u64,
@@ -151,6 +224,7 @@ pub enum Output {
     },
     /// A stream begins: the fact that gives it, with its arguments in the order of its
     /// parameters. Its first element is asked for by the output behind this one.
+    #[non_exhaustive]
     Open {
         /// The number of the stream.
         stream: u64,
@@ -163,6 +237,7 @@ pub enum Output {
     },
     /// The next element of a stream is asked for. The host gives it with
     /// [`Rules::next_element`], at once or later.
+    #[non_exhaustive]
     Next {
         /// The number under which it is given.
         number: u64,
@@ -170,18 +245,21 @@ pub enum Output {
         stream: u64,
     },
     /// A stream is not gone through any further, and had not ended.
+    #[non_exhaustive]
     Close {
         /// The number of the stream.
         stream: u64,
     },
     /// What was asked under this number is not waited for any more, since its run was
     /// ended. The host ends it or lets it go on; what it says of it is passed over.
+    #[non_exhaustive]
     GiveUp {
         /// The number of the call, or of the element that was asked for.
         number: u64,
     },
     /// The answer to an event that is awaited. Each such event has one, unless it takes
     /// none, which [`Rules::event`] said.
+    #[non_exhaustive]
     Answer {
         /// What the host calls the event.
         event: Value,
@@ -191,6 +269,7 @@ pub enum Output {
     },
     /// A run of a rule began, or was taken up from the state that a host before this one
     /// kept.
+    #[non_exhaustive]
     Began {
         /// The number of the run.
         run: u64,
@@ -203,6 +282,7 @@ pub enum Output {
         goes_on: bool,
     },
     /// A run has ended, with its deferred steps.
+    #[non_exhaustive]
     Ended {
         /// The number of the run.
         run: u64,
@@ -213,6 +293,7 @@ pub enum Output {
     },
     /// The condition of a rule failed, so it does not hold. A host that tells of it does
     /// so once in a while: the event may come often.
+    #[non_exhaustive]
     ConditionFailed {
         /// The rule, by its place in [`Rules::rules`].
         rule: usize,
@@ -224,6 +305,7 @@ pub enum Output {
     /// A run that waited in the state does not go on: its file, or one that it uses, is
     /// another by now, or the run is written in a form that this version does not read.
     /// None of its deferred steps is done.
+    #[non_exhaustive]
     LetGo {
         /// The name of the file of its rule.
         file: Rc<str>,
@@ -508,7 +590,7 @@ pub struct Rules {
     now: Now,
     /// What the place keeps for a file.
     most: u64,
-    stop: Option<&'static AtomicBool>,
+    stop: Option<StopWord>,
     worked_out: bool,
     /// What is still to be worked through, and how many of the first the host told since
     /// it last took an output: those stand before the others, in the order in which they
@@ -726,8 +808,8 @@ impl Rules {
         }
         let run = read.loaded.resume(written);
         let mut run = run.map_err(|why| (line, why.to_string()))?;
-        if let Some(word) = self.stop {
-            run.stop_at(word);
+        if let Some(word) = &self.stop {
+            run.stop_at(word.clone());
         }
         let rule = run.rule().and_then(|number| {
             let same = |rule: &Ruled| rule.file == file && rule.number == number;
@@ -1347,8 +1429,8 @@ impl Rules {
             self.closes(event.asked, at, None);
             return;
         };
-        if let Some(word) = self.stop {
-            run.stop_at(word);
+        if let Some(word) = &self.stop {
+            run.stop_at(word.clone());
         }
         self.runs += 1;
         let id = self.runs;
@@ -1502,7 +1584,9 @@ impl Rules {
                 Next::Goes(None)
             }
             Needs::Until { id, .. } if self.worked_out => Next::Goes(Some((id, Reply::AtLimit))),
-            Needs::Until { id, limit, again } => {
+            Needs::Until {
+                id, limit, again, ..
+            } => {
                 let running = runs.filter(|_| again);
                 // A step that looks again waits as it did.
                 if running.is_none() {
@@ -1521,7 +1605,9 @@ impl Rules {
                     Next::Goes(None)
                 }
             }
-            Needs::Next { id, stream, opens } => {
+            Needs::Next {
+                id, stream, opens, ..
+            } => {
                 if let Some((fact, args)) = opens {
                     let number = self.next_number();
                     going.streams.push((stream, number));
@@ -1547,7 +1633,7 @@ impl Rules {
                     None => Next::Goes(Some((id, Reply::Ended))),
                 }
             }
-            Needs::Close { id, stream } => {
+            Needs::Close { id, stream, .. } => {
                 let of = going.streams.iter().position(|(of, _)| *of == stream);
                 if let Some(at) = of {
                     let (_, stream) = going.streams.remove(at);
@@ -1769,20 +1855,11 @@ mod tests {
             name: "/a.cotl",
             text: "on came { for i in range(200) { note } }",
         };
-        let setup = Setup {
-            host: Host::new(place, vec![pack]).expect("the host"),
-            zone: Rc::new(Ahead(0)),
-            look_every: None,
-            files: &mut Nothing,
-            states: &mut |_| Ok(None),
-            stop: None,
-            worked_out: false,
-        };
+        let host = Host::new(place, vec![pack]).expect("the host");
+        let (files, states) = (&mut Nothing, &mut |_: &str| Ok(None));
+        let setup = Setup::new(host, Rc::new(Ahead(0)), files, states);
         let mut rules = Rules::new(&[file], setup, now).expect("the rules");
-        let came = Occurrence {
-            name: "came".to_owned(),
-            ..Occurrence::default()
-        };
+        let came = Occurrence::new("came", Record::default());
         rules.event(came, now).expect("an event");
         let (mut calls, mut most) = (0, 0);
         while let Some(output) = rules.next_output(&mut Nothing) {

@@ -94,7 +94,7 @@ Read with one host, the two lists do not show what changed in a pack. Of your ow
 
 ### Versions
 
-The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. The Rust interface may change with each version of `0.x`, so ask for one version exactly in your manifest: `cotl-core = "=0.1.0-alpha.53"`.
+The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. From version 0.1.0 on, their interface stays while versions begin with 0.1: [Compatibility](../releases/compatibility.md#the-rust-interface) says what that covers. Until then it may change with each version, so ask for one exactly in your manifest: `cotl-core = "=0.1.0-alpha.53"`.
 
 ## Hosts today
 

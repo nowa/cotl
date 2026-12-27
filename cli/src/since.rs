@@ -9,8 +9,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
 
-use cotl_core::compared::{self, At, Differs, Given, Part, Told, Word, Words};
-use cotl_core::{LIST_WRITTEN, Limits, Record, Since, Value};
+use cotl_core::tools::LIST_WRITTEN;
+use cotl_core::tools::compared::{self, At, Differs, Given, Part, Told, Word, Words};
+use cotl_core::{Limits, Record, Since, Value};
 
 use crate::texts::Role;
 use crate::{UseLine, fails_line};
@@ -62,11 +63,8 @@ struct Fields(Record);
 impl Fields {
     /// Reads a line of a list, or says why it is none.
     fn of_line(line: &str) -> Result<Self, String> {
-        let limits = Limits {
-            text: LIST_READ,
-            list: u64::MAX,
-            ..Limits::default()
-        };
+        let mut limits = Limits::default();
+        (limits.text, limits.list) = (LIST_READ, u64::MAX);
         match Value::from_json(line, limits) {
             Ok(Value::Record(fields)) => Ok(Self(fields)),
             Ok(_) => Err("it is no object".to_owned()),

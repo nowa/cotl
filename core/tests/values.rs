@@ -1,9 +1,10 @@
 //! Values that a file computes: its functions, the functions that are given to
 //! functions, the units that are counted, and what a limit does.
 
+use cotl_core::tools::load_of_any_kinds;
 use cotl_core::{
     Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Place,
-    UseError, Used, Value, check_file, load, load_of_any_kinds,
+    UseError, Used, Value, check_file, load,
 };
 
 struct NoFacts;
@@ -112,7 +113,7 @@ fn a_value_as_it_is_written_gives_the_value_again() {
     ];
     let written = |value: &Value| {
         let mut out = String::new();
-        cotl_core::ops::write(value, &mut out);
+        cotl_core::tools::ops::write(value, &mut out);
         out
     };
     for source in values {
@@ -694,11 +695,11 @@ fn a_value_is_written_up_to_so_many_bytes() {
     );
     let value = Value::list(vec![Value::Record(record), Value::None]);
     let mut whole = String::new();
-    cotl_core::ops::write(&value, &mut whole);
+    cotl_core::tools::ops::write(&value, &mut whole);
     assert_eq!(whole, "[{\"né\": [\"aé\", 12]}, none]");
     for most in 0..whole.len() + 3 {
         let mut out = String::from("x = ");
-        let fits = cotl_core::ops::write_most(&value, &mut out, most);
+        let fits = cotl_core::tools::ops::write_most(&value, &mut out, most);
         assert_eq!(fits, most >= whole.len(), "{most}");
         if fits {
             assert_eq!(out, format!("x = {whole}"));
@@ -778,13 +779,13 @@ fn the_way_to_write_what_a_pattern_has_not_is_cotl() {
 fn written(source: &str) -> String {
     let found = &computed(source, None)[1];
     let mut written = String::new();
-    cotl_core::ops::write(found.value.as_ref().expect("a value"), &mut written);
+    cotl_core::tools::ops::write(found.value.as_ref().expect("a value"), &mut written);
     written
 }
 
 #[test]
 fn the_brace_that_closes_a_value_is_found_as_in_a_text_with_values() {
-    use cotl_core::closing_brace;
+    use cotl_core::tools::closing_brace;
     for (text, at) in [
         ("front.folder} and more", Some(12)),
         ("} at once", Some(0)),

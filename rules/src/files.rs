@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use cotl_core::{Ahead, Files, Finding, Host, Loaded, Record, UseError, Used, Value, load, sha256};
+use cotl_core::tools::sha256;
+use cotl_core::{Ahead, Files, Finding, Host, Loaded, Record, UseError, Used, Value, load};
 
 use crate::state::Unread;
 
@@ -23,6 +24,7 @@ pub enum NotRead {
     /// is an error of its file.
     Files(Vec<(String, Vec<Finding>)>),
     /// A rule asks an event of the clock for what it does not take.
+    #[non_exhaustive]
     Clock {
         /// The file.
         file: String,
@@ -36,6 +38,7 @@ pub enum NotRead {
     /// by it the host is told of the file.
     SameName(String),
     /// The state of a file is not read.
+    #[non_exhaustive]
     State {
         /// The file.
         file: String,

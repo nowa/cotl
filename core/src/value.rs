@@ -705,7 +705,7 @@ impl Text {
     /// A list of its parts that `split` or `lines` gave is not counted: a file cannot
     /// see that such a list holds the text, so what a change counts must not turn on it.
     /// A text that was handed over between a run and its host is held by the host.
-    pub fn is_alone(&self) -> bool {
+    pub(crate) fn is_alone(&self) -> bool {
         Rc::strong_count(&self.0) - self.0.lent.get() as usize == 1 && !self.0.handed.0.get()
     }
 
@@ -972,7 +972,7 @@ impl List {
 
     /// Whether this is the only holder of the list, so that it may be changed in place. A
     /// list that was handed over between a run and its host is held by the host.
-    pub fn is_alone(&self) -> bool {
+    pub(crate) fn is_alone(&self) -> bool {
         Rc::strong_count(&self.0) == 1 && !self.0.handed.0.get()
     }
 
@@ -1266,7 +1266,7 @@ impl Record {
 
     /// Whether this is the only holder of the record, so that it may be changed in place.
     /// A record that was handed over between a run and its host is held by the host.
-    pub fn is_alone(&self) -> bool {
+    pub(crate) fn is_alone(&self) -> bool {
         Rc::strong_count(&self.0) == 1 && !self.0.handed.0.get()
     }
 

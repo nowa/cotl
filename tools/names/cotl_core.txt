@@ -1,0 +1,755 @@
+cotl_core: const FILE_LIMIT: usize = 1 << 20
+cotl_core: const LANGUAGE: u32 = 0
+cotl_core: const MODE_WITHOUT_NUMBER: u32 = 10
+cotl_core: const NOT_ASKED: &str = "the host answered what the run did not ask"
+cotl_core: const READS: usize = 1_000
+cotl_core: fn action_heads(source: &str, host: &Host) -> Result<Vec<(ActionHead, u32)>, Vec<Finding>>
+cotl_core: fn answer_of(gave: &Value) -> Fallible<Option<&Record>>
+cotl_core: fn changes<'a>(before: &'a [Listed], now: &'a [Listed]) -> Changes<'a>
+cotl_core: fn check(source: &str, host: &Host) -> Vec<Finding>
+cotl_core: fn check_file(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Vec<Finding>
+cotl_core: fn laid_out(source: &str) -> Result<String, LayoutError>
+cotl_core: fn load(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
+cotl_core: fn read_text(source: &str) -> Vec<Finding>
+cotl_core: fn read_value(written: &str) -> Result<Value, ValueError>
+cotl_core: fn said(source: &str) -> Option<Said>
+cotl_core: type Fallible<T> = Result<T, Box<Failure>>
+cotl_core: type HeadRule = fn(&[ActionHead]) -> Vec<UnfitHead>
+cotl_core::About: const fn given(&self) -> Option<KindSet>
+cotl_core::About: const fn takes(&self) -> Option<KindSet>
+cotl_core::About: const fn why(&self) -> Option<Why>
+cotl_core::About: fn least(&self) -> Option<Value>
+cotl_core::About: fn most(&self) -> Option<Value>
+cotl_core::About: fn name(&self) -> Option<&str>
+cotl_core::About: fn one_of(&self) -> Vec<Value>
+cotl_core::About: fn path(&self) -> &[Step]
+cotl_core::About: fn to_json(&self) -> String
+cotl_core::About: fn to_value(&self) -> Value
+cotl_core::About: fn within(&self) -> Option<&str>
+cotl_core::About: impl Eq for About
+cotl_core::About: is Clone, Debug, Default, PartialEq, Send, Sync
+cotl_core::About: struct
+cotl_core::Action: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Action: struct
+cotl_core::ActionHead: description: Vec<String>
+cotl_core::ActionHead: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::ActionHead: name: String
+cotl_core::ActionHead: params: Vec<HeadParam>
+cotl_core::ActionHead: struct, may grow
+cotl_core::Ahead: impl Zone for Ahead
+cotl_core::Ahead: is Clone, Copy, Debug, Default, Eq, PartialEq, Send, Sync
+cotl_core::Ahead: struct Ahead(pub i32)
+cotl_core::Answer: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Answer: struct
+cotl_core::ArgumentSources: by: Vec<Source>
+cotl_core::ArgumentSources: from: Vec<Source>
+cotl_core::ArgumentSources: is Clone, Debug
+cotl_core::ArgumentSources: name: String
+cotl_core::ArgumentSources: struct, may grow
+cotl_core::By: Host
+cotl_core::By: Language
+cotl_core::By: Script
+cotl_core::By: const ALL: &'static [Self] = &[Self::Language, Self::Host, Self::Script]
+cotl_core::By: const fn as_str(self) -> &'static str
+cotl_core::By: enum
+cotl_core::By: impl fmt::Display for By
+cotl_core::By: is Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Call: action: String
+cotl_core::Call: args: Record
+cotl_core::Call: at: Origin
+cotl_core::Call: deferred: bool
+cotl_core::Call: is Clone, Debug
+cotl_core::Call: struct, may grow
+cotl_core::ChangedFails: is Clone, Debug
+cotl_core::ChangedFails: listed: &'a Listed
+cotl_core::ChangedFails: since: Since
+cotl_core::ChangedFails: sources: Vec<&'a Source>
+cotl_core::ChangedFails: struct, may grow
+cotl_core::ChangedUse: is Clone, Debug
+cotl_core::ChangedUse: listed: &'a ListedUse
+cotl_core::ChangedUse: others: Vec<OtherSources<'a>>
+cotl_core::ChangedUse: since: Since
+cotl_core::ChangedUse: struct, may grow
+cotl_core::Changes: fails: Vec<ChangedFails<'a>>
+cotl_core::Changes: fn is_empty(&self) -> bool
+cotl_core::Changes: is Clone, Debug
+cotl_core::Changes: same: usize
+cotl_core::Changes: struct, may grow
+cotl_core::Changes: uses: Vec<ChangedUse<'a>>
+cotl_core::Code: BadAnswer
+cotl_core::Code: BadArguments
+cotl_core::Code: BadExample
+cotl_core::Code: BadKind
+cotl_core::Code: Cycle
+cotl_core::Code: DeferLast
+cotl_core::Code: EventField
+cotl_core::Code: HidesAction
+cotl_core::Code: HidesFunction
+cotl_core::Code: LeadingZero
+cotl_core::Code: Limit
+cotl_core::Code: NeverNone
+cotl_core::Code: NoAction
+cotl_core::Code: NoEvent
+cotl_core::Code: NoFact
+cotl_core::Code: NoFunction
+cotl_core::Code: NotHere
+cotl_core::Code: PlainBraces
+cotl_core::Code: Polling
+cotl_core::Code: RawEscape
+cotl_core::Code: ShellPlaceholder
+cotl_core::Code: StepWord
+cotl_core::Code: Syntax
+cotl_core::Code: UnfitHead
+cotl_core::Code: const fn as_str(self) -> &'static str
+cotl_core::Code: enum, may grow
+cotl_core::Code: impl fmt::Display for Code
+cotl_core::Code: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Combine: First
+cotl_core::Combine: Order(Vec<String>)
+cotl_core::Combine: enum
+cotl_core::Combine: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Computed: is Debug
+cotl_core::Computed: struct, may grow
+cotl_core::Computed: units: u64
+cotl_core::Computed: value: Fallible<Value>
+cotl_core::Condition: is Debug
+cotl_core::Condition: more: u64
+cotl_core::Condition: read: Vec<(String, Value)>
+cotl_core::Condition: said: String
+cotl_core::Condition: struct, may grow
+cotl_core::Counted: is Clone, Copy, Debug, Send, Sync
+cotl_core::Counted: struct
+cotl_core::DataError: at: String
+cotl_core::DataError: fn new(at: impl Into<String>, message: impl Into<String>) -> Self
+cotl_core::DataError: impl fmt::Display for DataError
+cotl_core::DataError: impl std::error::Error for DataError
+cotl_core::DataError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::DataError: message: String
+cotl_core::DataError: struct, may grow
+cotl_core::Duration: const DAY: i64 = 24 * Self::HOUR
+cotl_core::Duration: const HOUR: i64 = 60 * Self::MINUTE
+cotl_core::Duration: const MILLISECOND: i64 = 1_000
+cotl_core::Duration: const MINUTE: i64 = 60 * Self::SECOND
+cotl_core::Duration: const SECOND: i64 = 1_000_000
+cotl_core::Duration: is Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Send, Sync
+cotl_core::Duration: struct Duration(pub i64)
+cotl_core::Effect: computed: Vec<String>
+cotl_core::Effect: deferred: bool
+cotl_core::Effect: effect: Option<Vec<String>>
+cotl_core::Effect: file: Rc<str>
+cotl_core::Effect: fn as_value(&self) -> Record
+cotl_core::Effect: fn at(&self) -> u32
+cotl_core::Effect: is Clone, Debug
+cotl_core::Effect: line: u32
+cotl_core::Effect: name: String
+cotl_core::Effect: program: Vec<String>
+cotl_core::Effect: shapes: Rc<[(String, Shape)]>
+cotl_core::Effect: struct, may grow
+cotl_core::Effect: times: Option<u64>
+cotl_core::Effect: with: Record
+cotl_core::Effect: within: Rc<str>
+cotl_core::Entry: Action
+cotl_core::Entry: Event
+cotl_core::Entry: Fact
+cotl_core::Entry: const fn as_str(self) -> &'static str
+cotl_core::Entry: enum, may grow
+cotl_core::Entry: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Event: fn decides(&self, answer: &Record) -> bool
+cotl_core::Event: fn joined<'a>(&self, answers: impl IntoIterator<Item = (usize, &'a Record)>) -> Option<usize>
+cotl_core::Event: fn name(&self) -> &str
+cotl_core::Event: fn takes_answers(&self) -> bool
+cotl_core::Event: fn takes_the_first(&self) -> bool
+cotl_core::Event: fn with_times(&self, fields: Record) -> Record
+cotl_core::Event: fn within(&self) -> Option<f64>
+cotl_core::Event: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Event: struct
+cotl_core::Fact: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Fact: struct
+cotl_core::Facts: fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value>
+cotl_core::Facts: fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()>
+cotl_core::Facts: fn kept(&mut self, file: &str, name: &str) -> Option<Value>
+cotl_core::Facts: fn kept_past(&mut self, file: &str, name: &str) -> Option<u64>
+cotl_core::Facts: trait
+cotl_core::Failure: about: Option<Box<About>>
+cotl_core::Failure: at: Option<Origin>
+cotl_core::Failure: by: By
+cotl_core::Failure: code: FailureCode
+cotl_core::Failure: fn from_value(value: &Value) -> Box<Self>
+cotl_core::Failure: fn new(code: FailureCode, message: impl Into<String>) -> Box<Self>
+cotl_core::Failure: fn of_limit(name: &str, most: u64, message: impl Into<String>) -> Box<Self>
+cotl_core::Failure: fn to_value(&self) -> Value
+cotl_core::Failure: impl From<&Failure> for SentFailure
+cotl_core::Failure: impl From<SentFailure> for Box<Failure>
+cotl_core::Failure: impl fmt::Display for Failure
+cotl_core::Failure: impl std::error::Error for Failure
+cotl_core::Failure: is Clone, Debug
+cotl_core::Failure: is_final: bool
+cotl_core::Failure: message: String
+cotl_core::Failure: result: Value
+cotl_core::Failure: struct, may grow
+cotl_core::FailureCode: BadArguments
+cotl_core::FailureCode: BadInput
+cotl_core::FailureCode: Failed
+cotl_core::FailureCode: Limit
+cotl_core::FailureCode: NotThere
+cotl_core::FailureCode: Other(Rc<str>)
+cotl_core::FailureCode: OutOfRange
+cotl_core::FailureCode: Refused
+cotl_core::FailureCode: Timeout
+cotl_core::FailureCode: WrongKind
+cotl_core::FailureCode: enum, may grow
+cotl_core::FailureCode: fn as_str(&self) -> &str
+cotl_core::FailureCode: fn named(code: &str) -> Self
+cotl_core::FailureCode: impl fmt::Display for FailureCode
+cotl_core::FailureCode: is Clone, Debug, Eq, Hash, PartialEq
+cotl_core::Files: fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError>
+cotl_core::Files: trait
+cotl_core::Finding: about: Option<Box<About>>
+cotl_core::Finding: bytes: (u32, u32)
+cotl_core::Finding: code: Code
+cotl_core::Finding: const FIX_ROUNDS: usize = 8
+cotl_core::Finding: end: Position
+cotl_core::Finding: fix: Option<String>
+cotl_core::Finding: fn fixed(&self, source: &str) -> Option<String>
+cotl_core::Finding: fn fixed_all<'f>(source: &str, findings: &[&'f Self]) -> (String, Vec<&'f Self>)
+cotl_core::Finding: fn fixed_line(&self) -> String
+cotl_core::Finding: fn fixed_through(source: &str, mut read: impl FnMut(&str) -> (Vec<Self>, u64)) -> Fixed
+cotl_core::Finding: fn is_error(&self) -> bool
+cotl_core::Finding: fn to_json(&self, file: &str) -> String
+cotl_core::Finding: fn to_json_fixed(&self, file: &str) -> String
+cotl_core::Finding: hint: Option<String>
+cotl_core::Finding: impl fmt::Display for Finding
+cotl_core::Finding: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Finding: level: Level
+cotl_core::Finding: message: String
+cotl_core::Finding: nearest: Vec<String>
+cotl_core::Finding: start: Position
+cotl_core::Finding: struct, may grow
+cotl_core::Fixed: found: Vec<Finding>
+cotl_core::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Fixed: put_in: Vec<Finding>
+cotl_core::Fixed: struct, may grow
+cotl_core::Fixed: text: String
+cotl_core::HeadParam: default: Option<String>
+cotl_core::HeadParam: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::HeadParam: kind: ParamType
+cotl_core::HeadParam: name: String
+cotl_core::HeadParam: or_none: bool
+cotl_core::HeadParam: struct, may grow
+cotl_core::Host: fn begins_a_name(&self, word: &str) -> bool
+cotl_core::Host: fn described(&self) -> Vec<String>
+cotl_core::Host: fn described_json(&self) -> Vec<String>
+cotl_core::Host: fn event_named(&self, name: &str) -> Option<&Event>
+cotl_core::Host: fn fact_type(&self, fact: &str) -> Option<&Schema>
+cotl_core::Host: fn from_program(&self, action: &str) -> Option<&Pack>
+cotl_core::Host: fn gives(&self, action: &str) -> Option<&Schema>
+cotl_core::Host: fn has(&self, name: &str) -> bool
+cotl_core::Host: fn more_than(&self, other: &Host) -> Vec<String>
+cotl_core::Host: fn names(&self) -> Vec<(Entry, &str)>
+cotl_core::Host: fn never_gives(&self, name: &str, args: &Record) -> Option<Box<Failure>>
+cotl_core::Host: fn new(place: Place, mut packs: Vec<Pack>) -> Result<Self, DataError>
+cotl_core::Host: fn of_run(&self, name: &str) -> bool
+cotl_core::Host: fn of_source(&self, name: &str) -> bool
+cotl_core::Host: fn packs(&self) -> &[Pack]
+cotl_core::Host: fn params(&self, action: &str) -> Option<&Schema>
+cotl_core::Host: fn place(&self) -> &Place
+cotl_core::Host: fn told(&self, entry: Entry, name: &str) -> Option<Vec<String>>
+cotl_core::Host: fn told_json(&self, entry: Entry, name: Option<&str>) -> Vec<String>
+cotl_core::Host: fn use_of(&self, effect: &Effect) -> String
+cotl_core::Host: fn with_head_rule(mut self, rule: HeadRule) -> Self
+cotl_core::Host: fn worked_out(mut self) -> Self
+cotl_core::Host: fn written(&self, action: &str, args: &Record) -> String
+cotl_core::Host: fn written_entries(&self, entry: Entry) -> Vec<Record>
+cotl_core::Host: fn written_entry(&self, entry: Entry, name: &str) -> Option<Record>
+cotl_core::Host: fn written_most(&self, action: &str, args: &Record, most: usize) -> Option<String>
+cotl_core::Host: fn written_use(&self, name: &str, with: &Record, computed: &[String]) -> String
+cotl_core::Host: is Clone, Debug, Send, Sync
+cotl_core::Host: struct
+cotl_core::Kind: Bool
+cotl_core::Kind: Duration
+cotl_core::Kind: Int
+cotl_core::Kind: List
+cotl_core::Kind: None
+cotl_core::Kind: Num
+cotl_core::Kind: Record
+cotl_core::Kind: Text
+cotl_core::Kind: Time
+cotl_core::Kind: const ALL: [Self; 9] = [ Self::None, Self::Bool, Self::Int, Self::Num, Self::Duration, Self::Time, Self::Text, Self::List, Self::Record, ]
+cotl_core::Kind: const fn as_str(self) -> &'static str
+cotl_core::Kind: const fn with_article(self) -> &'static str
+cotl_core::Kind: enum
+cotl_core::Kind: impl fmt::Display for Kind
+cotl_core::Kind: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::KindSet: const ANY: Self = Self((1 << Kind::ALL.len()) - 1)
+cotl_core::KindSet: const fn has(self, kind: Kind) -> bool
+cotl_core::KindSet: fn kinds(self) -> impl Iterator<Item = Kind>
+cotl_core::KindSet: impl fmt::Display for KindSet
+cotl_core::KindSet: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::KindSet: struct
+cotl_core::Kinds: const ANY: Self = Self(0x1ff)
+cotl_core::Kinds: const ARRAY: Self = Self(1 << 5)
+cotl_core::Kinds: const BOOLEAN: Self = Self(1 << 1)
+cotl_core::Kinds: const INTEGER: Self = Self(1 << 2)
+cotl_core::Kinds: const NONE: Self = Self(0)
+cotl_core::Kinds: const NULL: Self = Self(1)
+cotl_core::Kinds: const NUMBER: Self = Self(1 << 8 | 1 << 3 | 1 << 2)
+cotl_core::Kinds: const OBJECT: Self = Self(1 << 6)
+cotl_core::Kinds: const STRING: Self = Self(1 << 7 | 1 << 4)
+cotl_core::Kinds: const fn has(self, other: Self) -> bool
+cotl_core::Kinds: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Kinds: struct
+cotl_core::LayoutError: Fault
+cotl_core::LayoutError: Refused(Vec<Finding>)
+cotl_core::LayoutError: TooLong
+cotl_core::LayoutError: enum, may grow
+cotl_core::LayoutError: impl fmt::Display for LayoutError
+cotl_core::LayoutError: impl std::error::Error for LayoutError
+cotl_core::LayoutError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Level: Error
+cotl_core::Level: Warning
+cotl_core::Level: const fn as_str(self) -> &'static str
+cotl_core::Level: enum
+cotl_core::Level: impl fmt::Display for Level
+cotl_core::Level: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Limits: depth: u32
+cotl_core::Limits: file: u64
+cotl_core::Limits: impl Default for Limits
+cotl_core::Limits: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Limits: kept: u64
+cotl_core::Limits: list: u64
+cotl_core::Limits: struct, may grow
+cotl_core::Limits: text: u64
+cotl_core::List: fn as_slice(&self) -> &[Value]
+cotl_core::List: fn change(&mut self) -> &mut Vec<Value>
+cotl_core::List: fn get(&self, at: usize) -> Option<Value>
+cotl_core::List: fn is_empty(&self) -> bool
+cotl_core::List: fn iter(&self) -> std::slice::Iter<'_, Value>
+cotl_core::List: fn len(&self) -> usize
+cotl_core::List: fn new(values: Vec<Value>) -> Self
+cotl_core::List: impl<'a> IntoIterator for &'a List
+cotl_core::List: is Clone, Debug, Default
+cotl_core::List: struct
+cotl_core::Listed: fails: Vec<Source>
+cotl_core::Listed: file: Rc<str>
+cotl_core::Listed: fn passes(&self) -> Box<Finding>
+cotl_core::Listed: is Clone, Debug
+cotl_core::Listed: line: u32
+cotl_core::Listed: struct, may grow
+cotl_core::Listed: uses: Vec<ListedUse>
+cotl_core::Listed: within: Rc<str>
+cotl_core::ListedUse: args: Vec<ArgumentSources>
+cotl_core::ListedUse: at: u32
+cotl_core::ListedUse: by: Vec<Source>
+cotl_core::ListedUse: effect: Effect
+cotl_core::ListedUse: fn lines(&self) -> impl Iterator<Item = String>
+cotl_core::ListedUse: fn sources(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Option<Value>
+cotl_core::ListedUse: is Clone, Debug
+cotl_core::ListedUse: struct, may grow
+cotl_core::Loaded: fn actions(&self) -> impl Iterator<Item = &str>
+cotl_core::Loaded: fn compute(&self, name: &str, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed>
+cotl_core::Loaded: fn compute_within(&self, name: &str, most: u64, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed>
+cotl_core::Loaded: fn effects(&self, host: &Host) -> Result<Vec<Effect>, Box<Finding>>
+cotl_core::Loaded: fn event_on(&self, line: u32, given: &Record) -> Option<&str>
+cotl_core::Loaded: fn examples(&self, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding>
+cotl_core::Loaded: fn facts(&self) -> impl Iterator<Item = &str>
+cotl_core::Loaded: fn heads(&self) -> impl Iterator<Item = &ActionHead>
+cotl_core::Loaded: fn holds(&self, rule: usize, by: Option<&str>, event: &Record, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Fallible<bool>>
+cotl_core::Loaded: fn keeps(&self) -> impl Iterator<Item = (&str, &str)>
+cotl_core::Loaded: fn lets(&self) -> impl Iterator<Item = &str>
+cotl_core::Loaded: fn listed(&self, host: &Host, shown: &str) -> Result<Vec<Listed>, Box<Finding>>
+cotl_core::Loaded: fn may_hand_out(&self) -> bool
+cotl_core::Loaded: fn no_event_on(&self, line: u32, given: &Record) -> Option<String>
+cotl_core::Loaded: fn open_elements(&self, source: &str, named: &dyn Fn(&str) -> bool) -> Vec<OpenElement>
+cotl_core::Loaded: fn open_elements_of_used(&self, number: usize, source: &str, named: &dyn Fn(&str) -> bool) -> Vec<OpenElement>
+cotl_core::Loaded: fn own_actions(&self) -> impl Iterator<Item = &str>
+cotl_core::Loaded: fn pieces(&self, host: &Host) -> Vec<Piece>
+cotl_core::Loaded: fn public(&self, source: &str, host: &Host) -> Vec<PublicName>
+cotl_core::Loaded: fn resume(&self, written: &Record) -> Result<Run, ResumeError>
+cotl_core::Loaded: fn rules(&self) -> Vec<RuleHead>
+cotl_core::Loaded: fn set_off(&self, rule: usize, by: Option<&str>, event: Record) -> Option<Run>
+cotl_core::Loaded: fn start(&self, action: &str, args: Record) -> Option<Run>
+cotl_core::Loaded: fn start_apart(&self, of: UseApart) -> Option<Run>
+cotl_core::Loaded: fn try_action(&self, line: u32, given: &Record, source: &str, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::Loaded: fn try_named(&self, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::Loaded: fn used_files(&self) -> impl Iterator<Item = &str>
+cotl_core::Loaded: fn warnings(&self) -> &[Finding]
+cotl_core::Loaded: is Debug
+cotl_core::Loaded: struct
+cotl_core::Mode: Parallel(u32)
+cotl_core::Mode: Queue(u32)
+cotl_core::Mode: Restart
+cotl_core::Mode: Single
+cotl_core::Mode: enum
+cotl_core::Mode: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Needs: Answers
+cotl_core::Needs: Call { id: u32, action: String, args: Record, at: Origin, apart: bool, deferred: bool }
+cotl_core::Needs: Close { id: u32, stream: u32 }
+cotl_core::Needs: Done(Value)
+cotl_core::Needs: Failed(Box<Failure>)
+cotl_core::Needs: Next { id: u32, stream: u32, opens: Option<(String, Vec<Value>)> }
+cotl_core::Needs: Stopped
+cotl_core::Needs: Until { id: u32, limit: Duration, again: bool }
+cotl_core::Needs: Use { id: u32, of: UseApart }
+cotl_core::Needs: Wait { id: u32, time: Duration, again: bool }
+cotl_core::Needs: enum
+cotl_core::Needs: is Debug
+cotl_core::NotHeld: at: String
+cotl_core::NotHeld: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::NotHeld: struct, may grow
+cotl_core::NotHeld: word: String
+cotl_core::Num: const fn abs(self) -> Self
+cotl_core::Num: const fn get(self) -> f64
+cotl_core::Num: const fn of(int: i64) -> Self
+cotl_core::Num: fn new(number: f64) -> Option<Self>
+cotl_core::Num: impl Ord for Num
+cotl_core::Num: impl PartialOrd for Num
+cotl_core::Num: impl std::fmt::Debug for Num
+cotl_core::Num: is Clone, Copy, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Num: struct
+cotl_core::OpenElement: begins_with: Outside
+cotl_core::OpenElement: end: Position
+cotl_core::OpenElement: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::OpenElement: start: Position
+cotl_core::OpenElement: struct, may grow
+cotl_core::Origin: file: std::rc::Rc<str>
+cotl_core::Origin: is Clone, Debug, Eq, PartialEq
+cotl_core::Origin: line: u32
+cotl_core::Origin: struct, may grow
+cotl_core::OtherSources: argument: Option<&'a str>
+cotl_core::OtherSources: decides: bool
+cotl_core::OtherSources: is Clone, Copy, Debug
+cotl_core::OtherSources: sources: &'a [Source]
+cotl_core::OtherSources: struct, may grow
+cotl_core::Outside: Fact(String)
+cotl_core::Outside: Param { action: String, param: String }
+cotl_core::Outside: enum, may grow
+cotl_core::Outside: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Pack: fn from_json(text: &str) -> Result<Self, DataError>
+cotl_core::Pack: fn gives(&self, action: &str) -> Option<&Schema>
+cotl_core::Pack: fn name(&self) -> &str
+cotl_core::Pack: fn not_held(&self) -> Vec<NotHeld>
+cotl_core::Pack: fn program(&self) -> Option<&[String]>
+cotl_core::Pack: fn version(&self) -> i64
+cotl_core::Pack: fn without_effect(&self) -> Vec<&str>
+cotl_core::Pack: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Pack: struct
+cotl_core::ParamType: Any
+cotl_core::ParamType: Bool
+cotl_core::ParamType: Duration
+cotl_core::ParamType: Int
+cotl_core::ParamType: List
+cotl_core::ParamType: Num
+cotl_core::ParamType: OneOf(Vec<String>)
+cotl_core::ParamType: Record
+cotl_core::ParamType: Text
+cotl_core::ParamType: Time
+cotl_core::ParamType: Words
+cotl_core::ParamType: enum, may grow
+cotl_core::ParamType: fn written(&self) -> String
+cotl_core::ParamType: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Part: fn error(&self, code: Code, message: impl Into<String>) -> Finding
+cotl_core::Part: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Part: struct, may grow
+cotl_core::Part: text: String
+cotl_core::Piece: action: Option<String>
+cotl_core::Piece: given: bool
+cotl_core::Piece: is Clone, Debug
+cotl_core::Piece: pieces: Vec<u32>
+cotl_core::Piece: struct, may grow
+cotl_core::Piece: uses: Vec<Effect>
+cotl_core::Place: fn from_json(text: &str) -> Result<Self, DataError>
+cotl_core::Place: fn keeping(mut self) -> Self
+cotl_core::Place: fn keeps(&self) -> bool
+cotl_core::Place: fn level(&self) -> u8
+cotl_core::Place: fn limits(&self) -> Limits
+cotl_core::Place: fn mounts(&self, name: &str) -> bool
+cotl_core::Place: fn name(&self) -> &str
+cotl_core::Place: fn packs(&self) -> &[String]
+cotl_core::Place: fn with_program(mut self, pack: &Pack) -> Self
+cotl_core::Place: fn with_source(mut self, pack: &Pack) -> Self
+cotl_core::Place: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Place: struct
+cotl_core::Position: column: u32
+cotl_core::Position: impl std::fmt::Display for Position
+cotl_core::Position: is Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Send, Sync
+cotl_core::Position: line: u32
+cotl_core::Position: struct
+cotl_core::PublicKind: Action
+cotl_core::PublicKind: Function
+cotl_core::PublicKind: Let
+cotl_core::PublicKind: Pattern
+cotl_core::PublicKind: const fn as_str(self) -> &'static str
+cotl_core::PublicKind: enum, may grow
+cotl_core::PublicKind: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::PublicName: description: Vec<String>
+cotl_core::PublicName: fn gives(&self) -> Option<String>
+cotl_core::PublicName: fn head(&self) -> String
+cotl_core::PublicName: gives: Vec<Kind>
+cotl_core::PublicName: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::PublicName: kind: PublicKind
+cotl_core::PublicName: line: u32
+cotl_core::PublicName: name: String
+cotl_core::PublicName: params: Vec<PublicParam>
+cotl_core::PublicName: struct, may grow
+cotl_core::PublicParam: default: Option<String>
+cotl_core::PublicParam: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::PublicParam: kind: Option<ParamType>
+cotl_core::PublicParam: name: String
+cotl_core::PublicParam: struct, may grow
+cotl_core::Record: fn change(&mut self, name: &Text) -> Option<&mut Value>
+cotl_core::Record: fn from_json(text: &str, limits: Limits) -> Fallible<Self>
+cotl_core::Record: fn get(&self, name: &Text) -> Option<&Value>
+cotl_core::Record: fn get_str(&self, name: &str) -> Option<&Value>
+cotl_core::Record: fn is_empty(&self) -> bool
+cotl_core::Record: fn iter(&self) -> RecordIter<'_>
+cotl_core::Record: fn len(&self) -> usize
+cotl_core::Record: fn set(&mut self, name: Text, value: Value)
+cotl_core::Record: fn to_json(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String>
+cotl_core::Record: impl<'a> IntoIterator for &'a Record
+cotl_core::Record: is Clone, Debug, Default
+cotl_core::Record: struct
+cotl_core::RecordIter: impl DoubleEndedIterator for RecordIter<'_>
+cotl_core::RecordIter: impl ExactSizeIterator for RecordIter<'_>
+cotl_core::RecordIter: impl FusedIterator for RecordIter<'_>
+cotl_core::RecordIter: impl<'a> Iterator for RecordIter<'a>
+cotl_core::RecordIter: is Clone, Debug
+cotl_core::RecordIter: struct
+cotl_core::Reply: AtLimit
+cotl_core::Reply: Ended
+cotl_core::Reply: Failed(Box<Failure>)
+cotl_core::Reply: Gave(Value)
+cotl_core::Reply: Go
+cotl_core::Reply: Stopped
+cotl_core::Reply: enum
+cotl_core::Reply: is Clone, Debug
+cotl_core::ResumeError: fn message(&self) -> &str
+cotl_core::ResumeError: impl fmt::Display for ResumeError
+cotl_core::ResumeError: impl std::error::Error for ResumeError
+cotl_core::ResumeError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::ResumeError: struct
+cotl_core::RuleHead: conditional: bool
+cotl_core::RuleHead: events: Vec<Watched>
+cotl_core::RuleHead: every: bool
+cotl_core::RuleHead: held: bool
+cotl_core::RuleHead: is Clone, Debug
+cotl_core::RuleHead: line: u32
+cotl_core::RuleHead: mode: Mode
+cotl_core::RuleHead: said: String
+cotl_core::RuleHead: struct, may grow
+cotl_core::Run: fn apart(&mut self, most: u32)
+cotl_core::Run: fn calls(&self) -> u64
+cotl_core::Run: fn counted(&self) -> Counted
+cotl_core::Run: fn counts_on(&mut self, counted: Counted)
+cotl_core::Run: fn end(&mut self, facts: &mut dyn Facts, zone: &dyn Zone) -> Needs
+cotl_core::Run: fn end_at_units(&mut self, units: Vec<u64>)
+cotl_core::Run: fn end_failed(&mut self, id: u32, failure: Box<Failure>, facts: &mut dyn Facts, zone: &dyn Zone) -> Needs
+cotl_core::Run: fn go(&mut self, answer: Option<(u32, Reply)>, facts: &mut dyn Facts, zone: &dyn Zone) -> Needs
+cotl_core::Run: fn has_stopped(&self) -> bool
+cotl_core::Run: fn is_stopped(&self) -> bool
+cotl_core::Run: fn rule(&self) -> Option<usize>
+cotl_core::Run: fn side_by_side(&self) -> bool
+cotl_core::Run: fn stop_at(&mut self, word: impl Into<StopWord>)
+cotl_core::Run: fn stopped_at(&self) -> &[u64]
+cotl_core::Run: fn units(&self) -> u64
+cotl_core::Run: fn waits(&self) -> Option<Waiting>
+cotl_core::Run: fn written(&self) -> Option<Record>
+cotl_core::Run: is Debug
+cotl_core::Run: struct
+cotl_core::Said: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Said: line: Part
+cotl_core::Said: lines: Option<Part>
+cotl_core::Said: packs: Vec<Part>
+cotl_core::Said: place: SaidPlace
+cotl_core::Said: struct, may grow
+cotl_core::SaidPlace: File(Part)
+cotl_core::SaidPlace: Name(Part)
+cotl_core::SaidPlace: enum
+cotl_core::SaidPlace: fn part(&self) -> &Part
+cotl_core::SaidPlace: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Schema: const fn is_closed(&self) -> bool
+cotl_core::Schema: const fn kinds(&self) -> Kinds
+cotl_core::Schema: fn empty(&self) -> Value
+cotl_core::Schema: fn is_time(&self) -> bool
+cotl_core::Schema: fn properties(&self) -> impl ExactSizeIterator<Item = &str>
+cotl_core::Schema: fn property(&self, name: &str) -> Option<&Self>
+cotl_core::Schema: fn refuses(&self, value: &Value, what: &str) -> Option<String>
+cotl_core::Schema: fn required(&self) -> &[String]
+cotl_core::Schema: fn with_times(&self, mut value: Value) -> Value
+cotl_core::Schema: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Schema: struct
+cotl_core::Sent: fn into_value(self) -> Value
+cotl_core::Sent: fn of(value: &Value) -> Self
+cotl_core::Sent: fn read(bytes: &mut &[u8]) -> Option<Self>
+cotl_core::Sent: fn write(&self, out: &mut Vec<u8>)
+cotl_core::Sent: impl From<&Value> for Sent
+cotl_core::Sent: impl From<Sent> for Value
+cotl_core::Sent: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::Sent: struct
+cotl_core::SentFailure: fn into_failure(self) -> Box<Failure>
+cotl_core::SentFailure: fn of(failure: &Failure) -> Self
+cotl_core::SentFailure: fn read(bytes: &mut &[u8]) -> Option<Self>
+cotl_core::SentFailure: fn write(&self, out: &mut Vec<u8>)
+cotl_core::SentFailure: impl From<&Failure> for SentFailure
+cotl_core::SentFailure: impl From<SentFailure> for Box<Failure>
+cotl_core::SentFailure: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::SentFailure: struct
+cotl_core::Shape: Computed
+cotl_core::Shape: Joined(Vec<Shape>)
+cotl_core::Shape: List(Vec<Shape>)
+cotl_core::Shape: Record(Vec<(Text, Shape)>)
+cotl_core::Shape: Text(Vec<Option<Text>>)
+cotl_core::Shape: Written(Value)
+cotl_core::Shape: const fn is_computed(&self) -> bool
+cotl_core::Shape: enum, may grow
+cotl_core::Shape: fn as_value(&self) -> Value
+cotl_core::Shape: fn write(&self, out: &mut String)
+cotl_core::Shape: is Clone, Debug
+cotl_core::Since: Added
+cotl_core::Since: Gone
+cotl_core::Since: Other
+cotl_core::Since: const fn as_str(self) -> &'static str
+cotl_core::Since: enum, may grow
+cotl_core::Since: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Source: fields: Vec<String>
+cotl_core::Source: fn all_as_value(all: &[Self], column: &dyn Fn(&SourcePlace) -> u32) -> Value
+cotl_core::Source: fn as_value(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Value
+cotl_core::Source: is Clone, Debug, Eq, PartialEq
+cotl_core::Source: kind: SourceKind
+cotl_core::Source: name: String
+cotl_core::Source: place: Option<SourcePlace>
+cotl_core::Source: said: String
+cotl_core::Source: struct, may grow
+cotl_core::SourceKind: Answer
+cotl_core::SourceKind: Any
+cotl_core::SourceKind: Argument
+cotl_core::SourceKind: Event
+cotl_core::SourceKind: Fact
+cotl_core::SourceKind: Kept
+cotl_core::SourceKind: const fn as_str(self) -> &'static str
+cotl_core::SourceKind: enum, may grow
+cotl_core::SourceKind: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::SourcePlace: at: u32
+cotl_core::SourcePlace: file: Rc<str>
+cotl_core::SourcePlace: is Clone, Debug, Eq, PartialEq
+cotl_core::SourcePlace: line: u32
+cotl_core::SourcePlace: struct, may grow
+cotl_core::Step: Element
+cotl_core::Step: Field(String)
+cotl_core::Step: enum
+cotl_core::Step: is Clone, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::StopWord: impl From<&'static AtomicBool> for StopWord
+cotl_core::StopWord: impl From<Arc<AtomicBool>> for StopWord
+cotl_core::StopWord: is Clone, Debug, Send, Sync
+cotl_core::StopWord: struct
+cotl_core::Text: fn as_str(&self) -> &str
+cotl_core::Text: fn is_empty(&self) -> bool
+cotl_core::Text: fn len(&self) -> usize
+cotl_core::Text: fn new(text: impl Into<String>) -> Self
+cotl_core::Text: fn push_str(&mut self, more: &str)
+cotl_core::Text: impl Eq for Text
+cotl_core::Text: impl From<&str> for Text
+cotl_core::Text: impl Hash for Text
+cotl_core::Text: impl Ord for Text
+cotl_core::Text: impl PartialEq for Text
+cotl_core::Text: impl PartialOrd for Text
+cotl_core::Text: impl std::fmt::Display for Text
+cotl_core::Text: is Clone, Debug, Default
+cotl_core::Text: struct
+cotl_core::Time: const FIRST: Self = Self(-62_167_219_200 * Duration::SECOND)
+cotl_core::Time: const LAST: Self = Self(253_402_300_800 * Duration::SECOND - 1)
+cotl_core::Time: const fn micros(self) -> i64
+cotl_core::Time: fn at(micros: i64) -> Option<Self>
+cotl_core::Time: fn parse(text: &str) -> Fallible<Self>
+cotl_core::Time: fn text(self, zone: &dyn Zone) -> String
+cotl_core::Time: is Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Send, Sync
+cotl_core::Time: struct
+cotl_core::Tried: action: String
+cotl_core::Tried: calls: Vec<Call>
+cotl_core::Tried: condition: Option<Condition>
+cotl_core::Tried: ended: Fallible<Value>
+cotl_core::Tried: every: Option<Duration>
+cotl_core::Tried: held: Option<Duration>
+cotl_core::Tried: is Debug
+cotl_core::Tried: kept: Vec<(String, Value)>
+cotl_core::Tried: set_off: Option<Fallible<bool>>
+cotl_core::Tried: struct, may grow
+cotl_core::Truth: No = 0
+cotl_core::Truth: Yes = 1
+cotl_core::Truth: enum
+cotl_core::Truth: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::UnfitHead: action: usize
+cotl_core::UnfitHead: fn new(action: usize, param: usize, message: impl Into<String>, hint: impl Into<String>) -> Self
+cotl_core::UnfitHead: hint: String
+cotl_core::UnfitHead: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::UnfitHead: message: String
+cotl_core::UnfitHead: param: usize
+cotl_core::UnfitHead: struct, may grow
+cotl_core::UseApart: fn read(bytes: &mut &[u8]) -> Option<Self>
+cotl_core::UseApart: fn write(&self, out: &mut Vec<u8>)
+cotl_core::UseApart: is Clone, Debug, PartialEq, Send, Sync
+cotl_core::UseApart: struct
+cotl_core::UseError: fn message(&self) -> &str
+cotl_core::UseError: fn new(message: impl Into<String>) -> Self
+cotl_core::UseError: impl From<&str> for UseError
+cotl_core::UseError: impl From<String> for UseError
+cotl_core::UseError: impl From<std::io::Error> for UseError
+cotl_core::UseError: impl fmt::Display for UseError
+cotl_core::UseError: impl std::error::Error for UseError
+cotl_core::UseError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::UseError: struct
+cotl_core::Used: is Clone, Debug, Send, Sync
+cotl_core::Used: name: String
+cotl_core::Used: struct
+cotl_core::Used: text: String
+cotl_core::Value: Bool(Truth)
+cotl_core::Value: Duration(Duration)
+cotl_core::Value: Int(i64)
+cotl_core::Value: List(List)
+cotl_core::Value: None
+cotl_core::Value: Num(Num)
+cotl_core::Value: Record(Record)
+cotl_core::Value: Text(Text)
+cotl_core::Value: Time(Time)
+cotl_core::Value: const fn bool(truth: bool) -> Self
+cotl_core::Value: const fn kind(&self) -> Kind
+cotl_core::Value: enum
+cotl_core::Value: fn equals(&self, other: &Self) -> bool
+cotl_core::Value: fn from_json(text: &str, limits: Limits) -> Fallible<Self>
+cotl_core::Value: fn holds(&self) -> bool
+cotl_core::Value: fn list(values: Vec<Self>) -> Self
+cotl_core::Value: fn num(number: f64) -> Option<Self>
+cotl_core::Value: fn text(text: impl Into<String>) -> Self
+cotl_core::Value: fn to_json(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String>
+cotl_core::Value: impl From<&Value> for Sent
+cotl_core::Value: impl From<Sent> for Value
+cotl_core::Value: is Clone, Debug, Default
+cotl_core::ValueError: Failed(Box<Failure>)
+cotl_core::ValueError: NotWritten(String)
+cotl_core::ValueError: enum, may grow
+cotl_core::ValueError: impl fmt::Display for ValueError
+cotl_core::ValueError: impl std::error::Error for ValueError
+cotl_core::ValueError: is Clone, Debug
+cotl_core::Waiting: Time { id: u32, again: bool }
+cotl_core::Waiting: Until { id: u32, limit: Duration }
+cotl_core::Waiting: enum
+cotl_core::Waiting: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Watched: asked: Option<Value>
+cotl_core::Watched: event: String
+cotl_core::Watched: is Clone, Debug
+cotl_core::Watched: struct, may grow
+cotl_core::Why: Count
+cotl_core::Why: Kind
+cotl_core::Why: Missing
+cotl_core::Why: OneOf
+cotl_core::Why: Range
+cotl_core::Why: Twice
+cotl_core::Why: Unknown
+cotl_core::Why: const ALL: &'static [Self] = &[ Self::Missing, Self::Unknown, Self::Twice, Self::Kind, Self::OneOf, Self::Range, Self::Count, ]
+cotl_core::Why: const fn as_str(self) -> &'static str
+cotl_core::Why: enum, may grow
+cotl_core::Why: impl fmt::Display for Why
+cotl_core::Why: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Zone: fn ahead(&self, at: Time) -> i32
+cotl_core::Zone: trait
+cotl_core::ready: fn write(packs: &[(&str, &str)], place: Option<&str>)
+cotl_core::ready: module

@@ -191,7 +191,7 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
                 )
             }
             // A use of an action of the file that the host does apart from the run.
-            Needs::Use { id, of } => {
+            Needs::Use { id, of, .. } => {
                 let mut run = loaded.start_apart(of).expect("the use");
                 let reply = match run.go(None, desk, &Ahead(0)) {
                     Needs::Done(value) => {
@@ -223,7 +223,7 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
             Needs::Close { id, .. } => (id, Reply::Go),
             Needs::Done(value) => {
                 let mut out = String::new();
-                cotl_core::ops::write(&value, &mut out);
+                cotl_core::tools::ops::write(&value, &mut out);
                 return (out, run.units());
             }
             other => panic!("the run needs {other:?}"),

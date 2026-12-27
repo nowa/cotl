@@ -24,6 +24,19 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 - 只要入口动作的参数签名不变，命令行上的词与动作参数的对应规则就保持不变（见 [`cotl run`](../reference/run.md#命令行解析)）；
 - 退出状态码的含义保持不变。
 
+## Rust 接口
+
+**从 0.1.0 起，** 使用 `cotl-core`、`cotl-rules` 或 `cotl-std` 的程序，换用之后任何一个 `0.1.x` 版本都无需修改就能编译，manifest 中写 `cotl-core = "0.1"` 即可。`0.1.0-alpha` 版本不作这一保证，请锁定确切的版本。
+
+- **公开名称不会消失。** 在 `0.1.x` 期间，函数、类型、字段与 trait 只增加，不删除，也不修改。必须改动的内容留到 0.2.0，届时会在[版本](_index.md)中写明替代写法。
+- **以后可能增加内容的类型都有标注。** 供宿主读取的结构体（如 `Finding`、`Failure`、`Effect`），以及可能增加分支的枚举（如 `FailureCode`），都标有 `#[non_exhaustive]`。对这类枚举做 `match` 时，要为其余分支留一个匹配臂。运行发出的请求以后可能增加字段，匹配时请写上 `..`，例如 `Needs::Call { id, action, args, .. }`。
+- **宿主必须逐一处理的枚举不会增加分支。** `Needs`、`Reply`、`Waiting`、`Value` 与 `Kind` 都是如此：如果运行提出了宿主不认识的请求，它就会一直等下去。升级到 0.2.0 时，编译器会指出每一处需要修改的地方。
+- **线程。** `Host`、`Pack`、`Place` 与 `Finding` 可以移交给其他线程，也可以由多个线程同时读取。已加载的文件及其运行、规则和值，只能留在创建它们的线程中。用于结束运行的停止标志 `StopWord` 可以在任何线程中设置。
+
+这三个 crate 的新版本可能需要更新的 Rust，所需版本见各自 manifest 的 `rust-version`。
+
+仓库用程序来保证以上各条：一个按 0.1.0 编写、此后不再改动的宿主，会随每个版本编译并运行（见 [`compat`](https://github.com/nowa/cotl/tree/main/compat)）；所有公开名称都记录在清单中，pull request 新增了哪些名称一目了然。
+
 ## 第 0 版期间可能变化的内容
 
 - **`cotl fmt` 的排版。** 规则调整后，原先符合规范格式的文件可能需要再重写一次（见[排版规则](../reference/formatting.md)）。
@@ -32,6 +45,6 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 
 ## 不在保证范围内的内容
 
-- **各 crate 的 Rust 接口。** `cotl-core`、`cotl-run` 等 crate 的接口在 `0.x` 阶段的任何一次发布中都可能变化，请在 manifest 中锁定一个 commit 或版本。
+- **工具自身的 Rust 接口。** `cotl-run`、`cotl-lsp`、`cotl` 与模块 `cotl_core::tools` 在任何版本中都可能变化，crate 文档中没有列出的内容也是如此。如果用到它们，请在 manifest 中锁定确切的版本。
 - **提示信息的文字。** 程序应使用 `--json` 读取诊断的 `code`，不要依赖提示信息的文字。
 - **cotl 之外的程序的行为。** `proc.run` 启动的是机器上现有的程序。

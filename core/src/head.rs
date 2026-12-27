@@ -7,6 +7,7 @@
 
 /// The type that a parameter of an action is written with.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParamType {
     /// `any`: every value. No action that is called from outside its file has it.
     Any,
@@ -63,6 +64,7 @@ impl ParamType {
 
 /// A parameter of an action of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct HeadParam {
     /// Its name.
     pub name: String,
@@ -78,6 +80,7 @@ pub struct HeadParam {
 
 /// The head of an action of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ActionHead {
     /// The name of the action.
     pub name: String,

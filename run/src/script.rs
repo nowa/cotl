@@ -16,10 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use cotl_core::tools::{nearest_line, ops};
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
-    Time, UseApart, UseError, Used, Value, Zone, load, nearest_line, ops,
+    Time, UseApart, UseError, Used, Value, Zone, load,
 };
 use cotl_std::Standard;
 
@@ -1568,6 +1569,7 @@ impl<'a> Script<'a> {
                                 at,
                                 apart,
                                 deferred: true,
+                                ..
                             } => {
                                 let wanted = Wanted {
                                     id,
@@ -1611,6 +1613,7 @@ impl<'a> Script<'a> {
                     at,
                     apart,
                     deferred,
+                    ..
                 } => {
                     let wanted = Wanted {
                         id,
@@ -1677,7 +1680,9 @@ impl<'a> Script<'a> {
                     });
                     run.go(None, self, &zone)
                 }
-                Needs::Until { id, limit, again } => {
+                Needs::Until {
+                    id, limit, again, ..
+                } => {
                     if let Some(recorder) = &mut self.recorder {
                         recorder.until(id, limit, again);
                     }
@@ -1698,7 +1703,9 @@ impl<'a> Script<'a> {
                     });
                     run.go(None, self, &zone)
                 }
-                Needs::Next { id, stream, opens } => {
+                Needs::Next {
+                    id, stream, opens, ..
+                } => {
                     if let Some(recorder) = &mut self.recorder {
                         if let Some((fact, args)) = &opens {
                             recorder.opened(stream, fact, args, run.units());
@@ -1724,7 +1731,7 @@ impl<'a> Script<'a> {
                         }
                     }
                 }
-                Needs::Close { id, stream } => {
+                Needs::Close { id, stream, .. } => {
                     if let Some(recorder) = &mut self.recorder {
                         recorder.closed(stream);
                     }
@@ -1732,7 +1739,7 @@ impl<'a> Script<'a> {
                     run.go(Some((id, Reply::Go)), self, &zone)
                 }
                 // A thread does the use, and its answer comes with the others.
-                Needs::Use { id, of } => match &mut self.workers {
+                Needs::Use { id, of, .. } => match &mut self.workers {
                     Some(workers) => {
                         workers.hand(id, Handed::Use(of));
                         run.go(None, self, &zone)

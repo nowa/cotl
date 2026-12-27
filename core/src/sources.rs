@@ -123,6 +123,7 @@ fn holds(way: Way) -> bool {
 
 /// What kind of thing a source is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SourceKind {
     /// What a fact gives at one place of the text.
     Fact,
@@ -155,6 +156,7 @@ impl SourceKind {
 
 /// Where a source stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SourcePlace {
     /// The file.
     pub file: Rc<str>,
@@ -166,6 +168,7 @@ pub struct SourcePlace {
 
 /// Something that a run is given and does not compute.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Source {
     /// How a list writes it: `env("HOME")`, `the answer of proc.read (line 4)`.
     pub said: String,
@@ -222,6 +225,7 @@ impl Source {
 
 /// What an argument of a use comes from.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ArgumentSources {
     /// The name of the argument.
     pub name: String,
@@ -233,6 +237,7 @@ pub struct ArgumentSources {
 
 /// A use with an effect, and what it comes from.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ListedUse {
     /// The use.
     pub effect: Effect,
@@ -278,6 +283,7 @@ impl ListedUse {
 
 /// What is listed of an action that a file gives, or of a rule of it.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Listed {
     /// The name under which the list shows the file.
     pub file: Rc<str>,

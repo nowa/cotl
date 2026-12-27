@@ -230,6 +230,7 @@ impl Host {
 
 /// What a place mounts under a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Entry {
     /// A fact.
     Fact,
@@ -769,9 +770,12 @@ mod tests {
         );
         // A host tells a name of its own that was not found as the reader does.
         let names = || host.names().into_iter().map(|(_, name)| name);
-        assert_eq!(crate::nearest("log.ad", names()), ["log.add", "log.end"]);
-        assert_eq!(crate::nearest("add", names()), ["log.add"]);
-        assert!(crate::nearest("something", names()).is_empty());
+        assert_eq!(
+            crate::tools::nearest("log.ad", names()),
+            ["log.add", "log.end"]
+        );
+        assert_eq!(crate::tools::nearest("add", names()), ["log.add"]);
+        assert!(crate::tools::nearest("something", names()).is_empty());
     }
 
     #[test]

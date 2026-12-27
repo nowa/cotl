@@ -5,6 +5,7 @@
 //! told with the path to it in the data, for the person who writes the host.
 
 use crate::tables::{HashMap, HashSet};
+use crate::value::Value;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -234,6 +235,7 @@ pub struct Place {
 
 /// The limits of a place, in bytes and in counts (RFC 0017, "The language: limits").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// The bytes of a text.
     pub text: u64,
@@ -484,7 +486,7 @@ impl Schema {
     /// the language reads schemas: the judgment that a use in a file is held to, for
     /// a host that takes the arguments of an action from elsewhere, as from a command
     /// line. `what` names what takes the value, as "`to`".
-    pub fn refuses(&self, value: &crate::value::Value, what: &str) -> Option<String> {
+    pub fn refuses(&self, value: &Value, what: &str) -> Option<String> {
         let at = crate::about::Spot::Said {
             words: what,
             name: what,
@@ -497,7 +499,7 @@ impl Schema {
     /// that names its values. It is what an example reads of a fact that it is not
     /// given, and what a host gives where it has nothing to read the fact from.
     #[must_use]
-    pub fn empty(&self) -> crate::value::Value {
+    pub fn empty(&self) -> Value {
         crate::examples::empty(self)
     }
 
@@ -511,11 +513,22 @@ impl Schema {
 
 /// What is wrong in a pack or in a place.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DataError {
     /// Where in the data, as `actions[0].params.properties.text`, or nothing for the whole.
     pub at: String,
     /// What is wrong there.
     pub message: String,
+}
+
+impl DataError {
+    /// What a host itself finds wrong in a pack or a place, and where in it.
+    pub fn new(at: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            at: at.into(),
+            message: message.into(),
+        }
+    }
 }
 
 impl fmt::Display for DataError {

@@ -8,7 +8,8 @@
 
 use std::fmt;
 
-use cotl_core::{Failure, Fallible, Record, Sent, Value, kept_size};
+use cotl_core::tools::kept_size;
+use cotl_core::{Failure, Fallible, Record, Sent, Value};
 
 /// The form in which the kept values are written. A version that writes another still
 /// reads this one.
@@ -61,7 +62,7 @@ impl State {
         self.values.is_empty() && self.runs.is_empty()
     }
 
-    /// The state written out, which [`crate::Setup::states`] takes again.
+    /// The state written out, which the `states` of [`crate::Setup::new`] give again.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
         let mut bytes = format!("{MARK}{KEPT} {RUNS}\n").into_bytes();

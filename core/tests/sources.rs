@@ -9,7 +9,7 @@ mod worlds;
 
 use std::collections::BTreeMap;
 
-use cotl_core::{Way, leave_out};
+use cotl_core::tools::{Way, leave_out};
 use cotl_made::{Bytes, Numbers, flows};
 use worlds::{Counted, Held, Miss};
 

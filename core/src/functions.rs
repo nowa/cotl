@@ -268,7 +268,6 @@ const CALL: KindSet = KindSet::of(&[Kind::List, Kind::Record]);
 
 /// A parameter of a function of the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Param {
     /// Its name, by which it may be given: but for a first one that must be given,
     /// which is what the function works on, and is given by its place alone.
@@ -296,7 +295,6 @@ pub(crate) struct Least {
 
 /// A function of the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Function {
     /// Its name, with its dots.
     pub name: &'static str,

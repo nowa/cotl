@@ -7,6 +7,23 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.65
+
+27 December 2026.
+
+The Rust interface as it is to stay from 0.1.0 on ([Compatibility](compatibility.md#the-rust-interface)). A host that has the language built in changes once more:
+
+### Changed
+
+- **What only the tools of cotl use** is in the module `cotl_core::tools`, which is not promised: `marks`, `function_named`, `nearest`, `closing_brace`, `shell_code`, `written_value`, `Work` and others.
+- **`cotl_rules::Setup` and `Occurrence`** are made with `Setup::new(host, zone, files, states)` and `Occurrence::new(name, fields)`. What not every host needs is said with a method: `look_every`, `stop_at` and `worked_out`, and `id`, `awaited` and `for_rules`.
+- **What may grow** is marked `#[non_exhaustive]`. A `match` on `FailureCode`, `SourceKind`, `ParamType` and the like has an arm for the rest, and a request, an output or a wait is matched with `..`. `Limits` is no longer written out: `let mut limits = Limits::default();` and then its fields.
+
+### New in the hosts
+
+- **`Run::stop_at`** and `Setup::stop_at` take an `Arc<AtomicBool>` as well as a `&'static AtomicBool`, so a host ends one of several runs with a flag of its own.
+- **`UnfitHead::new` and `DataError::new`,** for a host that refuses the head of an action or a pack itself.
+
 ## 0.1.0-alpha.62
 
 27 December 2026.

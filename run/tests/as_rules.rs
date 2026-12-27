@@ -135,15 +135,12 @@ impl Ours {
                 name: "/rules.cotl",
                 text,
             }],
-            Setup {
-                host: host_of_rules(None, Some(pack), false).expect("the place"),
-                zone: Rc::new(Ahead(0)),
-                look_every: None,
-                files: &mut Nothing,
-                states: &mut |_| Ok(None),
-                stop: None,
-                worked_out: false,
-            },
+            Setup::new(
+                host_of_rules(None, Some(pack), false).expect("the place"),
+                Rc::new(Ahead(0)),
+                &mut Nothing,
+                &mut |_| Ok(None),
+            ),
             NOW,
         );
         Self {
@@ -156,13 +153,9 @@ impl Ours {
     fn event(&mut self, id: usize, name: &str, n: u64) -> String {
         let mut fields = Record::default();
         fields.set("n".into(), Value::Int(n as i64));
-        let came = Occurrence {
-            name: name.to_owned(),
-            fields,
-            id: Value::text(format!("e{id}")),
-            awaited: true,
-            rules: None,
-        };
+        let came = Occurrence::new(name, fields)
+            .id(Value::text(format!("e{id}")))
+            .awaited(true);
         let answered = self.rules.event(came, NOW).expect("an event");
         assert_eq!(answered, name != "came");
         self.takes();
@@ -198,8 +191,8 @@ impl Ours {
                     self.open.push(number);
                     self.said.push(format!("call {number}: {}", text.as_str()));
                 }
-                Output::GiveUp { number } => self.open.retain(|of| *of != number),
-                Output::Answer { event, answer } => {
+                Output::GiveUp { number, .. } => self.open.retain(|of| *of != number),
+                Output::Answer { event, answer, .. } => {
                     let Value::Text(of) = event else {
                         panic!("the event comes back as it was called: {event:?}");
                     };

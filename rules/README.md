@@ -52,23 +52,19 @@ let place = Place::from_json(PLACE).expect("a place");
 let pack = Pack::from_json(PACK).expect("a pack");
 let mut rules = Rules::new(
     &[Source { name: "house.cotl", text: RULES }],
-    Setup {
-        host: Host::new(place, vec![pack]).expect("a host"),
-        zone: Rc::new(Ahead(0)),
-        look_every: None,
-        files: &mut Nothing,
-        states: &mut |_| Ok(None),
-        stop: None,
-        worked_out: false,
-    },
+    Setup::new(
+        Host::new(place, vec![pack]).expect("a host"),
+        Rc::new(Ahead(0)),
+        &mut Nothing,
+        &mut |_| Ok(None),
+    ),
     now(0),
 )
 .expect("rules without an error");
 
 let mut fields = Record::default();
 fields.set("by".into(), Value::text("Ada"));
-let opened = Occurrence { name: "door.opened".into(), fields, ..Occurrence::default() };
-rules.event(opened, now(10)).expect("an event of the place");
+rules.event(Occurrence::new("door.opened", fields), now(10)).expect("an event of the place");
 
 // The run waits, and says when it is to be told the time.
 assert!(matches!(rules.next_output(&mut Nothing), Some(Output::Began { .. })));
@@ -87,7 +83,7 @@ while let Some(output) = rules.next_output(&mut Nothing) {
 assert_eq!(greeted, ["door.greet Ada"]);
 ```
 
-- **State.** At a place that keeps, `Output::Keep` hands over what is to be kept for a file, before anything that builds on it. Put its bytes in the place of those you have, as a whole, and give them back through `Setup::states` when the program starts again: the kept values are there, and the runs that waited go on. Where you have a state and cannot read it, give the reason: the rules do not start then, since they would begin with nothing. From version 0.1.0 on, each version reads the kept values that any version before it wrote.
+- **State.** At a place that keeps, `Output::Keep` hands over what is to be kept for a file, before anything that builds on it. Put its bytes in the place of those you have, as a whole, and give them back through the `states` of `Setup::new` when the program starts again: the kept values are there, and the runs that waited go on. Where you have a state and cannot read it, give the reason: the rules do not start then, since they would begin with nothing. From version 0.1.0 on, each version reads the kept values that any version before it wrote.
 - **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. `Setup::zone` says how far the clocks of a day are ahead of UTC.
 - **Sleep.** Every wait goes by the time that has passed, and that counts the time that the machine slept. What was due several times meanwhile comes once. A wait that came back with a state ends by the time of the wall, so tell the time anew where the clock of the system may have been set: `cotl serve` does so at least once a minute.
 - **The end.** `Rules::end` ends the runs with their deferred steps, whose calls you still do, or lets those that are kept stand for the next start.
@@ -95,4 +91,4 @@ assert_eq!(greeted, ["door.greet Ada"]);
 
 [The language in your own program](https://cotl.dev/design/embedding/) describes the engine, the packs and the place.
 
-This is an early version, and its interface may change with each release of `0.x`.
+From version 0.1.0 on, the interface stays while versions begin with 0.1: [Compatibility](https://cotl.dev/releases/compatibility/) says what that covers. Until then it may change with each version.

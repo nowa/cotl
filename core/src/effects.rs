@@ -32,6 +32,7 @@ use crate::value::{Record, Value};
 
 /// A use of a name that has an effect, or of an action of which it is not known.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Effect {
     /// The file in which the use stands.
     pub file: Rc<str>,
@@ -112,6 +113,7 @@ impl Effect {
 /// An action, a function or a `let` of a file or of a file that it uses, with what
 /// stands in it and not in what it uses: what [`crate::Loaded::pieces`] lists.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Piece {
     /// The name, where it is an action.
     pub action: Option<String>,

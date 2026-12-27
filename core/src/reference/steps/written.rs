@@ -30,6 +30,7 @@ pub enum Waiting {
     /// A time: a `wait`, the wait of a rule's `every` where `again` is set, or the
     /// time between two tries of a call. The host answers [`crate::Reply::Go`] when
     /// it has passed.
+    #[non_exhaustive]
     Time {
         /// The number of what is asked.
         id: u32,
@@ -38,6 +39,7 @@ pub enum Waiting {
     },
     /// A `wait until`, or the `held` of a rule: the host answers as it answers
     /// [`crate::Needs::Until`], with the limit counted from when the step began.
+    #[non_exhaustive]
     Until {
         /// The number of what is asked.
         id: u32,

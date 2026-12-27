@@ -79,6 +79,7 @@ fn said(found: &[OpenElement]) -> Vec<String> {
         let with = match &element.begins_with {
             Outside::Param { action, param } => format!("{action}({param})"),
             Outside::Fact(fact) => fact.clone(),
+            other => panic!("another begin than the two: {other:?}"),
         };
         let (start, end) = (element.start, element.end);
         assert!(start < end, "{element:?}");

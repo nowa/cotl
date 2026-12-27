@@ -978,9 +978,9 @@ impl Machine {
                     // more than the place keeps is taken only where the host keeps
                     // one that is larger still under the name: then it is counted up
                     // to that one.
-                    let size = crate::kept_size(&target, most).or_else(|| {
+                    let size = crate::tools::kept_size(&target, most).or_else(|| {
                         let past = cx.facts.kept_past(&form.name, &kept.name)?;
-                        crate::kept_size(&target, past)
+                        crate::tools::kept_size(&target, past)
                     });
                     let size = size.ok_or_else(|| {
                         let message = format!(

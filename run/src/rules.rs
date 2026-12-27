@@ -124,12 +124,12 @@ pub fn lines_pack(name: &str) -> Result<Pack, DataError> {
             && letters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
     if !name.split('.').all(is_word) {
-        return Err(DataError {
-            at: String::new(),
-            message: format!(
+        return Err(DataError::new(
+            "",
+            format!(
                 "`{name}` is no name of an event: a name is words of small letters, digits and `_`, with dots between them"
             ),
-        });
+        ));
     }
     let pack = format!(
         r#"{{"pack": "source", "version": 0, "events": [{{"name": "{name}", "description": "A line that the source wrote.", "fields": {{"type": "object"}}}}]}}"#
@@ -643,6 +643,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             file,
             line,
             message,
+            ..
         })) => {
             let of = read.iter().find(|of| of.known == file);
             let of = of.map_or(&*file, |of| of.written.as_str());
@@ -970,17 +971,12 @@ fn rules_of(
             None => Ok(None),
         }
     };
-    let setup = Setup {
-        host: host.clone(),
-        // The clock of such a host is that of the wall, and so is what its rules show of
-        // a time (RFC 0019, "The place").
-        zone: Rc::new(Shows::System),
-        look_every: Some(cotl_core::Duration(LOOK.as_micros() as i64)),
-        files,
-        states: &mut states,
-        stop: Some(sys::stop_word()),
-        worked_out: dry,
-    };
+    // The clock of such a host is that of the wall, and so is what its rules show of a
+    // time (RFC 0019, "The place").
+    let setup = Setup::new(host.clone(), Rc::new(Shows::System), files, &mut states)
+        .look_every(cotl_core::Duration(LOOK.as_micros() as i64))
+        .stop_at(sys::stop_word())
+        .worked_out(dry);
     let now = Now {
         passed: cotl_core::Duration(sys::passed()),
         wall: Time::at(wall()).unwrap_or(Time::FIRST),
@@ -1574,13 +1570,10 @@ impl<'l> Serving<'l> {
         rules: Vec<usize>,
         now: Instant,
     ) {
-        let came = Occurrence {
-            name,
-            fields,
-            awaited: id.is_some(),
-            id: id.unwrap_or(Value::None),
-            rules: Some(rules),
-        };
+        let came = Occurrence::new(name, fields)
+            .awaited(id.is_some())
+            .id(id.unwrap_or(Value::None))
+            .for_rules(rules);
         let time = self.time();
         // The name is one that the place has, since a rule names it or it was looked for.
         let _ = self.rules.event(came, time);
@@ -1629,7 +1622,7 @@ impl<'l> Serving<'l> {
 
     fn does(&mut self, output: Output, now: Instant) {
         match output {
-            Output::Keep { file, state } => {
+            Output::Keep { file, state, .. } => {
                 if let Some(folder) = &mut self.state {
                     folder.gives(&file, state);
                 }
@@ -1639,6 +1632,7 @@ impl<'l> Serving<'l> {
                 rule,
                 event,
                 goes_on,
+                ..
             } => self.begins(run, rule, event, goes_on),
             Output::Call {
                 number,
@@ -1647,6 +1641,7 @@ impl<'l> Serving<'l> {
                 args,
                 at,
                 deferred,
+                ..
             } => {
                 let Some(of) = self.desk.runs.iter().position(|of| of.id == run) else {
                     return;
@@ -1670,6 +1665,7 @@ impl<'l> Serving<'l> {
                 run,
                 fact,
                 args,
+                ..
             } => {
                 if let Some(run) = self.desk.runs.iter_mut().find(|of| of.id == run) {
                     run.asks += 1;
@@ -1678,8 +1674,8 @@ impl<'l> Serving<'l> {
                     run.streams.push((own, stream, failed));
                 }
             }
-            Output::Next { number, stream } => self.asks_a_stream(number, stream),
-            Output::Close { stream } => {
+            Output::Next { number, stream, .. } => self.asks_a_stream(number, stream),
+            Output::Close { stream, .. } => {
                 for run in &mut self.desk.runs {
                     if let Some(at) = run.streams.iter().position(|(_, of, _)| *of == stream) {
                         let (own, ..) = run.streams.remove(at);
@@ -1687,7 +1683,7 @@ impl<'l> Serving<'l> {
                     }
                 }
             }
-            Output::GiveUp { number } => {
+            Output::GiveUp { number, .. } => {
                 let is_it = |asked: &Asked| matches!(asked, Asked::Call(of) | Asked::Element(of, _) if *of == number);
                 for run in &mut self.desk.runs {
                     if let Some(at) = run.asked.iter().position(|(_, asked)| is_it(asked)) {
@@ -1696,12 +1692,13 @@ impl<'l> Serving<'l> {
                     }
                 }
             }
-            Output::Answer { event, answer } => self.answer(&event, answer.as_ref(), now),
-            Output::Ended { run, rule, how } => self.ended(run, rule, how),
+            Output::Answer { event, answer, .. } => self.answer(&event, answer.as_ref(), now),
+            Output::Ended { run, rule, how, .. } => self.ended(run, rule, how),
             Output::ConditionFailed {
                 rule,
                 event,
                 failure,
+                ..
             } => {
                 // A condition that fails does not hold, and the host says so.
                 let what = format!("{rule} {}", failure.code.as_str());
@@ -1711,7 +1708,9 @@ impl<'l> Serving<'l> {
                     Self::say_failed(of, line, &event, &failure);
                 }
             }
-            Output::LetGo { file, line, why } => {
+            Output::LetGo {
+                file, line, why, ..
+            } => {
                 let of = self.files.iter().find(|of| *of.known == *file);
                 let of = of.map_or(&*file, |of| of.written.as_str());
                 let why = one_line(&why);
@@ -2435,7 +2434,8 @@ mod tests {
             ))
         );
         // A line that is more than a text of the place cannot be written at all.
-        let small = Limits { text: 16, ..limits };
+        let mut small = limits;
+        small.text = 16;
         let Err(Unserved::Refused(why)) = tell_the_watches(&mut says, &watches, small) else {
             panic!("the source is refused");
         };

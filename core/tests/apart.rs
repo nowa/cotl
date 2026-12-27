@@ -150,7 +150,7 @@ fn how(ended: &Needs) -> String {
     match ended {
         Needs::Done(value) => {
             let mut written = String::new();
-            cotl_core::ops::write(value, &mut written);
+            cotl_core::tools::ops::write(value, &mut written);
             format!("done {written}")
         }
         Needs::Failed(failure) => format!("failed {}: {}", failure.code.as_str(), failure.message),
@@ -216,7 +216,7 @@ fn ran_at(source: &str, limits: &str, most: u32, latest: bool) -> Ran {
                 run.go(Some((id, reply)), &mut desk, &zone)
             }
             Needs::Wait { id, .. } => run.go(Some((id, Reply::Go)), &mut desk, &zone),
-            Needs::Use { id, of } => {
+            Needs::Use { id, of, .. } => {
                 handed += 1;
                 open.push((id, of));
                 most_open = most_open.max(open.len());
@@ -611,7 +611,7 @@ action count(n: int) {
     run.apart(3);
     let mut open = Vec::new();
     let mut needs = run.go(None, &mut desk, &zone);
-    while let Needs::Use { id, of } = needs {
+    while let Needs::Use { id, of, .. } = needs {
         // Each thread loads the files itself: nothing of a file that was loaded
         // goes from one thread to another.
         let thread = std::thread::spawn(move || {
@@ -639,7 +639,7 @@ action count(n: int) {
         unreachable!()
     };
     let mut written = String::new();
-    cotl_core::ops::write(&failure.result, &mut written);
+    cotl_core::tools::ops::write(&failure.result, &mut written);
     assert_eq!(written, "{sum: 19900}");
     assert_eq!(failure.at.as_ref().map(|at| at.line), Some(9));
 }
@@ -928,7 +928,7 @@ action note(k: int) {
                 mark(&args, deferred);
                 run.go(Some((id, Reply::Gave(Value::None))), &mut desk, &zone)
             }
-            Needs::Use { id, of } => {
+            Needs::Use { id, of, .. } => {
                 handed += 1;
                 open.push((id, of));
                 run.go(None, &mut desk, &zone)

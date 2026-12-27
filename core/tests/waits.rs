@@ -83,7 +83,7 @@ impl Facts for Desk {
 
 fn written(value: &Value) -> String {
     let mut out = String::new();
-    cotl_core::ops::write(value, &mut out);
+    cotl_core::tools::ops::write(value, &mut out);
     out
 }
 
@@ -164,6 +164,7 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64)
                 id,
                 time,
                 again: every,
+                ..
             } => {
                 lines.push(format!(
                     "wait {}{}",

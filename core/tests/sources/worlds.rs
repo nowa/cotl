@@ -148,7 +148,7 @@ impl World {
 
 fn written(value: &Value) -> String {
     let mut out = String::new();
-    cotl_core::ops::write(value, &mut out);
+    cotl_core::tools::ops::write(value, &mut out);
     out
 }
 
@@ -450,7 +450,9 @@ impl<'a> Held<'a> {
                 Needs::Call {
                     id, args, action, ..
                 } => Some((id, self.called(&action, &args, desk))),
-                Needs::Next { id, stream, opens } => {
+                Needs::Next {
+                    id, stream, opens, ..
+                } => {
                     let mut reply = None;
                     if let Some((name, args)) = opens {
                         match desk.answer(&name, &args) {

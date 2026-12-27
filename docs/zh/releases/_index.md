@@ -7,6 +7,23 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.65
+
+2026 年 12 月 27 日。
+
+Rust 接口已调整为 0.1.0 起保持兼容的形态（见[兼容性](compatibility.md#rust-接口)）。内嵌本语言的宿主需要再做一次修改：
+
+### 变更
+
+- **只有 cotl 自家工具使用的名称**移入模块 `cotl_core::tools`，不在兼容承诺之内，包括 `marks`、`function_named`、`nearest`、`closing_brace`、`shell_code`、`written_value`、`Work` 等。
+- **`cotl_rules::Setup` 与 `Occurrence`** 改用 `Setup::new(host, zone, files, states)` 和 `Occurrence::new(name, fields)` 创建。并非每个宿主都需要的选项由方法设置：前者有 `look_every`、`stop_at` 与 `worked_out`，后者有 `id`、`awaited` 与 `for_rules`。
+- **以后可能增加内容的类型**都标有 `#[non_exhaustive]`。对 `FailureCode`、`SourceKind`、`ParamType` 等枚举做 `match` 时，需要为其余分支留一个匹配臂；匹配运行的请求、规则的输出和等待时，需要写上 `..`。`Limits` 不能再用结构体字面量创建，请先写 `let mut limits = Limits::default();`，再设置各字段。
+
+### 宿主新增
+
+- **`Run::stop_at`** 与 `Setup::stop_at` 除 `&'static AtomicBool` 外，也接受 `Arc<AtomicBool>`，宿主可以用单独的停止标志结束多个运行中的某一个。
+- **`UnfitHead::new` 与 `DataError::new`，** 供自行拒绝动作参数签名或能力包的宿主使用。
+
 ## 0.1.0-alpha.62
 
 2026 年 12 月 27 日。

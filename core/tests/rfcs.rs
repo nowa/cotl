@@ -2,9 +2,10 @@
 //! every value of their tables of test vectors. So the specification and the
 //! implementation cannot part unseen.
 
+use cotl_core::tools::FUNCTIONS;
 use cotl_core::{
-    Ahead, Code, FUNCTIONS, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Pack,
-    Place, Time, UseError, Used, Value, check, load, read_text,
+    Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Pack, Place, Time,
+    UseError, Used, Value, check, load, read_text,
 };
 
 const RFC_0017: &str = include_str!("../../docs/en/rfcs/0017-a-language-for-rules-and-steps.md");
@@ -115,7 +116,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
 /// laid out by the build that checks itself.
 #[test]
 fn the_vectors_of_rfc_0021_are_laid_out_as_the_page_has_them() {
-    let laid_out = |text: &str| cotl_core::laid_out_checked(text);
+    let laid_out = |text: &str| cotl_core::tools::laid_out_checked(text);
     let section = RFC_0021.split("### Examples and test vectors").nth(1);
     let section = section.and_then(|rest| rest.split("\n### ").next());
     let rows = section.expect("the section of the vectors").lines();

@@ -43,6 +43,7 @@ pub type HeadRule = fn(&[ActionHead]) -> Vec<UnfitHead>;
 
 /// An action that a host could not begin by its head.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UnfitHead {
     /// The number of the action among those that the host was asked about.
     pub action: usize,
@@ -52,6 +53,24 @@ pub struct UnfitHead {
     pub message: String,
     /// What to write in its place.
     pub hint: String,
+}
+
+impl UnfitHead {
+    /// The parameter `param` of the action `action`, both by their numbers, why it stands
+    /// in the way, and what to write in its place.
+    pub fn new(
+        action: usize,
+        param: usize,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            action,
+            param,
+            message: message.into(),
+            hint: hint.into(),
+        }
+    }
 }
 
 /// The word of an effect that says that programs are started.

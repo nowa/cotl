@@ -1,0 +1,19 @@
+[package]
+name = "cotl-compat"
+description = "Hosts written for a version of cotl, which each later version of the same series still builds and runs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dev-dependencies]
+cotl-core.workspace = true
+cotl-rules.workspace = true
+cotl-std.workspace = true
+
+[build-dependencies]
+cotl-core.workspace = true
+
+[lints]
+workspace = true

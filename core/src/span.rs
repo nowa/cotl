@@ -7,6 +7,7 @@
 /// Where a step stands: its file, by the name under which the file was loaded, and its
 /// line, from 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Origin {
     /// The name under which the file was loaded.
     pub file: std::rc::Rc<str>,

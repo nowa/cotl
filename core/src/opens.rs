@@ -43,6 +43,7 @@ use crate::value::Value;
 
 /// A value from outside a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Outside {
     /// A parameter of an action that the file gives: who uses the action gives it.
     Param {
@@ -59,6 +60,7 @@ pub enum Outside {
 /// and that no written `"--"` stands before: what [`crate::Loaded::open_elements`]
 /// lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OpenElement {
     /// Where the element begins in the text.
     pub start: Position,
