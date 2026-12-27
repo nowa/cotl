@@ -23,6 +23,8 @@ pub(crate) const LIST_READ: u64 = LIST_WRITTEN as u64 + 1024;
 #[derive(Default)]
 struct List<'t> {
     texts: Vec<Text<'t>>,
+    /// Where the first of each name stands among them.
+    named: HashMap<String, usize>,
     /// What is compared of its uses and of its failures, and the line of each.
     of: compared::List,
     uses: Vec<&'t str>,
@@ -192,9 +194,17 @@ impl<'t> List<'t> {
 
     /// Reads one line, and tells whether it is the last.
     fn line(&mut self, line: &'t str, words: &mut Words) -> Result<bool, String> {
+        // JSON may have space round it, and the comparison writes a field behind the last
+        // one of the object.
+        let line = line.trim_matches([' ', '\t', '\r']);
         let of = Fields::of_line(line)?;
         match of.text("kind")? {
-            "file" => self.texts.push(Text::read(line, &of)?),
+            "file" => {
+                let text = Text::read(line, &of)?;
+                let next = self.texts.len();
+                self.named.entry(text.file.clone()).or_insert(next);
+                self.texts.push(text);
+            }
             "effect" => {
                 let read = self.one_use(&of, words)?;
                 self.of.uses.push(read);
@@ -281,9 +291,9 @@ impl<'t> List<'t> {
             "fact" | "answer" => compared::From::Use(place(of)?),
             "kept" => {
                 let file = of.text("file")?;
-                let of_file = self.texts.iter().find(|text| text.file == file);
+                let of_file = self.named.get(file);
                 let of_file = of_file.ok_or("a source is of a file that the list does not have")?;
-                compared::From::File(&of_file.path)
+                compared::From::File(&self.texts[*of_file].path)
             }
             "argument" | "event" | "any" => compared::From::Caller,
             _ => compared::From::Unknown,
@@ -487,7 +497,8 @@ impl Out<'_> {
         self.line(format_args!("{} {line}", mark(since)));
         for way in of.ways()? {
             // Of a use whose answers are others the lines that say so.
-            let is_said = since != Since::Other || others.contains(&way.number(self.words));
+            let is_said =
+                since != Since::Other || others.binary_search(&way.number(self.words)).is_ok();
             if is_said && !way.sources.is_empty() {
                 let said = said_once(&way.sources)?;
                 let words = [way.argument.as_str(), way.word, said.as_str()];
@@ -576,13 +587,35 @@ fn said_once(all: &[Fields]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use cotl_core::{ChangedUse, Host, Listed, Pack, Place, Source, SourcePlace, changes, load};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use cotl_core::{
+        ChangedUse, Host, Limits, Listed, Pack, Place, Source, SourcePlace, Value, changes, load,
+    };
     use cotl_made::Numbers;
     use cotl_made::flows::{self, PACK, PLACE, Program};
 
-    use super::{Answer, compare, with_since};
+    use super::{Answer, Unread, compare, with_since};
     use crate::texts::Texts;
     use crate::{ListOfFile, effects_summary, fails_line, use_as_json};
+
+    /// A folder of one test, which goes with it, also where the test fails.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("cotl-both-{}", std::process::id()));
+            std::fs::create_dir(&path).expect("the folder is new");
+            Self(path)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     /// The list of a file in both forms: as the command prints it, and as a program is
     /// given it.
@@ -642,11 +675,129 @@ mod tests {
 
     /// What the command prints of two lists that it reads is what a program is given of
     /// them.
+    /// The list of a file with these lines between its first and its last.
+    fn list(lines: &[String]) -> String {
+        let uses = lines
+            .iter()
+            .filter(|line| line.contains(r#""kind": "effect""#));
+        let (first, last) = (
+            r#"{"kind": "file", "file": "it.cotl", "role": "named", "sha256": "0"}"#,
+            format!(
+                r#"{{"kind": "summary", "files": 1, "effects": {}, "errors": 0}}"#,
+                uses.count()
+            ),
+        );
+        format!("{first}\n{}\n{last}\n", lines.join("\n"))
+    }
+
+    fn compared(kept: &str, now: &str) -> String {
+        match compare(kept, now, true) {
+            Ok(answer) => answer.lines,
+            Err(Unread::Kept(why) | Unread::Now(why)) => panic!("{why}"),
+        }
+    }
+
+    /// How many lines of a kind the long lists have: a small part of the most that is read.
+    const MANY: usize = 40_000;
+
+    /// Compares a list with itself, which takes seconds here where the time is in proportion
+    /// to the list, and minutes where it is as the square of it.
+    fn is_compared_soon(lines: &[String]) {
+        let text = list(lines);
+        let began = Instant::now();
+        assert_eq!(compared(&text, &text).lines().count(), 1);
+        assert!(began.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn a_list_of_many_actions_that_may_fail_is_compared_soon() {
+        let fails = |at| {
+            format!(
+                r#"{{"kind": "fails", "file": "it.cotl", "line": 1, "in": "a{at}", "from": []}}"#
+            )
+        };
+        is_compared_soon(&(0..MANY).map(fails).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_list_of_many_files_and_kept_values_is_compared_soon() {
+        let file = |at| {
+            format!(
+                r#"{{"kind": "file", "file": "{at}.cotl", "role": "used", "path": "{at}", "sha256": "0"}}"#
+            )
+        };
+        let mut lines: Vec<String> = (0..MANY).map(file).collect();
+        let last = MANY - 1;
+        let source =
+            format!(r#"{{"said": "k", "kind": "kept", "name": "k", "file": "{last}.cotl"}}"#);
+        lines.push(format!(
+            r#"{{"kind": "fails", "file": "it.cotl", "line": 1, "in": "a", "from": [{}]}}"#,
+            vec![source; MANY].join(", ")
+        ));
+        is_compared_soon(&lines);
+    }
+
+    /// Of a use whose answers are others the lines of those are printed, and no other.
+    #[test]
+    fn the_arguments_with_another_answer_are_printed() {
+        let uses = |asked: &str| {
+            let of = r#""file": "it.cotl", "column": 1, "in": "a", "effect": ["asks"]"#;
+            let from = |line| {
+                format!(
+                    r#"{{"from": [{{"said": "the answer {line}", "kind": "answer", "name": "ask", "file": "it.cotl", "line": {line}, "column": 1}}]}}"#
+                )
+            };
+            list(&[
+                format!(
+                    r#"{{"kind": "effect", {of}, "line": 1, "said": "ask", "with": "{asked}"}}"#
+                ),
+                format!(r#"{{"kind": "effect", {of}, "line": 2, "said": "ask", "with": "same"}}"#),
+                format!(
+                    r#"{{"kind": "effect", {of}, "line": 3, "said": "do", "sources": {{"b": {}, "c": {}, "d": {}}}}}"#,
+                    from(1),
+                    from(2),
+                    from(1)
+                ),
+            ])
+        };
+        let Ok(answer) = compare(&uses("one"), &uses("two"), false) else {
+            panic!("they are lists");
+        };
+        let printed: Vec<&str> = answer.lines.lines().collect();
+        let of_arguments = printed.iter().filter(|line| line.starts_with("    "));
+        assert_eq!(
+            of_arguments.collect::<Vec<_>>(),
+            [&"    b from the answer 1", &"    d from the answer 1"],
+            "{printed:?}"
+        );
+    }
+
+    #[test]
+    fn what_is_printed_of_a_line_with_space_round_it_is_json() {
+        let of = |said: &str| {
+            format!(
+                r#"{{"kind": "effect", "file": "it.cotl", "line": 1, "column": 1, "in": "a", "said": "{said}", "effect": [], "with": "{said}"}}"#
+            )
+        };
+        let kept = list(&[format!(" \t{} \t\r", of("one"))]);
+        let printed = compared(&kept, &list(&[of("two")]));
+        let read: Vec<Value> = printed
+            .lines()
+            .map(|line| Value::from_json(line, Limits::default()).expect(line))
+            .collect();
+        assert_eq!(read.len(), 3, "{printed}");
+        assert!(
+            printed.contains(r#""with": "one", "since": "gone"}"#),
+            "{printed}"
+        );
+        // The space is no part of what is compared.
+        assert_eq!(compared(&kept, &list(&[of("one")])).lines().count(), 1);
+    }
+
     #[test]
     fn a_program_is_given_what_the_command_prints() {
-        let folder = std::env::temp_dir().join(format!("cotl-both-{}", std::process::id()));
-        std::fs::create_dir(&folder).expect("the folder is new");
-        let file = folder.join("it.cotl");
+        let folder = Folder::new();
+        let file = folder.0.join("it.cotl");
         let pack = Pack::from_json(PACK).expect("the pack");
         let place = Place::from_json(PLACE).expect("the place");
         let host = Host::new(place, vec![pack]).expect("the host");
@@ -733,7 +884,6 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(&folder).expect("the folder is removed");
         // The programs differ in each of the ways that are told.
         let counts = [same, different, other, fails];
         assert!(counts.iter().all(|count| *count >= 5), "{counts:?}");

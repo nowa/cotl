@@ -7,6 +7,18 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.62
+
+2026 年 12 月 27 日。
+
+### 修复
+
+- **`cotl effects --since`** 的耗时与保存的清单大小成正比，刻意做大的清单也不例外。保存的清单行尾有空格时，`--json` 的输出仍是合法的 JSON。
+- **事件字段中的时间**前后可以有空白，与动作参数和 `time.parse` 一致。此前它仍是文本，规则的条件会因此失败。
+- **`Value::from_json`** 对成员名同样按文本上限检查，与文档一致。
+- **`cotl check --pack`** 会说明带 `program` 的能力包中，没有声明 `effect` 的动作在 `cotl effects` 里怎么列出：宿主启动该程序时列为 `starts`。
+- **Playground** 的挂载点 `cotty` 已写明每个动作的副作用，不再出现 `effect unknown`。
+
 ## 0.1.0-alpha.61
 
 2026 年 12 月 27 日。

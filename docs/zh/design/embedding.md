@@ -50,7 +50,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 ### 值与 JSON
 
-`Value::from_json` 与 `Record::from_json` 读取 JSON 文本，规则与 `json.parse` 相同；`to_json` 写出 JSON，规则与 `json.text` 相同。两者都要传入上限：一个值可以多次引用同一个列表，在内存中很小，写成文本却极长。
+`Value::from_json` 与 `Record::from_json` 读取 JSON 文本，规则与 `json.parse` 相同；`to_json` 写出 JSON，规则与 `json.text` 相同。两者都要传入上限：一个值可以多次引用同一个列表，在内存中很小，写成文本却极长。`from_json` 的上限针对其中每个文本、名称、列表和对象，不针对整段文本，而整段文本会先读完：读取他人发来的文本之前，请先检查它的长度。
 
 JSON 没有时间类型。能力包用 `date-time` 格式声明某处是时间时，用 `with_times` 把文本还原为时间，`cotl serve` 处理事件源的内容时也是这样做的：
 

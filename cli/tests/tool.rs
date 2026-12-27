@@ -1050,6 +1050,21 @@ fn an_action_whose_pack_does_not_say_what_it_does_is_told_of() {
         "{\"kind\": \"no_effect\", \"file\": \"it.json\", \"name\": \"it.wipe\"}\n\
          {\"kind\": \"summary\", \"packs\": 1, \"not_held\": 0, \"no_effect\": 1}\n"
     );
+    // Of a pack with a program the list says at the least that a use starts it, where the
+    // host does.
+    let begins = pack.trim_start().strip_prefix('{').expect("an object");
+    let with_program = format!(r#"{{"program": ["./it"], {begins}"#);
+    std::fs::write(folder.0.join("it.json"), with_program).expect("the pack has a program");
+    let read = folder.cotl(&["check", "--pack", "it.json"]);
+    assert_eq!(
+        out(&read),
+        "it.json: `it.wipe` has no `effect`: `cotl effects` lists each use of it with \
+         `starts` alone where the host starts the `program` of the pack, and with \
+         `effect unknown` where it does not; `\"effect\": []` says that it does nothing else \
+         outside the file\n\
+         1 pack: 1 action has no `effect`\n"
+    );
+    std::fs::write(folder.0.join("it.json"), pack).expect("the pack is as before");
     let described = folder.cotl(&[&["describe"], &host[..], &["action", "it.wipe"]].concat());
     let described = out(&described);
     let says = "    effect: unknown, since the pack does not say it\n";

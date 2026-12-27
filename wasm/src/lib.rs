@@ -52,14 +52,14 @@ const PACK_COTTY: &str = r#"{
     {"name": "ask.pick", "description": "Opens a keyboard modal picker.", "effect": ["asks", "starts"],
      "params": {"type": "object", "properties": {"title": {"type": "string"}, "options": {"type": "array"}, "command": {"type": "array", "items": {"type": "string"}}}, "required": ["title"]},
      "returns": {"type": "string"}},
-    {"name": "tab.new", "description": "Opens a new tab.", "params": {"type": "object", "properties": {"folder": {"type": "string"}, "name": {"type": "string"}, "on": {"type": "string"}, "command": {"type": "array", "items": {"type": "string"}}}}},
-    {"name": "tab.rename", "description": "Renames the current tab.", "params": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
-    {"name": "pane.focus", "description": "Moves focus to an adjacent pane.", "params": {"type": "object", "properties": {"to": {"type": "string"}, "wrap": {"type": "boolean"}}, "required": ["to"]}},
+    {"name": "tab.new", "description": "Opens a new tab.", "effect": ["starts"], "params": {"type": "object", "properties": {"folder": {"type": "string"}, "name": {"type": "string"}, "on": {"type": "string"}, "command": {"type": "array", "items": {"type": "string"}}}}},
+    {"name": "tab.rename", "description": "Renames the current tab.", "effect": [], "params": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "pane.focus", "description": "Moves focus to an adjacent pane.", "effect": [], "params": {"type": "object", "properties": {"to": {"type": "string"}, "wrap": {"type": "boolean"}}, "required": ["to"]}},
     {"name": "pane.split", "description": "Splits the current pane.", "effect": ["starts"], "params": {"type": "object", "properties": {"direction": {"type": "string"}, "on": {"type": "string"}, "command": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "popup.open", "description": "Opens a transient floating pane.", "effect": ["starts"], "params": {"type": "object", "properties": {"command": {"type": "array", "items": {"type": "string"}}, "width": {"type": "string"}, "height": {"type": "string"}}, "required": ["command"]}},
-    {"name": "notice.show", "description": "Displays a non-blocking notice.", "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "notice.show", "description": "Displays a non-blocking notice.", "effect": [], "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
     {"name": "text.send", "description": "Types literal bytes into the session.", "effect": ["types"], "main": "text", "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
-    {"name": "inbox.open", "description": "Opens the cross-device inbox."}
+    {"name": "inbox.open", "description": "Opens the cross-device inbox.", "effect": []}
   ],
   "events": [
     {"name": "agent", "description": "An agent session changed state.", "fields": {"type": "object"}},
@@ -1050,6 +1050,19 @@ mod tests {
 
     /// A list that would pass its bound is none, and is not shown as the list of a file
     /// that uses nothing.
+    /// What is not said of an action stands in the list of a file as `effect unknown`.
+    #[test]
+    fn each_pack_of_the_playground_says_what_its_actions_do() {
+        let own = [&*COTTY_PACK, &*HOOKS_PACK];
+        for pack in BASE_PACKS.iter().chain(own) {
+            assert!(
+                pack.without_effect().is_empty(),
+                "{:?}",
+                pack.without_effect()
+            );
+        }
+    }
+
     #[test]
     fn a_list_that_is_too_long_is_not_shown_as_an_empty_one() {
         let given = |many: u32| (0..many).map(|at| format!("action a{at}() {{ _all }}\n"));

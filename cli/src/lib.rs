@@ -1408,6 +1408,13 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
                     text_as_json(path),
                     text_as_json(name)
                 )
+            } else if pack.program().is_some() {
+                format!(
+                    "{path}: `{name}` has no `effect`: `cotl effects` lists each use of it with \
+                     `starts` alone where the host starts the `program` of the pack, and with \
+                     `effect unknown` where it does not; `\"effect\": []` says that it does \
+                     nothing else outside the file"
+                )
             } else {
                 format!(
                     "{path}: `{name}` has no `effect`: `cotl effects` lists each use of it with \
