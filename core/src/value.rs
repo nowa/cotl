@@ -1482,7 +1482,8 @@ impl List {
 impl Record {
     /// A record with names that it holds together with others, and as many values.
     pub(crate) fn of_names(names: Rc<Names>, values: Vec<Value>) -> Self {
-        debug_assert_eq!(names.all.len(), values.len(), "{names:?}");
+        // The names are of the data, so no message has them.
+        debug_assert_eq!(names.all.len(), values.len());
         Self(Rc::new(Fields {
             names: Held::Together(names),
             values,

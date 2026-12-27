@@ -1,0 +1,250 @@
+# NOT PROMISED: the names of `cotl_core::tools`. Any version may change one or take it away.
+# A host that needs one asks for that version exactly. The promised names are in cotl_core.txt.
+cotl_core::tools: const LIST_WRITTEN: usize = 64 << 20
+cotl_core::tools: const NEAR_WORK: u64 = names::NEAR_WORK
+cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
+cotl_core::tools: fn function_named(name: &str) -> Option<&'static Function>
+cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
+cotl_core::tools: fn is_word(text: &str) -> bool
+cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
+cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
+cotl_core::tools: fn load_within(name: &str, source: &str, host: &Host, files: &mut dyn Files, near: &mut u64) -> Result<Loaded, Vec<Finding>>
+cotl_core::tools: fn marks(source: &str, host: &Host) -> Marks
+cotl_core::tools: fn marks_checked(source: &str, host: &Host) -> Result<Marks, MarksError>
+cotl_core::tools: fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String>
+cotl_core::tools: fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String
+cotl_core::tools: fn nearest_within<'a>(wanted: &str, names: impl Iterator<Item = &'a str>, left: &mut u64) -> Vec<String>
+cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
+cotl_core::tools: fn sha256(bytes: &[u8]) -> String
+cotl_core::tools: fn shell_code<'a>(written: &[Option<&'a str>]) -> Option<ShellCode<'a>>
+cotl_core::tools: fn written_value(written: &str) -> Option<Value>
+cotl_core::tools: static FUNCTIONS: &[Function]
+cotl_core::tools::Function: description: &'static str
+cotl_core::tools::Function: fn call(&'static self, args: &[Value], keys: Option<&List>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::Function: fn described(&self) -> String
+cotl_core::tools::Function: fn signature(&self) -> String
+cotl_core::tools::Function: fn to_json(&self) -> String
+cotl_core::tools::Function: gives: &'static str
+cotl_core::tools::Function: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Function: name: &'static str
+cotl_core::tools::Function: params: &'static [Param]
+cotl_core::tools::Function: struct
+cotl_core::tools::GivenAt: Here(u32)
+cotl_core::tools::GivenAt: Item { file: u32 }
+cotl_core::tools::GivenAt: Parameter { file: u32, item: (u32, u32) }
+cotl_core::tools::GivenAt: enum
+cotl_core::tools::GivenAt: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::Item: bytes: (u32, u32)
+cotl_core::tools::Item: comment: Vec<(u32, u32)>
+cotl_core::tools::Item: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Item: name: Option<(What, String)>
+cotl_core::tools::Item: named: Option<(u32, u32)>
+cotl_core::tools::Item: params: Vec<(u32, u32)>
+cotl_core::tools::Item: path: Option<(String, (u32, u32))>
+cotl_core::tools::Item: struct
+cotl_core::tools::Mark: bytes: (u32, u32)
+cotl_core::tools::Mark: given: bool
+cotl_core::tools::Mark: given_at: Option<GivenAt>
+cotl_core::tools::Mark: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Mark: struct
+cotl_core::tools::Mark: what: What
+cotl_core::tools::Marks: apart: Vec<(u32, u32)>
+cotl_core::tools::Marks: fn name_of<'a>(&self, text: &'a str, mark: &Mark) -> Option<(Cow<'a, str>, (u32, u32))>
+cotl_core::tools::Marks: is Clone, Debug, Default, Eq, PartialEq, Send, Sync
+cotl_core::tools::Marks: items: Vec<Item>
+cotl_core::tools::Marks: marks: Vec<Mark>
+cotl_core::tools::Marks: quoted: Vec<((u32, u32), u32)>
+cotl_core::tools::Marks: struct
+cotl_core::tools::Marks: whole: bool
+cotl_core::tools::MarksError: Apart { what: What, bytes: (u32, u32) }
+cotl_core::tools::MarksError: Unmarked { word: String, at: u32 }
+cotl_core::tools::MarksError: enum, may grow
+cotl_core::tools::MarksError: impl fmt::Display for MarksError
+cotl_core::tools::MarksError: impl std::error::Error for MarksError
+cotl_core::tools::MarksError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Param: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Param: kinds: KindSet
+cotl_core::tools::Param: name: &'static str
+cotl_core::tools::Param: optional: bool
+cotl_core::tools::Param: struct
+cotl_core::tools::Param: takes: Takes
+cotl_core::tools::Pattern: fn found(&self, text: &str, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::Pattern: fn groups(&self) -> usize
+cotl_core::tools::Pattern: fn new(text: &str) -> Result<Self, PatternError>
+cotl_core::tools::Pattern: fn size(&self) -> u64
+cotl_core::tools::Pattern: is Clone, Debug
+cotl_core::tools::Pattern: struct
+cotl_core::tools::PatternError: at: usize
+cotl_core::tools::PatternError: hint: Option<&'static str>
+cotl_core::tools::PatternError: impl fmt::Display for PatternError
+cotl_core::tools::PatternError: impl std::error::Error for PatternError
+cotl_core::tools::PatternError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::PatternError: message: String
+cotl_core::tools::PatternError: struct
+cotl_core::tools::Sha256: fn end(mut self) -> [u8; 32]
+cotl_core::tools::Sha256: fn new() -> Self
+cotl_core::tools::Sha256: fn take(&mut self, mut bytes: &[u8])
+cotl_core::tools::Sha256: is Debug, Send, Sync
+cotl_core::tools::Sha256: struct
+cotl_core::tools::ShellCode: code: usize
+cotl_core::tools::ShellCode: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::ShellCode: option: &'a str
+cotl_core::tools::ShellCode: program: &'a str
+cotl_core::tools::ShellCode: shell: &'a str
+cotl_core::tools::ShellCode: struct
+cotl_core::tools::Takes: Pattern
+cotl_core::tools::Takes: Value
+cotl_core::tools::Takes: ValueOrFunction
+cotl_core::tools::Takes: const fn as_str(self) -> &'static str
+cotl_core::tools::Takes: enum
+cotl_core::tools::Takes: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::What: Action
+cotl_core::tools::What: ActionOfHost
+cotl_core::tools::What: Argument
+cotl_core::tools::What: Comment
+cotl_core::tools::What: Event
+cotl_core::tools::What: Fact
+cotl_core::tools::What: Field
+cotl_core::tools::What: File
+cotl_core::tools::What: Function
+cotl_core::tools::What: FunctionOfLanguage
+cotl_core::tools::What: Kept
+cotl_core::tools::What: Let
+cotl_core::tools::What: Name
+cotl_core::tools::What: Number
+cotl_core::tools::What: Operator
+cotl_core::tools::What: Parameter
+cotl_core::tools::What: Pattern
+cotl_core::tools::What: Place
+cotl_core::tools::What: Text
+cotl_core::tools::What: Type
+cotl_core::tools::What: Word
+cotl_core::tools::What: enum
+cotl_core::tools::What: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::Work: fn count(&mut self, units: u64) -> Fallible<()>
+cotl_core::tools::Work: fn limits(&self) -> Limits
+cotl_core::tools::Work: fn list_fits(&self, elements: usize) -> Fallible<()>
+cotl_core::tools::Work: fn new(units: Option<u64>, limits: Limits) -> Self
+cotl_core::tools::Work: fn through_text(&mut self, bytes: usize) -> Fallible<()>
+cotl_core::tools::Work: fn units(&self) -> u64
+cotl_core::tools::Work: is Clone, Debug, Send, Sync
+cotl_core::tools::Work: struct
+cotl_core::tools::compared: fn compare(kept: &List, now: &List) -> Differs
+cotl_core::tools::compared: module
+cotl_core::tools::compared::At: file: &'a str
+cotl_core::tools::compared::At: is Clone, Copy, Debug, Send, Sync
+cotl_core::tools::compared::At: line: i64
+cotl_core::tools::compared::At: nth: i64
+cotl_core::tools::compared::At: struct
+cotl_core::tools::compared::Differs: is Debug, Send, Sync
+cotl_core::tools::compared::Differs: parts: Vec<Part>
+cotl_core::tools::compared::Differs: same: usize
+cotl_core::tools::compared::Differs: struct
+cotl_core::tools::compared::Fails: is Debug, Send, Sync
+cotl_core::tools::compared::Fails: sources: Vec<Given>
+cotl_core::tools::compared::Fails: struct
+cotl_core::tools::compared::Fails: within: Word
+cotl_core::tools::compared::From: Caller
+cotl_core::tools::compared::From: File(&'a str)
+cotl_core::tools::compared::From: Unknown
+cotl_core::tools::compared::From: Use(At<'a>)
+cotl_core::tools::compared::From: enum
+cotl_core::tools::compared::From: is Clone, Copy, Debug, Send, Sync
+cotl_core::tools::compared::Given: is Clone, Copy, Debug, Send, Sync
+cotl_core::tools::compared::Given: struct
+cotl_core::tools::compared::List: fails: Vec<Fails>
+cotl_core::tools::compared::List: is Debug, Default, Send, Sync
+cotl_core::tools::compared::List: struct
+cotl_core::tools::compared::List: uses: Vec<Use>
+cotl_core::tools::compared::Part: Fails { since: Since, at: usize, sources: Vec<usize> }
+cotl_core::tools::compared::Part: Use { since: Since, at: usize, others: Vec<Word> }
+cotl_core::tools::compared::Part: enum
+cotl_core::tools::compared::Part: is Debug, Send, Sync
+cotl_core::tools::compared::Told: fields: Vec<String>
+cotl_core::tools::compared::Told: from: From<'a>
+cotl_core::tools::compared::Told: is Debug, Send, Sync
+cotl_core::tools::compared::Told: kind: &'a str
+cotl_core::tools::compared::Told: name: &'a str
+cotl_core::tools::compared::Told: said: &'a str
+cotl_core::tools::compared::Told: struct
+cotl_core::tools::compared::Use: is Debug, Send, Sync
+cotl_core::tools::compared::Use: said: Word
+cotl_core::tools::compared::Use: sources: Vec<Given>
+cotl_core::tools::compared::Use: stands: Word
+cotl_core::tools::compared::Use: struct
+cotl_core::tools::compared::Use: within: Word
+cotl_core::tools::compared::Word: is Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Send, Sync
+cotl_core::tools::compared::Word: struct
+cotl_core::tools::compared::Words: fn given(&mut self, way: Word, within: &str, told: &Told<'_>) -> Given
+cotl_core::tools::compared::Words: fn said<'v>(&mut self, fields: impl Iterator<Item = (&'v str, &'v Value)>) -> Word
+cotl_core::tools::compared::Words: fn stands(&mut self, within: &str, place: At<'_>) -> Word
+cotl_core::tools::compared::Words: fn way(&mut self, argument: &str, word: &str) -> Word
+cotl_core::tools::compared::Words: fn within(&mut self, within: &str) -> Word
+cotl_core::tools::compared::Words: impl Default for Words
+cotl_core::tools::compared::Words: is Debug, Send, Sync
+cotl_core::tools::compared::Words: struct
+cotl_core::tools::functions: fn function_named(name: &str) -> Option<&'static Function>
+cotl_core::tools::functions: fn functions_near(name: &str) -> Vec<String>
+cotl_core::tools::functions: module
+cotl_core::tools::functions: static FUNCTIONS: &[Function]
+cotl_core::tools::functions::Function: description: &'static str
+cotl_core::tools::functions::Function: fn call(&'static self, args: &[Value], keys: Option<&List>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::Function: fn described(&self) -> String
+cotl_core::tools::functions::Function: fn signature(&self) -> String
+cotl_core::tools::functions::Function: fn to_json(&self) -> String
+cotl_core::tools::functions::Function: gives: &'static str
+cotl_core::tools::functions::Function: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::functions::Function: name: &'static str
+cotl_core::tools::functions::Function: params: &'static [Param]
+cotl_core::tools::functions::Function: struct
+cotl_core::tools::functions::KindSet: const ANY: Self = Self((1 << Kind::ALL.len()) - 1)
+cotl_core::tools::functions::KindSet: const fn has(self, kind: Kind) -> bool
+cotl_core::tools::functions::KindSet: fn kinds(self) -> impl Iterator<Item = Kind>
+cotl_core::tools::functions::KindSet: impl fmt::Display for KindSet
+cotl_core::tools::functions::KindSet: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::functions::KindSet: struct
+cotl_core::tools::functions::Param: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::functions::Param: kinds: KindSet
+cotl_core::tools::functions::Param: name: &'static str
+cotl_core::tools::functions::Param: optional: bool
+cotl_core::tools::functions::Param: struct
+cotl_core::tools::functions::Param: takes: Takes
+cotl_core::tools::functions::Takes: Pattern
+cotl_core::tools::functions::Takes: Value
+cotl_core::tools::functions::Takes: ValueOrFunction
+cotl_core::tools::functions::Takes: const fn as_str(self) -> &'static str
+cotl_core::tools::functions::Takes: enum
+cotl_core::tools::functions::Takes: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::functions::patterns: fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: fn replace_each(text: &Value, matches: &Matches, new: &List, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: module
+cotl_core::tools::functions::patterns::Matches: fn of(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Self>
+cotl_core::tools::functions::patterns::Matches: fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns::Matches: is Debug
+cotl_core::tools::functions::patterns::Matches: struct
+cotl_core::tools::ops: fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::ops: fn add_to(target: &mut Value, more: &Value, work: &mut Work) -> Fallible<()>
+cotl_core::tools::ops: fn divide(a: &Value, b: &Value) -> Fallible<Value>
+cotl_core::tools::ops: fn elements<'a>(list: &'a Value, what: &str) -> Fallible<&'a List>
+cotl_core::tools::ops: fn equal(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::ops: fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::ops: fn matches_stars(a: &Value, pattern: &Stars, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::ops: fn multiply(a: &Value, b: &Value) -> Fallible<Value>
+cotl_core::tools::ops: fn negative(a: &Value) -> Fallible<Value>
+cotl_core::tools::ops: fn order(a: &Value, b: &Value, work: &mut Work) -> Fallible<Ordering>
+cotl_core::tools::ops: fn put(target: &mut Value, places: &[Value], value: &Value, add: bool, work: &mut Work) -> Fallible<()>
+cotl_core::tools::ops: fn remainder(a: &Value, b: &Value) -> Fallible<Value>
+cotl_core::tools::ops: fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()>
+cotl_core::tools::ops: fn starts(a: &Value, b: &Value, at_end: bool, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::ops: fn subtract(a: &Value, b: &Value) -> Fallible<Value>
+cotl_core::tools::ops: fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::ops: fn write(value: &Value, out: &mut String)
+cotl_core::tools::ops: fn write_most(value: &Value, out: &mut String, most: usize) -> bool
+cotl_core::tools::ops: module
+cotl_core::tools::ops::Stars: fn fits(&self, text: &str, work: &mut Work) -> Fallible<bool>
+cotl_core::tools::ops::Stars: fn new(pattern: &str) -> Self
+cotl_core::tools::ops::Stars: is Clone, Debug, Send, Sync
+cotl_core::tools::ops::Stars: struct

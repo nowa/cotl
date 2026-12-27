@@ -37,6 +37,20 @@ jobs:
           rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tasks.cotl verify
 
+  builds:
+    name: Test the builds that people have
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Run the tests in an optimized build, and the hosts without the checks
+        run: |
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tasks.cotl test_builds
+
   bench:
     name: Hold the performance baseline
     runs-on: ubuntu-24.04

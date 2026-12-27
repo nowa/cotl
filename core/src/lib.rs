@@ -83,6 +83,15 @@ pub use time::{Ahead, Zone};
 pub use uses::{Files, UseError, Used};
 pub use value::{Duration, Kind, List, Num, Record, RecordIter, Text, Time, Truth, Value};
 
+/// Whether this build checks itself: what the engine computes is computed by the reference
+/// as well, and what a faster way gives by the plain one. A difference ends the program,
+/// and its message shows the data that the two differ in.
+///
+/// So this is for the tests of cotl, which have the feature `checks`, and not for a debug
+/// build of a program that has the crate built in. A release build has no checks with the
+/// feature either: a test there goes the way that a person's file goes.
+pub(crate) const CHECKS: bool = cfg!(all(feature = "checks", debug_assertions));
+
 /// The version of the language that this crate reads (RFC 0017, "Stability and version").
 pub const LANGUAGE: u32 = 0;
 
@@ -597,7 +606,7 @@ impl Loaded {
         facts: &mut dyn Facts,
         zone: &dyn Zone,
     ) -> Computed {
-        if !cfg!(debug_assertions) {
+        if !CHECKS {
             return self.by_engine(number, units, facts, zone);
         }
         let mut told = check::Told::new(facts);
@@ -617,7 +626,7 @@ impl Loaded {
     /// are held against each other.
     #[must_use]
     pub fn compute(&self, name: &str, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed> {
-        if cfg!(debug_assertions) {
+        if CHECKS {
             return self.compute_checked(name, facts, zone);
         }
         let number = self.number(name)?;
@@ -683,7 +692,7 @@ impl Loaded {
         let value = match self.places.try_borrow_mut() {
             Ok(mut places) => {
                 let value = engine.unit(&mut places, unit, 0);
-                debug_assert!(places.are_empty(), "a place still holds a value");
+                assert!(!CHECKS || places.are_empty(), "a place still holds a value");
                 value
             }
             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
@@ -779,7 +788,7 @@ impl Loaded {
     /// host.
     #[must_use = "nothing is done until `Run::go` does the steps"]
     pub fn start(&self, action: &str, args: Record) -> Option<Run> {
-        self.started(action, args, true, cfg!(debug_assertions))
+        self.started(action, args, true, CHECKS)
     }
 
     /// A run of an action by the reference alone, which goes through the nodes of the
@@ -836,7 +845,7 @@ impl Loaded {
         let Some(by) = by else {
             return Some(self.condition_by_run(when, None, event, facts, zone).0);
         };
-        if !cfg!(debug_assertions) {
+        if !CHECKS {
             return Some(self.condition(when, by, event, facts, zone).0);
         }
         let mut told = check::Told::new(facts);
@@ -953,7 +962,7 @@ impl Loaded {
     /// arguments.
     fn of_rule(&self, action: u32, rule: Option<usize>, by: Option<&str>, event: Record) -> Run {
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
-        let beside = cfg!(debug_assertions).then(counts);
+        let beside = CHECKS.then(counts);
         Run::new(
             self.held(true),
             action,
@@ -1022,7 +1031,7 @@ impl Loaded {
         };
         let uses = written.get_str("uses").ok_or("the run has no uses")?;
         let again = || reference::steps::Machine::resumed(self.files(), of.0, uses);
-        let twin = cfg!(debug_assertions).then(again).transpose()?;
+        let twin = CHECKS.then(again).transpose()?;
         let counted = (count("units")?, count("calls")?, count("spent")?);
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         Ok(Run::resumed(
@@ -1044,7 +1053,7 @@ impl Loaded {
         // The uses inside it have the share of the place that it was handed.
         let room = of.room.clamp(1, self.parallel.max(1));
         let counts = || run::Counts::new(self.units, self.calls, room, self.limits);
-        let beside = cfg!(debug_assertions).then(counts);
+        let beside = CHECKS.then(counts);
         Some(Run::of_use(self.held(true), of, counts(), beside))
     }
 
@@ -1058,7 +1067,7 @@ impl Loaded {
     /// the units and the calls that are given, whatever the place sets.
     fn worked_out(&self, action: u32, args: Record, units: u64, calls: u64) -> Run {
         let counts = || run::Counts::new(Some(units), Some(calls), self.parallel, self.limits);
-        let beside = cfg!(debug_assertions).then(counts);
+        let beside = CHECKS.then(counts);
         // An example of a rule is held to the answers of its events, as the rule is.
         let mut rules = self.main().rules.iter();
         let rule = rules.position(|rule| rule.then == action);

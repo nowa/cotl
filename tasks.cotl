@@ -25,10 +25,24 @@ action test(filter = "") {
   _cargo args
 }
 
+# Runs the tests in the builds that people have. The language checks itself in neither: its tests run once more in an optimized build, and the hosts of `compat` in a debug build of their own.
+action test_builds() {
+  _cargo ["test", "--locked", "--workspace", "--profile", "optimized"]
+  _cargo ["test", "--locked", "-p", "cotl-compat"]
+}
+
 # Checks Rust formatting, Clippy, shell/JS syntax, cotl scripts, and editor queries.
 action lint() {
   _cargo ["fmt", "--all", "--", "--check"]
   _cargo ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+  # Without the tests, and so without the feature `checks` that only these ask for.
+  _cargo ["clippy", "--workspace", "--", "-D", "warnings"]
+  # No crate asks for it otherwise: a program with the language built in would have it too.
+  let cargo = cargo_prefix(env("CARGO"), env("RUST"), proc.which("rustup") != none)
+  proc.read cargo + ["tree", "--locked", "--workspace", "-e", "normal,build,features"] folder=script.dir as tree
+  if "feature \"checks\"" in tree {
+    script.fail "a crate asks for the feature `checks` outside of its tests: `cargo tree --workspace -e normal,build,features` shows which"
+  }
   if proc.which("shellcheck") != none {
     proc.run ["shellcheck", "tools/pages-build.sh"] folder=script.dir
   }

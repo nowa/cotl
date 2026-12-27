@@ -100,6 +100,8 @@ pub(super) struct Automaton {
     anew: u64,
     /// How often it went on with every way, as the matcher does.
     steps: usize,
+    /// Whether it may hold more, or less, than when [`Self::settled`] was asked last.
+    grown: bool,
     /// Whether the pattern asks what stands before a place, other than the edge.
     sides: bool,
     /// How many states there are in which nothing of the pattern was met yet: none where
@@ -146,6 +148,7 @@ impl Automaton {
             held: 0,
             anew: 0,
             steps: 0,
+            grown: true,
             sides,
             idle: match (pattern.at_start, sides) {
                 (true, _) => 0,
@@ -179,6 +182,37 @@ impl Automaton {
                 self.state((side, [0].into()));
             }
         }
+    }
+
+    /// Whether it may hold another number of bytes than [`Self::settled`] gave last.
+    #[inline]
+    pub(super) fn has_grown(&self) -> bool {
+        self.grown
+    }
+
+    /// How many bytes it holds.
+    pub(super) fn settled(&mut self) -> usize {
+        self.grown = false;
+        self.bytes()
+    }
+
+    /// How many bytes it holds, with the room that its tables have for more.
+    pub(super) fn bytes(&self) -> usize {
+        fn table<T>(of: &Vec<T>) -> usize {
+            of.capacity() * size_of::<T>()
+        }
+        size_of::<Self>()
+            + table(&self.asked)
+            + table(&self.wide)
+            + table(&self.classes)
+            + table(&self.next)
+            + table(&self.reached)
+            + table(&self.stack)
+            + table(&self.states)
+            + self.numbers.capacity() * size_of::<(Ways, u16)>()
+            // The ways of a state lie behind the two counts of an `Rc`.
+            + self.states.len() * 2 * size_of::<usize>()
+            + self.held * size_of::<u32>()
     }
 
     fn state(&mut self, ways: Ways) -> u16 {
@@ -238,6 +272,8 @@ impl Automaton {
     /// The state behind a character that the table does not know yet.
     #[cold]
     fn learn(&mut self, pattern: &Pattern, from: u16, character: char) -> u16 {
+        // A class, a state or both come to it here, and nowhere else.
+        self.grown = true;
         let class = self.class(pattern, character);
         // The class was not kept, and the state behind it is known.
         let known = usize::from(class) * MOST_STATES + usize::from(from);

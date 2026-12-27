@@ -29,6 +29,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use crate::CHECKS;
 use crate::effects::{self, Effect, Group, Head, Reach, Root};
 use crate::finding::Finding;
 use crate::form::Form;
@@ -118,7 +119,7 @@ pub fn leave_out(way: Option<Way>) {
 
 /// Whether a list follows this way.
 fn holds(way: Way) -> bool {
-    !cfg!(debug_assertions) || LEFT_OUT.get() != Some(way)
+    !CHECKS || LEFT_OUT.get() != Some(way)
 }
 
 /// What kind of thing a source is.

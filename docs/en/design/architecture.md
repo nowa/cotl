@@ -29,7 +29,7 @@ Each pure expression (`let`, `fn`, parameter defaults) and each non-waiting step
 
 ## Dual-engine differential fuzzing (`Engine ≡ Reference`)
 
-Beside the register VM sits `reference`, a concise AST/Form evaluator written to mirror the prose specification line for line. Under debug builds and coverage-guided differential fuzzing:
+Beside the register VM sits `reference`, a concise AST/Form evaluator written to mirror the prose specification line for line. In cotl's own tests, which turn on the feature `checks` of `cotl-core`, and in coverage-guided differential fuzzing:
 
 1. Every generated or mutated program runs on both `Engine` and `Reference`.
 2. Both must produce the exact same value or failure code, query host facts and actions in the exact same sequence, and count the exact same evaluation units.

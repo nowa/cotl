@@ -184,7 +184,7 @@ fn put_one<'v>(value: &'v Value, left: &mut Vec<Left<'v>>, out: &mut String, mos
 fn put_shown(value: &Value, out: &mut String) {
     // Each of the three has a text.
     let shown = ops::show(value, &Ahead(0), out);
-    debug_assert!(shown.is_ok(), "{value:?} has no text");
+    debug_assert!(shown.is_ok(), "{:?} has no text", value.kind());
 }
 
 /// The text of a value.

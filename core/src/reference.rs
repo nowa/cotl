@@ -14,6 +14,7 @@ pub(crate) mod steps;
 
 use std::rc::Rc;
 
+use crate::CHECKS;
 use crate::about::Spot;
 use crate::engine::{Engine, Files, Flow, Gave, Program};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
@@ -108,7 +109,7 @@ fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
 
 /// Whether this build can walk the nodes of a value. A module for the web cannot,
 /// unless it checks itself: each kilobyte of it is fetched before a page can use it.
-pub(crate) const WALKS: bool = cfg!(any(debug_assertions, not(target_arch = "wasm32")));
+pub(crate) const WALKS: bool = CHECKS || cfg!(not(target_arch = "wasm32"));
 
 /// A value that can be computed in neither way: it has no row in a run that is done with
 /// rows, or this build does not walk its nodes. No text comes here, and a build that
@@ -496,9 +497,7 @@ impl Reference<'_> {
     /// worked out for that node before anything ran.
     #[inline]
     fn holds_kind(&self, at: At, found: &Fallible<Value>) {
-        if cfg!(debug_assertions)
-            && let (Ok(value), Some(known)) = (found, self.form.kinds.get(at as usize))
-        {
+        if CHECKS && let (Ok(value), Some(known)) = (found, self.form.kinds.get(at as usize)) {
             assert!(
                 known.admits(value),
                 "the node {at} was worked out as {known:?}, and gave {value:?}"
