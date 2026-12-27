@@ -2188,7 +2188,7 @@ fn a_function_of_another_language_that_is_one_here_is_renamed() {
         ("toUpperCase(t)", "upper(t)"),
         ("to_upper(t)", "upper(t)"),
         ("json.stringify(x)", "json.text(x)"),
-        ("JSON.stringify(x, none)", "json.text(x, none)"),
+        ("JSON.stringify(x, indent=2)", "json.text(x, indent=2)"),
         ("json.dumps(x, indent=2)", "json.text(x, indent=2)"),
         ("json.loads(t)", "json.parse(t)"),
         ("JSON.parse(t)", "json.parse(t)"),
@@ -2209,6 +2209,19 @@ fn a_function_of_another_language_that_is_one_here_is_renamed() {
         ),
         (
             "JSON.stringify(x, none, 2)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        // The second is no `indent` there: with the name alone the text would be another.
+        (
+            "JSON.stringify(x, 2)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        (
+            "JSON.stringify(x, none)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        (
+            "json.dumps(x, 2)",
             "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
         ),
         (

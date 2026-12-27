@@ -1045,7 +1045,7 @@ impl<'a> Finder<'a> {
         if let Some((here, before)) = elsewhere {
             let found = |message| Found::error(Code::NoFunction, name.span(), message);
             self.report(match (here, before) {
-                (Here::Function(ours, _), None) => {
+                (Here::Function { name: ours, .. }, None) => {
                     let found = found(format!("`{text}` is written `{ours}`"));
                     match here.renamed(arguments) {
                         Some(ours) => found.fix(ours),

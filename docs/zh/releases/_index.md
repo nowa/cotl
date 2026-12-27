@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.66
+
+2026 年 12 月 27 日。
+
+### 修复
+
+- **`cotl check --fix`** 仍会把 `JSON.stringify(x)` 改成 `json.text(x)`，但不再改写 `JSON.stringify(x, 2)`：前者的第二个参数用来挑选成员，而 `json.text` 的第二个参数是 `indent`。诊断改用 `hint` 列出 `json.text` 的参数。
+
 ## 0.1.0-alpha.65
 
 2026 年 12 月 27 日。
