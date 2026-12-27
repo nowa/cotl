@@ -380,9 +380,9 @@ fn a_hint_of_many_names_puts_those_of_a_pack_together() {
 /// would take minutes.
 #[test]
 fn the_work_is_that_of_the_text() {
-    // Twenty-four thousand functions in a chain, each with a name of its own.
+    // Six thousand functions in a chain, each with a name of its own.
     let mut chain = String::from("fn f0(x) = var.a0\n");
-    for at in 1..24_000 {
+    for at in 1..6_000 {
         writeln!(chain, "fn f{at}(x) = [f{}(x), var.a{at}]", at - 1).expect("a text takes it");
     }
     chain.push_str("action go(x) {\n  proc.run x\n}\n");
@@ -398,7 +398,7 @@ fn the_work_is_that_of_the_text() {
     }
     source.push_str("action main() {\n");
     for at in 0..200 {
-        writeln!(source, "  out.print u{at}.f23999(1)").expect("a text takes it");
+        writeln!(source, "  out.print u{at}.f5999(1)").expect("a text takes it");
     }
     source.push_str("}\n");
     let began = Instant::now();

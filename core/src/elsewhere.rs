@@ -11,9 +11,15 @@ const SHOWN: usize = 40;
 /// What is written here for a function of another language.
 #[derive(Clone, Copy)]
 pub(crate) enum Here {
-    /// A function that takes the same, and what else there is where more is given to it
-    /// than it takes.
-    Function(&'static str, &'static str),
+    /// A function that takes the same.
+    Function {
+        name: &'static str,
+        /// How many of what is given mean the same by their places. What is behind them
+        /// there is something else here, and is given by its name.
+        by_place: usize,
+        /// What else there is, for a hint, where something is given that it does not take.
+        more: &'static str,
+    },
     /// A comparison: the word, and whether what is first there stands second here.
     Compared(&'static str, bool),
     /// A list that is made from another: of what a function gives, or of the elements for
@@ -23,35 +29,80 @@ pub(crate) enum Here {
     More,
 }
 
+const fn function(name: &'static str) -> Here {
+    Here::Function {
+        name,
+        by_place: usize::MAX,
+        more: "",
+    }
+}
+
+/// The names, and what each of them is here.
+const NAMES: [(&[&str], Here); 15] = [
+    (
+        &[
+            "starts_with",
+            "startswith",
+            "startsWith",
+            "has_prefix",
+            "hasPrefix",
+        ],
+        Here::Compared("starts", false),
+    ),
+    (
+        &[
+            "ends_with",
+            "endswith",
+            "endsWith",
+            "has_suffix",
+            "hasSuffix",
+        ],
+        Here::Compared("ends", false),
+    ),
+    (&["contains", "includes", "has"], Here::Compared("in", true)),
+    (&["map"], Here::Made { of_values: true }),
+    (&["filter"], Here::Made { of_values: false }),
+    (&["push", "append"], Here::More),
+    (&["length", "size"], function("len")),
+    (
+        &["strip"],
+        Here::Function {
+            name: "trim",
+            by_place: usize::MAX,
+            more: " takes away the space at both ends, and `strip_prefix(t, prefix)` and `strip_suffix(t, suffix)` a text there",
+        },
+    ),
+    (
+        &["str", "string", "String", "to_string", "toString"],
+        function("text"),
+    ),
+    (&["parse_int", "parseInt"], function("int")),
+    (&["float", "parse_float", "parseFloat"], function("num")),
+    (
+        &["to_lower", "to_lowercase", "toLowerCase"],
+        function("lower"),
+    ),
+    (
+        &["to_upper", "to_uppercase", "toUpperCase"],
+        function("upper"),
+    ),
+    (
+        // The second is what to leave out or to replace there, and the `indent` here.
+        &["json.dumps", "json.stringify", "JSON.stringify"],
+        Here::Function {
+            name: "json.text",
+            by_place: 1,
+            more: ", with `indent=2` for one that a person reads",
+        },
+    ),
+    (&["json.loads", "JSON.parse"], function("json.parse")),
+];
+
 /// What `name` is here, with its dots.
 pub(crate) fn here(name: &str) -> Option<Here> {
-    Some(match name {
-        "starts_with" | "startswith" | "startsWith" | "has_prefix" | "hasPrefix" => {
-            Here::Compared("starts", false)
-        }
-        "ends_with" | "endswith" | "endsWith" | "has_suffix" | "hasSuffix" => {
-            Here::Compared("ends", false)
-        }
-        "contains" | "includes" | "has" => Here::Compared("in", true),
-        "map" => Here::Made { of_values: true },
-        "filter" => Here::Made { of_values: false },
-        "push" | "append" => Here::More,
-        "length" | "size" => Here::Function("len", ""),
-        "strip" => Here::Function(
-            "trim",
-            " takes away the space at both ends, and `strip_prefix(t, prefix)` and `strip_suffix(t, suffix)` a text there",
-        ),
-        "str" | "string" | "String" | "to_string" | "toString" => Here::Function("text", ""),
-        "parse_int" | "parseInt" => Here::Function("int", ""),
-        "float" | "parse_float" | "parseFloat" => Here::Function("num", ""),
-        "to_lower" | "to_lowercase" | "toLowerCase" => Here::Function("lower", ""),
-        "to_upper" | "to_uppercase" | "toUpperCase" => Here::Function("upper", ""),
-        "json.dumps" | "json.stringify" | "JSON.stringify" => {
-            Here::Function("json.text", ", with `indent=2` for one that a person reads")
-        }
-        "json.loads" | "JSON.parse" => Here::Function("json.parse", ""),
-        _ => return None,
-    })
+    let mut all = NAMES.iter();
+    all.find(|(names, _)| names.contains(&name))
+        .map(|(_, here)| *here)
 }
 
 /// What a step `xs.push x` of another language is here: it changes the name before the
@@ -71,8 +122,21 @@ impl Here {
     /// The function that may stand in the place of the name, with all that is given.
     pub(crate) fn renamed(self, given: &[Argument]) -> Option<&'static str> {
         match self {
-            Self::Function(name, _) if fits(function_named(name)?, 0, given) => Some(name),
+            Self::Function { name, by_place, .. }
+                if fits(function_named(name)?, 0, by_place, given) =>
+            {
+                Some(name)
+            }
             _ => None,
+        }
+    }
+
+    /// The hint after a value that is no name, where what is given is not read yet.
+    pub(crate) fn hint_after(self, value: &str, is_empty: bool) -> String {
+        match self {
+            Self::Function { name, .. } if is_empty => format!("`{name}({value})`"),
+            Self::Function { name, .. } => format!("`{name}({value}, …)`"),
+            _ => self.hint("", Some(value), &[]),
         }
     }
 
@@ -93,11 +157,15 @@ impl Here {
                     }
                 }));
         match self {
-            Self::Function(name, more) => {
+            Self::Function {
+                name,
+                by_place,
+                more,
+            } => {
                 let Some(function) = function_named(name) else {
                     return String::new();
                 };
-                if fits(function, count - given.len(), given) {
+                if fits(function, count - given.len(), by_place, given) {
                     let given = given.iter().map(|given| {
                         let value = value_of(given).map_or("…", |value| shown(value, source));
                         match &given.name {
@@ -164,20 +232,13 @@ impl Here {
     }
 }
 
-impl Here {
-    /// The hint after a value that is no name, where what is given is not read yet.
-    pub(crate) fn hint_after(self, value: &str, is_empty: bool) -> String {
-        match self {
-            Self::Function(name, _) if is_empty => format!("`{name}({value})`"),
-            Self::Function(name, _) => format!("`{name}({value}, …)`"),
-            _ => self.hint("", Some(value), &[]),
-        }
-    }
-}
-
-/// Whether a function takes what is given, after so many values that stand before.
-fn fits(function: &Function, before: usize, given: &[Argument]) -> bool {
+/// Whether a function takes what is given, after so many values that stand before, and no
+/// more than `most` of it by its place.
+fn fits(function: &Function, before: usize, most: usize, given: &[Argument]) -> bool {
     let by_place = before + given.iter().filter(|given| given.name.is_none()).count();
+    if by_place > most {
+        return false;
+    }
     let needed = function.params.iter().filter(|param| !param.optional);
     let Some(rest) = function.params.get(by_place..) else {
         return false;
@@ -222,5 +283,29 @@ fn is_apart(value: &Value, source: &str) -> bool {
             begins_with(values.first())
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_name_is_written_as_is_there() {
+        let mut met = Vec::new();
+        for (names, here) in NAMES {
+            for &name in names {
+                assert!(!met.contains(&name), "`{name}` stands twice");
+                assert!(
+                    function_named(name).is_none(),
+                    "`{name}` is a function here"
+                );
+                met.push(name);
+            }
+            if let Here::Function { name, by_place, .. } = here {
+                let function = function_named(name).expect(name);
+                assert!(by_place > 0 && !function.params.is_empty(), "{name}");
+            }
+        }
     }
 }
