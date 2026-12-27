@@ -28,6 +28,7 @@ use crate::tree::{
 
 /// Why a text is not written anew.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LayoutError {
     /// The grammar refuses the text: its errors, as [`crate::read_text`] gives them.
     Refused(Vec<Finding>),

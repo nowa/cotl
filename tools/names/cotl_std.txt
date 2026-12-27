@@ -1,0 +1,13 @@
+cotl_std: const CLOCK: &str = include_str!("../packs/clock.json")
+cotl_std: const ENV: &str = include_str!("../packs/env.json")
+cotl_std: const FILE: &str = include_str!("../packs/file.json")
+cotl_std: fn clock() -> Pack
+cotl_std: fn env() -> Pack
+cotl_std: fn file() -> Pack
+cotl_std: fn packs() -> Vec<Pack>
+cotl_std::Standard: fn fact(&self, name: &str, args: &[Value]) -> Option<Fallible<Value>>
+cotl_std::Standard: fn new(folder: impl Into<PathBuf>, limits: Limits) -> Self
+cotl_std::Standard: fn open(&self, written: &str) -> Fallible<std::fs::File>
+cotl_std::Standard: fn path(&self, written: &str) -> PathBuf
+cotl_std::Standard: is Clone, Debug, Send, Sync
+cotl_std::Standard: struct

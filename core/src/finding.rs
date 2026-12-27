@@ -296,6 +296,7 @@ impl Kept {
 
 /// An error or a warning of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Finding {
     /// Where it begins.
     pub start: Position,
@@ -484,6 +485,7 @@ impl Finding {
 
 /// A text with the fixes of its errors put in ([`Finding::fixed_through`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Fixed {
     /// The text after the last fix: the text that was given, where no fix was put in.
     pub text: String,

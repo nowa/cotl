@@ -6,7 +6,8 @@
 //! line, and the host prints the usage after it. Nothing here reads a file or starts
 //! anything: the same words and the same head give the same outcome.
 
-use cotl_core::{ActionHead, Ahead, HeadParam, Limits, ParamType, Record, UnfitHead, Value, Work};
+use cotl_core::tools::Work;
+use cotl_core::{ActionHead, Ahead, HeadParam, Limits, ParamType, Record, UnfitHead, Value};
 use std::fmt::Write as _;
 
 /// What the words of a command line are for an entry.
@@ -73,13 +74,14 @@ fn duration(word: &str) -> Option<Value> {
         && number
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.');
-    is_plain.then(|| cotl_core::written_value(word))?
+    is_plain.then(|| cotl_core::tools::written_value(word))?
 }
 
 /// The value that a word is for a parameter, or why it is none (rule 6).
 fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
     let by = |function: &str| {
-        let function = cotl_core::function_named(function).expect("a function of the language");
+        let function =
+            cotl_core::tools::function_named(function).expect("a function of the language");
         let mut work = Work::new(None, Limits::default());
         function.call(&[Value::text(word)], None, &Ahead(0), &mut work)
     };
@@ -125,6 +127,10 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
         )),
         // An option of a `bool` takes no value, and no word goes to one.
         ParamType::Bool => no("value that a bool takes"),
+        kind => no(&format!(
+            "value that a command line gives a {}",
+            kind.written()
+        )),
     }
 }
 
@@ -184,12 +190,8 @@ pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
     entries
         .filter_map(|(action, head)| {
             let (param, why, hint) = unfit(head)?;
-            Some(UnfitHead {
-                action,
-                param,
-                message: format!("no command line can start `{}`: {why}", head.name),
-                hint,
-            })
+            let message = format!("no command line can start `{}`: {why}", head.name);
+            Some(UnfitHead::new(action, param, message, hint))
         })
         .collect()
 }

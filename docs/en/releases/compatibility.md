@@ -24,6 +24,19 @@ For a script that `cotl run` starts, three more rules hold:
 - the way from a command line to arguments does not change for an action whose head stays the same ([`cotl run`](../reference/run.md#the-command-line));
 - a status keeps its meaning.
 
+## The Rust interface
+
+**From version 0.1.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. Its manifest says `cotl-core = "0.1"`. A version of `0.1.0-alpha` promises none of this: ask for it exactly.
+
+- **A public name stays.** While versions begin with `0.1`, a function, a type, a field or a trait is added, and none is taken away or changed. What has to change waits for 0.2.0, and [Releases](_index.md) then says what to write in its place.
+- **What may grow says so.** The structs that a host reads, such as `Finding`, `Failure` and `Effect`, and the enums that may gain a case, such as `FailureCode`, are marked `#[non_exhaustive]`. A `match` on such an enum has an arm for the rest. The requests of a run may gain fields, so match them with `..`, as in `Needs::Call { id, action, args, .. }`.
+- **What a host has to handle does not grow.** `Needs`, `Reply`, `Waiting`, `Value` and `Kind` gain no case: a run that asked for something that its host does not know would wait for ever. The compiler names each place that has to change with 0.2.0.
+- **Threads.** `Host`, `Pack`, `Place` and `Finding` go to other threads and are read in several. A file that is loaded, its runs, its rules and their values stay in the thread that made them. A flag that ends a run, `StopWord`, is set from any thread.
+
+A new version of the three crates may need a newer Rust, which the `rust-version` of its manifest names.
+
+The repository holds this with programs. A host that is written for 0.1.0 and is never changed is built and run with each version ([`compat`](https://github.com/nowa/cotl/tree/main/compat)), and each public name stands in a list, so that a pull request shows what it adds.
+
 ## What may change in version 0
 
 - **The layout of `cotl fmt`.** A file that was in the layout may then be written once more ([Formatting rules](../reference/formatting.md)).
@@ -32,6 +45,6 @@ For a script that `cotl run` starts, three more rules hold:
 
 ## What is not covered
 
-- **The Rust interface of the crates.** `cotl-core`, `cotl-run` and the others may change with any release of `0.x`. Name one commit or one version in your manifest.
+- **The Rust interface of the tools.** `cotl-run`, `cotl-lsp`, `cotl` and the module `cotl_core::tools` may change with any version, and so may what the documentation of a crate does not show. Name one version exactly in your manifest where you use them.
 - **The text of messages.** A program should read the `code` of a finding with `--json`, and not its message.
 - **What a program outside cotl does.** `proc.run` starts it as it is on the machine.

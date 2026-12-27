@@ -9,9 +9,10 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use cotl_core::tools::ops;
 use cotl_core::{
     ActionHead, Facts, Failure, FailureCode, Fallible, Host, Loaded, Needs, Origin, ParamType,
-    Record, Reply, Run, Value, ops,
+    Record, Reply, Run, Value,
 };
 
 use crate::files;
@@ -727,7 +728,9 @@ impl Replay<'_> {
                     untils.push((id, id));
                     self.goes(run, None)
                 }
-                Needs::Next { id, stream, opens } => {
+                Needs::Next {
+                    id, stream, opens, ..
+                } => {
                     if let Some((fact, args)) = opens {
                         let wanted = key(&fact, &args);
                         let holds = |row: &Row| matches!(row, Row::Stream { id, fact, args } if *id == stream && key(fact, args) == wanted);
@@ -740,7 +743,7 @@ impl Replay<'_> {
                     self.base = run.units();
                     self.goes_on(run, id)
                 }
-                Needs::Close { id, stream } => {
+                Needs::Close { id, stream, .. } => {
                     let holds = |row: &Row| matches!(row, Row::Closed(of) if *of == stream);
                     self.expects("ends a `for`", holds, None);
                     self.goes(run, Some((id, Reply::Go)))
@@ -1084,10 +1087,10 @@ impl Replay<'_> {
                     (*id, Took::Later)
                 }
                 Needs::Until { id, again, .. } => (*id, self.waits_until(*id, *again)),
-                Needs::Next { id, stream, opens } => {
-                    (*id, self.takes_the_next(run, *id, *stream, opens.as_ref()))
-                }
-                Needs::Close { id, stream } => {
+                Needs::Next {
+                    id, stream, opens, ..
+                } => (*id, self.takes_the_next(run, *id, *stream, opens.as_ref())),
+                Needs::Close { id, stream, .. } => {
                     if let Some(at) = self.streams.iter().position(|(of, _)| of == stream) {
                         let (_, of) = self.streams.swap_remove(at);
                         self.closed.insert(of);

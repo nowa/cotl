@@ -15,6 +15,7 @@ use crate::tree::{ItemKind, PlaceOf};
 
 /// What the line of a file says.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Said {
     /// The place: by its name, or by the path of its file.
     pub place: SaidPlace,
@@ -46,6 +47,7 @@ impl SaidPlace {
 
 /// A part of the line: what is written there, and where it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Part {
     /// The name, or the text without its quotes.
     pub text: String,

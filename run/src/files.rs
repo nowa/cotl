@@ -10,7 +10,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Sha256, Time, Value};
+use cotl_core::tools::Sha256;
+use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Time, Value};
 
 use crate::programs::nonce;
 use crate::sys;

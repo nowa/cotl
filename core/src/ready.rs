@@ -2,7 +2,7 @@
 //!
 //! A host whose packs are part of its program need not read their JSON at every start.
 //! Its build script reads them once, with [`Pack::from_json`] and [`Place::from_json`],
-//! and writes the Rust that makes the same values: [`write`] is what the build script
+//! and writes the Rust that makes the same values: [`write()`] is what the build script
 //! calls, and the functions after it are what the written code calls, one for each
 //! thing that a pack or a place is made of, with an argument for each field.
 //!
@@ -11,14 +11,16 @@
 //! 46 KB larger and a start ran 14,000 instructions more (experiment "Packs made at
 //! build time").
 //!
-//! The two sides are of one version of this crate, and nothing else is meant to use
-//! them: what a pack and a place hold is checked where they are read, and the
-//! functions here check nothing. So the module is no part of the interface that a
-//! version of the crate keeps, and the documentation of the crate does not show it.
-//! A crate that uses it has a test that holds what was made against what is read.
+//! [`write()`] is the part for a host. The functions after it are called by the written
+//! code alone: they check nothing, since what a pack and a place hold is checked where
+//! they are read, and they may change with any version, as the code that calls them is
+//! written anew in each build. So the documentation does not show them. The crate has to
+//! be of one version in `[dependencies]` and in `[build-dependencies]`, and a host has a
+//! test that holds what was made against what is read.
 
 use std::fmt::Write as _;
 
+#[doc(hidden)]
 pub use crate::json::Json;
 use crate::pack::{
     Action, Answer, Combine, Effects, Event, Fact, Kinds, Limits, Pack, Place, Range, Schema,
@@ -222,8 +224,8 @@ fn pack_code(of: &Pack, constant: &str) -> String {
 fn place_code(of: &Place) -> String {
     let limits = of.limits;
     format!(
-        "{HERE}::place({}, {}u8, {}, {}, {}, {}, {}, {}u32, cotl_core::Limits {{ text: {}u64, file: {}u64, \
-         list: {}u64, depth: {}u32, kept: {}u64 }}, {})",
+        "{HERE}::place({}, {}u8, {}, {}, {}, {}, {}, {}u32, {HERE}::limits({}u64, {}u64, \
+         {}u64, {}u32, {}u64), {})",
         text_code(&of.name),
         of.level,
         texts_code(&of.packs),
@@ -242,6 +244,7 @@ fn place_code(of: &Place) -> String {
 }
 
 /// A pack, with the JSON that it was read from as its text.
+#[doc(hidden)]
 #[inline(always)]
 pub fn pack(
     name: String,
@@ -265,6 +268,7 @@ pub fn pack(
 
 /// What a use of a fact or of an action does: what every use does, and what one with an
 /// argument does, by the place of its parameter.
+#[doc(hidden)]
 #[inline(always)]
 pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>, is_said: bool) -> Effects {
     Effects {
@@ -275,6 +279,7 @@ pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>, is_said: bool)
 }
 
 /// A fact.
+#[doc(hidden)]
 #[inline(always)]
 pub fn fact(
     name: String,
@@ -297,6 +302,7 @@ pub fn fact(
 }
 
 /// An action.
+#[doc(hidden)]
 #[inline(always)]
 pub fn action(
     name: String,
@@ -319,6 +325,7 @@ pub fn action(
 }
 
 /// An event.
+#[doc(hidden)]
 #[inline(always)]
 pub fn event(
     name: String,
@@ -341,12 +348,14 @@ pub fn event(
 }
 
 /// An answer of an event.
+#[doc(hidden)]
 #[inline(always)]
 pub fn answer(name: String, params: Schema, main: Option<String>) -> Answer {
     Answer { name, params, main }
 }
 
 /// A schema. `kinds` is the set of its types as the reader holds it.
+#[doc(hidden)]
 #[expect(
     clippy::too_many_arguments,
     reason = "an argument for each field of a schema, in the order of the fields: the calls are written by `schema_code`"
@@ -379,7 +388,21 @@ pub fn schema(
     schema.with_properties(properties)
 }
 
+/// The limits of a place.
+#[doc(hidden)]
+#[inline(always)]
+pub fn limits(text: u64, file: u64, list: u64, depth: u32, kept: u64) -> Limits {
+    Limits {
+        text,
+        file,
+        list,
+        depth,
+        kept,
+    }
+}
+
 /// A place.
+#[doc(hidden)]
 #[expect(
     clippy::too_many_arguments,
     reason = "an argument for each field of a place, in the order of the fields: the call is written by `place_code`"

@@ -37,6 +37,7 @@ pub enum Mode {
 
 /// An event that a rule names, with what the rule asks it for.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Watched {
     /// The name of the event.
     pub event: String,
@@ -46,6 +47,7 @@ pub struct Watched {
 
 /// The head of a rule: what a host sets it off by.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RuleHead {
     /// The line of the file on which the rule begins.
     pub line: u32,

@@ -464,7 +464,7 @@ fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
 pub(crate) fn greeting(line: &str, pack: &Pack, limits: Limits) -> Result<(), String> {
     let shown = |value: &Value| {
         let mut written = String::new();
-        if !cotl_core::ops::write_most(value, &mut written, 80) {
+        if !cotl_core::tools::ops::write_most(value, &mut written, 80) {
             written.push('…');
         }
         written
@@ -831,10 +831,8 @@ mod tests {
     #[test]
     fn an_event_that_passes_a_limit_is_refused_with_what_the_source_calls_it() {
         // A place whose lists and records hold four elements.
-        let short = Limits {
-            list: 4,
-            ..Limits::default()
-        };
+        let mut short = Limits::default();
+        short.list = 4;
         let refused = |line: &str| match read(line, short) {
             Err(Passed {
                 of: "limit",
@@ -924,10 +922,8 @@ mod tests {
     fn the_walk_of_a_line_ends_where_the_line_does() {
         // No line makes the walk read past its end, whatever it is cut at.
         let line = r#"{"kind": "event", "event": "a\"b", "name": "x", "f": [{"t": "]\\"}, [1, 2, 3, 4, 5]], "g": 1.5e3}"#;
-        let short = Limits {
-            list: 4,
-            ..Limits::default()
-        };
+        let mut short = Limits::default();
+        short.list = 4;
         for end in 0..=line.len() {
             let _ = glimpse(&line[..end], short);
         }

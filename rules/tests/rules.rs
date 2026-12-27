@@ -646,7 +646,7 @@ fn the_two_numbers_of_a_state_are_read_apart() {
             made.states.insert("house.cotl".into(), Ok(bytes));
         };
         match w.starts_again(0.0, of) {
-            Err(NotRead::State { file, why }) => {
+            Err(NotRead::State { file, why, .. }) => {
                 assert_eq!((file.as_str(), why), ("house.cotl", expected));
             }
             other => panic!("the state is refused: {:?}", other.map(|_| "it was read")),
@@ -1044,9 +1044,8 @@ fn what_the_host_tells_together_is_taken_in_its_order() {
     w.rules
         .event(occurrence("may", "", None), now)
         .expect("an event");
-    let mut awaited = occurrence("may", "", None);
-    awaited.id = Value::Int(7);
-    awaited.awaited = true;
+    let awaited = occurrence("may", "", None);
+    let awaited = awaited.id(Value::Int(7)).awaited(true);
     w.rules.event(awaited, now).expect("an event");
     let said = w.end(End::All);
     let answers = said.iter().filter(|line| line.starts_with("answer"));
@@ -1121,7 +1120,7 @@ fn what_a_run_awaits_when_it_finds_the_word_is_given_up() {
     made.place = made
         .place
         .replace(r#""units": 100000"#, r#""parallel": 2, "units": 100000000"#);
-    made.stop = Some(&WORD);
+    made.stop = Some((&WORD).into());
     let mut w = made.starts().unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(
         w.event("came", ""),
@@ -1175,7 +1174,7 @@ fn a_run_that_computes_finds_the_word_of_its_host() {
     made.place = made
         .place
         .replace(r#""units": 100000"#, r#""units": 100000000"#);
-    made.stop = Some(&WORD);
+    made.stop = Some((&WORD).into());
     let mut w = made.starts().unwrap_or_else(|why| panic!("{why}"));
     WORD.store(true, Ordering::Relaxed);
     let said = w.event("came", "");
@@ -1231,8 +1230,8 @@ fn an_event_comes_back_as_the_host_called_it() {
     let now = w.made.now();
     let mut said = Vec::new();
     for (id, name) in [("one", "came"), ("two", "came"), ("three", "went")] {
-        let mut came = occurrence(name, "", None);
-        came.id = Value::text(id);
+        let came = occurrence(name, "", None);
+        let came = came.id(Value::text(id));
         w.rules.event(came, now).expect("an event");
     }
     while let Some(output) = w.rules.next_output(&mut NoFacts) {

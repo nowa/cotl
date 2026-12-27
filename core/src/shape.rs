@@ -27,6 +27,7 @@ const BYTES: usize = 1_000;
 
 /// What the text says of a value.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Shape {
     /// The whole of it.
     Written(Value),

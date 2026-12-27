@@ -12,8 +12,9 @@ use std::io::{self, BufRead, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use cotl_core::tools::ops;
 use cotl_core::{
-    Ahead, Failure, FailureCode, Fallible, Num, Origin, Record, RecordIter, Reply, Time, Value, ops,
+    Ahead, Failure, FailureCode, Fallible, Num, Origin, Record, RecordIter, Reply, Time, Value,
 };
 
 /// The number of the format.
@@ -301,7 +302,7 @@ fn kind_of(fields: Record) -> Option<Value> {
     let (name, value) = all.next().filter(|_| fields.len() == 1)?;
     match (name.as_str(), value) {
         ("$duration", Value::Text(text)) => {
-            let read = cotl_core::written_value(text.as_str())?;
+            let read = cotl_core::tools::written_value(text.as_str())?;
             matches!(read, Value::Duration(_)).then_some(read)
         }
         ("$time", Value::Text(text)) => Time::parse(text.as_str()).ok().map(Value::Time),
@@ -799,7 +800,7 @@ impl SourceFile {
         Self {
             role: role.to_owned(),
             path,
-            sha256: cotl_core::sha256(text.as_bytes()),
+            sha256: cotl_core::tools::sha256(text.as_bytes()),
         }
     }
 

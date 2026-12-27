@@ -9,9 +9,10 @@
 
 use std::collections::HashMap;
 
+use cotl_core::tools::kept_size;
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
-    UseError, Used, Value, check_file, kept_size, load,
+    UseError, Used, Value, check_file, load,
 };
 
 const DESK: &str = r#"{
@@ -161,7 +162,7 @@ fn ran(loaded: &Loaded, action: &str, args: &[(&str, Value)], store: &mut Store)
     match run.go(None, store, &Ahead(0)) {
         Needs::Done(value) => {
             let mut written = String::new();
-            cotl_core::ops::write(&value, &mut written);
+            cotl_core::tools::ops::write(&value, &mut written);
             written
         }
         Needs::Failed(failure) => failure.to_string(),
@@ -172,7 +173,7 @@ fn ran(loaded: &Loaded, action: &str, args: &[(&str, Value)], store: &mut Store)
 fn written(value: Option<&Value>) -> String {
     let mut out = String::new();
     match value {
-        Some(value) => cotl_core::ops::write(value, &mut out),
+        Some(value) => cotl_core::tools::ops::write(value, &mut out),
         None => out.push_str("nothing"),
     }
     out

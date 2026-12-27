@@ -18,7 +18,8 @@
 use std::io::{BufRead, BufWriter, Write};
 use std::process::ExitCode;
 
-use cotl_core::{Host, Place, marks, read_text};
+use cotl_core::tools::marks;
+use cotl_core::{Host, Place, read_text};
 
 fn main() -> ExitCode {
     let place = r#"{"place": "run", "level": 3, "packs": []}"#;

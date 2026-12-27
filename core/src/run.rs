@@ -8,12 +8,11 @@
 //! reads one asks the host at once, through [`Facts`], and gets its answer at once.
 
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
 
 use crate::apart::UseApart;
 use crate::check;
 use crate::engine::{Files, Program};
-use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, StopWord, Work};
 use crate::form::{Form, Rule};
 use crate::pack::Limits;
 use crate::reference::steps::{self, Waiting};
@@ -30,6 +29,7 @@ use crate::value::{Duration, Record, Value};
 pub enum Needs {
     /// A use of an action of a pack, with its arguments by their names. The host
     /// answers with what the action gave, or with its failure.
+    #[non_exhaustive]
     Call {
         /// The number of what is asked.
         id: u32,
@@ -50,6 +50,7 @@ pub enum Needs {
     /// A time to let pass. The host answers [`Reply::Go`] when it has passed: at once
     /// where the time is nothing or less. After a time of more than nothing the work
     /// of the run is counted anew.
+    #[non_exhaustive]
     Wait {
         /// The number of what is asked.
         id: u32,
@@ -64,6 +65,7 @@ pub enum Needs {
     /// a fact has changed, so that the value is worked out again, and
     /// [`Reply::AtLimit`] once the limit has passed since the first time that this was
     /// asked for the step.
+    #[non_exhaustive]
     Until {
         /// The number of what is asked.
         id: u32,
@@ -78,6 +80,7 @@ pub enum Needs {
     /// host answers with [`Reply::Gave`] and the element, with [`Reply::Ended`] where
     /// the source has ended, or with [`Reply::Failed`]; after the last two the stream
     /// is over.
+    #[non_exhaustive]
     Next {
         /// The number of what is asked.
         id: u32,
@@ -88,6 +91,7 @@ pub enum Needs {
     },
     /// A `for` was left before its stream ended: the host lets the stream go, and
     /// answers [`Reply::Go`].
+    #[non_exhaustive]
     Close {
         /// The number of what is asked.
         id: u32,
@@ -101,6 +105,7 @@ pub enum Needs {
     /// or with [`Reply::Stopped`] where it ended with `stop`. Once the host has ended
     /// the run that asked, it ends that run as well, and answers when its deferred
     /// steps are done: [`Reply::Ended`], or the failure of a deferred step.
+    #[non_exhaustive]
     Use {
         /// The number of what is asked.
         id: u32,
@@ -179,7 +184,7 @@ pub(crate) struct Counts {
     /// The number of the next thing that is asked of the host.
     pub(crate) next_id: u32,
     /// The word by which the host ends the run while it computes, where it gave one.
-    stop: Option<&'static AtomicBool>,
+    stop: Option<StopWord>,
     /// Whether the host has ended the run by that word.
     stopped: bool,
     /// The units that the run had counted each time that it found that word.
@@ -258,7 +263,7 @@ impl Counts {
         // What is left of the tenth of the deferred steps stays what it is.
         if !self.over {
             self.units += work.units();
-            let fresh = Work::new(self.most_units, self.limits).watching(self.stop);
+            let fresh = Work::new(self.most_units, self.limits).watching(self.stop.clone());
             *work = self.ending(fresh);
         }
     }
@@ -306,7 +311,7 @@ impl Counts {
         // A tenth, and a whole one where the tenth is a part of one: a place that
         // lets a run make any call lets its deferred steps make one.
         let tenth = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
-            .watching(self.stop);
+            .watching(self.stop.clone());
         *work = self.ending(tenth);
         self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
         true
@@ -343,7 +348,7 @@ impl Going {
     /// The work with what the host said last of where the run is to end: at its word, and by
     /// units. Whichever of the two was said first, both hold.
     fn looks_anew(&mut self) {
-        let watching = self.work.clone().watching(self.counts.stop);
+        let watching = self.work.clone().watching(self.counts.stop.clone());
         self.work = self.counts.ending(watching);
     }
 
@@ -466,7 +471,7 @@ impl Going {
         };
         let work = Work::new(most, counts.limits)
             .counted(counted.units)
-            .watching(counts.stop);
+            .watching(counts.stop.clone());
         self.work = counts.ending(work);
         // Steps that begin after a limit are deferred ones. Steps that go on are told
         // of the limit as they are of one that they reached: they fail with it now.
@@ -816,8 +821,11 @@ impl Run {
     ///
     /// A failure with the code `limit` that the host gives while the word is set, as
     /// from a fact that waited for something, is that end as well.
-    pub fn stop_at(&mut self, word: &'static AtomicBool) {
-        self.going.counts.stop = Some(word);
+    ///
+    /// The word is a `&'static AtomicBool` or an `Arc<AtomicBool>`: a host that ends
+    /// one of several runs shares a flag with that run alone.
+    pub fn stop_at(&mut self, word: impl Into<StopWord>) {
+        self.going.counts.stop = Some(word.into());
         self.going.looks_anew();
     }
 

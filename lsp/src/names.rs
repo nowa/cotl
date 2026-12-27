@@ -8,7 +8,8 @@ use crate::tables::HashMap;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use cotl_core::{Finding, GivenAt, Host, Item, Mark, Marks, What};
+use cotl_core::tools::{GivenAt, Item, Mark, Marks, What};
+use cotl_core::{Finding, Host};
 
 /// A text that is looked through for names: a document, or a file of the disk.
 #[derive(Debug)]
@@ -56,7 +57,7 @@ impl Looked {
 
     /// The same, of a text that is held.
     pub(crate) fn marked_of(of: Rc<Text>) -> Self {
-        let marks = cotl_core::marks(&of.text, &of.host);
+        let marks = cotl_core::tools::marks(&of.text, &of.host);
         Self::with(of, marks)
     }
 
@@ -372,7 +373,7 @@ pub(crate) fn same_findings<'a>(
 
 #[cfg(test)]
 mod tests {
-    use cotl_core::{Code, Level, Position};
+    use cotl_core::{Code, Level};
 
     use super::*;
 
@@ -461,19 +462,10 @@ mod tests {
     }
 
     fn finding(bytes: (u32, u32), code: Code, level: Level) -> Finding {
-        let nowhere = Position { line: 1, column: 1 };
-        Finding {
-            start: nowhere,
-            end: nowhere,
-            bytes,
-            level,
-            code,
-            message: String::new(),
-            hint: None,
-            nearest: Vec::new(),
-            fix: None,
-            about: None,
-        }
+        let mut of = cotl_core::read_text("(").remove(0);
+        (of.bytes, of.level, of.code) = (bytes, level, code);
+        (of.message, of.hint, of.fix) = (String::new(), None, None);
+        of
     }
 
     #[test]

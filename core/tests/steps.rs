@@ -11,10 +11,11 @@ mod storm;
 
 use std::collections::HashMap;
 
+use cotl_core::tools::Work;
+use cotl_core::tools::{NEAR_WORK, function_named, load_within};
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, NEAR_WORK,
-    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, Work, action_heads,
-    function_named, load, load_within,
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Needs, Pack,
+    Place, Record, Reply, Run, UseError, Used, Value, action_heads, load,
 };
 
 /// A pack as a host with a desk would have it, for these tests and for the files
@@ -195,7 +196,9 @@ impl Desk {
                 self.ticks += 1;
                 Ok((id, Reply::Go))
             }
-            Needs::Until { id, limit, again } => {
+            Needs::Until {
+                id, limit, again, ..
+            } => {
                 let again = if again { " again" } else { "" };
                 self.asked
                     .push(format!("until {}ms{again}", limit.0 / 1000));
@@ -209,7 +212,9 @@ impl Desk {
             }
             // `lines` gives three texts, `numbers(n)` the whole numbers up to n, and
             // `broken` one number and then a failure.
-            Needs::Next { id, stream, opens } => {
+            Needs::Next {
+                id, stream, opens, ..
+            } => {
                 if let Some((fact, args)) = opens {
                     self.opened += 1;
                     let args: Vec<String> = args.iter().map(written).collect();
@@ -243,7 +248,7 @@ impl Desk {
                 }
                 Ok((id, reply))
             }
-            Needs::Close { id, stream } => {
+            Needs::Close { id, stream, .. } => {
                 let Some((name, ..)) = self.streams.remove(&stream) else {
                     panic!("no stream {stream} is open")
                 };
@@ -3806,11 +3811,11 @@ fn what_stands_in_the_else_of_a_step_is_gone_through_whatever_its_action_is() {
 
 #[test]
 fn a_value_that_is_written_whole_is_read_and_not_computed() {
-    use cotl_core::written_value;
+    use cotl_core::tools::written_value;
     let read = |text: &str| {
         written_value(text).map(|value| {
             let mut written = String::new();
-            cotl_core::ops::write(&value, &mut written);
+            cotl_core::tools::ops::write(&value, &mut written);
             written
         })
     };

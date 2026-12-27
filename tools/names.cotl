@@ -1,0 +1,153 @@
+#!/usr/bin/env -S cotl run
+# The public names of the crates whose Rust interface is promised, held against the lists in
+# tools/names/. A change of the interface is so a change of a list, which a pull request shows.
+#
+# It reads what rustdoc writes as JSON: `cotl run tasks.cotl names` makes that and runs this.
+# `cotl_core::tools` is not promised and is left out, and no promised name may show one of it.
+
+let crates = ["cotl_core", "cotl_rules", "cotl_std"]
+
+# Holds the names against the lists, and fails where they differ.
+action check(folder) {
+  let differ = 0
+  for crate in crates {
+    let now = names_of(folder, crate)
+    _of_tools folder now=now as shown
+    if shown != [] {
+      for line in shown { out.print line }
+      script.fail f"{crate}: {len(shown)} lines above show a type of `cotl_core::tools`, which is not promised"
+    }
+    let kept = lines(trim(file.read(list_of(crate))))
+    let gone = [line for line in kept where line not in now]
+    let new = [line for line in now where line not in kept]
+    for line in gone { out.print f"- {line}" }
+    for line in new { out.print f"+ {line}" }
+    set differ += len(gone) + len(new)
+  }
+  if differ != 0 {
+    script.fail f"{differ} lines differ from tools/names/: `cotl run tasks.cotl names --keep` writes them. While the version begins with 0.1, a name is added and none is taken away or changed"
+  }
+  out.print "ok: the public names are those of tools/names/"
+}
+
+# Writes the lists anew.
+action keep(folder) {
+  for crate in crates {
+    let now = names_of(folder, crate)
+    file.write list_of(crate) text=join(now, "\n") + "\n"
+    out.print f"{crate}: {len(now)} names"
+  }
+}
+
+fn list_of(crate) = path.join([script.dir, "names", f"{crate}.txt"])
+
+# The lines of a crate, in order: a type, a field, a variant, a function, a trait that a type has.
+fn names_of(folder, crate) {
+  let read = json.parse(file.read(path.join(folder, f"{crate}.json")))
+  let files = unique([of.span.filename for of in values(read.index) where of.span != none and not of.span.filename starts "/"])
+  let texts = {}
+  for name in files { set texts[name] = split(file.read(path.join([script.dir, "..", name])), "\n") }
+  let said = {index: read.index, texts: texts}
+  let root = read.index[text(read.root)]
+  return unique(sort(flat([lines_of(said, id, crate) for id in root.inner.module.items])))
+}
+
+# The lines of one item under the path that a host writes.
+fn lines_of(said, id, under) {
+  let of = said.index[text(id)]
+  if of == none { return [] }
+  let what = keys(of.inner)[0]
+  let inner = of.inner[what]
+  if what == "use" { return if inner.id == none then [] else lines_as(said, inner.id, under, inner.name) }
+  return lines_as(said, id, under, of.name)
+}
+
+fn lines_as(said, id, under, name) {
+  let of = said.index[text(id)]
+  let what = keys(of.inner)[0]
+  let inner = of.inner[what]
+  let at = f"{under}::{name}"
+  if at == "cotl_core::tools" { return [] }
+  let grows = if "non_exhaustive" in of.attrs then ", may grow" else ""
+  if what == "module" { return [f"{at}: module"] + flat([lines_of(said, one, at) for one in inner.items]) }
+  if what == "trait" { return [f"{at}: trait"] + [f"{at}: {written(said, one)}" for one in inner.items] }
+  let head = f"{at}: {what}{grows}"
+  if what == "struct" {
+    # The fields of a struct with names. One without shows them where it is declared.
+    let fields = [one for one in inner.kind.plain.fields ?? [] where one != none]
+    let open = if [one for one in inner.kind.tuple ?? [] where one != none] == [] then [head] else [f"{at}: {written(said, id)}{grows}"]
+    return open + [f"{at}: {written(said, one)}" for one in fields] + of_impls(said, inner.impls, at, name)
+  }
+  if what == "enum" {
+    return [head] + [f"{at}: {written(said, one)}" for one in inner.variants] + of_impls(said, inner.impls, at, name)
+  }
+  return [f"{under}: {written(said, id)}"]
+}
+
+# The functions of a type and the traits that it has: those that its file writes out, and on
+# one line those that are derived and whether it goes to another thread.
+fn of_impls(said, impls, at, name) {
+  let all = []
+  let derived = []
+  for id in impls {
+    let of = said.index[text(id)]
+    let has = of.inner.impl ?? none
+    if has != none and has.blanket_impl == none and not has.is_negative {
+      if has.trait == none {
+        set all += [f"{at}: {written(said, one)}" for one in has.items]
+      } else {
+        let trait = split(has.trait.path, "::")[-1]
+        let head = if has.is_synthetic then "" else written(said, id)
+        if head starts "impl" {
+          set all += [f"{at}: {head}"]
+        } else if not has.is_synthetic and trait != "StructuralPartialEq" or trait in ["Send", "Sync"] {
+          set derived += [trait]
+        }
+      }
+    }
+  }
+  return if derived == [] then all else all + [f"{at}: is {join(sort(derived), ", ")}"]
+}
+
+# An item as its file writes it, without its comments and its body, on one line.
+fn written(said, id) {
+  let of = said.index[text(id)]
+  if of.span == none { return of.name }
+  let from = of.span.begin
+  let to = of.span.end
+  let all = slice(said.texts[of.span.filename], from[0] - 1, to[0])
+  let first = [slice(all[0], from[1] - 1)] + slice(all, 1)
+  let code = [trim(line) for line in first where not (trim(line) starts "//" or trim(line) starts "#[")]
+  return plain(join(code, " "), has_body="variant" not in keys(of.inner))
+}
+
+fn plain(code, has_body = true) {
+  let head = if has_body then split(code, " {", 2)[0] else code
+  let one = join(split(head), " ")
+  let close = replace(replace(replace(one, "( ", "("), ", )", ")"), ", }", " }")
+  return strip_suffix(strip_suffix(strip_prefix(close, "pub "), ";"), ",")
+}
+
+example plain("pub fn new( host: Host, zone: Zone, ) -> Self { Self }") gives "fn new(host: Host, zone: Zone) -> Self"
+example plain("Limit { most: u64 },", has_body=false) gives "Limit { most: u64 }"
+example plain("pub const LANGUAGE: u32 = 0;") gives "const LANGUAGE: u32 = 0"
+
+# The types that a line shows, without what it names itself: `Item` in an `Iterator<Item = T>`
+# is no type, and nor is the name of a variant.
+fn types_in(line) {
+  let said = split(replace(split(line, ": ", 2)[1], "Item = ", ""), " ", 2)
+  return [w.text for w in re.all(said[1] ?? "", re"\b[A-Z]\w+")]
+}
+
+example types_in("a::B: fn c(&self) -> impl Iterator<Item = Kind>") gives ["Iterator", "Kind"]
+example types_in("a::B: Param { of: Text }") gives ["Text"]
+
+# The lines that show a type of the module of the tools.
+action _of_tools(folder, now: list) {
+  let read = json.parse(file.read(path.join(folder, "cotl_core.json")))
+  let root = read.index[text(read.root)].inner.module.items
+  let tools = [of for of in [read.index[text(id)] for id in root] where of.name == "tools"][0]
+  let used = [read.index[text(id)].inner.use.name ?? none for id in tools.inner.module.items]
+  let types = [name for name in used where name != none and name matches re"^[A-Z][a-z]"]
+  return [line for line in now where [w for w in types_in(line) where w in types] != []]
+}

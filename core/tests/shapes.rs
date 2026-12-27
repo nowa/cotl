@@ -162,7 +162,7 @@ fn a_shape_is_a_value_that_says_what_it_is() {
     let effects = loaded.effects(&host).expect("a list");
     let written = |shape: &Shape| {
         let mut out = String::new();
-        cotl_core::ops::write(&shape.as_value(), &mut out);
+        cotl_core::tools::ops::write(&shape.as_value(), &mut out);
         out
     };
     let shapes = &effects[0].shapes;
@@ -218,7 +218,7 @@ fn fits(shape: &Shape, value: &Value) -> bool {
         (Shape::Written(known), value) => {
             let text = |value: &Value| {
                 let mut out = String::new();
-                cotl_core::ops::write(value, &mut out);
+                cotl_core::tools::ops::write(value, &mut out);
                 out
             };
             text(known) == text(value)
@@ -465,7 +465,7 @@ fn what_is_said_of_an_argument_holds_in_every_run() {
                     let mut said = String::new();
                     shape.write(&mut said);
                     let mut asked = String::new();
-                    cotl_core::ops::write(value, &mut asked);
+                    cotl_core::tools::ops::write(value, &mut asked);
                     assert!(
                         fits(shape, value),
                         "{number}: line {}: {said} and {asked}\n{source}",

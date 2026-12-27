@@ -1052,15 +1052,9 @@ mod tests {
         use crate::rules::NoFiles;
         use cotl_core::{Duration, Time};
         let host = crate::host_of_rules(None, None, false).expect("the host");
-        let setup = cotl_rules::Setup {
-            host,
-            zone: std::rc::Rc::new(crate::script::Shows::System),
-            look_every: None,
-            files: &mut NoFiles,
-            states: &mut |_| Ok(None),
-            stop: None,
-            worked_out: false,
-        };
+        let zone = std::rc::Rc::new(crate::script::Shows::System);
+        let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(None));
+        let setup = cotl_rules::Setup::new(host, zone, files, states);
         let file = cotl_rules::Source {
             name: "/a.cotl",
             text: "on clock.at \"08:30\" {\n  stop\n}\n",

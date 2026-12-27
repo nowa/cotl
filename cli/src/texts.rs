@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use cotl_core::{Files, SourcePlace, UseError, Used, sha256};
+use cotl_core::tools::sha256;
+use cotl_core::{Files, SourcePlace, UseError, Used};
 use cotl_run::{Disk, NotRead, path_from};
 
 use crate::text_as_json;

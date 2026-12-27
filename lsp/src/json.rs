@@ -5,22 +5,20 @@ use cotl_core::{Ahead, Limits, Record, Text, Truth, Value};
 
 /// What a message may hold: more than a body that is read can hold, and more than the
 /// tokens of the largest document are.
-const LIMITS: Limits = Limits {
-    text: 256 << 20,
-    file: 256 << 20,
-    list: 16 << 20,
-    depth: 64,
-    kept: 0,
-};
+fn limits() -> Limits {
+    let mut limits = Limits::default();
+    (limits.text, limits.list) = (256 << 20, 16 << 20);
+    limits
+}
 
 /// The value of a text of JSON, or nothing where the text is none.
 pub(crate) fn read(body: &str) -> Option<Value> {
-    Value::from_json(body, LIMITS).ok()
+    Value::from_json(body, limits()).ok()
 }
 
 /// A value as a text of JSON, or nothing where it is more than a message may hold.
 pub(crate) fn written(value: Value) -> Option<String> {
-    value.to_json(&Ahead(0), LIMITS).ok()
+    value.to_json(&Ahead(0), limits()).ok()
 }
 
 /// An object with these fields, in their order.

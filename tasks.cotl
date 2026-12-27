@@ -5,6 +5,7 @@
 let repo_scripts = [
   "tasks.cotl",
   "tools/verify.cotl",
+  "tools/names.cotl",
   "editors/queries.cotl",
   "editors/zed/dev.cotl",
   "bench/bench.cotl",
@@ -46,6 +47,17 @@ action fmt() {
   _cotl ["fmt"] + repo_scripts
 }
 
+# Holds the public names of the crates against tools/names/, or writes them with `--keep`.
+action names(keep: bool = false) {
+  let folder = path.join([script.dir, "target", "names"])
+  # rustdoc writes JSON with the switch for what is not stable, on the pinned compiler too.
+  for crate in ["cotl-core", "cotl-rules", "cotl-std"] {
+    _cargo ["rustdoc", "--quiet", "-p", crate, "--lib", "--target-dir", folder, "--", "-Z", "unstable-options", "--output-format", "json"]
+      set_env={RUSTC_BOOTSTRAP: "1"}
+  }
+  _cotl ["run", "tools/names.cotl", if keep then "keep" else "check", path.join(folder, "doc")]
+}
+
 # Compiles cotl-wasm (cotl-core + cotl-lsp) and stages it in site/static/wasm/.
 action wasm(target = "wasm32-unknown-unknown") {
   # The file names no folder of the one who builds it, and is the same on each machine.
@@ -74,6 +86,7 @@ action serve() {
 action verify() {
   lint
   test
+  names
   wasm
   site
   _cotl ["run", "tools/verify.cotl"]
@@ -96,9 +109,9 @@ action clean() {
   file.remove path.join([script.dir, "site", "public"]) recursive=true
 }
 
-action _cargo(words: list) {
+action _cargo(words: list, set_env: record = {}) {
   proc.run cargo_prefix(env("CARGO"), env("RUST"), proc.which("rustup") != none) + words
-    folder=script.dir
+    folder=script.dir env=set_env
 }
 
 action _cotl(words: list) {

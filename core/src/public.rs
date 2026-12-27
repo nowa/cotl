@@ -45,6 +45,7 @@ impl PublicKind {
 
 /// A parameter of a public action or function.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PublicParam {
     /// Its name.
     pub name: String,
@@ -58,6 +59,7 @@ pub struct PublicParam {
 
 /// A public name of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PublicName {
     /// What it is.
     pub kind: PublicKind,

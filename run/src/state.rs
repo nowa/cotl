@@ -161,7 +161,7 @@ impl State {
     /// The file for what is kept of a file of cotl, by the name under which that is
     /// loaded.
     fn path(&self, known: &str) -> PathBuf {
-        let hash: String = cotl_core::sha256(known.as_bytes());
+        let hash: String = cotl_core::tools::sha256(known.as_bytes());
         self.folder.join(format!("{hash}.state"))
     }
 
@@ -364,15 +364,9 @@ mod tests {
             passed: Duration(seconds * 1_000_000),
             wall: Time::at(seconds * 1_000_000).expect("a time"),
         };
-        let setup = Setup {
-            host,
-            zone: std::rc::Rc::new(crate::script::Shows::System),
-            look_every: None,
-            files: &mut NoFiles,
-            states: &mut |_| Ok(before.clone()),
-            stop: None,
-            worked_out: false,
-        };
+        let zone = std::rc::Rc::new(crate::script::Shows::System);
+        let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(before.clone()));
+        let setup = Setup::new(host, zone, files, states);
         let file = Source {
             name: "/a.cotl",
             text,
@@ -382,13 +376,7 @@ mod tests {
         let mut now = 0;
         for _ in 0..times {
             now += 1;
-            let beat = Occurrence {
-                name: "beat".to_owned(),
-                fields: Record::default(),
-                awaited: false,
-                id: Value::None,
-                rules: None,
-            };
+            let beat = Occurrence::new("beat", Record::default());
             rules.event(beat, at(now)).expect("an event");
             while let Some(output) = rules.next_output(&mut Nothing) {
                 if let Output::Keep { state, .. } = output {
@@ -502,9 +490,10 @@ mod tests {
         let one = given(COUNTS, None, 1, false);
         // A folder stands where the file would be written first.
         let known = "/a.cotl";
-        let beside = scratch
-            .0
-            .join(format!("{}.state.new", cotl_core::sha256(known.as_bytes())));
+        let beside = scratch.0.join(format!(
+            "{}.state.new",
+            cotl_core::tools::sha256(known.as_bytes())
+        ));
         fs::create_dir(&beside).expect("made");
         state.gives(known, one.clone());
         assert!(state.write().is_err());
@@ -521,9 +510,10 @@ mod tests {
         fs::create_dir_all(&scratch.0).expect("made");
         fs::write(scratch.0.join(MARK), "cotl state 0\n").expect("written");
         let known = "/a.cotl";
-        let path = scratch
-            .0
-            .join(format!("{}.state", cotl_core::sha256(known.as_bytes())));
+        let path = scratch.0.join(format!(
+            "{}.state",
+            cotl_core::tools::sha256(known.as_bytes())
+        ));
         let mut kept = Record::default();
         kept.set("count".into(), Value::Int(41));
         let mut record = Record::default();

@@ -3,9 +3,10 @@
 
 use std::error::Error;
 
+use cotl_core::tools::Pattern;
 use cotl_core::{
-    Failure, FailureCode, Files, Host, LayoutError, Pattern, Place, Record, UseError, Used,
-    ValueError, laid_out, load, read_text, read_value,
+    Failure, FailureCode, Files, Host, LayoutError, Place, Record, UseError, Used, ValueError,
+    laid_out, load, read_text, read_value,
 };
 
 /// A place of level 3 with no pack.
@@ -128,7 +129,7 @@ fn a_text_that_gives_no_value_says_whether_it_was_read() {
     ] {
         let two = read_value(&format!("1\n{behind}")).expect_err(behind);
         assert_eq!(two.to_string(), "this is more than one value", "{behind}");
-        assert!(cotl_core::written_value(&format!("1\n{behind}")).is_none());
+        assert!(cotl_core::tools::written_value(&format!("1\n{behind}")).is_none());
     }
     for alone in ["1", "1 # one", "1\n# one\n", "\n  1"] {
         let one = read_value(alone).expect(alone);

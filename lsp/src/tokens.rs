@@ -1,6 +1,6 @@
 //! Semantic tokens: the marks of a document as the numbers of the protocol.
 
-use cotl_core::{Mark, What};
+use cotl_core::tools::{Mark, What};
 
 use crate::lines::Walk;
 
