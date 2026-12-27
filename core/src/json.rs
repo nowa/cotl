@@ -6,10 +6,11 @@
 
 use crate::pack::Limits;
 use crate::tables::HashSet;
-use crate::value::{Record, Text, Value};
+use crate::value::{Names, Record, Text, Value};
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 /// How many members an object has before their names are also kept in a table: fewer
 /// are found sooner by going through them.
@@ -185,7 +186,8 @@ trait Make {
     ) -> Result<(), Cow<'n, str>>;
     /// The value of the name that was given last.
     fn member(&mut self, members: &mut Self::Members, value: Self::Made);
-    fn object(&mut self, members: Self::Members) -> Self::Made;
+    /// An object that stands so deep.
+    fn object(&mut self, members: Self::Members, depth: u32) -> Self::Made;
 }
 
 /// What holds nothing else and is no string.
@@ -262,7 +264,7 @@ impl Make for Tree {
         }
     }
 
-    fn object(&mut self, members: Branches) -> Json {
+    fn object(&mut self, members: Branches, _: u32) -> Json {
         Json::Object(members.fields)
     }
 }
@@ -274,14 +276,21 @@ struct Straight {
     units: u64,
     /// Whether every text, list and record so far is within the limits.
     fits: bool,
-    /// The names of the last objects, for each depth and each place in the object. The
-    /// objects of a list have the same names in the same order as a rule, and one text of
-    /// a name is held by all of them.
-    names: Vec<Vec<Text>>,
+    /// The names of the last object, for each depth. The objects of a list have the same
+    /// names in the same order as a rule, and hold them together then.
+    names: Vec<Rc<Names>>,
 }
 
-/// How many names of an object are kept for the next.
-const NAMES: usize = 64;
+/// The members of an object, whose names are those of the object before at first.
+#[derive(Default)]
+struct Members {
+    /// The names of the object before, and how many of them this one has so far.
+    last: Rc<Names>,
+    same: usize,
+    /// The names of this object, once one of them is another.
+    own: Option<Names>,
+    values: Vec<Value>,
+}
 
 impl Straight {
     fn count_text(&mut self, bytes: usize) {
@@ -294,34 +303,19 @@ impl Straight {
         self.fits &= elements as u64 <= self.limits.list;
     }
 
-    /// The text of a name: the one that the object before had at the same place, where that
-    /// is the same name.
-    fn shared(&mut self, name: Cow<'_, str>, depth: u32, at: usize) -> Text {
+    /// The names of the last object that stood so deep.
+    fn last(&mut self, depth: u32) -> &mut Rc<Names> {
         let depth = depth as usize;
         if self.names.len() <= depth {
-            self.names.resize_with(depth + 1, Vec::new);
+            self.names.resize_with(depth + 1, Rc::default);
         }
-        let last = &mut self.names[depth];
-        match last.get_mut(at) {
-            Some(last) if last.as_str() == name => last.clone(),
-            Some(last) => {
-                *last = Text::new(name);
-                last.clone()
-            }
-            None => {
-                let name = Text::new(name);
-                if at < NAMES {
-                    last.push(name.clone());
-                }
-                name
-            }
-        }
+        &mut self.names[depth]
     }
 }
 
 impl Make for Straight {
     type Made = Value;
-    type Members = Record;
+    type Members = Members;
 
     fn plain(&mut self, plain: Plain) -> Value {
         match plain {
@@ -348,28 +342,50 @@ impl Make for Straight {
 
     fn name<'n>(
         &mut self,
-        members: &mut Record,
+        members: &mut Members,
         name: Cow<'n, str>,
         depth: u32,
     ) -> Result<(), Cow<'n, str>> {
-        if members.get_str(&name).is_some() {
+        if members.values.is_empty() {
+            members.last = self.last(depth).clone();
+            members.values.reserve(members.last.as_slice().len());
+        }
+        if members.own.is_none() {
+            let last = members.last.as_slice().get(members.same);
+            if last.is_some_and(|last| last.as_str() == name) {
+                self.count_text(name.len());
+                members.same += 1;
+                return Ok(());
+            }
+        }
+        let own = members
+            .own
+            .get_or_insert_with(|| members.last.first(members.same));
+        if own.place_of(&name).is_some() {
             return Err(name);
         }
         self.count_text(name.len());
-        let name = self.shared(name, depth, members.len());
-        members.add(name, Value::None);
+        own.add(Text::new(name));
         Ok(())
     }
 
-    fn member(&mut self, members: &mut Record, value: Value) {
-        if let Some(last) = members.len().checked_sub(1) {
-            *members.value_mut(last) = value;
-        }
+    fn member(&mut self, members: &mut Members, value: Value) {
+        members.values.push(value);
     }
 
-    fn object(&mut self, members: Record) -> Value {
-        self.count_list(members.len());
-        Value::Record(members)
+    fn object(&mut self, members: Members, depth: u32) -> Value {
+        self.count_list(members.values.len());
+        let names = match members.own {
+            _ if members.values.is_empty() => return Value::Record(Record::default()),
+            None if members.same == members.last.as_slice().len() => members.last,
+            own => {
+                let own = own.unwrap_or_else(|| members.last.first(members.same));
+                let own = Rc::new(own);
+                *self.last(depth) = own.clone();
+                own
+            }
+        };
+        Value::Record(Record::of_names(names, members.values))
     }
 }
 
@@ -506,7 +522,7 @@ impl<'a, M: Make> Reader<'a, M> {
         self.space();
         if self.peek() == b'}' {
             self.at += 1;
-            return Ok(self.make.object(members));
+            return Ok(self.make.object(members, self.depth));
         }
         loop {
             self.space();
@@ -532,7 +548,7 @@ impl<'a, M: Make> Reader<'a, M> {
                 b',' => self.at += 1,
                 b'}' => {
                     self.at += 1;
-                    return Ok(self.make.object(members));
+                    return Ok(self.make.object(members, self.depth));
                 }
                 _ => return self.fail("`,` or `}` was expected"),
             }

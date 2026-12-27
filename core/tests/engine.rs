@@ -618,3 +618,83 @@ let none_such = no_field({name: "x"}) ?? "no such field"
     assert_eq!(all[3], format!("{:?}", Value::text("no such place")));
     assert_eq!(all[4], format!("{:?}", Value::text("no such field")));
 }
+
+#[test]
+fn a_field_that_lies_elsewhere_than_in_the_record_before() {
+    let source = r#"
+let mixed = [{a: 1, b: 2}, {b: 3, a: 4}, {c: 0, b: 5, a: 6}, {a: 7}, {b: 9, a: 8}]
+let many = [{a: x, b: x * 2} for x in range(0, 5)]
+let read = json.parse("[{\"a\": 1, \"b\": 2}, {\"a\": 3, \"b\": 4}, {\"b\": 5, \"a\": 6}]")
+fn sum(xs) = [x.a for x in xs]
+let of_mixed = sum(mixed) + sum(many) + sum(read)
+let or_none = [x.b ?? none for x in mixed]
+let same = count x in read where x.b == 4
+let by_name = [x["a"] for x in mixed]
+let missing = [x.b for x in mixed]
+"#;
+    let names = ["of_mixed", "or_none", "same", "by_name", "missing"];
+    let shown = at_every_limit(source, &names, None);
+    assert_eq!(shown[0], shown_list("1 4 6 7 8 0 1 2 3 4 1 3 6"));
+    assert_eq!(shown[1], shown_list("2 3 5 none 9"));
+    assert_eq!(shown[2], "Int(1)");
+    assert_eq!(shown[3], shown_list("1 4 6 7 8"));
+    assert!(shown[4].starts_with("NotThere: "), "{}", shown[4]);
+}
+
+/// A list of whole numbers and of `none` as [`shown`] writes it.
+fn shown_list(numbers: &str) -> String {
+    let values = numbers.split(' ').map(|number| match number {
+        "none" => Value::None,
+        number => Value::Int(number.parse().expect("a number")),
+    });
+    format!("{:?}", Value::list(values.collect()))
+}
+
+#[test]
+fn a_record_whose_values_are_made_before_it() {
+    let source = r#"
+fn turned() {
+  let r = {a: 1, b: 2}
+  set r = {a: r.b, b: r.a, c: {a: r.a}}
+  return [r.a, r.b, r.c.a]
+}
+fn grown() {
+  let all = [{a: x, b: 0} for x in range(0, 3)]
+  set all[1].c = 5
+  set all[2].b = 6
+  return [len(all[0]), len(all[1]), len(all[2]), all[1].c, all[2].b, all[0].b]
+}
+fn fails(x) = {a: 1, b: x.no, c: 2}
+let one = turned()
+let two = grown()
+let three = fails({a: 1})
+let four = fails({no: 1}).b
+"#;
+    let shown = at_every_limit(source, &["one", "two", "three", "four"], None);
+    assert_eq!(shown[0], shown_list("2 1 1"));
+    assert_eq!(shown[1], shown_list("2 3 2 5 6 0"));
+    assert!(shown[2].starts_with("NotThere: "), "{}", shown[2]);
+    assert_eq!(shown[3], "Int(1)");
+}
+
+#[test]
+fn whole_numbers_durations_and_times_are_sorted_with_what_is_equal_in_its_order() {
+    let source = r#"
+let rows = [{n: 3, t: "a"}, {n: 1, t: "b"}, {n: 3, t: "c"}, {n: -2, t: "d"}, {n: 1, t: "e"}]
+let up = join([x.t for x in sort(rows, by="n")], "")
+let down = join([x.t for x in sort(rows, by="n", down=true)], "")
+let waits = [text(d) for d in sort([2m, 90s, 1h, 90s])]
+let mixed = [text(n) for n in sort([2, 1.5, 3, 2.0, -1])]
+"#;
+    let shown = at_every_limit(source, &["up", "down", "waits", "mixed"], None);
+    let texts = |texts: &[&str]| {
+        format!(
+            "{:?}",
+            Value::list(texts.iter().map(|text| Value::text(*text)).collect())
+        )
+    };
+    assert_eq!(shown[0], format!("{:?}", Value::text("dbeac")));
+    assert_eq!(shown[1], format!("{:?}", Value::text("acbed")));
+    assert_eq!(shown[2], texts(&["90s", "90s", "2m", "1h"]));
+    assert_eq!(shown[3], texts(&["-1", "1.5", "2", "2.0", "3"]));
+}

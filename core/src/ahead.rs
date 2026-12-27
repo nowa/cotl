@@ -1441,7 +1441,7 @@ impl<'h> Look<'_, 'h, '_> {
 
     fn call(&mut self, call: &Call) {
         match &call.action {
-            Callee::OfPack { action, args } => {
+            Callee::OfPack { action, args, .. } => {
                 let Some(action) = self.ahead.actions[*action as usize] else {
                     return;
                 };

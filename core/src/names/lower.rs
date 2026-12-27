@@ -6,6 +6,7 @@
 
 use crate::tables::HashMap;
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use super::arguments::Slot;
 use super::{Called, Finder, Local, Lookup, Used};
@@ -25,7 +26,7 @@ use crate::tree::{
     self, Argument, Compare, File, FunctionBody, ItemKind, Key, ModifierKind, Name, Place,
     StepKind, TextPart, Then, ValueKind,
 };
-use crate::value::{Text, Value};
+use crate::value::{Names, Text, Value};
 
 /// Makes the form of a file whose names were found, with no error. `own` is its
 /// number among the files that are loaded together: those that it uses have theirs.
@@ -49,6 +50,7 @@ pub(crate) fn lower<'a>(
         action_at: HashMap::default(),
         fact_at: HashMap::default(),
         pack_action_at: HashMap::default(),
+        pack_names: Vec::new(),
         pattern_at: HashMap::default(),
         failed: Vec::new(),
     };
@@ -238,6 +240,9 @@ struct Lower<'a> {
     action_at: HashMap<&'a str, u32>,
     fact_at: HashMap<String, u32>,
     pack_action_at: HashMap<String, u32>,
+    /// For each action of a pack that the file uses, the names of the arguments of its
+    /// last use. Most uses of an action give it the same ones, and hold them together.
+    pack_names: Vec<Rc<Names>>,
     /// The patterns that have a name, by their texts: each is made once.
     pattern_at: HashMap<&'a str, u32>,
     /// The slots of `failed` in the blocks after `else` that are open, the innermost
@@ -997,10 +1002,20 @@ impl<'a> Lower<'a> {
                     params: action.params.clone(),
                 });
                 self.pack_action_at.insert(text, at);
+                self.pack_names.push(Rc::default());
                 at
             }
         };
-        Ok(Callee::OfPack { action: at, args })
+        let written = || args.iter().map(|(name, _)| name);
+        let names = &mut self.pack_names[at as usize];
+        if !written().eq(names.as_slice()) {
+            *names = Names::of(written().cloned());
+        }
+        Ok(Callee::OfPack {
+            action: at,
+            names: names.clone(),
+            args,
+        })
     }
 
     fn fact(&mut self, name: &str) -> u32 {

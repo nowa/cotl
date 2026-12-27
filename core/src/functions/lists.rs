@@ -6,7 +6,7 @@
 //! for each element, which is computed before this is used. So nothing here calls back
 //! into what runs a file.
 
-use crate::tables::HashMap;
+use crate::tables::Hashed;
 use std::cmp::Ordering;
 
 use super::given::{Given, push};
@@ -14,7 +14,7 @@ use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::pack::Limits;
 use crate::time::Zone;
-use crate::value::{List, Record, Text, Value};
+use crate::value::{FieldAt, List, Names, Record, Text, Value};
 
 /// The keys that `by` gives for the elements of a list: `None` where there is no `by`,
 /// so that each element is its own key.
@@ -50,13 +50,23 @@ impl<'a> Keys<'a> {
         match given.value(by) {
             Value::None => Ok(Self::Own),
             Value::Text(field) => {
-                let names: Vec<Text> = field.as_str().split('.').map(Text::new).collect();
+                // Each name, with where the elements before had it.
+                let names: Vec<(Text, FieldAt)> = (field.as_str().split('.'))
+                    .map(|name| (Text::new(name), FieldAt::default()))
+                    .collect();
                 let mut keys = Vec::with_capacity(list.len());
                 for element in list {
                     work.count(1)?;
                     let mut key = element.clone();
-                    for name in &names {
-                        key = ops::index(&key, &Value::Text(name.clone()), zone, work)?;
+                    for (name, last) in &names {
+                        let found = match &key {
+                            Value::Record(record) => record.get_at(name, last).cloned(),
+                            _ => None,
+                        };
+                        key = match found {
+                            Some(value) => value,
+                            None => ops::index(&key, &Value::Text(name.clone()), zone, work)?,
+                        };
                     }
                     keys.push(key);
                 }
@@ -188,17 +198,31 @@ pub(super) fn sort(
     // A sort compares each element about as many times as its count has binary digits.
     let times = u64::from(usize::BITS - list.len().saturating_sub(1).leading_zeros()).max(1);
     all_ordered(given, keys, times, work)?;
-    let mut places: Vec<usize> = (0..list.len()).collect();
-    places.sort_by(|a, b| {
-        let order = before(&keys[*a], &keys[*b]);
-        if down { order.reverse() } else { order }
-    });
-    Ok(Value::list(
-        places
-            .into_iter()
-            .map(|at| list.as_slice()[at].clone())
-            .collect(),
-    ))
+    let in_order = |order: Ordering| if down { order.reverse() } else { order };
+    let elements = list.as_slice();
+    // Whole numbers, durations and times are sorted by the numbers that they are. All keys
+    // are of one kind here, or of the two kinds of number.
+    let whole = |key: &Value| match key {
+        Value::Int(number) => Some(*number),
+        Value::Duration(length) => Some(length.0),
+        Value::Time(moment) => Some(moment.0),
+        _ => None,
+    };
+    let with_number = keys.iter().zip(elements);
+    let with_number = with_number.map(|(key, element)| Some((whole(key)?, element)));
+    let sorted = if let Some(mut all) = with_number.collect::<Option<Vec<_>>>() {
+        all.sort_by(|(a, _), (b, _)| in_order(a.cmp(b)));
+        all.into_iter()
+            .map(|(_, element)| element.clone())
+            .collect()
+    } else {
+        let mut all: Vec<_> = keys.iter().zip(elements).collect();
+        all.sort_by(|(a, _), (b, _)| in_order(before(a, b)));
+        all.into_iter()
+            .map(|(_, element)| element.clone())
+            .collect()
+    };
+    Ok(Value::list(sorted))
 }
 
 pub(super) fn reverse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
@@ -210,8 +234,10 @@ pub(super) fn reverse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
 /// The values that were seen, each once, found by its hash.
 #[derive(Default)]
 struct Seen {
-    /// For each hash, the places of the values that have it.
-    places: HashMap<u64, Vec<usize>>,
+    /// For each hash, the place of the first value that has it.
+    first: Hashed<usize>,
+    /// For each value, the place of the next one that has its hash.
+    next: Vec<Option<usize>>,
 }
 
 impl Seen {
@@ -221,15 +247,23 @@ impl Seen {
     /// are not equal are met about never.
     fn place(&mut self, key: &Value, all: &[&Value], work: &mut Work) -> Fallible<(usize, bool)> {
         let hash = key.hash_deep(work)?;
-        let same = self.places.entry(hash).or_default();
-        let mut free = Work::new(None, Limits::default());
-        for at in same.iter() {
-            if ops::equal(key, all[*at], &mut free)? {
-                return Ok((*at, false));
+        let new = all.len();
+        let mut at = *self.first.entry(hash).or_insert(new);
+        if at != new {
+            let mut free = Work::new(None, Limits::default());
+            loop {
+                if ops::equal(key, all[at], &mut free)? {
+                    return Ok((at, false));
+                }
+                match self.next[at] {
+                    Some(next) => at = next,
+                    None => break,
+                }
             }
+            self.next[at] = Some(new);
         }
-        same.push(all.len());
-        Ok((all.len(), true))
+        self.next.push(None);
+        Ok((new, true))
     }
 }
 
@@ -261,12 +295,10 @@ pub(super) fn entries(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
     let record = given.record(0)?;
     work.make_list(record.len())?;
     work.count(record.len() as u64)?;
-    let (key_name, value_name) = (Text::new("key"), Text::new("value"));
+    let names = Names::of(["key", "value"].map(Text::from));
     let entries = record.iter().map(|(name, value)| {
-        let mut entry = Record::default();
-        entry.set(key_name.clone(), Value::Text(name.clone()));
-        entry.set(value_name.clone(), value.clone());
-        Value::Record(entry)
+        let values = vec![Value::Text(name.clone()), value.clone()];
+        Value::Record(Record::of_names(names.clone(), values))
     });
     Ok(Value::list(entries.collect()))
 }
@@ -295,12 +327,10 @@ pub(super) fn group(
         }
         groups[at].push(element.clone());
     }
-    let (key_name, items_name) = (Text::new("key"), Text::new("items"));
+    let names = Names::of(["key", "items"].map(Text::from));
     let groups = firsts.into_iter().zip(groups).map(|(key, items)| {
-        let mut group = Record::default();
-        group.set(key_name.clone(), key.clone());
-        group.set(items_name.clone(), Value::list(items));
-        Value::Record(group)
+        let values = vec![key.clone(), Value::list(items)];
+        Value::Record(Record::of_names(names.clone(), values))
     });
     Ok(Value::list(groups.collect()))
 }

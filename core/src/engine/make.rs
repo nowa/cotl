@@ -23,7 +23,7 @@ use crate::flow;
 use crate::form::{At, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
 use crate::kinds::Known;
 use crate::tree::{Operator, Quantity};
-use crate::value::Value;
+use crate::value::{FieldAt, Record, Value};
 
 /// The number of an instruction that is not written yet.
 type Label = u32;
@@ -165,6 +165,19 @@ struct Maker<'a> {
     /// The instructions whose part `d` is a label.
     jumps: Vec<usize>,
     loops: Vec<Loop>,
+}
+
+/// A record with the names of the fields, where each of them is written and stands once.
+/// What the record holds under them is of no use.
+fn with_names_of(fields: &[(FieldKey, At)]) -> Option<Record> {
+    let mut names = Record::default();
+    for (key, _) in fields {
+        let FieldKey::Name(name) = key else {
+            return None;
+        };
+        names.set(name.clone(), Value::None);
+    }
+    (!fields.is_empty() && names.len() == fields.len()).then(|| names.sharing())
 }
 
 /// Makes the rows of the files that were loaded together.
@@ -483,6 +496,13 @@ impl<'a> Maker<'a> {
             if val.temp && !(into_vals && val.at == a) {
                 ins.ends |= bits[at];
             }
+        }
+        if op == Op::Index
+            && ins.c & K != 0
+            && matches!(self.program.consts[(ins.c & !K) as usize], Value::Text(_))
+        {
+            self.program.fields.push(FieldAt::default());
+            ins.d = self.program.fields.len() as u32;
         }
         self.emit(ins);
     }
@@ -1366,20 +1386,31 @@ impl<'a> Maker<'a> {
                 let mut ins = Ins::new(Op::MakeList);
                 ins.d = fields.len() as u32;
                 self.emit(ins);
-                // The record is put together in a place that no name of the text has:
-                // the value of a field may read the name that the record is for.
-                let record = self.val_temp();
-                let mut ins = Ins::new(Op::RecordNew);
-                ins.a = record;
-                self.emit(ins);
-                for (key, value) in fields {
-                    self.field(record, key, *value);
+                if let Some(like) = with_names_of(fields) {
+                    // The values are made first, so a field may read the name that the
+                    // record is for.
+                    let values: Vec<At> = fields.iter().map(|(_, value)| *value).collect();
+                    let first = self.arguments(&values);
+                    let mut ins = Ins::new(Op::RecordLike);
+                    (ins.a, ins.b) = (v, self.constant(&Value::Record(like)).at);
+                    (ins.c, ins.d) = (first, values.len() as u32);
+                    self.emit(ins);
+                } else {
+                    // The record is put together in a place that no name of the text has:
+                    // the value of a field may read the name that the record is for.
+                    let record = self.val_temp();
+                    let mut ins = Ins::new(Op::RecordNew);
+                    ins.a = record;
+                    self.emit(ins);
+                    for (key, value) in fields {
+                        self.field(record, key, *value);
+                    }
+                    let record = Val {
+                        at: record,
+                        temp: true,
+                    };
+                    self.op(Op::Move, v, true, [Some(record), None, None], 0);
                 }
-                let record = Val {
-                    at: record,
-                    temp: true,
-                };
-                self.op(Op::Move, v, true, [Some(record), None, None], 0);
                 val(v, self)
             }
             Node::TextWith(parts) => {

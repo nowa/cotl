@@ -7,7 +7,7 @@
 
 use crate::form::{At, BlockAt};
 use crate::kinds::Known;
-use crate::value::Value;
+use crate::value::{FieldAt, Value};
 
 /// A part that names a value with this bit names a constant, and a place of the file
 /// of values without it.
@@ -93,7 +93,8 @@ pub(crate) enum Op {
     Rem,
     /// `v[a] = -v[b]`
     Neg,
-    /// `v[a] = v[b][v[c]]`
+    /// `v[a] = v[b][v[c]]`. Where `v[c]` is a written name, `d` is the number of the place
+    /// where the field was found last, counted from 1.
     Index,
     /// `v[a] = v[b][v[c]] ?? v[d]`, with no failure made.
     IndexOr,
@@ -130,6 +131,9 @@ pub(crate) enum Op {
     ListPush,
     /// `v[a]` is a record without fields.
     RecordNew,
+    /// `v[a]` is a record with the names of the record `v[b]`, a written one, and with `d`
+    /// values, which are the ones from `v[c]` on. Their places are left empty.
+    RecordLike,
     /// Fails where `v[b]`, a key in round brackets, is no text.
     KeyText,
     /// The record `v[a]` gets the field `v[b]` with the value `v[c]`.
@@ -448,6 +452,8 @@ pub(crate) struct Program {
     pub(crate) facts: Vec<Entry>,
     pub(crate) patterns: Vec<Entry>,
     pub(crate) stars: Vec<Entry>,
+    /// Where each use of a field by a written name found it last.
+    pub(crate) fields: Vec<FieldAt>,
     /// What is not built yet, by its name.
     pub(crate) unbuilt: Vec<&'static str>,
     /// How each function of the language is run, which is asked once.

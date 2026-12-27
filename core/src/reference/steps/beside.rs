@@ -381,9 +381,13 @@ impl Beside {
             .work
             .list_fits(number + 1)
             .and_then(|()| match &around.call.action {
-                Callee::OfPack { action, args } => {
+                Callee::OfPack {
+                    action,
+                    args,
+                    names,
+                } => {
                     let action = &around.form.pack_actions[*action as usize];
-                    cx.given_to_pack(action, args, around.slots)
+                    cx.given_to_pack(action, names, args, around.slots)
                         .map(Given::OfPack)
                 }
                 Callee::OfFile {

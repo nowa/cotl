@@ -422,7 +422,7 @@ impl Walk<'_, '_> {
                         self.value(form_at, wait, tried);
                     }
                     match &call.action {
-                        Callee::OfPack { action, args } => {
+                        Callee::OfPack { action, args, .. } => {
                             for (_, at) in args {
                                 self.value(form_at, *at, each);
                             }

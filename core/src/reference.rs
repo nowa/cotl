@@ -12,6 +12,8 @@
 
 pub(crate) mod steps;
 
+use std::rc::Rc;
+
 use crate::about::Spot;
 use crate::engine::{Engine, Files, Flow, Gave, Program};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
@@ -23,7 +25,7 @@ use crate::functions::{FUNCTIONS, patterns};
 use crate::ops::{self, Stars};
 use crate::time::Zone;
 use crate::tree::{Operator, Quantity};
-use crate::value::{List, Record, Text, Value};
+use crate::value::{List, Names, Record, Text, Value};
 
 /// What a host gives to a value that is computed: the facts of its place.
 ///
@@ -298,14 +300,14 @@ impl Reference<'_> {
             let about = Spot::Named(name).lacks_what_is_given();
             return Err(fits::bad_arguments(why).about(about));
         }
+        // A parameter holds its value to the end of the use, so what a run counts would
+        // be the same without this as long as no `set` may change a parameter.
+        args.hand_over();
         // What a host hands over is held to the sizes of values, and counts as what
         // made it.
         for (_, value) in args.iter() {
             value.count_made(self.work)?;
         }
-        // A parameter holds its value to the end of the use, so what a run counts would
-        // be the same without this as long as no `set` may change a parameter.
-        args.hand_over();
         let mut given = Vec::with_capacity(params.len());
         for param in params {
             let value = match (args.get(&param.name), &param.default) {
@@ -347,13 +349,15 @@ impl Reference<'_> {
     pub(crate) fn given_to_pack(
         &mut self,
         action: &PackAction,
+        names: &Rc<Names>,
         args: &[(Text, At)],
         slots: &mut [Value],
     ) -> Fallible<Record> {
-        let mut given = Record::default();
-        for (name, value) in args {
-            given.set(name.clone(), self.value(*value, slots)?);
+        let mut values = Vec::with_capacity(args.len());
+        for (_, value) in args {
+            values.push(self.value(*value, slots)?);
         }
+        let given = Record::of_names(names.clone(), values);
         match fits::refuses_fields(&action.params, &given, &Spot::Named(&action.name)) {
             Some(misfit) => Err(misfit.failure()),
             None => Ok(given),
@@ -542,8 +546,8 @@ impl Reference<'_> {
                 args.iter().for_each(Value::hand_over);
                 let given = self.facts.fact(&form.facts[*fact as usize], &args)?;
                 // A fact that is read counts as a function that made what it gives.
-                given.count_made(self.work)?;
                 given.hand_over();
+                given.count_made(self.work)?;
                 Ok(given)
             }
             Node::Not { value, times } => {
