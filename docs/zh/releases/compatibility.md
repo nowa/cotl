@@ -45,6 +45,6 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 
 ## 不在保证范围内的内容
 
-- **工具自身的 Rust 接口。** `cotl-run`、`cotl-lsp`、`cotl` 与模块 `cotl_core::tools` 在任何版本中都可能变化，crate 文档中没有列出的内容也是如此。如果用到它们，请在 manifest 中锁定确切的版本。
+- **工具自身的 Rust 接口。** `cotl-run`、`cotl-lsp`、`cotl`、模块 `cotl_core::tools` 以及 `cotl-core` 的 `checks` feature 在任何版本中都可能变化，crate 文档中没有列出的内容也是如此。如果用到它们，请在 manifest 中锁定确切的版本。
 - **提示信息的文字。** 程序应使用 `--json` 读取诊断的 `code`，不要依赖提示信息的文字。
 - **cotl 之外的程序的行为。** `proc.run` 启动的是机器上现有的程序。

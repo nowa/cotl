@@ -4,6 +4,7 @@
 use crate::tables::HashMap;
 
 use super::given::Given;
+use crate::CHECKS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::json::{Json, JsonError, read_value, write_text};
 use crate::ops;
@@ -27,7 +28,7 @@ pub(crate) fn read_json(text: &str, of: &str, work: &mut Work) -> Fallible<Value
     if let Some((value, units)) = read_value(text, work.limits()).map_err(no_json)?
         && work.has_room(units)
     {
-        if cfg!(debug_assertions) {
+        if CHECKS {
             same_by_tree(text, &value, units);
         }
         return work.count(units).map(|()| value);

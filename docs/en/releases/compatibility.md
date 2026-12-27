@@ -45,6 +45,6 @@ The repository holds this with programs. A host that is written for 0.1.0 and is
 
 ## What is not covered
 
-- **The Rust interface of the tools.** `cotl-run`, `cotl-lsp`, `cotl` and the module `cotl_core::tools` may change with any version, and so may what the documentation of a crate does not show. Name one version exactly in your manifest where you use them.
+- **The Rust interface of the tools.** `cotl-run`, `cotl-lsp`, `cotl`, the module `cotl_core::tools` and the feature `checks` of `cotl-core` may change with any version, and so may what the documentation of a crate does not show. Name one version exactly in your manifest where you use them.
 - **The text of messages.** A program should read the `code` of a finding with `--json`, and not its message.
 - **What a program outside cotl does.** `proc.run` starts it as it is on the machine.

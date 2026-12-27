@@ -14,7 +14,13 @@ categories = ["compilers", "parser-implementations"]
 # The tests of the modules read three files of cases, so these go with them.
 exclude = ["/tests/*", "!/tests/nums.jsonl", "!/tests/patterns.jsonl", "!/tests/shell.jsonl"]
 
+[features]
+# The crate checks what it computes a second time, and ends the program at a difference. It
+# is for the tests of cotl alone, which have it by the line below, and is not promised.
+checks = []
+
 [dev-dependencies]
+cotl-core = { path = ".", features = ["checks"] }
 # The files that the tests make from the grammar. It depends on nothing.
 cotl-made = { path = "../made" }
 

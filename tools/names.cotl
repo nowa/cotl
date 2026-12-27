@@ -3,13 +3,21 @@
 # tools/names/. A change of the interface is so a change of a list, which a pull request shows.
 #
 # It reads what rustdoc writes as JSON: `cotl run tasks.cotl names` makes that and runs this.
-# `cotl_core::tools` is not promised and is left out, and no promised name may show one of it.
+# `cotl_core::tools` is not promised. It has a list of its own, which says so in its first
+# lines, and no promised name may show one of it.
 
 let crates = ["cotl_core", "cotl_rules", "cotl_std"]
 
+let of_tools = "cotl_core_tools"
+
+let not_promised = [
+  "# NOT PROMISED: the names of `cotl_core::tools`. Any version may change one or take it away.",
+  "# A host that needs one asks for that version exactly. The promised names are in cotl_core.txt."
+]
+
 # Holds the names against the lists, and fails where they differ.
 action check(folder) {
-  let differ = 0
+  _differ of_tools now=not_promised + names_of_tools(folder) as differ
   for crate in crates {
     let now = names_of(folder, crate)
     _of_tools folder now=now as shown
@@ -17,15 +25,11 @@ action check(folder) {
       for line in shown { out.print line }
       script.fail f"{crate}: {len(shown)} lines above show a type of `cotl_core::tools`, which is not promised"
     }
-    let kept = lines(trim(file.read(list_of(crate))))
-    let gone = [line for line in kept where line not in now]
-    let new = [line for line in now where line not in kept]
-    for line in gone { out.print f"- {line}" }
-    for line in new { out.print f"+ {line}" }
-    set differ += len(gone) + len(new)
+    _differ crate now=now as more
+    set differ += more
   }
   if differ != 0 {
-    script.fail f"{differ} lines differ from tools/names/: `cotl run tasks.cotl names --keep` writes them. While the version begins with 0.1, a name is added and none is taken away or changed"
+    script.fail f"{differ} lines differ from tools/names/: `cotl run tasks.cotl names --keep` writes them. While the version begins with 0.1, a name is added and none is taken away or changed, other than in {of_tools}.txt"
   }
   out.print "ok: the public names are those of tools/names/"
 }
@@ -37,19 +41,44 @@ action keep(folder) {
     file.write list_of(crate) text=join(now, "\n") + "\n"
     out.print f"{crate}: {len(now)} names"
   }
+  let now = names_of_tools(folder)
+  file.write list_of(of_tools) text=join(not_promised + now, "\n") + "\n"
+  out.print f"{of_tools}: {len(now)} names, not promised"
+}
+
+# Shows the lines in which a list differs from what is there now, and gives their number.
+action _differ(name, now: list) {
+  let kept = lines(trim(file.read(list_of(name))))
+  let gone = [line for line in kept where line not in now]
+  let new = [line for line in now where line not in kept]
+  for line in gone { out.print f"- {line}" }
+  for line in new { out.print f"+ {line}" }
+  return len(gone) + len(new)
 }
 
 fn list_of(crate) = path.join([script.dir, "names", f"{crate}.txt"])
 
 # The lines of a crate, in order: a type, a field, a variant, a function, a trait that a type has.
 fn names_of(folder, crate) {
+  let said = said_of(folder, crate)
+  return unique(sort(flat([lines_of(said, id, crate) for id in said.items])))
+}
+
+# The lines of the module of the tools.
+fn names_of_tools(folder) {
+  let said = said_of(folder, "cotl_core")
+  let ids = [id for id in said.items where said.index[text(id)].name == "tools"]
+  let items = said.index[text(ids[0])].inner.module.items
+  return unique(sort(flat([lines_of(said, id, "cotl_core::tools") for id in items])))
+}
+
+# What rustdoc wrote of a crate, with the texts of its files.
+fn said_of(folder, crate) {
   let read = json.parse(file.read(path.join(folder, f"{crate}.json")))
   let files = unique([of.span.filename for of in values(read.index) where of.span != none and not of.span.filename starts "/"])
   let texts = {}
   for name in files { set texts[name] = split(file.read(path.join([script.dir, "..", name])), "\n") }
-  let said = {index: read.index, texts: texts}
-  let root = read.index[text(read.root)]
-  return unique(sort(flat([lines_of(said, id, crate) for id in root.inner.module.items])))
+  return {index: read.index, texts: texts, items: read.index[text(read.root)].inner.module.items}
 }
 
 # The lines of one item under the path that a host writes.
@@ -58,7 +87,11 @@ fn lines_of(said, id, under) {
   if of == none { return [] }
   let what = keys(of.inner)[0]
   let inner = of.inner[what]
-  if what == "use" { return if inner.id == none then [] else lines_as(said, inner.id, under, inner.name) }
+  if what == "use" {
+    if inner.id == none { return [] }
+    if inner.is_glob { return flat([lines_of(said, one, under) for one in said.index[text(inner.id)].inner.module.items]) }
+    return lines_as(said, inner.id, under, inner.name)
+  }
   return lines_as(said, id, under, of.name)
 }
 
@@ -81,7 +114,9 @@ fn lines_as(said, id, under, name) {
   if what == "enum" {
     return [head] + [f"{at}: {written(said, one)}" for one in inner.variants] + of_impls(said, inner.impls, at, name)
   }
-  return [f"{under}: {written(said, id)}"]
+  # Of a table the type, and not what it holds.
+  let line = written(said, id)
+  return [f"{under}: {if what == "static" then split(line, " = ", 2)[0] else line}"]
 }
 
 # The functions of a type and the traits that it has: those that its file writes out, and on

@@ -16,7 +16,6 @@
 
 use std::fmt;
 
-use crate::FILE_LIMIT;
 use crate::finding::{Finding, Level};
 use crate::parse;
 use crate::span::{Lines, Span};
@@ -25,6 +24,7 @@ use crate::tree::{
     Argument, Block, Body, Call, Else, File, FunctionBody, Given, ItemKind, Key, ModifierKind,
     Param, Place, Step, StepKind, Then, Value, ValueKind,
 };
+use crate::{CHECKS, FILE_LIMIT};
 
 /// Why a text is not written anew.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ const LEVEL: &str = "  ";
 /// comments are held against those of the text. In a build that checks itself the two
 /// trees are held against one another as well, as [`laid_out_checked`] does it.
 pub fn laid_out(source: &str) -> Result<String, LayoutError> {
-    if cfg!(debug_assertions) {
+    if CHECKS {
         laid_out_checked(source)
     } else {
         written(source)

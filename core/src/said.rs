@@ -8,6 +8,7 @@
 //! on a file without an error: a `place` that stands lower, or that shares its line, is
 //! `syntax` there, and is no line here.
 
+use crate::CHECKS;
 use crate::finding::{Code, Finding, Found, Level};
 use crate::parse;
 use crate::span::{Lines, Position, Span};
@@ -84,7 +85,7 @@ impl Part {
 /// build that checks itself, the line is held against the reader of the whole text, as
 /// [`said_checked`] does it.
 pub fn said(source: &str) -> Option<Said> {
-    if cfg!(debug_assertions) {
+    if CHECKS {
         said_checked(source)
     } else {
         by_head(source)

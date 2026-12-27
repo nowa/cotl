@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.74
+
+27 December 2026.
+
+### New in the hosts
+
+- **A debug build of your program no longer checks the language.** Each value was computed twice there, by the engine and by the reference, and a difference ended the program with a message that showed the data. Only the tests of cotl do that now: they turn on the feature `checks` of `cotl-core`.
+- **What patterns learn of the texts is bounded for a file.** The patterns of a file, with those of the files that it uses, keep up to 16 MiB together. Each had a bound of its own, and a file has room for tens of thousands. A pattern without room is matched as before alpha.68, with the same answers and the same units.
+
 ## 0.1.0-alpha.73
 
 27 December 2026.
@@ -23,6 +32,46 @@ cotl is before its first stable release. Every version is a commit of the [repos
 ### Changed
 
 - **A value outside the bounds of an action is said where it is computed as well.** The failure of `script.fail "no" status=n` ends with `is from 1 to 255, and this is 300`, as `cotl check` says it of a value that is written. It said `and this is more`. A list has its count: `has 1 or more elements, and this has none`. The parts that a program reads of the error have the bounds and not the value, as before.
+
+## 0.1.0-alpha.71
+
+27 December 2026.
+
+### Changed
+
+- **Loops, conditions and texts take fewer instructions:** 40% fewer for a loop that adds up numbers, 21% for texts that are put together, 14% for a list that grows by one element at a time, and 8% for a condition with `and`. These figures and those of the four versions before are of the [performance baseline](https://github.com/nowa/cotl/blob/main/bench/README.md).
+
+## 0.1.0-alpha.70
+
+27 December 2026.
+
+### Changed
+
+- **Records that are made at one place hold their names together:** the records of one literal, the objects of a list of JSON, the rows of `csv.parse`, and what `entries`, `group` and `re.all` give. To make and group them takes 34% fewer instructions, and `sort` by a number 33%.
+
+## 0.1.0-alpha.69
+
+27 December 2026.
+
+### Changed
+
+- **`json.parse`** reads a text straight into values. It takes 60% fewer instructions and 22% less memory at its peak.
+
+## 0.1.0-alpha.68
+
+27 December 2026.
+
+### Changed
+
+- **`t matches re"…"`** keeps what it learned of the pattern from one text to the next. For a pattern that is asked of many lines it takes 81% fewer instructions. The first 512 bytes are matched as before.
+
+## 0.1.0-alpha.67
+
+27 December 2026.
+
+### Changed
+
+- **The condition of a rule is computed without a run of its own.** An event that sets off one rule among 1,000 takes 84% fewer instructions, and one among 100 takes 70% fewer.
 
 ## 0.1.0-alpha.66
 

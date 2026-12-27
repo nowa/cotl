@@ -10,11 +10,13 @@ use crate::tables::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+use crate::CHECKS;
 use crate::finding::{Code, Found, Level};
 use crate::form::{Form, UseOf};
 use crate::host::Host;
 use crate::names::{self, Exports, Used as Given};
 use crate::parse;
+use crate::pattern::Together;
 use crate::span::{Lines, Span};
 use crate::tree::ItemKind;
 
@@ -113,6 +115,8 @@ pub(crate) struct Reader<'h, 'f> {
     forms: Vec<Form>,
     /// Which kinds of value each of those files gives, by the number of its form.
     gives: Vec<Gives<'h>>,
+    /// What the automata of the patterns of all these files hold.
+    automata: Together,
     /// Whether a file is loaded whatever kinds its values have.
     any_kinds: bool,
     /// The work that is left for the nearest names, where a host has one amount of
@@ -129,6 +133,7 @@ impl<'h, 'f> Reader<'h, 'f> {
             read: HashMap::default(),
             forms: Vec::new(),
             gives: Vec::new(),
+            automata: Together::default(),
             any_kinds: false,
             near: None,
         }
@@ -231,7 +236,10 @@ impl<'h, 'f> Reader<'h, 'f> {
             made.name = name.into();
             made.uses = uses;
             made.line_starts = crate::span::Lines::new(source).starts();
-            if cfg!(debug_assertions) {
+            for pattern in &mut made.patterns {
+                pattern.hold_within(&self.automata);
+            }
+            if CHECKS {
                 made.ahead = ahead::of_nodes(&made, own);
             }
             // Which kinds a value may have is looked at once every name is something:
@@ -382,6 +390,25 @@ mod tests {
             &[("ver.cotl", VER)],
             &format!("use \"ver.cotl\" as ver\naction a() {{\n  {step}\n}}\n"),
         )
+    }
+
+    #[test]
+    fn the_patterns_of_a_file_and_of_those_that_it_uses_are_held_together() {
+        let lib = "fn has(t) = t matches re\"a+b\"\n";
+        let main = "use \"lib.cotl\" as lib\nlet a = lib.has(\"ab\") and \"x\" matches re\"x+\"\n";
+        let load = || {
+            let mut folder = Folder(vec![("lib.cotl", lib)]);
+            crate::load("main.cotl", main, &host(), &mut folder).unwrap()
+        };
+        let (one, other) = (load(), load());
+        let patterns = |loaded: &crate::Loaded| -> Vec<crate::pattern::Pattern> {
+            let files = loaded.files().iter();
+            files.flat_map(|form| form.patterns.clone()).collect()
+        };
+        let (one, other) = (patterns(&one), patterns(&other));
+        assert_eq!(one.len(), 2);
+        assert!(one[0].is_held_with(&one[1]));
+        assert!(!one[0].is_held_with(&other[0]));
     }
 
     #[test]

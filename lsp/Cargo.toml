@@ -16,5 +16,9 @@ exclude = ["/tests"]
 [dependencies]
 cotl-core.workspace = true
 
+[dev-dependencies]
+# The tests run with a language that checks itself.
+cotl-core = { workspace = true, features = ["checks"] }
+
 [lints]
 workspace = true
