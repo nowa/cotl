@@ -2160,3 +2160,159 @@ fn an_error_that_is_called_otherwise_is_failed() {
         "action a(e: record) {\n  notify \"x\" else {\n    notify text(e.message)\n  }\n}\n",
     );
 }
+
+/// What stands in the first code ticks of a hint.
+fn first_written(hint: &str) -> &str {
+    hint.split('`').nth(1).unwrap_or_default()
+}
+
+#[test]
+fn a_function_of_another_language_that_is_one_here_is_renamed() {
+    let source = |value: &str| format!("fn f(t, x, xs) = {value}\n");
+    for (theirs, ours) in [
+        ("length(xs)", "len(xs)"),
+        ("size(xs)", "len(xs)"),
+        ("strip(t)", "trim(t)"),
+        ("str(x)", "text(x)"),
+        ("string(x)", "text(x)"),
+        ("String(x)", "text(x)"),
+        ("to_string(x)", "text(x)"),
+        ("toString(x, 16)", "text(x, 16)"),
+        ("parseInt(t)", "int(t)"),
+        ("parse_int(t, 16)", "int(t, 16)"),
+        ("float(t)", "num(t)"),
+        ("parseFloat(t)", "num(t)"),
+        ("parse_float(t)", "num(t)"),
+        ("toLowerCase(t)", "lower(t)"),
+        ("to_lower(t)", "lower(t)"),
+        ("toUpperCase(t)", "upper(t)"),
+        ("to_upper(t)", "upper(t)"),
+        ("json.stringify(x)", "json.text(x)"),
+        ("JSON.stringify(x, none)", "json.text(x, none)"),
+        ("json.dumps(x, indent=2)", "json.text(x, indent=2)"),
+        ("json.loads(t)", "json.parse(t)"),
+        ("JSON.parse(t)", "json.parse(t)"),
+    ] {
+        let theirs = source(theirs);
+        let finding = one("rules", &theirs);
+        assert_eq!(finding.code, crate::Code::NoFunction);
+        assert!(finding.message.contains("` is written `"), "{finding:?}");
+        assert_eq!(finding.fixed(&theirs).as_deref(), Some(&*source(ours)));
+        fine("rules", &source(ours));
+    }
+    // More, less or another than the function takes: its parameters are said, and the
+    // change is no mechanical one.
+    for (theirs, hint) in [
+        (
+            "strip(t, \"/\")",
+            "`trim(t)` takes away the space at both ends, and `strip_prefix(t, prefix)` and `strip_suffix(t, suffix)` a text there",
+        ),
+        (
+            "JSON.stringify(x, none, 2)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        (
+            "json.dumps(x, sort_keys=true)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        (
+            "json.dumps(x, 2, indent=2)",
+            "`json.text(x, indent?)`, with `indent=2` for one that a person reads",
+        ),
+        ("length()", "`len(x)`"),
+        ("t.length(1)", "`len(x)`"),
+    ] {
+        let finding = one("rules", &source(theirs));
+        assert!(finding.fix.is_none(), "{finding:?}");
+        assert_eq!(finding.hint.as_deref(), Some(hint), "{theirs}");
+    }
+}
+
+#[test]
+fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
+    let source = |value: &str| format!("fn f(t, x, xs, a, b) = {value}\n");
+    for (theirs, ours) in [
+        ("starts_with(t, \"a\")", "t starts \"a\""),
+        ("startswith(t, x)", "t starts x"),
+        ("t.startsWith(\"a\")", "t starts \"a\""),
+        ("has_prefix(t, a ?? b)", "t starts (a ?? b)"),
+        ("hasPrefix(t, (a ?? b))", "t starts (a ?? b)"),
+        ("ends_with(t, \"a\")", "t ends \"a\""),
+        ("t.endswith(x)", "t ends x"),
+        ("t.x.endsWith(x)", "t.x ends x"),
+        (
+            "has_suffix(if a then t else b, x)",
+            "(if a then t else b) ends x",
+        ),
+        ("hasSuffix(t, x)", "t ends x"),
+        ("contains(xs, x)", "x in xs"),
+        ("contains(xs, 1 + 2)", "(1 + 2) in xs"),
+        ("contains(xs, (1) + (2))", "((1) + (2)) in xs"),
+        ("xs.includes(-a)", "(-a) in xs"),
+        ("has(xs, a == b)", "(a == b) in xs"),
+        ("xs.map(x => x + 1)", "[x + 1 for x in xs]"),
+        ("map(y => y.n, xs)", "[y.n for y in xs]"),
+        ("map(xs, y => y.n)", "[y.n for y in xs]"),
+        ("filter(xs, y => y > 1)", "[y for y in xs where y > 1]"),
+        ("push(xs, x)", "xs + [x]"),
+        ("xs.append([x, 2])", "xs + [[x, 2]]"),
+        ("t.strip()", "trim(t)"),
+        ("x.toString(16)", "text(x, 16)"),
+        ("t.toLowerCase()", "lower(t)"),
+        ("xs.length()", "len(xs)"),
+    ] {
+        let finding = one("rules", &source(theirs));
+        assert_eq!(finding.code, crate::Code::NoFunction);
+        assert!(finding.fix.is_none(), "{finding:?}");
+        let hint = finding.hint.as_deref().unwrap_or_default();
+        assert_eq!(first_written(hint), ours, "{theirs}");
+        fine("rules", &source(ours));
+    }
+    let long = "\"a text of more than forty characters, so it is long\"";
+    for (theirs, hint) in [
+        // What is given does not say what is meant, or is long.
+        ("contains(t)", "`VALUE in LIST`"),
+        ("starts_with(t, x, 1)", "`TEXT starts PART`"),
+        ("map(a, b)", "`[VALUE for x in LIST]`"),
+        ("xs.map(a)", "`[VALUE for x in xs]`"),
+        ("filter(xs)", "`[x for x in LIST where CONDITION]`"),
+        (&*format!("starts_with(t, {long})"), "`t starts …`"),
+        (
+            "push(xs)",
+            "`LIST + [VALUE]` is the list with one more; among the steps, `set LIST += [VALUE]` puts it into a name",
+        ),
+        // After a value that is no name.
+        ("xs[0].startsWith(a)", "`xs[0] starts …`"),
+        ("xs[0].includes(a)", "`… in xs[0]`"),
+        ("xs[0].strip()", "`trim(xs[0])`"),
+        ("xs[0].toString(16)", "`text(xs[0], …)`"),
+        ("xs[0].map(a)", "`[VALUE for x in xs[0]]`"),
+        ("xs[0].first_of(a)", "`first_of(xs[0], …)`"),
+    ] {
+        let finding = one("rules", &source(theirs));
+        assert_eq!(finding.code, crate::Code::NoFunction);
+        assert_eq!(finding.hint.as_deref(), Some(hint), "{theirs}");
+        assert!(finding.fix.is_none(), "{finding:?}");
+    }
+}
+
+/// A step that would change a list, and names that are the file's own.
+#[test]
+fn a_step_that_adds_to_a_list_and_names_of_the_file() {
+    for step in ["xs.push 1", "xs.append(1)"] {
+        let source = format!("action a() {{\n  let xs = []\n  {step}\n}}\n");
+        let finding = one("rules", &source);
+        assert_eq!(finding.code, crate::Code::NoAction);
+        assert_eq!(
+            finding.hint.as_deref(),
+            Some("`set xs += [VALUE]` puts one more element into the list of a name")
+        );
+    }
+    fine(
+        "rules",
+        "fn contains(a, b) = b in a\nfn length(x) = 1\nfn f(xs) = contains(xs, length(xs))\n",
+    );
+    // A name that is not there is no value before a dot.
+    let finding = one("rules", "let a = nowhere.contains(1)\n");
+    assert_eq!(finding.hint, None);
+}

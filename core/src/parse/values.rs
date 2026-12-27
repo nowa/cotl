@@ -1,6 +1,7 @@
 //! Values: what is computed and changes nothing.
 
 use super::{NEVER, Parser, Read};
+use crate::elsewhere::here;
 use crate::finding::{Code, Found};
 use crate::span::Span;
 use crate::token::{Kind, Mark, UNITS, plain, whole};
@@ -423,14 +424,15 @@ impl Parser<'_> {
                 "VALUE"
             };
             let empty = self.is_mark(1, Mark::RoundClose);
-            let written = format!("{}({value}{})", word.text, if empty { "" } else { ", …" });
+            let hint = match here(&word.text) {
+                Some(here) => here.hint_after(value, empty),
+                None => format!("`{}({value}{})`", word.text, if empty { "" } else { ", …" }),
+            };
             let message = format!(
                 "`{}` after a dot is a field of the value, and no function: a function stands before its value",
                 word.text
             );
-            return self.stop(
-                Found::error(Code::NoFunction, word.span, message).hint(format!("`{written}`")),
-            );
+            return self.stop(Found::error(Code::NoFunction, word.span, message).hint(hint));
         }
         Ok(Value {
             span: base.span.to(self.last()),

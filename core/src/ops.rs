@@ -125,9 +125,17 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
         _ => Err(wrong_kind(
             &[base, key],
             format!(
-                "a record has fields by their names, and a list and a text have places by whole numbers: {} was asked for {}",
+                "a record has fields by their names, and a list and a text have places by whole numbers: {} was asked for {}{}",
                 base.kind().with_article(),
-                key.kind().with_article()
+                key.kind().with_article(),
+                match (base, key) {
+                    (Value::List(_) | Value::Text(_), Value::Text(name))
+                        if matches!(name.as_str(), "length" | "size" | "count") =>
+                    {
+                        ", and `len(x)` gives how many it has"
+                    }
+                    _ => "",
+                }
             ),
         )),
     }
@@ -1136,6 +1144,35 @@ mod tests {
 
     fn same(a: &Value, b: &Value) -> bool {
         equal(a, b, &mut free()).unwrap()
+    }
+
+    /// The length of a list is a field in other languages.
+    #[test]
+    fn a_length_that_is_asked_for_as_a_field_names_the_function() {
+        let (zone, mut work) = (Ahead(0), free());
+        let mut said = |base: &Value, key: Value| {
+            let failed = index(base, &key, &zone, &mut work).expect_err("a failure");
+            (failed.code.as_str().to_owned(), failed.message)
+        };
+        for name in ["length", "size", "count"] {
+            for (base, kind) in [(ints(&[1, 2]), "a list"), (text("ab"), "a text")] {
+                let (code, message) = said(&base, text(name));
+                assert_eq!(code, "wrong_kind");
+                let end =
+                    format!(": {kind} was asked for a text, and `len(x)` gives how many it has");
+                assert!(message.ends_with(&end), "{message}");
+            }
+        }
+        // Another name, and a value that has no length or has fields of its own.
+        for (base, key) in [
+            (ints(&[1, 2]), text("width")),
+            (Value::Int(1), text("length")),
+            (record(&[]), text("length")),
+            (record(&[]), Value::Int(0)),
+        ] {
+            let (_, message) = said(&base, key);
+            assert!(!message.contains("len(x)"), "{message}");
+        }
     }
 
     #[test]

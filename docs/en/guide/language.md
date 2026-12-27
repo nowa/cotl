@@ -237,10 +237,23 @@ True  False          ->  true  false
 elif                 ->  else if
 def  function        ->  fn
 n += 1               ->  set n += 1
-t.split(",")         ->  split(t, ",")
-min(a, b)            ->  min([a, b])
+length(xs)           ->  len(xs)
+str(x)               ->  text(x)
+parseInt(t, 16)      ->  int(t, 16)
+JSON.stringify(x)    ->  json.text(x)
 [x for x in xs if c] ->  [x for x in xs where c]
 sum(x for x in xs)   ->  sum([x for x in xs])
 error.message        ->  failed.message   (in the block after `else`)
-"{name}"             ->  f"{name}"   (warning)
+```
+
+For these it writes what is meant into the hint, and leaves the change to you:
+
+```text
+t.split(",")         ->  split(t, ",")
+t.startsWith("a")    ->  t starts "a"
+xs.includes(x)       ->  x in xs
+xs.map(x => x + 1)   ->  [x + 1 for x in xs]
+xs.push(x)           ->  xs + [x]   (among the steps: set xs += [x])
+min(a, b)            ->  min([a, b])
+"{name}"             ->  f"{name}"   (a warning)
 ```

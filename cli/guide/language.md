@@ -560,6 +560,14 @@ n += 1               set n += 1
 n -= 1               set n = n - 1
 name()               name               # a fact or an action without arguments has no brackets
 t.split(",")         split(t, ",")
+length(xs)           len(xs)
+str(x)               text(x)
+parseInt(t)          int(t)
+JSON.stringify(x)    json.text(x)
+t.startsWith("a")    t starts "a"
+xs.includes(x)       x in xs
+xs.map(x => x + 1)   [x + 1 for x in xs]
+xs.push(x)           xs + [x]           # among the steps: set xs += [x]
 min(a, b)            min([a, b])
 0 <= x < 10          0 <= x and x < 10
 {[k]: v}             {(k): v}

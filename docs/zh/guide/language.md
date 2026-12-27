@@ -237,10 +237,23 @@ True  False          ->  true  false
 elif                 ->  else if
 def  function        ->  fn
 n += 1               ->  set n += 1
-t.split(",")         ->  split(t, ",")
-min(a, b)            ->  min([a, b])
+length(xs)           ->  len(xs)
+str(x)               ->  text(x)
+parseInt(t, 16)      ->  int(t, 16)
+JSON.stringify(x)    ->  json.text(x)
 [x for x in xs if c] ->  [x for x in xs where c]
 sum(x for x in xs)   ->  sum([x for x in xs])
 error.message        ->  failed.message   （`else` 之后的代码块中）
-"{name}"             ->  f"{name}"   （警告提示）
+```
+
+下列写法只在提示中给出对应的 cotl 写法，由你自行修改：
+
+```text
+t.split(",")         ->  split(t, ",")
+t.startsWith("a")    ->  t starts "a"
+xs.includes(x)       ->  x in xs
+xs.map(x => x + 1)   ->  [x + 1 for x in xs]
+xs.push(x)           ->  xs + [x]   （在步骤中：set xs += [x]）
+min(a, b)            ->  min([a, b])
+"{name}"             ->  f"{name}"   （警告）
 ```

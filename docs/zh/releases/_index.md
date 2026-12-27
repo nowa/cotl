@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.61
+
+2026 年 12 月 27 日。
+
+### 工具新增
+
+- **识别其他语言中的函数名。** `cotl check --fix` 会改正 `length(xs)`、`str(x)`、`parseInt(t, 16)`、`JSON.stringify(x)` 这一类名称。对于 `t.startsWith("a")`、`contains(xs, x)`、`xs.map(x => x + 1)` 与 `xs.push(x)`，诊断会代入原文中的名称，给出 cotl 的写法：`t starts "a"`、`x in xs`、`[x + 1 for x in xs]`、`xs + [x]`。运行时向列表取 `length`，错误信息会提示改用 `len(x)`。
+
 ## 0.1.0-alpha.60
 
 2026 年 12 月 27 日。
