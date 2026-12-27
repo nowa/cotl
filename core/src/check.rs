@@ -273,6 +273,20 @@ pub(crate) fn same_given(one: &Fallible<Value>, other: &Fallible<Value>) -> bool
     }
 }
 
+/// Whether the condition of a rule holds is what a run of it says, and its units are those
+/// of the run.
+pub(crate) fn same_condition(at_once: (&Fallible<bool>, u64), by_run: (&Fallible<bool>, u64)) {
+    let same = match (at_once.0, by_run.0) {
+        (Ok(one), Ok(other)) => one == other,
+        (Err(one), Err(other)) => same_failure(one, other),
+        _ => false,
+    };
+    assert!(
+        same && at_once.1 == by_run.1,
+        "the condition of a rule and a run of it differ: {at_once:?} and {by_run:?}"
+    );
+}
+
 /// What the engine computed is what the reference computed.
 pub(crate) fn same_computed(name: &str, engine: &Computed, reference: &Computed) {
     assert!(

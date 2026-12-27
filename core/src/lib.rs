@@ -831,8 +831,35 @@ impl Loaded {
         let Some(when) = self.main().rules.get(rule)?.when else {
             return Some(Ok(true));
         };
-        let mut run = self.of_rule(when, by, event.clone());
-        Some(match run.go(None, facts, zone) {
+        // Without the name of the event it is the default of its parameter, which is a
+        // value of the file: a run computes that.
+        let Some(by) = by else {
+            return Some(self.condition_by_run(when, None, event, facts, zone).0);
+        };
+        if !cfg!(debug_assertions) {
+            return Some(self.condition(when, by, event, facts, zone).0);
+        }
+        let mut told = check::Told::new(facts);
+        let (holds, units) = self.condition(when, by, event, &mut told, zone);
+        let mut again = told.again();
+        let by_run = self.condition_by_run(when, Some(by), event, &mut again, zone);
+        again.ended();
+        check::same_condition((&holds, units), (&by_run.0, by_run.1));
+        Some(holds)
+    }
+
+    /// The condition of a rule as a run of its own, with the units that it took: what
+    /// [`Self::condition`] is held against.
+    fn condition_by_run(
+        &self,
+        when: u32,
+        by: Option<&str>,
+        event: &Record,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> (Fallible<bool>, u64) {
+        let mut run = self.of_rule(when, None, by, event.clone());
+        let holds = match run.go(None, facts, zone) {
             Needs::Done(value) => Ok(value.holds()),
             Needs::Failed(failure) => Err(failure),
             // A value waits for nothing.
@@ -840,7 +867,8 @@ impl Loaded {
                 FailureCode::Refused,
                 "the condition of a rule asked its host for what a value does not ask",
             )),
-        })
+        };
+        (holds, run.units())
     }
 
     /// A run of a rule that an event set off, with the limits of the place. What the
@@ -856,17 +884,78 @@ impl Loaded {
     /// `by` is the name of the event, as [`Loaded::holds`] takes it.
     pub fn set_off(&self, rule: usize, by: Option<&str>, event: Record) -> Option<Run> {
         let then = self.main().rules.get(rule)?.then;
-        Some(self.of_rule(then, by, event))
+        Some(self.of_rule(then, Some(rule), by, event))
+    }
+
+    /// The condition of a rule, computed at once: it is one value, so that nothing of a
+    /// run is needed for it. With the units that it took.
+    fn condition(
+        &self,
+        when: u32,
+        by: &str,
+        event: &Record,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> (Fallible<bool>, u64) {
+        let main = self.main();
+        let action = &main.actions[when as usize];
+        let mut work = Work::new(self.units, self.limits);
+        let mut slots = vec![Value::None; action.slots as usize];
+        // The event and its name, as every action of a rule has them. What a host hands
+        // over is held to the sizes of values, and counts as what made it; and the host
+        // holds it still.
+        let (event, by) = (Value::Record(event.clone()), Value::text(by));
+        for given in [&by, &event] {
+            if let Err(failure) = given.count_made(&mut work) {
+                return (Err(failure), work.units());
+            }
+            given.hand_over();
+        }
+        slots[0] = event;
+        slots[1] = by;
+        let mut places = self.places.try_borrow_mut();
+        let mut own = engine::Files::default();
+        let files = places.as_deref_mut().unwrap_or(&mut own);
+        let mut reference = reference::Reference {
+            forms: self.files(),
+            form: main,
+            form_at: self.main as u32,
+            rows: Some(reference::Rows {
+                program: &self.program,
+                files,
+            }),
+            facts,
+            zone,
+            work: &mut work,
+            depth: 1,
+        };
+        // Its only step is a `return`, which every action has as one row.
+        let holds = match reference.whole_step(action.block, 0, &mut slots) {
+            Some(Ok((_, value))) => Ok(value.holds()),
+            Some(Err(mut failure)) => {
+                failure.at = Some(main.origin((action.block, 0)));
+                Err(failure)
+            }
+            None => Err(Failure::by_language(
+                FailureCode::Refused,
+                "the condition of a rule is no step that gives a value",
+            )),
+        };
+        if let Ok(places) = &mut places {
+            places.rest();
+        }
+        (holds, work.units())
     }
 
     /// A run of an action of a rule, by its number, with the event and its name as its
     /// arguments.
-    fn of_rule(&self, action: u32, by: Option<&str>, event: Record) -> Run {
+    fn of_rule(&self, action: u32, rule: Option<usize>, by: Option<&str>, event: Record) -> Run {
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         let beside = cfg!(debug_assertions).then(counts);
         Run::new(
             self.held(true),
             action,
+            rule,
             rules::given(by, event),
             counts(),
             beside,
@@ -968,7 +1057,10 @@ impl Loaded {
     fn worked_out(&self, action: u32, args: Record, units: u64, calls: u64) -> Run {
         let counts = || run::Counts::new(Some(units), Some(calls), self.parallel, self.limits);
         let beside = cfg!(debug_assertions).then(counts);
-        Run::new(self.held(true), action, args, counts(), beside)
+        // An example of a rule is held to the answers of its events, as the rule is.
+        let mut rules = self.main().rules.iter();
+        let rule = rules.position(|rule| rule.then == action);
+        Run::new(self.held(true), action, rule, args, counts(), beside)
     }
 
     fn started(&self, action: &str, args: Record, rows: bool, checked: bool) -> Option<Run> {
@@ -978,7 +1070,14 @@ impl Loaded {
         let at = actions.position(|of| &*of.name == action && !of.head.name.starts_with('_'))?;
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         let beside = checked.then(counts);
-        Some(Run::new(self.held(rows), at as u32, args, counts(), beside))
+        Some(Run::new(
+            self.held(rows),
+            at as u32,
+            None,
+            args,
+            counts(),
+            beside,
+        ))
     }
 }
 
