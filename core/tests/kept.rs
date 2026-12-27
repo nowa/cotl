@@ -522,6 +522,45 @@ fn a_rule_reads_and_sets_kept_values() {
     assert_eq!(written(store.here("quiet")), "true");
 }
 
+/// A condition is computed at once, and says what a run of it would: a build that checks
+/// itself compares the two, with the units of each.
+#[test]
+fn a_condition_that_fails_says_where_it_stands() {
+    let holds = |source: &str, more: &str, by: Option<&str>, event: &[(&str, Value)]| {
+        let loaded = loaded_with(source, more, &mut Disk::default());
+        let mut given = Record::default();
+        for (name, value) in event {
+            given.set((*name).into(), value.clone());
+        }
+        loaded
+            .holds(0, by, &given, &mut store(), &Ahead(0))
+            .expect("the rule")
+    };
+    let n = |n: i64| [("n", Value::Int(n))];
+    let small = "keep most = 3\nfn within(n) = n <= most\n\non tick when within(event.n) and event_name == \"tick\" {\n  note \"a\"\n}\n";
+    for by in [None, Some("tick")] {
+        assert_eq!(holds(small, "", by, &n(3)).ok(), Some(true));
+        assert_eq!(holds(small, "", by, &n(4)).ok(), Some(false));
+        // The line is that of the condition, and not of the function that it uses.
+        let failure = holds(small, "", by, &[]).expect_err("the event has no `n`");
+        assert_eq!(failure.code, FailureCode::NotThere);
+        let at = failure.at.expect("a place");
+        assert_eq!((&*at.file, at.line), ("rules.cotl", 4));
+    }
+    assert_eq!(holds(small, "", Some("tock"), &n(3)).ok(), Some(false));
+    // The units of the place hold for a condition as for a run.
+    let long = "on tick when (count x in range(0, event.n) where x > 1) > 1 {\n  note \"a\"\n}\n";
+    assert_eq!(holds(long, "", Some("tick"), &n(20)).ok(), Some(true));
+    let failure = holds(long, "", Some("tick"), &n(60_000)).expect_err("past the units");
+    assert_eq!(failure.code, FailureCode::Limit);
+    // What the host gives counts too, before anything is computed: no line has it.
+    let half = Value::list(vec![Value::Int(1); 60_000]);
+    let many = [("n", half.clone()), ("more", half)];
+    let failure = holds(small, "", Some("tick"), &many).expect_err("past the units");
+    assert_eq!(failure.code, FailureCode::Limit);
+    assert!(failure.at.is_none(), "{failure:?}");
+}
+
 #[test]
 fn the_value_of_a_keep_names_no_fact_and_nothing_of_the_file() {
     let rule = "the value of a `keep` names no fact and nothing of the file: it is what the kept value is before anything is set";

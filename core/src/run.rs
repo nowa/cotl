@@ -562,6 +562,7 @@ impl Run {
     pub(crate) fn new(
         held: Held,
         action: u32,
+        rule: Option<usize>,
         args: Record,
         counts: Counts,
         beside: Option<Counts>,
@@ -569,11 +570,6 @@ impl Run {
         let forms = held.forms();
         let beside = beside.map(|counts| Box::new(Going::new(forms, action, args.clone(), counts)));
         let going = Going::new(forms, action, args, counts);
-        let rule = held
-            .main()
-            .rules
-            .iter()
-            .position(|rule| rule.then == action);
         Self {
             held,
             files: Files::default(),
