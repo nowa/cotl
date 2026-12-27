@@ -4,7 +4,10 @@
 //! text stops being JSON. The writer puts one value on one line, with a space after each
 //! colon and comma.
 
+use crate::pack::Limits;
 use crate::tables::HashSet;
+use crate::value::{Record, Text, Value};
+use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
 
@@ -53,19 +56,7 @@ const DEPTH: u32 = 64;
 impl Json {
     /// Reads a text that is one value of JSON.
     pub(crate) fn read(text: &str) -> Result<Self, JsonError> {
-        let mut reader = Reader {
-            text,
-            bytes: text.as_bytes(),
-            at: 0,
-            depth: 0,
-        };
-        reader.space();
-        let value = reader.value()?;
-        reader.space();
-        if reader.at < reader.bytes.len() {
-            return reader.fail("something stands after the value");
-        }
-        Ok(value)
+        Reader::new(text, Tree).whole().map(|(value, _)| value)
     }
 
     /// The value of a name of an object.
@@ -173,14 +164,259 @@ pub(crate) fn text_bytes(text: &str) -> u64 {
     inside + 2
 }
 
-struct Reader<'a> {
+/// What a reader makes of a text. The reader alone says what JSON is, so that whatever is
+/// made of one text is made of every other that is JSON, and of no more.
+trait Make {
+    type Made;
+    /// An object that is being read, with its members so far.
+    type Members: Default;
+
+    /// Of what holds nothing else and is no string.
+    fn plain(&mut self, plain: Plain) -> Self::Made;
+    fn text(&mut self, text: Cow<'_, str>) -> Self::Made;
+    fn list(&mut self, values: Vec<Self::Made>) -> Self::Made;
+    /// The name of the next member, of an object that stands so deep. It is given back
+    /// where the object has it already.
+    fn name<'n>(
+        &mut self,
+        members: &mut Self::Members,
+        name: Cow<'n, str>,
+        depth: u32,
+    ) -> Result<(), Cow<'n, str>>;
+    /// The value of the name that was given last.
+    fn member(&mut self, members: &mut Self::Members, value: Self::Made);
+    fn object(&mut self, members: Self::Members) -> Self::Made;
+}
+
+/// What holds nothing else and is no string.
+enum Plain {
+    Null,
+    Bool(bool),
+    Int(i64),
+    /// It is finite.
+    Num(f64),
+}
+
+/// Makes [`Json`].
+struct Tree;
+
+/// The members of an object, and their names once more in a table where there are more than
+/// a few: a text may give an object of a hundred thousand members, and each name is held
+/// against those before it.
+#[derive(Default)]
+struct Branches {
+    fields: Vec<(String, Json)>,
+    seen: HashSet<String>,
+}
+
+impl Make for Tree {
+    type Made = Json;
+    type Members = Branches;
+
+    fn plain(&mut self, plain: Plain) -> Json {
+        match plain {
+            Plain::Null => Json::Null,
+            Plain::Bool(truth) => Json::Bool(truth),
+            Plain::Int(int) => Json::Int(int),
+            Plain::Num(num) => Json::Num(num),
+        }
+    }
+
+    fn text(&mut self, text: Cow<'_, str>) -> Json {
+        Json::Text(text.into_owned())
+    }
+
+    fn list(&mut self, values: Vec<Json>) -> Json {
+        Json::List(values)
+    }
+
+    fn name<'n>(
+        &mut self,
+        members: &mut Branches,
+        name: Cow<'n, str>,
+        _: u32,
+    ) -> Result<(), Cow<'n, str>> {
+        let Branches { fields, seen } = members;
+        let twice = if fields.len() > FEW {
+            seen.contains(&*name)
+        } else {
+            fields.iter().any(|(field, _)| *field == *name)
+        };
+        if twice {
+            return Err(name);
+        }
+        if fields.len() == FEW {
+            seen.extend(fields.iter().map(|(field, _)| field.clone()));
+        }
+        let name = name.into_owned();
+        if fields.len() >= FEW {
+            seen.insert(name.clone());
+        }
+        fields.push((name, Json::Null));
+        Ok(())
+    }
+
+    fn member(&mut self, members: &mut Branches, value: Json) {
+        if let Some((_, last)) = members.fields.last_mut() {
+            *last = value;
+        }
+    }
+
+    fn object(&mut self, members: Branches) -> Json {
+        Json::Object(members.fields)
+    }
+}
+
+/// Makes a [`Value`] at once, and sums up what [`Value::of_json`] counts for it.
+struct Straight {
+    limits: Limits,
+    /// What is counted for the values so far.
+    units: u64,
+    /// Whether every text, list and record so far is within the limits.
+    fits: bool,
+    /// The names of the last objects, for each depth and each place in the object. The
+    /// objects of a list have the same names in the same order as a rule, and one text of
+    /// a name is held by all of them.
+    names: Vec<Vec<Text>>,
+}
+
+/// How many names of an object are kept for the next.
+const NAMES: usize = 64;
+
+impl Straight {
+    fn count_text(&mut self, bytes: usize) {
+        self.units += (bytes as u64).div_ceil(64);
+        self.fits &= bytes as u64 <= self.limits.text;
+    }
+
+    fn count_list(&mut self, elements: usize) {
+        self.units += elements as u64;
+        self.fits &= elements as u64 <= self.limits.list;
+    }
+
+    /// The text of a name: the one that the object before had at the same place, where that
+    /// is the same name.
+    fn shared(&mut self, name: Cow<'_, str>, depth: u32, at: usize) -> Text {
+        let depth = depth as usize;
+        if self.names.len() <= depth {
+            self.names.resize_with(depth + 1, Vec::new);
+        }
+        let last = &mut self.names[depth];
+        match last.get_mut(at) {
+            Some(last) if last.as_str() == name => last.clone(),
+            Some(last) => {
+                *last = Text::new(name);
+                last.clone()
+            }
+            None => {
+                let name = Text::new(name);
+                if at < NAMES {
+                    last.push(name.clone());
+                }
+                name
+            }
+        }
+    }
+}
+
+impl Make for Straight {
+    type Made = Value;
+    type Members = Record;
+
+    fn plain(&mut self, plain: Plain) -> Value {
+        match plain {
+            Plain::Null => Value::None,
+            Plain::Bool(truth) => Value::bool(truth),
+            Plain::Int(int) => Value::Int(int),
+            Plain::Num(num) => Value::num(num).unwrap_or_else(|| {
+                // The language has every number that is finite.
+                self.fits = false;
+                Value::None
+            }),
+        }
+    }
+
+    fn text(&mut self, text: Cow<'_, str>) -> Value {
+        self.count_text(text.len());
+        Value::text(text)
+    }
+
+    fn list(&mut self, values: Vec<Value>) -> Value {
+        self.count_list(values.len());
+        Value::list(values)
+    }
+
+    fn name<'n>(
+        &mut self,
+        members: &mut Record,
+        name: Cow<'n, str>,
+        depth: u32,
+    ) -> Result<(), Cow<'n, str>> {
+        if members.get_str(&name).is_some() {
+            return Err(name);
+        }
+        self.count_text(name.len());
+        let name = self.shared(name, depth, members.len());
+        members.add(name, Value::None);
+        Ok(())
+    }
+
+    fn member(&mut self, members: &mut Record, value: Value) {
+        if let Some(last) = members.len().checked_sub(1) {
+            *members.value_mut(last) = value;
+        }
+    }
+
+    fn object(&mut self, members: Record) -> Value {
+        self.count_list(members.len());
+        Value::Record(members)
+    }
+}
+
+/// Reads a text into a value, with the units that [`Value::of_json`] counts for it. `None`
+/// where something in it is larger than the limits let it be: which of them is told of,
+/// [`Value::of_json`] says.
+pub(crate) fn read_value(text: &str, limits: Limits) -> Result<Option<(Value, u64)>, JsonError> {
+    let straight = Straight {
+        limits,
+        units: 0,
+        fits: true,
+        names: Vec::new(),
+    };
+    let (value, straight) = Reader::new(text, straight).whole()?;
+    Ok(straight.fits.then_some((value, straight.units)))
+}
+
+struct Reader<'a, M> {
     text: &'a str,
     bytes: &'a [u8],
     at: usize,
     depth: u32,
+    make: M,
 }
 
-impl Reader<'_> {
+impl<'a, M: Make> Reader<'a, M> {
+    fn new(text: &'a str, make: M) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            at: 0,
+            depth: 0,
+            make,
+        }
+    }
+
+    /// What the whole text is, and what made it.
+    fn whole(mut self) -> Result<(M::Made, M), JsonError> {
+        self.space();
+        let value = self.value()?;
+        self.space();
+        if self.at < self.bytes.len() {
+            return self.fail("something stands after the value");
+        }
+        Ok((value, self.make))
+    }
+
     fn fail<T>(&self, message: &str) -> Result<T, JsonError> {
         Err(JsonError {
             at: self.at,
@@ -198,15 +434,21 @@ impl Reader<'_> {
         }
     }
 
-    fn value(&mut self) -> Result<Json, JsonError> {
+    fn value(&mut self) -> Result<M::Made, JsonError> {
         match self.peek() {
             b'{' => self.inside(Self::object),
             b'[' => self.inside(Self::list),
-            b'"' => Ok(Json::Text(self.string()?)),
-            b'-' | b'0'..=b'9' => self.number(),
-            b't' => self.word("true", Json::Bool(true)),
-            b'f' => self.word("false", Json::Bool(false)),
-            b'n' => self.word("null", Json::Null),
+            b'"' => {
+                let text = self.string()?;
+                Ok(self.make.text(text))
+            }
+            b'-' | b'0'..=b'9' => {
+                let number = self.number()?;
+                Ok(self.make.plain(number))
+            }
+            b't' => self.word("true", Plain::Bool(true)),
+            b'f' => self.word("false", Plain::Bool(false)),
+            b'n' => self.word("null", Plain::Null),
             _ if self.at >= self.bytes.len() => {
                 self.fail("the text ends where a value was expected")
             }
@@ -216,8 +458,8 @@ impl Reader<'_> {
 
     fn inside(
         &mut self,
-        read: fn(&mut Self) -> Result<Json, JsonError>,
-    ) -> Result<Json, JsonError> {
+        read: fn(&mut Self) -> Result<M::Made, JsonError>,
+    ) -> Result<M::Made, JsonError> {
         if self.depth >= DEPTH {
             return self.fail("arrays and objects stand more than 64 deep inside one another");
         }
@@ -228,21 +470,21 @@ impl Reader<'_> {
         value
     }
 
-    fn word(&mut self, word: &str, value: Json) -> Result<Json, JsonError> {
-        if self.text[self.at..].starts_with(word) {
+    fn word(&mut self, word: &str, plain: Plain) -> Result<M::Made, JsonError> {
+        if self.bytes[self.at..].starts_with(word.as_bytes()) {
             self.at += word.len();
-            Ok(value)
+            Ok(self.make.plain(plain))
         } else {
             self.fail("this begins no value of JSON")
         }
     }
 
-    fn list(&mut self) -> Result<Json, JsonError> {
+    fn list(&mut self) -> Result<M::Made, JsonError> {
         let mut values = Vec::new();
         self.space();
         if self.peek() == b']' {
             self.at += 1;
-            return Ok(Json::List(values));
+            return Ok(self.make.list(values));
         }
         loop {
             self.space();
@@ -252,23 +494,19 @@ impl Reader<'_> {
                 b',' => self.at += 1,
                 b']' => {
                     self.at += 1;
-                    return Ok(Json::List(values));
+                    return Ok(self.make.list(values));
                 }
                 _ => return self.fail("`,` or `]` was expected"),
             }
         }
     }
 
-    fn object(&mut self) -> Result<Json, JsonError> {
-        let mut fields: Vec<(String, Json)> = Vec::new();
-        // The names once more, in a table, where the object has more than a few: a
-        // text may give an object of a hundred thousand members, and each name is
-        // held against those before it.
-        let mut seen: HashSet<String> = HashSet::default();
+    fn object(&mut self) -> Result<M::Made, JsonError> {
+        let mut members = M::Members::default();
         self.space();
         if self.peek() == b'}' {
             self.at += 1;
-            return Ok(Json::Object(fields));
+            return Ok(self.make.object(members));
         }
         loop {
             self.space();
@@ -277,12 +515,7 @@ impl Reader<'_> {
             }
             let start = self.at;
             let name = self.string()?;
-            let twice = if fields.len() > FEW {
-                seen.contains(&name)
-            } else {
-                fields.iter().any(|(field, _)| *field == name)
-            };
-            if twice {
+            if let Err(name) = self.make.name(&mut members, name, self.depth) {
                 self.at = start;
                 return self.fail(&format!("the name \"{name}\" stands twice in one object"));
             }
@@ -292,40 +525,41 @@ impl Reader<'_> {
             }
             self.at += 1;
             self.space();
-            if fields.len() == FEW {
-                seen.extend(fields.iter().map(|(field, _)| field.clone()));
-            }
-            if fields.len() >= FEW {
-                seen.insert(name.clone());
-            }
-            fields.push((name, self.value()?));
+            let value = self.value()?;
+            self.make.member(&mut members, value);
             self.space();
             match self.peek() {
                 b',' => self.at += 1,
                 b'}' => {
                     self.at += 1;
-                    return Ok(Json::Object(fields));
+                    return Ok(self.make.object(members));
                 }
                 _ => return self.fail("`,` or `}` was expected"),
             }
         }
     }
 
-    fn string(&mut self) -> Result<String, JsonError> {
+    /// A string: a part of the text itself, where it has no escape.
+    fn string(&mut self) -> Result<Cow<'a, str>, JsonError> {
         self.at += 1;
-        let mut text = String::new();
+        let mut text = Cow::Borrowed("");
         loop {
             let from = self.at;
-            while !matches!(self.peek(), b'"' | b'\\' | 0..=0x1f) {
-                self.at += 1;
+            let rest = &self.bytes[from..];
+            let ends = |byte: &u8| matches!(byte, b'"' | b'\\' | 0..=0x1f);
+            self.at += rest.iter().position(ends).unwrap_or(rest.len());
+            let part = &self.text[from..self.at];
+            if text.is_empty() {
+                text = Cow::Borrowed(part);
+            } else {
+                text.to_mut().push_str(part);
             }
-            text.push_str(&self.text[from..self.at]);
             match self.peek() {
                 b'"' => {
                     self.at += 1;
                     return Ok(text);
                 }
-                b'\\' => self.escape(&mut text)?,
+                b'\\' => self.escape(text.to_mut())?,
                 _ if self.at >= self.bytes.len() => return self.fail("a string is not closed"),
                 _ => return self.fail("a character below a space stands in a string as an escape"),
             }
@@ -388,7 +622,7 @@ impl Reader<'_> {
         }
     }
 
-    fn number(&mut self) -> Result<Json, JsonError> {
+    fn number(&mut self) -> Result<Plain, JsonError> {
         let start = self.at;
         if self.peek() == b'-' {
             self.at += 1;
@@ -423,10 +657,10 @@ impl Reader<'_> {
         }
         let written = &self.text[start..self.at];
         if whole && let Ok(int) = written.parse::<i64>() {
-            return Ok(Json::Int(int));
+            return Ok(Plain::Int(int));
         }
         match written.parse::<f64>() {
-            Ok(num) if num.is_finite() => Ok(Json::Num(num)),
+            Ok(num) if num.is_finite() => Ok(Plain::Num(num)),
             _ => {
                 self.at = start;
                 self.fail("this number is past what a number of 64 bits holds")

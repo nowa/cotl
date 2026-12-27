@@ -417,6 +417,11 @@ impl Work {
         Ok(())
     }
 
+    /// Whether so many units more are within the limit of the place.
+    pub(crate) fn has_room(&self, units: u64) -> bool {
+        self.units.saturating_add(units) <= self.most
+    }
+
     /// A count has passed what it is held against: the limit of the place, or only
     /// the place of the next look at the word of the host.
     #[cold]
