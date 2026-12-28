@@ -209,6 +209,24 @@ pub const WRITTEN: usize = 64 << 20;
 /// the run and for the programs that it starts. Whoever started the process said
 /// so, as `nohup` does.
 pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
+    done(options, file, words, |_| {})
+}
+
+/// Runs a script as [`run()`] does, and ends the process with its status.
+///
+/// What the run was made of is not taken apart first: the system takes back the memory
+/// of a process that ends, and a tenth of the start of a small script went into giving
+/// back each piece of it.
+pub fn run_and_exit(options: Options, file: &str, words: &[String]) -> ! {
+    let status = done(options, file, words, |status| {
+        std::process::exit(i32::from(status))
+    });
+    std::process::exit(i32::from(status))
+}
+
+/// Runs a script, and says its status to `at_end` when all that the run did is over and
+/// its place and its file are still there.
+fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8)) -> u8 {
     // A script says lines, whatever a host of rules of this process was told.
     crate::told::as_json(false);
     let text = match crate::read::text_of(file) {
@@ -389,6 +407,10 @@ pub fn run(options: Options, file: &str, words: &[String]) -> u8 {
     if let Some(mut recorder) = script.recorder.take() {
         recorder.end(how, status, script.let_go, &runs_on);
     }
+    // These two have an end of their own: the workers, and what the signals did before.
+    drop(script);
+    drop(signals);
+    at_end(status);
     status
 }
 

@@ -145,6 +145,8 @@ impl Host {
         }
         // Each name that is mounted, with the pack that has it.
         let mut mounted: HashMap<&str, &str> = HashMap::default();
+        let names = |pack: &Pack| pack.facts.len() + pack.actions.len() + pack.events.len();
+        mounted.reserve(packs.iter().map(names).sum());
         for pack in packs.iter().filter(|pack| place.packs.contains(&pack.name)) {
             for name in mounted_names(&place, pack) {
                 match mounted.insert(name, &pack.name) {
@@ -229,10 +231,12 @@ impl Host {
             .map(str::to_owned)
             .collect();
         let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, mounts: &dyn Fn(&str, &str) -> bool| {
+            let named: Vec<Vec<&str>> = packs.iter().map(entries).collect();
             let mut found: HashMap<String, Entry> = HashMap::default();
-            for (pack_at, pack) in packs.iter().enumerate() {
+            found.reserve(named.iter().map(Vec::len).sum());
+            for ((pack_at, pack), names) in packs.iter().enumerate().zip(named) {
                 let of_place = place.packs.contains(&pack.name);
-                for (at, name) in entries(pack).into_iter().enumerate() {
+                for (at, name) in names.into_iter().enumerate() {
                     let entry = Entry {
                         pack: pack_at,
                         at,

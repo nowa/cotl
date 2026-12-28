@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.98
+
+28 December 2026.
+
+### Changed
+
+- **A script begins and ends with less.** An empty script takes 13.8% fewer instructions and 5.2% less heap than before.
+
+### New in the hosts
+
+- **`cotl_run::run_and_exit`** runs a script and ends the process with its status, without giving its memory back piece by piece. `cotl_run::run` is as it was, for a process that runs one script after another.
+
 ## 0.1.0-alpha.97
 
 28 December 2026.

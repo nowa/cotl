@@ -962,7 +962,7 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
              the file",
         ));
     }
-    Ok(ExitCode::from(cotl_run::run(options, file, &script)))
+    cotl_run::run_and_exit(options, file, &script)
 }
 
 /// `cotl serve [--trace] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [--
