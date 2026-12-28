@@ -203,7 +203,7 @@ fn now() -> Now {
 fn rules_of(text: &str) -> Rules {
     let host = desk(include_str!("rules.place.json"));
     let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(None));
-    let setup = Setup::new(host, Rc::new(Ahead(0)), files, states);
+    let setup = Setup::new(host, Ahead(0), files, states);
     let source = Source {
         name: "rules.cotl",
         text,

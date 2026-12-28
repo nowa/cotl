@@ -603,7 +603,7 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
             break;
         };
         let errs: Vec<&Finding> = findings.iter().filter(|f| f.is_error()).collect();
-        let (next, applied) = Finding::fixed_all(&working, &errs);
+        let (next, applied) = cotl_core::tools::fixed_all(&working, &errs);
         if applied.is_empty() {
             break;
         }
@@ -767,7 +767,9 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
                 lines_to_try.dedup();
 
                 for line in lines_to_try {
-                    if let Some(tried) = loaded.try_action(line, &given, source, &host, &Ahead(0)) {
+                    if let Some(tried) =
+                        cotl_core::tools::try_action(loaded, line, &given, source, &host, &Ahead(0))
+                    {
                         write_tried(arr.item(), &tried, &host);
                     }
                 }

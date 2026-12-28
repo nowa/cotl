@@ -67,6 +67,7 @@ impl fmt::Display for Why {
 
 /// Who gave a failure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum By {
     /// The language: its specification says that the step fails.
     Language,
@@ -101,6 +102,7 @@ impl fmt::Display for By {
 
 /// A step on the way from what an error names to the value that it is about.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Step {
     /// The field with this name.
     Field(String),

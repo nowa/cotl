@@ -3,7 +3,6 @@
 //! says to its source is what the other says to its host.
 
 use std::fmt::Write as _;
-use std::rc::Rc;
 
 use cotl_core::{
     Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Pack, Record, Time, UseError,
@@ -137,7 +136,7 @@ impl Ours {
             }],
             Setup::new(
                 host_of_rules(None, Some(pack), false).expect("the place"),
-                Rc::new(Ahead(0)),
+                Ahead(0),
                 &mut Nothing,
                 &mut |_| Ok(None),
             ),

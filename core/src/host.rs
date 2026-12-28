@@ -6,7 +6,9 @@
 
 use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
+use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::effects::Effect;
 use crate::failure::{Failure, FailureCode};
@@ -34,12 +36,22 @@ pub struct Host {
     /// The most words that the name of a fact has.
     longest_fact: usize,
     /// What it says of the heads of a file's actions, where it begins them by those.
-    head_rule: Option<HeadRule>,
+    head_rule: HeadRule,
 }
 
-/// The rule of a host that begins actions by their heads: of the actions of a file, in
-/// their order, those that it could not begin.
-pub type HeadRule = fn(&[ActionHead]) -> Vec<UnfitHead>;
+/// The rule of a host that begins actions by their heads.
+type OfHeads = dyn Fn(&[ActionHead]) -> Vec<UnfitHead> + Send + Sync;
+
+/// The rule, where a host has one. It is held in one place, so that a copy of the host
+/// is not another rule.
+#[derive(Clone, Default)]
+struct HeadRule(Option<Arc<OfHeads>>);
+
+impl fmt::Debug for HeadRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.is_some() { "a rule" } else { "none" })
+    }
+}
 
 /// An action that a host could not begin by its head.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,21 +286,26 @@ impl Host {
             events,
             heads,
             longest_fact,
-            head_rule: None,
+            head_rule: HeadRule::default(),
         })
     }
 
-    /// The same host with a rule for the heads of a file's actions. An action that it
-    /// names is the warning `unfit_head` of the checker.
+    /// The same host with a rule for the heads of a file's actions, for a host that begins
+    /// actions by their heads. The rule is given the actions of a file in their order, and
+    /// gives those that the host could not begin. Each is the warning `unfit_head` of the
+    /// checker. A file is read in whichever thread the host is used, and so is the rule.
     #[must_use]
-    pub fn with_head_rule(mut self, rule: HeadRule) -> Self {
-        self.head_rule = Some(rule);
+    pub fn with_head_rule(
+        mut self,
+        rule: impl Fn(&[ActionHead]) -> Vec<UnfitHead> + Send + Sync + 'static,
+    ) -> Self {
+        self.head_rule = HeadRule(Some(Arc::new(rule)));
         self
     }
 
     /// The rule for the heads of a file's actions, where the host has one.
-    pub(crate) fn head_rule(&self) -> Option<HeadRule> {
-        self.head_rule
+    pub(crate) fn head_rule(&self) -> Option<&OfHeads> {
+        self.head_rule.0.as_deref()
     }
 
     /// The place.
@@ -320,7 +337,7 @@ impl Host {
     /// one that no action of the file reaches which a call with `parallel` uses. A call
     /// with `parallel` of such an action of a pack itself is done in the run, as one
     /// with `concurrent` is.
-    pub fn of_run(&self, name: &str) -> bool {
+    pub(crate) fn of_run(&self, name: &str) -> bool {
         matches!(self.fact(name), Mounted::Here(fact) if fact.of_run)
             || matches!(self.action(name), Mounted::Here(action) if action.of_run)
     }
@@ -330,7 +347,7 @@ impl Host {
     /// that takes its place from a file holds the file to its own place with this:
     /// with nothing given back, a file that is read at this place does nothing that
     /// the other place would not let it do.
-    pub fn more_than(&self, other: &Host) -> Vec<String> {
+    pub(crate) fn more_than(&self, other: &Host) -> Vec<String> {
         let mut more = Vec::new();
         // The names that this place mounts and the other does not. A fact of this
         // place that is a name of a family of the other is there too.
@@ -556,7 +573,7 @@ impl Host {
     /// and with no message where it has no main argument or that is no text. An
     /// example and a run that is worked out end a use of it so, since nothing is
     /// done for it. `None` for every other name.
-    pub fn never_gives(&self, name: &str, args: &Record) -> Option<Box<Failure>> {
+    pub(crate) fn never_gives(&self, name: &str, args: &Record) -> Option<Box<Failure>> {
         let Mounted::Here(action) = self.action(name) else {
             return None;
         };
@@ -638,7 +655,7 @@ impl Host {
     /// Whether an action or an event of this name is of a pack that the place has as
     /// a source: the host of the place does not do such an action itself, it asks the
     /// source for it.
-    pub fn of_source(&self, name: &str) -> bool {
+    pub(crate) fn of_source(&self, name: &str) -> bool {
         let entry = self.actions.get(name).or_else(|| self.events.get(name));
         entry.is_some_and(|entry| {
             entry.mounted && self.place.sources.contains(&self.packs[entry.pack].name)
@@ -647,7 +664,7 @@ impl Host {
 
     /// The pack that has an action of this name, where a program does its actions which
     /// the host starts for a run: the host asks that program for the action.
-    pub fn from_program(&self, action: &str) -> Option<&Pack> {
+    pub(crate) fn pack_of_program(&self, action: &str) -> Option<&Pack> {
         let entry = self.actions.get(action).filter(|entry| entry.mounted)?;
         let pack = &self.packs[entry.pack];
         self.place.has_program(&pack.name).then_some(pack)
@@ -764,7 +781,7 @@ fn mounted_names<'a>(place: &'a Place, pack: &'a Pack) -> impl Iterator<Item = &
 /// the words before it are near to those before the `*`, the name of the family with
 /// that last word is near, as `var.file` for `vars.file`. A name that asks for a
 /// family, as `vars.*`, is held against a family as against any other name.
-pub fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
+pub(crate) fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut left = u64::MAX;
     nearest_within(wanted, names, &mut left)
 }
@@ -786,7 +803,7 @@ pub fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String {
 /// is a step for each pair of their characters. Where `left` does not reach, no
 /// name is given, and it is 0 from then on: a finding past it has no nearest names,
 /// looks at no name, and is a finding all the same.
-pub fn nearest_within<'a>(
+pub(crate) fn nearest_within<'a>(
     wanted: &str,
     names: impl Iterator<Item = &'a str>,
     left: &mut u64,
@@ -1024,10 +1041,10 @@ mod tests {
                 assert!(action.of_run, "{name}");
                 assert_eq!(action.effect.every, effect, "{name}");
                 assert!(action.effect.is_said, "{name}");
-                assert_eq!(host.from_program(name).map(Pack::name), Some("db"));
+                assert_eq!(host.pack_of_program(name).map(Pack::name), Some("db"));
             }
-            assert!(host.from_program("out.print").is_none());
-            assert!(host.from_program("db.size").is_none());
+            assert!(host.pack_of_program("out.print").is_none());
+            assert!(host.pack_of_program("db.size").is_none());
             assert!(matches!(host.fact("db.size"), Mounted::NotHere));
             assert!(matches!(host.event("db.changed"), Mounted::NotHere));
             for name in ["db.size", "db.of.one", "db.changed"] {
@@ -1069,7 +1086,7 @@ mod tests {
         .unwrap();
         assert!(matches!(host.action("db.query"), Mounted::Here(action) if !action.of_run));
         assert!(matches!(host.fact("db.size"), Mounted::Here(_)));
-        assert!(host.from_program("db.query").is_none() && host.left_out("db.size").is_none());
+        assert!(host.pack_of_program("db.query").is_none() && host.left_out("db.size").is_none());
     }
 
     #[test]

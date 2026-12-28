@@ -5,12 +5,29 @@
 //! value, and says how far its clocks stand ahead of UTC at a moment; the days, the
 //! months and the years are counted here from that.
 
+use std::rc::Rc;
+use std::sync::Arc;
+
 use crate::value::{Duration, Time};
 
 /// The time zone of the host.
 pub trait Zone {
     /// The seconds that the clocks of the zone are ahead of UTC at this moment.
     fn ahead(&self, at: Time) -> i32;
+}
+
+/// A zone that is held by several is a zone.
+impl<Z: Zone + ?Sized> Zone for Rc<Z> {
+    fn ahead(&self, at: Time) -> i32 {
+        (**self).ahead(at)
+    }
+}
+
+/// A zone that several threads hold is a zone.
+impl<Z: Zone + ?Sized> Zone for Arc<Z> {
+    fn ahead(&self, at: Time) -> i32 {
+        (**self).ahead(at)
+    }
 }
 
 /// UTC, and a zone that is always the same time ahead of it.

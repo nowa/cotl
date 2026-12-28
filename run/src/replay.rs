@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use cotl_core::tools::ops;
+use cotl_core::tools::{self, ops};
 use cotl_core::{
     ActionHead, Facts, Failure, FailureCode, Fallible, Host, Loaded, Needs, Origin, ParamType,
     Record, Reply, Run, Value,
@@ -485,12 +485,12 @@ impl Replay<'_> {
                 ends.push(base.saturating_add(MORE));
             }
         }
-        run.end_at_units(ends);
+        tools::end_at_units(run, ends);
     }
 
     /// What the run found of the word of a signal while it computed.
     fn finds_signals(&mut self, run: &Run) {
-        while let Some(at) = run.stopped_at().get(self.stops).copied() {
+        while let Some(at) = tools::stopped_at(run).get(self.stops).copied() {
             self.stops += 1;
             let number = if self.exact {
                 self.first
@@ -573,7 +573,7 @@ impl Replay<'_> {
     /// The run is not gone on with: it is ended by a failure that nothing takes, and what
     /// that failure says is the step that asked last.
     fn unwinds(&mut self, run: &mut Run, mut needs: Needs) -> Option<String> {
-        run.end_at_units(Vec::new());
+        tools::end_at_units(run, Vec::new());
         let limit = || Reply::Failed(no_further());
         // A step that is put off may ask for more: it is not done for long.
         for _ in 0..10_000 {

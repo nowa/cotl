@@ -364,7 +364,7 @@ mod tests {
             passed: Duration(seconds * 1_000_000),
             wall: Time::at(seconds * 1_000_000).expect("a time"),
         };
-        let zone = std::rc::Rc::new(crate::script::Shows::System);
+        let zone = crate::script::Shows::System;
         let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(before.clone()));
         let setup = Setup::new(host, zone, files, states);
         let file = Source {

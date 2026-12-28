@@ -2,8 +2,8 @@
 //! words of a pack that are not held (RFC 0017, "Packs").
 
 use cotl_core::{
-    Ahead, Entry, Facts, FailureCode, Fallible, Files, Host, Needs, Pack, Place, Record, UseError,
-    Used, Value, load,
+    Ahead, Entry, Facts, FailureCode, Fallible, Files, Host, Needs, Pack, Place, Record, Taker,
+    UseError, Used, Value, load,
 };
 
 /// The place of a pack `p` with one action `p.do`, whose parameter `x` is this schema.
@@ -35,7 +35,8 @@ fn used(schema: &str, value: &Value) -> Option<String> {
     params
         .property("x")
         .expect("the parameter")
-        .refuses(value, "`x`")
+        .refuses(value, Taker::Named("x"))
+        .map(|misfit| misfit.message)
 }
 
 fn list(count: i64) -> Value {

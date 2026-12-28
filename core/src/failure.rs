@@ -4,7 +4,6 @@
 
 use std::borrow::Cow;
 use std::fmt;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -39,7 +38,7 @@ pub enum FailureCode {
     /// A `wait until` ended at its limit.
     Timeout,
     /// A code of a host, or of a `fail` with a record: a word in lower case.
-    Other(Rc<str>),
+    Other(Arc<str>),
 }
 
 /// The failure of an operation or a function that was given a kind of value that it
@@ -225,7 +224,7 @@ impl Failure {
     /// in lower case, `message`, a text, and `result` and `final` where it has them.
     /// Another kind of value is `wrong_kind`, which is a failure of the language: each
     /// other one is the script's.
-    pub fn from_value(value: &Value) -> Box<Self> {
+    pub(crate) fn from_value(value: &Value) -> Box<Self> {
         let wrong = |what: &str| {
             Self::by_language(
                 FailureCode::WrongKind,

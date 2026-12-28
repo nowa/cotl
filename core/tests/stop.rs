@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use cotl_core::tools::{end_at_units, stopped_at};
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record,
     Reply, Run, UseError, Used, Value, load,
@@ -304,7 +305,7 @@ action _tidies() {
         let mut desk = Desk::new(&WORD);
         let how = desk.goes_on(&mut then);
         assert_eq!(how, ENDED, "{source}");
-        let stopped = then.stopped_at().to_vec();
+        let stopped = stopped_at(&then).to_vec();
         assert_eq!(stopped.len(), source.matches("ticks").count(), "{source}");
 
         // No word is set for the second run, which is told the units alone, or with a word
@@ -320,14 +321,14 @@ action _tidies() {
             if before {
                 again.stop_at(&IDLE);
             }
-            again.end_at_units(units.clone());
+            end_at_units(&mut again, units.clone());
             if behind {
                 again.stop_at(&IDLE);
             }
             let mut other = Desk::new(&NONE);
             assert_eq!(other.goes_on(&mut again), how, "{source}");
             assert_eq!(other.asked, desk.asked, "{source}");
-            assert_eq!(again.stopped_at(), stopped, "{source}");
+            assert_eq!(stopped_at(&again), stopped, "{source}");
             assert_eq!(again.units(), then.units(), "{source}");
             assert!(again.is_stopped());
         }
@@ -336,10 +337,10 @@ action _tidies() {
     let loaded = loaded("action main() {\n  let n = 0\n  while n < 100000 { set n += 1 }\n}\n");
     for (first, second) in [(vec![5000], vec![]), (vec![u64::MAX], vec![9_000_000])] {
         let mut run = loaded.start("main", Record::default()).expect("main");
-        run.end_at_units(first);
-        run.end_at_units(second);
+        end_at_units(&mut run, first);
+        end_at_units(&mut run, second);
         assert_eq!(Desk::new(&NONE).goes_on(&mut run), "done");
-        assert!(run.stopped_at().is_empty());
+        assert!(stopped_at(&run).is_empty());
     }
 }
 
@@ -364,11 +365,11 @@ fn what_a_host_says_of_the_end_in_the_middle_of_a_run_holds_together() {
             // Where the word is what ends the run, the units are far off.
             let units = vec![if by_word { u64::MAX } else { MOST }];
             if word_last {
-                run.end_at_units(units);
+                end_at_units(&mut run, units);
                 run.stop_at(&WORD);
             } else {
                 run.stop_at(&WORD);
-                run.end_at_units(units);
+                end_at_units(&mut run, units);
             }
             WORD.store(by_word, Ordering::Relaxed);
             let answer = Reply::Gave(Value::None);
@@ -376,7 +377,7 @@ fn what_a_host_says_of_the_end_in_the_middle_of_a_run_holds_together() {
                 panic!("the run ends by itself");
             };
             assert_eq!(failure.code, FailureCode::Limit);
-            ended.push(run.stopped_at().to_vec());
+            ended.push(stopped_at(&run).to_vec());
         }
         assert_eq!(ended[0].len(), 1);
         assert_eq!(ended[0], ended[1], "{by_word}");

@@ -70,6 +70,7 @@ fn agree(message: &str, about: &About) {
         match step {
             Step::Field(name) => has(name),
             Step::Element => has("element"),
+            other => panic!("{other:?}"),
         }
     }
     // What a text shows is said by what it does not show.

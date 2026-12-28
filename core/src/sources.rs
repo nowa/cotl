@@ -28,6 +28,7 @@ mod walk;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::CHECKS;
 use crate::effects::{self, Effect, Group, Head, Reach, Root};
@@ -160,7 +161,7 @@ impl SourceKind {
 #[non_exhaustive]
 pub struct SourcePlace {
     /// The file.
-    pub file: Rc<str>,
+    pub file: Arc<str>,
     /// The line in it.
     pub line: u32,
     /// The byte of the file at which it begins.
@@ -189,7 +190,7 @@ impl Source {
     /// column that it has in the text of its file, which the host has at hand: with it a
     /// place tells one use from another on its line.
     #[must_use]
-    pub fn as_value(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Value {
+    pub(crate) fn as_value(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Value {
         let mut of = Record::default();
         of.set("said".into(), Value::text(self.said.clone()));
         of.set("kind".into(), Value::text(self.kind.as_str()));
@@ -210,7 +211,7 @@ impl Source {
 
     /// The same of several.
     #[must_use]
-    pub fn all_as_value(all: &[Self], column: &dyn Fn(&SourcePlace) -> u32) -> Value {
+    pub(crate) fn all_as_value(all: &[Self], column: &dyn Fn(&SourcePlace) -> u32) -> Value {
         Value::list(all.iter().map(|source| source.as_value(column)).collect())
     }
 
@@ -265,7 +266,8 @@ impl ListedUse {
     }
 
     /// What its arguments come from, under their names, and `None` where none has a
-    /// source. `column` is that of [`Source::as_value`].
+    /// source. `column` says of a place the column that it has in the text of its file,
+    /// which the host has at hand.
     #[must_use]
     pub fn sources(&self, column: &dyn Fn(&SourcePlace) -> u32) -> Option<Value> {
         let mut all = Record::default();
@@ -287,9 +289,9 @@ impl ListedUse {
 #[non_exhaustive]
 pub struct Listed {
     /// The name under which the list shows the file.
-    pub file: Rc<str>,
+    pub file: Arc<str>,
     /// The name of the action, or the head of the rule on one line.
-    pub within: Rc<str>,
+    pub within: Arc<str>,
     /// The line at which it stands in the file.
     pub line: u32,
     /// Its uses with an effect, in the order of the text.
@@ -343,7 +345,7 @@ pub(crate) fn of(forms: &[Form], host: &Host, shown: &str) -> Result<Vec<Listed>
             ..Traced::default()
         });
     }
-    let shown: Rc<str> = shown.into();
+    let shown: Arc<str> = shown.into();
     let teller = Teller::new(&table, host, &names, &keeps, own, shown.clone());
     let listed = all.into_iter().zip(&reach.roots).zip(traced);
     let listed = listed.map(|((uses, root), traced)| {
@@ -478,13 +480,13 @@ struct Teller<'t, 'a> {
     names: &'t Names<'a>,
     /// The number of the file that is listed, and the name under which it is shown.
     own: u32,
-    shown: Rc<str>,
+    shown: Arc<str>,
     /// What each kept value is set to, with what the kept values among that are set to.
     keeps: Keeps,
     /// How the use of a fact is written that stands there.
-    facts: HashMap<Place, Rc<str>>,
+    facts: HashMap<Place, Arc<str>>,
     /// The uses of facts that stand at more than one place as they are written.
-    alike: HashSet<Rc<str>>,
+    alike: HashSet<Arc<str>>,
     /// The names of kept values that more than one file keeps.
     kept_alike: HashSet<&'a str>,
     /// How many sources may still be named.
@@ -501,7 +503,7 @@ impl<'t, 'a> Teller<'t, 'a> {
         names: &'t Names<'a>,
         keeps: &Keeps,
         own: u32,
-        shown: Rc<str>,
+        shown: Arc<str>,
     ) -> Self {
         let mut teller = Self {
             table,
@@ -524,7 +526,7 @@ impl<'t, 'a> Teller<'t, 'a> {
             if teller.facts.contains_key(&(file, start)) {
                 continue;
             }
-            let said: Rc<str> = teller.fact(file, start).into();
+            let said: Arc<str> = teller.fact(file, start).into();
             if !once.insert(said.clone()) {
                 teller.alike.insert(said.clone());
             }
@@ -558,7 +560,7 @@ impl<'t, 'a> Teller<'t, 'a> {
     }
 
     /// The name under which a file is shown.
-    fn shown_name(&self, file: u32) -> Rc<str> {
+    fn shown_name(&self, file: u32) -> Arc<str> {
         let name = &self.table.forms[file as usize].name;
         if *name == self.table.forms[self.own as usize].name {
             self.shown.clone()
@@ -592,7 +594,7 @@ impl<'t, 'a> Teller<'t, 'a> {
         &self,
         effect: &Effect,
         asked: &Asked,
-        file: &Rc<str>,
+        file: &Arc<str>,
     ) -> (Vec<ArgumentSources>, Vec<Source>) {
         let mut args = Vec::new();
         for name in self.host.sorted_args(&effect.name, asked.args.keys()) {
@@ -650,11 +652,11 @@ impl<'t, 'a> Teller<'t, 'a> {
         (all.len() <= NAMED).then_some(all)
     }
 
-    fn tell(&self, set: &Set, file: &Rc<str>) -> Vec<Source> {
+    fn tell(&self, set: &Set, file: &Arc<str>) -> Vec<Source> {
         self.written(self.reduced(set), file)
     }
 
-    fn written(&self, all: Option<Vec<Atom>>, file: &Rc<str>) -> Vec<Source> {
+    fn written(&self, all: Option<Vec<Atom>>, file: &Arc<str>) -> Vec<Source> {
         let left = all
             .as_ref()
             .and_then(|all| self.left.get().checked_sub(all.len()));
@@ -682,7 +684,7 @@ impl<'t, 'a> Teller<'t, 'a> {
     }
 
     /// A source, as a list writes it below a use that stands in that file.
-    fn source(&self, atom: Atom, beside: &Rc<str>) -> Source {
+    fn source(&self, atom: Atom, beside: &Arc<str>) -> Source {
         let (base, path) = self.table.atom(atom);
         let forms = self.table.forms;
         let place = |file: u32, at: u32| SourcePlace {

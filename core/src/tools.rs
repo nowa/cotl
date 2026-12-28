@@ -11,22 +11,25 @@
 //! here stays as it is while the version begins with `0.1`.
 
 use crate::{
-    Files, Finding, Host, Loaded, Value, effects, loaded, names, token, uses, value_alone,
+    Effect, Entry, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, Run, Shape, Source,
+    SourcePlace, Tried, Value, Zone, loaded, token, uses,
 };
 
 pub use crate::changes::compared;
 pub use crate::effects::LIST_WRITTEN;
-pub use crate::failure::Work;
+pub use crate::failure::{NOT_ASKED, Work};
+pub use crate::finding::Fixed;
 pub use crate::functions::{FUNCTIONS, Function, Param, Takes, function_named, functions_near};
-pub use crate::host::{nearest, nearest_line, nearest_within};
+pub use crate::host::nearest_line;
 pub use crate::layout::laid_out_checked;
 pub use crate::marks::{GivenAt, Item, Mark, Marks, MarksError, What, marks, marks_checked};
 pub use crate::pattern::{Pattern, PatternError};
+pub use crate::public::{PublicKind, PublicName, PublicParam};
+pub use crate::rules::MODE_WITHOUT_NUMBER;
 pub use crate::said::said_checked;
 pub use crate::sha256::{Sha256, sha256};
 pub use crate::shell::{ShellCode, shell_code};
 pub use crate::sources::{Way, leave_out};
-pub use crate::token::is_word;
 
 /// The functions of the language, as a table and as the functions of this crate.
 pub mod functions {
@@ -52,51 +55,12 @@ pub fn closing_brace(text: &str) -> Option<usize> {
     token::closes(text)
 }
 
-/// Reads a value that is written whole, and computes nothing: a text, a number, a
-/// duration, `true`, `false` or `none`, or a list or a record of such values. `None`
-/// where the text is no value, and where it is a value that is computed, as a use
-/// of a function is.
-///
-/// A host that reads many values as it reads a file, as the defaults of the
-/// arguments that the heads of its actions write, takes time with their text by
-/// this: [`crate::read_value`] takes what computing the value takes, which no text bounds.
-pub fn written_value(written: &str) -> Option<Value> {
-    let loaded = value_alone(written).ok()?;
-    let form = loaded.files().last()?;
-    let (_, of) = form.lets.first()?;
-    effects::written(form, of.value)
-}
-
 /// What a value counts as where a place keeps it (RFC 0017, "The language: limits"):
 /// the bytes of its JSON on one line, as `json.text` writes it, with a time in UTC.
 /// `None` where that is more than `most`: the count ends there, so that a value which
 /// holds one list many times over is counted in the time that `most` allows.
 pub fn kept_size(value: &Value, most: u64) -> Option<u64> {
     functions::json_bytes(value, most)
-}
-
-/// The work that [`crate::load`] spends on the nearest names to names that are nothing, for
-/// one text: pairs of characters held against each other. Past it a finding has no
-/// nearest names.
-pub const NEAR_WORK: u64 = names::NEAR_WORK;
-
-/// Reads a file as [`crate::load`] does, and spends on the nearest names what is left of
-/// `near`, from which it takes what it spent. A host that reads many files against
-/// many names begins with [`NEAR_WORK`] for all of them: each file with a name that
-/// is nothing would else hold that name against every name, with work of its own.
-///
-/// # Errors
-///
-/// The findings of a file with an error.
-pub fn load_within(
-    name: &str,
-    source: &str,
-    host: &Host,
-    files: &mut dyn Files,
-    near: &mut u64,
-) -> Result<Loaded, Vec<Finding>> {
-    let reader = uses::Reader::new(host, Some(files)).within(near);
-    loaded(name, source, reader, host)
 }
 
 /// Reads a file as [`crate::load`] does, and takes one whose values are of kinds that are never
@@ -115,4 +79,171 @@ pub fn load_of_any_kinds(
 ) -> Result<Loaded, Vec<Finding>> {
     let reader = uses::Reader::new(host, Some(files)).of_any_kinds();
     loaded(name, source, reader, host)
+}
+
+/// The text with the fixes of several findings put in, and those whose fix was put in, in
+/// the order of the text. A finding without a fix is passed over, and so is one whose part
+/// a fix before it has changed: it is found again in the text that is given.
+pub fn fixed_all<'f>(source: &str, findings: &[&'f Finding]) -> (String, Vec<&'f Finding>) {
+    Finding::fixed_all(source, findings)
+}
+
+/// The text with the fixes of its errors put in, through as many readings as that takes,
+/// and a bound of them. `read` is the check of a text at its place, with the most bytes
+/// that a file of that place may have. The fix of a warning is not put in.
+pub fn fixed_through(source: &str, read: impl FnMut(&str) -> (Vec<Finding>, u64)) -> Fixed {
+    Finding::fixed_through(source, read)
+}
+
+/// The line of a finding whose fix a tool put in: with `fixed` where its level stands, as
+/// `3:7: fixed raw_escape: …`.
+pub fn fixed_line(finding: &Finding) -> String {
+    finding.fixed_line()
+}
+
+/// The line of JSON of a finding whose fix a tool put in: that of [`Finding::to_json`],
+/// with `fixed` as `true` after its other fields.
+pub fn to_json_fixed(finding: &Finding, file: &str) -> String {
+    finding.to_json_fixed(file)
+}
+
+/// The names that a file gives to one that uses it, each with what it takes and gives:
+/// what `cotl describe FILE` prints. `source` is the text that was loaded.
+pub fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName> {
+    loaded.public(source, host)
+}
+
+/// Works out the action or the rule that stands on a line of the file, and does nothing:
+/// what `cotl try` shows. `given` is what an example gives an action, as a record: its
+/// arguments, the facts, and what each action gives, under their names. `None` where
+/// nothing of the two stands on that line. `source` is the text that was loaded.
+pub fn try_action(
+    loaded: &Loaded,
+    line: u32,
+    given: &Record,
+    source: &str,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Option<Tried> {
+    loaded.try_action(line, given, source, host, zone)
+}
+
+/// Works out the action of the file that has a name, as [`try_action`] works out the one
+/// on a line. An action of the file alone, whose name begins with `_`, is one as well.
+pub fn try_named(
+    loaded: &Loaded,
+    name: &str,
+    given: &Record,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Option<Tried> {
+    loaded.try_named(name, given, host, zone)
+}
+
+/// The names of all actions of the file, in the order of the text, with those of the file
+/// alone, which [`Loaded::actions`] does not have.
+pub fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str> {
+    loaded.own_actions()
+}
+
+/// Why the `event_name` in what a trial is given names no event of the rule on that line,
+/// in a sentence, or nothing where it is not given or the rule names it.
+pub fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<String> {
+    loaded.no_event_on(line, given)
+}
+
+/// The event by which a trial sets off the rule on that line: the one that the
+/// `event_name` in what it is given names, and the first of the rule where none is given.
+pub fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str> {
+    loaded.event_on(line, given)
+}
+
+/// The entries of one kind that the place mounts, or the one of a name, as
+/// [`Host::described_json`] writes them.
+pub fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String> {
+    host.told_json(entry, name)
+}
+
+/// What a place has that another has not, each as a few words: a name that it mounts, a
+/// higher level, keeping, more uses side by side, a larger limit.
+pub fn more_than(host: &Host, other: &Host) -> Vec<String> {
+    host.more_than(other)
+}
+
+/// Whether the place mounts a fact or an action of this name that is of the run: one that
+/// no action of the file reaches which a call with `parallel` uses.
+pub fn of_run(host: &Host, name: &str) -> bool {
+    host.of_run(name)
+}
+
+/// The failure of a use of an action that never gives, as `run.end`: one whose `gives` is
+/// the schema that no value fits. `None` for every other name.
+pub fn never_gives(host: &Host, name: &str, args: &Record) -> Option<Box<Failure>> {
+    host.never_gives(name, args)
+}
+
+/// Whether an action or an event of this name is of a pack that the place has as a source:
+/// the host of the place asks the source for such an action.
+pub fn of_source(host: &Host, name: &str) -> bool {
+    host.of_source(name)
+}
+
+/// The pack that has an action of this name, where a program does its actions which the
+/// host starts for a run.
+pub fn from_program<'h>(host: &'h Host, action: &str) -> Option<&'h Pack> {
+    host.pack_of_program(action)
+}
+
+/// The place with the pack of a source beside its own: the events and the actions of that
+/// pack are mounted, and none of its facts (RFC 0019, "The place").
+#[must_use]
+pub fn with_source(place: Place, pack: &Pack) -> Place {
+    place.with_source(pack)
+}
+
+/// The place with a pack whose program the host starts for a run, beside its own packs: the
+/// actions of that pack are mounted, and none of its facts and its events (RFC 0018, "Packs
+/// from a program").
+#[must_use]
+pub fn with_program(place: Place, pack: &Pack) -> Place {
+    place.with_program(pack)
+}
+
+/// Ends the run where it has counted so many units of [`Run::units`], as it ends where it
+/// finds the word of its host set, [`Run::stop_at`]: a host that does a run again ends it so
+/// where [`stopped_at`] said that it was. Each of the numbers ends it once, and they take
+/// the place of those that were said before.
+pub fn end_at_units(run: &mut Run, units: Vec<u64>) {
+    run.end_at_units(units);
+}
+
+/// The units that the run had counted each time that it found the word of its host set
+/// while it computed.
+pub fn stopped_at(run: &Run) -> &[u64] {
+    run.stopped_at()
+}
+
+/// All that a list of effects says of a use but where it stands, under the names of the
+/// fields of `cotl effects --json` and in their order.
+#[must_use]
+pub fn effect_as_value(effect: &Effect) -> Record {
+    effect.as_value()
+}
+
+/// A shape as a value: a record with one field, whose name says which of them it is.
+#[must_use]
+pub fn shape_as_value(shape: &Shape) -> Value {
+    shape.as_value()
+}
+
+/// Sources as a value, for a program that reads the list. `column` says of a place the
+/// column that it has in the text of its file, which the host has at hand.
+#[must_use]
+pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32) -> Value {
+    Source::all_as_value(sources, column)
+}
+
+/// The failure that `fail VALUE` makes: of a text, or of a record with `code` and `message`.
+pub fn failure_of(value: &Value) -> Box<Failure> {
+    Failure::from_value(value)
 }

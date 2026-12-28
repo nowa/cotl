@@ -3,9 +3,10 @@
 //! its runs in the thread that made them.
 
 use cotl_core::{
-    Changes, Failure, Finding, Host, Listed, Loaded, Pack, Place, Run, StopWord, Value,
+    About, ActionHead, Changes, Effect, Event, Failure, Finding, Host, Listed, Loaded, Misfit,
+    Nearest, Origin, Pack, Place, Run, Schema, Source, StopWord, Time, UnfitHead, Value,
 };
-use cotl_rules::Rules;
+use cotl_rules::{Rules, State};
 
 /// Compiles for a type that goes to another thread and is read in several.
 const fn goes<T: Send + Sync>() {}
@@ -16,6 +17,16 @@ const _: () = {
     goes::<Place>();
     goes::<Finding>();
     goes::<StopWord>();
+    goes::<Schema>();
+    goes::<Event>();
+    goes::<ActionHead>();
+    goes::<UnfitHead>();
+    goes::<About>();
+    goes::<Misfit>();
+    goes::<Origin>();
+    goes::<Source>();
+    goes::<Time>();
+    goes::<Nearest>();
 };
 
 /// Compiles for a type that stays in its thread alone: for one that is `Send` the two
@@ -32,10 +43,12 @@ fn what_a_run_holds_stays_in_its_thread() {
     <Value as Stays<_>>::of();
     <Failure as Stays<_>>::of();
     <Loaded as Stays<_>>::of();
+    <Effect as Stays<_>>::of();
     <Listed as Stays<_>>::of();
     <Changes<'static> as Stays<_>>::of();
     <Run as Stays<_>>::of();
     <Rules as Stays<_>>::of();
+    <State as Stays<_>>::of();
 }
 
 #[test]

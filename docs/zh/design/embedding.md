@@ -61,11 +61,17 @@ let event = host.event_named("build.done").expect("an event of the place");
 let fields = event.with_times(fields);
 ```
 
-动作的返回值用 `host.gives("build.start")` 取得 Schema，事实用 `host.fact_type("build.last")`，再调用 `schema.with_times(value)` 即可。时长在 JSON 中是秒数，读回后仍是数字。单个时间用 `Time::parse` 读取，用 `Time::text` 写出。
+动作的返回值用 `host.gives("build.start")` 取得 Schema，事实用 `host.fact_type("build.last")`，再调用 `schema.with_times(value)` 即可。时长在 JSON 中是秒数，读回后仍是数字。单个时间用 `Time::parse` 读取，用 `Time::text` 写出；`Time::fields` 给出它在某个时区下的年份、小时等字段。
+
+向用户展示一个值时，`value.written()` 给出它在文件中的写法，`value.shown(&zone)` 给出它在 `f"{x}"` 中的显示形式。对文件计算得出的值，可以用 `written_most` 限制写出的字节数。`read_literal` 读取写全的字面值，不做任何计算，适合读取设置里的默认值；需要求值的表达式用 `read_value`。
+
+如果值不是来自 cotl 文件，而是来自表单或命令行，可以用 `schema.refuses(&value, Taker::Parameter { name: "to", of: "log.add" })` 检查它是否符合能力包对该参数的要求。
 
 ### 用自己的语言报告错误
 
 `Finding` 与 `Failure` 除了错误码和一句英文说明，还带有 `about`，即构成这句说明的[各个部分](../reference/cli.md#错误涉及的内容)，例如形参名、接受的类型和上下限。你的程序可以根据错误码与 `about.why()` 选择自己的句子，再把这些部分填进去。这些部分不含运行时收到的任何数据，因此即使 `message` 不宜显示（它可能引用数据中文本的开头），它们也可以显示并写入日志。
+
+遇到你自己的名称写错的情况，例如设置文件中的名称，可以用 `Nearest` 查找相近的名称。它采用与检查器相同的判断标准，并自带工作量上限。一次读取多段文本时，请共用同一个 `Nearest`，并把它也传给 `load_with`。
 
 `Failure::by` 说明失败由谁给出。值为 `By::Script` 时，失败来自文件中的 `fail`，其错误码与消息都可能由数据计算得出。
 

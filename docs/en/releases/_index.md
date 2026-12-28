@@ -7,6 +7,26 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.78
+
+28 December 2026.
+
+The list of public names that 0.1.0 promises ([Compatibility](compatibility.md#the-rust-interface)). Files of cotl are read and run as before. A host that has the language built in changes once more:
+
+### New in the hosts
+
+- **What a host does with a value** has methods: `Value::written` gives it as a file writes one, `Value::shown` as `f"{x}"` shows it, and `Time::fields` gives the year, the month and the rest in a zone. `read_literal` reads a value that is written whole, and computes nothing. `is_word` says whether a text may be a name.
+- **`Nearest`** finds the names that are nearest to a wrong one, with a bound of its work. `load_with` takes one for many files. They stand for `nearest`, `nearest_within`, `NEAR_WORK` and `load_within` of `cotl_core::tools`.
+
+### Changed
+
+- **`Schema::refuses`** gives a `Misfit`: the sentence, and `about` with the parts that it is made of. What takes the value is a `Taker`: `Taker::Parameter { name: "to", of: "log.add" }`.
+- **Names and places in a file** are `Arc<str>` where they were `Rc<str>`, so they go to other threads. `Effect::shapes` is a method.
+- **`Setup::new`** takes the zone itself, as `Ahead(0)`. An `Rc` or an `Arc` of a zone is a zone too.
+- **`Host::with_head_rule`** takes a closure, which may hold what it needs.
+- **`Level`, `By` and `Step`** may grow: a `match` on one has an arm for the rest.
+- **What only the tools of cotl use** is in `cotl_core::tools`: what puts fixes in, as `fixed_all`; what works a rule or an action out, as `try_action`; `public` with `PublicName`; `told_json`, `more_than`, `of_run`, `of_source`, `never_gives`, `from_program`, `with_source`, `with_program`, `end_at_units`, `stopped_at`, `NOT_ASKED` and `MODE_WITHOUT_NUMBER`. If your host needs one of them, open an issue: a name may be promised with any version.
+
 ## 0.1.0-alpha.77
 
 28 December 2026.

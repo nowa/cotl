@@ -302,7 +302,7 @@ fn kind_of(fields: Record) -> Option<Value> {
     let (name, value) = all.next().filter(|_| fields.len() == 1)?;
     match (name.as_str(), value) {
         ("$duration", Value::Text(text)) => {
-            let read = cotl_core::tools::written_value(text.as_str())?;
+            let read = cotl_core::read_literal(text.as_str())?;
             matches!(read, Value::Duration(_)).then_some(read)
         }
         ("$time", Value::Text(text)) => Time::parse(text.as_str()).ok().map(Value::Time),

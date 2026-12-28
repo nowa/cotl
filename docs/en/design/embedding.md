@@ -61,11 +61,17 @@ let event = host.event_named("build.done").expect("an event of the place");
 let fields = event.with_times(fields);
 ```
 
-For what an action gave, `host.gives("build.start")` gives the schema, and for a fact `host.fact_type("build.last")`: `schema.with_times(value)` does the same by it. A duration is a number of seconds in JSON and stays one. `Time::parse` and `Time::text` read and write one moment.
+For what an action gave, `host.gives("build.start")` gives the schema, and for a fact `host.fact_type("build.last")`: `schema.with_times(value)` does the same by it. A duration is a number of seconds in JSON and stays one. `Time::parse` and `Time::text` read and write one moment, and `Time::fields` gives its year, its hour and the rest in a zone.
+
+To a person a value is written as a file writes it, or shown as `f"{x}"` shows it: `value.written()` and `value.shown(&zone)`. `written_most` ends at a number of bytes, for a value that a file made. `read_literal` reads a value that is written whole and computes nothing, as a default in the settings of your program; `read_value` works out one that is computed.
+
+`schema.refuses(&value, Taker::Parameter { name: "to", of: "log.add" })` holds a value to what a pack says of an argument, for a value that comes from elsewhere than a file: from a form, or from a command line.
 
 ### Errors in the language of your program
 
 A `Finding` and a `Failure` have a code, a sentence in English, and `about`: [the parts](../reference/cli.md#what-an-error-is-about) that the sentence is made of, as the name of the parameter, the kinds that it takes, and its bounds. Choose your own sentence by the code and by `about.why()`, and put the parts in. No part holds anything that a run was given, so the parts may be shown and logged where the message may not: that may write how a text of the data begins.
+
+For a wrong name of your own, as one in a file of settings, a `Nearest` finds the names that are near to it, by the judgment of the checker and with a bound of its work. Have one for all the texts that you read at once, and give it to `load_with` as well.
 
 `Failure::by` says who gave the failure. With `By::Script` a `fail` of the file made it, and its code and its message may be computed from data.
 

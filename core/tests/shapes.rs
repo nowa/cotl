@@ -162,10 +162,10 @@ fn a_shape_is_a_value_that_says_what_it_is() {
     let effects = loaded.effects(&host).expect("a list");
     let written = |shape: &Shape| {
         let mut out = String::new();
-        cotl_core::tools::ops::write(&shape.as_value(), &mut out);
+        cotl_core::tools::ops::write(&cotl_core::tools::shape_as_value(shape), &mut out);
         out
     };
-    let shapes = &effects[0].shapes;
+    let shapes = effects[0].shapes();
     assert_eq!(shapes[0].0, "value");
     assert_eq!(
         written(&shapes[0].1),
@@ -458,7 +458,7 @@ fn what_is_said_of_an_argument_holds_in_every_run() {
         {
             let effect = of(at.line);
             for (name, value) in args.iter() {
-                let shape = effect.shapes.iter().find(|(of, _)| of == name.as_str());
+                let shape = effect.shapes().iter().find(|(of, _)| of == name.as_str());
                 if let Some((_, shape)) = shape {
                     held[0] += 1;
                     held[1] += usize::from(!matches!(shape, Shape::Written(_)));

@@ -25,7 +25,6 @@ use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
@@ -160,7 +159,7 @@ pub fn host_of_rules(
         let place = match source {
             Some(pack) => {
                 packs.push(pack.clone());
-                place.with_source(pack)
+                cotl_core::tools::with_source(place, pack)
             }
             None => place,
         };
@@ -170,10 +169,10 @@ pub fn host_of_rules(
         return with(read(SERVE)?);
     };
     let host = with(read(text)?)?;
-    let more = host.more_than(&with(read(WIDEST)?)?);
+    let more = cotl_core::tools::more_than(&host, &with(read(WIDEST)?)?);
     if more.is_empty() {
         Ok(host)
-    } else if host.more_than(&with(read(WIDEST)?.keeping())?).is_empty() {
+    } else if cotl_core::tools::more_than(&host, &with(read(WIDEST)?.keeping())?).is_empty() {
         // All that the place has more is that it keeps.
         Err(PlaceError::Keeps)
     } else {
@@ -973,7 +972,7 @@ fn rules_of(
     };
     // The clock of such a host is that of the wall, and so is what its rules show of a
     // time (RFC 0019, "The place").
-    let setup = Setup::new(host.clone(), Rc::new(Shows::System), files, &mut states)
+    let setup = Setup::new(host.clone(), Shows::System, files, &mut states)
         .look_every(cotl_core::Duration(LOOK.as_micros() as i64))
         .stop_at(sys::stop_word())
         .worked_out(dry);
@@ -1513,7 +1512,7 @@ impl<'l> Serving<'l> {
             }
             return;
         }
-        let Some(of) = named.filter(|_| self.host.of_source(&event.name)) else {
+        let Some(of) = named.filter(|_| cotl_core::tools::of_source(self.host, &event.name)) else {
             let line = format!(
                 "an event of the source is refused: `{}` is no event of its pack",
                 one_line(&event.name)

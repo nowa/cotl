@@ -227,7 +227,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 failed.set("final".into(), last.clone());
             }
             // It is what the host answers for the call, whoever wrote it.
-            let mut failure = Failure::from_value(&Value::Record(failed));
+            let mut failure = cotl_core::tools::failure_of(&Value::Record(failed));
             failure.by = By::Host;
             Ok(Said::Failed { call, failure })
         }

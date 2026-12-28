@@ -1184,7 +1184,7 @@ impl<T: Tool> Server<T> {
             let why = "no name that a file gives stands there";
             return Err((REQUEST_FAILED, why.to_owned()));
         };
-        if !cotl_core::tools::is_word(new) {
+        if !cotl_core::is_word(new) {
             let shown: String = new.chars().take(80).collect();
             let why = format!(
                 "`{shown}` is no name: a name is written with the letters a to z, digits and `_`, and no digit first"
