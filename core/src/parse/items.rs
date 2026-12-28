@@ -218,7 +218,7 @@ impl Parser<'_> {
         }))
     }
 
-    /// `use = "use" text "as" word [ "only" "[" [ text { "," text } ] "]" ]`
+    /// `use = "use" text "as" word [ "only" "[" [ text { "," text } [ "," ] ] "]" ]`
     fn use_item(&mut self) -> Read<ItemKind> {
         let token = self.bump();
         let path = self.peek();
@@ -255,7 +255,7 @@ impl Parser<'_> {
         })
     }
 
-    /// `"only" "[" [ text { "," text } ] "]"`, after a `use`.
+    /// `"only" "[" [ text { "," text } [ "," ] ] "]"`, after a `use`.
     fn only(&mut self) -> Read<Only> {
         let word = self.bump();
         if !self.is_mark(0, Mark::SquareOpen) || self.at_end() {
@@ -291,14 +291,14 @@ impl Parser<'_> {
                 break;
             }
             let comma = self.bump();
-            if self.is_mark(0, Mark::SquareClose) {
-                self.found(Found::syntax(comma.span, "a comma with no name after it").fix(""));
+            if self.closes_after(comma, Mark::SquareClose, "name") {
+                break;
             }
         }
         Ok(names)
     }
 
-    /// `function = "fn" word "(" [ param { "," param } ] ")" ( "=" body | block )`
+    /// `function = "fn" word "(" [ param { "," param } [ "," ] ] ")" ( "=" body | block )`
     fn function(&mut self) -> Read<ItemKind> {
         self.bump();
         let name = self.word("the name of a function")?;
@@ -326,7 +326,7 @@ impl Parser<'_> {
         Ok(ItemKind::Function(Function { name, params, body }))
     }
 
-    /// `action = "action" word "(" [ param { "," param } ] ")" block`
+    /// `action = "action" word "(" [ param { "," param } [ "," ] ] ")" block`
     fn action(&mut self) -> Read<ItemKind> {
         self.bump();
         let name = self.word("the name of an action")?;
@@ -348,7 +348,7 @@ impl Parser<'_> {
         }))
     }
 
-    /// `"(" [ param { "," param } ] ")"`, where `param = word [ ":" type ] [ "=" value ]`
+    /// `"(" [ param { "," param } [ "," ] ] ")"`, where `param = word [ ":" type ] [ "=" value ]`
     fn params(&mut self) -> Read<Vec<Param>> {
         self.mark(Mark::RoundOpen, "`(` and the parameters")?;
         self.open += 1;
@@ -391,8 +391,8 @@ impl Parser<'_> {
                 break;
             }
             let comma = self.bump();
-            if self.is_mark(0, Mark::RoundClose) {
-                self.found(Found::syntax(comma.span, "a comma with no parameter after it").fix(""));
+            if self.closes_after(comma, Mark::RoundClose, "parameter") {
+                break;
             }
         }
         Ok(params)

@@ -116,9 +116,10 @@ example if 1 > 2 then "a" else "b" gives "b"
 A value goes on to the next line only where it is not complete: after an operator or a comma,
 inside brackets of any kind, and where the next line begins with `+`, `*`, `/`, `%`, `??`,
 `and`, `or` or a comparison. A line that begins with `-` or `not` is a new one. A name with
-dots is written on one line: a line that ends with a dot is an error at the dot. The value of
-a function, and a value in round brackets, may begin with names for its parts, each on its
-own line:
+dots is written on one line: a line that ends with a dot is an error at the dot. A comma may
+stand after the last element, field, argument or parameter where its bracket closes on a later
+line, and nowhere else. The value of a function, and a value in round brackets, may begin with
+names for its parts, each on its own line:
 
 ```cotl
 fn total(rows) =

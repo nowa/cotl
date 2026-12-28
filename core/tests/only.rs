@@ -349,7 +349,7 @@ fn the_list_is_written_after_the_name_on_its_line() {
             "{source}{found:#?}"
         );
     }
-    // A comma after the last is taken away, as in every list.
+    // A comma after the last is taken away on the line of the bracket, as in every list.
     let source = uses("only [\"out.*\",]", "lib.say 'a'");
     let findings = findings(&source, &[("lib.cotl", LIB)]);
     assert_eq!(findings.len(), 1, "{findings:#?}");

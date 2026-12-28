@@ -21,6 +21,13 @@
 /** One or more of a rule, with commas between them. */
 const listed = rule => seq(rule, repeat(seq(',', rule)));
 
+/**
+ * What a bracket holds, with a comma after the last of it where the bracket closes on a
+ * later line. The reader refuses that comma on the line of the bracket, and the grammar
+ * takes it there too: nothing else can be meant.
+ */
+const held = rule => optional(seq(listed(rule), optional(',')));
+
 module.exports = grammar({
   name: 'cotl',
 
@@ -90,7 +97,7 @@ module.exports = grammar({
       optional($.only),
     ),
 
-    only: $ => seq('only', '[', optional(listed($.text)), ']'),
+    only: $ => seq('only', '[', held($.text), ']'),
 
     let: $ => seq('let', field('name', $.word), '=', field('value', $._value)),
 
@@ -110,7 +117,7 @@ module.exports = grammar({
       field('steps', $.block),
     ),
 
-    parameters: $ => seq('(', optional(listed($.parameter)), ')'),
+    parameters: $ => seq('(', held($.parameter), ')'),
 
     parameter: $ => seq(
       field('name', $.word),
@@ -416,7 +423,7 @@ module.exports = grammar({
     function_call: $ => prec(1, seq(
       field('function', $.name),
       '(',
-      optional(listed(choice($._value, $.function_given, alias($._named, $.argument)))),
+      held(choice($._value, $.function_given, alias($._named, $.argument))),
       ')',
     )),
 
@@ -434,7 +441,7 @@ module.exports = grammar({
 
     none: _ => 'none',
 
-    list: $ => seq('[', optional(listed($._value)), ']'),
+    list: $ => seq('[', held($._value), ']'),
 
     built_list: $ => seq(
       '[',
@@ -448,7 +455,7 @@ module.exports = grammar({
       ']',
     ),
 
-    record: $ => seq('{', optional(listed($.field)), '}'),
+    record: $ => seq('{', held($.field), '}'),
 
     built_record: $ => seq(
       '{',

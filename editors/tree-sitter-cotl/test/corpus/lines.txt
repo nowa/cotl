@@ -495,6 +495,56 @@ let d = 4
     value: (number)))
 
 ==================
+A comma after the last of what a bracket holds
+==================
+
+use "a.cotl" as a only [
+  "b",
+]
+let c = [
+  1,
+]
+let d = {
+  e: f(
+    g=1,
+  ),
+}
+fn h(
+  i,
+) = i
+
+---
+
+(file
+  (use
+    file: (text)
+    name: (word)
+    (only
+      (text)))
+  (let
+    name: (word)
+    value: (list
+      (number)))
+  (let
+    name: (word)
+    value: (record
+      (field
+        key: (word)
+        value: (function_call
+          function: (name
+            (word))
+          (argument
+            name: (word)
+            value: (number))))))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)))
+    value: (name
+      (word))))
+
+==================
 Line ends of two characters, and the mark at the head of a file
 ==================
 

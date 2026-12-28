@@ -107,7 +107,7 @@ pub fn laid_out_checked(source: &str) -> Result<String, LayoutError> {
 
 /// What a reader makes of a text, without where its parts stand: the tree, the
 /// comments above each item, and what was found.
-fn shape(source: &str) -> (String, Vec<Vec<String>>, Vec<String>) {
+pub(crate) fn shape(source: &str) -> (String, Vec<Vec<String>>, Vec<String>) {
     let parsed = parse::parse(source, FILE_LIMIT);
     let printed = format!("{:?}", parsed.file);
     // A span is printed as `Span { start: 1, end: 2 }`: each is left out.
@@ -1336,6 +1336,11 @@ mod tests {
             (
                 "let a = (\nlet b = c\n+ d\nlet e = b; e\nor b\n)\n",
                 "let a = (\n  let b = c\n    + d\n  let e = b; e\n    or b\n)\n",
+            ),
+            // A comma after the last one stays, and stands for no other.
+            (
+                "let a = [\nf(\nb,\n),\n]\n",
+                "let a = [\n  f(\n    b,\n  ),\n]\n",
             ),
             // A mark that parts two of them goes on with none.
             (
