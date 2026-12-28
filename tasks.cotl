@@ -5,6 +5,7 @@
 let repo_scripts = [
   "tasks.cotl",
   "tools/verify.cotl",
+  "tools/dist.cotl",
   "tools/names.cotl",
   "editors/queries.cotl",
   "editors/zed/dev.cotl",

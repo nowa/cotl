@@ -1,0 +1,189 @@
+#!/usr/bin/env -S cotl run
+# The archives of a release: one for each system and processor, with the program `cotl`, its two
+# licenses, and the licenses of the work of others that is in it.
+#
+#   cotl run tools/dist.cotl check PROGRAM --target TARGET
+#   cotl run tools/dist.cotl pack PROGRAMS --to FOLDER
+#   cotl run tools/dist.cotl notes
+#   cotl run tools/dist.cotl tag NAME
+#
+# `check` runs on a machine of TARGET. It fails where the program does not say the version of the
+# workspace, does not check a file or run one, or asks the machine for more than every machine of
+# that target has.
+#
+# `pack` runs on Linux. PROGRAMS is a folder with a folder for each target that a release has,
+# named as the target and with the program in it. It writes `cotl-VERSION-TARGET.tar.gz` for each
+# and the file SHA256SUMS into FOLDER. An archive is the same for the same programs: its files are
+# in one order, belong to nobody and have the time of the commit.
+#
+# `notes` prints what the page of the releases says of the version, and `tag` fails where a tag is
+# not the one of the version. .github/workflows/release.yml runs all four.
+
+# The targets of a release, as Rust names them.
+let TARGETS = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu"
+]
+
+# The newest version of glibc that a program for Linux may ask for: that of the oldest image of
+# Ubuntu that GitHub has. The page of the installation names it.
+let GLIBC = "2.35"
+
+# The libraries that a program may ask for, each a part of the system.
+let OF_LINUX = ["ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1", "libm.so.6"]
+let OF_MACOS = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"]
+
+# What the program is tried with: a file is written, a program reads it, and its words come back.
+let TRIED = "action main() {
+  file.temp dir=true as there
+  let file = path.join([there, \"said\"])
+  file.write file text=\"it runs\\n\"
+  proc.read [\"cat\", file] as said
+  out.print upper(said)
+}
+"
+
+# The version of the workspace, from its manifest.
+fn version(manifest) = toml.parse(manifest).workspace.package.version
+
+example version("[workspace.package]\nversion = \"0.1.0\"\n") gives "0.1.0"
+
+fn archive(version, target) = f"cotl-{version}-{target}"
+
+# A version of two numbers as one number that orders it.
+fn order(version) {
+  let parts = split(version, ".")
+  return int(parts[0]) * 1000 + int(parts[1])
+}
+
+example order("2.35") gives 2035
+example order("2.4") gives 2004
+
+# The versions of glibc that a program asks for and that are newer than `most`, from what
+# `readelf --version-info` prints of it.
+fn newer(printed, most) = sort(unique([m.groups[0] for m in re.all(printed, re"GLIBC_([0-9]+\.[0-9]+)") where order(m.groups[0]) > order(most)]), by=v => order(v))
+
+example newer("Name: GLIBC_2.34  Flags: none\nName: GLIBC_2.39\nName: GLIBC_2.4\nName: GLIBC_2.39", "2.35") gives ["2.39"]
+
+# The libraries that a program asks for, from what `readelf -d` prints of it.
+fn needed(printed) = [m.groups[0] for m in re.all(printed, re"\(NEEDED\)[^\n]*\[([^\]\n]+)\]")]
+
+example needed(" 0x01 (NEEDED)   Shared library: [libc.so.6]\n 0x02 (RPATH)  Library rpath: [/x]\n") gives ["libc.so.6"]
+
+# The libraries that a program asks for on macOS, from what `otool -L` prints of it: the first
+# line names the program.
+fn linked(printed) = [split(trim(line), " ")[0] for line in slice(lines(printed), 1) where trim(line) != ""]
+
+example linked("cotl:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n") gives ["/usr/lib/libSystem.B.dylib"]
+
+# What the page of the releases says of a version: the part under its heading, or nothing.
+fn part(page, version) {
+  let after = split(page, f"\n## {version}\n", 2)
+  if len(after) < 2 { return "" }
+  return trim(split(after[1], "\n## ", 2)[0])
+}
+
+example part("# Releases\n\n## 0.2.0\n\nTwo.\n\n### New\n\n- A\n\n## 0.1.0\n\nOne.\n", "0.2.0") gives "Two.\n\n### New\n\n- A"
+example part("# Releases\n\n## 0.1.0\n\nOne.\n", "0.1.0") gives "One."
+example part("# Releases\n\n## 0.1.0-alpha.1\n\nOne.\n", "0.1.0") gives ""
+
+# The links of a page to others of the site, from the page of the releases, as addresses of the
+# site: the notes of a release are read outside of it.
+fn of_site(text) = re.replace(
+  re.replace(text, re"\]\(\.\./([a-z-]+)/([a-z-]+)\.md(#[^)]*)?\)", m => f"](https://cotl.dev/{m.groups[0]}/{m.groups[1]}/{m.groups[2] ?? ""})"),
+  re"\]\(([a-z-]+)\.md(#[^)]*)?\)",
+  m => f"](https://cotl.dev/releases/{m.groups[0]}/{m.groups[1] ?? ""})"
+)
+
+example of_site("[a](../reference/files.md#examples) [b](compatibility.md) [c](https://x/y.md)") gives "[a](https://cotl.dev/reference/files/#examples) [b](https://cotl.dev/releases/compatibility/) [c](https://x/y.md)"
+
+fn root() = path.parent(script.dir)
+
+# Holds a program to what one of a release is, on a machine of its target.
+action check(program: text, target: text) {
+  if target not in TARGETS { script.fail f"a release has no {target}: it has {join(TARGETS, ", ")}" status=2 }
+  let own = version(file.read(path.join([root(), "Cargo.toml"])))
+  let at = path.join(script.cwd, program)
+  proc.read [at, "version"] as says
+  if says != f"cotl {own}" { script.fail f"{program} says `{says}`, and the workspace is of the version {own}" }
+  proc.run [at, "check", script.path] output="drop"
+  file.temp dir=true as there
+  let tried = path.join([there, "tried.cotl"])
+  file.write tried text=TRIED
+  proc.read [at, "run", tried] as ran
+  if ran != "IT RUNS" { script.fail f"{program} does not run a script as it should: it printed `{ran}`" }
+  if script.os == "macos" {
+    proc.read ["otool", "-L", at] as printed
+    let more = [name for name in linked(printed) where name not in OF_MACOS]
+    if more != [] { script.fail f"{program} asks for {join(more, ", ")}, which not every Mac has" }
+  } else {
+    proc.read ["readelf", "-dW", at] as printed
+    let more = [name for name in needed(printed) where name not in OF_LINUX]
+    if more != [] { script.fail f"{program} asks for {join(more, ", ")}, which not every Linux has" }
+    proc.read ["readelf", "--version-info", "-W", at] as versions
+    let late = newer(versions, GLIBC)
+    if late != [] { script.fail f"{program} asks for glibc {late[-1]}, and a release for {GLIBC} at most" }
+  }
+  out.print f"ok: {program} is cotl {own} for {target}"
+}
+
+# Packs the program of each target into an archive, with the licenses.
+action pack(programs: text, to: text) {
+  if script.os != "linux" { script.fail "this runs on Linux" status=2 }
+  let repo = root()
+  let own = version(file.read(path.join([repo, "Cargo.toml"])))
+  let from = path.join(script.cwd, programs)
+  let found = file.list(from)
+  if found != TARGETS { script.fail f"{programs} holds {join(found, ", ")}: a release has {join(TARGETS, ", ")}" }
+  let cargo = if env("RUST") == none then ["cargo"] else ["rustup", "run", env("RUST"), "cargo"]
+  let rustc = slice(cargo, 0, len(cargo) - 1) + ["rustc"]
+  proc.read rustc + ["--print", "sysroot"] folder=repo as toolchain
+  proc.read cargo + ["metadata", "--format-version", "1", "--locked"] folder=repo as told
+  let others = [p for p in json.parse(told).packages where p.source != none]
+  proc.read ["git", "log", "-1", "--format=%ct"] folder=repo as committed
+  let out_folder = path.join(script.cwd, to)
+  file.mkdir out_folder
+  file.temp dir=true prefix="cotl-dist-" as beside
+  let sums = ""
+  for target in TARGETS {
+    let name = archive(own, target)
+    let folder = path.join([beside, name])
+    file.mkdir path.join([folder, "licenses"])
+    file.copy path.join([from, target, "cotl"]) to=path.join([folder, "cotl"])
+    proc.run ["chmod", "755", path.join([folder, "cotl"])]
+    for text in ["LICENSE-MIT", "LICENSE-APACHE"] { file.copy path.join([repo, text]) to=path.join([folder, text]) }
+    file.copy path.join([repo, "cli", "README.md"]) to=path.join([folder, "README.md"])
+    # The one package of others, with every text of its license, and the standard library of Rust.
+    for package in others {
+      let there = path.parent(package.manifest_path)
+      let texts = [text for text in file.list(there) where text starts "LICENSE"]
+      if texts == [] { script.fail f"{package.name} has no text of a license beside its manifest" }
+      for text in texts { file.copy path.join([there, text]) to=path.join([folder, "licenses", f"{package.name}-{text}"]) }
+    }
+    file.copy path.join([toolchain, "share", "doc", "rust", "COPYRIGHT-library.html"]) to=path.join([folder, "licenses", "rust-standard-library.html"])
+    let made = path.join([out_folder, f"{name}.tar.gz"])
+    proc.run ["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", f"--mtime=@{committed}", "--mode=u=rwX,go=rX", "-cf", "-", name]
+      folder=beside
+      pipe=[["gzip", "-n", "-9"]]
+      to=made
+    set sums += f"{file.sha256(made)}  {name}.tar.gz\n"
+  }
+  file.write path.join([out_folder, "SHA256SUMS"]) text=sums
+  out.print f"ok: {len(TARGETS)} archives of cotl {own} in {to}"
+}
+
+# Prints what is told of the version of the workspace on the page of the releases.
+action notes() {
+  let own = version(file.read(path.join([root(), "Cargo.toml"])))
+  let said = part(file.read(path.join([root(), "docs", "en", "releases", "_index.md"])), own)
+  if said == "" { script.fail f"the page of the releases has no part `{own}`" }
+  out.print of_site(said)
+}
+
+# Fails where a tag is not the one of the version of the workspace.
+action tag(name: text) {
+  let own = version(file.read(path.join([root(), "Cargo.toml"])))
+  if name != f"v{own}" { script.fail f"the tag of the version {own} is v{own}, and not {name}" }
+}

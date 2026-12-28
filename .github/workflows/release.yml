@@ -1,0 +1,134 @@
+# Builds the programs of a release from the tag of its version, for four systems, and keeps them in
+# a draft of the release. The draft is published by hand, once the archives were looked at.
+#
+# Each program is built on a machine of its own system and processor, and tried there: it says its
+# version, checks a file and runs one, and asks for no more than every such machine has
+# (tools/dist.cotl). For Linux the machine is the oldest image of Ubuntu that GitHub has, so that
+# the program asks for no newer glibc than that. Only GitHub's own actions are used, each pinned to
+# a commit, and the toolchain is that of the other workflow.
+#
+# A run for a pull request that changes how a release is made builds the archives, and drafts
+# nothing. So does a run that is started by hand.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/dist.cotl
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST: "1.100.1"
+
+jobs:
+  program:
+    name: Build cotl for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Build the program
+        run: rustup run "$RUST" cargo build --release --locked -p cotl --target "$TARGET"
+
+      - name: Try it on this machine
+        run: |
+          program=target/$TARGET/release/cotl
+          "$program" run tools/dist.cotl check "$program" --target "$TARGET"
+
+      - name: Keep it with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/cotl
+          if-no-files-found: error
+
+  archives:
+    name: Pack the archives
+    needs: program
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Take the programs that the run built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: target/programs
+
+      # What an upload keeps of a file is its bytes, and not its right to run.
+      - name: Pack each with its licenses
+        run: |
+          cotl=$PWD/target/programs/x86_64-unknown-linux-gnu/cotl
+          chmod +x "$cotl"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            "$cotl" run tools/dist.cotl tag "$GITHUB_REF_NAME"
+          fi
+          "$cotl" run tools/dist.cotl pack target/programs --to target/dist
+          # The page of the releases names no version that changes nothing for its readers,
+          # and such a one gets no tag.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            "$cotl" run tools/dist.cotl notes > target/dist/notes.md
+          fi
+          (cd target/dist && sha256sum --check SHA256SUMS)
+
+      - name: Keep the archives with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives
+          path: target/dist/
+          if-no-files-found: error
+
+  draft:
+    name: Draft the release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: archives
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the draft of the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: archives
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd archives && sha256sum --check --quiet SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "cotl ${GITHUB_REF_NAME#v}" \
+            --notes-file archives/notes.md archives/*.tar.gz archives/SHA256SUMS
