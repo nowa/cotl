@@ -29,7 +29,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-ignored-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-ignored-{}-{name}", std::process::id()));
         std::fs::create_dir(&path).expect("the folder is made, and was not there");
         Self(path)
     }

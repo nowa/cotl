@@ -44,7 +44,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str, text: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
         std::fs::write(&path, text).expect("the file is written");
         Self(path)
     }
@@ -398,7 +398,7 @@ fn check_with_fix_keeps_the_permissions_of_a_file_and_follows_a_link() {
     std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o640))
         .expect("the permissions are set");
     let link =
-        Scratch(std::env::temp_dir().join(format!("cotl-tool-{}-link.cotl", std::process::id())));
+        Scratch(common::temp_dir().join(format!("cotl-tool-{}-link.cotl", std::process::id())));
     std::os::unix::fs::symlink(file.path(), link.path()).expect("the link is made");
     let checked = cotl(&["check", "--fix", link.path()]);
     assert_eq!(
@@ -421,7 +421,7 @@ fn check_with_fix_keeps_the_permissions_of_a_file_and_follows_a_link() {
         "action main() {\n  if true and false {\n    out.print \"x\"\n  }\n}\n"
     );
     // Nothing is left beside the file.
-    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+    let left: Vec<_> = std::fs::read_dir(common::temp_dir())
         .expect("the folder is read")
         .flatten()
         .filter(|entry| {
@@ -626,23 +626,16 @@ fn a_standard_error_that_nothing_reads_changes_no_status() {
         exit.len()
     );
     assert_eq!(unheard(&["lsp"], &said).status.code(), Some(1));
-    // A standard output that cannot be written is said on the standard error. The
-    // device that takes nothing is one of Linux.
-    #[cfg(target_os = "linux")]
-    {
-        let full = std::fs::File::options()
-            .write(true)
-            .open("/dev/full")
-            .expect("the device is there");
-        let ended = Command::new(env!("CARGO_BIN_EXE_cotl"))
-            .arg("describe")
-            .stdin(Stdio::null())
-            .stdout(full)
-            .stderr(unread())
-            .started()
-            .ended();
-        assert_eq!(ended.status.code(), Some(2));
-    }
+    // A standard output that cannot be written is said on the standard error.
+    let (_held, full) = common::takes_nothing();
+    let ended = Command::new(env!("CARGO_BIN_EXE_cotl"))
+        .arg("describe")
+        .stdin(Stdio::null())
+        .stdout(full)
+        .stderr(unread())
+        .started()
+        .ended();
+    assert_eq!(ended.status.code(), Some(2));
 }
 
 /// An `--assume` is given once for a name, and its value is written as a file writes
@@ -922,7 +915,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-tool-{}-{name}", std::process::id()));
         std::fs::create_dir(&path).expect("the folder is new");
         for (file, text) in files {
             std::fs::write(path.join(file), text).expect("the file is written");

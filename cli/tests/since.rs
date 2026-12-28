@@ -21,7 +21,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-since-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-since-{}-{name}", std::process::id()));
         std::fs::create_dir(&path).expect("the folder is new");
         Self(path)
     }

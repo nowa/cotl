@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.103
+
+29 December 2026.
+
+### Mended
+
+- **On macOS, a started program that had ended by itself no longer fails the run.** `proc.start` with a program that ended before the run did was told as one that runs on, with `refused: … the system does not let this host signal it`, and the run ended with the status 1. `proc.stop` of such a program failed with `refused` as well. macOS has one answer for a group that has ended and for a process of another user, and cotl tells the two apart now.
+- **A stop ends also what the program is starting at that moment** ([Programs](../reference/run.md)). A signal to a group of processes passes over one that is being started just then: always on macOS, and on Linux about once in a thousand stops of a program that starts others, on a busy machine. So `proc.stop`, and the end of a run, waited the whole `within`, 5 seconds without it. On macOS KILL passed over it as well, and it ran on after the run. Such a process is sent the signal by itself now, and on macOS KILL is sent until nothing of the group runs.
+
 ## 0.1.0-alpha.102
 
 28 December 2026.

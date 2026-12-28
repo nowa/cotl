@@ -17,7 +17,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let at = std::env::temp_dir().join(format!("cotl-replay-{}-{name}", std::process::id()));
+        let at = common::temp_dir().join(format!("cotl-replay-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&at);
         fs::create_dir(&at).expect("a folder of its own");
         Self(at)

@@ -18,7 +18,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("cotl-packs-{}-{name}", std::process::id()));
+        let folder = common::temp_dir().join(format!("cotl-packs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
         // The host says whole paths, where no link is left.

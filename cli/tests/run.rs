@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 mod common;
 
-use common::{Starts, command, nothing_reads, own_time, running};
+#[cfg(target_os = "linux")]
+use common::command;
+use common::{Starts, nothing_reads, own_time, running};
 
 const RFC_0018: &str =
     include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md");
@@ -23,7 +25,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("cotl-run-{}-{name}", std::process::id()));
+        let folder = common::temp_dir().join(format!("cotl-run-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
         Self(folder)
@@ -799,16 +801,17 @@ fn of_uses_side_by_side_the_earliest_that_failed_gives_the_status() {
     assert_eq!(ended.status.code(), Some(3), "{}", err(&ended));
 }
 
-/// Starts the tool on a script and sends it a signal after a while. What is given
-/// back is how it ended, and how long that took.
+/// Starts the tool on a script and sends it a signal, a while after it takes one. What is
+/// given back is how it ended, and how long that took from then.
 fn signalled(script: &str, signal: &str, after: Duration) -> (Output, Duration) {
-    let began = Instant::now();
     let tool = cotl()
         .args(["run", script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .started();
+    common::takes_signals(tool.id());
+    let began = Instant::now();
     std::thread::sleep(after);
     let sent = Command::new("kill")
         .args([&format!("-{signal}"), &tool.id().to_string()])
@@ -841,16 +844,17 @@ fn a_signal_ends_a_run_that_waits() {
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
-/// Starts the tool on a script and sends it INT at each of the times, counted from
-/// its start. What is given back is how it ended, and how long that took.
+/// Starts the tool on a script and sends it INT at each of the times, counted from when it
+/// takes signals. What is given back is how it ended, and how long that took from then.
 fn interrupted(script: &str, at: &[u64]) -> (Output, Duration) {
-    let began = Instant::now();
     let tool = cotl()
         .args(["run", script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .started();
+    common::takes_signals(tool.id());
+    let began = Instant::now();
     for millis in at {
         let left = Duration::from_millis(*millis).saturating_sub(began.elapsed());
         std::thread::sleep(left);
@@ -2890,6 +2894,9 @@ fn a_move_onto_itself_fails_and_changes_nothing() {
     scratch.file("one.txt", "twelve bytes");
     std::fs::hard_link(scratch.0.join("one.txt"), scratch.0.join("other.txt"))
         .expect("a second name of the file");
+    // Where the case of a name counts for nothing, as on macOS, the file is there under
+    // its first name still.
+    let any_case = scratch.0.join("One.txt").exists();
     let script = scratch.file(
         "onto.cotl",
         &format!(
@@ -2911,7 +2918,7 @@ fn a_move_onto_itself_fails_and_changes_nothing() {
         out(&ended),
         format!(
             "io: {folder}/other.txt is the file {folder}/one.txt itself\nio\n\
-             twelve bytes twelve bytes\nfalse twelve bytes\n"
+             twelve bytes twelve bytes\n{any_case} twelve bytes\n"
         )
     );
 }
@@ -3078,8 +3085,41 @@ fn a_started_program_is_waited_for_and_stopped() {
         err(&ended)
     );
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
-    assert!(began.elapsed() < Duration::from_secs(4));
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(4), "{took:?}");
     assert_eq!(running(&format!("sleep ({sleeper}|{stubborn}|{both})")), "");
+}
+
+/// A stop ends also what a program of the group is starting at that moment, which a signal to
+/// the group passes over: always on macOS, and now and then on Linux. So no stop has to wait
+/// for KILL, and KILL leaves nothing.
+#[test]
+fn what_a_program_is_starting_ends_with_it() {
+    let scratch = Scratch::new("starting");
+    let long = own_time(93);
+    let script = scratch.file(
+        "starting.cotl",
+        &r#"action main() {
+  let many = ["sh", "-c", "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep LONG & done; wait"]
+  let slow = 0
+  for n in range(40) {
+    for signal in ["TERM", "KILL"] {
+      proc.start many as one
+      wait 0.5ms * n
+      let from = clock.now
+      proc.stop one signal=signal
+      if clock.now - from > 4s { set slow += 1 }
+    }
+  }
+  out.print slow
+}
+"#
+        .replace("LONG", &long),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(out(&ended), "0\n", "{}", err(&ended));
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(running(&format!("sleep {long}")), "");
 }
 
 /// `proc.stop_pid` ends one process that the run did not start, by its number, and
@@ -3509,6 +3549,13 @@ fn a_wait_keeps_no_more_lines_than_a_text_may_hold() {
     }
 }
 
+/// What a shell begins a program with that is to leave its group: macOS has no `setsid`.
+const APART: &str = if cfg!(target_os = "linux") {
+    "setsid"
+} else {
+    "perl -e 'use POSIX; setsid; exec @ARGV'"
+};
+
 /// A step that is ended ends all that its programs started: what lost its parent on the
 /// way, what does not mind TERM, and what left the group.
 #[test]
@@ -3518,7 +3565,7 @@ fn a_step_that_is_ended_ends_what_its_programs_started() {
     let forms = [
         format!("sleep {long} & wait"),
         format!("sh -c 'sleep {long} & wait' & wait"),
-        format!("setsid sleep {long} & wait"),
+        format!("{APART} sleep {long} & wait"),
         format!("sleep {long} & sleep {long} | sleep {long}"),
     ];
     for form in &forms {
@@ -3574,7 +3621,7 @@ fn a_signal_that_ends_a_run_ends_what_its_step_started() {
     let scratch = Scratch::new("kin-signal");
     let long = own_time(32);
     let there = scratch.0.join("there");
-    let line = format!("setsid sleep {long} & : > {}; wait", there.display());
+    let line = format!("{APART} sleep {long} & : > {}; wait", there.display());
     let script = scratch.script(&format!("proc.run [\"sh\", \"-c\", \"{line}\"]"));
     let (ended, took) = ended_once_there(&script, &there, &[]);
     assert_eq!(ended.status.code(), Some(143));
@@ -3766,6 +3813,7 @@ fn a_signal_ends_a_run_that_waits_for_a_line_or_never_waits() {
             .stderr(Stdio::piped())
             .started();
         let held_open = tool.stdin.take().unwrap();
+        common::takes_signals(tool.id());
         std::thread::sleep(Duration::from_millis(300));
         let sent = Command::new("kill")
             .args(["-INT", &tool.id().to_string()])

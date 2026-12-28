@@ -42,7 +42,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-fmt-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-fmt-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&path).expect("the folder is made");
         Self(path)
     }
@@ -428,10 +428,7 @@ fn the_files_are_laid_out_where_nobody_reads_what_is_printed() {
             .started()
     };
     // An output that takes nothing: the files are written, and the failure is said.
-    let full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .expect("the device is there");
+    let (_held, full) = common::takes_nothing();
     let done = tool(full.into(), &files[..20]).ended();
     assert_eq!(laid_out(&files[..20]), 20);
     assert_eq!(done.status.code(), Some(2));

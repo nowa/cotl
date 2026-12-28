@@ -25,7 +25,7 @@ use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
 use crate::lines::Lines;
 use crate::programs::{self, GRACE, How, LOOK};
 use crate::step_files::Opened;
-use crate::sys::{self, End, Sent, Signals};
+use crate::sys::{self, End, PassedOver, Sent, Signals};
 
 /// How many started programs that have ended are held without being awaited.
 pub(crate) const HELD: usize = 64;
@@ -102,6 +102,8 @@ pub(crate) struct Started {
     /// open.
     input: Option<io::PipeWriter>,
     group: Group,
+    /// What the last signal to the group has passed over.
+    passed_over: PassedOver,
 }
 
 impl Started {
@@ -131,6 +133,7 @@ impl Started {
             }),
             input: spawned.input,
             group: Group::Held,
+            passed_over: PassedOver::default(),
         })
     }
 
@@ -172,18 +175,18 @@ impl Started {
             }
         }
         self.group = match self.group {
-            Group::Held if sys::group_lives(self.pid) => Group::Left,
+            Group::Held if self.passed_over.group_lives(self.pid) => Group::Left,
             _ => Group::Gone,
         };
     }
 
     /// Sends a signal to the group, unless the host is done with it, and says what
     /// became of the signal.
-    pub(crate) fn signal(&self, signal: i32) -> Sent {
+    pub(crate) fn signal(&mut self, signal: i32) -> Sent {
         match self.group {
             Group::Gone => Sent::Gone,
             Group::Refused => Sent::Refused,
-            Group::Held | Group::Left => sys::signal(self.pid, signal, true),
+            Group::Held | Group::Left => self.passed_over.signal(self.pid, signal),
         }
     }
 
@@ -193,7 +196,7 @@ impl Started {
     /// the wait for it. The host holds the number of a program until it has awaited
     /// it, so the number names no other process. What is said is what became of the
     /// signal to the group; where the system refused that, no program is sent one.
-    fn kill(&self) -> Sent {
+    fn kill(&mut self) -> Sent {
         let sent = self.signal(sys::KILL);
         if sent != Sent::Refused {
             for part in &self.parts {
@@ -269,6 +272,9 @@ impl Started {
         killed: &mut bool,
     ) -> Option<Reply> {
         self.look();
+        if self.passed_over.is_sought() {
+            self.passed_over.tell();
+        }
         if !self.has_ended() {
             if now >= kill_at && !*killed {
                 // A group of which one program took the signal has taken it. One of
@@ -283,7 +289,8 @@ impl Started {
         }
         self.let_go();
         if self.group == Group::Left {
-            if sys::group_lives(self.pid) && now < kill_at {
+            if self.passed_over.group_lives(self.pid) && now < kill_at {
+                self.passed_over.tell();
                 return None;
             }
             // Either nothing is left of it, or what is left has had its time.
@@ -300,8 +307,9 @@ impl Started {
 
     /// When a `proc.stop` must be looked at again.
     pub(crate) fn stopping_due(&self, now: Instant, kill_at: Instant, killed: bool) -> Instant {
-        if self.has_ended() {
-            // Only the group is waited for, and nothing tells when it is empty.
+        if self.has_ended() || !killed && self.passed_over.is_sought() {
+            // Nothing tells when the group is empty, nor when the system tells of a process
+            // that was being started.
             kill_at.min(now + LOOK)
         } else if killed {
             // The end of the programs wakes the host by itself.
@@ -523,10 +531,13 @@ impl Started {
         self.look();
         if self.has_ended() {
             self.let_go();
-            if !sys::group_lives(self.pid) {
+            if !self.passed_over.group_lives(self.pid) {
                 self.group = Group::Gone;
                 return true;
             }
+            self.passed_over.tell();
+        } else if self.passed_over.is_sought() {
+            self.passed_over.tell();
         }
         if kill {
             if self.kill() == Sent::Refused || self.some_part_is_out_of_reach() {

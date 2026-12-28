@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.103
+
+2026 年 12 月 29 日。
+
+### 修复
+
+- **在 macOS 上，已自行结束的后台程序不再让运行失败。** 用 `proc.start` 启动的程序如果先于运行结束，此前会被误报为仍在运行，提示 `refused: … the system does not let this host signal it`，运行以状态 1 结束；对这样的程序执行 `proc.stop` 也会以 `refused` 失败。macOS 对“进程组已经结束”与“进程属于其他用户”给出同一个错误码，cotl 现在能区分这两种情况。
+- **停止程序时，也会结束它当时正在启动的子进程**（[运行](../reference/run.md)）。向进程组发送的信号会漏掉正在创建的进程：在 macOS 上每次都会漏，在繁忙的 Linux 机器上，停止正在启动其他程序的程序时，大约每一千次会遇到一次。此时 `proc.stop` 和运行结束时的清理都会等满 `within`（默认 5 秒）；在 macOS 上，KILL 也会漏掉它，使它在运行结束后继续存在。现在 cotl 会向这样的进程单独补发信号，在 macOS 上还会重复发送 KILL，直到进程组中没有进程在运行。
+
 ## 0.1.0-alpha.102
 
 2026 年 12 月 28 日。

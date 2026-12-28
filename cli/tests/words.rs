@@ -32,7 +32,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-words-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-words-{}-{name}", std::process::id()));
         std::fs::create_dir(&path).expect("the folder is made");
         Self(path)
     }
@@ -424,10 +424,7 @@ fn the_status_is_the_same_where_nobody_reads_what_is_printed() {
         assert_eq!(unread.status.code(), Some(status), "{words:?}");
         assert_eq!(err(&unread), "", "{words:?}");
         // An output that takes nothing.
-        let full = std::fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .expect("the device is there");
+        let (_held, full) = common::takes_nothing();
         let unwritten = to(full.into(), words);
         assert_eq!(unwritten.status.code(), Some(2), "{words:?}");
         let said = err(&unwritten);

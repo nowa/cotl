@@ -300,20 +300,20 @@ mod tests {
         // and a name that is not UTF-8 as an entry all the same.
         std::os::unix::fs::symlink(folder.join("below"), folder.join("link")).expect("a link");
         let odd = std::ffi::OsStr::from_bytes(b"\xff.cotl");
-        std::fs::write(folder.join(odd), "let a = 1\n").expect("a file is written");
+        // The file system of macOS takes no such name.
+        let written = std::fs::write(folder.join(odd), "let a = 1\n");
+        assert!(written.is_ok() || cfg!(target_os = "macos"), "{written:?}");
         let mut held = tool.entries(&folder, 100);
         held.sort();
         let named = |name: &str, is_folder: bool| (name.to_owned(), is_folder);
-        assert_eq!(
-            held,
-            [
-                named("below", true),
-                named("five.cotl", false),
-                named("link", false),
-                named("zero", false),
-                named("\u{fffd}.cotl", false),
-            ]
-        );
+        let mut there = vec![
+            named("below", true),
+            named("five.cotl", false),
+            named("link", false),
+            named("zero", false),
+        ];
+        there.extend(written.is_ok().then(|| named("\u{fffd}.cotl", false)));
+        assert_eq!(held, there);
         assert_eq!(tool.entries(&folder, 2).len(), 2);
         assert_eq!(tool.entries(&folder.join("none"), 2), []);
         let _ = std::fs::remove_dir_all(&folder);
