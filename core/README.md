@@ -60,4 +60,4 @@ assert_eq!(opened, ["calendar", "mail"]);
 - [Pack and place format](https://cotl.dev/reference/packs/)
 - [The language](https://cotl.dev/reference/)
 
-From version 0.1.0 on, the interface stays while versions begin with 0.1, apart from the module `tools`: [Compatibility](https://cotl.dev/releases/compatibility/) says what that covers. Until then it may change with each version, so ask for one exactly: `cotl-core = "=0.1.0-alpha.53"`.
+From version 0.1.0 on, the interface stays while versions begin with 0.1, apart from the module `tools`: [Compatibility](https://cotl.dev/releases/compatibility/) says what that covers. Until then it may change with each version, so ask for one exactly: `cotl-core = "=0.1.0-alpha.79"`.

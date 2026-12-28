@@ -3,8 +3,6 @@ Sets off rules of the language [cotl](https://cotl.dev) inside your own program:
 The crate reads no clock, opens no file, and starts no thread. Your program tells it what came, each time with the time, and then does what it says until it says nothing more:
 
 ```rust
-use std::rc::Rc;
-
 use cotl_core::{
     Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record,
     Time, UseError, Used, Value,
@@ -54,7 +52,7 @@ let mut rules = Rules::new(
     &[Source { name: "house.cotl", text: RULES }],
     Setup::new(
         Host::new(place, vec![pack]).expect("a host"),
-        Rc::new(Ahead(0)),
+        Ahead(0),
         &mut Nothing,
         &mut |_| Ok(None),
     ),
@@ -84,7 +82,7 @@ assert_eq!(greeted, ["door.greet Ada"]);
 ```
 
 - **State.** At a place that keeps, `Output::Keep` hands over what is to be kept for a file, before anything that builds on it. Put its bytes in the place of those you have, as a whole, and give them back through the `states` of `Setup::new` when the program starts again: the kept values are there, and the runs that waited go on. Where you have a state and cannot read it, give the reason: the rules do not start then, since they would begin with nothing. From version 0.1.0 on, each version reads the kept values that any version before it wrote.
-- **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. `Setup::zone` says how far the clocks of a day are ahead of UTC.
+- **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. The zone that `Setup::new` takes says how far the clocks of a day are ahead of UTC: `Ahead(0)` in the example above is UTC itself.
 - **Sleep.** Every wait goes by the time that has passed, and that counts the time that the machine slept. What was due several times meanwhile comes once. A wait that came back with a state ends by the time of the wall, so tell the time anew where the clock of the system may have been set: `cotl serve` does so at least once a minute.
 - **The end.** `Rules::end` ends the runs with their deferred steps, whose calls you still do, or lets those that are kept stand for the next start.
 - **What you hold for a run,** as a program that you started for it: say so with `Rules::holds`, and the run is not kept while it waits. Nothing in its text could make that thing again.

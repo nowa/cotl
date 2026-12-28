@@ -67,6 +67,18 @@ A pack is a JSON object. It says what a host has, and nothing of how the host do
 - The names of two packs that a place mounts must not meet. A pack's name is not part of the names in it. A family has each of its names: no other fact of its pack has one of them, and a name of another pack that is one of them meets it.
 - An answer and a fact with arguments that one place mounts must not have the same name. A host should give neither the name of a function of the language, and should have no family with arguments that holds one, as `json.*` would: the host's name comes first, and the files of that place lose the function.
 
+### A fact or an action
+
+What a host only reads can be a fact, or an action with `"effect": ["reads"]`. What decides is whether the host has it at hand, and not whether the use changes anything.
+
+- **A fact is given at once.** It stands in a value or a condition, and the run stands still until the host has given it. No `retry` asks for it again, and in a `let`, an `if` or the `when` of a rule no `else` takes its failure. In a `when`, a slow fact holds up the answers of the other rules as well. A dry run reads facts as a run does, while it uses no action. So a fact is for what the host can give at once on its own machine: a state that it holds in memory, a variable of the environment, a small file of settings.
+- **A stream** is the one fact that a run waits for: a `for` waits for each element. It is for a large input that comes piece by piece, as the lines of a file.
+- **An action may take its time.** The host begins it, and answers when it is done; other runs go on meanwhile. Whoever writes the file can put `retry`, `wait` and `else` after it, and use it for several elements at a time with `each … concurrent N`. So a read is an action where it goes to another program or over a network, where it may block or take long, and where it needs a limit of time or another try, also if it changes nothing: a query of a database, a request to a service. The limit of time is a parameter of the action, as `within` of [`proc.run`](standard-packs.md#the-pack-proc) is.
+
+No action stands in a condition. Where the `when` of a rule needs such data, there are three ways: the event brings it in a field; the host keeps a copy, refreshes it beside the runs, and gives the copy as a fact; or the steps use the action first, and an `if` decides.
+
+For the same reason a pack whose actions another program does has no facts for a file: [`cotl run`](run.md#packs-from-a-program) mounts its actions alone, and [`cotl serve`](serve.md#the-place) its events and its actions. A value never waits for another program.
+
 ## Places
 
 A place is a JSON object:
