@@ -108,7 +108,7 @@ for change in &changes.fails {
 
 ### 版本
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。从 0.1.0 起，它们的接口在 `0.1.x` 期间保持兼容，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。在此之前，每个版本都可能修改接口，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.79"`。
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。从 0.1.0 起，它们的接口在 `0.1.x` 期间保持兼容，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。在此之前，每个版本都可能修改接口，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.86"`。
 
 ## 现有的宿主
 
