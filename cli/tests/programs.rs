@@ -21,7 +21,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
         let folder =
-            std::env::temp_dir().join(format!("cotl-programs-{}-{name}", std::process::id()));
+            common::temp_dir().join(format!("cotl-programs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
         Self(folder)
@@ -289,7 +289,13 @@ fn the_rows_of_the_specification_end_as_they_say() {
         scratch.write("a.txt", "a");
         let ended = scratch.run(&steps.join("\n"));
         assert_eq!(ended.0, status, "{name}: {ended:?}");
-        assert!(out == "?" || ended.1 == out, "{name}: {ended:?}");
+        // The `wc` of macOS writes spaces before its number.
+        let printed = if name == "from" {
+            ended.1.trim_start()
+        } else {
+            &ended.1
+        };
+        assert!(out == "?" || printed == out, "{name}: {ended:?}");
         let lines: Vec<&str> = ended.2.lines().collect();
         assert!(err == ["?"] || lines == err, "{name}: {ended:?}");
         if name == "sort" {
@@ -405,7 +411,7 @@ fn a_kept_text_over_the_limit_ends_the_program() {
     let ended = of(
         r#"proc.run ["sh", "-c", "head -c 1000 /dev/zero | tr '\\0' e >&2"] errors="keep" as r
 out.print len(r.errors)
-proc.run ["sh", "-c", "head -c 333 /dev/zero | tr '\\0' '\\377' >&2"] errors="keep" as r
+proc.run ["sh", "-c", "head -c 333 /dev/zero | LC_ALL=C tr '\\0' '\\377' >&2"] errors="keep" as r
 out.print len(r.errors)"#,
     );
     assert_eq!(ended, told(0, "1000\n333\n", ""));
@@ -424,7 +430,7 @@ out.print len(r.errors)"#,
     let kept = "\u{fffd}".repeat(333);
     for then in [&format!("; exec sleep {long}"), ""] {
         let ended = of(&format!(
-            r#"proc.run ["sh", "-c", "head -c 334 /dev/zero | tr '\\0' '\\377' >&2{then}"] errors="keep""#
+            r#"proc.run ["sh", "-c", "head -c 334 /dev/zero | LC_ALL=C tr '\\0' '\\377' >&2{then}"] errors="keep""#
         ));
         assert_eq!(ended, told(1, "", &format!("{kept}\n{line}")));
     }
@@ -689,6 +695,7 @@ fn a_signal_ends_a_run_that_waits_for_a_named_pipe() {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .started();
+    common::takes_signals(tool.id());
     std::thread::sleep(Duration::from_millis(500));
     let sent = Command::new("kill").arg(tool.id().to_string()).status();
     assert!(sent.expect("kill starts").success());
@@ -820,12 +827,13 @@ action _use(kind) {
 fn a_loop_can_do_something_while_a_program_says_nothing() {
     let scratch = Scratch::new("ticks");
     let ended = scratch.run(
-        r#"proc.start ["sh", "-c", "sleep 1; echo done"] output="read" as p
+        r#"let from = clock.now
+proc.start ["sh", "-c", "sleep 1; echo done"] output="read" as p
 let ticks = 0
 for line in proc.lines(p, idle=100ms) {
   if line == none { set ticks += 1 } else { out.print line }
 }
-out.print ticks >= 3 and ticks <= 10"#,
+out.print ticks >= 3 and 100ms * ticks <= clock.now - from"#,
     );
     assert_eq!(ended, told(0, "done\ntrue\n", ""));
 }

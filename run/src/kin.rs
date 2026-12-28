@@ -189,6 +189,7 @@ mod tests {
     /// A shell that starts another one, which starts a program, says so and waits. The
     /// second shell and the program are under the first.
     fn started() -> Child {
+        let _alone = sys::alone();
         let mut program = Command::new("sh")
             .args(["-c", "sh -c 'sleep 60 & echo; wait' & wait"])
             .stdout(Stdio::piped())

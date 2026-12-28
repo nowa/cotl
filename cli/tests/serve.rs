@@ -15,7 +15,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("cotl-serve-{}-{name}", std::process::id()));
+        let folder = common::temp_dir().join(format!("cotl-serve-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
         Self(folder)
@@ -62,10 +62,9 @@ fn with_source_within(file: &str, lines: &str, source: &str, within: Duration) -
         .ended_within(within)
 }
 
-/// Starts the host and sends it TERM at each of the times, counted from its start.
-/// What is given back is how it ended, and how long that took.
+/// Starts the host and sends it TERM at each of the times, counted from when it takes
+/// signals. What is given back is how it ended, and how long that took from then.
 fn signalled(words: &[&str], at: &[u64]) -> (Output, Duration) {
-    let began = Instant::now();
     let tool = cotl()
         .arg("serve")
         .args(words)
@@ -73,6 +72,8 @@ fn signalled(words: &[&str], at: &[u64]) -> (Output, Duration) {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .started();
+    common::takes_signals(tool.id());
+    let began = Instant::now();
     for millis in at {
         let left = Duration::from_millis(*millis).saturating_sub(began.elapsed());
         std::thread::sleep(left);
@@ -266,10 +267,14 @@ fn the_clock_sets_rules_off_while_the_host_serves() {
     assert!((5..=most).contains(&ticks), "{ticks} ticks of {most}");
 
     // The clock alone, until a signal asks the host to end: its status is 0.
+    let began = Instant::now();
     let (ended, took) = signalled(&[&file], &[450]);
+    // The clock goes on before the host takes a signal, and on a busy machine the signal
+    // comes later: there is one tick more for each 100 ms.
+    let most = began.elapsed().as_millis() as usize / 100;
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let ticks = out(&ended).lines().count();
-    assert!((3..=4).contains(&ticks), "{ticks} ticks");
+    assert!((3..=most).contains(&ticks), "{ticks} ticks of {most}");
     assert!(took < Duration::from_secs(3), "{took:?}");
 
     // What the clock is asked for is looked at before anything is started.

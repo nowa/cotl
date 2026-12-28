@@ -9,10 +9,12 @@
 )]
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, PipeWriter, Read, Write};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::ops::{Deref, DerefMut};
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::panic::Location;
+use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
@@ -339,13 +341,14 @@ impl Starts for Command {
 /// The seconds that a test gives a `sleep` which something is to end, as the text
 /// of the argument. It is far more than a test takes, so the program is there until
 /// it is ended, and nothing else on the machine sleeps for it, so the test finds
-/// its own programs by their words. `nth` tells the programs of one file of tests
-/// apart. The digits before the dot tell them from the programs of the same tests
-/// where those run a second time beside these, as in another checkout, where a
-/// time that the file wrote would be the same in both: they are the number of this
-/// process, and behind it the nanoseconds of the clock at the first call. The
-/// number alone is the same in two runs that each count their processes from one,
-/// and a run that counts so is seen by one that does not.
+/// its own programs by their words. `nth`, the last three digits, tells the programs
+/// of one file of tests apart. The digits before them tell those from the programs of
+/// the same tests where they run a second time beside these, as in another checkout,
+/// where a time that the file wrote would be the same in both: they are the number of
+/// this process, and behind the dot the nanoseconds of the clock at the first call.
+/// The number alone is the same in two runs that each count their processes from one,
+/// and a run that counts so is seen by one that does not. The whole stays under
+/// 2,147,483,647, the most that the `sleep` of macOS takes.
 #[track_caller]
 pub(crate) fn own_time(nth: u32) -> String {
     static TAKEN: Mutex<BTreeMap<u32, &Location<'_>>> = Mutex::new(BTreeMap::new());
@@ -362,9 +365,68 @@ pub(crate) fn own_time(nth: u32) -> String {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.subsec_nanos());
-        format!("{}{nanos:09}", std::process::id())
+        format!(
+            "{}.{nanos:09}",
+            1_000_000_000 + u64::from(std::process::id())
+        )
     });
-    format!("{own}.{nth:03}")
+    format!("{own}{nth:03}")
+}
+
+/// Waits until the tool does itself what a signal asks for. A signal that comes before that
+/// ends it as any program, and on a busy machine that may be a while after its start.
+#[cfg(target_os = "linux")]
+pub(crate) fn takes_signals(tool: u32) {
+    let began = Instant::now();
+    loop {
+        // One that has ended has nothing to wait for.
+        let Ok(told) = std::fs::read_to_string(format!("/proc/{tool}/status")) else {
+            return;
+        };
+        let caught = told
+            .lines()
+            .find_map(|line| line.strip_prefix("SigCgt:"))
+            .and_then(|bits| u64::from_str_radix(bits.trim(), 16).ok())
+            .expect("the system tells of the signals that a process takes");
+        if caught & 1 << (libc::SIGTERM - 1) != 0 {
+            return;
+        }
+        assert!(began.elapsed() < WITHIN, "the tool takes no signal");
+        std::thread::sleep(LOOK);
+    }
+}
+
+/// Waits a second, in which the tool has come to do itself what a signal asks for: this
+/// system tells no other process of it.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn takes_signals(_: u32) {
+    std::thread::sleep(Duration::from_secs(1));
+}
+
+/// The folder for temporary files, by the name that the system gives it once every link
+/// is followed, as the tool names what it was given: on macOS it lies behind a link.
+pub(crate) fn temp_dir() -> PathBuf {
+    let folder = std::env::temp_dir();
+    folder.canonicalize().unwrap_or(folder)
+}
+
+/// An output that takes nothing: the end of a pipe that is written into, which is full
+/// and does not wait. The other end is held by what is given back beside it.
+pub(crate) fn takes_nothing() -> (PipeReader, PipeWriter) {
+    let (reads, mut writes) = std::io::pipe().expect("a pipe");
+    let file = writes.as_raw_fd();
+    // SAFETY: the file is open for as long as `writes` is there, and `fcntl` takes and
+    // gives numbers here.
+    let set = unsafe {
+        let flags = libc::fcntl(file, libc::F_GETFL);
+        libc::fcntl(file, libc::F_SETFL, flags | libc::O_NONBLOCK)
+    };
+    assert_ne!(set, -1, "{}", std::io::Error::last_os_error());
+    // A pipe that has no room for many bytes may have some for one.
+    for bytes in [&[b'x'; 4096][..], b"x"] {
+        while writes.write(bytes).is_ok() {}
+    }
+    (reads, writes)
 }
 
 /// The programs that run with these words in their command line, each with its

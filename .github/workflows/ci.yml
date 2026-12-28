@@ -51,6 +51,21 @@ jobs:
           rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tasks.cotl test_builds
 
+  macos:
+    name: Test on macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      # Every test is run, also after one has failed: this run is where most who work on cotl see
+      # what macOS does otherwise.
+      - name: Run the tests, those of programs, signals and processes among them
+        run: rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
+
   bench:
     name: Hold the performance baseline
     runs-on: ubuntu-24.04

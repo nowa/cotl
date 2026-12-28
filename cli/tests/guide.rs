@@ -26,7 +26,7 @@ fn cotl_in(folder: &Path, arguments: &[&str]) -> Output {
 }
 
 fn cotl(arguments: &[&str]) -> Output {
-    cotl_in(&std::env::temp_dir(), arguments)
+    cotl_in(&common::temp_dir(), arguments)
 }
 
 fn out(output: &Output) -> String {
@@ -48,7 +48,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cotl-guide-{}-{name}", std::process::id()));
+        let path = common::temp_dir().join(format!("cotl-guide-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&path).expect("the folder is made");
         Self(path)
     }
