@@ -502,6 +502,42 @@ fn a_program_that_the_system_keeps_from_the_host_is_named_and_left() {
     );
 }
 
+/// In a sandbox whose processes have numbers of their own beside the `/proc` of the
+/// machine, the number of a program is there that of another process.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_step_ends_where_the_system_names_processes_by_other_numbers() {
+    let scratch = Scratch::new("numbers");
+    let script = scratch.file(
+        "late.cotl",
+        "action main() {\n  proc.run [\"sh\", \"-c\", \"exec sleep 30\"] within=100ms else { out.print failed.code }\n}\n",
+    );
+    let sandbox = |words: &[&str]| {
+        Command::new("bwrap")
+            .args(["--dev-bind", "/", "/", "--unshare-pid", "--die-with-parent"])
+            .args(words)
+            .ended()
+    };
+    let is_there = Command::new("sh").args(["-c", "command -v bwrap"]).ended();
+    if !is_there.status.success() || !sandbox(&["true"]).status.success() {
+        common::not_run("this machine has no bwrap that makes a sandbox");
+        return;
+    }
+    // The host waits for no process of the machine to be stopped, which it never sent a
+    // signal: that took a second. On a machine with much to do one try may take as long.
+    let mut least = Duration::MAX;
+    for _ in 0..5 {
+        let begun = Instant::now();
+        let ended = sandbox(&[env!("CARGO_BIN_EXE_cotl"), "run", &script]);
+        assert_eq!(out(&ended), "late\n", "{}", err(&ended));
+        least = least.min(begun.elapsed());
+        if least < Duration::from_secs(1) {
+            return;
+        }
+    }
+    panic!("the quickest try took {least:?}");
+}
+
 #[test]
 fn a_folder_that_is_not_there_is_named_where_a_program_cannot_be_started() {
     // The system says of such a folder what it says of a program that is not there,

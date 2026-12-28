@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.84
+
+28 December 2026.
+
+### Mended
+
+- **What ends with a step never stays stopped.** While `cotl run` ends a step, it stops the programs that the step started, so that none starts another one meanwhile. Where the system told it nothing more of them just then, as when it had as many files open as it may, they stayed stopped for good. Now each of them goes on with the signal that ends it.
+- **A step does not wait twice for what it may not end.** A process that a step started and that runs as another user, as with `sudo`, was waited for 5 seconds after `TERM` and 5 more after `KILL`. The second wait is gone.
+- **In a sandbox with the `/proc` of another one,** where processes have other numbers than for `cotl run`, a step ends its own programs and looks for no others. It could take other processes for its own, and took a second longer.
+
 ## 0.1.0-alpha.83
 
 28 December 2026.
