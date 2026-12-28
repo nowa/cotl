@@ -4,18 +4,19 @@ version = 4
 
 [[package]]
 name = "cotl"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-lsp",
  "cotl-made",
  "cotl-run",
+ "cotl-std",
  "libc",
 ]
 
 [[package]]
 name = "cotl-bench"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-lsp",
@@ -25,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "cotl-compat"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-rules",
@@ -34,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "cotl-core"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-made",
@@ -42,18 +43,18 @@ dependencies = [
 
 [[package]]
 name = "cotl-lsp"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
 ]
 
 [[package]]
 name = "cotl-made"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 
 [[package]]
 name = "cotl-rules"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-std",
@@ -61,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "cotl-run"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-rules",
@@ -71,14 +72,14 @@ dependencies = [
 
 [[package]]
 name = "cotl-std"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
 ]
 
 [[package]]
 name = "cotl-wasm"
-version = "0.1.0-alpha.95"
+version = "0.1.0-alpha.96"
 dependencies = [
  "cotl-core",
  "cotl-lsp",

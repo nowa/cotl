@@ -7,6 +7,23 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.96
+
+28 December 2026.
+
+### New in the tool
+
+- **`cotl describe pack NAME`** prints a pack of the tool as the file that `--pack` reads ([Command line](../reference/cli.md#cotl-describe)). A host of its own that mounts the clock beside its own pack gives both files to `cotl check`. A file whose name is `pack` is now written `./pack`.
+
+### New in the hosts
+
+- **`cotl_rules::CLOCK`** is the pack of `cotl_rules::clock()` as JSON, for a host that hands its packs to those who write its rules.
+
+### Mended
+
+- **A hint says why a fact of a pack is not there.** A place that lists more packs than were given is read as one of `cotl serve`, whose source gives no facts. `cotl check` said that the place had only some names of the pack. It now names the pack that is wanting, with its `--pack`.
+- **`cotl describe place`** listed the pack of a source twice where the place lists it too.
+
 ## 0.1.0-alpha.94
 
 28 December 2026.

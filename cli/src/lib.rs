@@ -162,18 +162,20 @@ where the action would end as done, and where the rule would be set off.",
         "describe",
         "cotl describe [--json] [function [NAME]]
 cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe pack NAME
 cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
 cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …",
         "describe prints the version of the language and its functions, or one of them;
 describe place prints a place and what it mounts. The places are run and serve, and
 with --place and --pack it is the place that check reads at with the same options.
+describe pack prints a pack of the tool as the file that --pack reads.
 describe fact, describe action and describe event print one entry of a place by its
 name, or every one of the kind, of run where no option names another place. With any
 other first word, describe prints what each file gives to a file that uses it: its
 actions, its functions and its lets, each with the line of its name, its parameters,
 the kinds of value that it may give and the comment above it. A name that begins with
 _ is not among them. Nothing of a file runs, its examples neither. A file whose name is
-one of the five words is written ./place.",
+one of the six words is written ./place.",
     ),
     (
         "guide",
@@ -538,6 +540,26 @@ fn whose(place: &Place, beside: &[Pack]) -> Result<Whose, String> {
     })
 }
 
+/// Why a place that lists packs was taken for one of `cotl serve`, where that is since some
+/// of them are not beside it, and the options that make it the place of another host.
+fn why_of_serve(place: &Place, beside: &[Pack]) -> Option<String> {
+    // Each of them is of the tool: a host of `cotl serve` has no other, and a place that
+    // lists one of nobody was told of before.
+    let is_beside = |name: &&String| !beside.iter().any(|pack| pack.name() == name.as_str());
+    let wanting: Vec<&String> = place.packs().iter().filter(is_beside).collect();
+    let (first, more) = wanting.split_first()?;
+    let options: Vec<String> = wanting
+        .iter()
+        .map(|name| format!("--pack {name}.json"))
+        .collect();
+    let one = if more.is_empty() { first } else { "NAME" };
+    Some(format!(
+        ": the place `{}` lists packs that were not given, and with `{}` as well it is read as that of a host of its own (`cotl describe pack {one}` prints such a file)",
+        place.name(),
+        options.join(" ")
+    ))
+}
+
 fn of_place(path: &str, why: String) -> Unbuilt {
     Unbuilt::Place {
         path: path.to_owned(),
@@ -655,7 +677,13 @@ fn host_that(at: Where<'_>) -> Result<Host, Unbuilt> {
                 return Host::new(place, cotl_run::packs()).map_err(of_data);
             }
             match whose(&place, &read).map_err(|why| of_place(path, why))? {
-                Whose::Serve => return host_of_serve(at),
+                Whose::Serve => {
+                    let host = host_of_serve(at)?;
+                    return Ok(match why_of_serve(&place, &read) {
+                        Some(why) => tools::saying_why_a_source(host, why),
+                        None => host,
+                    });
+                }
                 Whose::Run => return host_of_run(at),
                 Whose::Own => {}
             }
@@ -2252,13 +2280,14 @@ fn event_of(written: &str) -> Result<Record, Failed> {
 }
 
 /// The first words of `cotl describe` that name no file.
-const DESCRIBED: [&str; 5] = ["function", "place", "fact", "action", "event"];
+const DESCRIBED: [&str; 6] = ["function", "place", "pack", "fact", "action", "event"];
 
 /// Where the text of a place says what is not of the place.
 const OF_LANGUAGE: &str = "    beside these: the steps of the language, as `wait 5s`, `retry`, `each` and `defer`, and its functions: see `cotl guide language`";
 
 /// `cotl describe [--json] [function [NAME]]`,
 /// `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`,
+/// `cotl describe pack NAME`,
 /// `cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…`, and
 /// `cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …`
 fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
@@ -2277,7 +2306,7 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
             Word::Plain(word) => named.push(word),
         }
     }
-    // Five words say what is described, and any other first word is a file.
+    // Six words say what is described, and any other first word is a file.
     if named.first().is_some_and(|word| !DESCRIBED.contains(word)) {
         return describe_files(&named, &reading);
     }
@@ -2346,6 +2375,13 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
             "--place and --pack name a place, and go with `place`, `fact`, `action`, `event` or a file",
         ));
     }
+    if let ["pack", name @ ..] = named.as_slice() {
+        return match name {
+            [] => Err(words.wrong(format!("name one pack: {}", names_of_packs()))),
+            [name] => pack_as_file(name),
+            _ => Err(words.wrong("one pack at a time")),
+        };
+    }
     let (version, functions): (bool, Vec<&Function>) = match named.as_slice() {
         [] => (true, FUNCTIONS.iter().collect()),
         ["function"] => (false, FUNCTIONS.iter().collect()),
@@ -2382,10 +2418,37 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
     printed(lines)
 }
 
+/// The packs of the tool, each as the text that it is read from.
+const PACKS: [(&str, &str); 7] = [
+    ("clock", cotl_std::CLOCK),
+    ("env", cotl_std::ENV),
+    ("file", cotl_std::FILE),
+    ("files", cotl_run::FILES),
+    ("proc", cotl_run::PROC),
+    ("out", cotl_run::OUT),
+    ("script", cotl_run::SCRIPT),
+];
+
+fn names_of_packs() -> String {
+    PACKS.map(|(name, _)| format!("`{name}`")).join(", ")
+}
+
+/// Prints a pack of the tool as the file that `--pack` reads, and nothing beside it, so
+/// that the output is that file.
+fn pack_as_file(name: &str) -> Result<ExitCode, Failed> {
+    let Some((_, text)) = PACKS.iter().find(|(of, _)| *of == name) else {
+        return Err(Failed::Other(format!(
+            "cotl: no pack of this tool is named `{name}`\n    the packs: {}",
+            names_of_packs()
+        )));
+    };
+    printed(vec![text.trim_end().to_owned()])
+}
+
 /// What each file gives to a file that uses it. Nothing of a file is computed.
 fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Failed> {
     let json = reading.json.get();
-    // A word that was meant as one of the five is no file, as a rule.
+    // A word that was meant as one of the six is no file, as a rule.
     let sources = sources_of(files).map_err(|failed| match failed {
         Failed::Other(message) if !Path::new(files[0]).exists() => {
             let near = Nearest::new().to(files[0], DESCRIBED);

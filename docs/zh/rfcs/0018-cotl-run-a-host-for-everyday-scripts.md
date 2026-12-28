@@ -556,6 +556,7 @@ $ sed -n 2,5p last.rec
 | `cotl check FILE …`、`cotl effects FILE …`、`cotl try FILE:LINE …` | 未显式传入 `--pack` 与 `--place` 时，若文件首行声明了宿主环境则按首行环境解析，未声明首行的文件默认按 `run` 宿主环境解析。显式传入 `--place run` 时，未声明首行的文件同样按 `run` 解析，而首行声明了其他环境的文件则按 RFC 0017 规则跳过不读。显式传入 `--place FILE` 且未传 `--pack` 时，自动绑定本宿主的内置能力包集合。传入 `--place run`，或首行写了 `run` 时，`--pack` 与在 `cotl run` 中一样，用于加载由外部程序提供的能力包。`--place FILE` 与 `--pack` 同时传入时，该文件可能属于不同的宿主，判断方法见下文。只传 `--pack` 而不传 `--place` 时，没有首行声明的文件在仅含这些能力包的环境中读取，规则与 RFC 0017 相同。 | 同 RFC 0017 |
 | `cotl describe place [NAME \| --place FILE] [--pack FILE]… [--json]` | 打印指定宿主环境及其挂载能力包的全部条目元数据，`--place` 与 `--pack` 的含义与 `cotl check` 相同，只是此处的 `serve` 不保存状态（包含 `place`、`fact`、`action`、`event` 对象）；面向用户的文本输出会在开头注明，语言自身的步骤和函数不在其中，见 `cotl guide language`；省略 `NAME` 时默认为 `run`。 | `0`；找不到对应环境名时为 `2` |
 | `cotl describe fact\|action\|event [NAME] [--place FILE] [--pack FILE]… [--json]` | 打印指定的条目，省略 `NAME` 时打印该类的全部条目；所属环境由 `--place` 与 `--pack` 指定，均省略时为 `run`。若该名称属于另一类条目，或是语言的内置函数，则提示能打印它的命令。 | `0`；查无此名时为 `2` |
+| `cotl describe pack NAME` | 输出工具自带的一个能力包，内容就是 `--pack` 读取的那种文件：一个 JSON 对象，没有 `kind`，也没有结尾的汇总行；带不带 `--json` 都相同。`cotl describe pack clock > clock.json` 得到的文件可以直接使用。它的 `clock` 含有事实 `clock.now`；只挂载 `cotl_rules::clock()` 的宿主没有这个事实，应使用 `cotl_rules::CLOCK`。 | `0`；没有这个能力包时为 `2` |
 | `cotl guide [TOPIC]` | 以 Markdown 格式输出内置指南：可选主题为 `language`、`run`、`moving`，省略时输出全部三篇。 | `0`；主题名未知时为 `2` |
 
 - **挂载点文件与能力包同时出现时**（能力包来自 `--pack` 或首行），这个挂载点文件可能属于别的宿主，也可能属于 `cotl serve` 或 `cotl run`。上述命令、`cotl describe` 和语言服务器按以下顺序判断，取第一条符合的：
@@ -565,7 +566,7 @@ $ sed -n 2,5p last.rec
   4. 挂载点文件开启了 `keeps`，或者只给出一个能力包且包里没有 `program`：等同于 `cotl serve --place FILE --pack FILE`。
   5. 其余情况等同于 `cotl run --place FILE --pack FILE …`。因此，只列出带 `program` 的能力包的挂载点文件用于脚本，`cotl effects` 会在其中显示 `starts` 和所启动的程序。
 
-  因此，如果一个包既带 `program`，又是某个规则文件的事件源，默认会按脚本的能力包读取；规则文件以 `place serve` 开头即可按事件源读取。确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。
+  因此，如果一个包既带 `program`，又是某个规则文件的事件源，默认会按脚本的能力包读取；规则文件以 `place serve` 开头即可按事件源读取。确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。当某个名称因为挂载点被当作 `cotl serve` 的挂载点而缺少时，提示会说明这一点：事件源不提供事实。如果挂载点列出的某个能力包没有给出，提示还会写出它的名称和应补上的 `--pack`。
 - **内置指南随二进制一并分发**，确保文档始终与当前安装的 `cotl` 版本严格匹配。其中：`language` 用一页篇幅概括 cotl 语法，并完整附上不可用作标识符的保留字列表（早期评测语法形式时提供的两页说明漏掉了保留字表，导致有 3 份生成程序误将保留字用作变量或参数名）；`run` 用一页篇幅概括本宿主的能力包、命令行解析规则与退出状态码；`moving` 说明如何将 shell 脚本、justfile 与小型 Python 脚本改写为 cotl，哪些行为无法直接等价迁移以及应如何注释说明。指南中的所有代码示例均保证能通过 `cotl check`，并由自动化测试逐一校验。
 - **`moving` 迁移指南**至少涵盖以下针对 shell 脚本与 Python 脚本的常见写法对照：
 
@@ -1013,3 +1014,4 @@ action main() {
 - 2026-12-27：不带参数启动多动作脚本时，仍然只打印动作列表，脚本文件不能声明默认动作（见[开放问题 13](#开放问题)）。自统计 120 份 justfile 以来，这个问题一直没有结论，其中 44 份在无参启动时会直接执行任务。宿主的行为没有变化。维护者已于 2026-12-28 确认本次修订。
 - 2026-12-28：`proc.wait` 不再取走 `for` 尚未读取的行（见[proc 能力包](#proc-能力包)）；终止一个步骤时，其程序启动的所有进程一并终止（见[运行过程与终止清理](#运行过程与终止清理)）。此前 `proc.wait` 会丢弃所有尚未读取的行：在 `for` 循环中用 `proc.wait p within=0s` 查询程序是否仍在运行，循环会提前结束且不报告失败，剩余的行随之丢失。`within` 超时也只终止程序本身，它启动的进程在脚本结束后仍会运行。两个问题都是在一次[实验](https://nowa.im/cotty/zh/evidence/2026-12-programs-for-failure-and-time/)中发现的：agent 编写了 72 份程序，出错的 3 份 cotl 程序都由此引起。维护者已于 2026-12-28 确认本次修订。
 - 2026-12-28：`proc.run`、`proc.read`、`proc.start` 与 `file.lines` 新增参数 `invalid="replace"`，用 U+FFFD 代替不是 UTF-8 的字节（见[proc 能力包](#proc-能力包)与[files 能力包](#files-能力包)）。此前，程序输出或日志中只要有一个这样的字节，脚本就会丢失整段文本或后面所有的行。`errors="keep"` 也按同一条规则替换：开了头却不完整的字符换成一个 U+FFFD，此前是它的每个字节各换成一个。维护者已于 2026-12-28 确认本次修订。
+- 2026-12-28：新增 `cotl describe pack NAME`，把工具自带的能力包输出为文件；挂载点被当作 `cotl serve` 的挂载点时，提示会说明（见[`cotl` 工具](#命令行工具扩展)）。自定义宿主按 `cotl-rules` 的说明，在自己的能力包之外还挂载时钟。只给出前者时，`cotl check` 报告挂载点没有其中的事实，却没有说明是因为缺少时钟的能力包，也没有说明从哪里获得它。维护者已于 2026-12-28 确认本次修订。

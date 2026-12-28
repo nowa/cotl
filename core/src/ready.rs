@@ -436,6 +436,7 @@ pub fn place(
         parallel,
         limits,
         sources,
+        taken_for_source: None,
         programs: Vec::new(),
     }
 }

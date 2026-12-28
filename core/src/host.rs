@@ -689,6 +689,11 @@ impl Host {
         let pack = &self.packs[entry.pack].name;
         if entry.mounted {
             None
+        } else if self.place.sources.contains(pack) && self.is_a_fact(name) {
+            let why = self.place.taken_for_source.as_deref().unwrap_or_default();
+            Some(format!(
+                "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and a source gives no facts{why}"
+            ))
         } else if self.place.packs.contains(pack) {
             Some(format!(
                 "it is of the pack `{pack}`, of which the place has only some names"
@@ -710,9 +715,22 @@ impl Host {
 
     /// Where a fact of this name is, one of its family, or an event.
     fn fact_or_event(&self, name: &str) -> Option<&Entry> {
+        self.fact_entry(name).or_else(|| self.events.get(name))
+    }
+
+    /// Where a fact of this name is, or one of its family.
+    fn fact_entry(&self, name: &str) -> Option<&Entry> {
         let family = || self.families.get(name.rsplit_once('.')?.0);
-        let fact = self.facts.get(name).or_else(family);
-        fact.or_else(|| self.events.get(name))
+        self.facts.get(name).or_else(family)
+    }
+
+    fn is_a_fact(&self, name: &str) -> bool {
+        self.fact_entry(name).is_some()
+    }
+
+    /// Takes what is said beside a missing fact of a source ([`Self::left_out`]).
+    pub(crate) fn say_why_a_source(&mut self, why: String) {
+        self.place.taken_for_source = Some(why);
     }
 
     /// An event that the place mounts, by its name: what a host of rules reads of it
@@ -994,6 +1012,23 @@ mod tests {
         assert_eq!(count(crate::Entry::Fact), 2);
         assert_eq!(count(crate::Entry::Action), 2);
         assert_eq!(count(crate::Entry::Event), 1);
+        // Why such a fact is missing is said, with what the host adds.
+        let says = "it is of the pack `hooks`, which is read as the source of `cotl serve`, and a source gives no facts";
+        assert_eq!(host.left_out("environment").as_deref(), Some(says));
+        let mut added = host.clone();
+        added.say_why_a_source(": so it is".to_owned());
+        let says = format!("{says}: so it is");
+        assert_eq!(added.left_out("environment"), Some(says));
+        assert_eq!(added.left_out("http.send"), None);
+        // A place that lists the pack of its source has it once.
+        let lists = place(r#"{"place": "p", "level": 3, "packs": ["env", "files", "hooks"]}"#);
+        let lists = Host::new(lists.with_source(source), packs()).unwrap();
+        assert_eq!(
+            lists.described()[2],
+            "    packs: env 0, files 0, hooks 0",
+            "{:?}",
+            lists.described()
+        );
         // A fact of the source that is named as a fact of the place meets nothing.
         let same = pack(
             r#"{"pack": "hooks", "facts": [{"name": "env"}], "events": [{"name": "http.get"}]}"#,
