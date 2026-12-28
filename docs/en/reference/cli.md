@@ -93,16 +93,18 @@ Exit status: For a rule, 0 when it would be set off and 1 when not, however its 
 ```text
 cotl describe [--json] [function [NAME]]
 cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe pack NAME
 cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
 cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 ```
 
 - **The language.** Prints the version of the language and its functions, or one of them.
 - **A place.** Prints a place, `run` or `serve`, and what it mounts. With `--place` and `--pack` it is the place that `cotl check` reads at with the same options.
+- **A pack.** Prints a pack of the tool as the file that `--pack` reads: one JSON object and nothing beside it, with `--json` and without. `cotl describe pack clock > clock.json` gives a file that can be used. Its `clock` has the fact `clock.now`. A host that mounts `cotl_rules::clock()` alone does not give that fact, and its pack is `cotl_rules::CLOCK`.
 - **An entry of a place.** Prints one entry of a place, or every one of the kind where no name is given. Without an option it is the place `run`.
 - **A file.** Prints what a file gives to a file that uses it, as follows.
 
-**`cotl describe FILE`** lists the names of a file that another file may write behind its `use`: its actions, its functions and its `let`s, in the order of the text, without those that begin with `_`. A rule and a kept value have no such name, and a name that the file takes from another is not its own, so none of these is listed. For each it prints the line of the name, the head as the file writes it with the type of each parameter, the kinds of value that it may give where the text says them, and the comment directly above it. The file is read at its place, as `cotl check` reads it, but its examples are not computed: nothing of the file runs, neither a value nor an action, and no fact is read. The words `function`, `place`, `fact`, `action` and `event` say what else is described. Any other first word is a file, and a file whose name is one of the five is written `./place`.
+**`cotl describe FILE`** lists the names of a file that another file may write behind its `use`: its actions, its functions and its `let`s, in the order of the text, without those that begin with `_`. A rule and a kept value have no such name, and a name that the file takes from another is not its own, so none of these is listed. For each it prints the line of the name, the head as the file writes it with the type of each parameter, the kinds of value that it may give where the text says them, and the comment directly above it. The file is read at its place, as `cotl check` reads it, but its examples are not computed: nothing of the file runs, neither a value nor an action, and no fact is read. The words `function`, `place`, `pack`, `fact`, `action` and `event` say what else is described. Any other first word is a file, and a file whose name is one of the six is written `./place`.
 
 For a file `lib/version.cotl` that holds
 
@@ -154,7 +156,7 @@ The file of a place with packs beside it, those of `--pack` or of the first line
 4. The place has `keeps`, or there is one pack beside it, whose file has no `program`: `cotl serve --place FILE --pack FILE`.
 5. Otherwise `cotl run --place FILE --pack FILE …`. So a place that lists nothing but packs with a `program` is one for scripts, and `cotl effects` prints `starts` and the program there.
 
-The rules of the host that is found hold in full, so `cotl check` finds what that host would find.
+The rules of the host that is found hold in full, so `cotl check` finds what that host would find. Where a name is missing since the place was taken for one of `cotl serve`, the hint says so: a source gives no facts. Where the place lists a pack that was not given, the hint names it, with the `--pack` that is wanting.
 
 ## What the commands print
 

@@ -17,6 +17,8 @@ exclude = ["/tests"]
 cotl-core.workspace = true
 cotl-lsp.workspace = true
 cotl-run.workspace = true
+# The text of its packs, which `cotl describe pack` prints.
+cotl-std.workspace = true
 
 [dev-dependencies]
 # The tests run with a language that checks itself.

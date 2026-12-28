@@ -1,3 +1,4 @@
+cotl_rules: const CLOCK: &str = include_str!("../packs/clock.json")
 cotl_rules: fn clock() -> Pack
 cotl_rules: type Stored = Result<Option<Vec<u8>>, String>
 cotl_rules::Asker: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync

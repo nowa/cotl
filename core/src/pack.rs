@@ -233,6 +233,9 @@ pub struct Place {
     /// Those of its packs that are sources: the events and the actions of each are
     /// mounted, and none of its facts. No place that is read names one.
     pub(crate) sources: Vec<String>,
+    /// What a host adds where a fact of a source is missing: why it took the pack for
+    /// that of a source, and what makes it another.
+    pub(crate) taken_for_source: Option<String>,
     /// Those of its packs whose actions a program does, which the host starts for a
     /// run: the actions of each are mounted, and none of its facts and its events. No
     /// place that is read names one.
@@ -946,6 +949,7 @@ impl Place {
             },
             limits,
             sources: Vec::new(),
+            taken_for_source: None,
             programs: Vec::new(),
         };
         // Only a place for scripts may leave its work without a limit.
@@ -1000,7 +1004,10 @@ impl Place {
     /// takes the pack of what gives it events so (RFC 0019, "The place").
     #[must_use]
     pub(crate) fn with_source(mut self, pack: &Pack) -> Self {
-        self.packs.push(pack.name.clone());
+        // A place that lists the pack itself mounts it once.
+        if !self.packs.contains(&pack.name) {
+            self.packs.push(pack.name.clone());
+        }
         if let Some(only) = &mut self.only {
             only.extend(pack.events.iter().map(|event| event.name.clone()));
             only.extend(pack.actions.iter().map(|action| action.name.clone()));

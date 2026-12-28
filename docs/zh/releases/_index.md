@@ -7,6 +7,23 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.96
+
+2026 年 12 月 28 日。
+
+### 工具新增
+
+- **`cotl describe pack NAME`** 把工具自带的能力包输出为 `--pack` 读取的那种文件（见[命令行](../reference/cli.md#cotl-describe)）。自定义宿主如果在自己的能力包之外还挂载时钟，就把两个文件都交给 `cotl check`。名为 `pack` 的文件现在要写作 `./pack`。
+
+### 宿主新增
+
+- **`cotl_rules::CLOCK`** 是 `cotl_rules::clock()` 对应的 JSON，供宿主把能力包交给编写规则的人。
+
+### 修复
+
+- **提示会说明能力包中的事实为什么不存在。** 如果挂载点列出的能力包没有全部给出，它会被当作 `cotl serve` 的挂载点读取，而事件源不提供事实。此前 `cotl check` 只说挂载点仅有这个包的部分名称，现在会写出缺少的能力包和应补上的 `--pack`。
+- **`cotl describe place`** 不再把事件源的能力包列出两次。此前，挂载点自己也列出这个包时会重复。
+
 ## 0.1.0-alpha.94
 
 2026 年 12 月 28 日。

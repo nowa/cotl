@@ -93,16 +93,18 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
 ```text
 cotl describe [--json] [function [NAME]]
 cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…
+cotl describe pack NAME
 cotl describe [--json] fact|action|event [NAME] [--place FILE] [--pack FILE]…
 cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 ```
 
 - **语言。** 打印语言版本与全部内置函数，指定 `NAME` 时只打印这一个函数。
 - **挂载点。** 打印一个挂载点（`run` 或 `serve`）及其挂载的全部内容。`--place` 与 `--pack` 的含义与 `cotl check` 的同名选项相同。
+- **能力包。** 输出工具自带的一个能力包，内容就是 `--pack` 读取的那种文件：只有一个 JSON 对象，带不带 `--json` 都相同。`cotl describe pack clock > clock.json` 得到的文件可以直接使用。它的 `clock` 含有事实 `clock.now`；只挂载 `cotl_rules::clock()` 的宿主没有这个事实，应使用 `cotl_rules::CLOCK`。
 - **挂载点中的条目。** 打印挂载点中的一个条目，省略 `NAME` 时打印该类的全部条目。不带选项时查看的是 `run`。
 - **文件。** 打印一个文件可供其他文件引用的内容，说明如下。
 
-**`cotl describe FILE`** 按源码顺序列出一个文件中可以被其他文件通过 `use` 引用的名称：动作、函数和 `let`，以 `_` 开头的除外。规则和 `keep` 持久值不能被引用，从其他文件引用来的名称也不属于这个文件，因此都不列出。每个名称会打印所在行、源码中的声明（含各参数的类型）、可以从源码判断出的返回值类型，以及紧邻其上方的注释。文件按自身的挂载点读取，与 `cotl check` 相同，但不计算其中的 `example`：不求值，不执行动作，也不读取任何事实。首个词为 `function`、`place`、`fact`、`action`、`event` 时，描述的是对应的内容；首个词为其他内容时一律视为文件。文件名恰好是这五个词之一时，写作 `./place`。
+**`cotl describe FILE`** 按源码顺序列出一个文件中可以被其他文件通过 `use` 引用的名称：动作、函数和 `let`，以 `_` 开头的除外。规则和 `keep` 持久值不能被引用，从其他文件引用来的名称也不属于这个文件，因此都不列出。每个名称会打印所在行、源码中的声明（含各参数的类型）、可以从源码判断出的返回值类型，以及紧邻其上方的注释。文件按自身的挂载点读取，与 `cotl check` 相同，但不计算其中的 `example`：不求值，不执行动作，也不读取任何事实。首个词为 `function`、`place`、`pack`、`fact`、`action`、`event` 时，描述的是对应的内容；首个词为其他内容时一律视为文件。文件名恰好是这六个词之一时，写作 `./place`。
 
 例如，文件 `lib/version.cotl` 的内容为：
 
@@ -154,7 +156,7 @@ lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
 4. 挂载点文件开启了 `keeps`，或者只给出一个能力包且包里没有 `program`：等同于 `cotl serve --place FILE --pack FILE`。
 5. 其余情况等同于 `cotl run --place FILE --pack FILE …`。因此，只列出带 `program` 的能力包的挂载点文件用于脚本，`cotl effects` 会在其中显示 `starts` 和所启动的程序。
 
-确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。
+确定宿主之后，该宿主的规则全部适用，所以 `cotl check` 得到的结果与该宿主实际加载时一致。当某个名称因为挂载点被当作 `cotl serve` 的挂载点而缺少时，提示会说明这一点：事件源不提供事实。如果挂载点列出的某个能力包没有给出，提示还会写出它的名称和应补上的 `--pack`。
 
 ## 命令的输出
 

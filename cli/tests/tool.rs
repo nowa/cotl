@@ -774,6 +774,149 @@ fn describe_prints_the_entries_of_a_place() {
     );
 }
 
+/// `describe pack` prints what `--pack` reads, and nothing beside it.
+#[test]
+fn describe_prints_a_pack_as_its_file() {
+    let names = ["clock", "env", "file", "files", "proc", "out", "script"];
+    for name in names {
+        let text = out(&cotl(&["describe", "pack", name]));
+        assert_eq!(out(&cotl(&["describe", "--json", "pack", name])), text);
+        // One object, which has neither a kind nor a line behind it.
+        assert!(text.starts_with(&format!("{{\n  \"pack\": \"{name}\",\n")));
+        assert!(text.ends_with("\n}\n") && !text.contains("\n{"), "{name}");
+        let file = Scratch::new(&format!("{name}-of-the-tool.json"), &text);
+        let place = cotl(&["describe", "place", "--pack", file.path()]);
+        assert_eq!(place.status.code(), Some(0), "{}", err(&place));
+        assert!(out(&place).contains(&format!("    packs: {name} 0\n")));
+    }
+    let clock = out(&cotl(&["describe", "pack", "clock"]));
+    assert!(clock.contains("\"clock.now\"") && clock.contains("\"clock.tick\""));
+
+    let all = names.map(|name| format!("`{name}`")).join(", ");
+    for (words, says) in [
+        (
+            &["describe", "pack"][..],
+            format!("cotl describe: name one pack: {all}\n"),
+        ),
+        (
+            &["describe", "pack", "clocks"],
+            format!("cotl: no pack of this tool is named `clocks`\n    the packs: {all}\n"),
+        ),
+        (
+            &["describe", "pack", "clock", "env"],
+            "cotl describe: one pack at a time\n".to_owned(),
+        ),
+    ] {
+        let ended = cotl(words);
+        assert_eq!(ended.status.code(), Some(2), "{words:?}");
+        assert!(err(&ended).starts_with(&says), "{}", err(&ended));
+        assert_eq!(out(&ended), "");
+    }
+}
+
+/// A place that lists more packs than are given is read as one of `cotl serve`, and a
+/// fact of its one pack is then not there: the finding says why, and what is wanting.
+#[test]
+fn a_fact_of_a_pack_that_is_taken_for_a_source_is_told_with_the_reason() {
+    let folder = Folder::new(
+        "house",
+        &[
+            (
+                "door.json",
+                r#"{"pack": "door", "version": 0, "facts": [{"name": "door.open", "type": {"type": "boolean"}}], "events": [{"name": "door.moved", "fields": {"type": "object"}}], "actions": [{"name": "door.close", "effect": ["writes"], "params": {"type": "object"}}]}"#,
+            ),
+            (
+                "house.json",
+                r#"{"place": "house", "level": 2, "packs": ["door", "clock"], "units": 1000, "calls": 10}"#,
+            ),
+            (
+                "wide.json",
+                r#"{"place": "wide", "level": 2, "packs": ["door", "clock", "env"], "units": 1000, "calls": 10}"#,
+            ),
+            (
+                "own.json",
+                r#"{"place": "own", "level": 2, "packs": ["door", "lamp"], "units": 1000, "calls": 10}"#,
+            ),
+            (
+                "rules.cotl",
+                "on door.moved when door.open { door.close }\n",
+            ),
+            (
+                "says.cotl",
+                "place \"house.json\" pack \"door.json\"\n\non door.moved when door.open { door.close }\n",
+            ),
+            ("clock.json", &out(&cotl(&["describe", "pack", "clock"]))),
+            ("env.json", &out(&cotl(&["describe", "pack", "env"]))),
+        ],
+    );
+    let source = "hint: it is of the pack `door`, which is read as the source of `cotl serve`, and a source gives no facts";
+    let house = format!(
+        "{source}: the place `house` lists packs that were not given, and with `--pack clock.json` as well it is read as that of a host of its own (`cotl describe pack clock` prints such a file)\n"
+    );
+    let wide = format!(
+        "{source}: the place `wide` lists packs that were not given, and with `--pack clock.json --pack env.json` as well it is read as that of a host of its own (`cotl describe pack NAME` prints such a file)\n"
+    );
+    let plain = format!("{source}\n");
+    let check = |options: &[&str], file: &str| {
+        let words: Vec<&str> = [&["check"][..], options, &[file]].concat();
+        folder.cotl(&words)
+    };
+    for (options, file, says) in [
+        (
+            &["--place", "house.json", "--pack", "door.json"][..],
+            "rules.cotl",
+            &house,
+        ),
+        (&[], "says.cotl", &house),
+        (
+            &["--place", "wide.json", "--pack", "door.json"],
+            "rules.cotl",
+            &wide,
+        ),
+        (
+            &["--place", "serve", "--pack", "door.json"],
+            "rules.cotl",
+            &plain,
+        ),
+    ] {
+        let told = check(options, file);
+        assert_eq!(told.status.code(), Some(1), "{options:?}");
+        let text = out(&told);
+        assert!(text.contains("does not mount `door.open`"), "{text}");
+        assert!(text.contains(says.as_str()), "{text}");
+    }
+    // A pack that the tool does not have either is told before anything of the file.
+    let own = check(
+        &["--place", "own.json", "--pack", "door.json"],
+        "rules.cotl",
+    );
+    assert_eq!(own.status.code(), Some(2));
+    assert!(err(&own).contains("mounts the pack `lamp`, which was not given\n"));
+    // With the pack that was wanting, the file is right.
+    let whole = check(
+        &[
+            "--place",
+            "house.json",
+            "--pack",
+            "door.json",
+            "--pack",
+            "clock.json",
+        ],
+        "rules.cotl",
+    );
+    assert_eq!(whole.status.code(), Some(0), "{}", out(&whole));
+    // The place lists the pack of its source, and has it once.
+    let place = out(&folder.cotl(&[
+        "describe",
+        "place",
+        "--place",
+        "house.json",
+        "--pack",
+        "door.json",
+    ]));
+    assert!(place.contains("    packs: door 0, clock 0\n"), "{place}");
+}
+
 /// A folder of this test alone, with files in it, which is removed when the test ends.
 struct Folder(PathBuf);
 

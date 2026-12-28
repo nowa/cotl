@@ -201,6 +201,15 @@ pub fn with_source(place: Place, pack: &Pack) -> Place {
     place.with_source(pack)
 }
 
+/// The host, which says so much more where a fact of its source is missing: why the pack was
+/// taken for that of a source, and what makes the place another. A tool that reads the files
+/// of several hosts guesses whose place it is, and says here by what.
+#[must_use]
+pub fn saying_why_a_source(mut host: Host, why: String) -> Host {
+    host.say_why_a_source(why);
+    host
+}
+
 /// The place with a pack whose program the host starts for a run, beside its own packs: the
 /// actions of that pack are mounted, and none of its facts and its events (RFC 0018, "Packs
 /// from a program").
