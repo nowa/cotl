@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 pub use crate::json::Json;
 #[doc(hidden)]
 pub use crate::pack::{Action, Answer, Combine, Fact};
-use crate::pack::{Effects, Event, Kinds, Limits, Pack, Place, Range, Schema, Written};
+use crate::pack::{Effects, Event, Kinds, Limits, Pack, Place, Range, Schema, Words, Written};
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
 /// file `ready.rs` of the folder that cargo gives a build script the functions
@@ -73,6 +73,12 @@ const HERE: &str = "cotl_core::ready";
 /// A text, as an expression that gives a `String`.
 fn text_code(text: &str) -> String {
     format!("{text:?}.to_owned()")
+}
+
+/// A description, as an expression that gives a `&'static str`: it stays where the
+/// program has it.
+fn words_code(text: &str) -> String {
+    format!("{text:?}")
 }
 
 /// A list, as an expression that gives a `Vec`.
@@ -136,7 +142,7 @@ fn schema_code(of: &Schema) -> String {
         option_code(of.one_of.as_ref(), |values| list_code(values, json_code)),
         range_code(of.numbers.as_deref()),
         range_code(of.elements.as_deref()),
-        option_code(of.description.as_deref(), text_code),
+        option_code(of.description.as_deref(), words_code),
         option_code(of.format.as_deref(), |format| format!("{format:?}")),
     )
 }
@@ -157,7 +163,7 @@ fn fact_code(of: &Fact) -> String {
     format!(
         "{HERE}::fact({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
-        text_code(&of.description),
+        words_code(&of.description),
         schema_code(&of.kind),
         option_code(of.params.as_ref(), schema_code),
         effects_code(&of.effect),
@@ -170,7 +176,7 @@ fn action_code(of: &Action) -> String {
     format!(
         "{HERE}::action({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
-        text_code(&of.description),
+        words_code(&of.description),
         schema_code(&of.params),
         option_code(of.main.as_deref(), text_code),
         schema_code(&of.gives),
@@ -196,7 +202,7 @@ fn event_code(of: &Event) -> String {
     format!(
         "{HERE}::event({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
-        text_code(&of.description),
+        words_code(&of.description),
         schema_code(&of.fields),
         option_code(of.asked_for.as_ref(), schema_code),
         list_code(&of.answers, answer_code),
@@ -282,7 +288,7 @@ pub fn effects(every: Vec<String>, with: Vec<(u32, Vec<String>)>, is_said: bool)
 #[inline(always)]
 pub fn fact(
     name: String,
-    description: String,
+    description: &'static str,
     kind: Schema,
     params: Option<Schema>,
     effect: Effects,
@@ -291,7 +297,7 @@ pub fn fact(
 ) -> Fact {
     Fact {
         name,
-        description,
+        description: description.into(),
         kind,
         params,
         effect,
@@ -305,7 +311,7 @@ pub fn fact(
 #[inline(always)]
 pub fn action(
     name: String,
-    description: String,
+    description: &'static str,
     params: Schema,
     main: Option<String>,
     gives: Schema,
@@ -314,7 +320,7 @@ pub fn action(
 ) -> Action {
     Action {
         name,
-        description,
+        description: description.into(),
         params,
         main,
         gives,
@@ -328,7 +334,7 @@ pub fn action(
 #[inline(always)]
 pub fn event(
     name: String,
-    description: String,
+    description: &'static str,
     fields: Schema,
     asked_for: Option<Schema>,
     answers: Vec<Answer>,
@@ -337,7 +343,7 @@ pub fn event(
 ) -> Event {
     Event {
         name,
-        description,
+        description: description.into(),
         fields,
         asked_for,
         answers,
@@ -369,7 +375,7 @@ pub fn schema(
     one_of: Option<Vec<Json>>,
     numbers: [Option<Json>; 2],
     elements: [Option<Json>; 2],
-    description: Option<String>,
+    description: Option<&'static str>,
     format: Option<&str>,
 ) -> Schema {
     let schema = Schema {
@@ -380,7 +386,7 @@ pub fn schema(
         one_of,
         numbers: Range::between(numbers),
         elements: Range::between(elements),
-        description,
+        description: description.map(Words::Borrowed),
         format: format.map(Box::from),
         ..Schema::any()
     };

@@ -7,6 +7,7 @@
 //! held, so a source of any length is gone through in the room of its longest line.
 
 use cotl_core::{Failure, FailureCode, Reply, Value};
+use cotl_std::replaced;
 
 /// The bytes of a source that were read and not yet given as lines.
 #[derive(Debug)]
@@ -25,6 +26,8 @@ pub(crate) struct Lines {
     passing: bool,
     /// The most bytes of a line: the limit of a text.
     limit: u64,
+    /// Whether a line has U+FFFD for what is no UTF-8 in it, and does not fail by that.
+    replaces: bool,
     /// How the last line that was given as a failure begins.
     head: Vec<u8>,
 }
@@ -33,7 +36,7 @@ pub(crate) struct Lines {
 const HEAD: usize = 4096;
 
 impl Lines {
-    pub(crate) fn new(limit: u64) -> Self {
+    pub(crate) fn new(limit: u64, replaces: bool) -> Self {
         Self {
             bytes: Vec::new(),
             from: 0,
@@ -42,6 +45,7 @@ impl Lines {
             lost: false,
             passing: false,
             limit,
+            replaces,
             head: Vec::new(),
         }
     }
@@ -178,6 +182,13 @@ impl Lines {
         if let Ok(line) = std::str::from_utf8(&self.bytes[from..end]) {
             return Reply::Gave(Value::text(line));
         }
+        if self.replaces {
+            if let Some(line) = replaced(&self.bytes[from..end], self.limit) {
+                return Reply::Gave(Value::text(line));
+            }
+            self.keep_head(from, end);
+            return Reply::Failed(self.too_long(what));
+        }
         self.keep_head(from, end);
         Reply::Failed(Failure::new(
             FailureCode::BadInput,
@@ -236,7 +247,7 @@ mod tests {
 
     #[test]
     fn lines_are_given_as_the_function_of_the_language_gives_them() {
-        let mut lines = Lines::new(100);
+        let mut lines = Lines::new(100, false);
         lines.feed(b"a\nb\r\n\nc\r");
         assert_eq!(all(&mut lines), ["a", "b", "", "<more>"]);
         lines.end();
@@ -244,10 +255,10 @@ mod tests {
         assert_eq!(all(&mut lines), ["c\r", "<end>"]);
         assert_eq!(told(&mut lines), "<end>");
 
-        let mut none = Lines::new(100);
+        let mut none = Lines::new(100, false);
         none.end();
         assert_eq!(told(&mut none), "<end>");
-        let mut ends_with_a_line_end = Lines::new(100);
+        let mut ends_with_a_line_end = Lines::new(100, false);
         ends_with_a_line_end.feed(b"a\n");
         ends_with_a_line_end.end();
         assert_eq!(all(&mut ends_with_a_line_end), ["a", "<end>"]);
@@ -257,7 +268,7 @@ mod tests {
     fn a_line_comes_whole_however_its_bytes_come() {
         let text = "one\ntwo two\r\n\nthree\nlast";
         for cut in 1..text.len() {
-            let mut lines = Lines::new(100);
+            let mut lines = Lines::new(100, false);
             let mut given = Vec::new();
             for piece in text.as_bytes().chunks(cut) {
                 lines.feed(piece);
@@ -275,7 +286,7 @@ mod tests {
 
     #[test]
     fn a_line_that_is_no_text_or_too_long_fails_and_the_next_is_given() {
-        let mut lines = Lines::new(4);
+        let mut lines = Lines::new(4, false);
         lines.feed(b"ab\n\xff\xfe\ncd\n12345\nef\n1234\n");
         assert_eq!(
             all(&mut lines),
@@ -298,8 +309,37 @@ mod tests {
     }
 
     #[test]
+    fn a_line_has_what_is_no_text_replaced_where_it_is_asked_for() {
+        let bytes = b"a\xff\xffb\r\na\xe4\xb8b\n\xe4\xb8\xad\n\xe4\xb8\n\xff\xff\xff\xff\nabc\xe4";
+        for size in 1..=bytes.len() {
+            let mut lines = Lines::new(9, true);
+            let mut given = Vec::new();
+            for piece in bytes.chunks(size) {
+                lines.feed(piece);
+                given.extend(all(&mut lines).into_iter().filter(|one| one != "<more>"));
+            }
+            lines.end();
+            given.extend(all(&mut lines));
+            // The limit is of the line with what was put in.
+            assert_eq!(
+                given,
+                [
+                    "a\u{fffd}\u{fffd}b",
+                    "a\u{fffd}b",
+                    "中",
+                    "\u{fffd}",
+                    "<limit>",
+                    "abc\u{fffd}",
+                    "<end>"
+                ],
+                "in pieces of {size}"
+            );
+        }
+    }
+
+    #[test]
     fn what_was_not_given_is_handed_over_or_let_go() {
-        let mut lines = Lines::new(100);
+        let mut lines = Lines::new(100, false);
         lines.feed(b"a\nb\nc");
         assert_eq!(told(&mut lines), "a");
         assert_eq!(lines.rest(), b"b\nc");
@@ -314,7 +354,7 @@ mod tests {
 
     #[test]
     fn what_was_given_is_not_held() {
-        let mut lines = Lines::new(100);
+        let mut lines = Lines::new(100, false);
         for _ in 0..1000 {
             lines.feed(&[b'x'; 50]);
             lines.feed(b"\n");

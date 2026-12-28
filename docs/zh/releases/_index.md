@@ -7,6 +7,22 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.89
+
+2026 年 12 月 28 日。
+
+### 工具新增
+
+- **`invalid="replace"`** 用 U+FFFD 代替不是 UTF-8 的字节，步骤或事实不再因此失败（见[标准能力包](../reference/standard-packs.md)）。`proc.run`、`proc.read`、`proc.start`、`file.read` 与 `file.lines` 都可以使用。此前，程序输出或日志中只要有一个这样的字节，脚本就会丢失整段文本或后面所有的行。
+
+### 宿主新增
+
+- **`cotl_std::replaced`** 按同样的规则把字节转成文本，供自行逐行读取文件的程序使用。`Standard::fact` 接受 `file.read` 的新参数。
+
+### 变更
+
+- **`errors="keep"`** 改用同一条规则：开了头却不完整的字符换成一个 U+FFFD，此前是它的每个字节各换成一个。
+
 ## 0.1.0-alpha.88
 
 2026 年 12 月 28 日。

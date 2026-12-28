@@ -125,7 +125,7 @@ impl Started {
             written: spawned.output.map(|from| Written {
                 from: Some(from),
                 room: vec![0; ROOM],
-                lines: Lines::new(limit),
+                lines: Lines::new(limit, how.replaces),
                 dropped: false,
                 waited: false,
             }),

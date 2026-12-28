@@ -13,11 +13,12 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | | `clock.tick` | 事件（静态筛选参数为时长 `duration`） | 每隔指定时长周期性触发一次，负载含字段 `time`。 |
 | `env` | `env(name)` | 事实（带 `reads` 副作用标签） | 读取宿主进程的指定环境变量值，未设置时返回 `none`。 |
 | `file` | `file.exists(path)` | 事实（带 `reads` 副作用标签） | 返回指定路径的文件或目录是否存在（`bool`）。 |
-| | `file.read(path)` | 事实（带 `reads` 副作用标签） | 读取文本文件的完整内容（受单字符串最大长度上限约束）。 |
+| | `file.read(path, invalid?)` | 事实（带 `reads` 副作用标签） | 读取文本文件的完整内容（受单字符串最大长度上限约束）。 |
 | | `file.list(path)` | 事实（带 `reads` 副作用标签） | 返回指定目录下直接子项的名称列表，顺序与 `sort` 的结果相同。 |
 
 - 每个标准能力包均由各宿主自主决定是否挂载。宿主还可对 `file` 限定允许访问的根目录范围，或对 `env` 限定允许读取的变量名白名单；越界访问在运行时以 `refused` 失败。
 - `file.read` 在目标文件不存在时报 `not_there`，文件内容非合法 UTF-8 时报 `bad_input`，文件大小超出单字符串上限时报 `limit`；`file.list` 在目标目录不存在时报 `not_there`；操作系统权限拒绝读取时统一报 `refused`。
+- 指定 `invalid="replace"` 时，`file.read` 用 U+FFFD 代替不合法的字节：一个开了头却不完整的字符换成一个，其余每个坏字节各换成一个。文本长度上限按替换后的文本计算。`invalid="fail"` 与省略它相同。
 - 宿主停机未运行期间错过的 `clock` 定时点，在宿主重启后不做补触发。
 - 第 0 版标准库**不包含**任何启动外部进程、写入文件或访问网络的标准能力包；需要此类能力的宿主应自行定义专属动作（例如 `cotl run` 提供的下列能力包）。
 
@@ -54,6 +55,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `errors_to` | `run`、`read`、`start` | 字符串 | 将标准错误重定向到指定文件（替代 `errors`），新建与追加的规则与 `to` 相同。 |
 | `append` | `run`、`read`、`start` | 布尔值 | 设为 `true` 时，向 `to` 与 `errors_to` 指定的文件追加写入，而不是覆盖新建。 |
 | `errors` | `run`、`read`、`start` | `"show"`、`"drop"`、`"output"` 或 `"pipe"`（`run` 与 `read` 还支持 `"keep"`） | 标准错误的去向。`"output"` 将标准错误按写入先后合并到标准输出流；`"keep"` 不显示标准错误，而是交给脚本，详见下文；`"pipe"` 仅用于带 `pipe` 的步骤，将最后一个程序之前各程序的标准错误一并送入下一个程序的标准输入。省略时默认为 `"show"`。 |
+| `invalid` | `run`、`read`、`start` | `"fail"` 或 `"replace"` | 输出中含有不是 UTF-8 的字节时如何处理，默认为 `"fail"`。`run` 只有在指定 `output="keep"` 时、`start` 只有在指定 `output="read"` 时才接受该参数。 |
 | `raw` | `run`、`read` | 布尔值 | 设为 `true` 时，步骤返回的文本均保持子进程写出的原样，保留末尾换行符。`run` 只有在使用 `"keep"` 时才接受该参数。 |
 | `stay` | `start` | 布尔值 | 设为 `true` 时，后台子进程在整次脚本运行结束后继续保留，不被自动终止。 |
 | `program` | `write`、`wait`、`stop` | 后台子进程句柄 | 本次运行中由 `proc.start` 返回的进程记录；传入其他普通记录会触发 `bad_arguments` 错误。 |
@@ -63,7 +65,8 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 
 - **`proc.run`**：当子进程退出状态码不在 `ok` 列表中时，以错误码 `exit` 失败，失败对象的 `result` 为 `{exit_status}`。
 - **`proc.read`**：退出码不在 `ok` 中时同样以 `exit` 失败，且 `result` 中还会附带 `output` 字段保存已捕获的输出文本。子进程输出必须是合法 UTF-8 文本，否则步骤以 `not_text` 失败；若输出体积超出单字符串上限，宿主将终止该子进程并以 `limit` 失败。
-- **保留输出**：指定 `output="keep"` 时，`proc.run` 的返回值中除 `exit_status` 外还有 `output`，即标准输出的文本；指定 `errors="keep"` 时还有 `errors`，即标准错误的文本。没有要求保留的字段不会出现在返回值中。两段文本都与 `proc.read` 一样去掉末尾换行符，除非指定 `raw=true`。`output` 必须是合法 UTF-8 文本，否则步骤以 `not_text` 失败；`errors` 中不合法的字节逐个替换为 U+FFFD，因为这段文本是给人看的，程序正常完成工作后，不应因此让步骤失败。任一文本超出单字符串上限时，宿主会终止该程序，步骤以 `limit` 失败。步骤失败时，已经保留的内容以同样的字段名放进失败对象的 `result`，以 `signal` 或 `late` 失败时也是如此。与 `errors="output"` 同时使用时，`output` 包含两者的内容。
+- **保留输出**：指定 `output="keep"` 时，`proc.run` 的返回值中除 `exit_status` 外还有 `output`，即标准输出的文本；指定 `errors="keep"` 时还有 `errors`，即标准错误的文本。没有要求保留的字段不会出现在返回值中。两段文本都与 `proc.read` 一样去掉末尾换行符，除非指定 `raw=true`。`output` 必须是合法 UTF-8 文本，否则步骤以 `not_text` 失败，除非指定了 `invalid="replace"`；`errors` 中不合法的字节按 `invalid="replace"` 的规则换成 U+FFFD，因为这段文本是给人看的，程序正常完成工作后，不应因此让步骤失败。任一文本超出单字符串上限时，宿主会终止该程序，步骤以 `limit` 失败。步骤失败时，已经保留的内容以同样的字段名放进失败对象的 `result`，以 `signal` 或 `late` 失败时也是如此。与 `errors="output"` 同时使用时，`output` 包含两者的内容。
+- **不是 UTF-8 的字节。** 指定 `invalid="replace"` 时，不合法的字节以 U+FFFD 代替，步骤或事实不再因此失败：一个开了头却不完整的字符换成一个，其余每个坏字节各换成一个。因此字节 `61 ff ff 62` 得到 `a`、两个 U+FFFD 和 `b`，`61 e4 b8 62` 得到 `a`、一个 U+FFFD 和 `b`。结果与字节分几段到达无关。可以使用它的有 `proc.read`、指定了 `output="keep"` 的 `proc.run`、指定了 `output="read"` 的 `proc.start`、`file.read` 与 `file.lines`。文本长度上限按替换后的文本计算。省略它，或写 `invalid="fail"` 时，按各处所述失败。`script.input` 与 `script.lines` 没有这个参数，仍按原样失败。
 - **`proc.read` 使用 `errors="keep"`**：与 `proc.run` 一致，不显示标准错误。步骤失败时，标准错误的文本以 `errors` 字段放进失败对象的 `result`，与 `output` 并列；步骤成功时只返回标准输出的文本，标准错误的内容不再保留。成功时也需要这部分内容的脚本，应改用 `proc.run` 并同时保留两者。
 - **`proc.start` 不支持保留**：后台子进程的标准错误若无人读取，管道写满后程序就会停住。可改用 `errors_to`，或 `output="read" errors="output"`。
 - **同一去向只能指定一种方式**：`input`、`from` 与 `input_open=true` 三者只能选一；`output` 与 `to`、`errors` 与 `errors_to` 也各只能选一，否则步骤以 `bad_arguments` 失败。`to` 与 `errors_to` 指向同一个文件时（无论路径写法是否相同）同样以 `bad_arguments` 失败，因为两者会互相覆盖。要把两者按写入顺序放进同一个文件，应写 `to=PATH errors="output"`。
@@ -85,7 +88,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `file.is_dir(path)` | 事实 | 目标路径是否为已存在的目录。 |
 | `file.stat(path, follow?)` | 事实 | 返回 `{kind, size, modified, mode}`；路径不存在时返回 `none`。其中 `kind` 为 `"file"`、`"dir"` 或 `"link"`，`modified` 为时间戳，`mode` 为 `"644"` 形式的八进制权限字符串。路径是符号链接时，返回链接自身的信息；指定 `follow=true` 时，返回链接最终指向的目标的信息，目标不存在则返回 `none`。 |
 | `file.glob(pattern)` | 事实 | 按字典序返回所有匹配的路径列表。`*` 与 `?` 仅在单个路径段内匹配，`**` 可跨多级目录匹配；以 `.` 开头的隐藏文件或目录仅在模式对应段同样显式以 `.` 开头时才会匹配。`**` 不会跟随符号链接，也不会进入以 `.` 开头的隐藏目录；写在模式末尾的 `**` 等价于 `**/*`，匹配其下所有非隐藏条目。 |
-| `file.lines(path)` | 事实（流） | 逐行流式读取文件内容（不含行尾换行符）。失败错误码与 `file.read` 一致，区别仅在于单字符串长度上限按单行独立计算，而非限制整个文件大小。 |
+| `file.lines(path, invalid?)` | 事实（流） | 逐行流式读取文件内容（不含行尾换行符）。失败错误码与 `file.read` 一致，区别仅在于单字符串长度上限按单行独立计算，而非限制整个文件大小。 |
 | `file.sha256(path)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串；文件不存在时以 `not_there` 失败。 |
 | `file.write` | 动作；主参数为 `path`，另有 `text`、`append`、`mode` | 无返回值，将文本写入目标文件。未指定 `append` 时，先写入同目录下的临时文件再原子重命名替换目标路径，确保任何并发读取方都不会读到写了一半的残缺文件。指定 `mode` 时，文件最终拥有该权限位，且在写入任何正文之前权限就已收紧到位：新建文件会先以仅当前用户可访问的最小权限创建，设置好目标 `mode` 后再写入内容。未指定 `mode` 时，覆盖已有文件保留原权限，新建文件遵循系统默认权限。若 `path` 是符号链接，则写入其指向的真实目标文件。 |
 | `file.copy`、`file.move` | 动作；主参数为 `from`，另有 `to` | 无返回值。`to` 必须是复制或移动后的完整目标路径本身，绝不会把已存在的目录自动当作存放容器拼接文件名。当源与目标均为普通文件时，直接替换 `to` 处的已有文件；其他任何 `to` 已存在的情形均以 `io` 失败。复制目录时会递归复制其全部内容，其中的符号链接仍复制为符号链接。`from` 本身是符号链接时，`file.copy` 跟随链接，复制它指向的文件或目录；`file.move` 移动的则是链接本身。文件不能复制或移动到它自身（同一路径，或同一文件的另一个硬链接），目录不能复制到它自身内部的路径：这些情形均以 `io` 失败，且不改动任何文件。 |

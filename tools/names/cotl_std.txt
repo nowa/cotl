@@ -5,6 +5,7 @@ cotl_std: fn clock() -> Pack
 cotl_std: fn env() -> Pack
 cotl_std: fn file() -> Pack
 cotl_std: fn packs() -> Vec<Pack>
+cotl_std: fn replaced(bytes: &[u8], most: u64) -> Option<String>
 cotl_std::Standard: fn fact(&self, name: &str, args: &[Value]) -> Option<Fallible<Value>>
 cotl_std::Standard: fn new(folder: impl Into<PathBuf>, limits: Limits) -> Self
 cotl_std::Standard: fn open(&self, written: &str) -> Fallible<std::fs::File>

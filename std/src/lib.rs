@@ -89,7 +89,11 @@ impl Standard {
             "clock.now" => now(),
             "env" => text_of(name, args).and_then(variable),
             "file.exists" => text_of(name, args).and_then(|path| exists(&self.path(path))),
-            "file.read" => text_of(name, args).and_then(|path| self.read(path)),
+            "file.read" => {
+                let (path, invalid) = args.split_at(args.len().min(1));
+                let replaces = matches!(invalid, [Value::Text(way)] if way.as_str() == "replace");
+                text_of(name, path).and_then(|path| self.read(path, replaces))
+            }
             "file.list" => text_of(name, args).and_then(|path| self.list(path)),
             _ => return None,
         })
@@ -108,25 +112,33 @@ impl Standard {
     }
 
     /// `file.read`: the text of a file, up to the limit of a text.
-    fn read(&self, written: &str) -> Fallible<Value> {
+    fn read(&self, written: &str, replaces: bool) -> Fallible<Value> {
         let file = self.open(written)?;
         let mut bytes = Vec::new();
         // One byte past the limit is enough to know that the file is longer.
         file.take(self.limits.text.saturating_add(1))
             .read_to_end(&mut bytes)
             .map_err(|error| refused(written, &error))?;
-        if bytes.len() as u64 > self.limits.text {
-            return Err(Failure::new(
+        let most = self.limits.text;
+        let too_long = || {
+            Failure::new(
                 FailureCode::Limit,
-                format!(
-                    "{written} is longer than a text may be here, {} bytes",
-                    self.limits.text
-                ),
-            ));
+                format!("{written} is longer than a text may be here, {most} bytes"),
+            )
+        };
+        if bytes.len() as u64 > most {
+            return Err(too_long());
         }
-        String::from_utf8(bytes)
-            .map(Value::text)
-            .map_err(|_| Failure::new(FailureCode::BadInput, format!("{written} is not UTF-8")))
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(Value::text(text)),
+            Err(wrong) if replaces => replaced(wrong.as_bytes(), most)
+                .map(Value::text)
+                .ok_or_else(too_long),
+            Err(_) => Err(Failure::new(
+                FailureCode::BadInput,
+                format!("{written} is not UTF-8"),
+            )),
+        }
     }
 
     /// `file.list`: the names in a folder, in the order of their bytes.
@@ -156,6 +168,31 @@ impl Standard {
         names.sort_unstable();
         Ok(Value::list(names.into_iter().map(Value::text).collect()))
     }
+}
+
+/// Bytes as a text of `most` bytes at most, with U+FFFD for what is no UTF-8: one for a
+/// character that was begun and not completed, and one for each other byte. It is what
+/// `file.read` gives with `invalid="replace"`, for a host that reads a file in another
+/// way, as line by line. Nothing where the text would be longer, and no more of it is made
+/// then.
+pub fn replaced(bytes: &[u8], most: u64) -> Option<String> {
+    let mut text = String::new();
+    for chunk in bytes.utf8_chunks() {
+        for piece in [
+            chunk.valid(),
+            if chunk.invalid().is_empty() {
+                ""
+            } else {
+                "\u{fffd}"
+            },
+        ] {
+            if (text.len() + piece.len()) as u64 > most {
+                return None;
+            }
+            text.push_str(piece);
+        }
+    }
+    Some(text)
 }
 
 /// `clock.now`: the time of the system.
@@ -425,6 +462,29 @@ mod tests {
     }
 
     #[cfg(unix)]
+    /// U+FFFD is three bytes, and the limit is of the text that has it.
+    #[test]
+    fn a_file_is_read_with_what_is_no_utf_8_replaced_where_it_is_asked_for() {
+        let scratch = Scratch::new("replaced");
+        // Two bytes that begin nothing, and a character that is not completed.
+        std::fs::write(scratch.0.join("a.log"), b"a\xff\xffb\xe4\xb8c").unwrap();
+        let read = |limit: u64, way: Value| {
+            let mut limits = Limits::default();
+            limits.text = limit;
+            let standard = Standard::new(&scratch.0, limits);
+            let read = standard.fact("file.read", &[Value::text("a.log"), way]);
+            read.expect("a fact of the packs")
+        };
+        let replaced = Value::text("a\u{fffd}\u{fffd}b\u{fffd}c");
+        assert!(read(12, Value::text("replace")).unwrap().equals(&replaced));
+        assert_eq!(code(read(11, Value::text("replace"))), "limit");
+        // Its bytes alone are past it.
+        assert_eq!(code(read(6, Value::text("replace"))), "limit");
+        for way in [Value::text("fail"), Value::None] {
+            assert_eq!(code(read(12, way)), "bad_input");
+        }
+    }
+
     #[test]
     fn what_the_system_does_not_let_a_fact_read_is_refused() {
         use std::os::unix::fs::PermissionsExt;

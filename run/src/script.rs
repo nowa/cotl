@@ -1029,6 +1029,12 @@ fn flag(args: &Record, name: &str) -> bool {
     args.get_str(name).is_some_and(Value::holds)
 }
 
+/// Whether what is no UTF-8 is replaced, by an argument `invalid`. The pack lets no text
+/// through but the two that it names.
+fn replaces(invalid: Option<&Value>) -> bool {
+    matches!(invalid, Some(Value::Text(way)) if way.as_str() == "replace")
+}
+
 /// A duration among the arguments: as one, or as its seconds.
 fn duration(given: Option<&Value>, name: &str) -> Fallible<Option<Duration>> {
     let seconds = seconds(given, name)?;
@@ -1171,7 +1177,7 @@ impl<'a> Script<'a> {
                 .facts()
                 .any(|fact| matches!(fact, "script.input" | "script.lines")),
             input: None,
-            stdin: Lines::new(limits.text),
+            stdin: Lines::new(limits.text, false),
             signals,
             early: Vec::new(),
             jobs: Vec::new(),
@@ -2114,9 +2120,9 @@ impl<'a> Script<'a> {
             return Ok(());
         }
         let source = match (fact, args) {
-            ("file.lines", [Value::Text(path)]) => Source::File {
+            ("file.lines", [Value::Text(path), invalid @ ..]) => Source::File {
                 file: self.standard.open(path.as_str())?,
-                lines: Lines::new(self.limits.text),
+                lines: Lines::new(self.limits.text, replaces(invalid.first())),
                 path: path.as_str().to_owned(),
             },
             ("script.lines", []) => Source::Input,
@@ -2584,6 +2590,18 @@ impl<'a> Script<'a> {
             (None, Some("read")) if starts == Starts::Start => To::Take,
             (None, _) => To::Show,
         };
+        let given = |name: &str| !matches!(args.get_str(name), None | Some(Value::None));
+        if given("invalid") && !matches!(output, To::Take) {
+            let taken = if starts == Starts::Start {
+                "read"
+            } else {
+                "keep"
+            };
+            return Err(bad(format!(
+                "`invalid` is of the output that the run takes, and this step gives it none: \
+                 `output=\"{taken}\"` does"
+            )));
+        }
         let errors = match (text(args, "errors_to"), text(args, "errors")) {
             (Some(_), None) => Errors::File,
             (Some(_), Some(_)) => {
@@ -2637,6 +2655,7 @@ impl<'a> Script<'a> {
             },
             input,
             output,
+            replaces: replaces(args.get_str("invalid")),
             errors,
             files: StepFiles {
                 from: path("from"),

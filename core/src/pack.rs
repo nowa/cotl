@@ -67,13 +67,17 @@ impl PartialEq for Written {
     }
 }
 
+/// The words of a description. Those of a pack that a program holds ready stay where the
+/// program has them, so a start copies none of them.
+pub(crate) type Words = Cow<'static, str>;
+
 /// Something that a file may read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fact {
     /// Its name, or that of a family: `var.*`, which is every name with one word in
     /// place of the `*`.
     pub(crate) name: String,
-    pub(crate) description: String,
+    pub(crate) description: Words,
     /// What its value is.
     pub(crate) kind: Schema,
     /// For a fact with arguments, what they are: an object.
@@ -157,7 +161,7 @@ impl Effects {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Action {
     pub(crate) name: String,
-    pub(crate) description: String,
+    pub(crate) description: Words,
     pub(crate) params: Schema,
     /// The argument that may be written first, without its name.
     pub(crate) main: Option<String>,
@@ -183,7 +187,7 @@ impl Action {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub(crate) name: String,
-    pub(crate) description: String,
+    pub(crate) description: Words,
     /// What the record `event` holds.
     pub(crate) fields: Schema,
     /// The written value that a rule may put after the event's name.
@@ -381,7 +385,7 @@ pub struct Schema {
     pub(crate) numbers: Option<Box<Range>>,
     /// How many elements an array has, by `minItems` and `maxItems`.
     pub(crate) elements: Option<Box<Range>>,
-    pub(crate) description: Option<String>,
+    pub(crate) description: Option<Words>,
     /// Its `format`, as `date-time` for a text that is a time.
     pub(crate) format: Option<Box<str>>,
 }
@@ -452,7 +456,7 @@ impl Schema {
     pub(crate) fn with_properties(mut self, properties: Vec<(String, Self)>) -> Self {
         /// How many members a schema has before their names are also kept in a
         /// table: fewer are found sooner by going through them.
-        const FEW: usize = 16;
+        const FEW: usize = 32;
         self.places = (properties.len() > FEW).then(|| {
             let places = properties.iter().zip(0u32..);
             places.map(|((name, _), at)| (name.clone(), at)).collect()
@@ -882,7 +886,7 @@ impl Schema {
         schema.numbers = Range::of_number(node)?;
         schema.elements = Range::of_count(node)?;
         if let Some(description) = node.get("description") {
-            schema.description = Some(description.text()?.to_owned());
+            schema.description = Some(description.text()?.to_owned().into());
         }
         if let Some(format) = node.get("format") {
             schema.format = Some(format.text()?.into());
@@ -1211,10 +1215,10 @@ impl<'a, 'p> Node<'a, 'p> {
             .collect()
     }
 
-    fn description(&self) -> Read<String> {
+    fn description(&self) -> Read<Words> {
         self.get("description")
-            .map_or(Ok(String::new()), |description| {
-                Ok(description.text()?.to_owned())
+            .map_or(Ok(Words::default()), |description| {
+                Ok(description.text()?.to_owned().into())
             })
     }
 
