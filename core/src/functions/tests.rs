@@ -4072,3 +4072,51 @@ fn the_objects_of_a_list_hold_their_names_together() {
     assert_eq!(written(&first), r#"{"a": 9, "b": 2, "c": 1}"#);
     assert_eq!(written(&second), r#"{"a": 3, "b": 4}"#);
 }
+
+#[test]
+fn a_part_of_an_address_is_written_and_read() {
+    for (text, part) in [
+        ("", ""),
+        ("AZaz09-._~", "AZaz09-._~"),
+        ("a b/c?d=e&f#g", "a%20b%2Fc%3Fd%3De%26f%23g"),
+        ("1+1=2 100%", "1%2B1%3D2%20100%25"),
+        ("ä 中 💡", "%C3%A4%20%E4%B8%AD%20%F0%9F%92%A1"),
+        ("a\0b\n", "a%00b%0A"),
+    ] {
+        let value = |text: &str| written(&Value::text(text));
+        assert_eq!(of_text("url.encode", text), value(part));
+        assert_eq!(of_text("url.decode", part), value(text));
+        assert_eq!(
+            of_text("url.decode", &part.to_lowercase()),
+            value(&text.to_lowercase())
+        );
+    }
+    // What needs no `%` may stand without it, and a plus is a plus.
+    assert_eq!(of_text("url.decode", "a+b/中%2b"), r#""a+b/中+""#);
+}
+
+#[test]
+fn what_is_no_part_of_an_address_is_refused() {
+    let digits =
+        |at| format!("`url.decode`: no two hexadecimal digits follow the `%` at character {at}");
+    for (text, message) in [
+        ("100%", digits(4)),
+        ("%4", digits(1)),
+        ("中%zz", digits(2)),
+        ("%%41", digits(1)),
+        ("%4中", digits(1)),
+        ("a%+1b", digits(2)),
+    ] {
+        assert_eq!(says("url.decode", text), message);
+        assert_eq!(of_text("url.decode", text), "bad_input");
+    }
+    // One byte of a character, a byte that begins none, half of a pair, and a longer form.
+    for text in ["%E4%B8", "%FF", "%ED%A0%80", "%C0%AF"] {
+        assert_eq!(
+            says("url.decode", text),
+            "`url.decode`: the bytes that the text stands for are not UTF-8"
+        );
+        assert_eq!(of_text("url.decode", text), "bad_input");
+    }
+    assert_eq!(gives("url.encode", &["1"]), "wrong_kind");
+}

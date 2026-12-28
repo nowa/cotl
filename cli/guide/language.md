@@ -211,6 +211,8 @@ shell.flag(call, long, short?)     # whether an option of a call is given, as --
 shell.option(call, long, short?)   # its value, as main in --base main or --base=main, or none
 shell.options(call, long, short?)  # every value of an option that is given several times
 shell.quote(t)           # t as one word for a shell: "it's" is 'it'\''s'
+url.encode(t)            # t as one part of an address: "a b/c" is a%20b%2Fc
+url.decode(t)            # and back; a `+` stays a `+`
 json.parse(t)  json.text(x, indent?)
 csv.parse(t, sep?)       # the rows as records, with the names of the first row; all are texts
 csv.rows(t, sep?)        # the rows as lists, the first row as every other

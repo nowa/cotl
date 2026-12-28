@@ -18,6 +18,7 @@ mod shell;
 mod tests;
 mod texts;
 mod toml;
+mod urls;
 
 use crate::failure::{Fallible, Work};
 use crate::finding::{Code, Found};
@@ -120,6 +121,8 @@ fn run_of(name: &str) -> Option<Run> {
         "shell.option" => Plain(shell::option),
         "shell.options" => Plain(shell::options),
         "shell.quote" => Plain(shell::quote),
+        "url.encode" => Plain(urls::encode),
+        "url.decode" => Plain(urls::decode),
         "json.parse" => Plain(data::parse),
         "json.text" => Plain(data::text),
         "csv.parse" => Plain(csv::parse),
@@ -738,6 +741,18 @@ pub static FUNCTIONS: &[Function] = &[
         "A text as one word of a command line, in single quotes, so that a shell of POSIX reads exactly that text and computes nothing in it. It fails on U+0000.",
     ),
     function(
+        "url.encode",
+        &[needs("t", TEXT)],
+        "text",
+        "A text as one part of an address: each byte of its UTF-8 as `%XX`, but for letters, digits, `-`, `.`, `_` and `~`.",
+    ),
+    function(
+        "url.decode",
+        &[needs("t", TEXT)],
+        "text",
+        "The text that a part of an address stands for. A `+` stays as it is.",
+    ),
+    function(
         "json.parse",
         &[needs("t", TEXT)],
         "any",
@@ -1006,7 +1021,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 69);
+        assert_eq!(FUNCTIONS.len(), 71);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

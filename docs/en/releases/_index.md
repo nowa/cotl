@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.87
+
+28 December 2026.
+
+### New in the language
+
+- **`url.encode(t)` and `url.decode(t)`** write a text as one part of an address, and read it back ([Functions](../reference/functions.md)). `url.encode("a b/c")` is `"a%20b%2Fc"`.
+
 ## 0.1.0-alpha.86
 
 28 December 2026.

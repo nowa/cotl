@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.87
+
+2026 年 12 月 28 日。
+
+### 语言新增
+
+- **`url.encode(t)` 与 `url.decode(t)`** 把文本编码为地址中的一个部分，以及还原（见[函数](../reference/functions.md)）。`url.encode("a b/c")` 得到 `"a%20b%2Fc"`。
+
 ## 0.1.0-alpha.86
 
 2026 年 12 月 28 日。
