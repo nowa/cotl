@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.88
+
+28 December 2026.
+
+### New in the language
+
+- **`math.sqrt(x)` and `math.log(x, base?)`** give a square root and a logarithm, the natural one where no base is given ([Functions](../reference/functions.md)). Each result is the `num` nearest to the exact one, on every machine: `math.log(1000, 10)` is 3.0. A logarithm counts 100 units ([Limits](../reference/limits.md)).
+
 ## 0.1.0-alpha.87
 
 28 December 2026.

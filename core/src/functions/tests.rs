@@ -4120,3 +4120,39 @@ fn what_is_no_part_of_an_address_is_refused() {
     }
     assert_eq!(gives("url.encode", &["1"]), "wrong_kind");
 }
+
+#[test]
+fn roots_and_logarithms() {
+    for (name, args, result) in [
+        ("math.sqrt", &["16"][..], "4.0"),
+        ("math.sqrt", &["2"], "1.4142135623730951"),
+        ("math.sqrt", &["0"], "0.0"),
+        ("math.sqrt", &["5e-324"], "2.2227587494850775e-162"),
+        ("math.log", &["1"], "0.0"),
+        ("math.log", &["10"], "2.302585092994046"),
+        ("math.log", &["1000", "10"], "3.0"),
+        ("math.log", &["0.001", "10"], "-3.0"),
+        ("math.log", &["2", "4"], "0.5"),
+        ("math.log", &["2", "8"], "0.3333333333333333"),
+        ("math.log", &["8", "0.5"], "-3.0"),
+        ("math.log", &["1", "0.5"], "0.0"),
+        // Past 2^53 an int is the num nearest to it: these two are one num.
+        ("math.log", &["9007199254740993", "2"], "53.0"),
+        ("math.log", &["9223372036854775807", "2"], "63.0"),
+    ] {
+        assert_eq!(gives(name, args), result, "{name} {args:?}");
+    }
+    for (name, args) in [
+        ("math.sqrt", &["-1"][..]),
+        ("math.sqrt", &["-5e-324"]),
+        ("math.log", &["0"]),
+        ("math.log", &["-2.5"]),
+        ("math.log", &["2", "1"]),
+        ("math.log", &["2", "0"]),
+        ("math.log", &["2", "-3"]),
+    ] {
+        assert_eq!(gives(name, args), "out_of_range", "{name} {args:?}");
+    }
+    assert_eq!(gives("math.sqrt", &[r#""4""#]), "wrong_kind");
+    assert_eq!(gives("math.log", &["4", r#""2""#]), "wrong_kind");
+}

@@ -877,3 +877,14 @@ fn a_match_counts_the_size_of_its_pattern_once_at_least() {
         (0, 1, 1)
     );
 }
+
+/// The text says what a logarithm counts, whatever it is of. A root counts as one use.
+#[test]
+fn a_logarithm_counts_100_units() {
+    let units = |used: &str| computed(&format!("let x = {used}"), "x", None, None).units;
+    let one = units("math.sqrt(2.5)");
+    for used in ["math.log(2.5)", "math.log(2.5, 10)", "math.log(1)"] {
+        assert_eq!(units(used) - one, 99, "{used}");
+        at_every_limit(&format!("let x = {used}"), &["x"], None);
+    }
+}
