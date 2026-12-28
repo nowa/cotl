@@ -79,6 +79,7 @@ cotl_core::Code: BadKind
 cotl_core::Code: Cycle
 cotl_core::Code: DeferLast
 cotl_core::Code: EventField
+cotl_core::Code: HeldFixed
 cotl_core::Code: HidesAction
 cotl_core::Code: HidesFunction
 cotl_core::Code: LeadingZero

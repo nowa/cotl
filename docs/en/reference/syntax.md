@@ -84,8 +84,8 @@ pattern   = "re" text
 
 ## Texts and patterns
 
-- **A text in double quotes** reads `\"`, `\\`, `\n`, `\t` and `\u{HEX}`, and nothing else.
-- **A text in single quotes** is taken as it is. It reads no backslash, and cannot hold a single quote. One that is nothing but `\n` and `\t`, as `'\n'` is, is a warning, `raw_escape`, with a hint that names the double quotes. A longer text is not warned of: a text of another language keeps its backslashes, and so does a path of Windows.
+- **A text in double quotes** reads `\"`, `\\`, `\n`, `\r`, `\t` and `\u{HEX}`, and nothing else.
+- **A text in single quotes** is taken as it is. It reads no backslash, and cannot hold a single quote. One that is nothing but `\n`, `\r` and `\t`, as `'\n'` is, is a warning, `raw_escape`, with a hint that names the double quotes. A longer text is not warned of: a text of another language keeps its backslashes, and so does a path of Windows.
 - **A text with values** is `f` with a text in double quotes directly after it. It reads the same escapes, and reads `{VALUE}` as the value written as text. `{{` and `}}` are the braces themselves. Between the braces a value is read as anywhere, a text in quotes of either kind included. A list, a record or `none` inside braces fails; `json.text` writes them.
 - **A pattern** is `re` with a text directly after it. That text is taken as it is, in either kind of quotes, and a backslash in it keeps the character after it: `\"` does not end `re"…"`, nor `\'` a pattern in single quotes, and the pattern reads each as the quote. Nothing is lost by it, since no pattern ends with a single backslash.
 - **A text over several lines.** A text in double or in single quotes, and a text with values, may go on over lines, and then holds the ends of those lines as they are written. A pattern ends on the line on which it begins. A text or a pattern that is not closed is `syntax`, at its first quote.

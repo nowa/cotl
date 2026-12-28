@@ -7,6 +7,27 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.102
+
+28 December 2026.
+
+These come from a measurement in which agents that did not know cotl wrote fifty automations of other people anew.
+
+### New in the language
+
+- **A pattern has `\pZ`,** a space or another separator of any script ([Values](../reference/values.md)), beside `\pL` and `\pN`.
+- **A text in double quotes reads `\r`** ([Syntax](../reference/syntax.md)). A text that is written out has it too, where it had `\u{d}`.
+
+### New in the tool
+
+- **The warning `held_fixed`:** a rule with `held` whose `when` reads the event alone, so that nothing can end it ([Rules](../reference/rules.md)).
+- **A word of the language that is taken for a name** is told at each place of the file, and `cotl check --fix` gives all of them one name, as `starts_`. The places after the first were told as a missing value. `true`, `false`, `none`, `not` and `if` get no such fix: a place that means the name reads as the value.
+
+### Mended
+
+- **Two of our own examples** held a rule on what the event said: that of [Your first rule](../learn/first-rule.md) and that of the guide. They told of a door that had been closed again. Both keep the newest state now.
+- **A `held` and a `wait until` look again as soon as a rule sets a kept value that they may read** ([Rules](../reference/rules.md)). `cotl serve` looked every 100 ms, and missed a value that changed and changed back in between. A program with `cotl-rules` that gives no interval never looked, so that a `held` that had been over for minutes did its steps.
+
 ## 0.1.0-alpha.101
 
 28 December 2026.

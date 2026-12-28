@@ -1263,3 +1263,154 @@ fn a_loop_of_calls_that_end_at_once_goes_on() {
     assert_eq!(said.len(), 502);
     assert_eq!(said[500], "500: note 499");
 }
+
+/// Rules that keep the newest heat of the event, and tell of one that has stood for five
+/// minutes, as the page of the first rule has them.
+const HEAT: &str = "keep heat = 0\n\
+    on came { set heat = event.n }\n\
+    on came held 5m when heat > 80 { note f\"it is {heat}\" }";
+
+/// What was said of the runs of one rule.
+fn of_rule(said: &[String], rule: usize) -> usize {
+    let begins = format!("of rule {rule} begins");
+    said.iter().filter(|line| line.ends_with(&begins)).count()
+}
+
+#[test]
+fn a_held_ends_where_a_rule_sets_the_kept_value_that_it_reads() {
+    // The host never says that a fact has changed, and gives no interval either.
+    let mut w = world(HEAT);
+    let said = w.event("came", "{n: 84}");
+    assert_eq!(of_rule(&said, 1), 1, "{said:?}");
+    // It falls after ten seconds, and is high again shortly before the five minutes.
+    let said = w.later(10.0).event("came", "{n: 60}");
+    assert!(said.contains(&"run 2 done".to_owned()), "{said:?}");
+    assert_eq!(of_rule(&said, 1), 0, "{said:?}");
+    let said = w.later(280.0).event("came", "{n: 84}");
+    assert_eq!(of_rule(&said, 1), 1, "{said:?}");
+    let said = w.after(10.0);
+    assert!(!said.iter().any(|line| line.contains("note")), "{said:?}");
+    let said = w.after(290.0);
+    assert!(said.contains(&"1: note it is 84".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_held_ends_though_its_value_was_another_for_one_event_alone() {
+    // Both come at one moment, as two lines that a source writes at once, at a host that
+    // looks every so often: at no look of its own would the value be the low one.
+    let mut made = Made::of(HEAT);
+    made.look_every = Some(1);
+    let mut w = made.starts().expect("the rules");
+    w.event("came", "{n: 84}");
+    let low = w.later(200.0).event("came", "{n: 60}");
+    assert!(low.contains(&"run 2 done".to_owned()), "{low:?}");
+    let high = w.event("came", "{n: 84}");
+    assert_eq!(of_rule(&high, 1), 1, "{high:?}");
+    let said = w.after(299.0);
+    assert!(!said.iter().any(|line| line.contains("note")), "{said:?}");
+    let said = w.after(1.0);
+    assert!(said.contains(&"1: note it is 84".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_held_looks_before_the_run_that_set_its_value_goes_on_with_an_answer() {
+    // The host answers the call at once, and the run sets the value back after it.
+    let mut w = world(
+        "keep open = false\n\
+         on came { set open = true }\n\
+         on came held 5m when open { note \"open\" }\n\
+         on went { set open = false; note \"went\"; set open = true }",
+    );
+    w.gives("note", Ok(Value::None));
+    w.event("came", "");
+    let said = w.event("went", "");
+    assert!(said.contains(&"run 2 done".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_held_looks_when_the_deferred_step_of_a_run_that_is_ended_sets_its_value() {
+    // The second `went` ends the run of the first, whose deferred step sets the value. The
+    // `came` behind it, which the host tells at once, sets it back.
+    let mut w = world(
+        "keep open = false\n\
+         on came { set open = true }\n\
+         on came held 5m when open { note \"open\" }\n\
+         on went mode restart { defer { set open = false }; wait 1h }",
+    );
+    w.event("came", "");
+    w.event("went", "");
+    let now = Now {
+        passed: Duration(w.made.passed),
+        wall: Time::FIRST,
+    };
+    let went = w.rules.event(occurrence("went", "", None), now);
+    went.expect("an event of the place");
+    let said = w.event("came", "");
+    assert!(said.contains(&"run 2 done".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_rule_finds_the_held_over_that_a_rule_before_it_ended_by_the_same_event() {
+    // The condition of the run holds for its own event alone, and the rule has one run at
+    // a time: the second event finds none that goes on.
+    let mut w = world(
+        "keep last = 0\non came { set last = event.n }\non came held 5m when last == event.n { note f\"{last}\" }",
+    );
+    w.event("came", "{n: 1}");
+    let said = w.later(100.0).event("came", "{n: 2}");
+    let at = |line: &str| said.iter().position(|of| of == line);
+    let (over, next) = (at("run 2 done"), at("run 4 of rule 1 begins"));
+    assert!(over.is_some() && over < next, "{said:?}");
+    let said = w.after(300.0);
+    assert!(said.contains(&"1: note 2".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_wait_until_goes_on_where_another_run_sets_what_it_waits_for() {
+    // The kept value may be that of a file that the rule's file uses.
+    let uses = "use \"count.cotl\" as count\n\
+        on went { wait until count.shown() == 2 up to 1h; note \"two\" }";
+    let count = "keep n = 0\nfn shown() = n\non came { set n = n + 1 }";
+    let mut made = Made::of(uses);
+    made.files.push(("count.cotl".into(), count.into()));
+    made.used.insert("count.cotl".into(), count.into());
+    let mut w = made.starts().unwrap_or_else(|why| panic!("{why}"));
+    w.event("went", "");
+    let said = w.event("came", "");
+    assert!(!said.iter().any(|line| line.contains("note")), "{said:?}");
+    let said = w.event("came", "");
+    assert!(said.contains(&"1: note two".to_owned()), "{said:?}");
+}
+
+#[test]
+fn a_kept_value_that_is_set_to_what_it_was_lets_nobody_look() {
+    // That the door has closed is seen where something lets the run look.
+    let mut w = world(
+        "keep n = 0\non came { set n = event.n }\non went held 5m when door and n < 9 { note \"open\" }",
+    );
+    w.is("door", Value::bool(true));
+    w.event("came", "{n: 1}");
+    w.event("went", "");
+    w.is("door", Value::bool(false));
+    let same = w.event("came", "{n: 1}");
+    assert!(!same.contains(&"run 2 done".to_owned()), "{same:?}");
+    let other = w.event("came", "{n: 2}");
+    assert!(other.contains(&"run 2 done".to_owned()), "{other:?}");
+}
+
+#[test]
+fn two_runs_that_wait_for_each_other_over_and_over_let_the_host_in_between() {
+    // Each sets what the other waits for, at one moment. After a hundred looks of each the
+    // host has its turn, and is asked to come again at once.
+    let rules = "keep n = 0\n\
+        on came { for i in range(9000) { wait until n % 2 == 0 up to 1h; set n = n + 1 } }\n\
+        on came { for i in range(9000) { wait until n % 2 == 1 up to 1h; set n = n + 1 } }\n\
+        on went { note f\"{n > 100}, {n < 1000}\" }";
+    let mut w = world(rules);
+    // The clock of a world stands at 0 until it is told otherwise.
+    w.event("came", "");
+    assert_eq!(w.rules.wake_at(), Some(Duration(0)));
+    let said = w.event("went", "");
+    assert!(said.contains(&"1: note true, true".to_owned()), "{said:?}");
+    assert_eq!(w.rules.wake_at(), Some(Duration(0)));
+}

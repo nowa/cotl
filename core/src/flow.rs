@@ -482,7 +482,7 @@ impl<'a> Flow<'a> {
 }
 
 /// The value nodes that a step computes itself, without those of the blocks inside it.
-fn values_of(step: &Step, into: &mut Vec<At>) {
+pub(crate) fn values_of(step: &Step, into: &mut Vec<At>) {
     match step {
         Step::Let { value, .. }
         | Step::Wait(value)

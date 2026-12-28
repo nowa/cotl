@@ -102,7 +102,7 @@ fn a_value_as_it_is_written_gives_the_value_again() {
         r#""a \"quoted\" \\ back""#,
         r#""line\nnext\ttab""#,
         "\"two\nlines as they are written\"",
-        r#""\u{1b}[31m bell \u{7} nul \u{0} del \u{7f} c1 \u{9b} cr \u{d}""#,
+        r#""\u{1b}[31m bell \u{7} nul \u{0} del \u{7f} c1 \u{9b} cr \r""#,
         r#""{braces} $x 'single' `tick` 中文 é 😀""#,
         "[]",
         r#"[1, [2, [3.0]], "a", none]"#,

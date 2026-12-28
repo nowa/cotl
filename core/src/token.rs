@@ -617,6 +617,7 @@ impl Lexer<'_> {
             b'"' => text.push('"'),
             b'\\' => text.push('\\'),
             b'n' => text.push('\n'),
+            b'r' => text.push('\r'),
             b't' => text.push('\t'),
             b'u' if self.peek(1) == b'{' => return self.unicode(start, text),
             b'\n' | b'\r' => {
@@ -642,12 +643,11 @@ impl Lexer<'_> {
                     format!("`\\{shown}` is no escape of a text in double quotes"),
                 );
                 let found = match other {
-                    b'r' => found.fix("\\u{d}"),
                     b'e' => found.fix("\\u{1b}"),
                     b'0' if !self.peek(1).is_ascii_digit() => found.fix("\\u{0}"),
                     b'a' => found.fix("\\u{7}"),
                     b'\'' | b'{' | b'}' | b'$' | b'`' => found.fix(shown.clone()),
-                    _ => found.hint("the escapes are \\\", \\\\, \\n, \\t and \\u{HEX}"),
+                    _ => found.hint("the escapes are \\\", \\\\, \\n, \\r, \\t and \\u{HEX}"),
                 };
                 self.found(found);
                 // What follows is read as itself, so that the text goes on to its quote.
@@ -1041,14 +1041,14 @@ pub(crate) fn plain(written: &str) -> Cow<'_, str> {
     }
 }
 
-/// Whether a text in single quotes is nothing but `\n` and `\t`.
+/// Whether a text in single quotes is nothing but `\n`, `\r` and `\t`.
 fn is_raw_escape(text: &str) -> bool {
     !text.is_empty()
         && text.len().is_multiple_of(2)
         && text
             .as_bytes()
             .chunks(2)
-            .all(|pair| pair == b"\\n" || pair == b"\\t")
+            .all(|pair| matches!(pair, b"\\n" | b"\\r" | b"\\t"))
 }
 
 #[cfg(test)]
@@ -1468,11 +1468,13 @@ mod tests {
             ["`min` directly after a number is no unit of a duration"]
         );
         assert_eq!(
-            messages(r#""a\rb""#),
-            ["`\\r` is no escape of a text in double quotes"]
+            messages(r#""a\eb""#),
+            ["`\\e` is no escape of a text in double quotes"]
         );
-        assert_eq!(lex(r#""a\rb""#).findings[0].fix.as_deref(), Some("\\u{d}"));
-        assert_eq!(lex(r#""a\rb""#).texts, ["arb"]);
+        assert_eq!(lex(r#""a\eb""#).findings[0].fix.as_deref(), Some("\\u{1b}"));
+        assert_eq!(lex(r#""a\eb""#).texts, ["aeb"]);
+        assert_eq!(lex(r#""a\r\nb""#).texts, ["a\r\nb"]);
+        assert_eq!(lex(r#"f"a\r{b}""#).texts, ["a\r"]);
         assert_eq!(messages("'open"), ["a text in single quotes is not closed"]);
         assert_eq!(
             messages("\"open\nlet a = 1"),
@@ -1500,6 +1502,7 @@ mod tests {
         assert_eq!(lexed.findings.len(), 1);
         assert_eq!(lexed.findings[0].code, Code::RawEscape);
         assert_eq!(lexed.findings[0].span.of(r"join(job, '\n')"), r"'\n'");
+        assert_eq!(lex(r"'\r\n'").findings[0].code, Code::RawEscape);
     }
 
     #[test]

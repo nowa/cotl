@@ -516,7 +516,7 @@ module.exports = grammar({
 
     _text_as_it_is: _ => token.immediate(prec(1, /[^']+/)),
 
-    escape: _ => token.immediate(/\\(["\\nt]|u\{[0-9a-fA-F]{1,6}\})/),
+    escape: _ => token.immediate(/\\(["\\nrt]|u\{[0-9a-fA-F]{1,6}\})/),
 
     text_with_values: $ => seq(
       'f"',

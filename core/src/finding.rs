@@ -84,6 +84,8 @@ pub enum Code {
     Polling,
     /// A `stop` where an action has nothing to do, which ends what used the action too.
     StopsCaller,
+    /// A rule with `held` whose `when` can only stay as it is.
+    HeldFixed,
     /// A step that begins with a word of the language which is also an action of the file.
     StepWord,
     /// An answer or a fact with arguments of the place that has the name of a function of
@@ -126,6 +128,7 @@ impl Code {
             Self::DeferLast => "defer_last",
             Self::Polling => "polling",
             Self::StopsCaller => "stops_caller",
+            Self::HeldFixed => "held_fixed",
             Self::StepWord => "step_word",
             Self::HidesFunction => "hides_function",
             Self::HidesAction => "hides_action",
@@ -288,6 +291,11 @@ impl Kept {
     /// The finding that was kept last.
     pub(crate) fn last_mut(&mut self) -> Option<&mut Found> {
         self.found.last_mut()
+    }
+
+    /// What is kept.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Found> {
+        self.found.iter()
     }
 
     /// What is kept, to say more in one of them. The level of none is changed.

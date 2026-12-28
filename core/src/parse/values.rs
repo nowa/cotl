@@ -1,5 +1,6 @@
 //! Values: what is computed and changes nothing.
 
+use super::reserved::Met;
 use super::{NEVER, Parser, Read};
 use crate::elsewhere::here;
 use crate::finding::{Code, Found};
@@ -1121,6 +1122,10 @@ impl Parser<'_> {
             });
         }
         if NEVER.contains(&text) {
+            self.met.push(Met {
+                span: token.span,
+                names: false,
+            });
             return self.expected("a value");
         }
         let name = self.name("a name")?;
