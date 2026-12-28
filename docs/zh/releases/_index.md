@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.77
+
+2026 年 12 月 28 日。
+
+### 语言新增
+
+- **可以省略的形参被当作必定有值使用时，`cotl check` 会发出警告。** `action tag(name: text = none) { proc.run ["git", "tag", name] }` 过去能通过检查，运行时才失败，而且只在调用方省略 `name` 时失败。现在，如果第一处读取形参的位置不接受 `none`，检查器就在那里报 `may_be_none` 警告；这样的位置包括实参、运算、`f"…"` 和 `for`。先用 `if name != none { … }` 判断，或用 `name ?? "latest"` 换成别的值，都不会触发警告；失败会被 `??` 或所在步骤的 `else` 接住时也不会。完整规则见[运行前的类型检查](../reference/types.md)。在 Rust 中对应 `Code::MayBeNone`。
+
 ## 0.1.0-alpha.76
 
 2026 年 12 月 28 日。

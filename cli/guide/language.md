@@ -452,8 +452,10 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   takes its own kind alone, but `num` takes an `int` too: `5m` is no `num`, and a time is no
   `text`. `any` takes every value, in a `fn` and in an action whose name begins with `_`.
   `words` is a list whose elements are all texts, as a command is. One
-  with `=` may be left out, and one whose value after `=` is `none` also takes `none`. In
-  `action main(limit = 5m)` the type is still `text`: write `limit: duration = 5m`.
+  with `=` may be left out, and one whose value after `=` is `none` also takes `none`. Ask
+  before such a one is used, `if tag != none { … }`, or give a value in its place,
+  `tag ?? "latest"`: `cotl check` warns, `may_be_none`, where the first use does not take
+  `none`. In `action main(limit = 5m)` the type is still `text`: write `limit: duration = 5m`.
 - `keep` is for a host that keeps, and is an error elsewhere. Its value is written alone: it
   names no fact and nothing of the file.
 
