@@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
 exclude = ["editors"]
 
 [workspace.package]
-version = "0.1.0-alpha.104"
+version = "0.1.0-alpha.105"
 edition = "2024"
 # The version with which GitHub builds and tests every commit.
 rust-version = "1.100"
@@ -20,11 +20,11 @@ libc = "0.2"
 # the others in its own: these are raised with the version above. From 0.1.0 on, `cotl-core`
 # is asked for as "0.1.0" by `cotl-rules` and `cotl-std`, whose interface is promised as its
 # is (docs/en/releases/compatibility.md), and as "=" by the tools.
-cotl-core = { path = "core", version = "=0.1.0-alpha.104" }
-cotl-lsp = { path = "lsp", version = "=0.1.0-alpha.104" }
-cotl-rules = { path = "rules", version = "=0.1.0-alpha.104" }
-cotl-run = { path = "run", version = "=0.1.0-alpha.104" }
-cotl-std = { path = "std", version = "=0.1.0-alpha.104" }
+cotl-core = { path = "core", version = "=0.1.0-alpha.105" }
+cotl-lsp = { path = "lsp", version = "=0.1.0-alpha.105" }
+cotl-rules = { path = "rules", version = "=0.1.0-alpha.105" }
+cotl-run = { path = "run", version = "=0.1.0-alpha.105" }
+cotl-std = { path = "std", version = "=0.1.0-alpha.105" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
