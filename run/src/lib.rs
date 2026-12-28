@@ -42,7 +42,7 @@ pub use place::{
 pub use read::{NotRead, READ, text_of, text_within};
 pub use rules::{Fed, FedError, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
 pub use script::{
-    Disk, Options, Parallel, RunMode, WRITTEN, run, serve_process, shown, shown_fixed,
+    Disk, Options, Parallel, RunMode, WRITTEN, run, run_and_exit, serve_process, shown, shown_fixed,
 };
 
 use cotl_core::{DataError, Host, Pack, Place};

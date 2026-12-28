@@ -4,7 +4,7 @@
 //! Both are JSON. What is wrong in them is the host's mistake and not a file's, so it is
 //! told with the path to it in the data, for the person who writes the host.
 
-use crate::tables::{HashMap, HashSet};
+use crate::tables::HashSet;
 use crate::value::Value;
 use std::borrow::Cow;
 use std::fmt;
@@ -372,10 +372,11 @@ pub struct Schema {
     pub(crate) kinds: Kinds,
     /// The members that an object may have, in the order of the schema.
     pub(crate) properties: Vec<(String, Schema)>,
-    /// Where each of them stands, by its name, once there are more than a few: an
-    /// action of a host may take thousands of arguments, and a use that gives many
-    /// asks for each by its name.
-    pub(crate) places: Option<HashMap<String, u32>>,
+    /// The places of those members in the order of their names, once there are more than
+    /// a few: an action of a host may take thousands of arguments, and a use that gives
+    /// many asks for each by its name. It is a list and no table of names, since a host
+    /// makes a hundred schemas at each start, and nearly all of them have few members.
+    pub(crate) by_name: Option<Box<[u32]>>,
     pub(crate) required: Vec<String>,
     /// Whether an object has no members but those of `properties`.
     pub(crate) closed: bool,
@@ -399,7 +400,7 @@ impl Schema {
         Self {
             kinds: Kinds::ANY,
             properties: Vec::new(),
-            places: None,
+            by_name: None,
             required: Vec::new(),
             closed: false,
             items: None,
@@ -445,24 +446,24 @@ impl Schema {
 
     /// The schema of a member, where the schema names it.
     pub fn property(&self, name: &str) -> Option<&Self> {
-        let at = match &self.places {
-            Some(places) => *places.get(name)? as usize,
-            None => {
-                let mut members = self.properties.iter();
-                members.position(|(property, _)| property == name)?
-            }
+        let member = |at: u32| &self.properties[at as usize];
+        let Some(by_name) = &self.by_name else {
+            let mut members = self.properties.iter();
+            return Some(&members.find(|(property, _)| property == name)?.1);
         };
-        Some(&self.properties[at].1)
+        let found = by_name.binary_search_by(|&at| (*member(at).0).cmp(name));
+        Some(&member(by_name[found.ok()?]).1)
     }
 
     /// A schema with these members: they are found by their names from here on.
     pub(crate) fn with_properties(mut self, properties: Vec<(String, Self)>) -> Self {
-        /// How many members a schema has before their names are also kept in a
-        /// table: fewer are found sooner by going through them.
+        /// How many members a schema has before they are also kept in the order of
+        /// their names: fewer are found sooner by going through them.
         const FEW: usize = 32;
-        self.places = (properties.len() > FEW).then(|| {
-            let places = properties.iter().zip(0u32..);
-            places.map(|((name, _), at)| (name.clone(), at)).collect()
+        self.by_name = (properties.len() > FEW).then(|| {
+            let mut by_name: Vec<u32> = (0u32..).take(properties.len()).collect();
+            by_name.sort_unstable_by_key(|&at| &*properties[at as usize].0);
+            by_name.into()
         });
         self.properties = properties;
         self
@@ -1485,7 +1486,7 @@ mod tests {
 
     #[test]
     fn a_member_of_a_schema_is_found_by_its_name_among_few_and_among_many() {
-        // A schema of many members keeps their places in a table. Each member is
+        // A schema of many members keeps them in the order of their names too. Each is
         // found, in a schema of few and of many, one that is none is not, and a
         // member that is needed is one of them wherever it stands.
         for count in [1usize, 16, 17, 400] {

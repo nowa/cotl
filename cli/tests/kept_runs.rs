@@ -3,7 +3,7 @@
 //! down, and goes on when the host is started again, whether the host before was
 //! killed, was ended by a signal, or ended with its source.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -105,16 +105,27 @@ fn is_written(state: &str) -> bool {
     held(state).iter().any(|name| name.ends_with(".state"))
 }
 
-/// Waits until a run is written down in the folder.
-fn written(state: &str) {
+/// What the files of state in the folder hold, one after another.
+fn states(state: &str) -> Vec<u8> {
+    let names = held(state).into_iter();
+    names
+        .filter(|name| name.ends_with(".state"))
+        .flat_map(|name| std::fs::read(Path::new(state).join(name)).unwrap_or_default())
+        .collect()
+}
+
+/// Waits until something is so.
+fn until(what: &str, is_so: impl Fn() -> bool) {
     let began = Instant::now();
-    while !is_written(state) {
-        assert!(
-            began.elapsed() < Duration::from_secs(10),
-            "no run was written down"
-        );
+    while !is_so() {
+        assert!(began.elapsed() < Duration::from_secs(10), "never: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Waits until a run is written down in the folder.
+fn written(state: &str) {
+    until("a run is written down", || is_written(state));
 }
 
 /// Ends a host with TERM, and gives its status.
@@ -310,9 +321,12 @@ on tick every 400ms when flagged("stays") and rounds < 4 {
     let (mut host, mut printed) = started(&words(&state, &file, "echo a; exec sleep 3"));
     assert_eq!(printed.line(), "round 1\n");
     assert_eq!(printed.line(), "round 2\n");
-    // The host is killed in the wait after the second round. Its source is left
-    // behind, and ends by itself.
-    std::thread::sleep(Duration::from_millis(150));
+    // The host is killed in the wait after the second round. The state was written
+    // before that round was printed, without its run, and is written with it once the
+    // run waits. The source of the host is left behind, and ends by itself.
+    until("the rounds are written down", || {
+        states(&state).windows(5).any(|word| word == b"every")
+    });
     host.kill().expect("killed");
     host.status();
     std::fs::remove_file(&goes).expect("removed");
