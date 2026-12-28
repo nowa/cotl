@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.85
+
+28 December 2026.
+
+### Mended
+
+- **A run that is more than a place keeps gives no ticket.** Where a run waited for a call that outlasts its host, and the place kept too little for it, the run failed, as it should. The state of its file was written all the same, in the form that no earlier version reads. Now nothing is written.
+- **The entry of [alpha.78](#010-alpha78)** has a table of every name of `cotl_core` that moved.
+
 ## 0.1.0-alpha.84
 
 28 December 2026.
@@ -83,6 +92,27 @@ The list of public names that 0.1.0 promises ([Compatibility](compatibility.md#t
 - **`Host::with_head_rule`** takes a closure, which may hold what it needs.
 - **`Level`, `By` and `Step`** may grow: a `match` on one has an arm for the rest.
 - **What only the tools of cotl use** is in `cotl_core::tools`: what puts fixes in, as `fixed_all`; what works a rule or an action out, as `try_action`; `public` with `PublicName`; `told_json`, `more_than`, `of_run`, `of_source`, `never_gives`, `from_program`, `with_source`, `with_program`, `end_at_units`, `stopped_at`, `NOT_ASKED` and `MODE_WITHOUT_NUMBER`. If your host needs one of them, open an issue: a name may be promised with any version.
+
+Every name of `cotl_core` that moved or went:
+
+| Before | Now |
+|---|---|
+| `Failure::from_value` | `tools::failure_of` |
+| `Effect::as_value`, `Shape::as_value` | `tools::effect_as_value`, `tools::shape_as_value` |
+| `Source::as_value`, `Source::all_as_value` | `tools::sources_as_value` |
+| `Finding::fixed_all`, `fixed_line`, `fixed_through`, `to_json_fixed` | functions of the same names in `tools`, which take first what the method was called on |
+| `Loaded::event_on`, `no_event_on`, `own_actions`, `public`, `try_action`, `try_named` | functions of the same names in `tools`, which take first what the method was called on |
+| `Host::from_program`, `more_than`, `never_gives`, `of_run`, `of_source`, `told_json` | functions of the same names in `tools`, which take first what the method was called on |
+| `Run::end_at_units`, `stopped_at` | functions of the same names in `tools`, which take first what the method was called on |
+| `Place::with_program`, `with_source` | functions of the same names in `tools`, which take first what the method was called on |
+| `Fixed`, `PublicKind`, `PublicName`, `PublicParam`, `NOT_ASKED`, `MODE_WITHOUT_NUMBER` | the same names in `tools` |
+| `Action`, `Answer`, `Combine`, `Fact` | the same names in `ready` |
+| `Finding::FIX_ROUNDS` | gone |
+| `HeadRule` | gone: `Host::with_head_rule` takes a closure |
+| `tools::is_word` | `is_word` |
+| `tools::written_value` | `read_literal` |
+| `tools::nearest`, `nearest_within`, `NEAR_WORK` | `Nearest` |
+| `tools::load_within` | `load_with` |
 
 ## 0.1.0-alpha.77
 

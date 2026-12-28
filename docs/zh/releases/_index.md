@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.85
+
+2026 年 12 月 28 日。
+
+### 修复
+
+- **运行超出挂载点的保存上限时，不再分配票号。** 运行等待跨宿主调用时，如果挂载点的保存上限容不下它，运行会按规定失败。但此前仍会为这个文件写出一份状态，而且用的是旧版本无法读取的格式。现在不写出任何内容。
+- **[alpha.78](#010-alpha78) 的说明**补上了 `cotl_core` 全部改名的对照表。
+
 ## 0.1.0-alpha.84
 
 2026 年 12 月 28 日。
@@ -83,6 +92,27 @@ cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.
 - **`Host::with_head_rule`** 改为接收闭包，可以捕获自己需要的数据。
 - **`Level`、`By` 与 `Step`** 以后可能增加分支，对它们做 `match` 时需要为其余分支留一个匹配臂。
 - **只有 cotl 自家工具使用的名称**移入 `cotl_core::tools`：写入修正的 `fixed_all` 等，推演规则或动作的 `try_action` 等，`public` 及其 `PublicName`，以及 `told_json`、`more_than`、`of_run`、`of_source`、`never_gives`、`from_program`、`with_source`、`with_program`、`end_at_units`、`stopped_at`、`NOT_ASKED` 与 `MODE_WITHOUT_NUMBER`。如果你的宿主需要其中某一个，请提交 issue：任何版本都可以把一个名称纳入承诺。
+
+`cotl_core` 中移动或移除的全部名称：
+
+| 原名称 | 现名称 |
+|---|---|
+| `Failure::from_value` | `tools::failure_of` |
+| `Effect::as_value`, `Shape::as_value` | `tools::effect_as_value`, `tools::shape_as_value` |
+| `Source::as_value`, `Source::all_as_value` | `tools::sources_as_value` |
+| `Finding::fixed_all`, `fixed_line`, `fixed_through`, `to_json_fixed` | `tools` 中的同名函数，第一个参数是原方法的调用对象 |
+| `Loaded::event_on`, `no_event_on`, `own_actions`, `public`, `try_action`, `try_named` | `tools` 中的同名函数，第一个参数是原方法的调用对象 |
+| `Host::from_program`, `more_than`, `never_gives`, `of_run`, `of_source`, `told_json` | `tools` 中的同名函数，第一个参数是原方法的调用对象 |
+| `Run::end_at_units`, `stopped_at` | `tools` 中的同名函数，第一个参数是原方法的调用对象 |
+| `Place::with_program`, `with_source` | `tools` 中的同名函数，第一个参数是原方法的调用对象 |
+| `Fixed`, `PublicKind`, `PublicName`, `PublicParam`, `NOT_ASKED`, `MODE_WITHOUT_NUMBER` | `tools` 中的同名项 |
+| `Action`, `Answer`, `Combine`, `Fact` | `ready` 中的同名项 |
+| `Finding::FIX_ROUNDS` | 已移除 |
+| `HeadRule` | 已移除：`Host::with_head_rule` 直接接收闭包 |
+| `tools::is_word` | `is_word` |
+| `tools::written_value` | `read_literal` |
+| `tools::nearest`, `nearest_within`, `NEAR_WORK` | `Nearest` |
+| `tools::load_within` | `load_with` |
 
 ## 0.1.0-alpha.77
 

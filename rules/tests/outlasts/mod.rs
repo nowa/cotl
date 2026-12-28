@@ -186,6 +186,8 @@ fn a_run_that_is_more_than_the_place_keeps_fails_at_its_call() {
     let said = w.event("came", "");
     let failed = "run 1 failed: limit: with this run that waits, what is kept for the file would be more than the 60 bytes that the place keeps for a file";
     assert_eq!(said[1], failed, "{said:?}");
+    // No ticket was given, so there is no state, and none in a newer form.
+    assert_eq!((said.len(), w.kept), (2, 0), "{said:?}");
 }
 
 #[test]
