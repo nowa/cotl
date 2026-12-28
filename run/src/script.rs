@@ -1366,8 +1366,8 @@ impl<'a> Script<'a> {
     }
 
     /// Sends those programs one more signal.
-    pub(crate) fn tells_the_dying(&self, signal: i32) {
-        for job in &self.dying {
+    pub(crate) fn tells_the_dying(&mut self, signal: i32) {
+        for job in &mut self.dying {
             job.signal(signal);
         }
     }
@@ -1639,7 +1639,7 @@ impl<'a> Script<'a> {
                             // the program that a deferred step waits for. Where a
                             // deferred step wrote, the run awaits it still, and
                             // does that `defer` to its end.
-                            for job in &self.jobs {
+                            for job in &mut self.jobs {
                                 if !self.put_off.contains(&job.id) {
                                     job.signal(sys::PIPE);
                                 }
@@ -1886,7 +1886,13 @@ impl<'a> Script<'a> {
             if hurry || self.jobs.is_empty() || left.is_zero() {
                 break;
             }
-            // The end of a program wakes the wait through the signals.
+            // The end of a program wakes the wait through the signals, and that of what it
+            // started is looked for.
+            let left = if self.jobs.iter().any(Job::is_looked_for) {
+                left.min(programs::LOOK)
+            } else {
+                left
+            };
             let millis = left.as_micros().div_ceil(1000) as u64;
             sys::wait(&[self.signals.fd()], Some(millis));
             let came = self.signals.came();
@@ -1974,7 +1980,7 @@ impl<'a> Script<'a> {
         }
         // The deferred steps have had their time. A program that one of them still
         // waits for is ended as one is at its `within`: TERM, and KILL after a while.
-        for job in &self.jobs {
+        for job in &mut self.jobs {
             job.signal(sys::TERM);
         }
         self.give_up_jobs(false);
@@ -2004,9 +2010,15 @@ impl<'a> Script<'a> {
             // ends the deferred steps at once, and that program with them. A run
             // that found the word gives up what its deferred steps wait for with
             // the rest, so that program is sent the signal as the others are.
-            for job in &self.jobs {
+            for job in &mut self.jobs {
                 if stopped || !self.put_off.contains(&job.id) {
                     job.signal(first.signal);
+                }
+            }
+        } else {
+            for job in &mut self.jobs {
+                if stopped || !self.put_off.contains(&job.id) {
+                    job.signal_was_sent(first.signal);
                 }
             }
         }
@@ -2172,6 +2184,19 @@ impl<'a> Script<'a> {
         reply
     }
 
+    /// Whether a `for` waits for a line of this started program.
+    fn is_asked_for_a_line(&self, program: usize) -> bool {
+        self.asks.iter().any(|ask| {
+            let Waits::Line { stream, .. } = ask.waits else {
+                return false;
+            };
+            self.streams.iter().any(|(number, source)| {
+                *number == stream
+                    && matches!(source, Source::Program { program: of, .. } if *of == program)
+            })
+        })
+    }
+
     /// How long a `for` over a stream waits for a line before it is given `none`, where
     /// the stream has such a time.
     fn idle(&self, stream: u32) -> Option<Duration> {
@@ -2298,10 +2323,10 @@ impl<'a> Script<'a> {
                 });
                 match asked {
                     Ok((program, late_at)) => {
-                        // What the program wrote and no `for` took is let go, so
-                        // that the program never waits for a reader. Nor does it wait
-                        // for more to read: the run writes nothing while it waits here.
-                        self.started[program].drop_written();
+                        // What the program writes is read and kept for a `for`, so that
+                        // the program never waits for a reader. Nor does it wait for
+                        // more to read: the run writes nothing while it waits here.
+                        self.started[program].is_waited_for();
                         self.started[program].close_input();
                         self.asks.push(Ask {
                             id,
@@ -2803,6 +2828,12 @@ impl<'a> Script<'a> {
             .chain(self.programs.iter().filter_map(PackProgram::due))
             .chain(self.ending.map(|(_, until)| until))
             .chain(self.kill_at.filter(|_| !self.dying.is_empty()))
+            .chain(
+                self.dying
+                    .iter()
+                    .any(Job::is_looked_for)
+                    .then(|| now + programs::LOOK),
+            )
             .min()
     }
 
@@ -2838,7 +2869,14 @@ impl<'a> Script<'a> {
             }
         }
         for (at, started) in self.started.iter().enumerate() {
-            if started.drains() && !reads.contains(&Reads::Program(at)) {
+            let is_waited_for = self
+                .asks
+                .iter()
+                .any(|ask| matches!(ask.waits, Waits::End { program, .. } if program == at));
+            let is_taken = self.streams.iter().any(
+                |(_, source)| matches!(source, Source::Program { program, .. } if *program == at),
+            );
+            if started.drains(is_taken && !is_waited_for) && !reads.contains(&Reads::Program(at)) {
                 reads.push(Reads::Program(at));
             }
         }
@@ -2901,7 +2939,13 @@ impl<'a> Script<'a> {
         match from {
             Reads::Job(at, which) => self.jobs[at].read(which),
             Reads::Input => self.read_input(stdin),
-            Reads::Program(at) => self.started[at].read(),
+            Reads::Program(at) => {
+                if self.is_asked_for_a_line(at) {
+                    self.started[at].read();
+                } else {
+                    self.started[at].read_ahead();
+                }
+            }
             // The next turn asks the stream for its line, which reads, and the files of
             // the step.
             Reads::File(_) | Reads::Files(_) => {}
@@ -3066,7 +3110,7 @@ impl<'a> Script<'a> {
         if self.ending.is_some() {
             return;
         }
-        for job in &self.jobs {
+        for job in &mut self.jobs {
             if !self.put_off.contains(&job.id) {
                 job.signal(signal);
             }

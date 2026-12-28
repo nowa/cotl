@@ -2131,7 +2131,7 @@ impl<'l> Serving<'l> {
         self.until = Some(now + TIDY);
         if let Some(signal) = self.sent {
             // Those that a `restart` had ended already are told as well.
-            for run in &self.desk.runs {
+            for run in &mut self.desk.runs {
                 run.script.tells_the_dying(signal);
             }
         }

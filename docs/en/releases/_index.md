@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.79
+
+28 December 2026.
+
+### Changed
+
+- **`proc.wait` takes no line away from `proc.lines`.** It let go of all that no `for` had taken yet, so a loop that asked with `proc.wait p within=0s` whether its program still runs ended early, without a failure. What the program writes during the wait is kept for the `for` now, as much as a text may hold. Only a `for` that goes on past that fails, with `limit`.
+- **A step that is ended ends all that its programs started.** At its `within`, and at the end of the run, a `proc.run` or a `proc.read` ended its own programs alone, and what those had started ran on. What a program left in the background, with its own parent gone, still runs on ([The run and its end](../reference/run.md#the-run-and-its-end)).
+
 ## 0.1.0-alpha.78
 
 28 December 2026.

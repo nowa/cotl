@@ -23,15 +23,12 @@ use std::time::{Duration, Instant};
 use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
 
 use crate::lines::Lines;
-use crate::programs::{self, GRACE, How};
+use crate::programs::{self, GRACE, How, LOOK};
 use crate::step_files::Opened;
 use crate::sys::{self, End, Sent, Signals};
 
 /// How many started programs that have ended are held without being awaited.
 pub(crate) const HELD: usize = 64;
-/// How often a group is looked at again, while it is waited for to be empty: the
-/// system tells nothing of a process that the host did not start itself.
-const LOOK: Duration = Duration::from_millis(20);
 
 /// One program of a started `pipe`.
 #[derive(Debug)]
@@ -68,9 +65,13 @@ struct Written {
     /// read, all of it, to take a line.
     room: Vec<u8>,
     lines: Lines,
-    /// Whether what is written is let go and not kept: after `proc.wait` and
-    /// `proc.stop`, so that the program never waits for a reader.
+    /// Whether what is written is let go and not kept: after a `proc.stop`, and once more
+    /// came than is kept, so that the program never waits for a reader.
     dropped: bool,
+    /// Whether a `proc.wait` has waited for the program. From then on what it writes is
+    /// read while no `for` takes it, so that the program never waits for a reader, and
+    /// kept for the next one that does.
+    waited: bool,
 }
 
 /// As many bytes as one read takes of what a started program wrote: as many as a pipe
@@ -126,6 +127,7 @@ impl Started {
                 room: vec![0; ROOM],
                 lines: Lines::new(limit),
                 dropped: false,
+                waited: false,
             }),
             input: spawned.input,
             group: Group::Held,
@@ -343,6 +345,14 @@ impl Started {
         self.input = None;
     }
 
+    /// A step waits for the program. What it wrote and no `for` took is kept, and so is
+    /// what it writes from here on, as far as [`Lines::keep`] keeps it.
+    pub(crate) fn is_waited_for(&mut self) {
+        if let Some(written) = &mut self.written {
+            written.waited = true;
+        }
+    }
+
     /// Lets go of what the program wrote and was not taken, and of whatever it
     /// writes from here on.
     pub(crate) fn drop_written(&mut self) {
@@ -365,11 +375,26 @@ impl Started {
         Some(from.as_fd())
     }
 
-    /// Whether what the program writes is read whenever there is some, and let go.
-    pub(crate) fn drains(&self) -> bool {
-        self.written
-            .as_ref()
-            .is_some_and(|written| written.dropped && written.from.is_some())
+    /// Whether what the program writes is read whenever there is some, and not only when a
+    /// `for` asks for a line. Between the lines of a `for` that is in the middle of them
+    /// (`is_taken`) it is not: that one reads as fast as it goes on, and the program
+    /// waits for it.
+    pub(crate) fn drains(&self, is_taken: bool) -> bool {
+        self.written.as_ref().is_some_and(|written| {
+            written.from.is_some() && (written.dropped || written.waited && !is_taken)
+        })
+    }
+
+    /// Takes what has been written, as [`Started::read`] does, while no `for` waits for it:
+    /// no more is kept than [`Lines::keep`] keeps.
+    pub(crate) fn read_ahead(&mut self) {
+        self.read();
+        if let Some(written) = &mut self.written
+            && !written.dropped
+            && !written.lines.keep()
+        {
+            written.dropped = true;
+        }
     }
 
     /// Takes what has been written, once the file of [`Started::reads`] can be read.

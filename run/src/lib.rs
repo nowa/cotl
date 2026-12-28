@@ -13,6 +13,7 @@
 
 mod apart;
 mod files;
+mod kin;
 mod lines;
 mod pack_programs;
 mod place;

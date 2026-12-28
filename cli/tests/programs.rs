@@ -367,7 +367,7 @@ proc.run ["sh", "-c", "echo out; echo why >&2; exit 3"] output="keep" else { out
 proc.read ["sh", "-c", "echo out; echo why >&2; exit 3"] errors="keep" else { out.print json.text(failed.result) }
 proc.read ["sh", "-c", "echo out; echo why >&2; exit 3"] errors="keep" raw=true else { out.print json.text(failed.result) }
 proc.run ["sh", "-c", "echo out; echo why >&2; kill -9 $$"] output="keep" errors="keep" else { out.print json.text(failed.result) }
-proc.run ["sh", "-c", "trap 'echo bye >&2; exit 0' TERM; echo out; echo why >&2; while :; do sleep 0.05; done"] output="keep" errors="keep" within=1s else { out.print f"{failed.code} {json.text(failed.result)}" }
+proc.run ["sh", "-c", "trap 'echo bye >&2; exit 0' TERM; echo out; echo why >&2; while :; do (trap '' TERM; exec sleep 0.05); done"] output="keep" errors="keep" within=1s else { out.print f"{failed.code} {json.text(failed.result)}" }
 proc.run ["sh", "-c", "echo out; echo why >&2; printf '\\377'"] output="keep" errors="keep" else { out.print f"{failed.code} {json.text(failed.result)}" }
 proc.read ["sh", "-c", "printf 'a\\342\\202'; exit 3"] else { out.print json.text(failed.result) }"#,
     );
@@ -377,7 +377,8 @@ proc.read ["sh", "-c", "printf 'a\\342\\202'; exit 3"] else { out.print json.tex
         r#"{"exit_status": 3, "output": "out", "errors": "why"}"#,
         r#"{"exit_status": 3, "output": "out\n", "errors": "why\n"}"#,
         r#"{"signal": "KILL", "output": "out", "errors": "why"}"#,
-        // What the program wrote on its way out is there as well.
+        // What the program wrote on its way out is there as well. Its `sleep` is sent the
+        // same TERM and does not mind it: dash would say `Terminated` of it.
         r#"late {"output": "out", "errors": "why\nbye"}"#,
         r#"not_text {"errors": "why"}"#,
         // An output that ends inside a character is a text up to there.
@@ -753,12 +754,12 @@ out.print n
 # Without `idle` it waits as it did, and so where that is `none`.
 proc.start ["sh", "-c", "sleep 0.5; echo y"] output="read" as p
 for line in proc.lines(p) { out.print line }
-# After the wait nothing is left, and nothing is waited for.
+# After the wait the lines are there still, and nothing is waited for.
 proc.start ["echo", "z"] output="read" as p
 proc.wait p
-for line in proc.lines(p, idle=1s) { out.print "never" }"#,
+for line in proc.lines(p, idle=1s) { out.print line }"#,
     );
-    let lines = "a\nb\nc\nd\nrest\nx\n2\ny\n";
+    let lines = "a\nb\nc\nd\nrest\nx\n2\ny\nz\n";
     // `d` comes 0.4 s after the steps of `a`: nothing of those steps is counted.
     assert_eq!(ended, told(0, lines, ""));
     for (idle, says) in [
