@@ -45,11 +45,27 @@ A line stands in by levels, with spaces. The level of a line is said by its firs
 | A line that | stands |
 |---|---|
 | begins with a bracket that closes | as the line on which that bracket was opened |
+| goes on with an item of a bracket of a value: an element, a field, an argument, a parameter, a `let` at the head of a value, the value after it, or the `for`, the `where` or the `take` of a list or a record that is made | one level in from the line on which that item begins |
 | stands in a bracket of a value: `(`, `[`, or the `{` of a record | one level in from the line on which the bracket was opened |
 | begins a step, or begins with the `{` of a block | at the level of its block: one level in from the line on which the block was opened, and at no level outside every block |
 | begins with `;` | at the level of its block, as a step does |
 | begins with `else` after the `}` of a block | as the line on which that block was opened |
 | goes on with a step | one level in from the level of its block |
+
+Of the brackets that are open, the innermost says how a line stands in. The `for`, the `where` and the `take` of a list or a record that is made are no continuation of its element, and stand as the element does:
+
+```text
+let wide = [
+  name + ": "
+    + join(
+      parts[name],
+      ", "
+    )
+  for name in names
+  where len(name) > 3
+    and name != "main"
+]
+```
 
 A block that is opened on a line that goes on holds its steps one level in from that line, as every bracket does:
 

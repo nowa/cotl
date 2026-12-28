@@ -141,9 +141,12 @@ fn the_vectors_of_rfc_0021_are_laid_out_as_the_page_has_them() {
     let quick = "action main( n:int=1 ) {\nout.print n+1   # one more\n}\n";
     assert!(RFC_0021.contains(&quick.replace('\n', "\\n")));
     assert_eq!(laid_out(quick).as_deref(), Ok(block(2)));
-    // A block that is opened on a line that goes on, as the specification shows it.
-    assert!(block(4).starts_with("on command when"), "{}", block(4));
-    assert_eq!(laid_out(block(4)).as_deref(), Ok(block(4)));
+    // An element over several lines, and a block that is opened on a line that goes on,
+    // as the specification shows them.
+    for (at, begins) in [(4, "let wide = [\n"), (5, "on command when")] {
+        assert!(block(at).starts_with(begins), "{}", block(at));
+        assert_eq!(laid_out(block(at)).as_deref(), Ok(block(at)));
+    }
 }
 
 /// The names that the blocks use, of cotty and of `cotl run`, as one pack. It stands in

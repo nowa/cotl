@@ -261,6 +261,12 @@ struct Roles {
     named: Vec<u32>,
     /// Where an item and a step begin.
     begun: Vec<u32>,
+    /// Where a part of what stands in a bracket of a value begins that no comma parts from
+    /// the one before it: the `for`, the `where` and the `take` of a list that is made, a
+    /// `let` at the head of a value, and the value after those.
+    parts: Vec<u32>,
+    /// Where stands what follows the word of such a part.
+    heads: Vec<u32>,
 }
 
 impl Roles {
@@ -276,11 +282,34 @@ impl Roles {
             &mut roles.blocks,
             &mut roles.named,
             &mut roles.begun,
+            &mut roles.parts,
+            &mut roles.heads,
         ] {
             places.sort();
             places.dedup();
         }
         roles
+    }
+
+    /// The tree says where a value stands, and not where the word before it does.
+    fn find_words(&mut self, atoms: &[Atom]) {
+        if self.heads.is_empty() {
+            return;
+        }
+        for head in &self.heads {
+            let at = atoms.partition_point(|atom| atom.span.start < *head);
+            if let Some(word) = at.checked_sub(1) {
+                self.parts.push(atoms[word].span.start);
+            }
+        }
+        self.parts.sort();
+    }
+
+    /// Whether an atom begins an element, a field, an argument, a parameter or another
+    /// part of the bracket of a value in which it stands.
+    fn begins_part(&self, before: Option<Atom>, atom: Atom) -> bool {
+        before.is_some_and(|before| opens(before) || mark(before) == Some(Mark::Comma))
+            || self.parts.binary_search(&atom.span.start).is_ok()
     }
 
     fn begins_value(&self, atom: Atom) -> bool {
@@ -452,8 +481,12 @@ impl Walk<'_> {
     }
 
     fn body(&mut self, body: &Body) {
-        for (_, value) in &body.lets {
+        for (name, value) in &body.lets {
+            self.roles.heads.push(name.span.start);
             self.value(value);
+        }
+        if !body.lets.is_empty() {
+            self.roles.parts.push(body.value.span.start);
         }
         self.value(&body.value);
     }
@@ -506,6 +539,9 @@ impl Walk<'_> {
                 }
             }
             ValueKind::Build(build) => {
+                self.roles.heads.push(build.name.span.start);
+                let after = [&build.filter, &build.take].into_iter().flatten();
+                self.roles.heads.extend(after.map(|value| value.span.start));
                 self.values(&build.key);
                 self.value(&build.value);
                 self.value(&build.list);
@@ -578,10 +614,8 @@ struct Writer<'a> {
     out: String,
     /// How a line ends: as the first line of the text does.
     end: &'static str,
-    /// The brackets that are open: whether each is of a block, and the level of the
-    /// line on which it was opened. What stands inside is one level in from that line,
-    /// and the bracket that closes stands as the line does.
-    open: Vec<(bool, u32)>,
+    /// The brackets that are open.
+    open: Vec<Open>,
     /// The level of the line that is being written.
     level: u32,
     /// The level of the line of the bracket that was closed last.
@@ -594,17 +628,34 @@ struct Writer<'a> {
     empty: bool,
 }
 
+/// A bracket that is open.
+#[derive(Clone, Copy)]
+struct Open {
+    of_block: bool,
+    /// The level of the line on which it was opened. What stands inside is one level in
+    /// from that line, and the bracket that closes stands as the line does.
+    level: u32,
+    /// Of a bracket of a value, the level of the line on which the last element, or other
+    /// part of what it holds, begins. A line that goes on with it is one level in from
+    /// that one.
+    part: u32,
+}
+
 impl Writer<'_> {
     /// The level of a line that begins with this atom, after the one before.
     fn stands(&self, before: Option<Atom>, next: Atom) -> u32 {
         let top = self.open.last().copied();
         if closes(next) {
-            return top.map_or(0, |(_, level)| level);
+            return top.map_or(0, |open| open.level);
         }
-        if let Some((false, level)) = top {
-            return level + 1;
+        if let Some(open) = top
+            && !open.of_block
+        {
+            let parts = matches!(mark(next), Some(Mark::Comma | Mark::Semicolon));
+            let goes_on = !parts && !self.roles.begins_part(before, next);
+            return if goes_on { open.part } else { open.level } + 1;
         }
-        let step = top.map_or(0, |(_, level)| level + 1);
+        let step = top.map_or(0, |open| open.level + 1);
         let after_block =
             before.is_some_and(|before| closes(before) && self.roles.is_of_block(before));
         // A `;` at the head of a line ends the step above it, and goes on with none.
@@ -729,10 +780,20 @@ impl Writer<'_> {
             && (self.roles.begins_value(atom)
                 || before.is_some_and(|before| mark(before).is_some() && !closes(before)));
         self.out.push_str(atom.span.of(self.source));
+        if let Some(open) = self.open.last_mut()
+            && !open.of_block
+            && self.roles.begins_part(before, atom)
+        {
+            open.part = self.level;
+        }
         if opens(atom) {
-            self.open.push((self.roles.is_of_block(atom), self.level));
+            self.open.push(Open {
+                of_block: self.roles.is_of_block(atom),
+                level: self.level,
+                part: self.level,
+            });
         } else if closes(atom) {
-            self.closed = self.open.pop().map_or(0, |(_, level)| level);
+            self.closed = self.open.pop().map_or(0, |open| open.level);
         }
     }
 }
@@ -765,10 +826,11 @@ fn written(source: &str) -> Result<String, LayoutError> {
     }
     // The tree is read for its marks and let go: it is a large part of what a
     // reading holds, and what follows is done on the tokens.
-    let roles = Roles::of(source, &parsed.file);
+    let mut roles = Roles::of(source, &parsed.file);
     drop(parsed);
     let lexed = token::lex(source);
     let atoms = atoms(&lexed.tokens);
+    roles.find_words(&atoms);
     // The mark that some editors put at the head of a file of UTF-8 stays there.
     let mark = if source.starts_with('\u{feff}') {
         '\u{feff}'.len_utf8()
@@ -1226,6 +1288,67 @@ mod tests {
                 format!("let a = b\n  {leads} c\n"),
                 "{leads}"
             );
+        }
+    }
+
+    #[test]
+    fn a_line_that_goes_on_with_a_part_of_a_bracket_stands_in_from_that_part() {
+        for (source, wanted) in [
+            // An element, and a bracket that is opened on the line that goes on.
+            (
+                "let a = [\nf(a)\n+ g(\nb,\nc\n),\nd\n]\n",
+                "let a = [\n  f(a)\n    + g(\n      b,\n      c\n    ),\n  d\n]\n",
+            ),
+            // One that begins on the line of the bracket goes on from that line.
+            (
+                "let a = [b\n+ c,\nd\n+ e]\n",
+                "let a = [b\n  + c,\n  d\n    + e]\n",
+            ),
+            // A field, whose value may begin on a line of its own; an argument, and one
+            // with its name; a parameter.
+            (
+                "let a = {\nb: c\nor d,\ne:\nf\n}\n",
+                "let a = {\n  b: c\n    or d,\n  e:\n    f\n}\n",
+            ),
+            (
+                "let a = f(\nb\n+ c,\nby=d =>\nd\n+ 1\n)\n",
+                "let a = f(\n  b\n    + c,\n  by=d =>\n    d\n    + 1\n)\n",
+            ),
+            (
+                "fn f(\na: \"b\"\n| \"c\",\nd\n) = a\n",
+                "fn f(\n  a: \"b\"\n    | \"c\",\n  d\n) = a\n",
+            ),
+            // The parts of a list and of a record that are made.
+            (
+                "let a = [\nb\n+ c\nfor b in d\nor e\nwhere b\n!= 1\ntake 2\n]\n",
+                "let a = [\n  b\n    + c\n  for b in d\n    or e\n  where b\n    != 1\n  take 2\n]\n",
+            ),
+            (
+                "let a = {\n(b):\nc\nfor b in d\n}\n",
+                "let a = {\n  (b):\n    c\n  for b in d\n}\n",
+            ),
+            // The `where` of a value that looks for an element belongs to that value.
+            (
+                "let a = [\nfirst b in c\nwhere b\n]\n",
+                "let a = [\n  first b in c\n    where b\n]\n",
+            ),
+            // A `let` at the head of a value, and the value.
+            (
+                "let a = (\nlet b = c\n+ d\nlet e = b; e\nor b\n)\n",
+                "let a = (\n  let b = c\n    + d\n  let e = b; e\n    or b\n)\n",
+            ),
+            // A mark that parts two of them goes on with none.
+            (
+                "let a = [\nb\n+ c\n, d\n]\n",
+                "let a = [\n  b\n    + c\n  , d\n]\n",
+            ),
+            // A comment stands as the line after it.
+            (
+                "let a = [\nb\n# c\n+ d,\n# e\nf\n]\n",
+                "let a = [\n  b\n    # c\n    + d,\n  # e\n  f\n]\n",
+            ),
+        ] {
+            assert_eq!(anew(source), wanted, "{source}");
         }
     }
 

@@ -181,11 +181,27 @@ A line stands in by levels, with spaces. The level of a line is said by its firs
 | A line that | stands |
 |---|---|
 | begins with a bracket that closes | as the line on which that bracket was opened |
+| goes on with an item of a bracket of a value: an element, a field, an argument, a parameter, a `let` at the head of a value, the value after it, or the `for`, the `where` or the `take` of a list or a record that is made | one level in from the line on which that item begins |
 | stands in a bracket of a value: `(`, `[`, or the `{` of a record | one level in from the line on which the bracket was opened |
 | begins a step, or begins with the `{` of a block | at the level of its block: one level in from the line on which the block was opened, and at no level outside every block |
 | begins with `;` | at the level of its block, as a step does |
 | begins with `else` after the `}` of a block | as the line on which that block was opened |
 | goes on with a step | one level in from the level of its block |
+
+Of the brackets that are open, the innermost says how a line stands in. The `for`, the `where` and the `take` of a list or a record that is made are no continuation of its element, and stand as the element does:
+
+```text
+let wide = [
+  name + ": "
+    + join(
+      parts[name],
+      ", "
+    )
+  for name in names
+  where len(name) > 3
+    and name != "main"
+]
+```
 
 A block that is opened on a line that goes on holds its steps one level in from that line, as every bracket does:
 
@@ -365,3 +381,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), "Lines", and [co
 - 2026-12-19: a file with an error ends the command with the status 2, where it was 1, so that 1 is the answer of `--check` alone. The revision of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-tool) of the same day gives the two statuses one meaning for all commands of the tool. A word of one dash and more was taken for a file: `cotl fmt -c FILE` said that it could not read `-c`, and wrote `FILE` anew. Such a word is refused now before a file is read. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
 - 2026-12-19: a reader of the standard output that has gone away changes the status no longer, which was 1 at the least then. So 1 stays the answer of `--check` alone, as the revision of 2026-12-19 has it, and the revision of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-tool) of the same day says the same of every command of the tool. The maintainer decided on 2026-12-19 that what a review of the interfaces found to hold is changed before the first release, and has not confirmed the shape of this revision.
 - 2026-12-20: the rule that shows a block opened on a line that goes on reads `event.command` where it read `event.cmdline`, as the same rule of [RFC 0017](0017-a-language-for-rules-and-steps.md) does since this day. Nothing of the layout changes. The maintainer has not confirmed the shape of this revision.
+- 2026-12-28: a line that goes on with an item of a bracket of a value stands one level in from the line on which that item begins ([How far a line stands in](#how-far-a-line-stands-in)). It stood as the items do, so where an element took two lines, the second looked like an element of its own. A step has had this rule since the first text. The nine files of cotl in its own repository stay as they are. The maintainer confirmed this revision on 2026-12-28.

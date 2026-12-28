@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.91
+
+28 December 2026.
+
+### Changed
+
+- **`cotl fmt` shows which lines are one element** ([Formatting rules](../reference/formatting.md#how-far-a-line-stands-in)). In a bracket of a value, a line that goes on with an element, a field, an argument or a parameter stands one level in from the line on which that one begins. It stood as the next element does. A file with such a line is laid out anew, and `cotl fmt --check` names it until then.
+
+### Mended
+
+- **The mode for Emacs** indents a line that goes on as `cotl fmt` does. It stood a step too far in where the value began on an earlier line than its last part.
+
 ## 0.1.0-alpha.90
 
 28 December 2026.
