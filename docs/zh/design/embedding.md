@@ -20,6 +20,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 - `cotl effects` 与 `cotl try`，用来查看一条规则可能做什么、实际会做什么；
 - `--state`，让运行在重启后继续。
 
+用这种方式时，你的程序不能提供事实，因为求值从不等待外部程序。规则需要的数据由事件的字段带来，或者通过你提供的只读动作取得，见[事实还是动作](../reference/packs.md#事实还是动作)。
+
 每次修改能力包后，运行不带文件的 `cotl check --pack pack.json`：它会列出各 Schema 中语言不校验的关键字（如 `pattern`），这些限制需要由你的程序自行校验。它还会列出没有声明 `effect` 的动作：在文件的副作用清单中，对它们的调用会标为未知。
 
 这种方式不需要编写 Rust，规则失败也不会影响你的程序。
@@ -31,6 +33,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；`Pack::not_held` 给出需要由你的代码自行校验的关键字，`Pack::without_effect` 给出没有说明自己做什么的动作；
 2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
 3. 用 `loaded.compute` 求值，用 `loaded.listed` 列出副作用及其来源（只需要副作用时用 `loaded.effects`），或用 `run.go` 逐步推进一次运行。清单超出[上限](../reference/limits.md)的文件没有清单，这两个方法会改为返回一条诊断项；要求先看清单再运行的宿主，应把它展示给用户。
+
+运行会在求值的过程中查询事实：`Facts::fact` 必须直接返回结果，在它返回之前，这次运行和同一线程里的其他工作都停在原处。动作则以 `Needs::Call` 交给你的代码，得到结果后再通过 `run.go` 交回。因此，只把程序在本地能立即给出的值做成事实；凡是跨进程、跨网络或可能耗时的读取，即使不改变任何状态，也做成带 `"effect": ["reads"]` 的动作。划分的方法见[事实还是动作](../reference/packs.md#事实还是动作)。
 
 ### 运行规则
 
@@ -100,7 +104,7 @@ for change in &changes.fails {
 
 ### 版本
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。从 0.1.0 起，它们的接口在 `0.1.x` 期间保持兼容，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。在此之前，每个版本都可能修改接口，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.53"`。
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。从 0.1.0 起，它们的接口在 `0.1.x` 期间保持兼容，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。在此之前，每个版本都可能修改接口，请在 manifest 中锁定确切的版本：`cotl-core = "=0.1.0-alpha.79"`。
 
 ## 现有的宿主
 

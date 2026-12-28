@@ -20,6 +20,8 @@ Write a pack for the events and actions of your program, and start `cotl serve -
 - `cotl effects` and `cotl try`, to see what a rule may do and what it would do;
 - runs that outlast a restart, with `--state`.
 
+Your program gives no facts this way, since a value never waits for another program. What a rule has to know comes with the event, in its fields, or from an action of yours that reads: see [A fact or an action](../reference/packs.md#a-fact-or-an-action).
+
 After each change of the pack, run `cotl check --pack pack.json` without a file: it lists the words of your schemas that the language does not hold, as `pattern`. Your program has to look at those itself. It also names each action that has no `effect`: the list of what a file may do shows a use of it as unknown.
 
 This way needs no Rust, and a rule that fails cannot take your program down.
@@ -31,6 +33,8 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`. `Pack::not_held` gives the words of a pack that your code has to hold its arguments to, and `Pack::without_effect` the actions of which it does not say what they do.
 2. Make a `Host` of them, and read a file with `cotl_core::load`.
 3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`. A file whose list would pass its [bound](../reference/limits.md) has none: both give a finding in its place, and a host that shows the list before a run shows that.
+
+A run asks for a fact in the middle of a value. `Facts::fact` returns it, and until then the run and all else in its thread stand still. An action comes as `Needs::Call`, and your code gives the answer to `run.go` when it is there. So give as a fact only what your program has at hand, and make each read that goes to another program or over a network, or that may take long, an action with `"effect": ["reads"]`, also if it changes nothing. [A fact or an action](../reference/packs.md#a-fact-or-an-action) says how to decide.
 
 ### Rules
 
@@ -100,7 +104,7 @@ Read with one host, the two lists do not show what changed in a pack. Of your ow
 
 ### Versions
 
-The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. From version 0.1.0 on, their interface stays while versions begin with 0.1: [Compatibility](../releases/compatibility.md#the-rust-interface) says what that covers. Until then it may change with each version, so ask for one exactly in your manifest: `cotl-core = "=0.1.0-alpha.53"`.
+The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. From version 0.1.0 on, their interface stays while versions begin with 0.1: [Compatibility](../releases/compatibility.md#the-rust-interface) says what that covers. Until then it may change with each version, so ask for one exactly in your manifest: `cotl-core = "=0.1.0-alpha.79"`.
 
 ## Hosts today
 
