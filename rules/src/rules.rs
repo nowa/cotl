@@ -1945,9 +1945,13 @@ impl Rules {
         let Some(written) = going.run.written() else {
             return Ok(None);
         };
-        let ticket = store.kept.ticket(&file.name, self.now.wall.micros());
-        let whole = whole_run(&file.hashes, written, ("ticket", Value::text(&ticket)));
-        store.kept.waits(going.id, whole, self.most)?;
+        let ticket = store.kept.waits_for_a_call(
+            going.id,
+            &file.name,
+            self.now.wall.micros(),
+            |ticket| whole_run(&file.hashes, written, ("ticket", Value::text(ticket))),
+            self.most,
+        )?;
         going.kept = true;
         going.until = None;
         Ok(Some(ticket))

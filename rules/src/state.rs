@@ -260,17 +260,29 @@ impl Kept {
         Ok(())
     }
 
-    /// The ticket of a call that outlasts the host: the name of the file, the time at
-    /// which its state gave the first, and the number of this one. The last two are
-    /// digits alone, so no two files make the same of their names.
-    pub(crate) fn ticket(&mut self, file: &str, now: i64) -> String {
-        let tickets = self.tickets.get_or_insert(Tickets {
+    /// A run waits for a call that outlasts the host, and is kept under its number with
+    /// the ticket of the call, which this gives: the name of the file, the time at which
+    /// its state gave the first, and the number of this one. The last two are digits
+    /// alone, so no two files make the same of their names.
+    ///
+    /// Where the run is refused, as by [`Kept::waits`], no ticket was given.
+    pub(crate) fn waits_for_a_call(
+        &mut self,
+        id: u64,
+        file: &str,
+        now: i64,
+        run: impl FnOnce(&str) -> Value,
+        most: u64,
+    ) -> Fallible<String> {
+        let mut tickets = self.tickets.unwrap_or(Tickets {
             since: now,
             given: 0,
         });
         tickets.given += 1;
-        self.changed = true;
-        format!("{file}:{}:{}", tickets.since, tickets.given)
+        let ticket = format!("{file}:{}:{}", tickets.since, tickets.given);
+        self.waits(id, run(&ticket), most)?;
+        self.tickets = Some(tickets);
+        Ok(ticket)
     }
 
     /// A run waits, and is kept under its number. One that would make the
