@@ -38,7 +38,9 @@ impl Engine<'_> {
         }
         let of = &self.program.units[unit as usize];
         let (entry, gives) = (of.entry, of.gives);
-        match self.run(files, entry, unit, depth + 1, false)? {
+        let gave = self.run(files, entry, unit, depth + 1, false);
+        files.held_empty();
+        match gave? {
             Gave::Val(value) | Gave::Step(_, value) => Ok(value),
             Gave::Plain(plain) if gives == Known::Bool => Ok(Value::bool(plain != 0)),
             Gave::Plain(plain) => Ok(Value::Int(plain)),
@@ -87,6 +89,7 @@ impl Engine<'_> {
                 }
             }
         }
+        files.held_empty();
         gave
     }
 }
