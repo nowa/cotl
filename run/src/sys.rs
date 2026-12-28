@@ -1016,28 +1016,110 @@ impl PartialEq for Process {
     }
 }
 
-impl Process {
-    /// Whether it runs still.
-    pub(crate) fn runs(&self) -> bool {
-        process(self.pid).as_ref() == Some(self)
-    }
+/// What the system says when it is asked for the process with a number.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Said {
+    /// One has the number and runs.
+    Runs(Process),
+    /// None has it, or one that has ended and is still to be awaited.
+    Gone,
+    /// The system does not say, as where this host has as many files open as it may. The
+    /// process may run or not.
+    Nothing,
 }
 
-/// The processes that run and that the system tells this one of.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(test)]
+thread_local! {
+    /// Whether a test has the system say nothing of any process to its thread.
+    static SAYS_NOTHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For a test: from here on the system says nothing of any process to this thread; with
+/// `is` false, it does again.
+#[cfg(test)]
+pub(crate) fn says_nothing(is: bool) {
+    SAYS_NOTHING.set(is);
+}
+
+/// What the system says of the process with this number.
+pub(crate) fn process(pid: u32) -> Said {
+    #[cfg(test)]
+    if SAYS_NOTHING.get() {
+        return Said::Nothing;
+    }
+    asked_for(pid)
+}
+
+/// The processes that run, as far as the system tells this one of them: none where it
+/// does not say.
 pub(crate) fn processes() -> Vec<Process> {
+    #[cfg(test)]
+    if SAYS_NOTHING.get() {
+        return Vec::new();
+    }
+    let runs = |pid| match asked_for(pid) {
+        Said::Runs(process) => Some(process),
+        Said::Gone | Said::Nothing => None,
+    };
+    numbers().into_iter().filter_map(runs).collect()
+}
+
+/// Whether the system names processes by the numbers that this host sends signals by. It
+/// does not in a space of numbers of the host's own beside the `/proc` of the space around
+/// it: there a number of one is that of another process in the other.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn names_by_own_numbers() -> bool {
+    let own = std::process::id().to_string();
+    std::fs::read_link("/proc/self").is_ok_and(|named| named == Path::new(&own))
+}
+
+/// Whether the system names processes by the numbers that this host sends signals by.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+pub(crate) fn names_by_own_numbers() -> bool {
+    true
+}
+
+/// The numbers of the processes that the system tells this one of.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn numbers() -> Vec<u32> {
     let Ok(all) = std::fs::read_dir("/proc") else {
         return Vec::new();
     };
-    all.filter_map(|entry| process(entry.ok()?.file_name().to_str()?.parse().ok()?))
+    all.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
         .collect()
 }
 
-/// The process with this number, where one has it and runs: not one that has ended and
-/// is still to be awaited.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub(crate) fn process(pid: u32) -> Option<Process> {
-    let told = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+fn asked_for(pid: u32) -> Said {
+    match std::fs::read(format!("/proc/{pid}/stat")) {
+        Ok(told) => told_of(pid, &told),
+        Err(error) => said_with(&error),
+    }
+}
+
+/// What it says of a process that the system does not tell more of than an error.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+fn said_with(error: &io::Error) -> Said {
+    match error.raw_os_error() {
+        // There is none, or it ended while it was asked for.
+        Some(libc::ENOENT | libc::ESRCH) => Said::Gone,
+        _ => Said::Nothing,
+    }
+}
+
+/// What the file `stat` of a process says.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn told_of(pid: u32, told: &[u8]) -> Said {
+    match fields_of(pid, told) {
+        Some((_, "Z" | "X")) => Said::Gone,
+        Some((process, _)) => Said::Runs(process),
+        None => Said::Nothing,
+    }
+}
+
+/// The process of a file `stat`, and the letter of its state.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn fields_of(pid: u32, told: &[u8]) -> Option<(Process, &str)> {
     // The name of the program stands in parentheses and may hold any byte. What comes
     // after the last one are a letter and numbers.
     let after = told.iter().rposition(|byte| *byte == b')')? + 1;
@@ -1045,25 +1127,23 @@ pub(crate) fn process(pid: u32) -> Option<Process> {
         .ok()?
         .split_ascii_whitespace();
     let state = fields.next()?;
-    if matches!(state, "Z" | "X") {
-        return None;
-    }
     let parent = fields.next()?.parse().ok()?;
     let group = fields.next()?.parse().ok()?;
     // The 22nd field of all, of which the 6th is the next here.
     let began = fields.nth(16)?.parse().ok()?;
-    Some(Process {
+    let process = Process {
         pid,
         parent,
         group,
         stopped: matches!(state, "T" | "t"),
         began,
-    })
+    };
+    Some((process, state))
 }
 
-/// The processes that run and that the system tells this one of.
+/// The numbers of the processes that the system tells this one of.
 #[cfg(target_vendor = "apple")]
-pub(crate) fn processes() -> Vec<Process> {
+fn numbers() -> Vec<u32> {
     // SAFETY: without room the call writes nothing and says how many there are.
     let there = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     // Some may begin meanwhile.
@@ -1073,33 +1153,37 @@ pub(crate) fn processes() -> Vec<Process> {
     let written = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), room) };
     pids.truncate(usize::try_from(written).unwrap_or(0));
     pids.iter()
-        .filter_map(|pid| process(u32::try_from(*pid).ok()?))
+        .filter_map(|pid| u32::try_from(*pid).ok())
         .collect()
 }
 
-/// The process with this number, where one has it and runs: not one that has ended and
-/// is still to be awaited.
 #[cfg(target_vendor = "apple")]
-pub(crate) fn process(pid: u32) -> Option<Process> {
+fn asked_for(pid: u32) -> Said {
+    let Ok(number) = libc::pid_t::try_from(pid) else {
+        return Said::Gone;
+    };
     // SAFETY: the facts of a process are plain numbers and bytes, for which zeroes are a
     // value.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = libc::c_int::try_from(std::mem::size_of_val(&info)).ok()?;
+    let size = libc::c_int::try_from(std::mem::size_of_val(&info)).unwrap_or(0);
     // SAFETY: the call writes the facts into the room that it is given, of the size that
     // it is told.
     let written = unsafe {
         libc::proc_pidinfo(
-            libc::pid_t::try_from(pid).ok()?,
+            number,
             libc::PROC_PIDTBSDINFO,
             0,
             (&raw mut info).cast(),
             size,
         )
     };
-    if written != size || info.pbi_status == libc::SZOMB {
-        return None;
+    if written != size {
+        return said_with(&io::Error::last_os_error());
     }
-    Some(Process {
+    if info.pbi_status == libc::SZOMB {
+        return Said::Gone;
+    }
+    Said::Runs(Process {
         pid,
         parent: info.pbi_ppid,
         group: info.pbi_pgid,
@@ -1108,16 +1192,16 @@ pub(crate) fn process(pid: u32) -> Option<Process> {
     })
 }
 
-/// The processes that run: a system that this host does not know how to ask tells of none.
+/// The numbers of the processes: a system that this host does not know how to ask tells of
+/// none.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-pub(crate) fn processes() -> Vec<Process> {
+fn numbers() -> Vec<u32> {
     Vec::new()
 }
 
-/// The process with this number, as far as [`processes`] tells of any.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-pub(crate) fn process(_: u32) -> Option<Process> {
-    None
+fn asked_for(_: u32) -> Said {
+    Said::Nothing
 }
 
 /// The group of this process.
@@ -1182,6 +1266,54 @@ mod tests {
     /// One test at a time looks at what the pipes of the seats hold, or sets what a
     /// signal does: a handler of the host writes into the pipe of every seat.
     static ONE: Mutex<()> = Mutex::new(());
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn what_the_system_says_of_a_process() {
+        // The name of a program may hold what ends it, and spaces and numbers.
+        let stat = |state: &str| {
+            format!("71 (a) R 1 (b) {state} 5 6 7 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 8899 1 2\n")
+        };
+        for (state, stopped) in [("R", false), ("S", false), ("D", false), ("T", true)] {
+            let Said::Runs(process) = told_of(71, stat(state).as_bytes()) else {
+                panic!("{state} runs");
+            };
+            let Process {
+                pid,
+                parent,
+                group,
+                began,
+                ..
+            } = process;
+            assert_eq!((pid, parent, group, began), (71, 5, 6, 8899));
+            assert_eq!(process.stopped, stopped, "{state}");
+        }
+        for state in ["Z", "X"] {
+            assert!(matches!(told_of(71, stat(state).as_bytes()), Said::Gone));
+        }
+        assert!(matches!(told_of(71, b"71 (a"), Said::Nothing));
+        for (error, is_gone) in [
+            (libc::ENOENT, true),
+            (libc::ESRCH, true),
+            (libc::EMFILE, false),
+            (libc::ENFILE, false),
+            (libc::ENOMEM, false),
+            (libc::EACCES, false),
+        ] {
+            let said = said_with(&io::Error::from_raw_os_error(error));
+            assert_eq!(matches!(said, Said::Gone), is_gone, "{error}");
+        }
+
+        assert!(names_by_own_numbers());
+        let own = std::process::id();
+        assert!(matches!(process(own), Said::Runs(process) if process.pid == own));
+        assert!(processes().iter().any(|process| process.pid == own));
+        // No process has the number 0.
+        assert!(matches!(process(0), Said::Gone));
+        says_nothing(true);
+        assert!(matches!(process(own), Said::Nothing) && processes().is_empty());
+        says_nothing(false);
+    }
 
     /// The seconds until a rule that names half past eight is set off, where the clock
     /// of the wall shows a moment.
