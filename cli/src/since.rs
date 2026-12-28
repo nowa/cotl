@@ -843,7 +843,7 @@ mod tests {
                 let of_fails = |change: &cotl_core::ChangedFails<'_>| {
                     let column = |place: &SourcePlace| of(change.since).column(place);
                     let sources: Vec<Source> = change.sources.iter().copied().cloned().collect();
-                    let from = Source::all_as_value(&sources, &column);
+                    let from = cotl_core::tools::sources_as_value(&sources, &column);
                     let (within, line) = (&change.listed.within, i64::from(change.listed.line));
                     let line = fails_line(&change.listed.file, line, within, &from);
                     with_since(change.since, &line)

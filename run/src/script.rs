@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use cotl_core::tools::{nearest_line, ops};
+use cotl_core::tools::{self, nearest_line, ops};
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
@@ -169,7 +169,7 @@ pub fn shown(file: &str, finding: &Finding) -> String {
 /// The lines of a finding whose fix `cotl check --fix` put in: as the finding is
 /// shown, with `fixed` where its level stands.
 pub fn shown_fixed(file: &str, finding: &Finding) -> String {
-    with_the_rest(format!("{file}:{}", finding.fixed_line()), finding)
+    with_the_rest(format!("{file}:{}", tools::fixed_line(finding)), finding)
 }
 
 /// The first line of a finding with the lines of its hint, its nearest names and
@@ -1245,7 +1245,7 @@ impl<'a> Script<'a> {
     /// A signal ends the run, which has a line in the recording of the run.
     fn records_signal(&mut self, run: &Run, signal: i32) {
         if let Some(recorder) = &mut self.recorder {
-            recorder.signal(&sys::name(signal), run.stopped_at(), run.units());
+            recorder.signal(&sys::name(signal), tools::stopped_at(run), run.units());
         }
     }
 
@@ -1257,7 +1257,7 @@ impl<'a> Script<'a> {
         while self
             .recorder
             .as_ref()
-            .is_some_and(|recorder| recorder.owes(run.stopped_at()))
+            .is_some_and(|recorder| recorder.owes(tools::stopped_at(run)))
         {
             self.records_signal(run, signal);
         }
@@ -1765,7 +1765,7 @@ impl<'a> Script<'a> {
                     // Another failure with the code `refused` is none: the loop
                     // refuses a call that it cannot hand on, and so may a source.
                     debug_assert!(
-                        self.ending.is_none() || failure.message != cotl_core::NOT_ASKED,
+                        self.ending.is_none() || failure.message != tools::NOT_ASKED,
                         "the host answered a run that it was ending: {}",
                         failure.message
                     );
@@ -1808,7 +1808,7 @@ impl<'a> Script<'a> {
         }
         let did = if self.options.is_dry() {
             self.would_call(&at, &action, &args)
-        } else if self.apart && self.host.of_run(&action) {
+        } else if self.apart && tools::of_run(self.host, &action) {
             Did::Gave(Reply::Failed(of_run(&action)))
         } else if let Some(workers) = &mut self.workers
             && apart
@@ -2058,7 +2058,7 @@ impl<'a> Script<'a> {
         if action == "script.fail" {
             return Did::Gave(Reply::Failed(script_fail(args)));
         }
-        if let Some(failure) = self.host.never_gives(action, args) {
+        if let Some(failure) = tools::never_gives(self.host, action, args) {
             return Did::Gave(Reply::Failed(failure));
         }
         Did::Gave(Reply::Gave(
@@ -2074,7 +2074,7 @@ impl<'a> Script<'a> {
 
     /// Begins a stream: the fact that gives it, with its arguments.
     pub(crate) fn open(&mut self, stream: u32, fact: &str, args: &[Value]) -> Fallible<()> {
-        if self.apart && self.host.of_run(fact) {
+        if self.apart && tools::of_run(self.host, fact) {
             return Err(of_run(fact));
         }
         // In a run that is worked out, a stream that is assumed gives the elements
@@ -2348,8 +2348,8 @@ impl<'a> Script<'a> {
                 }
             }
             // An action of a pack that comes from a program: the program does it.
-            other if self.host.from_program(other).is_some() => {
-                let pack = self.host.from_program(other).map_or("", Pack::name);
+            other if tools::from_program(self.host, other).is_some() => {
+                let pack = tools::from_program(self.host, other).map_or("", Pack::name);
                 let of = self.programs.iter().position(|of| of.pack() == pack);
                 let Some(of) = of else {
                     return Did::Gave(Reply::Failed(Failure::new(
@@ -2373,7 +2373,7 @@ impl<'a> Script<'a> {
             }
             // An action of the source of a host of rules: the loop above asks the
             // source for it, and the run waits for what the source says.
-            other if self.hosted && self.host.of_source(other) => {
+            other if self.hosted && tools::of_source(self.host, other) => {
                 self.outside.push((id, other.to_owned(), args.clone()));
                 Did::Waits
             }
@@ -3593,7 +3593,7 @@ impl Facts for Script<'_> {
 impl Script<'_> {
     /// Gives a fact as it is now.
     fn read_fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
-        if self.apart && self.host.of_run(name) {
+        if self.apart && tools::of_run(self.host, name) {
             return Err(of_run(name));
         }
         // What a run that is worked out assumes for a fact holds for any arguments.

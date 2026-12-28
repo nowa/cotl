@@ -26,6 +26,7 @@ mod kinds;
 mod layout;
 mod marks;
 mod names;
+mod near;
 mod opens;
 mod ops;
 mod pack;
@@ -56,30 +57,31 @@ use failure::Work;
 
 pub use about::{About, By, Step, Why};
 pub use apart::{Sent, SentFailure, UseApart};
+pub use as_json::TimeFields;
 pub use changes::{ChangedFails, ChangedUse, Changes, OtherSources, Since, changes};
 pub use describe::Entry;
 pub use effects::{Effect, Piece};
 pub use examples::{Call, Condition, READS, Tried};
-pub use failure::{Failure, FailureCode, Fallible, NOT_ASKED, StopWord};
-pub use finding::{Code, Finding, Fixed, Level};
+pub use failure::{Failure, FailureCode, Fallible, StopWord};
+pub use finding::{Code, Finding, Level};
+pub use fits::{Misfit, Taker};
 pub use functions::KindSet;
 pub use head::{ActionHead, HeadParam, ParamType};
-pub use host::{HeadRule, Host, UnfitHead};
+pub use host::{Host, UnfitHead};
 pub use layout::{LayoutError, laid_out};
+pub use near::Nearest;
 pub use opens::{OpenElement, Outside};
-pub use pack::{
-    Action, Answer, Combine, DataError, Event, Fact, Kinds, Limits, NotHeld, Pack, Place, Schema,
-};
-pub use public::{PublicKind, PublicName, PublicParam};
+pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema};
 pub use reference::Facts;
 pub use reference::steps::Waiting;
-pub use rules::{MODE_WITHOUT_NUMBER, Mode, RuleHead, Watched, answer_of};
+pub use rules::{Mode, RuleHead, Watched, answer_of};
 pub use run::{Counted, Needs, Reply, Run};
 pub use said::{Part, Said, SaidPlace, said};
 pub use shape::Shape;
 pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, SourcePlace};
 pub use span::{Origin, Position};
 pub use time::{Ahead, Zone};
+pub use token::is_word;
 pub use uses::{Files, UseError, Used};
 pub use value::{Duration, Kind, List, Num, Record, RecordIter, Text, Time, Truth, Value};
 
@@ -226,6 +228,20 @@ pub fn read_value(written: &str) -> Result<Value, ValueError> {
     computed.value.map_err(ValueError::Failed)
 }
 
+/// Reads a value that is written whole, and computes nothing: a text, a number, a
+/// duration, `true`, `false` or `none`, or a list or a record of such values. `None`
+/// where the text is no value, and where it is one that is computed, as the use of a
+/// function is.
+///
+/// It takes time in proportion to the text. [`read_value`] takes what computing the value
+/// takes, which the length of the text does not bound.
+pub fn read_literal(written: &str) -> Option<Value> {
+    let loaded = value_alone(written).ok()?;
+    let form = loaded.files().last()?;
+    let (_, of) = form.lets.first()?;
+    effects::written(form, of.value)
+}
+
 /// Why [`read_value`] gave no value.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -308,6 +324,24 @@ pub fn load(
     files: &mut dyn Files,
 ) -> Result<Loaded, Vec<Finding>> {
     loaded(name, source, uses::Reader::new(host, Some(files)), host)
+}
+
+/// Reads a file as [`load`] does, and takes the work for its nearest names from `nearest`.
+/// A host that reads many files of somebody else has one [`Nearest`] for all of them: with
+/// a bound for each file alone, many small files with wrong names are much work together.
+///
+/// # Errors
+///
+/// The findings of a file with an error.
+pub fn load_with(
+    name: &str,
+    source: &str,
+    host: &Host,
+    files: &mut dyn Files,
+    nearest: &mut Nearest,
+) -> Result<Loaded, Vec<Finding>> {
+    let reader = uses::Reader::new(host, Some(files)).within(nearest.left());
+    loaded(name, source, reader, host)
 }
 
 fn loaded(
@@ -415,7 +449,7 @@ impl Loaded {
     /// the comment above it and the kinds of value that it may give. `source` is the text
     /// that was loaded. It is read again and nothing is computed: a tool that shows a
     /// file asks for it, and a host that runs one has [`Loaded::heads`].
-    pub fn public(&self, source: &str, host: &Host) -> Vec<PublicName> {
+    pub(crate) fn public(&self, source: &str, host: &Host) -> Vec<public::PublicName> {
         public::of(self.files(), source, host)
     }
 
@@ -531,7 +565,7 @@ impl Loaded {
     /// record: its arguments, the facts, and what each action gives, under their
     /// names. `None` where no action stands on that line. `source` is the text that
     /// was loaded: the condition of a rule is shown as it is written there.
-    pub fn try_action(
+    pub(crate) fn try_action(
         &self,
         line: u32,
         given: &Record,
@@ -545,7 +579,7 @@ impl Loaded {
     /// Works out the action of the file that has a name, as [`Loaded::try_action`] works
     /// out the one on a line. An action of the file alone, whose name begins with `_`,
     /// is one as well.
-    pub fn try_named(
+    pub(crate) fn try_named(
         &self,
         name: &str,
         given: &Record,
@@ -557,7 +591,7 @@ impl Loaded {
 
     /// The names of all actions of the file, in the order of the text, with those of the
     /// file alone, which [`Loaded::actions`] does not have.
-    pub fn own_actions(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn own_actions(&self) -> impl Iterator<Item = &str> {
         let actions = self.main().actions.iter();
         actions.filter_map(form::Action::own_name)
     }
@@ -565,7 +599,7 @@ impl Loaded {
     /// Why the `event_name` in what a trial is given names no event of the rule on that
     /// line, in a sentence, or nothing where it is not given or the rule names it. A
     /// tool asks before [`Loaded::try_action`], and tells it as a wrong use.
-    pub fn no_event_on(&self, line: u32, given: &Record) -> Option<String> {
+    pub(crate) fn no_event_on(&self, line: u32, given: &Record) -> Option<String> {
         examples::no_event_on(self, line, given)
     }
 
@@ -573,7 +607,7 @@ impl Loaded {
     /// `event_name` in what it is given names, and the first of the rule where none is
     /// given. A tool that is told the event as JSON has the times of its fields by it
     /// ([`Event::with_times`]).
-    pub fn event_on(&self, line: u32, given: &Record) -> Option<&str> {
+    pub(crate) fn event_on(&self, line: u32, given: &Record) -> Option<&str> {
         examples::event_on(self, line, given)
     }
 

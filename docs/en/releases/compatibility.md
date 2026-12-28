@@ -29,13 +29,25 @@ For a script that `cotl run` starts, three more rules hold:
 **From version 0.1.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. Its manifest says `cotl-core = "0.1"`. A version of `0.1.0-alpha` promises none of this: ask for it exactly.
 
 - **A public name stays.** While versions begin with `0.1`, a function, a type, a field or a trait is added, and none is taken away or changed. What has to change waits for 0.2.0, and [Releases](_index.md) then says what to write in its place.
-- **What may grow says so.** The structs that a host reads, such as `Finding`, `Failure` and `Effect`, and the enums that may gain a case, such as `FailureCode`, are marked `#[non_exhaustive]`. A `match` on such an enum has an arm for the rest. The requests of a run may gain fields, so match them with `..`, as in `Needs::Call { id, action, args, .. }`.
+- **What may grow says so.** The structs that a host reads, such as `Finding`, `Failure` and `Effect`, and the enums that may gain a case, such as `FailureCode`, are marked `#[non_exhaustive]`. A `match` on such an enum has an arm for the rest. So are `Level`, `By` and `Step`, which say how much a finding weighs, who gave a failure, and the way to the value that an error is about. The requests of a run may gain fields, so match them with `..`, as in `Needs::Call { id, action, args, .. }`.
 - **What a host has to handle does not grow.** `Needs`, `Reply`, `Waiting`, `Value` and `Kind` gain no case: a run that asked for something that its host does not know would wait for ever. The compiler names each place that has to change with 0.2.0.
-- **Threads.** `Host`, `Pack`, `Place` and `Finding` go to other threads and are read in several. A file that is loaded, its runs, its rules and their values stay in the thread that made them. A flag that ends a run, `StopWord`, is set from any thread.
+- **Threads.** `Host`, `Pack`, `Place` and `Finding` go to other threads and are read in several, with every name and every place in a file that the interface gives. A file that is loaded, its runs, its rules and their values stay in the thread that made them. So does what holds such a value: a `Failure`, a use in a list of effects, and the `State` of a file of rules, whose `bytes()` go anywhere. A flag that ends a run, `StopWord`, is set from any thread.
 
 A new version of the three crates may need a newer Rust, which the `rust-version` of its manifest names.
 
 The repository holds this with programs. A host that is written for 0.1.0 and is never changed is built and run with each version ([`compat`](https://github.com/nowa/cotl/tree/main/compat)), and each public name stands in a list, so that a pull request shows what it adds.
+
+## The formats
+
+A program in any language may write and read these. From version 0.1.0 on, this holds while versions begin with `0.1`:
+
+| Format | Its number | What stays |
+|---|---|---|
+| A pack and a place, in JSON | None. The `version` in a pack is the number of that pack | A field keeps its meaning, and a new field may be left out |
+| [The protocol](../reference/serve.md#the-protocol) of `cotl serve` with a source, and of `cotl run` with [the program of a pack](../reference/run.md#packs-from-a-program) | 0, in `hello` | The number stays. A line may gain a field, and a reader ignores one that it does not know |
+| [The folder of `--state`](../reference/serve.md#state) | 1, in its file `cotl-state` | A version reads what any version before it wrote. One that finds a later number ends, and says so |
+| [A recording](../reference/run.md#a-recording-and-its-replay) of `cotl run` | 1, in its first line | A version replays what any version before it wrote. With another version of the tool, the script is held to the recording as one that was changed |
+| The lines of `--json` | None | A field and a `code` keep their meaning. A line may gain a field, and an output may gain lines of another `kind`: a program passes over what it does not know |
 
 ## What may change in version 0
 

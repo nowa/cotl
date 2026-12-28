@@ -10,7 +10,7 @@
 #[non_exhaustive]
 pub struct Origin {
     /// The name under which the file was loaded.
-    pub file: std::rc::Rc<str>,
+    pub file: std::sync::Arc<str>,
     /// The line on which the step begins.
     pub line: u32,
 }

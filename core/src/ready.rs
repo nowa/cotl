@@ -22,10 +22,9 @@ use std::fmt::Write as _;
 
 #[doc(hidden)]
 pub use crate::json::Json;
-use crate::pack::{
-    Action, Answer, Combine, Effects, Event, Fact, Kinds, Limits, Pack, Place, Range, Schema,
-    Written,
-};
+#[doc(hidden)]
+pub use crate::pack::{Action, Answer, Combine, Fact};
+use crate::pack::{Effects, Event, Kinds, Limits, Pack, Place, Range, Schema, Written};
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
 /// file `ready.rs` of the folder that cargo gives a build script the functions
@@ -191,8 +190,8 @@ fn answer_code(of: &Answer) -> String {
 
 fn event_code(of: &Event) -> String {
     let combine = match &of.combine {
-        Combine::First => "cotl_core::Combine::First".to_owned(),
-        Combine::Order(order) => format!("cotl_core::Combine::Order({})", texts_code(order)),
+        Combine::First => "cotl_core::ready::Combine::First".to_owned(),
+        Combine::Order(order) => format!("cotl_core::ready::Combine::Order({})", texts_code(order)),
     };
     format!(
         "{HERE}::event({}, {}, {}, {}, {}, {}, {})",

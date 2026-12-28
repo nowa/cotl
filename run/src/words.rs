@@ -74,7 +74,7 @@ fn duration(word: &str) -> Option<Value> {
         && number
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.');
-    is_plain.then(|| cotl_core::tools::written_value(word))?
+    is_plain.then(|| cotl_core::read_literal(word))?
 }
 
 /// The value that a word is for a parameter, or why it is none (rule 6).

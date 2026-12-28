@@ -1053,7 +1053,7 @@ mod tests {
         use crate::rules::NoFiles;
         use cotl_core::{Duration, Time};
         let host = crate::host_of_rules(None, None, false).expect("the host");
-        let zone = std::rc::Rc::new(crate::script::Shows::System);
+        let zone = crate::script::Shows::System;
         let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(None));
         let setup = cotl_rules::Setup::new(host, zone, files, states);
         let file = cotl_rules::Source {

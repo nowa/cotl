@@ -830,7 +830,7 @@ impl Run {
     /// again ends it so where [`Run::stopped_at`] said that it was. Each of the numbers
     /// ends it once, and they take the place of those that were said before. Where the
     /// run finds that word itself, it stands for the first of the numbers that are left.
-    pub fn end_at_units(&mut self, units: Vec<u64>) {
+    pub(crate) fn end_at_units(&mut self, units: Vec<u64>) {
         if units.is_empty() && self.going.counts.ends_at.is_empty() {
             return;
         }
@@ -840,7 +840,7 @@ impl Run {
 
     /// The units that the run had counted each time that it found the word of its host
     /// set while it computed.
-    pub fn stopped_at(&self) -> &[u64] {
+    pub(crate) fn stopped_at(&self) -> &[u64] {
         &self.going.counts.stopped_at
     }
 

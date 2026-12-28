@@ -31,11 +31,10 @@ use args::{Failed, Word, Words};
 use since::Unread;
 use texts::{OfHost, Role, Texts};
 
-use cotl_core::tools::{FUNCTIONS, Function, nearest_line};
+use cotl_core::tools::{self, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, Failure, Finding, Host, LANGUAGE, LayoutError, Limits, Listed,
-    ListedUse, Loaded, Pack, Place, PublicKind, PublicName, Record, SaidPlace, Source, SourcePlace,
-    Value,
+    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, Value,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -1507,7 +1506,7 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         // With --fix, the fixes of the errors are put in and the text is read again,
         // until a reading has no error with a fix; the file is written once, after.
         let (found, put_in) = if fix {
-            let fixed = Finding::fixed_through(&source, read);
+            let fixed = tools::fixed_through(&source, read);
             source = fixed.text;
             (fixed.found, fixed.put_in)
         } else {
@@ -1519,7 +1518,7 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         fixed += put_in.len();
         for finding in &put_in {
             let line = if json {
-                finding.to_json_fixed(file)
+                tools::to_json_fixed(finding, file)
             } else {
                 shown_fixed(file, finding)
             };
@@ -1633,7 +1632,7 @@ fn use_as_json(listed: &ListedUse, host: &Host, texts: &Texts) -> String {
         line.push_str(&format!(", \"{name}\": {}", as_json(value)));
     };
     // How often it is made stands behind what it comes from.
-    let of = effect.as_value();
+    let of = tools::effect_as_value(effect);
     let is_behind = |name: &str| matches!(name, "deferred" | "times");
     let (behind, before): (Vec<_>, Vec<_>) =
         of.iter().partition(|(name, _)| is_behind(name.as_str()));
@@ -1644,7 +1643,7 @@ fn use_as_json(listed: &ListedUse, host: &Host, texts: &Texts) -> String {
         field("sources", &sources);
     }
     if !listed.by.is_empty() {
-        field("by", &Source::all_as_value(&listed.by, column));
+        field("by", &tools::sources_as_value(&listed.by, column));
     }
     for (name, value) in behind {
         field(name.as_str(), value);
@@ -1721,7 +1720,7 @@ struct ListOfFile {
 impl ListOfFile {
     /// Adds a line, where the list is no longer than a list may be with it.
     fn line(&mut self, line: &str) -> Option<()> {
-        let fits = self.lines.len() + line.len() < cotl_core::tools::LIST_WRITTEN;
+        let fits = self.lines.len() + line.len() < tools::LIST_WRITTEN;
         fits.then(|| {
             self.lines.push_str(line);
             self.lines.push('\n');
@@ -1746,7 +1745,7 @@ impl ListOfFile {
             self.line(&use_as_json(listed, host, texts))?;
         }
         if !action.uses.is_empty() && !action.fails.is_empty() {
-            let from = Source::all_as_value(&action.fails, &|place| texts.column(place));
+            let from = tools::sources_as_value(&action.fails, &|place| texts.column(place));
             let line = i64::from(action.line);
             self.line(&fails_line(file, line, &action.within, &from))?;
         }
@@ -2030,27 +2029,27 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     };
     let tried = match &which {
         Which::Line(line) => {
-            if let Some(message) = loaded.no_event_on(*line, &given) {
+            if let Some(message) = tools::no_event_on(&loaded, *line, &given) {
                 return Err(words.wrong(message));
             }
             // JSON has no times: a text is one where the pack says so of the field.
             if as_json_given {
-                let of = loaded.event_on(*line, &given);
+                let of = tools::event_on(&loaded, *line, &given);
                 let of = of.and_then(|name| host.event_named(name));
                 if let (Some(of), Some(Value::Record(event))) = (of, given.get_str("event")) {
                     let event = of.with_times(event.clone());
                     given.set("event".into(), Value::Record(event));
                 }
             }
-            let tried = loaded.try_action(*line, &given, &source, &host, &Ahead(0));
+            let tried = tools::try_action(&loaded, *line, &given, &source, &host, &Ahead(0));
             tried.ok_or_else(|| {
                 format!("cotl try: no rule and no action stands on line {line} of {file}")
             })
         }
         Which::Action(name) => {
-            let tried = loaded.try_named(name, &given, &host, &Ahead(0));
+            let tried = tools::try_named(&loaded, name, &given, &host, &Ahead(0));
             tried.ok_or_else(|| {
-                let near = nearest_line(&cotl_core::tools::nearest(name, loaded.own_actions()));
+                let near = nearest_line(&Nearest::new().to(name, tools::own_actions(&loaded)));
                 format!("cotl try: no action of {file} is named `{name}`{near}")
             })
         }
@@ -2140,7 +2139,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             )
         } else {
             let mut written = format!("keeps {name} = ");
-            if !cotl_core::tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+            if !tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
                 return Err(too_long().into());
             }
             written
@@ -2154,7 +2153,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         }
         Ok(value) => {
             let mut written = "gives ".to_owned();
-            if !cotl_core::tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+            if !tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
                 return Err(too_long().into());
             }
             (written, 0)
@@ -2186,7 +2185,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         for (name, time) in [("held", tried.held), ("every", tried.every)] {
             if let Some(time) = time {
                 let mut written = String::new();
-                cotl_core::tools::ops::write(&Value::Duration(time), &mut written);
+                tools::ops::write(&Value::Duration(time), &mut written);
                 let _ = write!(waits, ", \"{name}\": {}", text(&written));
             }
         }
@@ -2229,7 +2228,7 @@ fn condition_said(
     let mut lines = vec![format!("when {}", condition.said)];
     for (name, value) in &condition.read {
         let mut written = format!("read {name} = ");
-        if !cotl_core::tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
+        if !tools::ops::write_most(value, &mut written, cotl_run::WRITTEN) {
             return Err(too_long());
         }
         lines.push(written);
@@ -2350,10 +2349,10 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
     let (version, functions): (bool, Vec<&Function>) = match named.as_slice() {
         [] => (true, FUNCTIONS.iter().collect()),
         ["function"] => (false, FUNCTIONS.iter().collect()),
-        ["function", name] => match cotl_core::tools::function_named(name) {
+        ["function", name] => match tools::function_named(name) {
             Some(function) => (false, vec![function]),
             None => {
-                let near = nearest_line(&cotl_core::tools::functions_near(name));
+                let near = nearest_line(&tools::functions_near(name));
                 return Err(Failed::Other(format!(
                     "cotl: no function is named `{name}`{near}"
                 )));
@@ -2389,7 +2388,7 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
     // A word that was meant as one of the five is no file, as a rule.
     let sources = sources_of(files).map_err(|failed| match failed {
         Failed::Other(message) if !Path::new(files[0]).exists() => {
-            let near = cotl_core::tools::nearest(files[0], DESCRIBED.into_iter());
+            let near = Nearest::new().to(files[0], DESCRIBED);
             let near = nearest_line(near.get(..1).unwrap_or_default());
             Failed::Other(format!("{message}{near}"))
         }
@@ -2409,7 +2408,7 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
                 continue;
             }
         };
-        let names = loaded.public(source, &host);
+        let names = tools::public(&loaded, source, &host);
         if names.is_empty() && !json {
             out.line(&format!(
                 "{file}: no action, no function and no `let` that another file may use"
@@ -2499,7 +2498,7 @@ fn entries(host: &Host, kind: Entry, name: Option<&str>, json: bool) -> Result<E
         && host.told(kind, name).is_none()
     {
         let of_kind = host.names().into_iter().filter(|(of, _)| *of == kind);
-        let near = cotl_core::tools::nearest(name, of_kind.map(|(_, name)| name));
+        let near = Nearest::new().to(name, of_kind.map(|(_, name)| name));
         // It may be there as something else.
         let others = [Entry::Fact, Entry::Action, Entry::Event];
         let other = others.iter().find(|of| host.told(**of, name).is_some());
@@ -2508,7 +2507,7 @@ fn entries(host: &Host, kind: Entry, name: Option<&str>, json: bool) -> Result<E
                 "\n    it is there: `cotl describe {} {name}`",
                 other.as_str()
             )
-        } else if cotl_core::tools::function_named(name).is_some() {
+        } else if tools::function_named(name).is_some() {
             format!("\n    it is a function: `cotl describe function {name}`")
         } else {
             nearest_line(&near)
@@ -2519,7 +2518,7 @@ fn entries(host: &Host, kind: Entry, name: Option<&str>, json: bool) -> Result<E
         )));
     }
     if json {
-        let mut lines = host.told_json(kind, name);
+        let mut lines = tools::told_json(host, kind, name);
         let count = lines.len();
         lines.push(format!("{{\"kind\": \"summary\", \"{what}s\": {count}}}"));
         return printed(lines);

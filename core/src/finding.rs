@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 
 /// How much a finding weighs: a file with an error is not loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Level {
     /// The file is not loaded.
     Error,
@@ -357,7 +358,7 @@ impl Finding {
 
     /// The line of a finding whose fix a tool put in: as the finding is written,
     /// with `fixed` where its level stands, as `3:7: fixed raw_escape: …`.
-    pub fn fixed_line(&self) -> String {
+    pub(crate) fn fixed_line(&self) -> String {
         let mut line = String::new();
         let _ = self.line(&mut line, "fixed");
         line
@@ -370,7 +371,7 @@ impl Finding {
 
     /// The line of JSON of a finding whose fix a tool put in: the object of
     /// [`Finding::to_json`], with `fixed` as `true` after its other fields.
-    pub fn to_json_fixed(&self, file: &str) -> String {
+    pub(crate) fn to_json_fixed(&self, file: &str) -> String {
         self.json(file, true)
     }
 
@@ -429,7 +430,7 @@ impl Finding {
     /// whose part begins before the end of a part that was already changed, or where
     /// another began: its fix was worked out for a text that is no longer there, and it
     /// is found again in the text that is given, where it still holds.
-    pub fn fixed_all<'f>(source: &str, findings: &[&'f Self]) -> (String, Vec<&'f Self>) {
+    pub(crate) fn fixed_all<'f>(source: &str, findings: &[&'f Self]) -> (String, Vec<&'f Self>) {
         let mut ordered: Vec<&'f Self> = findings
             .iter()
             .copied()
@@ -460,7 +461,7 @@ impl Finding {
     /// fixes in. A fix may show what stood behind an error, so one reading is not
     /// enough; and a fix that brought its own finding back would otherwise go on
     /// without end.
-    pub const FIX_ROUNDS: usize = 8;
+    pub(crate) const FIX_ROUNDS: usize = 8;
 
     /// The text with the fixes of its errors put in, through as many readings as
     /// that takes: the fixes of the errors that a reading finds are put in
@@ -470,7 +471,10 @@ impl Finding {
     /// file of that place may have: the caller knows the place. The fix of a warning is
     /// not put in, and none of a reading is where the text would then be longer than
     /// its place takes: it would not be read.
-    pub fn fixed_through(source: &str, mut read: impl FnMut(&str) -> (Vec<Self>, u64)) -> Fixed {
+    pub(crate) fn fixed_through(
+        source: &str,
+        mut read: impl FnMut(&str) -> (Vec<Self>, u64),
+    ) -> Fixed {
         let mut text = source.to_owned();
         let (mut found, _) = read(&text);
         let mut put_in = Vec::new();
@@ -496,7 +500,7 @@ impl Finding {
     }
 }
 
-/// A text with the fixes of its errors put in ([`Finding::fixed_through`]).
+/// A text with the fixes of its errors put in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Fixed {

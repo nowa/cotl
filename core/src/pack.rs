@@ -9,6 +9,8 @@ use crate::value::Value;
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::about::Spot;
+use crate::fits::{Misfit, Taker};
 use crate::json::Json;
 use crate::parse::NEVER;
 use crate::token::is_word;
@@ -485,13 +487,17 @@ impl Schema {
     /// Why a value does not fit it, in a sentence, or nothing where it fits as far as
     /// the language reads schemas: the judgment that a use in a file is held to, for
     /// a host that takes the arguments of an action from elsewhere, as from a command
-    /// line. `what` names what takes the value, as "`to`".
-    pub fn refuses(&self, value: &Value, what: &str) -> Option<String> {
-        let at = crate::about::Spot::Said {
-            words: what,
-            name: what,
-        };
-        crate::fits::refuses(self, value, &at).map(|misfit| misfit.message)
+    /// line. The sentence names what takes the value by `taker`.
+    pub fn refuses(&self, value: &Value, taker: Taker<'_>) -> Option<Misfit> {
+        let judged = |at: &Spot<'_>| crate::fits::refuses(self, value, at);
+        match taker {
+            Taker::Named(name) => judged(&Spot::Named(name)),
+            Taker::Parameter { name, of } => judged(&Spot::Of(name, &Spot::Named(of))),
+            Taker::Fact(name) => judged(&Spot::Said {
+                words: &format!("the fact `{name}`"),
+                name,
+            }),
+        }
     }
 
     /// The value of a fact of this type that has no value now: the empty value of the
@@ -989,7 +995,7 @@ impl Place {
     /// actions of that pack are mounted, and none of its facts. A host of rules
     /// takes the pack of what gives it events so (RFC 0019, "The place").
     #[must_use]
-    pub fn with_source(mut self, pack: &Pack) -> Self {
+    pub(crate) fn with_source(mut self, pack: &Pack) -> Self {
         self.packs.push(pack.name.clone());
         if let Some(only) = &mut self.only {
             only.extend(pack.events.iter().map(|event| event.name.clone()));
@@ -1007,7 +1013,7 @@ impl Place {
     /// use of one has the effect `starts` before the words that the pack gives (RFC
     /// 0018, "Packs from a program").
     #[must_use]
-    pub fn with_program(mut self, pack: &Pack) -> Self {
+    pub(crate) fn with_program(mut self, pack: &Pack) -> Self {
         // A place that lists the pack itself mounts it once.
         if !self.packs.contains(&pack.name) {
             self.packs.push(pack.name.clone());

@@ -12,10 +12,10 @@ mod storm;
 use std::collections::HashMap;
 
 use cotl_core::tools::Work;
-use cotl_core::tools::{NEAR_WORK, function_named, load_within};
+use cotl_core::tools::function_named;
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Needs, Pack,
-    Place, Record, Reply, Run, UseError, Used, Value, action_heads, load,
+    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
+    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, action_heads, load, load_with,
 };
 
 /// A pack as a host with a desk would have it, for these tests and for the files
@@ -3657,40 +3657,61 @@ action last() {
     assert_eq!(over[0].message, "the file is over the limit of 16 bytes");
 }
 
+/// How often a name still finds the one that is nearest to it, which ends the work: about
+/// how much of it is left, to the work of one question.
+fn left(nearest: &mut Nearest) -> usize {
+    let names: Vec<String> = (0..200).map(|at| format!("name_{at:04}")).collect();
+    let mut asked = 0;
+    while !nearest
+        .to("nmae_0001", names.iter().map(String::as_str))
+        .is_empty()
+    {
+        asked += 1;
+    }
+    asked
+}
+
 #[test]
 fn the_work_for_nearest_names_is_one_for_the_files_that_share_it() {
-    let source = "action a() {\n  sai \"x\"\n}\n";
+    // So many names, and so many that are nothing, that they take more than one question
+    // of `left`.
+    let names: String = (0..200)
+        .map(|at| format!("fn word_{at:03}(x) = x\n"))
+        .collect();
+    let wrong = "  sai wrod_001(1)\n".repeat(20);
+    let source = &format!("{names}action a() {{\n{wrong}}}\n");
     let host = place("");
     // A text that is read alone has the work of its own.
     let alone = load("a.cotl", source, &host, &mut NoFiles).expect_err("no such action");
     assert_eq!(alone[0].nearest, ["say"]);
     // A host that reads many files gives them one amount: each takes from it
     // what it spent.
-    let mut near = NEAR_WORK;
-    let first = load_within("a.cotl", source, &host, &mut NoFiles, &mut near);
+    let whole = left(&mut Nearest::new());
+    let mut near = Nearest::new();
+    let first = load_with("a.cotl", source, &host, &mut NoFiles, &mut near);
     assert_eq!(first.expect_err("no such action")[0].nearest, ["say"]);
-    assert!(near < NEAR_WORK);
+    assert!(left(&mut near) < whole);
     // Where nothing is left the finding has no nearest names, and is told.
-    let mut near = 0;
-    let second = load_within("a.cotl", source, &host, &mut NoFiles, &mut near);
+    let second = load_with("a.cotl", source, &host, &mut NoFiles, &mut near);
     let second = second.expect_err("no such action");
     assert_eq!(second[0].code.as_str(), "no_action");
     assert_eq!(second[0].nearest, [] as [&str; 0]);
-    assert_eq!(near, 0);
+    assert_eq!(left(&mut near), 0);
     // A text in which every name is one spends nothing, and neither does a file
     // that it takes in.
     let files: &[(&str, &str)] = &[("lib.cotl", "action hello() {\n  say \"x\"\n}\n")];
     let fine = "use \"lib.cotl\" as lib\n\naction a() {\n  lib.hello\n}\n";
-    let mut near = NEAR_WORK;
-    load_within("a.cotl", fine, &host, &mut Folder(files), &mut near)
+    let mut near = Nearest::new();
+    load_with("a.cotl", fine, &host, &mut Folder(files), &mut near)
         .unwrap_or_else(|findings| panic!("{findings:#?}"));
-    assert_eq!(near, NEAR_WORK);
+    assert_eq!(left(&mut near), whole);
     // The work that a file which is taken in spends is of the same amount.
-    let files: &[(&str, &str)] = &[("lib.cotl", "action hello() {\n  sai \"x\"\n}\n")];
-    let mut near = NEAR_WORK;
-    let third = load_within("a.cotl", fine, &host, &mut Folder(files), &mut near);
+    let hello = format!("{names}action hello() {{\n{wrong}}}\n");
+    let files: &[(&str, &str)] = &[("lib.cotl", &hello)];
+    let mut near = Nearest::new();
+    let third = load_with("a.cotl", fine, &host, &mut Folder(files), &mut near);
     assert!(third.is_err());
-    assert!(near < NEAR_WORK);
+    assert!(left(&mut near) < whole);
 }
 
 #[test]
@@ -3811,14 +3832,7 @@ fn what_stands_in_the_else_of_a_step_is_gone_through_whatever_its_action_is() {
 
 #[test]
 fn a_value_that_is_written_whole_is_read_and_not_computed() {
-    use cotl_core::tools::written_value;
-    let read = |text: &str| {
-        written_value(text).map(|value| {
-            let mut written = String::new();
-            cotl_core::tools::ops::write(&value, &mut written);
-            written
-        })
-    };
+    let read = |text: &str| cotl_core::read_literal(text).map(|value| value.written());
     for (text, value) in [
         ("\"a\"", "\"a\""),
         ("1", "1"),

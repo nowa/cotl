@@ -13,11 +13,31 @@ use crate::pack::{Kinds, Limits, Schema};
 use crate::time;
 use crate::value::{Duration, Record, Value};
 
-/// Why a value does not fit: the parts of the error, and the sentence that is made of them.
-#[derive(Debug)]
-pub(crate) struct Misfit {
-    pub(crate) about: About,
-    pub(crate) message: String,
+/// What takes a value, as the sentence of a [`Misfit`] names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Taker<'a> {
+    /// Something with this name alone: `` `size` ``.
+    Named(&'a str),
+    /// A parameter of an action, or a field of an event: `` `to` of `log.add` ``.
+    Parameter {
+        /// Its own name.
+        name: &'a str,
+        /// The name of the action or of the event.
+        of: &'a str,
+    },
+    /// A fact: `` the fact `os` ``.
+    Fact(&'a str),
+}
+
+/// Why a value does not fit what takes it, as [`Schema::refuses`] gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Misfit {
+    /// The sentence, as the checker and a run say it.
+    pub message: String,
+    /// What the sentence is made of, for a host that has a sentence of its own.
+    pub about: About,
 }
 
 impl Misfit {

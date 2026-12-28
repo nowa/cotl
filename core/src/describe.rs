@@ -65,7 +65,7 @@ impl Host {
 
     /// The entries of one kind that the place mounts, or the one of a name, as
     /// [`Host::described_json`] writes them.
-    pub fn told_json(&self, entry: Entry, name: Option<&str>) -> Vec<String> {
+    pub(crate) fn told_json(&self, entry: Entry, name: Option<&str>) -> Vec<String> {
         let name = match name {
             Some(name) => match self.written_as(entry, name) {
                 Some(name) => Some(name),
@@ -643,6 +643,7 @@ fn event_told(event: &Event) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::fits::Taker;
     use crate::pack::Place;
 
     use super::*;
@@ -749,18 +750,31 @@ mod tests {
         assert_eq!(params.kinds(), Kinds::OBJECT);
         let to = params.property("to").unwrap();
         assert_eq!(to.kinds(), Kinds::STRING);
-        assert_eq!(to.refuses(&Value::text("log"), "`to`"), None);
+        assert_eq!(to.refuses(&Value::text("log"), Taker::Named("to")), None);
+        // The sentence and its parts are those of a use in a file.
+        let taker = Taker::Parameter {
+            name: "to",
+            of: "log.add",
+        };
+        let misfit = to.refuses(&Value::text("paper"), taker).unwrap();
         assert_eq!(
-            to.refuses(&Value::text("paper"), "`to`").as_deref(),
-            Some("`to` is one of the values that its schema names, and this is none of them")
+            misfit.message,
+            "`to` of `log.add` is one of the values that its schema names, and this is none of them"
+        );
+        let about = &misfit.about;
+        assert_eq!(about.why(), Some(crate::Why::OneOf));
+        assert_eq!(
+            (about.name(), about.within()),
+            (Some("to"), Some("log.add"))
         );
         assert_eq!(
             params
                 .property("tags")
                 .unwrap()
-                .refuses(&Value::list(vec![Value::Int(1)]), "`tags`")
-                .as_deref(),
-            Some("an element of `tags` takes a text, and this is an int")
+                .refuses(&Value::list(vec![Value::Int(1)]), Taker::Named("tags"))
+                .unwrap()
+                .message,
+            "an element of `tags` takes a text, and this is an int"
         );
         assert!(params.property("nothing").is_none());
         assert!(host.params("log.nothing").is_none() && host.params("branch").is_none());
@@ -771,11 +785,11 @@ mod tests {
         // A host tells a name of its own that was not found as the reader does.
         let names = || host.names().into_iter().map(|(_, name)| name);
         assert_eq!(
-            crate::tools::nearest("log.ad", names()),
+            crate::host::nearest("log.ad", names()),
             ["log.add", "log.end"]
         );
-        assert_eq!(crate::tools::nearest("add", names()), ["log.add"]);
-        assert!(crate::tools::nearest("something", names()).is_empty());
+        assert_eq!(crate::host::nearest("add", names()), ["log.add"]);
+        assert!(crate::host::nearest("something", names()).is_empty());
     }
 
     #[test]

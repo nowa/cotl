@@ -103,7 +103,7 @@ impl Shape {
     /// The same as a value, so that a program need not read what [`Shape::write`]
     /// writes: a record with one field, whose name says which of them it is.
     #[must_use]
-    pub fn as_value(&self) -> Value {
+    pub(crate) fn as_value(&self) -> Value {
         let all = |of: &[Self]| Value::list(of.iter().map(Self::as_value).collect());
         let (name, value) = match self {
             Self::Written(value) => ("written", value.clone()),

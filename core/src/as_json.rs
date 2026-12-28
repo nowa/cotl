@@ -1,6 +1,6 @@
-//! What a host reads and writes as JSON (RFC 0017, "The Rust interface"): a value from a
-//! text and as one, a moment from a text and as one, and the times that a value of JSON
-//! has lost.
+//! What a host reads and writes as text (the page Compatibility, "The Rust interface"): a
+//! value from JSON and as JSON, as a file writes it and as `f"{x}"` shows it, a moment from
+//! a text, as one and by its fields, and the times that a value of JSON has lost.
 //!
 //! JSON has no times: a time is written as its text of RFC 3339. The schema of a pack says
 //! with the `format` `date-time` where a text is one, so a host that is told an event or
@@ -10,6 +10,7 @@
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{read_json, write_json};
 use crate::host::{Host, Mounted};
+use crate::ops;
 use crate::pack::{Event, Limits, Pack, Schema};
 use crate::time::{self, Zone};
 use crate::value::{Record, Time, Value};
@@ -41,6 +42,40 @@ impl Value {
         let mut out = String::new();
         write_json(self, None, zone, &mut out, &mut work)?;
         work.text_fits(out.len())?;
+        Ok(out)
+    }
+
+    /// The value as a file writes one, so that the text, read by [`crate::read_value`],
+    /// gives the value again: `none`, a text in double quotes with its escapes, a list in
+    /// square brackets, a record in braces. A time is the use of `time.parse` that gives it.
+    ///
+    /// It is one line, and has no character that a terminal acts on.
+    ///
+    /// A value that a file made may hold one list many times over, and be small in memory
+    /// and longer than any memory as a text. [`Value::written_most`] is for such a one.
+    #[must_use]
+    pub fn written(&self) -> String {
+        let mut out = String::new();
+        ops::write(self, &mut out);
+        out
+    }
+
+    /// The same text, where it is of no more than so many bytes, and nothing where it is
+    /// longer: the writing ends there.
+    pub fn written_most(&self, most: usize) -> Option<String> {
+        let mut out = String::new();
+        ops::write_most(self, &mut out, most).then_some(out)
+    }
+
+    /// The value as `f"{x}"` shows it, with a time in this zone: a text as it is, a number
+    /// in decimal, `true` and `false`, a duration as a file writes one.
+    ///
+    /// # Errors
+    ///
+    /// `none`, a list and a record are not shown so: `not_there` and `wrong_kind`.
+    pub fn shown(&self, zone: &dyn Zone) -> Fallible<String> {
+        let mut out = String::new();
+        ops::show(self, zone, &mut out)?;
         Ok(out)
     }
 }
@@ -91,6 +126,42 @@ impl Time {
         time::write(self, zone, &mut out);
         out
     }
+
+    /// The moment as the clocks and the calendar of this zone show it, as a file has it
+    /// with `event.time.hour`.
+    #[must_use]
+    pub fn fields(self, zone: &dyn Zone) -> TimeFields {
+        let shown = time::shown(self, zone);
+        TimeFields {
+            year: shown.year,
+            month: shown.month,
+            day: shown.day,
+            hour: shown.hour,
+            minute: shown.minute,
+            second: shown.second,
+            weekday: shown.weekday,
+        }
+    }
+}
+
+/// What [`Time::fields`] gives: the fields that a time has in a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TimeFields {
+    /// 0 to 9999.
+    pub year: i64,
+    /// 1 to 12.
+    pub month: i64,
+    /// 1 to 31.
+    pub day: i64,
+    /// 0 to 23.
+    pub hour: i64,
+    /// 0 to 59.
+    pub minute: i64,
+    /// 0 to 59.
+    pub second: i64,
+    /// 1 for Monday, and 7 for Sunday.
+    pub weekday: i64,
 }
 
 impl Schema {

@@ -18,6 +18,7 @@
 
 use crate::tables::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::failure::Work;
 use crate::finding::{Code, Finding, Level};
@@ -35,11 +36,11 @@ use crate::value::{Record, Value};
 #[non_exhaustive]
 pub struct Effect {
     /// The file in which the use stands.
-    pub file: Rc<str>,
+    pub file: Arc<str>,
     /// Its line.
     pub line: u32,
     /// The action of the file whose run reaches the use, or the head of the rule.
-    pub within: Rc<str>,
+    pub within: Arc<str>,
     /// The name that is used: an action or a fact of a pack.
     pub name: String,
     /// What it does, as its pack writes it: `starts`, `writes`, `reads`. `None` where the
@@ -53,9 +54,8 @@ pub struct Effect {
     pub with: Record,
     /// The names of the arguments that are computed.
     pub computed: Vec<String>,
-    /// Of those, the ones of which the text says something, with what it says: in
-    /// `["git", "tag", name]` all but the last element is written.
-    pub shapes: Rc<[(String, Shape)]>,
+    /// Of those, the ones of which the text says something, with what it says.
+    pub(crate) shapes: Rc<[(String, Shape)]>,
     /// Whether the use stands in a `defer`.
     pub deferred: bool,
     /// The most times that the use happens in one run, where the text says it.
@@ -75,10 +75,16 @@ impl Effect {
         self.place.1
     }
 
+    /// Of the arguments that are computed, those of which the text says something, with
+    /// what it says: in `["git", "tag", name]` all but the last element is written.
+    pub fn shapes(&self) -> &[(String, Shape)] {
+        &self.shapes
+    }
+
     /// All that a list says of it but where it stands, under the names of the fields of
     /// `cotl effects --json` and in their order. What is not said of it is left out.
     #[must_use]
-    pub fn as_value(&self) -> Record {
+    pub(crate) fn as_value(&self) -> Record {
         let texts = |all: &[String]| {
             let all = all.iter().map(|text| Value::text(text.as_str()));
             Value::list(all.collect())
@@ -452,7 +458,7 @@ impl Walk<'_, '_> {
                                         }
                                     }
                                 }
-                                let program = self.host.from_program(name);
+                                let program = self.host.pack_of_program(name);
                                 self.add(Effect {
                                     file: form.name.clone(),
                                     line,
@@ -1237,7 +1243,7 @@ fn gathered(form: &Form, reach: &Reach<'_>, few: usize) -> Result<Vec<Vec<Effect
         let once = gathered.of(at as u32 + 1, &groups, left);
         let once = once.ok_or_else(|| Head::new(form, root).passes("65,536 uses"))?;
         left -= once.len();
-        let within: Rc<str> = root.name.into();
+        let within: Arc<str> = root.name.into();
         let once = once.into_iter().map(|entry| Effect {
             within: within.clone(),
             times: entry.times,

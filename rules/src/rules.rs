@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cotl_core::{
     Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
@@ -57,7 +58,8 @@ impl<'a> Setup<'a> {
     /// A setup of four things that every host has:
     ///
     /// - `host` has the packs and the place, which says whether anything is kept.
-    /// - `zone` is the time zone, asked anew each time.
+    /// - `zone` is the time zone, asked anew each time. A host that uses it elsewhere as
+    ///   well gives an `Rc` or an `Arc` of it, which is a zone too.
     /// - `files` reads the files that the rules' files use.
     /// - `states` gives what is kept of a file, by its name: the bytes of the last
     ///   [`State`] of it that the host kept. It is asked only at a place that keeps.
@@ -66,13 +68,13 @@ impl<'a> Setup<'a> {
     ///   old one.
     pub fn new(
         host: Host,
-        zone: Rc<dyn Zone>,
+        zone: impl Zone + 'static,
         files: &'a mut dyn Files,
         states: &'a mut dyn FnMut(&str) -> Stored,
     ) -> Self {
         Self {
             host,
-            zone,
+            zone: Rc::new(zone),
             look_every: None,
             files,
             states,
@@ -125,7 +127,7 @@ impl fmt::Debug for Setup<'_> {
 #[non_exhaustive]
 pub struct Rule {
     /// The name of its file.
-    pub file: Rc<str>,
+    pub file: Arc<str>,
     /// Its head, with the line and the events.
     pub head: RuleHead,
 }
@@ -200,7 +202,7 @@ pub enum Output {
     #[non_exhaustive]
     Keep {
         /// The name of the file.
-        file: Rc<str>,
+        file: Arc<str>,
         /// Its state.
         state: State,
     },
@@ -308,7 +310,7 @@ pub enum Output {
     #[non_exhaustive]
     LetGo {
         /// The name of the file of its rule.
-        file: Rc<str>,
+        file: Arc<str>,
         /// The line of its rule, where that was read.
         line: Option<i64>,
         /// Why.
@@ -350,7 +352,7 @@ pub enum Ended {
 /// file that has a `keep`, and for each file of rules at a place that keeps.
 #[derive(Debug)]
 struct Store {
-    file: Rc<str>,
+    file: Arc<str>,
     kept: Kept,
 }
 
@@ -649,7 +651,7 @@ impl Rules {
             ending: None,
         };
         for (at, file) in read.iter().enumerate() {
-            let name: Rc<str> = file.name.as_str().into();
+            let name: Arc<str> = file.name.as_str().into();
             for (number, head) in file.loaded.rules().into_iter().enumerate() {
                 made.watches(&name, &head, now)?;
                 made.rules.push(Ruled {
@@ -674,7 +676,7 @@ impl Rules {
     }
 
     /// Notes the events of the clock that a rule names, which is the next in the row.
-    fn watches(&mut self, file: &Rc<str>, head: &RuleHead, now: Now) -> Result<(), NotRead> {
+    fn watches(&mut self, file: &Arc<str>, head: &RuleHead, now: Now) -> Result<(), NotRead> {
         let rule = self.rules.len();
         for watched in &head.events {
             let clock = Clock::of(&watched.event, watched.asked.as_ref(), now, &*self.zone);
@@ -736,7 +738,7 @@ impl Rules {
                 kept.takes(&values, &keeps);
                 // What is only worked out leaves the runs to the host whose they are.
                 if !self.worked_out {
-                    waited.push((Rc::from(name), runs));
+                    waited.push((Arc::from(name), runs));
                 }
             }
             self.stores.push(Store {
@@ -746,7 +748,6 @@ impl Rules {
         }
         // Every state was read by now, and what is let go is let go for good.
         for (file, runs) in waited {
-            let file: Rc<str> = file;
             let Some(runs) = runs else {
                 self.lets_go(
                     &file,
@@ -765,7 +766,7 @@ impl Rules {
     }
 
     /// Tells that a run that was kept does not go on. The state is written without it.
-    fn lets_go(&mut self, file: &Rc<str>, line: Option<i64>, why: String) {
+    fn lets_go(&mut self, file: &Arc<str>, line: Option<i64>, why: String) {
         if let Some(store) = store(&mut self.stores, file) {
             store.kept.changed = true;
         }
@@ -1857,7 +1858,7 @@ mod tests {
         };
         let host = Host::new(place, vec![pack]).expect("the host");
         let (files, states) = (&mut Nothing, &mut |_: &str| Ok(None));
-        let setup = Setup::new(host, Rc::new(Ahead(0)), files, states);
+        let setup = Setup::new(host, Ahead(0), files, states);
         let mut rules = Rules::new(&[file], setup, now).expect("the rules");
         let came = Occurrence::new("came", Record::default());
         rules.event(came, now).expect("an event");

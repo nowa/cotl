@@ -17,10 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use cotl_core::{
     Ahead, By, Code, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Kind,
-    Level, Limits, Loaded, Mode, Needs, Pack, ParamType, Place, Record, Reply, Run, Sent,
-    SentFailure, Since, SourceKind, Step, StopWord, Time, UnfitHead, UseApart, UseError, Used,
-    Value, Waiting, Why, Zone, changes, check, check_file, laid_out, load, read_text, read_value,
-    said,
+    Level, Limits, Loaded, Mode, Nearest, Needs, Pack, ParamType, Place, Record, Reply, Run, Sent,
+    SentFailure, Since, SourceKind, Step, StopWord, Taker, Time, UnfitHead, UseApart, UseError,
+    Used, Value, Waiting, Why, Zone, changes, check, check_file, is_word, laid_out, load,
+    load_with, read_literal, read_text, read_value, said,
 };
 use cotl_rules::{
     Asker, End, Ended, NoEvent, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup, Source,
@@ -299,7 +299,7 @@ fn a_file_is_checked_and_shown() {
     );
     match finding.level {
         Level::Error => {}
-        Level::Warning => panic!("an error"),
+        _ => panic!("an error"),
     }
     assert!(finding.to_json("day.cotl").starts_with('{'));
 
@@ -320,6 +320,8 @@ fn what_a_file_may_do_is_listed_and_compared() {
         .expect("a use");
     assert_eq!(open.effect.as_deref(), Some(&["starts".to_owned()][..]));
     assert_eq!(host.use_of(open), "desk.open … size=…");
+    // Nothing of its two arguments is written, so no shape says a part of one.
+    assert!(open.shapes().is_empty());
 
     let listed = loaded.listed(&host, "day.cotl").expect("a list");
     let main = listed
@@ -352,8 +354,6 @@ fn what_a_file_may_do_is_listed_and_compared() {
         ("app", &ParamType::Text)
     );
     assert_eq!(head.params[1].default.as_deref(), Some("2"));
-    let names = loaded.public(TEXT, &host);
-    assert!(names.iter().any(|name| name.name == "add" && name.line > 0));
 }
 
 #[test]
@@ -399,9 +399,8 @@ fn a_run_asks_and_the_host_does() {
         (about.name(), about.why()),
         (Some("app"), Some(Why::Missing))
     );
-    assert!(about.path().iter().all(|step| match step {
-        Step::Field(_) | Step::Element => true,
-    }));
+    let known = |step: &Step| matches!(step, Step::Field(_) | Step::Element);
+    assert!(about.path().iter().all(known));
 }
 
 #[test]
@@ -455,8 +454,9 @@ fn a_run_ends_at_the_word_of_its_host() {
 
 #[test]
 fn an_action_that_a_host_cannot_begin_is_a_finding() {
-    let host = host().with_head_rule(|heads| {
-        let is_long = |name: &str| name.len() > 3;
+    let most = std::hint::black_box(3);
+    let host = host().with_head_rule(move |heads| {
+        let is_long = |name: &str| name.len() > most;
         let params = heads.iter().enumerate().flat_map(|(action, head)| {
             let params = head.params.iter().enumerate();
             params.map(move |(param, of)| (action, param, of))
@@ -653,4 +653,56 @@ fn a_value_is_read_and_written() {
     ));
     assert!(list.iter().any(|one| one.equals(&Value::Int(2))));
     assert!(read_value("1 +").is_err());
+    // As a file writes it, and read again without a computation.
+    assert_eq!(value.written(), "[90s, none, 2]");
+    assert_eq!(value.written_most(3), None);
+    let again = read_literal("[90s, none, 2]").expect("a value that is written whole");
+    assert!(again.equals(&value) && read_literal("1 + 1").is_none());
+    assert_eq!(Value::text("a").written(), r#""a""#);
+    assert_eq!(Value::text("a").shown(&Ahead(0)).expect("a text"), "a");
+    assert!(Value::None.shown(&Ahead(0)).is_err());
+}
+
+#[test]
+fn a_moment_has_its_fields_in_a_zone() {
+    let moment = Time::parse("2026-12-28T23:30:05Z").expect("a moment");
+    let zone: Arc<dyn Zone> = Arc::new(Ahead(8 * 3600));
+    let of = moment.fields(&zone);
+    assert_eq!((of.year, of.month, of.day), (2026, 12, 29));
+    assert_eq!((of.hour, of.minute, of.second, of.weekday), (7, 30, 5, 2));
+}
+
+#[test]
+fn a_value_and_a_name_from_elsewhere_are_judged_as_those_of_a_file() {
+    let host = host();
+    let params = host.params("desk.open").expect("the action");
+    let size = params.property("size").expect("the parameter");
+    assert!(size.refuses(&Value::Int(3), Taker::Named("size")).is_none());
+    let taker = Taker::Parameter {
+        name: "size",
+        of: "desk.open",
+    };
+    let misfit = size.refuses(&Value::text("big"), taker).expect("no number");
+    assert!(misfit.message.starts_with("`size` of `desk.open`"));
+    assert_eq!(misfit.about.name(), Some("size"));
+    assert_eq!(misfit.about.why(), Some(Why::Kind));
+    let ready = host.fact_type("desk.ready").expect("the fact");
+    let misfit = ready.refuses(&Value::Int(1), Taker::Fact("desk.ready"));
+    let misfit = misfit.expect("no bool");
+    assert!(misfit.message.starts_with("the fact `desk.ready`"));
+    assert_eq!(misfit.about.name(), Some("desk.ready"));
+
+    let mut nearest = Nearest::new();
+    let mut names = vec!["desk.open", "desk.note"];
+    assert_eq!(
+        nearest.to("desk.opne", names.iter().copied()),
+        ["desk.open", "desk.note"]
+    );
+    names.clear();
+    assert!(nearest.to("desk.opne", names).is_empty());
+    let wrong = "action main() {\n  desk.opne \"mail\"\n}\n";
+    let found = load_with("day.cotl", wrong, &host, &mut Shelf, &mut nearest);
+    let found = found.expect_err("no such action");
+    assert_eq!(found[0].nearest[0], "desk.open");
+    assert!(is_word("size") && !is_word("desk.open"));
 }

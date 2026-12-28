@@ -7,6 +7,26 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.78
+
+2026 年 12 月 28 日。
+
+确定 0.1.0 承诺保持兼容的公开名称（见[兼容性](compatibility.md#rust-接口)）。cotl 文件的检查与运行都没有变化；内嵌本语言的宿主需要再做一次修改：
+
+### 宿主新增
+
+- **宿主常用的取值操作**有了对应的方法：`Value::written` 给出值在文件中的写法，`Value::shown` 给出它在 `f"{x}"` 中的显示形式，`Time::fields` 给出某个时区下的年、月、日等字段。`read_literal` 读取写全的字面值，不做任何计算；`is_word` 判断一段文本能否用作名称。
+- **`Nearest`** 为写错的名称查找相近的名称，并自带工作量上限；`load_with` 让多个文件共用同一份上限。它们取代 `cotl_core::tools` 中的 `nearest`、`nearest_within`、`NEAR_WORK` 与 `load_within`。
+
+### 变更
+
+- **`Schema::refuses`** 改为返回 `Misfit`，其中既有说明文字，也有构成这句说明的各个部分 `about`。接收这个值的对象改用 `Taker` 表示，例如 `Taker::Parameter { name: "to", of: "log.add" }`。
+- **名称与文件位置**由 `Rc<str>` 改为 `Arc<str>`，可以移交给其他线程。`Effect::shapes` 改为方法。
+- **`Setup::new`** 直接接收时区，例如 `Ahead(0)`；时区的 `Rc` 或 `Arc` 同样可以作为时区传入。
+- **`Host::with_head_rule`** 改为接收闭包，可以捕获自己需要的数据。
+- **`Level`、`By` 与 `Step`** 以后可能增加分支，对它们做 `match` 时需要为其余分支留一个匹配臂。
+- **只有 cotl 自家工具使用的名称**移入 `cotl_core::tools`：写入修正的 `fixed_all` 等，推演规则或动作的 `try_action` 等，`public` 及其 `PublicName`，以及 `told_json`、`more_than`、`of_run`、`of_source`、`never_gives`、`from_program`、`with_source`、`with_program`、`end_at_units`、`stopped_at`、`NOT_ASKED` 与 `MODE_WITHOUT_NUMBER`。如果你的宿主需要其中某一个，请提交 issue：任何版本都可以把一个名称纳入承诺。
+
 ## 0.1.0-alpha.77
 
 2026 年 12 月 28 日。

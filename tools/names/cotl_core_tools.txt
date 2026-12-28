@@ -1,24 +1,49 @@
 # NOT PROMISED: the names of `cotl_core::tools`. Any version may change one or take it away.
 # A host that needs one asks for that version exactly. The promised names are in cotl_core.txt.
 cotl_core::tools: const LIST_WRITTEN: usize = 64 << 20
-cotl_core::tools: const NEAR_WORK: u64 = names::NEAR_WORK
+cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
+cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
+cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
+cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)
+cotl_core::tools: fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str>
+cotl_core::tools: fn failure_of(value: &Value) -> Box<Failure>
+cotl_core::tools: fn fixed_all<'f>(source: &str, findings: &[&'f Finding]) -> (String, Vec<&'f Finding>)
+cotl_core::tools: fn fixed_line(finding: &Finding) -> String
+cotl_core::tools: fn fixed_through(source: &str, read: impl FnMut(&str) -> (Vec<Finding>, u64)) -> Fixed
+cotl_core::tools: fn from_program<'h>(host: &'h Host, action: &str) -> Option<&'h Pack>
 cotl_core::tools: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
-cotl_core::tools: fn is_word(text: &str) -> bool
 cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
 cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
-cotl_core::tools: fn load_within(name: &str, source: &str, host: &Host, files: &mut dyn Files, near: &mut u64) -> Result<Loaded, Vec<Finding>>
 cotl_core::tools: fn marks(source: &str, host: &Host) -> Marks
 cotl_core::tools: fn marks_checked(source: &str, host: &Host) -> Result<Marks, MarksError>
-cotl_core::tools: fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Vec<String>
+cotl_core::tools: fn more_than(host: &Host, other: &Host) -> Vec<String>
 cotl_core::tools: fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String
-cotl_core::tools: fn nearest_within<'a>(wanted: &str, names: impl Iterator<Item = &'a str>, left: &mut u64) -> Vec<String>
+cotl_core::tools: fn never_gives(host: &Host, name: &str, args: &Record) -> Option<Box<Failure>>
+cotl_core::tools: fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<String>
+cotl_core::tools: fn of_run(host: &Host, name: &str) -> bool
+cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
+cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
+cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
 cotl_core::tools: fn sha256(bytes: &[u8]) -> String
+cotl_core::tools: fn shape_as_value(shape: &Shape) -> Value
 cotl_core::tools: fn shell_code<'a>(written: &[Option<&'a str>]) -> Option<ShellCode<'a>>
-cotl_core::tools: fn written_value(written: &str) -> Option<Value>
+cotl_core::tools: fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32) -> Value
+cotl_core::tools: fn stopped_at(run: &Run) -> &[u64]
+cotl_core::tools: fn to_json_fixed(finding: &Finding, file: &str) -> String
+cotl_core::tools: fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String>
+cotl_core::tools: fn try_action(loaded: &Loaded, line: u32, given: &Record, source: &str, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
+cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: static FUNCTIONS: &[Function]
+cotl_core::tools::Fixed: found: Vec<Finding>
+cotl_core::tools::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Fixed: put_in: Vec<Finding>
+cotl_core::tools::Fixed: struct, may grow
+cotl_core::tools::Fixed: text: String
 cotl_core::tools::Function: description: &'static str
 cotl_core::tools::Function: fn call(&'static self, args: &[Value], keys: Option<&List>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::Function: fn described(&self) -> String
@@ -82,6 +107,28 @@ cotl_core::tools::PatternError: impl std::error::Error for PatternError
 cotl_core::tools::PatternError: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::PatternError: message: String
 cotl_core::tools::PatternError: struct
+cotl_core::tools::PublicKind: Action
+cotl_core::tools::PublicKind: Function
+cotl_core::tools::PublicKind: Let
+cotl_core::tools::PublicKind: Pattern
+cotl_core::tools::PublicKind: const fn as_str(self) -> &'static str
+cotl_core::tools::PublicKind: enum, may grow
+cotl_core::tools::PublicKind: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::PublicName: description: Vec<String>
+cotl_core::tools::PublicName: fn gives(&self) -> Option<String>
+cotl_core::tools::PublicName: fn head(&self) -> String
+cotl_core::tools::PublicName: gives: Vec<Kind>
+cotl_core::tools::PublicName: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::PublicName: kind: PublicKind
+cotl_core::tools::PublicName: line: u32
+cotl_core::tools::PublicName: name: String
+cotl_core::tools::PublicName: params: Vec<PublicParam>
+cotl_core::tools::PublicName: struct, may grow
+cotl_core::tools::PublicParam: default: Option<String>
+cotl_core::tools::PublicParam: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::PublicParam: kind: Option<ParamType>
+cotl_core::tools::PublicParam: name: String
+cotl_core::tools::PublicParam: struct, may grow
 cotl_core::tools::Sha256: fn end(mut self) -> [u8; 32]
 cotl_core::tools::Sha256: fn new() -> Self
 cotl_core::tools::Sha256: fn take(&mut self, mut bytes: &[u8])

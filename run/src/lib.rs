@@ -124,7 +124,7 @@ pub fn host_at(place: &str) -> Result<Host, PlaceError> {
 /// common, are an error of the data as well.
 pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceError> {
     let with = |place: Place| {
-        let place = beside.iter().fold(place, Place::with_program);
+        let place = beside.iter().fold(place, cotl_core::tools::with_program);
         let mut packs = packs();
         packs.extend(beside.iter().cloned());
         let host = Host::new(place, packs)?;
@@ -134,7 +134,7 @@ pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceErro
         return with(place_ready());
     };
     let host = with(Place::from_json(place)?)?;
-    let more = host.more_than(&with(place_ready())?);
+    let more = cotl_core::tools::more_than(&host, &with(place_ready())?);
     if more.is_empty() {
         Ok(host)
     } else {
