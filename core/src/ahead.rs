@@ -805,6 +805,7 @@ impl<'h> Look<'_, 'h, '_> {
             self.found.keep(told);
         }
         self.left_out();
+        self.held();
     }
 
     fn kinds(&self, at: At) -> KindSet {
@@ -1526,6 +1527,7 @@ impl<'h> Look<'_, 'h, '_> {
     }
 }
 
+mod held;
 mod left_out;
 
 #[cfg(test)]

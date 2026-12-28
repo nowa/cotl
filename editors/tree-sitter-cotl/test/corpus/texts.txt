@@ -3,7 +3,7 @@ A text in double quotes reads its escapes
 ==================
 
 let a = "plain"
-let b = "a \"quote\", a \\, a line\n, a tab\t and \u{1F600}"
+let b = "a \"quote\", a \\, a line\r\n, a tab\t and \u{1F600}"
 let c = ""
 let d = "  # no comment, and 'single' quotes  "
 
@@ -16,6 +16,7 @@ let d = "  # no comment, and 'single' quotes  "
   (let
     name: (word)
     value: (text
+      (escape)
       (escape)
       (escape)
       (escape)

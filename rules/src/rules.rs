@@ -418,6 +418,10 @@ struct Pending {
     asked: Option<u64>,
 }
 
+/// How often a run looks again at what it waits for, because a kept value has changed,
+/// before the host is let in between.
+const MOST_LOOKS: u32 = 100;
+
 /// A run that goes on.
 #[derive(Debug)]
 struct Going {
@@ -445,6 +449,8 @@ struct Going {
     turn: bool,
     /// Whether the host holds something for it that ends with it ([`Rules::holds`]).
     holds: bool,
+    /// How often it has looked again for a kept value since the host last told something.
+    looked: u32,
 }
 
 impl Going {
@@ -538,6 +544,8 @@ enum Todo {
     },
     /// A run is told that it is ended. What it waited for was given up.
     Ends(u64),
+    /// The next of the waits in [`Rules::looks`] looks again at what it waits for.
+    Looks,
 }
 
 /// Who reads a fact: the condition of a rule, or a run of it.
@@ -647,6 +655,9 @@ pub struct Rules {
     /// were told.
     todo: VecDeque<Todo>,
     first: usize,
+    /// The waits that are to look again at what they wait for since a kept value changed,
+    /// by the run and the number that it gave each. [`Todo::Looks`] stands first for them.
+    looks: VecDeque<(u64, u32)>,
     /// The runs that the event which is looked at ends, for a `restart`.
     restarts: Vec<u64>,
     /// How the host ends, once it does.
@@ -695,6 +706,7 @@ impl Rules {
             worked_out: setup.worked_out,
             todo: VecDeque::new(),
             first: 0,
+            looks: VecDeque::new(),
             restarts: Vec::new(),
             ending: None,
         };
@@ -928,6 +940,7 @@ impl Rules {
             ending: false,
             turn: false,
             holds: false,
+            looked: 0,
         });
         match ticket {
             Some(ticket) => self.todo.push_back(Todo::Awaits { run: id, ticket }),
@@ -1016,6 +1029,54 @@ impl Rules {
                 None => {}
             }
         }
+    }
+
+    /// A run went on, and may have set kept values to something else: each wait for a value
+    /// looks again then, before anything else is worked through. A rule that an event sets
+    /// off finds the runs over that a rule before it ended.
+    fn lets_waits_look(&mut self) {
+        let mut set = false;
+        for Store { kept, .. } in &mut self.stores {
+            set |= std::mem::take(&mut kept.set_anew);
+        }
+        if set {
+            self.looks = self.waits_for_values();
+        }
+        if !self.looks.is_empty() && !matches!(self.todo.front(), Some(Todo::Looks)) {
+            self.todo.push_front(Todo::Looks);
+        }
+    }
+
+    /// Each `wait until` and each `held`, in the order in which their runs began. One that
+    /// was to look again and has not is among them still.
+    fn waits_for_values(&self) -> VecDeque<(u64, u32)> {
+        let of_run = |going: &Going| {
+            let id = going.id;
+            let asks = going.asks.iter();
+            let asks = asks.filter(|ask| matches!(ask.waits, Waits::Until { .. }));
+            asks.map(move |ask| (id, ask.id)).collect::<Vec<_>>()
+        };
+        self.going.iter().flat_map(of_run).collect()
+    }
+
+    /// Whether a run looks now at what it waits for. Two runs may set what the other waits
+    /// for, over and over: one that has looked so often is to look when the host comes
+    /// next, which is asked to come at once.
+    fn may_look(&mut self, run: u64, ask: u32) -> bool {
+        let now = self.now.passed.0;
+        let Some(going) = self.going.iter_mut().find(|going| going.id == run) else {
+            return false;
+        };
+        if going.looked < MOST_LOOKS {
+            going.looked += 1;
+            return true;
+        }
+        for ask in going.asks.iter_mut().filter(|of| of.id == ask) {
+            if let Waits::Until { look, .. } = &mut ask.waits {
+                *look = Some(now);
+            }
+        }
+        false
     }
 
     /// The time that has passed when the host is to come back at the latest, with
@@ -1312,6 +1373,7 @@ impl Rules {
             kept.changed |= std::mem::take(&mut kept.failed);
         }
         for going in &mut self.going {
+            going.looked = 0;
             let Some(until) = going.until else { continue };
             let ends = self.now.passed_at(until);
             for ask in &mut going.asks {
@@ -1416,6 +1478,16 @@ impl Rules {
                 let (run, mut desk) = self.at_work(&mut going, &mut *facts);
                 let needs = run.end(&mut desk, &*zone);
                 self.goes_through(going, needs, None, facts);
+                self.lets_waits_look();
+            }
+            Todo::Looks => {
+                let Some((run, ask)) = self.looks.pop_front() else {
+                    return;
+                };
+                if self.may_look(run, ask) {
+                    self.wait_is_over(run, ask, facts);
+                }
+                self.lets_waits_look();
             }
         }
     }
@@ -1505,10 +1577,10 @@ impl Rules {
                 deferred: matches!(ask.waits, Waits::Call { deferred: true, .. }),
             };
             // The run goes on before what the host has not come to yet. One that was
-            // ended is told so before it has an answer.
-            let ends = self.todo.iter();
-            let ends = ends.take_while(|todo| matches!(todo, Todo::Ends(_)));
-            let at = self.first.max(ends.count());
+            // ended is told so before it has an answer, and what it set lets others look.
+            let before = self.todo.iter();
+            let before = before.take_while(|todo| matches!(todo, Todo::Ends(_) | Todo::Looks));
+            let at = self.first.max(before.count());
             self.todo.insert(at, goes);
             self.first = at + 1;
         }
@@ -1630,6 +1702,7 @@ impl Rules {
             ending: false,
             turn: true,
             holds: false,
+            looked: 0,
         });
         self.has_its_turn(id);
     }
@@ -1671,6 +1744,7 @@ impl Rules {
         let (run, mut desk) = self.at_work(&mut going, &mut *facts);
         let needs = run.go(answer, &mut desk, &*zone);
         self.goes_through(going, needs, runs, facts);
+        self.lets_waits_look();
     }
 
     /// Does what a run needs, up to where it asks the host for something, waits, or has

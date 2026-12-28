@@ -46,7 +46,7 @@ syn match cotlDotted /\.[ \t]\+[A-Za-z_][A-Za-z0-9_]*/
 
 " Texts, with the values that stand in one, and patterns.
 syn match cotlEscapeWrong /\\./ contained
-syn match cotlEscape /\\\%(["\\nt]\|u{[0-9a-fA-F]\{1,6}}\)/ contained
+syn match cotlEscape /\\\%(["\\nrt]\|u{[0-9a-fA-F]\{1,6}}\)/ contained
 syn region cotlText start=/'/ end=/'/
 syn region cotlText start=/"/ skip=/\\./ end=/"/ contains=cotlEscapeWrong,cotlEscape
 syn region cotlBraces matchgroup=cotlBracket start=/{/ end=/}/ contained transparent contains=cotlBraces,@cotlValues

@@ -216,14 +216,17 @@ example counts("a b a") gives {a: 2, b: 1}
 ```cotl
 place serve lines door
 
+keep is_open = false
 keep opened = 0
 
-on door held 5m when event.state == "open" {
+on door { set is_open = event.state == "open" }
+
+on door held 5m when is_open {
   set opened += 1
   proc.run ["notify-send", f"the door is open: {opened} times now"]
 }
-example {event: {state: "open"}, opened: 2} gives ["proc.run"]
-example {event: {state: "closed"}} gives []
+example {is_open: true, opened: 2} gives ["proc.run"]
+example {is_open: false} gives []
 ```
 
 ## 跨语言惯用写法的自动纠偏

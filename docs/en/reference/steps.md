@@ -31,7 +31,7 @@ description: "Calls, loops, waiting, retries, deferred steps, concurrency and ho
 
 ## Waiting
 
-- **`wait 30s`** lets that time pass. **`wait until VALUE up to 5m`** goes on when the value holds, and fails with `timeout` at the limit. The host works the value out again when a fact that it reads changes, and at the limit. A value of `wait until` that fails is the failure of the step, and its `else` has its turn. A `wait` of no time or less lets nothing pass.
+- **`wait 30s`** lets that time pass. **`wait until VALUE up to 5m`** goes on when the value holds, and fails with `timeout` at the limit. The host works the value out again when a fact or a kept value that it reads changes, and at the limit. A value of `wait until` that fails is the failure of the step, and its `else` has its turn. A `wait` of no time or less lets nothing pass.
 
 ## Deferred steps
 

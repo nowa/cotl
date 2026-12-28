@@ -3414,6 +3414,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (lookahead == '"' ||
           lookahead == '\\' ||
           lookahead == 'n' ||
+          lookahead == 'r' ||
           lookahead == 't') ADVANCE(86);
       END_STATE();
     case 15:

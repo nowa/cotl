@@ -682,19 +682,29 @@ impl Form {
     }
 
     /// Whether a call with `concurrent` or `parallel` stands in a block or in a block
-    /// inside it, and the actions of files that its calls use. The blocks are gone
-    /// through in a loop, since they may stand as deep as a file writes them.
+    /// inside it, and the actions of files that its calls use.
     fn calls_of(&self, block: BlockAt) -> (bool, Vec<(u32, u32)>) {
         let (mut side_by_side, mut uses) = (false, Vec::new());
+        self.each_step(block, |step| {
+            if let Step::Call(call) = step {
+                side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
+                if let Callee::OfFile { form, action, .. } = &call.action {
+                    uses.push((*form, *action));
+                }
+            }
+        });
+        (side_by_side, uses)
+    }
+
+    /// Goes through the steps of a block and of the blocks inside it, in no order that
+    /// means anything: in a loop, since they may stand as deep as a file writes them.
+    fn each_step<'f>(&'f self, block: BlockAt, mut each: impl FnMut(&'f Step)) {
         let mut open = vec![block];
         while let Some(at) = open.pop() {
             for step in &self.blocks[at as usize].steps {
+                each(step);
                 match step {
                     Step::Call(call) => {
-                        side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
-                        if let Callee::OfFile { form, action, .. } = &call.action {
-                            uses.push((*form, *action));
-                        }
                         if let Some(Else::Steps { block, .. }) = call.otherwise {
                             open.push(block);
                         }
@@ -706,8 +716,8 @@ impl Form {
                     Step::For { block, .. }
                     | Step::ForStream { block, .. }
                     | Step::While { block, .. }
-                    | Step::Defer(block) => open.push(*block),
-                    Step::WaitUntil {
+                    | Step::Defer(block)
+                    | Step::WaitUntil {
                         otherwise: Some(Else::Steps { block, .. }),
                         ..
                     } => open.push(*block),
@@ -726,7 +736,11 @@ impl Form {
                 }
             }
         }
-        (side_by_side, uses)
+    }
+
+    /// The value nodes that the steps of a block compute, and those of the blocks inside.
+    pub(crate) fn values_in(&self, block: BlockAt, into: &mut Vec<At>) {
+        self.each_step(block, |step| crate::flow::values_of(step, into));
     }
 
     /// Where a step of a block stands in the text of the file.

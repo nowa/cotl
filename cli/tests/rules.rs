@@ -211,7 +211,7 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
     // A line end in double quotes, and in a piece of a text with values, is its
     // escape, which is the same text. A text in single quotes has no escape, and is
     // written as a value is.
-    let when = r#"when event.line != "a\nb" and event.line != f"c\n{event.line}\u{d}\nd" and event.line != "e\nf \"g\" \\n""#;
+    let when = r#"when event.line != "a\nb" and event.line != f"c\n{event.line}\r\nd" and event.line != "e\nf \"g\" \\n""#;
     let holds = tried(&file, r#"{"line": "q"}"#);
     assert_eq!(
         holds,

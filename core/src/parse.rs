@@ -8,6 +8,7 @@
 //! fix had been made.
 
 mod items;
+mod reserved;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,8 @@ use crate::finding::{Found, Kept};
 use crate::span::Span;
 use crate::token::{self, Comment, Kind, Mark, Token};
 use crate::tree::{File, Name, Word};
+
+use reserved::Met;
 
 /// A file as it was read, and what was found in it.
 #[derive(Debug)]
@@ -72,8 +75,12 @@ pub(crate) fn parse(source: &str, limit: usize) -> Parsed {
         loops: 0,
         when_open: None,
         gave_up: false,
+        met: Vec::new(),
     };
     let file = parser.file();
+    if parser.met.iter().any(|met| met.names) {
+        reserved::told(source, &parser.tokens, &parser.met, &mut parser.findings);
+    }
     let whole = lexed.whole && !parser.gave_up;
     Parsed {
         file,
@@ -103,6 +110,8 @@ struct Parser<'a> {
     when_open: Option<u32>,
     /// Whether something that was being read was given up, so that the tree lacks it.
     gave_up: bool,
+    /// The words that are never names, where a name or a value was wanted.
+    met: Vec<Met>,
 }
 
 impl<'a> Parser<'a> {
@@ -261,6 +270,16 @@ impl<'a> Parser<'a> {
             return self.expected(what);
         };
         if NEVER.contains(&text) {
+            // What is given a new value and what an argument is called have their name
+            // from elsewhere.
+            let names = !matches!(
+                what,
+                "the name that is given a new value" | "the name of an argument"
+            );
+            self.met.push(Met {
+                span: token.span,
+                names,
+            });
             let message = format!("`{text}` is a word of the language, and cannot be {what}");
             return self.stop(Found::syntax(token.span, message));
         }

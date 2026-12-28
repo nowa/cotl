@@ -76,11 +76,12 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
   are not written so: `json.text(x)` writes them.
 - Only `f` and `re` touch a quote: after any other word stands a space, as in `return "a"`.
   There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
-- A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`. It is no value: it stands on
-  the right of `matches` or as an argument of `re.find`, `re.all` and `re.replace`, written
-  there or under the name that a `let` of the file gives it. It has no group that looks ahead
-  or behind, as `(?!…)` and `(?<=…)`, and no `\1`: match more widely and test what was found
-  with `where`, or take a part as a group.
+- A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`, and with `\pL`, a letter,
+  `\pN`, a number, and `\pZ`, a space of any script, as its classes of Unicode. It is no
+  value: it stands on the right of `matches` or as an argument of `re.find`, `re.all` and
+  `re.replace`, written there or under the name that a `let` of the file gives it. It has no
+  group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no `\1`: match more widely
+  and test what was found with `where`, or take a part as a group.
 - There is no method on a value: it is `split(t, ",")`, never `t.split(",")`.
 
 ```cotl
@@ -298,6 +299,7 @@ wait 10s
 wait until VALUE up to 5m [else { STEPS } | else pass]   # fails with "timeout" at the limit
 defer { STEPS }                     # put off until the block it stands in is left
 return VALUE                        # ends the action as done, and gives the value
+return none                         # the same with nothing to give: `return` alone is an error
 stop                                # ends the whole run as done
 fail "why"                          # ends the run as failed
 ```
@@ -520,7 +522,10 @@ on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of 
 - A `when` that fails does not hold: a rule that reads a field which is not there is not set
   off.
 - `held D` lets the rule wait until its `when` has held for that long, and `every D` does the
-  steps again for as long as it holds. Both need a `when`.
+  steps again for as long as it holds. Both need a `when`, which is worked out again when a
+  fact or a kept value that it reads changes. The event stays what it was: `held 5m when
+  event.state == "open"` goes on after the door is closed. Read a fact, or keep the newest
+  state in a rule of its own, as below.
 - `mode` says what happens when the rule is set off while a run of it goes on: `single` (the
   default: nothing), `restart` (that run is ended and a new one begins), `queue N` (the new
   run waits its turn, and N may wait), `parallel N` (N go on beside one another). Past N, the
@@ -537,14 +542,17 @@ on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of 
 ```cotl
 place serve lines door
 
+keep is_open = false
 keep opened = 0
 
-on door held 5m when event.state == "open" {
+on door { set is_open = event.state == "open" }
+
+on door held 5m when is_open {
   set opened += 1
   proc.run ["notify-send", f"the door is open: {opened} times now"]
 }
-example {event: {state: "open"}, opened: 2} gives ["proc.run"]
-example {event: {state: "closed"}} gives []
+example {is_open: true, opened: 2} gives ["proc.run"]
+example {is_open: false} gives []
 ```
 
 ## Levels

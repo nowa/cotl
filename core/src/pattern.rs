@@ -1,5 +1,5 @@
 //! Patterns (RFC 0017, "The language: values"): the syntax of RE2 without `\C`, with
-//! `\pL` and `\pN` as the only named classes of Unicode, and with the flags `i`, `m`
+//! `\pL`, `\pN` and `\pZ` as the only named classes of Unicode, and with the flags `i`, `m`
 //! and `s`.
 //!
 //! A pattern is read into a tree, the tree is written out as instructions, and a text
@@ -240,6 +240,18 @@ fn is_word(character: char) -> bool {
 fn is_letter(character: char) -> bool {
     character.is_alphabetic() && !character.is_numeric()
 }
+
+/// `\pZ`: a space or another separator, which are the categories Zs, Zl and Zp of Unicode.
+const SEPARATORS: [(char, char); 8] = [
+    ('\u{20}', '\u{20}'),
+    ('\u{a0}', '\u{a0}'),
+    ('\u{1680}', '\u{1680}'),
+    ('\u{2000}', '\u{200a}'),
+    ('\u{2028}', '\u{2029}'),
+    ('\u{202f}', '\u{202f}'),
+    ('\u{205f}', '\u{205f}'),
+    ('\u{3000}', '\u{3000}'),
+];
 
 /// The characters that another character of their own fold does not become: not as
 /// it is, nor in lower case, in upper case or folded. `K` is one, since the sign of
@@ -872,7 +884,8 @@ impl Parser<'_> {
                 match name {
                     "L" => set.letters[at] = true,
                     "N" => set.numbers[at] = true,
-                    _ => return self.fail(start, "of the named classes of Unicode, a pattern has `\\pL`, a letter, and `\\pN`, a number"),
+                    "Z" => set = Set::of(&SEPARATORS, turn),
+                    _ => return self.fail(start, "of the named classes of Unicode, a pattern has `\\pL`, a letter, `\\pN`, a number, and `\\pZ`, a space or another separator"),
                 }
                 Escaped::Set(set)
             }
@@ -1841,6 +1854,30 @@ mod tests {
         assert_eq!(first(r"\PL+", "ab 12 cd").as_deref(), Some(" 12 "));
         assert_eq!(first(r"[\pL\d]+", "- né12 -").as_deref(), Some("né12"));
         assert_eq!(
+            first(r"\pZ+", "x \u{a0}\u{3000}y").as_deref(),
+            Some(" \u{a0}\u{3000}")
+        );
+        for turned in [r"\PZ+", r"\P{Z}+", r"\p{^Z}+", r"[^\pZ]+", r"[\PZ]+"] {
+            assert_eq!(
+                first(turned, " a\tb c").as_deref(),
+                Some("a\tb"),
+                "{turned}"
+            );
+        }
+        assert_eq!(first(r"\P{^Z}+", "a b").as_deref(), Some(" "));
+        // The categories Zs, Zl and Zp, and no end of a line and no tab.
+        let every: String = ('\0'..=char::MAX).collect();
+        let found = all(r"\pZ", &every);
+        let all: Vec<u32> = found
+            .iter()
+            .flat_map(|c| c.chars())
+            .map(u32::from)
+            .collect();
+        let mut wanted = vec![0x20, 0xa0, 0x1680];
+        wanted.extend(0x2000..=0x200a);
+        wanted.extend([0x2028, 0x2029, 0x202f, 0x205f, 0x3000]);
+        assert_eq!((all.len(), all), (19, wanted));
+        assert_eq!(
             first(r"\x41\x{1F600}\101\0", "A😀A\0").as_deref(),
             Some("A😀A\0")
         );
@@ -2023,7 +2060,7 @@ mod tests {
         assert_eq!(error(r"\1").at, 0);
         assert_eq!(error(r"(a)\1").at, 3);
         assert_eq!(error(r"\y").at, 0);
-        assert_eq!(error(r"\pZ").at, 0);
+        assert_eq!(error(r"\pS").at, 0);
         assert_eq!(error(r"\p{Greek}").at, 0);
         assert_eq!(error(r"\xZZ").at, 0);
         assert_eq!(error(r"\x{110000}").at, 0);

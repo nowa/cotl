@@ -1496,3 +1496,102 @@ fn what_is_spread_has_a_hint() {
     }
     value("[2 * x, x]");
 }
+
+/// The text with every fix put in, and how many there were.
+fn all_fixed(source: &str) -> (String, usize) {
+    let mut fixed = source.to_owned();
+    let mut found = findings(source);
+    found.retain(|found| found.fix.is_some());
+    for found in found.iter().rev() {
+        let (start, end) = (found.span.start as usize, found.span.end as usize);
+        fixed.replace_range(start..end, found.fix.as_deref().unwrap_or_default());
+    }
+    (fixed, found.len())
+}
+
+#[test]
+fn a_word_of_the_language_as_a_name_is_told_and_mended_at_each_place() {
+    for (source, mended) in [
+        (
+            "let starts = 3\nlet a = starts + 1\nlet b = [starts, f\"{starts}\", {starts: starts}.starts]\n",
+            "let starts_ = 3\nlet a = starts_ + 1\nlet b = [starts_, f\"{starts_}\", {starts: starts_}.starts]\n",
+        ),
+        // The operator of the same word stays, beside the name too.
+        (
+            "fn f(ends) = \"ab\" ends \"b\" and ends ends \"c\" and (ends) ends ends\n",
+            "fn f(ends_) = \"ab\" ends \"b\" and ends_ ends \"c\" and (ends_) ends ends_\n",
+        ),
+        // Past the first error of a step the two tokens beside a word tell what it is.
+        (
+            "action a() {\n  let matches = 1\n  if matches > 2 and matches < 5 { log matches.x }\n  return matches\n}\n",
+            "action a() {\n  let matches_ = 1\n  if matches_ > 2 and matches_ < 5 { log matches_.x }\n  return matches_\n}\n",
+        ),
+        // A name that the file has is taken, and so is the next one.
+        (
+            "let as = 1\nlet as_ = 2\nlet b = as__(as)\n",
+            "let as___ = 1\nlet as_ = 2\nlet b = as__(as___)\n",
+        ),
+        (
+            "action a(when) { log when }\naction b() { a when=1 }\n",
+            "action a(when_) { log when_ }\naction b() { a when_=1 }\n",
+        ),
+        (
+            "action a() {\n  for in in [1] { log in }\n  if 1 not in [2] { log 1 in [2] }\n}\n",
+            "action a() {\n  for in_ in [1] { log in_ }\n  if 1 not in [2] { log 1 in [2] }\n}\n",
+        ),
+    ] {
+        let found = findings(source);
+        assert!(
+            found.iter().all(|found| found
+                .message
+                .contains("is a word of the language, and cannot be ")),
+            "{source}\n{found:#?}"
+        );
+        assert_eq!(all_fixed(source).0, mended, "{found:#?}");
+        assert!(findings(mended).is_empty(), "{mended}");
+    }
+}
+
+#[test]
+fn a_word_that_is_a_value_itself_is_told_and_gets_no_other_name() {
+    // With another name for the first alone each of them would be a file without a finding
+    // that does something else: the function would always give `none`.
+    for (source, message) in [
+        ("fn f(none) = none\n", "`none` is a word of the language"),
+        (
+            "let true = 1\nlet a = [true]\n",
+            "`true` is a word of the language",
+        ),
+        (
+            "action a(false) { log false }\n",
+            "`false` is a word of the language",
+        ),
+        (
+            "fn not(a) = a\nlet b = not(true)\n",
+            "`not` is a word of the language",
+        ),
+        ("let if = 1\n", "`if` is a word of the language"),
+    ] {
+        let found = finding(source);
+        assert!(found.message.starts_with(message), "{found:?}");
+        assert_eq!(found.fix, None, "{source}");
+    }
+}
+
+#[test]
+fn a_word_of_the_language_that_names_nothing_gets_no_other_name() {
+    for (source, message) in [
+        (
+            "action a() {\n  if starts \"http\" { log 1 }\n}\n",
+            "`starts` where a value was expected",
+        ),
+        ("let a = matches\n", "`matches` where a value was expected"),
+        (
+            "action a() {\n  log in=\"/tmp\"\n}\n",
+            "`in` is a word of the language, and cannot be the name of an argument",
+        ),
+    ] {
+        let found = finding(source);
+        assert_eq!((found.message.as_str(), found.fix), (message, None));
+    }
+}

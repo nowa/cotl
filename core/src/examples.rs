@@ -342,7 +342,7 @@ pub(crate) fn on_one_line(text: &str) -> String {
                 for c in written.chars() {
                     match c {
                         '\n' => said.push_str("\\n"),
-                        '\r' => said.push_str("\\u{d}"),
+                        '\r' => said.push_str("\\r"),
                         c => said.push(c),
                     }
                 }

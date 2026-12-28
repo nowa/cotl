@@ -190,6 +190,8 @@ pub(crate) struct Kept {
     runs: Vec<(u64, Value, u64)>,
     /// Whether the host has not been given what is kept now.
     pub(crate) changed: bool,
+    /// Whether a run set a value to something else, of which the waits are not told yet.
+    pub(crate) set_anew: bool,
     /// Whether the host said that it could not keep the last state.
     pub(crate) failed: bool,
 }
@@ -289,6 +291,7 @@ impl Kept {
             None => self.values.push((name.to_owned(), value, size)),
         }
         self.changed = true;
+        self.set_anew = true;
         Ok(())
     }
 
