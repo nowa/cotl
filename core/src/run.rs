@@ -481,23 +481,36 @@ impl Going {
     }
 
     /// Steps that were made again from what a host wrote down, with the counts of
-    /// the place and what the run had counted: its units, its calls, and those of
-    /// its calls that count toward the calls of its place.
-    fn resumed(machine: Machine, mut counts: Counts, counted: (u64, u64, u64)) -> Self {
-        let (units, calls, spent) = counted;
-        counts.units = units;
-        counts.calls = calls;
-        counts.calls_left = counts.calls_left.saturating_sub(spent);
+    /// the place and what the run had counted. It comes to a limit where it would
+    /// have come to it without that.
+    fn resumed(machine: Machine, mut counts: Counts, before: Before) -> Self {
+        counts.units = before.units.saturating_sub(before.since);
+        counts.calls = before.calls;
+        counts.calls_left = counts.calls_left.saturating_sub(before.spent);
         // The steps wait under the first number, and ask on from there.
         counts.next_id = 1;
         Self {
             begins: None,
             machine,
-            work: Work::new(counts.most_units, counts.limits),
+            work: Work::new(counts.most_units, counts.limits).counted(before.since),
             counts,
             ended: false,
         }
     }
+}
+
+/// What a run had counted when it was written down.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Before {
+    /// Its units.
+    pub(crate) units: u64,
+    /// Those of its units that it counted since it last waited for a time: they count
+    /// toward the units of its place still.
+    pub(crate) since: u64,
+    /// Its calls.
+    pub(crate) calls: u64,
+    /// Those of its calls that count toward the calls of its place.
+    pub(crate) spent: u64,
 }
 
 /// The files of a run. A run holds them together with the file that they were
@@ -605,10 +618,18 @@ impl Run {
     /// column, the step at which the use waits last. A column counts the bytes of its
     /// line, from 1.
     ///
+    /// A run that has asked for an action is written as well, with the action, its pack
+    /// and its arguments, for a host whose call outlasts it: one that finds out later,
+    /// by a name that it gave the call, whether the call was begun and how it ended.
+    /// Such a host has what is written on its disk before it begins the call. Of any
+    /// other call nothing would be known when the run goes on, so its host keeps
+    /// nothing of the run there.
+    ///
     /// `None` where nothing is written of the run: it has not begun, has ended or is
-    /// being ended, it has reached a limit, or it waits for more than a time: for an
-    /// action, for a stream, or with uses side by side. Such a run is lost with its
-    /// host.
+    /// being ended, it has reached a limit, or it waits for something else than a time
+    /// and one answer: for a stream, for the uses of a call with `concurrent` or
+    /// `parallel`, for a call in a `defer`, or for one in a `for` over a stream. Such a
+    /// run is lost with its host.
     pub fn written(&self) -> Option<Record> {
         let (going, counts) = (&self.going, &self.going.counts);
         let quiet = !(going.ended || going.begins.is_some() || counts.over || counts.ended)
@@ -637,6 +658,7 @@ impl Run {
             }
         }
         written.set("units".into(), count(going.units()));
+        written.set("since".into(), count(going.work.units()));
         written.set("calls".into(), count(counts.calls));
         written.set("spent".into(), count(spent));
         written.set("uses".into(), uses);
@@ -650,13 +672,15 @@ impl Run {
         self.rule
     }
 
-    /// What the run waits for, where that is a time: a host that made the run again
-    /// from what was written down reads here what it is to answer.
+    /// What the run waits for, where that is a time or the answer to one call: a host
+    /// that made the run again from what was written down reads here what it is to
+    /// answer. A call is not asked for a second time: only a `retry` in the text uses
+    /// its action again.
     pub fn waits(&self) -> Option<Waiting> {
         if self.going.ended {
             return None;
         }
-        self.going.machine.waiting()
+        self.going.machine.waiting(self.held.forms())
     }
 
     /// The run that was written down, made again: its steps for the engine, and
@@ -666,15 +690,15 @@ impl Run {
         of: (u32, Option<usize>),
         machines: (Machine, Option<Machine>),
         counts: impl Fn() -> Counts,
-        counted: (u64, u64, u64),
+        before: Before,
     ) -> Self {
         let (machine, twin) = machines;
-        let beside = twin.map(|twin| Box::new(Going::resumed(twin, counts(), counted)));
+        let beside = twin.map(|twin| Box::new(Going::resumed(twin, counts(), before)));
         Self {
             held,
             files: Files::default(),
             action: of.0,
-            going: Going::resumed(machine, counts(), counted),
+            going: Going::resumed(machine, counts(), before),
             beside,
             rule: of.1,
         }

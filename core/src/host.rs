@@ -634,6 +634,12 @@ impl Host {
         Some(&self.packs[entry.pack].name)
     }
 
+    /// The name of the pack that has an action which the place mounts.
+    pub(crate) fn pack_of_action(&self, name: &str) -> Option<&str> {
+        let entry = self.actions.get(name).filter(|entry| entry.mounted)?;
+        Some(&self.packs[entry.pack].name)
+    }
+
     /// What an action that the place mounts takes as its arguments: an object, whose
     /// members are the arguments.
     pub fn params(&self, action: &str) -> Option<&Schema> {

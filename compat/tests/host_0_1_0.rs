@@ -426,11 +426,56 @@ fn a_run_that_waits_goes_on_after_the_host_is_started_again() {
     let mut again = loaded.resume(&read).expect("the same run");
     let id = match again.waits().expect("it waits") {
         Waiting::Time { id, .. } | Waiting::Until { id, .. } => id,
+        Waiting::Call { action, .. } => panic!("it waits for `{action}`"),
     };
     let needs = again.go(Some((id, Reply::Go)), &mut desk, &Ahead(0));
     assert!(matches!(needs, Needs::Until { .. }), "{needs:?}");
     // The host ends it: a run that waits ends at once.
     assert!(matches!(again.end(&mut desk, &Ahead(0)), Needs::Stopped));
+}
+
+/// A host whose calls outlast it keeps the run with the call, begins the call, and is
+/// started again before the answer comes.
+#[test]
+fn a_run_that_waits_for_an_answer_goes_on_after_the_host_is_started_again() {
+    let host = host();
+    let loaded = load("day.cotl", TEXT, &host, &mut Shelf).expect("no error");
+    let mut desk = Desk::default();
+    let mut run = loaded.start("main", arguments("notes")).expect("main");
+    let Needs::Call { action, args, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+        panic!("a call")
+    };
+    let written = json(&Value::Record(run.written().expect("one call alone")));
+    let gave = reply(desk.does(&action, &args));
+    let calls = run.calls();
+    drop(run);
+
+    let read = Record::from_json(&written, Limits::default()).expect("a record");
+    let mut again = loaded.resume(&read).expect("the same run");
+    let Some(Waiting::Call {
+        id,
+        action: asked,
+        args: with,
+        at,
+        ..
+    }) = again.waits()
+    else {
+        panic!("it waits for the answer")
+    };
+    assert_eq!(
+        (asked, &*at.file, again.calls()),
+        (action, "day.cotl", calls)
+    );
+    assert_eq!(json(&Value::Record(with)), json(&Value::Record(args)));
+    // It is not asked for anew, and goes on with the answer.
+    assert!(matches!(
+        again.go(None, &mut desk, &Ahead(0)),
+        Needs::Answers
+    ));
+    assert!(matches!(
+        again.go(Some((id, gave)), &mut desk, &Ahead(0)),
+        Needs::Wait { .. }
+    ));
 }
 
 #[test]

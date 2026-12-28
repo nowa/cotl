@@ -1,7 +1,7 @@
 //! A run that waits, written down and made again (RFC 0017, "The language: rules"):
-//! at every wait a host of the test writes the run down, lets it go, and makes it
-//! again from what was written, as a host that starts again does. Such a run does what
-//! the run that was never written down does.
+//! at every wait and at every call a host of the test writes the run down, lets it go,
+//! and makes it again from what was written, as a host that starts again does. Such a
+//! run does what the run that was never written down does.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -102,8 +102,9 @@ fn through_a_file(record: &Record) -> Record {
 /// what is given back, each wait as well, and the last line is how the run ended.
 /// `flaky` fails as many times as its text says before it gives, and a `wait until`
 /// is told so many times that a fact changed before it is told that its limit has
-/// passed. With `again`, the run is written down and made again at every wait: how
-/// often that was done is given back too, and the units that the run counted.
+/// passed. With `again`, the run is written down and made again at every call and at
+/// every wait: how often that was done at a wait is given back too, and the units that
+/// the run counted.
 fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64) {
     let mut desk = Desk {
         ticks: 0,
@@ -119,17 +120,21 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64)
     let mut answer = None;
     loop {
         let needs = run.go(answer.take(), &mut desk, &Ahead(0));
-        // A run that awaits an action is not written down.
-        if matches!(needs, Needs::Call { .. }) {
-            assert!(
-                run.written().is_none(),
-                "a run that awaits an action was written"
-            );
+        // A run that awaits an action is written down where the call is no deferred one.
+        if let Needs::Call { deferred, .. } = &needs {
+            assert_eq!(run.written().is_some(), !deferred, "at a call");
         }
+        let mut of_call = None;
         let (id, reply) = match needs {
             Needs::Call {
-                id, action, args, ..
+                id,
+                action,
+                args,
+                at,
+                deferred,
+                ..
             } => {
+                of_call = (!deferred).then(|| (action.clone(), args.clone(), at));
                 let text = match args.get_str("text") {
                     Some(Value::Text(text)) => text.as_str().to_owned(),
                     _ => String::new(),
@@ -204,13 +209,14 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64)
             other => panic!("the run asked for {other:?}"),
         };
         let mut id = id;
-        if again && !matches!(reply, Reply::Gave(_) | Reply::Failed(_)) {
-            // The run waits for a time: it is written down, let go, and made again.
+        let is_call = matches!(reply, Reply::Gave(_) | Reply::Failed(_));
+        if again && (!is_call || of_call.is_some()) {
+            // The run is written down, let go, and made again.
             let record = run
                 .written()
-                .expect("a run that waits for a time is written down");
+                .expect("a run that waits for a time or for one answer is written down");
             let record = through_a_file(&record);
-            let made = loaded
+            let mut made = loaded
                 .resume(&record)
                 .unwrap_or_else(|why| panic!("{why}\n{}", written(&Value::Record(record.clone()))));
             // What is made again is written down as what it was made of.
@@ -220,11 +226,33 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64)
                 written(&Value::Record(record)),
                 "a run that was made again is written as another"
             );
-            id = match made.waits().expect("it waits") {
-                Waiting::Time { id, .. } | Waiting::Until { id, .. } => id,
+            id = match (made.waits().expect("it waits"), of_call) {
+                (Waiting::Time { id, .. } | Waiting::Until { id, .. }, None) => {
+                    made_again += 1;
+                    id
+                }
+                (
+                    Waiting::Call {
+                        id,
+                        action,
+                        args,
+                        at,
+                        ..
+                    },
+                    Some((asked, with, stands)),
+                ) => {
+                    // It is the same call, and it is not asked for a second time.
+                    assert_eq!((action, at), (asked, stands));
+                    let (args, with) = (Value::Record(args), Value::Record(with));
+                    assert_eq!(written(&args), written(&with));
+                    assert_eq!(made.calls(), run.calls());
+                    let needs = made.go(None, &mut desk, &Ahead(0));
+                    assert!(matches!(needs, Needs::Answers), "{needs:?}");
+                    id
+                }
+                (waits, _) => panic!("the run waits for {waits:?}"),
             };
             run = made;
-            made_again += 1;
         }
         answer = Some((id, reply));
     }
@@ -520,6 +548,22 @@ fn the_calls_of_the_place_are_counted_on() {
     );
 }
 
+/// What a run has counted since it last waited counts on where it is made again at a
+/// call: it comes to the limit of the place at the same step.
+#[test]
+fn the_units_since_the_last_wait_are_counted_on() {
+    let source = "on tick {\n  note \"begin\"\n  wait 1s\n  for n in range(40) {\n    let sum = sum(range(n))\n    note f\"{n} {sum}\"\n  }\n}\n";
+    let loaded = load("rules.cotl", source, &host_with(700, 100), &mut NoFiles).expect("the file");
+    let (plain, _, units) = played(&loaded, false, 0);
+    let (again, made, units_again) = played(&loaded, true, 0);
+    assert_eq!(made, 1);
+    assert_eq!((&plain, units), (&again, units_again));
+    let last = plain.last().expect("an end");
+    assert!(last.starts_with("failed limit: "), "{last}");
+    // The limit came within the loop: neither at once nor by its calls.
+    assert!((10..40).contains(&plain.len()), "{plain:#?}");
+}
+
 #[test]
 fn a_text_that_is_no_longer_the_same_has_no_such_step() {
     let source =
@@ -577,8 +621,28 @@ fn a_text_that_is_no_longer_the_same_has_no_such_step() {
     );
 }
 
+/// Answers what a run waits for that was made again, whatever it was made of.
+fn goes_on(made: &mut Run, desk: &mut Desk) {
+    let (id, reply) = match made.waits() {
+        Some(Waiting::Time { id, .. } | Waiting::Until { id, .. }) => (id, Reply::Go),
+        Some(Waiting::Call { id, .. }) => (id, Reply::Gave(Value::text("an answer"))),
+        None => return,
+    };
+    let _ = made.go(Some((id, reply)), desk, &Ahead(0));
+}
+
 #[test]
 fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
+    what_is_not_what_was_written(false);
+}
+
+#[test]
+fn what_is_not_what_was_written_at_a_call_is_refused_and_ends_nothing() {
+    what_is_not_what_was_written(true);
+}
+
+/// The run is written between two tries of a call, or where it awaits the answer to it.
+fn what_is_not_what_was_written(at_the_call: bool) {
     let source = "on tick {\n  for x in [1, 2, 3] {\n    flaky \"1 a\" retry 2 wait 1s\n  }\n}\n";
     let loaded = loaded(source);
     let mut desk = Desk {
@@ -591,11 +655,13 @@ fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
     let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
         panic!("a call");
     };
-    let failed = Reply::Failed(Failure::new(FailureCode::Failed, "no"));
-    assert!(matches!(
-        run.go(Some((id, failed)), &mut desk, &Ahead(0)),
-        Needs::Wait { .. }
-    ));
+    if !at_the_call {
+        let failed = Reply::Failed(Failure::new(FailureCode::Failed, "no"));
+        assert!(matches!(
+            run.go(Some((id, failed)), &mut desk, &Ahead(0)),
+            Needs::Wait { .. }
+        ));
+    }
     let record = run.written().expect("written");
     assert!(loaded.resume(&record).is_ok());
     // Each field of the record, and of each record in it, is given other values in
@@ -653,11 +719,7 @@ fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
                     };
                     if let Ok(mut made) = loaded.resume(&changed) {
                         // What is taken goes on to an end.
-                        if let Some(Waiting::Time { id, .. } | Waiting::Until { id, .. }) =
-                            made.waits()
-                        {
-                            let _ = made.go(Some((id, Reply::Go)), &mut desk, &Ahead(0));
-                        }
+                        goes_on(&mut made, &mut desk);
                     }
                     tried += 1;
                 }
@@ -703,10 +765,8 @@ fn what_is_not_what_was_written_is_refused_and_ends_nothing() {
                 of.set("open".into(), Value::list(entries));
                 let mut changed = record.clone();
                 changed.set("uses".into(), Value::list(vec![Value::Record(of)]));
-                if let Ok(mut made) = loaded.resume(&changed)
-                    && let Some(Waiting::Time { id, .. } | Waiting::Until { id, .. }) = made.waits()
-                {
-                    let _ = made.go(Some((id, Reply::Go)), &mut desk, &Ahead(0));
+                if let Ok(mut made) = loaded.resume(&changed) {
+                    goes_on(&mut made, &mut desk);
                 }
             }
         }

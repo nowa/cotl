@@ -69,7 +69,7 @@ In Python or Bash, a script that sleeps for 15 minutes (`sleep 900`) holds a liv
 - **A started program is opaque.** The manifest reaches as far as the operations of the host. `proc.run` is to `cotl` what a foreign function is to a typed language: the manifest says that a program is started, and which one where the text names it, and nothing of what that program does. A place that needs the full guarantee does not mount it.
 - **The manifest is an upper bound.** The analysis does not follow conditions, so a use in a branch that is never taken is listed. An argument that is computed is shown as `…`.
 - **Termination is that of the program, not of its actions.** An action that never returns holds its run. For started programs, `within` sets a limit.
-- **A persisted run goes on at most once.** It leaves the [state](../reference/serve.md#state) before its next step is taken. A host that is killed after that has lost the run and repeats none of it. A run is not written while it waits for a program or for an action, nor while it holds something that ends with it, as a program that `proc.start` began or a file that `file.temp` made.
+- **A persisted run goes on at most once.** It leaves the [state](../reference/serve.md#state) before its next step is taken. A host that is killed after that has lost the run and repeats none of it. A run that waits for the answer to an action is written only where its host can find out later what became of the call ([A call that outlasts its host](../reference/rules.md)); `cotl serve` says so of none. No run is written while it waits for a program, nor while it holds something that ends with it, as a program that `proc.start` began or a file that `file.temp` made.
 
 ### What it costs
 

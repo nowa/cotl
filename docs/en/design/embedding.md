@@ -36,6 +36,8 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 A run asks for a fact in the middle of a value. `Facts::fact` returns it, and until then the run and all else in its thread stand still. An action comes as `Needs::Call`, and your code gives the answer to `run.go` when it is there. So give as a fact only what your program has at hand, and make each read that goes to another program or over a network, or that may take long, an action with `"effect": ["reads"]`, also if it changes nothing. [A fact or an action](../reference/packs.md#a-fact-or-an-action) says how to decide.
 
+A run that waits for an answer can outlast your program, where your program can find out later what became of the call, as with a question that stands in a store of its own. Give the call a name, and put `run.written()` with that name on the disk before you begin it. After a start, `loaded.resume` makes the run again, and `run.waits()` says which call it waits for: look it up by its name, and give the answer to `run.go`, or begin the call where it was not begun. The run does not ask for it anew. Where nobody can tell whether the call was done, answer with a failure that has the code `lost` and is final. [Rules](../reference/rules.md) has what your program does in which order.
+
 ### Rules
 
 `cotl-core` says when a rule's condition holds and what its run asks for. When runs begin, wait, end and are taken up again is the work of [`cotl-rules`](https://crates.io/crates/cotl-rules), so that `held`, `every`, `wait` and `mode` mean in your program what they mean elsewhere. It has no dependency but `cotl-core`, and reads no clock and no file:

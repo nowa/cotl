@@ -1010,10 +1010,13 @@ impl Loaded {
     /// The run that a host wrote down, [`Run::written`], made again against the
     /// file as it is loaded now. It waits as it waited: [`Run::waits`] says for
     /// what, and the host answers that when the time has come, counted from when
-    /// the run began to wait. What is wrong is told in a few words: the text has no
-    /// such rule, step or name any more, or what was written is not what this
-    /// crate writes. A host then lets the run go, as RFC 0017 says of a run whose
-    /// file is no longer the same.
+    /// the run began to wait, or once it knows what became of the call. The run does
+    /// not ask for that call again. What is wrong is told in a few words: the text has
+    /// no such rule, step or name any more, a call has arguments that its action does
+    /// not take any more, or what was written is not what this crate writes. A host
+    /// then lets the run go, as RFC 0017 says of a run whose file is no longer the
+    /// same. That the text of the file is the same is for the host to see, by a hash
+    /// that it keeps with the run.
     ///
     /// # Errors
     ///
@@ -1066,14 +1069,22 @@ impl Loaded {
         let uses = written.get_str("uses").ok_or("the run has no uses")?;
         let again = || reference::steps::Machine::resumed(self.files(), of.0, uses);
         let twin = CHECKS.then(again).transpose()?;
-        let counted = (count("units")?, count("calls")?, count("spent")?);
+        let before = run::Before {
+            units: count("units")?,
+            since: count("since")?,
+            calls: count("calls")?,
+            spent: count("spent")?,
+        };
+        if before.since > before.units {
+            return Err("the run has counted more since a wait than it has counted".to_owned());
+        }
         let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
         Ok(Run::resumed(
             self.held(true),
             of,
             (again()?, twin),
             counts,
-            counted,
+            before,
         ))
     }
 

@@ -214,8 +214,11 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
                         panic!("what is written down is a record")
                     };
                     run = loaded.resume(&record).expect("the run again");
-                    let (Waiting::Time { id: asked, .. } | Waiting::Until { id: asked, .. }) =
-                        run.waits().expect("it waits");
+                    let Some(Waiting::Time { id: asked, .. } | Waiting::Until { id: asked, .. }) =
+                        run.waits()
+                    else {
+                        panic!("it waits for a time")
+                    };
                     id = asked;
                 }
                 (id, Reply::Go)
