@@ -1021,7 +1021,7 @@ impl Loaded {
     ///
     /// # Errors
     ///
-    /// Where the run is not made again, for either of the two reasons.
+    /// Where the run is not made again, for one of these reasons.
     pub fn resume(&self, written: &Record) -> Result<Run, ResumeError> {
         self.resumed(written)
             .map_err(|message| ResumeError { message })

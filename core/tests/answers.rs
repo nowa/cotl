@@ -134,7 +134,7 @@ fn a_failure_is_tried_again_and_one_that_is_final_is_not() {
     let loaded = loaded(ASKS);
     let answered = |is_final: bool| {
         let mut run = loaded.resume(&written).expect("the run");
-        let mut failure = Failure::new(FailureCode::named("lost"), "nobody can tell");
+        let mut failure = Failure::new(FailureCode::named("away"), "nobody is there");
         failure.is_final = is_final;
         let (line, id) = said(goes(&mut run, Some((0, Reply::Failed(failure)))));
         (line, id, run)
@@ -156,12 +156,34 @@ fn a_failure_is_tried_again_and_one_that_is_final_is_not() {
     assert_eq!(said(goes(&mut run, Some((id, yes)))).0, r#"done "yes""#);
 
     let (line, id, mut run) = answered(true);
-    assert_eq!(line, r#"note {text: "lost, final true"}"#);
+    assert_eq!(line, r#"note {text: "away, final true"}"#);
     let noted = Reply::Gave(Value::None);
     assert_eq!(
         said(goes(&mut run, Some((id, noted)))).0,
-        r#"done "nobody can tell""#
+        r#"done "nobody is there""#
     );
+}
+
+/// Of a call that another host made, `lost` says that nobody can tell whether it was
+/// done. It is final, whether the host says so or not: a `retry` might do it twice.
+#[test]
+fn a_call_of_another_host_that_is_lost_is_not_made_again() {
+    let written = at_its_call(ASKS);
+    let loaded = loaded(ASKS);
+    let lost = || {
+        let failure = Failure::new(FailureCode::named("lost"), "nobody can tell");
+        assert!(!failure.is_final);
+        Reply::Failed(failure)
+    };
+    let mut run = loaded.resume(&written).expect("the run");
+    let (line, _) = said(goes(&mut run, Some((0, lost()))));
+    assert_eq!(line, r#"note {text: "lost, final true"}"#);
+    // Of a call that this host made itself, it is final where the host says so.
+    let mut run = loaded.resume(&written).expect("the run");
+    let away = Failure::new(FailureCode::named("away"), "nobody is there");
+    let (_, id) = said(goes(&mut run, Some((0, Reply::Failed(away)))));
+    let (line, _) = said(goes(&mut run, Some((id, lost()))));
+    assert_eq!(line, r#"ask {text: "may it?", most: 3}"#);
 }
 
 /// The answer that the host before this one was asked for is held to what the action

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use cotl_core::{Duration, Failure, FailureCode, Value};
-use cotl_rules::End;
+use cotl_core::{Duration, Failure, FailureCode, Record, Sent, Value};
+use cotl_rules::{End, NotRead, Unread};
 
 use crate::world::{Made, World, world};
 
@@ -260,7 +260,7 @@ fn a_run_whose_call_outlasts_no_host_by_now_is_let_go() {
     assert_eq!(
         again.says(),
         [
-            "let go house.cotl:Some(1): the host says by now that no call of `ask.name` outlasts it",
+            "let go house.cotl:Some(1): the host says by now that this call of `ask.name` does not outlast it",
             "keep house.cotl",
         ]
     );
@@ -302,7 +302,7 @@ fn a_run_of_a_text_that_has_changed_is_let_go_and_its_ticket_is_not_said() {
     let said = break_it("ticket", "tocket");
     assert_eq!(
         said[0],
-        "let go house.cotl:None: it is not written as a run is"
+        "let go house.cotl:Some(1): it is not written as a run is"
     );
 }
 
@@ -548,4 +548,217 @@ fn a_call_without_a_ticket_is_not_done_a_second_time() {
     lengths.sort_unstable();
     lengths.dedup();
     assert_eq!(lengths, [0, 1, 2, 4, 5, 6], "{done:?}");
+}
+
+/// What stands in a state after its first line: the tickets, the kept values and the
+/// runs. A state that says no tickets has none.
+fn parts(state: &[u8]) -> Vec<Value> {
+    let line = state
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .expect("a line");
+    let mut rest = &state[line + 1..];
+    let parts = std::iter::from_fn(|| Sent::read(&mut rest).map(Sent::into_value));
+    let parts: Vec<Value> = parts.collect();
+    assert!(rest.is_empty());
+    parts
+}
+
+fn state_of(forms: &str, parts: &[Value]) -> Vec<u8> {
+    let mut state = format!("cotl state {forms}\n").into_bytes();
+    for part in parts {
+        Sent::of(part).write(&mut state);
+    }
+    state
+}
+
+fn tickets(since: i64, given: i64) -> Value {
+    let mut record = Record::default();
+    record.set("since".into(), Value::Int(since));
+    record.set("given".into(), Value::Int(given));
+    Value::Record(record)
+}
+
+/// The same run with another value under a name, or without the name.
+fn with(run: &Value, name: &str, value: Option<Value>) -> Value {
+    let Value::Record(run) = run else {
+        panic!("a run is a record");
+    };
+    let mut other = Record::default();
+    for (key, was) in run.iter().filter(|(key, _)| key.as_str() != name) {
+        other.set(key.clone(), was.clone());
+    }
+    if let Some(value) = value {
+        other.set(name.into(), value);
+    }
+    Value::Record(other)
+}
+
+fn runs(of: &Value) -> Vec<Value> {
+    let Value::List(runs) = of else {
+        panic!("the runs are a list");
+    };
+    runs.iter().cloned().collect()
+}
+
+/// The next host, with another state of the file.
+fn with_state(w: &World, state: Vec<u8>) -> Result<World, NotRead> {
+    w.starts_again(0.0, |made| {
+        made.states.insert("house.cotl".to_owned(), Ok(state));
+    })
+}
+
+#[test]
+fn the_last_ticket_is_kept_and_the_one_after_it_is_a_limit() {
+    let mut w = asks("on came { ask.name }\non went { ask.name }");
+    w.event("came", "");
+    let kept = parts(w.made.states["house.cotl"].as_ref().expect("a state"));
+    let state = [
+        tickets(0, i64::MAX - 1),
+        kept[1].clone(),
+        Value::list(Vec::new()),
+    ];
+    let mut w = with_state(&w, state_of("1 1", &state)).expect("the rules");
+    let last = format!("[house.cotl:0:{}]", i64::MAX);
+    let said = w.event("came", "");
+    assert_eq!(
+        said[1..],
+        ["keep house.cotl", &format!("1: ask.name  {last}")]
+    );
+    // There is no name for one more call, and what was written is read all the same.
+    let no_more =
+        "run 2 failed: limit: the state of the file has given every name of a call that there is";
+    let said = w.event("went", "");
+    assert_eq!(said[1..], [no_more]);
+    let mut again = w.starts_again(0.0, none).expect("the state is read");
+    let awaits = format!("1: run 1 awaits ask.name  {last}");
+    assert_eq!(again.says(), ["run 1 of rule 0 goes on", &awaits]);
+    let said = again.event("went", "");
+    assert_eq!(said[1..], [no_more]);
+}
+
+#[test]
+fn a_run_whose_ticket_its_state_did_not_give_is_let_go() {
+    let mut w = asks("on came mode parallel 4 { ask.name }");
+    w.event("came", "");
+    w.event("came", "");
+    let whole = parts(w.made.states["house.cotl"].as_ref().expect("a state"));
+    let (first, second) = match &runs(&whole[2])[..] {
+        [first, second] => (first.clone(), second.clone()),
+        other => panic!("{other:?}"),
+    };
+    let ticket = |run: &Value, ticket: &str| with(run, "ticket", Some(Value::text(ticket)));
+    let Value::Record(given) = &whole[0] else {
+        panic!("the tickets are a record");
+    };
+    let Some(Value::Int(since)) = given.get_str("since").cloned() else {
+        panic!("a state says since when");
+    };
+    // As it was written, both go on.
+    let mut again = with_state(&w, state_of("1 1", &whole)).expect("the rules");
+    let awaits = |said: &[String]| said.iter().filter(|line| line.contains("awaits")).count();
+    assert_eq!(awaits(&again.says()), 2);
+    // One that goes on beside each of those that do not.
+    let let_go = |runs: Vec<Value>, given: i64| {
+        let state = [tickets(since, given), whole[1].clone(), Value::list(runs)];
+        let mut again = with_state(&w, state_of("1 1", &state)).expect("the rules");
+        let said = again.says();
+        assert_eq!(awaits(&said), 1, "{said:?}");
+        let of = said.iter().filter(|line| line.starts_with("let go "));
+        let of: Vec<&String> = of.collect();
+        assert_eq!(of.len(), 1, "{said:?}");
+        // The next state is without it.
+        assert!(said.contains(&"keep house.cotl".to_owned()), "{said:?}");
+        let state = again.made.states["house.cotl"].as_ref().expect("a state");
+        assert_eq!(runs_of(state), 1);
+        of[0].clone()
+    };
+    fn runs_of(state: &[u8]) -> usize {
+        runs(&parts(state)[2]).len()
+    }
+    let none_of_its = "let go house.cotl:Some(1): its state gave no such ticket";
+    for other in [
+        format!("house.cotl:{since}:3"),
+        format!("house.cotl:{since}:0"),
+        format!("house.cotl:{since}:-1"),
+        format!("house.cotl:{since}:02"),
+        format!("house.cotl:{since}:+2"),
+        format!("house.cotl:{since}: 2"),
+        format!("house.cotl:{since}:"),
+        format!("house.cotl:{since}:99999999999999999999"),
+        format!("house.cotl:0{since}:2"),
+        format!("house.cotl:{}:2", since + 1),
+        format!("shed.cotl:{since}:2"),
+        "2".to_owned(),
+        String::new(),
+    ] {
+        let runs = vec![first.clone(), ticket(&second, &other)];
+        assert_eq!(let_go(runs, 2), none_of_its, "{other:?}");
+    }
+    // A state that is older than the run says a smaller count.
+    assert_eq!(let_go(vec![first.clone(), second.clone()], 1), none_of_its);
+    // Two runs with one ticket: the first of them has it.
+    let twice = ticket(&second, &format!("house.cotl:{since}:1"));
+    assert_eq!(
+        let_go(vec![first.clone(), twice], 2),
+        "let go house.cotl:Some(1): another run of its state has the same ticket"
+    );
+    // A run that waits for a time has no ticket, and one that waits for a call no time.
+    let both = with(&second, "at", Some(Value::Int(5)));
+    let neither = with(&second, "ticket", None);
+    let number = with(&second, "ticket", Some(Value::Int(2)));
+    for run in [both, neither, number] {
+        assert_eq!(
+            let_go(vec![first.clone(), run], 2),
+            "let go house.cotl:Some(1): it is not written as a run is"
+        );
+    }
+    // A state that never gave a ticket.
+    let state = [whole[1].clone(), Value::list(vec![first.clone()])];
+    let mut again = with_state(&w, state_of("0 1", &state)).expect("the rules");
+    assert_eq!(again.says(), [none_of_its, "keep house.cotl"]);
+}
+
+#[test]
+fn a_state_whose_tickets_are_none_is_refused() {
+    let mut w = asks("on came { ask.name }");
+    w.event("came", "");
+    let whole = parts(w.made.states["house.cotl"].as_ref().expect("a state"));
+    let without = |name: &str| with(&whole[0], name, None);
+    for other in [
+        Value::None,
+        Value::Int(1),
+        Value::list(Vec::new()),
+        without("since"),
+        without("given"),
+        with(&whole[0], "given", Some(Value::text("1"))),
+        tickets(0, 0),
+        tickets(0, -1),
+        tickets(0, i64::MIN),
+    ] {
+        let state = [other.clone(), whole[1].clone(), whole[2].clone()];
+        match with_state(&w, state_of("1 1", &state)) {
+            Err(NotRead::State { file, why, .. }) => {
+                assert_eq!((file.as_str(), why), ("house.cotl", Unread::NoState));
+            }
+            other_end => panic!("{other:?}: {:?}", other_end.map(|_| "it was read")),
+        }
+    }
+}
+
+/// An answer that was handed over and that the rules had not taken yet when the host
+/// ended: the run stands at its call, so the next host is told of it and needs the
+/// answer once more.
+#[test]
+fn an_answer_that_was_not_taken_is_asked_of_the_next_host() {
+    let mut w = asks(NAMED);
+    w.event("came", "");
+    let now = w.made.now();
+    w.rules.call_ended(1, Ok(Value::text("Ada")), now);
+    assert_eq!(w.end(End::WaitingStand), ["run 1 stands"]);
+    let mut again = w.starts_again(0.0, none).expect("the rules");
+    let said = again.says();
+    assert_eq!(said[1], "1: run 1 awaits ask.name  [house.cotl#1]");
+    let said = again.ended(1, Ok(Value::text("Ada")));
+    assert_eq!(said, ["keep house.cotl", "2: note Ada"]);
 }

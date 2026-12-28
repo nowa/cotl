@@ -234,11 +234,14 @@ pub enum Output {
     /// to be, and that its run waits for still. The host looks it up by its ticket: it
     /// begins a call that was not begun, waits for one that goes on, and hands over an
     /// answer that came, with [`Rules::call_ended`]. Where it cannot tell whether the
-    /// call was done, it says that it failed with the code `lost`, which is final.
+    /// call was done, it says that it failed with the code `lost`: that failure is final,
+    /// and no `retry` makes the call again.
     ///
     /// Each such call is said once, before [`Rules::next_output`] has nothing more for
     /// the first time. A ticket that the host noted for a file whose state was read, and
-    /// that was not said by then, is that of a run that is gone.
+    /// that was not said by then, is that of a run that is gone. Until then the host keeps
+    /// its note, with the answer: a host that ends soon after [`Rules::call_ended`] may
+    /// leave the run at its call, and the next one is asked for the same answer.
     #[non_exhaustive]
     Awaits {
         /// The number under which the host says how it ended.
@@ -779,13 +782,12 @@ impl Rules {
                     values,
                     runs,
                 } = State::read(&bytes).map_err(unread)?;
-                kept.tickets = tickets;
                 let all = self.files.iter().flat_map(|file| file.loaded.keeps());
                 let keeps: Vec<&str> = all
                     .filter(|(file, _)| *file == name)
                     .map(|(_, keep)| keep)
                     .collect();
-                kept.takes(&values, &keeps);
+                kept.takes(tickets, &values, &keeps);
                 // What is only worked out leaves the runs to the host whose they are.
                 if !self.worked_out {
                     waited.push((Arc::from(name), runs));
@@ -897,11 +899,15 @@ impl Rules {
                 },
             },
             (None, ..) => return Err((line, "it waits for nothing that ends".to_owned())),
-            _ => return Err(not_ours()),
+            _ => return Err((line, not_ours().1)),
         };
         let id = self.runs + 1;
         let most = self.most;
         let store = store(&mut self.stores, name).ok_or_else(of_no_rule)?;
+        let ticket_of = |ticket: &String| store.kept.refuses_ticket(name, ticket);
+        if let Some(why) = ticket.as_ref().and_then(ticket_of) {
+            return Err((line, why.to_owned()));
+        }
         if !store.kept.takes_run(id, &whole, most) {
             let why = "the place keeps less for a file by now than the run is";
             return Err((line, why.to_owned()));
@@ -975,7 +981,7 @@ impl Rules {
         self.freed.push(rule);
         let file = self.told_of[rule].file.clone();
         let line = i64::from(self.told_of[rule].head.line);
-        let why = format!("the host says by now that no call of `{action}` outlasts it");
+        let why = format!("the host says by now that this call of `{action}` does not outlast it");
         self.lets_go(&file, Some(line), why);
     }
 
