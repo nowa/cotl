@@ -37,6 +37,8 @@ pub(super) struct Slot<'s> {
     /// Whether it is a parameter of an action of the file that names no type, and so
     /// is a text.
     pub(super) untyped: bool,
+    /// Where its name stands, if a head of this file declares it.
+    pub(super) at: Option<Span>,
     /// The kinds of value that a function of the language takes for it.
     pub(super) kinds: Option<KindSet>,
     /// The least whole number that a function of the language takes for it.
@@ -51,6 +53,7 @@ impl<'s> Slot<'s> {
             takes: param.takes,
             schema: None,
             untyped: false,
+            at: None,
             kinds: Some(param.kinds),
             least: param.least,
         }
@@ -80,6 +83,7 @@ impl<'s> Slot<'s> {
             takes: Takes::Value,
             schema: schema.map(Cow::Owned),
             untyped: of_action && param.kind.is_none(),
+            at: Some(param.name.span),
             kinds: None,
             least: None,
         }
@@ -93,6 +97,7 @@ impl<'s> Slot<'s> {
             takes: Takes::Value,
             schema: head.schema.as_ref().map(Cow::Borrowed),
             untyped: head.untyped,
+            at: None,
             kinds: None,
             least: None,
         }
@@ -106,6 +111,7 @@ impl<'s> Slot<'s> {
             takes: Takes::Value,
             schema: Some(Cow::Borrowed(property)),
             untyped: false,
+            at: None,
             kinds: None,
             least: None,
         };
@@ -313,8 +319,8 @@ impl<'a> Finder<'a> {
             let Some(schema) = &slot.schema else { continue };
             let before = self.found.len();
             self.fits(default, schema, &Spot::Of(slot.name, &Spot::Named(of)));
-            if slot.untyped && self.found.len() > before {
-                self.names_its_type(default, slot.name, of);
+            if slot.untyped {
+                self.without_a_type(default, &slot, of, before);
             }
         }
     }
@@ -655,10 +661,30 @@ impl<'a> Finder<'a> {
         let Some(schema) = &slot.schema else { return };
         let before = self.found.len();
         self.fits(value, schema, &Spot::Of(slot.name, &taker.what));
-        if !slot.untyped || self.found.len() == before {
-            return;
+        if slot.untyped {
+            self.without_a_type(value, slot, taker.name, before);
         }
-        self.names_its_type(value, slot.name, taker.name);
+    }
+
+    /// A value that is given for a parameter of the action `of` without a type, for which
+    /// what was found after there were `before` is told. Of an action of the file it waits
+    /// for what the others give: see [`crate::untyped`].
+    fn without_a_type(&mut self, value: &Value, slot: &Slot<'_>, of: &str, before: usize) {
+        let refused = self.found.len() > before;
+        if refused {
+            self.names_its_type(value, slot.name, of);
+        }
+        let kind = written_kind(value).filter(|kind| *kind != Kind::None);
+        let (Some(name), Some(kind)) = (slot.at, kind) else {
+            return;
+        };
+        if refused {
+            for found in self.found.take_after(before) {
+                self.untyped.refused(name, Some(kind), found);
+            }
+        } else {
+            self.untyped.given(name, Some(kind));
+        }
     }
 
     /// Puts to the last finding how the head of the action `of` names the type that a

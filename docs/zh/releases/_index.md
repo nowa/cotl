@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.93
+
+2026 年 12 月 28 日。
+
+### 语言新增
+
+- **规则的例子可以按规则中的写法书写应答**（见[文件](../reference/files.md)）：`gives deny("not here")` 与 `gives {answer: "deny", text: "not here"}` 含义相同。
+
+### 变更
+
+- **形参漏写类型时只报一个错误。** 动作的形参不写类型就是文本。如果同一文件里已知的调用给它的都是同一种其他类型的值，`cotl check` 只在形参处报一次，`--fix` 会补上类型；原先每个调用各报一个错误，也没有 `fix`。各处给的类型不同时，仍在每个调用处报告。
+- **目标文件夹不存在时会指出是哪个文件夹。** `file.copy`、`file.move` 和 `file.write` 原先说目标不存在，现在指出缺少的文件夹，并提示用 `file.mkdir` 创建。错误码仍是 `no_file`。
+
 ## 0.1.0-alpha.92
 
 2026 年 12 月 28 日。

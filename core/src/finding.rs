@@ -275,6 +275,16 @@ impl Kept {
         self.errors -= back.filter(|found| found.level == Level::Error).count();
     }
 
+    /// Takes back what was kept after there were `len`, to put it together with others.
+    pub(crate) fn take_after(&mut self, len: usize) -> Vec<Found> {
+        let taken = self.found.split_off(len.min(self.found.len()));
+        self.errors -= taken
+            .iter()
+            .filter(|found| found.level == Level::Error)
+            .count();
+        taken
+    }
+
     /// The finding that was kept last.
     pub(crate) fn last_mut(&mut self) -> Option<&mut Found> {
         self.found.last_mut()

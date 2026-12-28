@@ -182,7 +182,8 @@ fn a_parameter_of_any_type_takes_every_value() {
     );
     let found = folder.found("action _a(x) { out.print x }\naction main() { _a 1 }\n");
     assert!(
-        found[0].contains("`x` of `_a` takes a text, and this is an int"),
+        found[0]
+            .contains("`x` is a text, since the head names no type for it, and is given an int"),
         "{found:?}"
     );
 }

@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.93
+
+28 December 2026.
+
+### New in the language
+
+- **An example of a rule writes the answer as the rule does** ([Files](../reference/files.md)): `gives deny("not here")` says the same as `gives {answer: "deny", text: "not here"}`.
+
+### Changed
+
+- **One finding for a type that a head leaves out.** A parameter of an action that names no type is a text. Where each use of the action in its file gives it a value of one other kind, as far as the check knows, `cotl check` tells it once, at the parameter, and `--fix` writes the type. Each use was an error of its own before, without a fix. Where the uses differ, it is told at each of them as before.
+- **A folder that is missing is named.** `file.copy`, `file.move` and `file.write` said that the target was not there. They name the folder in which it was to lie, and `file.mkdir`, which makes it. The code stays `no_file`.
+
 ## 0.1.0-alpha.92
 
 28 December 2026.

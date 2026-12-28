@@ -2723,6 +2723,60 @@ fn the_packs_out_script_and_files_do_what_they_say() {
     assert_eq!(ended.status.code(), Some(7));
 }
 
+/// A step that makes a file in a folder that is missing names that folder, and not the
+/// file, which is not there yet in any case.
+#[test]
+fn a_folder_that_is_missing_is_named_by_the_step_that_needs_it() {
+    let scratch = Scratch::new("missing-folder");
+    let folder = &scratch.0;
+    std::fs::create_dir(folder.join("tree")).unwrap();
+    std::fs::write(folder.join("one"), "1").unwrap();
+    std::os::unix::fs::symlink("nowhere", folder.join("dead")).unwrap();
+    let at = |name: &str| folder.join(name).display().to_string();
+    for (step, says) in [
+        (
+            "file.copy \"ONE\" to=\"SUB/a\"",
+            "the folder SUB is not there: `file.mkdir` makes it",
+        ),
+        (
+            "file.copy \"TREE\" to=\"SUB/a\"",
+            "the folder SUB is not there: `file.mkdir` makes it",
+        ),
+        (
+            "file.move \"ONE\" to=\"SUB/a/b\"",
+            "the folder SUB/a is not there: `file.mkdir` makes it",
+        ),
+        (
+            "file.write \"SUB/a\" text=\"x\"",
+            "the folder SUB is not there: `file.mkdir` makes it",
+        ),
+        (
+            "file.write \"SUB/a\" text=\"x\" append=true",
+            "the folder SUB is not there: `file.mkdir` makes it",
+        ),
+        // The source is what is missing, a file stands where the folder is to be, and a
+        // link to nothing is no place where a folder can be made.
+        ("file.copy \"SUB/a\" to=\"ONE\"", "SUB/a is not there"),
+        ("file.write \"ONE/a\" text=\"x\"", "ONE/a is not there"),
+        ("file.write \"DEAD/a\" text=\"x\"", "DEAD/a is not there"),
+    ] {
+        let put = |text: &str| {
+            text.replace("ONE", &at("one"))
+                .replace("TREE", &at("tree"))
+                .replace("SUB", &at("sub"))
+                .replace("DEAD", &at("dead"))
+        };
+        let script = scratch.script(&put(step));
+        let ended = run(&script, &[]);
+        assert_eq!(ended.status.code(), Some(1), "{step}");
+        assert!(
+            err(&ended).contains(&format!("no_file: {}\n", put(says))),
+            "{step}: {}",
+            err(&ended)
+        );
+    }
+}
+
 /// A file is not copied onto itself, by its path, by another name of it or by a link
 /// to it, and a folder not to a path in itself: the copy fails with `io`, and nothing
 /// is changed.
