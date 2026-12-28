@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.101
+
+28 December 2026.
+
+### New in the language
+
+- **An example may say what an action is given** ([Examples](../reference/files.md#examples)). In the list after `gives`, `{"light.set": {on: true}}` stands for a use of `light.set` with `on` as written. An argument that is not written is not compared, and `none` stands for one that the call did not give. The names alone go on as before.
+
+### Mended
+
+- **A list after `gives` that can never hold is told as such:** a name that is no action of the place, with the nearest ones, and an element that names no call, with the way to write it. It was told as the difference of two lists.
+- **A record that an example gives is held at every depth,** as its page says. The records inside a list had to be equal in every field.
+
 ## 0.1.0-alpha.100
 
 28 December 2026.

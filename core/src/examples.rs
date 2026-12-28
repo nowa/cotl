@@ -16,7 +16,7 @@ use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::finding::{Code, Finding, Found};
 use crate::form::{Form, Rule};
 use crate::host::{Host, Mounted};
-use crate::names::listed;
+use crate::names::{NEAR_WORK, listed};
 use crate::pack::{Kinds, Limits, Schema};
 use crate::reference::Facts;
 use crate::run::{Needs, Reply};
@@ -24,6 +24,10 @@ use crate::span::{Lines, Origin, Position, Span};
 use crate::time::Zone;
 use crate::value::{Duration, List, Num, Record, Text, Time, Value};
 use crate::{Loaded, ops};
+
+mod calls;
+
+use calls::{Bad, as_written, held, wanted as wanted_calls};
 
 /// The units of what is worked out and not done, at a place that sets none.
 pub(crate) const UNITS: u64 = 10_000_000;
@@ -460,34 +464,6 @@ fn tried(loaded: &Loaded, at: usize, given: &Record, host: &Host, zone: &dyn Zon
     }
 }
 
-/// Whether what a run gave is what an example says: a record need hold only the
-/// fields that are written, each as written, and any other value is equal to it.
-/// Each field that is looked at counts a unit, as one that is compared does.
-fn as_written(gave: &Value, wanted: &Value, work: &mut Work) -> Fallible<bool> {
-    // The pairs that are still to compare. They are kept here, and not in calls
-    // inside one another, so that a record may be as deep as a file can make it.
-    let mut pairs = vec![(gave, wanted)];
-    while let Some((gave, wanted)) = pairs.pop() {
-        match (gave, wanted) {
-            (Value::Record(gave), Value::Record(wanted)) => {
-                for (name, wanted) in wanted.iter() {
-                    work.count(1)?;
-                    let Some(gave) = gave.get(name) else {
-                        return Ok(false);
-                    };
-                    pairs.push((gave, wanted));
-                }
-            }
-            _ => {
-                if !ops::equal(gave, wanted, work)? {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    Ok(true)
-}
-
 /// The most bytes that a finding writes of a value: a line that a person reads.
 const WRITTEN: usize = 1_000;
 
@@ -681,8 +657,10 @@ fn failed(failure: &Failure) -> String {
 pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
     let lines = Lines::new(source);
     let mut findings = of_used(loaded, &lines, host, zone);
-    for (span, _, message) in not_held(loaded, host, zone) {
-        findings.push(Found::error(Code::BadExample, span, message).place(&lines));
+    for (span, _, bad) in not_held(loaded, host, zone) {
+        let mut found = Found::error(Code::BadExample, span, bad.message).nearest(bad.nearest);
+        found.hint = bad.hint;
+        findings.push(found.place(&lines));
     }
     findings
 }
@@ -708,7 +686,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
         }
         computed[at] = true;
         let bad = not_held(&loaded.used(at), host, zone);
-        let Some((_, first, message)) = bad.first() else {
+        let Some((_, first, Bad { message, .. })) = bad.first() else {
             return;
         };
         let file = if at == through.form as usize {
@@ -755,13 +733,14 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
 
 /// The examples of the file itself that do not hold: where each stands, and what is
 /// wrong with it.
-fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, String)> {
+fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, Bad)> {
     let units = Some(loaded.units.unwrap_or(UNITS));
     let mut findings = Vec::new();
+    let mut near = NEAR_WORK;
     for example in &loaded.main().examples {
         let mut nothing = Given::new(None, host, loaded);
         let mut bad = |message: String| {
-            findings.push((example.span, example.at, message));
+            findings.push((example.span, example.at, Bad::from(message)));
         };
         // What is given is a value of its own, computed with nothing given.
         let given = match example.given {
@@ -826,7 +805,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
     for example in &loaded.main().action_examples {
         let mut nothing = Given::new(None, host, loaded);
         let mut bad = |message: String| {
-            findings.push((example.span, example.at, message));
+            findings.push((example.span, example.at, Bad::from(message)));
         };
         let given = loaded.compute_number(example.given as usize, units, &mut nothing, zone);
         let given = match given.value {
@@ -857,6 +836,26 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
+        // A list is the actions that are used, in order, however the run ends.
+        let calls = match &wanted {
+            Value::List(list) => {
+                let is_of_file = |name: &str| {
+                    let mut own = loaded.main().actions.iter();
+                    own.any(|action| *action.name == *name)
+                };
+                match wanted_calls(list, host, is_of_file, &mut near) {
+                    Ok(calls) => Some(calls),
+                    Err(bad) => {
+                        findings.push((example.span, example.at, bad));
+                        continue;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let mut bad = |message: String| {
+            findings.push((example.span, example.at, Bad::from(message)));
+        };
         // A rule whose condition does not hold, or fails, is not set off.
         let rule = example.rule.map(|rule| &loaded.main().rules[rule as usize]);
         if let Some(message) = rule.and_then(|rule| no_event_of(rule, &given)) {
@@ -870,28 +869,18 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
         } else {
             work_out(loaded, example.action, &given, host, zone)
         };
-        let used = outcome
-            .used
-            .iter()
-            .map(|call| Value::text(call.action.as_str()));
-        let used = Value::list(used.collect());
         let mut work = Work::new(units, loaded.limits);
-        match (&wanted, outcome.ended) {
-            // A list is the actions that are used, in order, however the run ends.
-            (Value::List(_), _) => match ops::equal(&used, &wanted, &mut work) {
-                Ok(true) => {}
-                Ok(false) if not_set_off => bad(format!(
+        match (calls, outcome.ended) {
+            (Some(calls), _) => match held(&outcome.used, &calls, &wanted, &mut work) {
+                Ok(None) => {}
+                Ok(Some(_)) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to use {}",
                     written(&wanted)
                 )),
-                Ok(false) => bad(format!(
-                    "the example uses {}, and not {}",
-                    written(&used),
-                    written(&wanted)
-                )),
+                Ok(Some(message)) => bad(message),
                 Err(failure) => bad(not_compared(&failure)),
             },
-            (_, Ok(gave)) => match as_written(&gave, &wanted, &mut work) {
+            (_, Ok(gave)) => match as_written(&gave, &wanted, false, &mut work) {
                 Ok(true) => {}
                 Ok(false) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to give {}",
