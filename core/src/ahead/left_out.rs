@@ -162,6 +162,11 @@ impl<'l> Look<'l, '_, '_> {
                 matches!(form.nodes[row.value as usize], Node::Constant(Value::None))
             })
         };
+        // Most have no such parameter, and a file of a thousand rules has two thousand of
+        // these: nothing is made for one.
+        if !params.iter().any(is_none) {
+            return;
+        }
         let waits: Vec<bool> = params.iter().map(is_none).collect();
         let left = waits.iter().filter(|waits| **waits).count();
         let mut walk = Walk {
