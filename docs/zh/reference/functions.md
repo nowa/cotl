@@ -34,6 +34,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `shell.seen(t)` | 宽松扫描任意复杂的 shell 文本，提取其中所有字面写出的命令调用。该函数只会因超出限制以 `limit` 失败；它无法捕获由变量动态拼出的命令，也无法穿透未纳入内置识别清单的包装程序。 |
 | `shell.flag(call, long, short?)` | 判断调用中是否出现了某个选项，带值与否都算：`--force`、`--force=now`、`-f`，以及与其他字母合并书写的短选项（如 `-rf` 中的 `f`）。`--` 之后的词不再视为选项。长选项名须完整匹配：程序自身接受的缩写（如 `--forc`）不会被识别。短选项名只能是一个字母，多于一个字母时以 `bad_input` 失败：否则它会在其他名字内部被匹配到，例如 `-iname` 中的 `name`。 |
 | `shell.option(call, long, short?)`、`shell.options(call, long, short?)` | 取调用中某个选项的值，取不到时返回 `none`：`--base=` 之后的文本；`--base` 或 `-b` 的下一个词（无论它以什么开头）；或同一个词里紧跟在短选项字母之后的部分（如 `-bmain` 中的 `main`）。哪些选项带值只有程序自身知道，因此被查询的选项一律按带值选项解析，它后面的那个词不再视为选项。同一选项重复出现时，`shell.option` 返回最后一次的值（多数程序以最后一次为准），`shell.options` 按出现顺序返回全部值。 |
+| `url.encode(t)`、`url.decode(t)` | 前者把文本编码为地址中的一个部分：除 A–Z、a–z、0–9、`-`、`.`、`_`、`~` 外，UTF-8 的每个字节都写成 `%XX`，十六进制数字用大写。后者把它还原。`url.decode` 不改动 `+`；`%` 后面不是两位十六进制数字，或解码出的字节不是合法 UTF-8 时，以 `bad_input` 失败。 |
 | `json.parse(t)`、`json.text(x, indent?)` | 将 JSON 文本反序列化为 cotl 值，或将 cotl 值序列化为 JSON 文本。 |
 | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
