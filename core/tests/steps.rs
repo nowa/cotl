@@ -1277,6 +1277,36 @@ fn a_list_for_words_counts_alike_where_an_element_does_not_fit() {
 }
 
 #[test]
+fn an_action_that_failed_holds_nothing_that_is_changed_later() {
+    // `inner` read the list before the value of its `let` failed. The list has one holder
+    // again where `main` goes on: the element is added in place and counts as one,
+    // however long the list is.
+    let source = r#"
+fn small(n: int) {
+  if n > 2 { fail "past two" }
+  return n
+}
+fn word(n: int) = if small(n) == 1 then "one" else n
+action inner(list: list, n: int) { let got = list and word(n) }
+action main(list: list, n: int) {
+  let own = list + [0]
+  inner own n=n else pass
+  set own += [1]
+  return len(own)
+}
+"#;
+    let list = |count: i64| Value::list((0..count).map(Value::Int).collect());
+    let at = |count: i64, n: i64| {
+        let args = [("list", list(count)), ("n", Value::Int(n))];
+        ran(source, "main", &args)
+    };
+    assert_eq!(at(10, 3).how, "done 12");
+    // What the longer list costs is the same whether `inner` failed or not.
+    let more = |n: i64| at(200, n).units - at(10, n).units;
+    assert_eq!(more(3), more(2));
+}
+
+#[test]
 fn a_run_at_the_limit_of_its_units() {
     let source = r#"
 action spin() {

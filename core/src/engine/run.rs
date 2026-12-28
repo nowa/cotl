@@ -73,9 +73,15 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    /// Whether no place holds a value, as after every row that no other one waits for.
-    pub(crate) fn are_empty(&self) -> bool {
-        self.vals.iter().all(|value| matches!(value, Value::None))
+    /// Holds the places to it that none has a value, in a build that checks itself: as
+    /// after every row, whose names are taken back by then. A value that is left would be
+    /// one more holder of what it shares, and what is changed in place would be copied.
+    pub(super) fn held_empty(&self) {
+        let is_empty = |value: &Value| matches!(value, Value::None);
+        assert!(
+            !crate::CHECKS || self.vals.iter().all(is_empty),
+            "a place still holds a value"
+        );
     }
 }
 
@@ -745,9 +751,8 @@ impl Doing<'_> {
                 if !(catch.all || absence) {
                     continue;
                 }
-                self.frames.truncate(catch.frames as usize);
+                self.give_up(catch.frames as usize, catch.from as usize);
                 self.held.truncate(catch.held as usize);
-                self.v.empty_in_file(catch.from as usize, self.v.end);
                 (self.ib, self.v.base, self.v.end) =
                     (catch.ib as usize, catch.vb as usize, catch.vend as usize);
                 return Ok(catch.handler as usize);
@@ -767,11 +772,24 @@ impl Doing<'_> {
                 failure.at = Some(form.origin((mark.block, mark.step)));
             }
         }
-        self.v.empty_in_file(self.keep, self.v.end);
-        self.frames.clear();
+        self.give_up(0, self.keep);
         self.catches.clear();
         self.held.clear();
         Err(failure)
+    }
+
+    /// The use under way is given up, and with it those that wait, from the one of a
+    /// number on: the places of values of all of them are emptied, from the one that is
+    /// given on.
+    ///
+    /// The use under way is not always the one that ends last. One whose value is wanted
+    /// in the last place of the use that waits for it begins there, and one that has no
+    /// places of values ends where it begins: what was in that last place is not its own.
+    fn give_up(&mut self, first: usize, from: usize) {
+        let ends = self.frames[first..].iter().map(|frame| frame.vend as usize);
+        let end = ends.fold(self.v.end, usize::max);
+        self.v.empty_in_file(from, end);
+        self.frames.truncate(first);
     }
 
     /// A `??` begins: a failure of its first value goes on where it says.

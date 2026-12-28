@@ -725,11 +725,7 @@ impl Loaded {
         // A value that is computed while another is, by the host that a fact asks,
         // finds the places lent and takes its own.
         let value = match self.places.try_borrow_mut() {
-            Ok(mut places) => {
-                let value = engine.unit(&mut places, unit, 0);
-                assert!(!CHECKS || places.are_empty(), "a place still holds a value");
-                value
-            }
+            Ok(mut places) => engine.unit(&mut places, unit, 0),
             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
         };
         Computed {

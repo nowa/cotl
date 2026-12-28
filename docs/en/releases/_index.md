@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.97
+
+28 December 2026.
+
+### Mended
+
+- **What stands before `and` or `or` is let go where the function after it fails.** Where that function, or one that it uses, holds no values but whole numbers and bools and ends with `fail "…"`, the engine kept the value on the left until its place was used again. No value and no condition was computed wrongly. But a list, a record or a text that was kept so counted as a whole when it was changed later, and not as what was added: a run that went on past the failure could come to its limit of units too early.
+
 ## 0.1.0-alpha.96
 
 28 December 2026.

@@ -544,6 +544,26 @@ let want_kept = [[[1, 2, 3, 0], [1, 2, 3]], [1, 2, 3]]
 }
 
 #[test]
+fn a_use_without_places_of_values_that_fails_leaves_none_filled() {
+    // What stands before `or` and `and` lies where the value goes, and the use after it
+    // begins there. `small` has plain numbers alone: it ends where it begins, and what
+    // lies there is let go all the same where it fails.
+    let source = r#"
+fn small(n: int) {
+  if n > 2 { fail "past two" }
+  return n
+}
+fn word(n: int) = if small(n) == 1 then "one" else n
+let failed = false or word(3)
+let given = [false or word(1), ["a"] and word(2)]
+let want = ["one", 2]
+"#;
+    let all = at_every_limit(source, &["failed", "given", "want"], None);
+    assert_eq!(all[0], "Failed: past two");
+    assert_eq!(all[1], all[2]);
+}
+
+#[test]
 fn an_element_that_is_compared_where_it_lies() {
     // A part of a text, an element of a list and a field of a record, compared with a
     // text: and what the one instruction steps aside for, an element that is no text,
