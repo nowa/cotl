@@ -1450,8 +1450,13 @@ impl Machine {
                 return self.gave(cx, counts, outcome);
             }
             (Waits::Answer(asked), Some((id, Reply::Failed(failure)))) if *asked == id => {
-                let failure = handed(failure, cx.work);
-                calling.asked_before = false;
+                let mut failure = handed(failure, cx.work);
+                // Another host may have done the call, and nobody can tell.
+                if std::mem::take(&mut calling.asked_before)
+                    && matches!(&failure.code, FailureCode::Other(code) if &**code == "lost")
+                {
+                    failure.is_final = true;
+                }
                 return self.gave(cx, counts, Err(failure));
             }
             (Waits::Pause { id: asked, rests }, Some((id, Reply::Go))) if *asked == id => {
@@ -1691,11 +1696,12 @@ impl Looping {
 /// `wrong_kind` for `none` as well: the answer is there, and is not what it should be.
 #[cold]
 fn not_given(action: &PackAction, value: &Value) -> Option<Box<Failure>> {
+    let gives = action.gives.as_deref()?;
     let what = Spot::Said {
         words: &format!("the answer to `{}`", action.name),
         name: &action.name,
     };
-    let misfit = fits::refuses(action.gives.as_deref()?, value, &what)?;
+    let misfit = fits::refuses(gives, value, &what)?;
     let mut failure = Failure::by_language(FailureCode::WrongKind, misfit.message);
     failure.about = Some(Box::new(misfit.about));
     failure.is_final = true;

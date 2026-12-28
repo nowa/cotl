@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.94
+
+28 December 2026.
+
+### Mended
+
+- **A call that is `lost` is not made again.** After a start, a host says `lost` of a call where nobody can tell whether it was done. That failure is final, as [Rules](../reference/rules.md) says: it was so only where the host had marked it as final itself, and a `retry` made the call a second time otherwise.
+- **The names of calls that outlast a host** are checked when a state is read. A run whose ticket the state did not give, or that has the ticket of another run, is let go with the reason: the answer to one call could have gone to the other. The last ticket that a state can count leaves a state that is read again, and the call after it fails with `limit`.
+- **The entry of [alpha.81](#010-alpha81)** names all that `Waiting` is no longer.
+
 ## 0.1.0-alpha.93
 
 28 December 2026.
@@ -140,7 +150,7 @@ This version is on [crates.io](https://crates.io/crates/cotl), where the one bef
 
 ### Changed
 
-- **`Waiting`** has a third case, so a `match` on it needs an arm more, and it is no longer `Copy`. `Run::written` gives a run at a call where it gave `None`: a host that keeps runs only where they wait for a time looks at `Run::waits` first.
+- **`Waiting`** has a third case, so a `match` on it needs an arm more. It is no longer `Copy`, `PartialEq` or `Eq`, nor `Send` or `Sync`, since it holds the arguments of a call. `Run::written` gives a run at a call where it gave `None`: a host that keeps runs only where they wait for a time looks at `Run::waits` first.
 - **What was written of a run** is held to the packs when the run goes on. One whose call has arguments that its action does not take any more is refused by `Loaded::resume`: until now a run that waited between two tries went on with them. The units that a run counted since it last waited count on as well. Runs that a version before this one wrote are let go.
 
 ## 0.1.0-alpha.79

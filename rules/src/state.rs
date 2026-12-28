@@ -11,7 +11,7 @@
 use std::fmt;
 
 use cotl_core::tools::kept_size;
-use cotl_core::{Failure, Fallible, Record, Sent, Value};
+use cotl_core::{Failure, FailureCode, Fallible, Record, Sent, Value};
 
 /// The form in which the kept values are written. A version that writes another still
 /// reads this one.
@@ -47,10 +47,24 @@ impl Tickets {
             return None;
         };
         let (since, given) = (*since, *given);
-        // There is a next one.
-        (0..i64::MAX)
+        // A state holds the count from its first ticket on.
+        (1..=i64::MAX)
             .contains(&given)
             .then_some(Self { since, given })
+    }
+
+    /// The ticket with this number, of the file with this name.
+    fn named(self, file: &str, number: i64) -> String {
+        format!("{file}:{}:{number}", self.since)
+    }
+
+    /// Whether this is a ticket that was given, letter by letter as it was.
+    fn has_given(self, file: &str, ticket: &str) -> bool {
+        let number = ticket.rsplit(':').next();
+        let number = number.and_then(|number| number.parse::<i64>().ok());
+        number.is_some_and(|number| {
+            (1..=self.given).contains(&number) && ticket == self.named(file, number)
+        })
     }
 }
 
@@ -168,7 +182,7 @@ pub(crate) struct StateRead {
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
     /// The tickets that were given, once there was one.
-    pub(crate) tickets: Option<Tickets>,
+    tickets: Option<Tickets>,
     /// The kept values that were set, in the order in which they first were, each with
     /// what it counts as.
     values: Vec<(String, Value, u64)>,
@@ -189,9 +203,10 @@ impl Kept {
             .fold(0, |all, size| all.saturating_add(*size))
     }
 
-    /// Takes the kept values that were read. One under a name that no `keep` of the
-    /// file has any more is let go.
-    pub(crate) fn takes(&mut self, values: &Record, keeps: &[&str]) {
+    /// Takes the count of the tickets and the kept values that were read. A value under a
+    /// name that no `keep` of the file has any more is let go.
+    pub(crate) fn takes(&mut self, tickets: Option<Tickets>, values: &Record, keeps: &[&str]) {
+        self.tickets = tickets;
         for (name, value) in values.iter() {
             let name = name.as_str();
             if keeps.contains(&name) {
@@ -203,6 +218,23 @@ impl Kept {
                 self.changed = true;
             }
         }
+    }
+
+    /// What is wrong with the ticket of a run that was read: the state gave no such one,
+    /// or a run that was taken up before this one has it. No two calls have the same.
+    pub(crate) fn refuses_ticket(&self, file: &str, ticket: &str) -> Option<&'static str> {
+        let was_given = |tickets: Tickets| tickets.has_given(file, ticket);
+        if !self.tickets.is_some_and(was_given) {
+            return Some("its state gave no such ticket");
+        }
+        let has_it = |(_, run, _): &(u64, Value, u64)| match run {
+            Value::Record(run) => {
+                matches!(run.get_str("ticket"), Some(Value::Text(of)) if of.as_str() == ticket)
+            }
+            _ => false,
+        };
+        let taken = self.runs.iter().any(has_it);
+        taken.then_some("another run of its state has the same ticket")
     }
 
     /// The state as it is now.
@@ -262,10 +294,11 @@ impl Kept {
 
     /// A run waits for a call that outlasts the host, and is kept under its number with
     /// the ticket of the call, which this gives: the name of the file, the time at which
-    /// its state gave the first, and the number of this one. The last two are digits
-    /// alone, so no two files make the same of their names.
+    /// its state gave the first, and the number of this one. The last two are whole
+    /// numbers, so no two files make the same of their names.
     ///
-    /// Where the run is refused, as by [`Kept::waits`], no ticket was given.
+    /// Where the run is refused, as by [`Kept::waits`], no ticket was given, and so it is
+    /// where the count is at its end.
     pub(crate) fn waits_for_a_call(
         &mut self,
         id: u64,
@@ -278,8 +311,12 @@ impl Kept {
             since: now,
             given: 0,
         });
-        tickets.given += 1;
-        let ticket = format!("{file}:{}:{}", tickets.since, tickets.given);
+        let Some(number) = tickets.given.checked_add(1) else {
+            let message = "the state of the file has given every name of a call that there is";
+            return Err(Failure::new(FailureCode::Limit, message));
+        };
+        tickets.given = number;
+        let ticket = tickets.named(file, number);
         self.waits(id, run(&ticket), most)?;
         self.tickets = Some(tickets);
         Ok(ticket)
@@ -332,7 +369,7 @@ mod tests {
     fn again(kept: &Kept, keeps: &[&str]) -> Kept {
         let values = State::read(&kept.state().bytes()).expect("a state").values;
         let mut again = Kept::default();
-        again.takes(&values, keeps);
+        again.takes(None, &values, keeps);
         again
     }
 
