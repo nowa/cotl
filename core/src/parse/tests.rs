@@ -716,6 +716,53 @@ fn marks_and_words_of_other_languages_carry_their_fix() {
 }
 
 #[test]
+fn a_comma_after_the_last_one_stands_where_the_bracket_closes_on_a_later_line() {
+    for (source, without) in [
+        ("let a = [\n  1,\n  2,\n]\n", "let a = [\n  1,\n  2\n]\n"),
+        ("let a = [1, 2,\n]\n", "let a = [1, 2\n]\n"),
+        ("let a = [\n  1, # one\n]\n", "let a = [\n  1 # one\n]\n"),
+        ("let a = [\r\n  1,\r\n]\r\n", "let a = [\r\n  1\r\n]\r\n"),
+        ("let a = {\n  b: 1,\n}\n", "let a = {\n  b: 1\n}\n"),
+        (
+            "let a = f(\n  1,\n  b=2,\n)\n",
+            "let a = f(\n  1,\n  b=2\n)\n",
+        ),
+        ("fn f(\n  a,\n  b,\n) = a\n", "fn f(\n  a,\n  b\n) = a\n"),
+        ("action f(\n  a = 1,\n) {}\n", "action f(\n  a = 1\n) {}\n"),
+        (
+            "use \"a.cotl\" as a only [\n  \"b\",\n]\n",
+            "use \"a.cotl\" as a only [\n  \"b\"\n]\n",
+        ),
+    ] {
+        assert!(
+            findings(source).is_empty(),
+            "{source}{:#?}",
+            findings(source)
+        );
+        let kinds = |source| format!("{:?}", crate::layout::shape(source));
+        assert_eq!(kinds(source), kinds(without), "{source}");
+    }
+    // On the line of the bracket it is taken away; and it stands after an element, once,
+    // and in no brackets that hold one value.
+    for (source, wanted) in [
+        ("let a = {b: 1,}\n", "let a = {b: 1}\n"),
+        ("let a = [\n  1,\n  2,]\n", "let a = [\n  1,\n  2]\n"),
+        ("fn f(a,) = a\n", "fn f(a) = a\n"),
+    ] {
+        assert_eq!(fixed(source), wanted);
+    }
+    for source in [
+        "let a = [\n  ,\n]\n",
+        "let a = [\n  1,,\n]\n",
+        "let a = (\n  1,\n)\n",
+        "let a = [\n  b for b in c,\n]\n",
+        "on a,\n=> 1\n",
+    ] {
+        assert!(!findings(source).is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn a_name_that_is_given_a_value_without_set() {
     let source = "action a() {\n  let n = 0\n  n += 1\n  counts[k] += 1\n}\n";
     let found = findings(source);

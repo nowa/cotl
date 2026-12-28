@@ -226,6 +226,8 @@ BEYOND = [
         r"^--lines \S+: `\S+` is no name of an event: ",
         r"^the file `.*` cannot be used: ",
         r"^this number is past the range of an int$",
+        # One before a bracket that closes on its line: tree-sitter takes it on any line.
+        r"^a comma with no \w+ after it$",
         # A step that begins as one of another language does, as `print "x"`.
         r"^writing is an action of the host: its page names it$",
         # For tree-sitter it is white space, as every carriage return is.

@@ -764,8 +764,7 @@ impl Parser<'_> {
         let mut all = vec![first];
         while self.is_mark(0, Mark::Comma) {
             let comma = self.bump();
-            if self.is_mark(0, Mark::SquareClose) {
-                self.found(Found::syntax(comma.span, "a comma with no element after it").fix(""));
+            if self.closes_after(comma, Mark::SquareClose, "element") {
                 break;
             }
             self.no_spread("the elements of a list", "`[0] + xs` joins two lists")?;
@@ -1064,8 +1063,8 @@ impl Parser<'_> {
                 break;
             }
             let comma = self.bump();
-            if self.is_mark(0, Mark::CurlyClose) {
-                self.found(Found::syntax(comma.span, "a comma with no field after it").fix(""));
+            if self.closes_after(comma, Mark::CurlyClose, "field") {
+                break;
             }
         }
         Ok(fields)
@@ -1143,7 +1142,7 @@ impl Parser<'_> {
         })
     }
 
-    /// `[ argument { "," argument } ]`, where `argument = [ word "=" ] ( value | word "=>" value )`
+    /// `[ argument { "," argument } [ "," ] ]`, where `argument = [ word "=" ] ( value | word "=>" value )`
     /// of the function, the fact or the answer whose name stands there.
     pub(super) fn arguments(&mut self, of: Span) -> Read<Vec<Argument>> {
         let mut arguments = Vec::new();
@@ -1175,8 +1174,8 @@ impl Parser<'_> {
                 break;
             }
             let comma = self.bump();
-            if self.is_mark(0, Mark::RoundClose) {
-                self.found(Found::syntax(comma.span, "a comma with no argument after it").fix(""));
+            if self.closes_after(comma, Mark::RoundClose, "argument") {
+                break;
             }
         }
         Ok(arguments)

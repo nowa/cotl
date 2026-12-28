@@ -170,6 +170,25 @@ impl<'a> Parser<'a> {
             )
     }
 
+    /// Whether a bracket closes after a comma that was taken. Where it closes on the
+    /// line of the comma, the comma is taken away: it has a use where each of what the
+    /// bracket holds has a line of its own, so that a line put in after the last one
+    /// changes no other.
+    fn closes_after(&mut self, comma: Token, close: Mark, what: &str) -> bool {
+        if !self.is_mark(0, close) {
+            return false;
+        }
+        let between = Span {
+            start: comma.span.end,
+            end: self.peek().span.start,
+        };
+        if !between.of(self.source).contains('\n') {
+            let message = format!("a comma with no {what} after it");
+            self.found(Found::syntax(comma.span, message).fix(""));
+        }
+        true
+    }
+
     /// Whether the two tokens ahead stand directly beside one another.
     fn joined(&self, by: usize) -> bool {
         self.ahead(by).span.end == self.ahead(by + 1).span.start

@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.92
+
+28 December 2026.
+
+### New in the language
+
+- **A comma after the last one** ([Syntax](../reference/syntax.md)). Where the bracket closes on a later line, the last element, field, argument or parameter may have a comma after it, so that one more line changes no other. On the line of the bracket it is an error as before, with its fix. `cotl fmt` neither puts one in nor takes one away.
+
 ## 0.1.0-alpha.91
 
 28 December 2026.
