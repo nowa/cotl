@@ -645,6 +645,76 @@ fn rules_are_set_off_and_outlast_a_restart() {
     );
 }
 
+/// The desk for rules whose windows are open longer than the program goes on.
+struct Outlasting<'a>(&'a mut Desk);
+
+impl RuleFacts for Outlasting<'_> {
+    fn fact(&mut self, _: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
+        Facts::fact(self.0, name, args)
+    }
+
+    fn outlasts(&mut self, by: Asker, action: &str, _: &Record) -> bool {
+        assert!(by.run.is_some());
+        action == "desk.open"
+    }
+}
+
+/// The host begins a call under its ticket, is started again, and finds the answer by it.
+#[test]
+fn a_call_of_a_rule_that_outlasts_the_host_is_found_by_its_ticket() {
+    const TEXT: &str =
+        "on desk.came {\n  desk.open event.who as window\n  desk.note f\"window {window.id}\"\n}\n";
+    let mut desk = Desk::default();
+    let mut first = rules(None, TEXT).expect("the rules");
+    let ada = came("desk.came", "who", "Ada");
+    assert_eq!(first.event(ada, now(1)), Ok(false));
+    let (mut kept, mut noted) = (None, BTreeMap::new());
+    while let Some(output) = first.next_output(&mut Outlasting(&mut desk)) {
+        match output {
+            Output::Keep { state, .. } => kept = Some(state),
+            Output::Call {
+                action,
+                args,
+                ticket: Some(ticket),
+                ..
+            } => {
+                assert!(kept.is_some(), "the state stands before the call");
+                let gave = desk.does(&action, &args);
+                noted.insert(ticket, gave);
+            }
+            Output::Began { .. } => {}
+            other => panic!("the desk has no such rules: {other:?}"),
+        }
+    }
+    let kept = kept.expect("a state");
+    assert!(!kept.is_empty());
+    first.end(End::WaitingStand, now(2));
+    says(&mut first, &mut desk, now(2));
+
+    let mut second = rules(Some(kept.bytes()), TEXT).expect("the rules again");
+    let mut open = None;
+    while let Some(output) = second.next_output(&mut Outlasting(&mut desk)) {
+        match output {
+            Output::Awaits {
+                number,
+                action,
+                at,
+                ticket,
+                ..
+            } => {
+                assert_eq!((action.as_str(), at.line), ("desk.open", 2));
+                open = Some((number, noted.remove(&ticket).expect("it was noted")));
+            }
+            Output::Began { goes_on: true, .. } => {}
+            other => panic!("the desk has no such rules: {other:?}"),
+        }
+    }
+    let (number, gave) = open.expect("a call that is awaited");
+    second.call_ended(number, gave, now(3));
+    says(&mut second, &mut desk, now(3));
+    assert_eq!(desk.said, ["open Ada 1", "ended", "note window 7", "done"]);
+}
+
 #[test]
 fn rules_with_an_error_do_not_begin() {
     match rules(None, "on desk.came { desk.opne \"mail\" }") {

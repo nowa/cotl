@@ -1,6 +1,7 @@
 //! What a program is told that sets rules off with this crate (RFC 0019, "The rules in
 //! a program of one's own"), on a clock that a test moves.
 
+mod outlasts;
 mod world;
 
 use cotl_core::{Duration, Failure, FailureCode, Time, Value};
@@ -635,7 +636,7 @@ fn the_two_numbers_of_a_state_are_read_apart() {
     );
     // Values in the form of a later version, and what is no state, are refused.
     for (bytes, expected) in [
-        (with("cotl state 1 1\n"), Unread::Later(1)),
+        (with("cotl state 2 1\n"), Unread::Later(2)),
         (with("cotl state x 1\n"), Unread::NoState),
         (with("cotl folder 0 0\n"), Unread::NoState),
         (state[..state.len() - 1].to_vec(), Unread::NoState),

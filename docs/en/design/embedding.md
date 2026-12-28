@@ -48,6 +48,8 @@ A run that waits for an answer can outlast your program, where your program can 
 4. Come back when something else comes, and at `wake_at` at the latest.
 5. End with `end`, which lets the runs that are kept stand for the next start, or ends every run with its deferred steps.
 
+A call may wait longer than your program lives, as one that asks a person does. Say so in `RuleFacts::outlasts`, which is asked before each call, where your program can find out later what became of it. The call then comes with a `ticket`, its name, behind the state that holds its run. Note the ticket with the file of the rule before you begin the call, and note the answer before you say `call_ended`. After a start, `Output::Awaits` says each call that a run still waits for, before `next_output` has nothing more for the first time: look it up by its ticket, and begin it where it was not begun. A ticket that you noted for one of the files you loaded, and that was not said by then, is that of a run that is gone.
+
 Facts are asked of you while a condition or a value is computed. Give your `Facts`, or a `RuleFacts` where a fact differs from rule to rule: it is told which rule asks, and which run.
 
 For the events of the clock, `clock.at` and `clock.tick`, mount the pack `cotl_rules::clock()`: the crate sets them off itself. The pack `cotl_std::clock()` has the fact `clock.now` beside them, which your `Facts` has to give, as [`cotl-std`](https://crates.io/crates/cotl-std) does with `Standard::fact`.
