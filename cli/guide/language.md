@@ -483,9 +483,12 @@ An example is checked when the file is read, and a file with one that does not h
 run. `example VALUE gives VALUE` computes both and compares them. After an action or a rule, an
 example with a record gives what the run is given, each under its name: the arguments, the
 facts, what an action gives, and `event` for a rule. Then it says what must follow: a list is
-the names of the host's actions that are used, in order, and any other value is what the run
-returns. An action of the file is not in that list, and what it uses is. No action is used in
-an example, and no time is waited. Where a parameter or a kept value is called `file`, what
+the host's actions that are used, in order, and any other value is what the run returns. An
+action of the file is not in that list, and what it uses is. An element of the list is the name
+of an action as a text, or a record with the name and the arguments that must be as written:
+`{"proc.run": {folder: "/srv/app"}}`. An argument that it does not write is not compared, and
+`none` stands for one that the call did not give. No action is used in an example, and no time
+is waited. Where a parameter or a kept value is called `file`, what
 `file.exists` gives is written whole: `"file.exists": true`.
 
 ```cotl
@@ -498,7 +501,7 @@ action build(folder) {
   proc.read ["git", "rev-parse", "HEAD"] folder=folder as commit
   proc.run ["make", f"COMMIT={commit}"] folder=folder
 }
-example {folder: "/srv/app", proc: {read: "abc"}} gives ["proc.read", "proc.run"]
+example {folder: "/srv/app", proc: {read: "abc"}} gives ["proc.read", {"proc.run": {command: ["make", "COMMIT=abc"]}}]
 ```
 
 ## Rules
