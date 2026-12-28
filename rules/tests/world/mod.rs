@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use cotl_core::{
-    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, StopWord,
-    Time, UseError, Used, Value, Zone, read_value,
+    Duration, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, StopWord, Time,
+    UseError, Used, Value, Zone, read_value,
 };
-use cotl_rules::{End, Ended, NotRead, Now, Occurrence, Output, Rules, Setup, Source};
+use cotl_rules::{
+    Asker, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup, Source,
+};
 
 /// 1 May 2026, 08:00 in UTC.
 const START: i64 = 1_777_622_400;
@@ -27,7 +29,8 @@ const PACK: &str = r#"{
   "actions": [
     {"name": "note", "main": "text", "effect": ["writes"],
      "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
-    {"name": "ask.name", "effect": ["reads"], "gives": {"type": "string"}, "params": {"type": "object"}}
+    {"name": "ask.name", "main": "what", "effect": ["reads"], "gives": {"type": "string"},
+     "params": {"type": "object", "properties": {"what": {}}}}
   ],
   "events": [
     {"name": "came", "fields": {"type": "object"}},
@@ -66,11 +69,21 @@ impl Files for Others {
     }
 }
 
-/// The facts that a test sets.
+/// The facts that a test sets, and the actions whose calls outlast the host.
 #[derive(Debug, Default)]
-struct Set(BTreeMap<String, Value>);
+struct Set(BTreeMap<String, Value>, Vec<String>);
 
-impl Facts for Set {
+impl RuleFacts for Set {
+    fn fact(&mut self, _: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
+        Set::fact(self, name, args)
+    }
+
+    fn outlasts(&mut self, _: Asker, action: &str, _: &Record) -> bool {
+        self.1.iter().any(|of| of == action)
+    }
+}
+
+impl Set {
     fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
         let value = self.0.get(name).cloned();
         value.ok_or_else(|| {
@@ -183,6 +196,11 @@ fn said(value: &Value) -> String {
     }
 }
 
+/// A ticket of the first second of a test, without what is the same in each.
+fn short(ticket: &str) -> String {
+    ticket.replace(&format!(":{START}000000:"), "#")
+}
+
 fn said_fields(fields: &Record) -> String {
     let fields = fields.iter().map(|(_, value)| said(value));
     fields.collect::<Vec<_>>().join(" ")
@@ -206,6 +224,18 @@ impl World {
     /// Says that every call of an action ends at once, with this.
     pub(crate) fn gives(&mut self, action: &str, value: Fallible<Value>) -> &mut Self {
         self.answers.insert(action.to_owned(), value);
+        self
+    }
+
+    /// Says that every call of an action outlasts the host.
+    pub(crate) fn outlasts(&mut self, action: &str) -> &mut Self {
+        self.facts.1.push(action.to_owned());
+        self
+    }
+
+    /// The host says of no call by now that it outlasts it.
+    pub(crate) fn nothing_outlasts(&mut self) -> &mut Self {
+        self.facts.1.clear();
         self
     }
 
@@ -305,6 +335,7 @@ impl World {
         change(&mut made);
         let mut again = made.starts()?;
         again.facts.0.clone_from(&self.facts.0);
+        again.facts.1.clone_from(&self.facts.1);
         again.answers.clone_from(&self.answers);
         Ok(again)
     }
@@ -320,7 +351,12 @@ impl World {
         Some(match output {
             Output::Keep { file, state, .. } => {
                 self.kept += 1;
-                self.made.states.insert(file.to_string(), Ok(state.bytes()));
+                // A host may take away what it has of a file that keeps nothing.
+                if state.is_empty() {
+                    self.made.states.remove(&*file);
+                } else {
+                    self.made.states.insert(file.to_string(), Ok(state.bytes()));
+                }
                 format!("keep {file}")
             }
             Output::Call {
@@ -329,12 +365,15 @@ impl World {
                 args,
                 at,
                 deferred,
+                ticket,
                 ..
             } => {
                 let put_off = if deferred { " (deferred)" } else { "" };
                 let args = said_fields(&args);
                 assert!(at.line > 0, "a call stands on a line");
-                let line = format!("{number}: {action} {args}{put_off}");
+                let ticket = ticket.map(|ticket| format!(" [{}]", short(&ticket)));
+                let ticket = ticket.unwrap_or_default();
+                let line = format!("{number}: {action} {args}{put_off}{ticket}");
                 if self.opens_at.as_ref() == Some(&args) {
                     self.is("door", Value::bool(true));
                 }
@@ -343,6 +382,22 @@ impl World {
                     self.rules.call_ended(number, gives, now);
                 }
                 line
+            }
+            Output::Awaits {
+                number,
+                run,
+                action,
+                args,
+                at,
+                ticket,
+                ..
+            } => {
+                assert!(at.line > 0, "a call stands on a line");
+                let args = said_fields(&args);
+                format!(
+                    "{number}: run {run} awaits {action} {args} [{}]",
+                    short(&ticket)
+                )
             }
             Output::Open {
                 stream, fact, args, ..

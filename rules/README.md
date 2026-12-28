@@ -85,6 +85,7 @@ assert_eq!(greeted, ["door.greet Ada"]);
 - **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. The zone that `Setup::new` takes says how far the clocks of a day are ahead of UTC: `Ahead(0)` in the example above is UTC itself.
 - **Sleep.** Every wait goes by the time that has passed, and that counts the time that the machine slept. What was due several times meanwhile comes once. A wait that came back with a state ends by the time of the wall, so tell the time anew where the clock of the system may have been set: `cotl serve` does so at least once a minute.
 - **The end.** `Rules::end` ends the runs with their deferred steps, whose calls you still do, or lets those that are kept stand for the next start.
+- **A call that outlasts your program,** as a question to a person that stands in a store of your own: say so with `RuleFacts::outlasts`. The run is kept where it waits for the answer, and the call has a ticket, by which you find it again. After a start, `Output::Awaits` says which calls are still waited for.
 - **What you hold for a run,** as a program that you started for it: say so with `Rules::holds`, and the run is not kept while it waits. Nothing in its text could make that thing again.
 
 [The language in your own program](https://cotl.dev/design/embedding/) describes the engine, the packs and the place.

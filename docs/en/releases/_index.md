@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.82
+
+28 December 2026.
+
+### New in the hosts
+
+- **`cotl-rules` keeps a run that waits for a call which outlasts your program** ([The language in your own program](../design/embedding.md#rules)). Say so of a call with `RuleFacts::outlasts`. `Output::Call` then has a `ticket`, which is the name of the call, and the state that holds the run comes before it. After a start, `Output::Awaits` says each call that a run still waits for. A program that says nothing of its calls has what it had, and so has `cotl serve`.
+
+### Changed
+
+- **A state that gave a ticket** is written in a form that no earlier version reads. It is never empty, so that its count goes on and no two calls have the same ticket. Every other state is written as before.
+
 ## 0.1.0-alpha.81
 
 28 December 2026.

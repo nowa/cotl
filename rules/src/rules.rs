@@ -16,7 +16,7 @@ use cotl_core::{
 use crate::asked::Asked;
 use crate::clock::Clock;
 use crate::files::{self, NotRead, Read, Source, no_longer};
-use crate::state::{Kept, State, Unread};
+use crate::state::{Kept, State, StateRead, Unread};
 
 /// The time at which a host tells something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +223,36 @@ pub enum Output {
         at: Origin,
         /// Whether a step that was put off with `defer` makes it.
         deferred: bool,
+        /// The name of the call where it outlasts the host: [`RuleFacts::outlasts`] said
+        /// so, and the state behind which this call stands holds the run and this name.
+        /// The host notes the call under it, with the file of the rule, before it begins
+        /// the call, and its answer before [`Rules::call_ended`]. It is one name, and
+        /// nothing is to be read in it.
+        ticket: Option<String>,
+    },
+    /// A call that a host before this one was given with [`Output::Call`], or was about
+    /// to be, and that its run waits for still. The host looks it up by its ticket: it
+    /// begins a call that was not begun, waits for one that goes on, and hands over an
+    /// answer that came, with [`Rules::call_ended`]. Where it cannot tell whether the
+    /// call was done, it says that it failed with the code `lost`, which is final.
+    ///
+    /// Each such call is said once, before [`Rules::next_output`] has nothing more for
+    /// the first time. A ticket that the host noted for a file whose state was read, and
+    /// that was not said by then, is that of a run that is gone.
+    #[non_exhaustive]
+    Awaits {
+        /// The number under which the host says how it ended.
+        number: u64,
+        /// The run that made it.
+        run: u64,
+        /// The name of the action.
+        action: String,
+        /// Its arguments, by their names, as they were when the call was asked for.
+        args: Record,
+        /// The step that makes it.
+        at: Origin,
+        /// The name of the call.
+        ticket: String,
     },
     /// A stream begins: the fact that gives it, with its arguments in the order of its
     /// parameters. Its first element is asked for by the output behind this one.
@@ -322,8 +352,9 @@ pub enum Output {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum End {
     /// The runs that go on, and those whose turn is still to come, do their steps up to
-    /// where they wait for a time alone. One that is kept there stands in the state, and
-    /// goes on when the host starts again. Another is ended.
+    /// where they wait for a time alone, or for a call with a ticket. One that is kept
+    /// there stands in the state, and goes on when the host starts again. Another is
+    /// ended.
     AsTheyWait,
     /// The runs that are kept as they wait stand in the state. The others are ended now.
     WaitingStand,
@@ -438,7 +469,8 @@ enum Waits {
     /// A `wait until` or a `held`: until its limit, or until it looks again.
     Until { limit: i64, look: Option<i64> },
     /// The end of a call, under this number of the host's. That of a deferred step is
-    /// awaited when the run is ended as well.
+    /// awaited when the run is ended as well. A run that is kept waits for one with a
+    /// ticket.
     Call { number: u64, deferred: bool },
     /// The next element of a stream, under this number of the host's.
     Element { number: u64, stream: u64 },
@@ -478,6 +510,9 @@ enum Next {
 /// Something that is to be worked through.
 #[derive(Debug)]
 enum Todo {
+    /// A run that was read waits for a call with this ticket. The host is asked whether
+    /// it still says that the call outlasts it.
+    Awaits { run: u64, ticket: String },
     /// What is due by now: the events of the clock, the answers that are late, and the
     /// waits that are over.
     Due,
@@ -518,6 +553,16 @@ pub trait RuleFacts {
     /// The value of a fact, by its name, with its arguments in the order of its
     /// parameters, where it has some.
     fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value>;
+
+    /// Whether this call outlasts the host (RFC 0017, "A call that outlasts its host").
+    /// It is asked before each call, and once more after a start for a call that a run
+    /// waits for still. A host says so only where a later one finds out, by the ticket,
+    /// whether the call was begun and how it ended. One that does not take the question
+    /// has said no.
+    fn outlasts(&mut self, by: Asker, action: &str, args: &Record) -> bool {
+        let _ = (by, action, args);
+        false
+    }
 }
 
 impl<T: Facts + ?Sized> RuleFacts for T {
@@ -729,7 +774,12 @@ impl Rules {
             };
             let bytes = states(name).map_err(|why| unread(Unread::ByTheHost(why)))?;
             if let Some(bytes) = bytes {
-                let (values, runs) = State::read(&bytes).map_err(unread)?;
+                let StateRead {
+                    tickets,
+                    values,
+                    runs,
+                } = State::read(&bytes).map_err(unread)?;
+                kept.tickets = tickets;
                 let all = self.files.iter().flat_map(|file| file.loaded.keeps());
                 let keeps: Vec<&str> = all
                     .filter(|(file, _)| *file == name)
@@ -789,12 +839,18 @@ impl Rules {
         let Value::Record(record) = &whole else {
             return Err(not_ours());
         };
-        let (Some(Value::Int(at)), Some(texts), Some(Value::Record(written))) = (
-            record.get_str("at"),
-            record.get_str("files"),
-            record.get_str("run"),
-        ) else {
+        let (Some(texts), Some(Value::Record(written))) =
+            (record.get_str("files"), record.get_str("run"))
+        else {
             return Err(not_ours());
+        };
+        let until = match record.get_str("at") {
+            Some(Value::Int(at)) => Some(*at),
+            _ => None,
+        };
+        let ticket = match record.get_str("ticket") {
+            Some(Value::Text(ticket)) => Some(ticket.as_str().to_owned()),
+            _ => None,
         };
         let line = match written.get_str("line") {
             Some(Value::Int(line)) => Some(*line),
@@ -817,25 +873,31 @@ impl Rules {
             self.rules.iter().position(same)
         });
         let rule = rule.ok_or_else(of_no_rule)?;
-        // The host that kept the run was another, so its wait ends by the clock of the wall.
-        let ends = now.passed_at(*at);
-        let ask = match run.waits() {
-            Some(Waiting::Time { id, .. }) => Ask {
+        let wait = match (run.waits(), until, &ticket) {
+            // The host that kept the run was another, so its wait ends by the clock of the
+            // wall.
+            (Some(Waiting::Time { id, .. }), Some(at), None) => Ask {
                 id,
-                waits: Waits::Time { at: ends },
+                waits: Waits::Time {
+                    at: now.passed_at(at),
+                },
             },
-            Some(Waiting::Until { id, .. }) => Ask {
+            (Some(Waiting::Until { id, .. }), Some(at), None) => Ask {
                 id,
                 waits: Waits::Until {
-                    limit: ends,
+                    limit: now.passed_at(at),
                     look: Some(now.passed.0),
                 },
             },
-            // Nothing of this crate writes such a run.
-            Some(Waiting::Call { .. }) => {
-                return Err((line, "it waits for the answer to a call".to_owned()));
-            }
-            None => return Err((line, "it waits for nothing that ends".to_owned())),
+            (Some(Waiting::Call { id, .. }), None, Some(_)) => Ask {
+                id,
+                waits: Waits::Call {
+                    number: self.asked_host + 1,
+                    deferred: false,
+                },
+            },
+            (None, ..) => return Err((line, "it waits for nothing that ends".to_owned())),
+            _ => return Err(not_ours()),
         };
         let id = self.runs + 1;
         let most = self.most;
@@ -845,13 +907,14 @@ impl Rules {
             return Err((line, why.to_owned()));
         }
         self.runs = id;
+        self.asked_host += u64::from(ticket.is_some());
         self.rules[rule].going.push(id);
         self.going.push(Going {
             id,
             rule,
             run,
-            asks: vec![ask],
-            until: Some(*at),
+            asks: vec![wait],
+            until,
             streams: Vec::new(),
             asked: None,
             began: false,
@@ -860,13 +923,60 @@ impl Rules {
             turn: false,
             holds: false,
         });
+        match ticket {
+            Some(ticket) => self.todo.push_back(Todo::Awaits { run: id, ticket }),
+            None => self.goes_on(id, rule),
+        }
+        Ok(())
+    }
+
+    fn goes_on(&mut self, run: u64, rule: usize) {
         self.out.push_back(Output::Began {
-            run: id,
+            run,
             rule,
             event: Value::None,
             goes_on: true,
         });
-        Ok(())
+    }
+
+    /// Says the call that a run which was read waits for, or lets the run go where the
+    /// host says of the call by now that it does not outlast it. Nobody is asked where
+    /// there are no `facts`: the host ends, and the run stands in the state as it did.
+    fn says_what_is_awaited(&mut self, id: u64, ticket: String, facts: Option<&mut dyn RuleFacts>) {
+        let Some(going) = self.going.iter().find(|going| going.id == id) else {
+            return;
+        };
+        let (rule, number) = (going.rule, going.asks.first().and_then(Ask::number));
+        let Some((
+            Waiting::Call {
+                action, args, at, ..
+            },
+            number,
+        )) = going.run.waits().zip(number)
+        else {
+            return;
+        };
+        if facts.is_none_or(|facts| facts.outlasts(going.asker(), &action, &args)) {
+            self.goes_on(id, rule);
+            self.out.push_back(Output::Awaits {
+                number,
+                run: id,
+                action,
+                args,
+                at,
+                ticket,
+            });
+            return;
+        }
+        if let Some(mut going) = self.takes(id) {
+            self.is_kept_no_longer(&mut going);
+        }
+        self.rules[rule].going.retain(|of| *of != id);
+        self.freed.push(rule);
+        let file = self.told_of[rule].file.clone();
+        let line = i64::from(self.told_of[rule].head.line);
+        let why = format!("the host says by now that no call of `{action}` outlasts it");
+        self.lets_go(&file, Some(line), why);
     }
 
     /// The rules of the files, in the order of the files and of the lines: the place of
@@ -989,9 +1099,7 @@ impl Rules {
             Ok(gave) => Reply::Gave(gave),
             Err(failure) => Reply::Failed(failure),
         };
-        let is_it =
-            |waits: &Waits| matches!(waits, Waits::Call { number: of, .. } if *of == number);
-        self.host_answers(is_it, reply, now);
+        self.host_answers(is_call(number), reply, now);
     }
 
     /// The next element of a stream, which was asked for under this number, or `None`
@@ -1026,21 +1134,58 @@ impl Rules {
     }
 
     /// The host could not keep the state of this file. The state is given once more, as
-    /// it is by then, after the next thing that the host tells.
+    /// it is by then, after the next thing that the host tells. A call that stood behind
+    /// the state with a ticket is taken back: it is not said, and its step fails with
+    /// `refused`.
     pub fn not_kept(&mut self, file: &str) {
-        if let Some(store) = store(&mut self.stores, file) {
-            store.kept.failed = true;
+        let Some(store) = store(&mut self.stores, file) else {
+            return;
+        };
+        store.kept.failed = true;
+        let mut back = Vec::new();
+        for output in &self.out {
+            match output {
+                // What stands behind another state of the file is kept with that one.
+                Output::Keep { file: of, .. } if **of == *file => break,
+                Output::Call {
+                    number,
+                    run,
+                    ticket: Some(_),
+                    ..
+                } if self.is_of_file(*run, file) => back.push(*number),
+                _ => {}
+            }
         }
+        for number in back {
+            is_not_said(&mut self.out, number);
+            let failure = Failure::new(
+                FailureCode::Refused,
+                "the action was not begun, since the host could not keep the run",
+            );
+            self.answers(is_call(number), Reply::Failed(failure));
+        }
+    }
+
+    /// Whether the rule of this run stands in the file.
+    fn is_of_file(&self, run: u64, file: &str) -> bool {
+        let going = self.going.iter().find(|going| going.id == run);
+        going.is_some_and(|going| *self.told_of[going.rule].file == *file)
     }
 
     /// The host holds something for this run that ends with the run, as a program that a
     /// call of it started, or holds nothing any more. Such a run is not kept where it
     /// waits: the next host would not have what it goes on with. The host says so before
-    /// it says that the call has ended.
+    /// it says that the call has ended. Where the run waits for a call with a ticket, the
+    /// next state is without the run, and the call goes on as one without a ticket.
     pub fn holds(&mut self, run: u64, holds: bool) {
-        if let Some(going) = self.going.iter_mut().find(|going| going.id == run) {
-            going.holds = holds;
+        let Some(mut going) = self.takes(run) else {
+            return;
+        };
+        going.holds = holds;
+        if holds && going.asks.iter().any(|ask| ask.number().is_some()) {
+            self.is_kept_no_longer(&mut going);
         }
+        self.puts_back(going);
     }
 
     /// The host ends: no event sets off a rule any more. Runs are ended by leaving their
@@ -1048,6 +1193,9 @@ impl Rules {
     /// [`Rules::is_over`]. Said once more, with more to end, it ends that as well: so a
     /// host that will not wait longer says [`End::AtOnce`]. A run that stands in the
     /// state is no longer here, and is not ended by that.
+    ///
+    /// The call that a run waits for which stands in the state is not given up. The host
+    /// notes its answer for the next one.
     pub fn end(&mut self, how: End, now: Now) {
         self.tells(now);
         self.ending = Some(how);
@@ -1056,6 +1204,18 @@ impl Rules {
         self.first = 0;
         if how == End::AsTheyWait {
             return;
+        }
+        // What a run waits for that was read is said before the run ends or stands.
+        let mut unsaid = Vec::new();
+        self.todo.retain_mut(|todo| match todo {
+            Todo::Awaits { run, ticket } => {
+                unsaid.push((*run, std::mem::take(ticket)));
+                false
+            }
+            _ => true,
+        });
+        for (run, ticket) in unsaid {
+            self.says_what_is_awaited(run, ticket, None);
         }
         for at in 0..self.rules.len() {
             self.lets_the_next_go(at);
@@ -1172,8 +1332,8 @@ impl Rules {
             return false;
         }
         if self.ending == Some(End::AsTheyWait) {
-            let waits = |going: &&Going| !going.asks.iter().any(|ask| ask.number().is_some());
-            let waits = |going: &&Going| !going.ending && waits(going);
+            let asks = |going: &&Going| going.asks.iter().any(|ask| ask.number().is_some());
+            let waits = |going: &&Going| !going.ending && (going.kept || !asks(going));
             let run = self.going.iter().find(waits);
             if let Some((id, rule, kept)) = run.map(|run| (run.id, run.rule, run.kept)) {
                 if kept {
@@ -1203,6 +1363,7 @@ impl Rules {
 
     fn works_through(&mut self, todo: Todo, facts: &mut dyn RuleFacts) {
         match todo {
+            Todo::Awaits { run, ticket } => self.says_what_is_awaited(run, ticket, Some(facts)),
             Todo::Due => self.finds_what_is_due(),
             Todo::Clock(at) => {
                 let (event, _, rules) = &self.clocks[at];
@@ -1303,6 +1464,14 @@ impl Rules {
     /// Answers the run that waits for this of the host.
     fn host_answers(&mut self, is_it: impl Fn(&Waits) -> bool, reply: Reply, now: Now) {
         self.tells(now);
+        self.answers(is_it, reply);
+        // The answer was there before the time that comes with it.
+        if !matches!(self.todo.back(), Some(Todo::Due)) {
+            self.todo.push_back(Todo::Due);
+        }
+    }
+
+    fn answers(&mut self, is_it: impl Fn(&Waits) -> bool, reply: Reply) {
         let mut going = self.going.iter_mut();
         let found = going.find_map(|going| {
             let at = going.asks.iter().position(|ask| is_it(&ask.waits))?;
@@ -1336,10 +1505,6 @@ impl Rules {
             let at = self.first.max(ends.count());
             self.todo.insert(at, goes);
             self.first = at + 1;
-        }
-        // The answer was there before the time that comes with it.
-        if !matches!(self.todo.back(), Some(Todo::Due)) {
-            self.todo.push_back(Todo::Due);
         }
     }
 
@@ -1516,7 +1681,7 @@ impl Rules {
             if going.run.is_stopped() && !going.ending {
                 self.found_the_word(&mut going);
             }
-            let answer = match self.does(&mut going, needs, runs.take()) {
+            let answer = match self.does(&mut going, needs, runs.take(), &mut *facts) {
                 Next::Goes(answer) => answer,
                 Next::Asked => {
                     going.turn = true;
@@ -1539,7 +1704,13 @@ impl Rules {
     }
 
     /// Does one thing that a run needs.
-    fn does(&mut self, going: &mut Going, needs: Needs, runs: Option<i64>) -> Next {
+    fn does(
+        &mut self,
+        going: &mut Going,
+        needs: Needs,
+        runs: Option<i64>,
+        facts: &mut dyn RuleFacts,
+    ) -> Next {
         let now = self.now.passed.0;
         let waits = matches!(
             needs,
@@ -1557,6 +1728,11 @@ impl Rules {
                 deferred,
                 ..
             } => {
+                let outlasts = facts.outlasts(going.asker(), &action, &args);
+                let ticket = match self.is_kept_at_a_call(going, outlasts) {
+                    Ok(ticket) => ticket,
+                    Err(failure) => return Next::Goes(Some((id, Reply::Failed(failure)))),
+                };
                 let number = self.next_number();
                 going.asks.push(Ask {
                     id,
@@ -1570,6 +1746,7 @@ impl Rules {
                     args,
                     at,
                     deferred,
+                    ticket,
                 });
                 Next::Asked
             }
@@ -1736,12 +1913,9 @@ impl Rules {
         };
         let left = ends.saturating_sub(self.now.passed.0);
         let at = self.now.wall.micros().saturating_add(left);
-        let mut whole = Record::default();
-        whole.set("at".into(), Value::Int(at));
-        whole.set("files".into(), file.hashes.clone());
-        whole.set("run".into(), Value::Record(written));
+        let whole = whole_run(&file.hashes, written, ("at", Value::Int(at)));
         let ask = ask.id;
-        match store.kept.waits(going.id, Value::Record(whole), self.most) {
+        match store.kept.waits(going.id, whole, self.most) {
             Ok(()) => {
                 going.kept = true;
                 Ok(())
@@ -1751,6 +1925,32 @@ impl Rules {
                 Err((ask, failure))
             }
         }
+    }
+
+    /// Keeps a run at a call that outlasts the host, before the call is said, and gives
+    /// the call its ticket. `None` where the call does not, or the run cannot be kept
+    /// here. A run that would make the state more than the place keeps fails instead.
+    fn is_kept_at_a_call(&mut self, going: &mut Going, outlasts: bool) -> Fallible<Option<String>> {
+        // The next host could not say the answer of an event that this one was asked for.
+        let owes = |asked: &Asked| Some(asked.number) == going.asked;
+        if !outlasts || going.holds || self.worked_out || self.asked.iter().any(owes) {
+            return Ok(None);
+        }
+        let file = &self.files[self.rules[going.rule].file];
+        let Some(store) = store(&mut self.stores, &file.name) else {
+            return Ok(None);
+        };
+        // Nothing is written of a run that is being ended, that goes through a stream, or
+        // whose calls are beside one another.
+        let Some(written) = going.run.written() else {
+            return Ok(None);
+        };
+        let ticket = store.kept.ticket(&file.name, self.now.wall.micros());
+        let whole = whole_run(&file.hashes, written, ("ticket", Value::text(&ticket)));
+        store.kept.waits(going.id, whole, self.most)?;
+        going.kept = true;
+        going.until = None;
+        Ok(Some(ticket))
     }
 
     /// A run goes on from where it was kept.
@@ -1766,7 +1966,12 @@ impl Rules {
     /// A run has ended.
     fn has_ended(&mut self, mut going: Going, how: Ended, answer: Option<Record>) {
         for number in going.asks.drain(..).filter_map(|ask| ask.number()) {
-            gives_up(&mut self.out, number);
+            if matches!(how, Ended::Stands) {
+                // The next host begins what this one has not taken yet.
+                is_not_said(&mut self.out, number);
+            } else {
+                gives_up(&mut self.out, number);
+            }
         }
         for (_, stream) in going.streams.drain(..) {
             self.out.push_back(Output::Close { stream });
@@ -1809,11 +2014,32 @@ impl Rules {
     }
 }
 
+/// A run as it stands in the state of its file, with what it waits for: the time `at`
+/// which that ends, or the `ticket` of a call.
+fn whole_run(hashes: &Value, written: Record, waits: (&str, Value)) -> Value {
+    let mut whole = Record::default();
+    whole.set(waits.0.into(), waits.1);
+    whole.set("files".into(), hashes.clone());
+    whole.set("run".into(), Value::Record(written));
+    Value::Record(whole)
+}
+
+fn is_call(number: u64) -> impl Fn(&Waits) -> bool {
+    move |waits| matches!(waits, Waits::Call { number: of, .. } if *of == number)
+}
+
+/// Takes back a call that the host has not taken yet.
+fn is_not_said(out: &mut VecDeque<Output>, number: u64) {
+    out.retain(|output| !matches!(output, Output::Call { number: of, .. } if *of == number));
+}
+
 /// What was asked under a number is not waited for any more. A host that has not taken
 /// it yet never hears of it.
 fn gives_up(out: &mut VecDeque<Output>, number: u64) {
     let is_it = |output: &Output| match output {
-        Output::Call { number: of, .. } | Output::Next { number: of, .. } => *of == number,
+        Output::Call { number: of, .. }
+        | Output::Awaits { number: of, .. }
+        | Output::Next { number: of, .. } => *of == number,
         _ => false,
     };
     match out.iter().position(is_it) {

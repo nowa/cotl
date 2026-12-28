@@ -1,10 +1,12 @@
-//! What is kept of a file: its kept values, and its runs that wait for a time (RFC
-//! 0019, "State" and "The rules in a program of one's own").
+//! What is kept of a file: its kept values, and its runs that wait for a time or for a
+//! call that outlasts the host (RFC 0019, "State" and "The rules in a program of one's
+//! own").
 //!
 //! A state is written with two numbers, one for the form of the kept values and one
 //! for that of the runs. The kept values are a person's, and every version reads those
 //! that a version before it wrote. A run is of the moment: one in another form is let
-//! go, and the kept values beside it stay.
+//! go, and the kept values beside it stay. So does the count of the tickets, since no
+//! two calls may have the same.
 
 use std::fmt;
 
@@ -14,16 +16,50 @@ use cotl_core::{Failure, Fallible, Record, Sent, Value};
 /// The form in which the kept values are written. A version that writes another still
 /// reads this one.
 const KEPT: u32 = 0;
+/// The form with the count of the tickets before the kept values. A state that never
+/// gave one is written in the form before it, which every version reads.
+const KEPT_WITH_TICKETS: u32 = 1;
 /// The form in which the runs are written.
 const RUNS: u32 = 1;
 /// What a state begins with, before the two numbers.
 const MARK: &str = "cotl state ";
+
+/// The tickets that a state has given: the time of the first, in microseconds, and how
+/// many there were. They are in the state for as long as it is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tickets {
+    since: i64,
+    given: i64,
+}
+
+impl Tickets {
+    fn written(self) -> Record {
+        let mut record = Record::default();
+        record.set("since".into(), Value::Int(self.since));
+        record.set("given".into(), Value::Int(self.given));
+        record
+    }
+
+    fn read(record: &Record) -> Option<Self> {
+        let (Some(Value::Int(since)), Some(Value::Int(given))) =
+            (record.get_str("since"), record.get_str("given"))
+        else {
+            return None;
+        };
+        let (since, given) = (*since, *given);
+        // There is a next one.
+        (0..i64::MAX)
+            .contains(&given)
+            .then_some(Self { since, given })
+    }
+}
 
 /// A state to keep, for one file of cotl: its kept values and its runs that wait. It
 /// is written out where [`State::bytes`] is asked for, so a host that has another state
 /// of the same file before it kept this one need not write this one.
 #[derive(Clone, Debug)]
 pub struct State {
+    tickets: Option<Tickets>,
     values: Record,
     runs: Vec<Value>,
 }
@@ -45,7 +81,7 @@ impl fmt::Display for Unread {
         match self {
             Self::Later(form) => write!(
                 f,
-                "the kept values are in the form {form} of a later version, and this version reads the forms up to {KEPT}"
+                "the kept values are in the form {form} of a later version, and this version reads the forms up to {KEPT_WITH_TICKETS}"
             ),
             Self::NoState => f.write_str("it is no state, or not all of one"),
             Self::ByTheHost(why) => f.write_str(why),
@@ -56,24 +92,28 @@ impl fmt::Display for Unread {
 impl std::error::Error for Unread {}
 
 impl State {
-    /// Whether nothing is kept: a host may take away what it has of the file.
+    /// Whether nothing is kept: a host may take away what it has of the file. A state
+    /// that gave a ticket once holds the count of them, and is never empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.values.is_empty() && self.runs.is_empty()
+        self.tickets.is_none() && self.values.is_empty() && self.runs.is_empty()
     }
 
     /// The state written out, which the `states` of [`crate::Setup::new`] give again.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
-        let mut bytes = format!("{MARK}{KEPT} {RUNS}\n").into_bytes();
+        let form = self.tickets.map_or(KEPT, |_| KEPT_WITH_TICKETS);
+        let mut bytes = format!("{MARK}{form} {RUNS}\n").into_bytes();
+        if let Some(tickets) = self.tickets {
+            Sent::of(&Value::Record(tickets.written())).write(&mut bytes);
+        }
         Sent::of(&Value::Record(self.values.clone())).write(&mut bytes);
         Sent::of(&Value::list(self.runs.clone())).write(&mut bytes);
         bytes
     }
 
-    /// Reads what [`State::bytes`] of this version or of one before it wrote. The runs
-    /// are `None` where their form is another.
-    pub(crate) fn read(bytes: &[u8]) -> Result<(Record, Option<Vec<Value>>), Unread> {
+    /// Reads what [`State::bytes`] of this version or of one before it wrote.
+    pub(crate) fn read(bytes: &[u8]) -> Result<StateRead, Unread> {
         let end = bytes.iter().position(|byte| *byte == b'\n');
         let end = end.ok_or(Unread::NoState)?;
         let forms = std::str::from_utf8(&bytes[..end]).ok();
@@ -81,28 +121,54 @@ impl State {
         let (kept, runs) = forms.ok_or(Unread::NoState)?;
         let form = |text: &str| text.parse::<u32>().map_err(|_| Unread::NoState);
         let (kept, runs) = (form(kept)?, form(runs)?);
-        if kept > KEPT {
+        if kept > KEPT_WITH_TICKETS {
             return Err(Unread::Later(kept));
         }
         let mut rest = &bytes[end + 1..];
+        let mut tickets = None;
+        if kept == KEPT_WITH_TICKETS {
+            let read = Sent::read(&mut rest).map(Sent::into_value);
+            let Some(Value::Record(read)) = read else {
+                return Err(Unread::NoState);
+            };
+            tickets = Some(Tickets::read(&read).ok_or(Unread::NoState)?);
+        }
         let Some(Value::Record(values)) = Sent::read(&mut rest).map(Sent::into_value) else {
             return Err(Unread::NoState);
         };
         if runs != RUNS {
-            return Ok((values, None));
+            return Ok(StateRead {
+                tickets,
+                values,
+                runs: None,
+            });
         }
         let read = Sent::read(&mut rest).filter(|_| rest.is_empty());
         let Some(Value::List(runs)) = read.map(Sent::into_value) else {
             return Err(Unread::NoState);
         };
-        Ok((values, Some(runs.iter().cloned().collect())))
+        Ok(StateRead {
+            tickets,
+            values,
+            runs: Some(runs.iter().cloned().collect()),
+        })
     }
+}
+
+/// A state as it was read. The runs are `None` where their form is another.
+#[derive(Debug)]
+pub(crate) struct StateRead {
+    pub(crate) tickets: Option<Tickets>,
+    pub(crate) values: Record,
+    pub(crate) runs: Option<Vec<Value>>,
 }
 
 /// What is kept of one file while the rules run, held to what the place keeps for a
 /// file (RFC 0017, "The language: limits").
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
+    /// The tickets that were given, once there was one.
+    pub(crate) tickets: Option<Tickets>,
     /// The kept values that were set, in the order in which they first were, each with
     /// what it counts as.
     values: Vec<(String, Value, u64)>,
@@ -147,6 +213,7 @@ impl Kept {
         }
         let runs = self.runs.iter().map(|(_, run, _)| run.clone());
         State {
+            tickets: self.tickets,
             values,
             runs: runs.collect(),
         }
@@ -193,7 +260,20 @@ impl Kept {
         Ok(())
     }
 
-    /// A run waits for a time, and is kept under its number. One that would make the
+    /// The ticket of a call that outlasts the host: the name of the file, the time at
+    /// which its state gave the first, and the number of this one. The last two are
+    /// digits alone, so no two files make the same of their names.
+    pub(crate) fn ticket(&mut self, file: &str, now: i64) -> String {
+        let tickets = self.tickets.get_or_insert(Tickets {
+            since: now,
+            given: 0,
+        });
+        tickets.given += 1;
+        self.changed = true;
+        format!("{file}:{}:{}", tickets.since, tickets.given)
+    }
+
+    /// A run waits, and is kept under its number. One that would make the
     /// state more than the place keeps is refused.
     pub(crate) fn waits(&mut self, id: u64, run: Value, most: u64) -> Fallible<()> {
         let all = self.counts_as();
@@ -238,7 +318,7 @@ mod tests {
 
     /// What is kept as a host has it that starts again.
     fn again(kept: &Kept, keeps: &[&str]) -> Kept {
-        let (values, _) = State::read(&kept.state().bytes()).expect("a state");
+        let values = State::read(&kept.state().bytes()).expect("a state").values;
         let mut again = Kept::default();
         again.takes(&values, keeps);
         again
