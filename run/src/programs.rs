@@ -90,6 +90,9 @@ pub(crate) struct How {
     pub(crate) inherit_env: bool,
     pub(crate) input: Input,
     pub(crate) output: To,
+    /// Whether an output that the run takes has U+FFFD for what is no UTF-8 in it, and
+    /// does not fail the step by that.
+    pub(crate) replaces: bool,
     pub(crate) errors: Errors,
     /// The files that the step names, for the three before this.
     pub(crate) files: StepFiles,
@@ -285,10 +288,10 @@ struct Taken {
     from: Option<io::PipeReader>,
     bytes: Vec<u8>,
     limit: u64,
-    /// Of the errors, which are for a person: `bytes` holds each byte that is no UTF-8 as
-    /// U+FFFD, and this holds the beginning of a character of which the rest is still to
-    /// come. So the limit is one of the text, also while the programs run, and no more is
-    /// held than it.
+    /// Of the errors, which are for a person, and of an output that is asked for so:
+    /// `bytes` holds U+FFFD for what is no UTF-8, and this holds the beginning of a
+    /// character of which the rest is still to come. So the limit is one of the text, also
+    /// while the programs run, and no more is held than it.
     began: Option<Vec<u8>>,
 }
 
@@ -300,12 +303,12 @@ pub(crate) enum Which {
 }
 
 impl Taken {
-    fn new(which: Which, from: io::PipeReader, limit: u64) -> Self {
+    fn new(from: io::PipeReader, replaces: bool, limit: u64) -> Self {
         Self {
             from: Some(from),
             bytes: Vec::new(),
             limit,
-            began: (which == Which::Errors).then(Vec::new),
+            began: replaces.then(Vec::new),
         }
     }
 
@@ -341,7 +344,7 @@ impl Taken {
     /// Nothing more comes: a character that only began is none.
     fn is_at_its_end(&mut self) {
         self.from = None;
-        for _ in self.began.take().into_iter().flatten() {
+        if self.began.take().is_some_and(|began| !began.is_empty()) {
             self.bytes.extend_from_slice(REPLACED);
         }
     }
@@ -378,12 +381,12 @@ fn cut(mut text: String, raw: bool) -> String {
     text
 }
 
-/// U+FFFD, which stands for a byte that is no UTF-8.
+/// U+FFFD, which stands for what is no UTF-8.
 const REPLACED: &[u8] = "\u{fffd}".as_bytes();
 
-/// Adds what was written to a standard error to a text for a person: each byte that is no
-/// UTF-8 as U+FFFD. The beginning of a character at the end of the bytes is given back,
-/// since its rest may come with the next.
+/// Adds bytes to a text with U+FFFD for what is no UTF-8: one for a character that was
+/// begun and not completed, and one for each other byte. The beginning of a character at
+/// the end of the bytes is given back, since its rest may come with the next.
 fn told<'b>(text: &mut Vec<u8>, bytes: &'b [u8]) -> &'b [u8] {
     let mut rest = bytes;
     for chunk in bytes.utf8_chunks() {
@@ -394,7 +397,7 @@ fn told<'b>(text: &mut Vec<u8>, bytes: &'b [u8]) -> &'b [u8] {
         if rest.is_empty() && only_began() {
             return wrong;
         }
-        for _ in wrong {
+        if !wrong.is_empty() {
             text.extend_from_slice(REPLACED);
         }
     }
@@ -699,14 +702,14 @@ impl Job {
     /// Starts the programs of a step, with the files that it names.
     pub(crate) fn start(id: u32, asked: Asked, opened: Opened) -> Fallible<Self> {
         let spawned = spawn(&asked.how, opened, false)?;
-        let limit = asked.limit;
+        let (replaces, limit) = (asked.how.replaces, asked.limit);
         Ok(Self {
             id,
             programs: spawned.programs,
             ok: asked.ok,
             gives_text: asked.gives_text,
-            taken: (spawned.output).map(|from| Taken::new(Which::Output, from, limit)),
-            errors: (spawned.errors).map(|from| Taken::new(Which::Errors, from, limit)),
+            taken: (spawned.output).map(|from| Taken::new(from, replaces, limit)),
+            errors: (spawned.errors).map(|from| Taken::new(from, true, limit)),
             raw: asked.raw,
             late_at: asked.late_at,
             ending: None,
@@ -984,24 +987,28 @@ mod tests {
             input: Input::None,
             output: To::Drop,
             errors: Errors::Drop,
+            replaces: false,
             files: StepFiles::default(),
             mask: None,
         }
     }
 
-    /// The errors are the same text however the pipe hands them over: each byte that is no
-    /// UTF-8 is U+FFFD, and a character that comes in pieces is that character.
+    /// The errors, and an output with `invalid="replace"`, are the same text however the
+    /// pipe hands them over, and the same as another reader gives: one U+FFFD for each
+    /// character that is not completed and for each other byte that is no UTF-8, and a
+    /// character that comes in pieces is that character.
     #[test]
-    fn a_text_for_a_person_is_the_same_in_any_pieces() {
+    fn a_text_with_what_is_replaced_is_the_same_in_any_pieces() {
         let bytes: &[u8] =
             b"a\xc3\xa9\xe2\x82\xac\xf0\x9f\x92\xa1\xe2\x82a\xf0\x9f\xff\xc3\xc3\xa9\xed\xa0\x80\xf0\x9f\x92";
-        let mut wanted = String::new();
-        for chunk in bytes.utf8_chunks() {
-            wanted.push_str(chunk.valid());
-            wanted.extend(chunk.invalid().iter().map(|_| '\u{fffd}'));
-        }
+        let wanted = String::from_utf8_lossy(bytes);
+        assert_eq!(wanted.matches('\u{fffd}').count(), 8);
+        assert_eq!(
+            cotl_std::replaced(bytes, 1 << 20).as_deref(),
+            Some(&*wanted)
+        );
         for size in 1..=bytes.len() {
-            let mut taken = Taken::new(Which::Errors, io::pipe().unwrap().0, 1 << 20);
+            let mut taken = Taken::new(io::pipe().unwrap().0, true, 1 << 20);
             for piece in bytes.chunks(size) {
                 let (reader, mut writer) = io::pipe().unwrap();
                 writer.write_all(piece).unwrap();
@@ -1012,6 +1019,32 @@ mod tests {
             }
             assert_eq!(taken.text(true).as_deref(), Some(&*wanted), "{size}");
         }
+    }
+
+    /// What takes the place of a byte is longer than it. So a text that is within its limit
+    /// as it was written may be past it, and no more is held than one read makes of it.
+    #[test]
+    fn what_is_replaced_counts_towards_the_limit_of_a_text() {
+        let taken_of = |limit: u64| {
+            let (reader, mut writer) = io::pipe().unwrap();
+            writer.write_all(&[0xff; 4000]).unwrap();
+            drop(writer);
+            let mut taken = Taken::new(reader, true, limit);
+            (taken.read(), taken.read(), taken)
+        };
+        let (over, _, taken) = taken_of(12_000);
+        assert!(
+            !over
+                && taken
+                    .text(true)
+                    .expect("a text")
+                    .chars()
+                    .all(|of| of == '\u{fffd}')
+        );
+        // The text up to there ends with a whole character.
+        let (over, _, taken) = taken_of(11_999);
+        assert!(over && taken.from.is_none());
+        assert_eq!(taken.text(true).expect("a text").len(), 11_997);
     }
 
     /// A started program that sleeps, and to which the system refuses every signal

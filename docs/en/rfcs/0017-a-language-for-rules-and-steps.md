@@ -752,11 +752,12 @@ A place is a JSON object:
 | | `clock.tick` | An event, asked for a duration | Set off each time that duration has passed, with the field `time`. |
 | `env` | `env(name)` | A fact, with the effect `reads` | A variable of the host's environment, or `none`. |
 | `file` | `file.exists(path)` | A fact, with the effect `reads` | Whether a file or a folder is there. |
-| | `file.read(path)` | A fact, with the effect `reads` | The text of a file, up to the limit of a text. |
+| | `file.read(path, invalid?)` | A fact, with the effect `reads` | The text of a file, up to the limit of a text. |
 | | `file.list(path)` | A fact, with the effect `reads` | The names in a folder, in the order that `sort` gives. |
 
 - A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`.
 - `file.read` fails with `not_there` where no file is there, with `bad_input` where the file is not UTF-8, and with `limit` past the limit of a text. `file.list` fails with `not_there` where no folder is there. What the system does not let a fact read fails with `refused`.
+- With `invalid="replace"`, `file.read` gives U+FFFD where the file is no UTF-8: one for a character that was begun and not completed, and one for each other byte. The limit of a text is of the text with what was put in. `invalid="fail"` is as without it.
 - An event of the clock whose time passed while the host did not run is not made up for.
 - Version 0 has no standard pack that starts a program, writes a file or reaches the network. A host that does such things gives actions of its own for them, as cotty's `command.run`.
 
@@ -1590,3 +1591,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-28: the size of a pattern is at least one for each whole 16 bytes of its text ([The language: values](#the-language-values)). A class in square brackets counts as one, however long it is, and a pattern is read once more where its instructions were let go. So a class of 860,000 bytes was gone through at each use and counted a few units for it. A pattern of 160,016 bytes or more is refused now when its file is read. One whose characters count as much already keeps its size. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-28: the functions `url.encode` and `url.decode` ([The language: functions](#the-language-functions)). A script that looks at links, as one that checks the anchors of a site with headings in Chinese, had to start another program for each address, or leave those links out. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-28: the functions `math.sqrt` and `math.log` ([The language: functions](#the-language-functions)), and the 100 units that a logarithm counts ([The language: limits](#the-language-limits)). A script that lays out an axis with a logarithmic scale, or works out a deviation, had no way to either but to start another program. The result is the `num` nearest to the exact one, so it is the same bits at every host, which no function of a system promises for a logarithm. The maintainer confirmed this revision on 2026-12-28.
+- 2026-12-28: `file.read` takes `invalid="replace"` ([The standard packs](#the-standard-packs)). One byte that is no UTF-8, as in a log that another program wrote, made a file one that no script could read. The maintainer confirmed this revision on 2026-12-28.

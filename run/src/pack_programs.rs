@@ -170,6 +170,7 @@ impl PackProgram {
             inherit_env: true,
             input: Input::From(reader),
             output: To::Take,
+            replaces: false,
             errors: Errors::Show,
             files: StepFiles::default(),
             mask: None,

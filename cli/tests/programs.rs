@@ -339,7 +339,7 @@ out.print json.text(r)"#,
         r#"{"exit_status": 0, "output": "oo", "errors": "first\nlast"}"#,
         r#"{"exit_status": 0, "errors": "e"}"#,
         r#"{"exit_status": 0, "output": "o"}"#,
-        "{\"exit_status\": 0, \"errors\": \"\u{fffd}\u{fffd}x\"}",
+        "{\"exit_status\": 0, \"errors\": \"\u{fffd}x\"}",
     ];
     assert_eq!(ended, told(0, &(lines.join("\n") + "\n"), ""));
     assert_eq!(scratch.read("o.txt"), "o\n\r\n");
@@ -450,7 +450,7 @@ proc.run ["sh", "-c", "printf 'a\\303' >&2; exec sleep {long}"] errors="keep" wi
 # So too where something that the program started holds the pipe open.
 proc.run ["sh", "-c", "sleep 4 & printf 'b\\303' >&2; exec sleep {long}"] errors="keep" within=1s else {{ out.print failed.result.errors }}"#
     ));
-    let lines = "a\u{e9}b\u{fffd}\u{fffd}\na\u{fffd}\nb\u{fffd}\n";
+    let lines = "a\u{e9}b\u{fffd}\na\u{fffd}\nb\u{fffd}\n";
     assert_eq!(ended, told(0, lines, ""));
 }
 
@@ -1192,4 +1192,44 @@ fn the_rfcs_show_what_the_tool_lists() {
         let use_ = list[begins..].split("deploy.cotl:9:").next();
         assert!(language.contains(use_.expect("its lines")), "{list}");
     }
+}
+
+/// Bytes that are no UTF-8, in each way that a script takes a text: the same text comes
+/// of the same bytes, and without `invalid="replace"` each fails as it did.
+#[test]
+fn what_is_no_utf_8_is_replaced_where_a_script_asks_for_it() {
+    let scratch = Scratch::new("replaced");
+    let bytes = scratch.0.join("bytes");
+    // Two bytes that begin nothing; a character that is not completed; a whole one.
+    std::fs::write(&bytes, b"a\xff\xffb\na\xe4\xb8b\n\xe4\xb8\xad\n").expect("a file");
+    let ended = scratch.run(&format!(
+        r#"let path = "{path}"
+  let whole = file.read(path, invalid="replace")
+  out.print whole end=""
+  proc.read ["cat", path] invalid="replace" raw=true as read
+  proc.run ["cat", path] output="keep" invalid="replace" raw=true as ran
+  proc.run ["sh", "-c", "cat \"$1\" >&2", "sh", path] errors="keep" raw=true as told
+  out.print read == whole and ran.output == whole and told.errors == whole
+  let of_file = []
+  for line in file.lines(path, invalid="replace") {{ set of_file += [line] }}
+  proc.start ["cat", path] output="read" invalid="replace" as program
+  let of_program = []
+  for line in proc.lines(program) {{ set of_program += [line] }}
+  out.print of_file == lines(whole) and of_program == lines(whole)
+  proc.read ["cat", path] else {{ out.print failed.code }}
+  proc.read ["cat", path] invalid="fail" else {{ out.print failed.code }}
+  proc.run ["cat", path] output="drop" invalid="replace" else {{ out.print failed.message }}
+  proc.start ["cat", path] invalid="fail" else {{ out.print failed.message }}
+  out.print file.read(path, invalid="fail") else {{ out.print failed.code }}"#,
+        path = bytes.display()
+    ));
+    let lines = "a\u{fffd}\u{fffd}b\na\u{fffd}b\n中\n\
+         true\n\
+         true\n\
+         not_text\n\
+         not_text\n\
+         `invalid` is of the output that the run takes, and this step gives it none: `output=\"keep\"` does\n\
+         `invalid` is of the output that the run takes, and this step gives it none: `output=\"read\"` does\n\
+         bad_input\n";
+    assert_eq!(ended, told(0, lines, ""));
 }

@@ -698,6 +698,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             inherit_env: true,
             input,
             output: To::Take,
+            replaces: false,
             errors: Errors::Show,
             files: StepFiles::default(),
             mask: None,

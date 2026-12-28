@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.89
+
+28 December 2026.
+
+### New in the tool
+
+- **`invalid="replace"`** gives U+FFFD for bytes that are no UTF-8, where the step or the fact would fail for them ([The standard packs](../reference/standard-packs.md)). `proc.run`, `proc.read`, `proc.start`, `file.read` and `file.lines` take it. One such byte in the output of a program, or in a log, lost a script the whole text or the rest of the lines.
+
+### New in the hosts
+
+- **`cotl_std::replaced`** makes a text of bytes in the same way, for a program that reads files line by line itself. `Standard::fact` takes the new argument of `file.read`.
+
+### Changed
+
+- **`errors="keep"`** follows the same rule. A character that was begun and not completed is one U+FFFD, and was one for each of its bytes.
+
 ## 0.1.0-alpha.88
 
 28 December 2026.

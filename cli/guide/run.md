@@ -164,8 +164,9 @@ fact env(name) gives a text or none      # a variable of the environment
 fact clock.now gives a time
 fact file.exists(path) gives a bool
 fact file.is_dir(path) gives a bool
-fact file.read(path) gives a text        # fails with not_there where no file is there
-fact file.lines(path) gives a stream of texts        # the lines of a file, each without its line end
+fact file.read(path, invalid) gives a text        # fails with not_there where no file is there, and with
+                                         # bad_input for bytes that are no UTF-8: invalid="replace" puts U+FFFD
+fact file.lines(path, invalid) gives a stream of texts        # the lines of a file, each without its line end
 fact file.list(path) gives a list of texts           # the names in a folder, in the order of sort;
                                          # `file.list(p) ?? []` where the folder may not be there
 fact file.glob(pattern) gives a list of texts        # the paths that fit: * and ? within a name, ** through folders
@@ -183,9 +184,9 @@ fact proc.lines(program, idle) gives a stream of texts or none     # the lines t
 The first argument is written without its name. One in square brackets may be left out.
 
 ```text
-action proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
-action proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=] [raw=]
-action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=] [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
+action proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [output=] [to=] [errors_to=] [append=] [errors=] [invalid=] [raw=]
+action proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=] [invalid=] [raw=]
+action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=] [output=] [to=] [errors_to=] [append=] [errors=] [invalid=] [stay=]
 action proc.write program [text=] [close=] [within=]
 action proc.wait program [ok=] [within=]
 action proc.stop program [within=] [signal=]
@@ -211,7 +212,9 @@ action script.fail [message] [status=]
 - `proc.run` starts a program and waits for its end. The program has the script's terminal:
   what it writes is seen as it writes it. It gives `{exit_status}`.
 - `proc.read` does the same and gives what the program wrote to its standard output, as a
-  text without the line ends at its end; `raw=true` keeps them.
+  text without the line ends at its end; `raw=true` keeps them, and `invalid="replace"` gives
+  U+FFFD for bytes that are no UTF-8, which fail the step otherwise. A `proc.run` with
+  `output="keep"` and a `proc.start` with `output="read"` take it too.
 - `output="keep"` and `errors="keep"` of a `proc.run` put what the program wrote into what the
   step gives, beside the status, and show it nowhere:
   `proc.run cmd output="keep" errors="keep" ok=[0, 1] as r` gives
@@ -280,7 +283,7 @@ late          the step took longer than its within
 no_program    the program was not found, or could not be started, as in a folder that is not there;
               for a program that is not there failed.result is {exit_status: 127}, as a shell ends
 no_file       the file of from= is not there; nothing was started
-not_text      what proc.read took, or output="keep", is not UTF-8; in kept errors such a byte is U+FFFD;
+not_text      what proc.read took, or output="keep", is not UTF-8: invalid="replace" gives U+FFFD, as kept errors have it;
               also a line that the program of a pack wrote
 io            the system refused something else, as a file of to= that cannot be made, or a
               proc.write to a program that has ended
