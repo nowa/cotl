@@ -33,6 +33,9 @@ use crate::pack::Limits;
 /// The largest size of a pattern.
 pub(crate) const MOST_SIZE: u64 = 10_000;
 
+/// How many bytes of the text of a pattern have a size of one at least.
+const BYTES_OF_ONE: usize = 16;
+
 /// The largest count of a repetition.
 const MOST_COUNT: u32 = 1_000;
 
@@ -366,6 +369,14 @@ impl Set {
                 with_folds(ranges);
             }
             joined(ranges);
+        }
+    }
+
+    /// Gives back the room that its ranges had before they were joined.
+    fn shrink(&mut self) {
+        self.ranges.shrink_to_fit();
+        if let Some(outside) = &mut self.outside {
+            outside.shrink_to_fit();
         }
     }
 
@@ -1202,6 +1213,13 @@ impl Pattern {
             depth: 0,
             classes: Vec::new(),
         };
+        // The text is gone through for the instructions, however few it has: a class of
+        // many ranges is one. So its length has a size too, which is known before it is
+        // read.
+        let of_text = (text.len() / BYTES_OF_ONE) as u64;
+        if of_text > MOST_SIZE {
+            return parser.fail(0, format!("the size of the pattern is {of_text}, and the most is {MOST_SIZE}: each {BYTES_OF_ONE} bytes of its text count as one at least"));
+        }
         let (node, size) = parser.alternatives(Flags::default())?;
         if parser.at < text.len() {
             return parser.fail(parser.at, "this `)` closes no `(`");
@@ -1209,6 +1227,7 @@ impl Pattern {
         if size > MOST_SIZE {
             return parser.fail(0, format!("the size of the pattern is {size}, and the most is {MOST_SIZE}: each repetition with a count is as many copies of what it repeats"));
         }
+        let size = size.max(of_text);
         Ok((node, size, parser.groups as usize, parser.classes))
     }
 
@@ -1221,12 +1240,14 @@ impl Pattern {
     #[cold]
     #[inline(never)]
     fn made(&self) -> Rc<Code> {
-        let (node, _, _, classes) = Self::read(&self.text).expect("it was read before");
+        let (node, _, _, mut classes) = Self::read(&self.text).expect("it was read before");
         let mut writer = Writer { insts: Vec::new() };
         writer.node(&node);
         writer.put(Inst::Match);
         // It is held for long, and counted with the room that it has.
         writer.insts.shrink_to_fit();
+        classes.shrink_to_fit();
+        classes.iter_mut().for_each(|class| class.set.shrink());
         let first = match writer.insts.first() {
             Some(Inst::Char(character)) => Some(*character),
             _ => None,
@@ -1255,7 +1276,7 @@ impl Pattern {
 
     /// The size of the pattern: the number of its characters, where an escape and a
     /// class in square brackets count as one, and a repetition with a count as so many
-    /// copies of what it repeats.
+    /// copies of what it repeats. It is one for each 16 bytes of its text at least.
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -1497,6 +1518,7 @@ impl Pattern {
         let mut machine = Machine::new(self);
         let (mut at, mut last_end) = (0, None);
         while at <= text.len() {
+            let before = looked.bytes;
             let Some(found) = machine.search(text, at, with_groups, false, &mut looked, work)?
             else {
                 break;
@@ -1504,11 +1526,17 @@ impl Pattern {
             let empty = found.end == found.start;
             let directly_after = empty && last_end == Some(found.start);
             last_end = Some(found.end);
-            at = if empty {
-                // The next search begins one character on, or it would find this again.
-                found.end + text[found.end..].chars().next().map_or(1, char::len_utf8)
+            at = if let (true, Some(passed)) = (empty, text[found.end..].chars().next()) {
+                // The next search begins one character on, or it would find this again. The
+                // character counts as looked at, also where the match was found without it:
+                // each search goes through the pattern anew.
+                let next = found.end + passed.len_utf8();
+                let seen = (looked.bytes - before) as usize;
+                looked.count((next - at).saturating_sub(seen), self.size, work)?;
+                next
             } else {
-                found.end
+                // Behind the end of the text there is nothing to search.
+                found.end + usize::from(empty)
             };
             if !directly_after {
                 work.list_fits(all.len() + 1)?;
@@ -2049,6 +2077,37 @@ mod tests {
         assert!(Pattern::new("(((a{10}){10}){10}){10}").is_err());
     }
 
+    /// Reading a pattern takes as long as its text is, and its instructions are made from
+    /// the text again where they were let go. So the text alone gives it a size.
+    #[test]
+    fn the_size_of_a_pattern_is_one_for_each_sixteen_bytes_at_least() {
+        let class = |bytes: usize| format!("[{}]", "a".repeat(bytes - 2));
+        for (bytes, size) in [(3, 1), (31, 1), (32, 2), (47, 2), (48, 3), (1_600, 100)] {
+            assert_eq!(pattern(&class(bytes)).size(), size, "{bytes} bytes");
+        }
+        // What has the larger size by its characters keeps it.
+        assert_eq!(pattern(&"ab".repeat(100)).size(), 200);
+        assert_eq!(pattern(&(class(160) + "{50}")).size(), 50);
+        assert_eq!(pattern(&(class(160) + "{5}")).size(), 10);
+        // Bytes are counted, and not characters.
+        assert_eq!(pattern(&format!("[{}]", "\u{6587}".repeat(10))).size(), 2);
+
+        assert_eq!(pattern(&class(160_015)).size(), MOST_SIZE);
+        let error = Pattern::new(&class(160_016)).unwrap_err();
+        assert_eq!(error.at, 0);
+        assert_eq!(
+            error.message,
+            "the size of the pattern is 10001, and the most is 10000: each 16 bytes of its text \
+             count as one at least"
+        );
+        // It is refused by its length, before it is read.
+        assert_eq!(
+            Pattern::new(&"(".repeat(200_000)).unwrap_err().message,
+            "the size of the pattern is 12500, and the most is 10000: each 16 bytes of its text \
+             count as one at least"
+        );
+    }
+
     #[test]
     fn what_a_pattern_of_one_pass_has_not_is_told_with_the_way_to_write_it() {
         let ahead = "a group that looks ahead is not of this syntax";
@@ -2171,6 +2230,28 @@ mod tests {
             100
         );
         assert_eq!(work.units(), 4 + 100);
+        // An empty match looks at nothing, and the character that is passed over behind
+        // it counts: the pattern is gone through anew at each.
+        for (of, text, all) in [
+            ("b?", "a".repeat(640), 641),
+            ("b?", "\u{e9}".repeat(320), 321),
+            ("a?b?", "c".repeat(640), 641),
+            // An empty match directly after another match is found, and left out.
+            ("a*", "ab".repeat(320), 321),
+            // A search that has looked at that character already does not count it twice.
+            ("(?:abc)?", "ab".repeat(320), 641),
+        ] {
+            let mut work = free();
+            let pattern = pattern(of);
+            assert_eq!(pattern.all_in(&text, false, &mut work).unwrap().len(), all);
+            let blocks = if of == "(?:abc)?" { 15 } else { 10 };
+            assert_eq!(
+                work.units(),
+                blocks * pattern.size() + all as u64,
+                "{of} in {} bytes",
+                text.len()
+            );
+        }
         // At the limit of the place a search ends before it has gone through the text.
         let mut work = Work::new(Some(10), Limits::default());
         assert_eq!(
@@ -2427,12 +2508,13 @@ mod tests {
         // Nine thousand instructions, and the room that they lie in is counted.
         assert!(long.held.bytes() >= 9_000 * size_of::<Inst>());
         assert_eq!(long.held.bytes(), long.held.weighs());
-        // So are the characters of a class, which count as one in the size.
+        // So are the characters of a class, which counts as one in the size, or as its
+        // text does.
         let every_other: String = (0..2_000)
             .filter_map(|at| char::from_u32(0x4e00 + 2 * at))
             .collect();
         let class = pattern(&format!("[{every_other}]"));
-        assert_eq!(class.size(), 1);
+        assert_eq!(class.size(), (2 + 3 * 2_000) / 16);
         assert!(class.first_in("b", &mut free()).unwrap().is_none());
         assert!(class.held.bytes() >= 2_000 * size_of::<(u32, u32)>());
         assert_eq!(class.held.bytes(), class.held.weighs());
@@ -2500,6 +2582,20 @@ mod tests {
             assert_eq!(together.bytes(), alone);
             // Those that are gone do not pile up in the list.
             assert!(together.listed() <= 8, "{}", together.listed());
+        }
+    }
+
+    /// The ranges of a class are joined, and what was room for them all is given back.
+    #[test]
+    fn a_class_holds_no_more_than_its_ranges() {
+        let long = |of: &str| format!("(?i)[{}]", of.repeat(20_000));
+        for (short, long) in [
+            (r"(?i)[\w]", long(r"\w")),
+            (r"(?i)[\W]", long(r"\W")),
+            (r"(?i)[\w\D]", long(r"\w\D")),
+        ] {
+            let (short, long) = (pattern(short), pattern(&long));
+            assert_eq!(long.code().bytes(), short.code().bytes());
         }
     }
 

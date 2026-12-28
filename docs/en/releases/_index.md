@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.83
+
+28 December 2026.
+
+### Changed
+
+- **The text of a pattern has a size as well:** at least one for each whole 16 bytes ([Values](../reference/values.md)). A class in square brackets counted as one, however long it was, while each use of a very large one could read all of it again. A pattern of 160,016 bytes or more is now a `syntax` error. A match with a long class counts more units than before: one with 48 bytes counts three times its text and not once.
+
+### Mended
+
+- **`re.all` and `re.replace` count the character that they pass over behind an empty match.** Such a match has looked at nothing yet, so a pattern like `b?` went through a whole text and counted its size once. A file that uses such a pattern on long texts reaches the limit of its place sooner.
+- **A class holds the room of its ranges and no more.** A class with many ranges that join to a few kept the room of them all, and could push other patterns of the file out.
+
 ## 0.1.0-alpha.82
 
 28 December 2026.
