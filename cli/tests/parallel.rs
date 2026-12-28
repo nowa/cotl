@@ -1003,6 +1003,37 @@ action _who(n: int) {
     }
 }
 
+/// A process that does a use is of its host: a `proc.stop_pid` there ends neither.
+#[test]
+fn a_use_ends_neither_its_process_nor_the_host_of_that() {
+    let scratch = Scratch::new("stop-pid-apart");
+    let script = scratch.file(
+        "script.cotl",
+        r#"action main() {
+  proc.read ["sh", "-c", "echo $PPID"] as host
+  _stops n host=int(host) each n in [1, 2] parallel 2 as said
+  out.print line each line in unique(said)
+}
+
+action _stops(n: int, host: int) {
+  proc.read ["sh", "-c", "echo $PPID"] as mine
+  for pid in [int(mine), host] {
+    proc.stop_pid pid else {
+      if not (failed.message ends "is this host itself") { return failed.message }
+      continue
+    }
+    return "it was sent a signal"
+  }
+  return "neither"
+}
+"#,
+    );
+    for way in WAYS {
+        let ended = run(&["--parallel", way], &script, &[]);
+        assert_eq!(out(&ended), "neither\n", "{way}: {}", err(&ended));
+    }
+}
+
 #[test]
 fn a_process_whose_host_is_gone_ends_its_use_and_itself() {
     let scratch = Scratch::new("gone");

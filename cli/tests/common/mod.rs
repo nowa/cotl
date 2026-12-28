@@ -8,9 +8,11 @@
     reason = "each file of tests is a crate of its own and uses its part of this"
 )]
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, PipeWriter, Read, Write};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::process::CommandExt;
+use std::panic::Location;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
@@ -344,7 +346,17 @@ impl Starts for Command {
 /// process, and behind it the nanoseconds of the clock at the first call. The
 /// number alone is the same in two runs that each count their processes from one,
 /// and a run that counts so is seen by one that does not.
+#[track_caller]
 pub(crate) fn own_time(nth: u32) -> String {
+    static TAKEN: Mutex<BTreeMap<u32, &Location<'_>>> = Mutex::new(BTreeMap::new());
+    let here = Location::caller();
+    let mut taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = *taken.entry(nth).or_insert(here);
+    drop(taken);
+    assert_eq!(
+        here, first,
+        "two places take the time {nth}, and one would find the program of the other"
+    );
     static OWN: OnceLock<String> = OnceLock::new();
     let own = OWN.get_or_init(|| {
         let nanos = SystemTime::now()

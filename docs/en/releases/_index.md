@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.100
+
+28 December 2026.
+
+### New in the tool
+
+- **`proc.stop_pid`** ends a process by its number, for a program that the run did not start, as a service that writes its number into a file ([The pack proc](../reference/standard-packs.md#the-pack-proc)). It sends TERM, waits, and sends KILL after `within`, and it may stand in a `defer`. It holds to the process that had the number when the step began. It ends that one alone, where `proc.stop` ends the whole group of a started program.
+- **A hint for a program and its number.** Where `proc.stop` is given a number, or `proc.stop_pid` a started program, `cotl check` names the other action. Where a parameter of a pack takes an int and is given a text, it names `int(t)`.
+
 ## 0.1.0-alpha.98
 
 28 December 2026.

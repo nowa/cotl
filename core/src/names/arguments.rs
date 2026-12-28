@@ -17,7 +17,7 @@ use crate::failure::Work;
 use crate::finding::{Code, Found};
 use crate::fits::is_one_of;
 use crate::functions::{self, Function, KindSet, Takes};
-use crate::host::nearest;
+use crate::host::{Mounted, nearest};
 use crate::json::Json;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits, Schema};
@@ -780,7 +780,13 @@ impl<'a> Finder<'a> {
         if !schema.kinds.meets(kinds) {
             let message = format!("{at} takes {}, and this is {written}", taken(schema.kinds));
             let about = at.takes(kinds_taken(schema.kinds), kinds_taken(kinds));
-            self.report(Found::error(Code::BadArguments, value.span, message).about(about));
+            let mut found = Found::error(Code::BadArguments, value.span, message).about(about);
+            if let Spot::Of(param, Spot::Named(action)) = at
+                && let Mounted::Here(action) = self.host.action(action)
+            {
+                found.hint = self.host.takes_instead(action, param, kinds_taken(kinds));
+            }
+            self.report(found);
             return;
         }
         if let Some(values) = &schema.one_of

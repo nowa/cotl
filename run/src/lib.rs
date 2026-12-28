@@ -256,6 +256,7 @@ mod tests {
                 "proc.write",
                 "proc.wait",
                 "proc.stop",
+                "proc.stop_pid",
                 "out.print",
                 "out.error",
                 "script.fail",

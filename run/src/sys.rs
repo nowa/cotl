@@ -30,6 +30,8 @@ use std::ffi::CString;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -1050,6 +1052,141 @@ pub(crate) fn process(pid: u32) -> Said {
     asked_for(pid)
 }
 
+/// A process that this host did not start and that it holds to. Its number may be that of
+/// another one once it has ended and its parent has awaited it, so a signal goes to it by
+/// more than the number.
+#[derive(Debug)]
+pub(crate) enum Hold {
+    /// By a file that stands for this process and for no other one. It can be read when
+    /// the process has ended.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    File(OwnedFd),
+    /// By its number and its beginning, where the system has no such file. It is looked
+    /// at before each signal.
+    Known(Process),
+}
+
+impl Hold {
+    /// The process with this number, or nothing where none runs that has it.
+    pub(crate) fn of(pid: u32) -> io::Result<Option<Self>> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        match file_of(pid) {
+            Ok(file) => return Ok(file.map(Self::File)),
+            // A system before Linux 5.3, or a filter that does not know the call.
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) => {}
+            Err(error) => return Err(error),
+        }
+        Self::known(pid)
+    }
+
+    fn known(pid: u32) -> io::Result<Option<Self>> {
+        let said = if names_by_own_numbers() {
+            process(pid)
+        } else {
+            Said::Nothing
+        };
+        match said {
+            Said::Runs(process) => Ok(Some(Self::Known(process))),
+            Said::Gone => Ok(None),
+            Said::Nothing => Err(io::Error::other(
+                "the system does not say which process has the number",
+            )),
+        }
+    }
+
+    /// Whether it has ended. Where the system does not say, it is taken to run.
+    pub(crate) fn has_ended(&self) -> bool {
+        match self {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            Self::File(file) => wait(&[file.as_fd()], Some(0)) == [true],
+            Self::Known(known) => match process(known.pid) {
+                Said::Runs(process) => process != *known,
+                Said::Gone => true,
+                Said::Nothing => false,
+            },
+        }
+    }
+
+    /// Sends it a signal, and to no other process.
+    pub(crate) fn signal(&self, number: i32) -> Sent {
+        match self {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            Self::File(file) => signal_by(file, number),
+            Self::Known(_) if self.has_ended() => Sent::Gone,
+            Self::Known(known) => signal(known.pid, number, false),
+        }
+    }
+
+    /// The file to wait on for its end, where there is one. Else it is looked at.
+    pub(crate) fn file(&self) -> Option<BorrowedFd<'_>> {
+        match self {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            Self::File(file) => Some(file.as_fd()),
+            Self::Known(_) => None,
+        }
+    }
+}
+
+/// The file that stands for the process with this number, or nothing where no process has
+/// it: also where it is the number of a thread, which `kill` would take for its process.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn file_of(pid: u32) -> io::Result<Option<OwnedFd>> {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return Ok(None);
+    };
+    // SAFETY: the call takes two numbers and gives a new file or -1. The system closes the
+    // file for what this process starts.
+    let file = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if let Ok(file) = RawFd::try_from(file)
+        && file >= 0
+    {
+        // SAFETY: the file is open, and nothing else has it.
+        return Ok(Some(unsafe { OwnedFd::from_raw_fd(file) }));
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ESRCH | libc::ENOENT | libc::EINVAL) => Ok(None),
+        _ => Err(error),
+    }
+}
+
+/// Sends a signal to the process that a file stands for.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn signal_by(file: &OwnedFd, signal: i32) -> Sent {
+    let nothing: *const libc::siginfo_t = std::ptr::null();
+    // SAFETY: the file is open. With no facts of the signal the system writes those that
+    // `kill` gives, and the call touches no memory of this process.
+    let sent = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            file.as_raw_fd(),
+            signal,
+            nothing,
+            0,
+        )
+    };
+    if sent == 0 {
+        Sent::Taken
+    } else if io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+        Sent::Refused
+    } else {
+        Sent::Gone
+    }
+}
+
+/// The number of the host that this process does uses for, or 0 where it is a host itself.
+static USES_FOR: AtomicU32 = AtomicU32::new(0);
+
+/// Says that this process does uses for the one that started it.
+pub(crate) fn is_of_a_host() {
+    USES_FOR.store(std::os::unix::process::parent_id(), Ordering::Relaxed);
+}
+
+/// Whether a number is that of this process, or of the host that it does uses for.
+pub(crate) fn is_the_host(pid: u32) -> bool {
+    pid == std::process::id() || (pid != 0 && pid == USES_FOR.load(Ordering::Relaxed))
+}
+
 /// The processes that run, as far as the system tells this one of them: none where it
 /// does not say.
 pub(crate) fn processes() -> Vec<Process> {
@@ -1312,6 +1449,58 @@ mod tests {
         assert!(matches!(process(0), Said::Gone));
         says_nothing(true);
         assert!(matches!(process(own), Said::Nothing) && processes().is_empty());
+        says_nothing(false);
+    }
+
+    /// A number may be given anew: one that is known by its beginning as well is not taken
+    /// for the process that has the number later.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    fn a_process_that_is_held_is_no_other_with_its_number() {
+        let sleeper = || {
+            let mut sleep = std::process::Command::new("sleep");
+            sleep.arg("60").spawn().expect("sleep starts")
+        };
+        for by_number in [true, false] {
+            let mut child = sleeper();
+            let pid = child.id();
+            let held = if by_number {
+                Hold::known(pid)
+            } else {
+                Hold::of(pid)
+            };
+            let held = held.expect("the system says").expect("it runs");
+            let known = match &held {
+                #[cfg(any(target_os = "linux", target_os = "android"))]
+                Hold::File(_) => None,
+                Hold::Known(process) => Some(*process),
+            };
+            if let Some(process) = known {
+                // The process that had the number before this one.
+                let other = Hold::Known(Process {
+                    began: process.began - 1,
+                    ..process
+                });
+                assert!(other.has_ended());
+                assert_eq!(other.signal(KILL), Sent::Gone);
+            }
+            assert!(!held.has_ended());
+            assert_eq!(child.try_wait().expect("it is a child"), None);
+            assert_eq!(held.signal(KILL), Sent::Taken);
+            let until = std::time::Instant::now() + Duration::from_secs(20);
+            // It has ended also before its parent has awaited it.
+            while !held.has_ended() {
+                assert!(std::time::Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            child.wait().expect("it is a child");
+            assert!(held.has_ended());
+            assert_eq!(held.signal(KILL), Sent::Gone);
+            assert!(Hold::of(pid).expect("the system says").is_none());
+        }
+        // Where the system does not say, nothing is sent a signal.
+        says_nothing(true);
+        assert!(Hold::known(std::process::id()).is_err());
         says_nothing(false);
     }
 

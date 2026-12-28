@@ -32,7 +32,7 @@ use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
 use crate::recording::{self, Head, Recorder, Rows, SourceFile, plain};
 use crate::started::{self, HELD, Started, Wrote};
 use crate::step_files::{Opened, Opening, StepFiles};
-use crate::sys::{self, Signals};
+use crate::sys::{self, Hold, Signals};
 use crate::told;
 use crate::wire::{self, Frames, ToProcess};
 use crate::words::{self, Words};
@@ -821,6 +821,14 @@ enum Waits {
         kill_at: Instant,
         killed: bool,
     },
+    /// `proc.stop_pid`: the end of a process that this run did not start. At `kill_at` it
+    /// is sent KILL, and `killed` says that it was.
+    StopPid {
+        process: Hold,
+        pid: u32,
+        kill_at: Instant,
+        killed: bool,
+    },
     /// The next line of a stream. One with a time gives `none` at `idle_at`, where no
     /// line has come by then.
     Line {
@@ -939,6 +947,8 @@ pub(crate) enum Reads {
     File(u32),
     /// The word that the files of a step are open, by the number of what was asked.
     Files(u32),
+    /// The end of a process that the run did not start, by the number of what was asked.
+    End(u32),
     /// What the program of a pack wrote, by its place among those of the run.
     Pack(usize),
 }
@@ -1062,6 +1072,48 @@ fn duration(given: Option<&Value>, name: &str) -> Fallible<Option<Duration>> {
     let seconds = seconds(given, name)?;
     // A time of nothing or less is no time, and one past `LONG` is that.
     Ok(seconds.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, LONG))))
+}
+
+/// The signal that a `proc.stop` or a `proc.stop_pid` sends first, and when it sends KILL.
+fn stops_by(args: &Record) -> Fallible<(i32, Instant)> {
+    let signal = match text(args, "signal") {
+        None => sys::TERM,
+        Some(name) => {
+            sys::number(name).ok_or_else(|| bad("`signal` names no signal".to_owned()))?
+        }
+    };
+    let within = duration(args.get_str("within"), "within")?.unwrap_or(GRACE);
+    Ok((signal, Instant::now() + within))
+}
+
+/// `proc.stop_pid`: takes hold of the process and sends it the first signal. It gives what
+/// the step waits for then, or nothing where no such process runs.
+fn stops_pid(args: &Record) -> Fallible<Option<Waits>> {
+    let pid = match args.get_str("pid") {
+        Some(Value::Int(pid)) => u32::try_from(*pid).ok(),
+        _ => None,
+    };
+    // The numbers below 2 and above that of a process are held off by the pack.
+    let pid = pid.ok_or_else(|| bad("`pid` is no number of a process".to_owned()))?;
+    if sys::is_the_host(pid) {
+        return Err(bad(format!("process {pid} is this host itself")));
+    }
+    let (signal, kill_at) = stops_by(args)?;
+    let held = Hold::of(pid);
+    let process = held.map_err(|error| files::io_failure(format!("process {pid}: {error}")))?;
+    let Some(process) = process else {
+        return Ok(None);
+    };
+    match process.signal(signal) {
+        sys::Sent::Taken => Ok(Some(Waits::StopPid {
+            process,
+            pid,
+            kill_at,
+            killed: false,
+        })),
+        sys::Sent::Gone => Ok(None),
+        sys::Sent::Refused => Err(programs::refused(&format!("process {pid}"))),
+    }
 }
 
 /// The seconds of a duration that is as long as any: a hundred years. A clock may hold
@@ -1985,6 +2037,7 @@ impl<'a> Script<'a> {
                 }
                 Waits::End { .. }
                 | Waits::Stop { .. }
+                | Waits::StopPid { .. }
                 | Waits::Write { .. }
                 | Waits::Files { .. }
                 | Waits::Outside => given_up(),
@@ -2371,13 +2424,8 @@ impl<'a> Script<'a> {
             }
             "proc.stop" => {
                 let asked = self.program_of(args).and_then(|program| {
-                    let signal = match text(args, "signal") {
-                        None => sys::TERM,
-                        Some(name) => sys::number(name)
-                            .ok_or_else(|| bad("`signal` names no signal".to_owned()))?,
-                    };
-                    let within = duration(args.get_str("within"), "within")?.unwrap_or(GRACE);
-                    Ok((program, signal, Instant::now() + within))
+                    let (signal, kill_at) = stops_by(args)?;
+                    Ok((program, signal, kill_at))
                 });
                 match asked {
                     Ok((program, signal, kill_at)) => {
@@ -2400,6 +2448,14 @@ impl<'a> Script<'a> {
                     Err(failure) => Did::Gave(Reply::Failed(failure)),
                 }
             }
+            "proc.stop_pid" => match stops_pid(args) {
+                Ok(Some(waits)) => {
+                    self.asks.push(Ask { id, waits });
+                    Did::Waits
+                }
+                Ok(None) => Did::Gave(Reply::Gave(Value::Record(Record::default()))),
+                Err(failure) => Did::Gave(Reply::Failed(failure)),
+            },
             // An action of a pack that comes from a program: the program does it.
             other if tools::from_program(self.host, other).is_some() => {
                 let pack = tools::from_program(self.host, other).map_or("", Pack::name);
@@ -2862,6 +2918,15 @@ impl<'a> Script<'a> {
                     kill_at,
                     killed,
                 } => Some(self.started[*program].stopping_due(now, *kill_at, *killed)),
+                Waits::StopPid {
+                    process,
+                    kill_at,
+                    killed,
+                    ..
+                } => {
+                    let looks = process.file().is_none().then(|| now + programs::LOOK);
+                    looks.into_iter().chain((!killed).then_some(*kill_at)).min()
+                }
                 Waits::Line { idle_at, .. } => *idle_at,
                 Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
                 Waits::Outside => None,
@@ -2893,6 +2958,10 @@ impl<'a> Script<'a> {
                 Waits::Line { stream, .. } => stream,
                 Waits::Files { .. } => {
                     reads.push(Reads::Files(ask.id));
+                    continue;
+                }
+                Waits::StopPid { .. } => {
+                    reads.push(Reads::End(ask.id));
                     continue;
                 }
                 _ => continue,
@@ -2949,6 +3018,10 @@ impl<'a> Script<'a> {
                 Waits::Files { opening, .. } if ask.id == id => Some(opening.file()),
                 _ => None,
             }),
+            Reads::End(id) => self.asks.iter().find_map(|ask| match &ask.waits {
+                Waits::StopPid { process, .. } if ask.id == id => process.file(),
+                _ => None,
+            }),
             Reads::Pack(at) => self.programs[at].reads(),
         }
     }
@@ -2987,9 +3060,9 @@ impl<'a> Script<'a> {
                     self.started[at].read_ahead();
                 }
             }
-            // The next turn asks the stream for its line, which reads, and the files of
-            // the step.
-            Reads::File(_) | Reads::Files(_) => {}
+            // The next turn asks the stream for its line, which reads, the files of the
+            // step, and the process whether it has ended.
+            Reads::File(_) | Reads::Files(_) | Reads::End(_) => {}
             Reads::Pack(at) => self.programs[at].read(),
         }
     }
@@ -3025,6 +3098,24 @@ impl<'a> Script<'a> {
                 kill_at,
                 killed,
             } => self.started[*program].stopping(now, *kill_at, killed),
+            Waits::StopPid {
+                process,
+                pid,
+                kill_at,
+                killed,
+            } => {
+                if process.has_ended() {
+                    return Some(Reply::Gave(Value::Record(Record::default())));
+                }
+                if now >= *kill_at && !*killed {
+                    *killed = true;
+                    if process.signal(sys::KILL) == sys::Sent::Refused {
+                        let refused = programs::refused(&format!("process {pid}"));
+                        return Some(Reply::Failed(refused));
+                    }
+                }
+                None
+            }
             Waits::Line { stream, idle_at } => {
                 let (stream, idle_at) = (*stream, *idle_at);
                 let line = self.line(stream);
@@ -3472,6 +3563,7 @@ pub fn serve_process() -> u8 {
             Err(_) => return NOT_STARTED,
         }
     };
+    sys::is_of_a_host();
     let inbox: std::sync::Arc<Inbox> = std::sync::Arc::default();
     let Ok(mut heard) = link.try_clone() else {
         return NOT_STARTED;

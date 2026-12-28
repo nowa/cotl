@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.100
+
+2026 年 12 月 28 日。
+
+### 工具新增
+
+- **`proc.stop_pid`** 按进程号停止程序，用于不是由本次运行启动的程序，例如把进程号写进文件的服务（见[`proc` 能力包](../reference/standard-packs.md#proc-能力包)）。它先发送 `TERM` 并等待，超过 `within` 后发送 `KILL`，也可以用在 `defer` 中。它只针对步骤开始时拥有该进程号的那个进程，并且只停这一个；`proc.stop` 则会停止所启动程序的整个进程组。
+- **程序与进程号混用时的提示。** 给 `proc.stop` 传入进程号，或给 `proc.stop_pid` 传入 `proc.start` 的结果时，`cotl check` 会指出应使用另一个动作。能力包的参数需要整数而传入的是字符串时，会提示使用 `int(t)`。
+
 ## 0.1.0-alpha.98
 
 2026 年 12 月 28 日。
