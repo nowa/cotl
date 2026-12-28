@@ -309,6 +309,8 @@ fail "why"                          # ends the run as failed
   `retry`, `each` or `as`. An `else` may also begin a line.
 - The parts of a call stand in one order: arguments, `retry`, `each`, `as`, `else`.
 - `as NAME` names what the action gave, to the end of its block.
+- `return none` ends the action that it stands in, and what used it goes on. `stop` ends the
+  whole run, and so what used the action too.
 - At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail`
   and `defer` are the language's words, so an action with such a name cannot be used in a step.
 - `set` changes its name and nothing else: a value that was given to another name or to a call

@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.90
+
+28 December 2026.
+
+### New in the tool
+
+- **`cotl check` warns, `stops_caller`,** of a `stop` that ends more than its own action ([Steps](../reference/steps.md)). An action that has nothing to do and says `stop` ends what used it as well, and the steps after the use are not done. `return none` ends the action alone. A use in another file is not looked at.
+
 ## 0.1.0-alpha.89
 
 28 December 2026.

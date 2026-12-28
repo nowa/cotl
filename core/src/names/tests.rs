@@ -2329,3 +2329,90 @@ fn a_step_that_adds_to_a_list_and_names_of_the_file() {
     let finding = one("rules", "let a = nowhere.contains(1)\n");
     assert_eq!(finding.hint, None);
 }
+
+/// An action that has nothing to do where a `stop` stands at its head, and then does
+/// something.
+const TIDY: &str = "action _tidy(day) {\n  if day == \"x\" { stop }\n  notify \"a\"\n}\n";
+
+#[test]
+fn a_stop_that_ends_what_used_its_action_is_told() {
+    let source = format!("{TIDY}action a() {{\n  _tidy \"x\"\n  notify \"b\"\n}}\n");
+    let found = one("run", &source);
+    assert_eq!(
+        (found.code.as_str(), found.start.line, found.start.column),
+        ("stops_caller", 2, 19)
+    );
+    assert_eq!(
+        found.message,
+        "`stop` ends the whole run, and `a` has more to do after it uses `_tidy` on line 6"
+    );
+    assert_eq!(
+        found.hint.as_deref(),
+        Some("`return none` ends `_tidy` alone")
+    );
+    // What a user has left to do: a step in its block or in one outside, a later element,
+    // a later turn.
+    for steps in [
+        "if true { _tidy \"x\" }; notify \"b\"",
+        "notify \"b\" else { _tidy \"x\" }; notify \"c\"",
+        "_tidy \"x\" else { stop }; return 1",
+        "_tidy d each d in [\"x\"]",
+        "for d in [\"x\"] { _tidy d }",
+        "for d in [\"x\"] { if d == \"y\" { _tidy d } }; stop",
+        "while true { notify \"b\"; _tidy \"x\" }",
+    ] {
+        let source = format!("{TIDY}action a() {{ {steps} }}\n");
+        assert_eq!(codes("run", &source), ["2:19 stops_caller"], "{steps}");
+    }
+    // Nothing is lost.
+    for steps in [
+        "_tidy \"x\"",
+        "notify \"b\"; _tidy \"x\"",
+        "_tidy \"x\"; stop",
+        "if true { _tidy \"x\" } else { notify \"b\" }",
+        "for d in [\"x\"] { notify d }; _tidy \"x\"",
+    ] {
+        fine("run", &format!("{TIDY}action a() {{ {steps} }}\n"));
+    }
+    let of_rule = "on state { _tidy \"x\"; notify \"b\" }\n";
+    let found = one("rules", &format!("{of_rule}{TIDY}"));
+    assert_eq!(
+        found.message,
+        "`stop` ends the whole run, and the rule has more to do after it uses `_tidy` on line 1"
+    );
+}
+
+#[test]
+fn a_stop_that_is_meant_for_the_run_is_not_told() {
+    let used = "action a() { _b; notify \"c\" }\n";
+    let told = |steps: &str| codes("run", &format!("action _b() {{\n{steps}\n}}\n{used}"));
+    for (steps, stops) in [
+        ("if true { stop }; notify \"d\"", 1),
+        ("let x = 1; if x == 1 { notify \"d\"; stop }; return x", 1),
+        (
+            "if true { if false { stop } } else { stop }; notify \"d\"",
+            2,
+        ),
+        ("if true { stop }; if false { stop }; notify \"d\"", 2),
+        // Behind the first use of an action, also of one in an `if`.
+        ("notify \"d\"; if true { stop }; notify \"e\"", 0),
+        (
+            "if true { notify \"d\" }; if false { stop }; notify \"e\"",
+            0,
+        ),
+        // An action that only looks and stops.
+        ("if true { stop }", 0),
+        ("let x = 1; if x == 1 { stop } else { stop }", 0),
+        // For the run on its face: of no `if`, of a call that failed, of a loop.
+        ("notify \"d\" else { stop }; notify \"e\"", 0),
+        ("if true { notify \"d\" else { stop } }; notify \"e\"", 0),
+        ("for x in [1] { if x == 1 { stop } }; notify \"e\"", 0),
+    ] {
+        let told = told(steps);
+        assert_eq!(told.len(), stops, "{steps}: {told:?}");
+        assert!(
+            told.iter().all(|one| one.ends_with(" stops_caller")),
+            "{steps}: {told:?}"
+        );
+    }
+}

@@ -95,6 +95,7 @@ cotl_core::Code: Polling
 cotl_core::Code: RawEscape
 cotl_core::Code: ShellPlaceholder
 cotl_core::Code: StepWord
+cotl_core::Code: StopsCaller
 cotl_core::Code: Syntax
 cotl_core::Code: UnfitHead
 cotl_core::Code: const fn as_str(self) -> &'static str
