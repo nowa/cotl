@@ -831,6 +831,10 @@ impl Rules {
                     look: Some(now.passed.0),
                 },
             },
+            // Nothing of this crate writes such a run.
+            Some(Waiting::Call { .. }) => {
+                return Err((line, "it waits for the answer to a call".to_owned()));
+            }
             None => return Err((line, "it waits for nothing that ends".to_owned())),
         };
         let id = self.runs + 1;

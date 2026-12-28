@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.81
+
+28 December 2026.
+
+### New in the hosts
+
+- **A run that waits for the answer to a call can go on after its host is started again,** as one that asked a person does ([Rules](../reference/rules.md)). `Run::written` gives such a run at each call that stands alone, and `Run::waits` then says `Waiting::Call` with the action, its arguments and its line. The run does not ask for the call a second time. This is for a host that can find out later what became of a call; `cotl run` and `cotl serve` do as before.
+
+### Changed
+
+- **`Waiting`** has a third case, so a `match` on it needs an arm more, and it is no longer `Copy`. `Run::written` gives a run at a call where it gave `None`: a host that keeps runs only where they wait for a time looks at `Run::waits` first.
+- **What was written of a run** is held to the packs when the run goes on. One whose call has arguments that its action does not take any more is refused by `Loaded::resume`: until now a run that waited between two tries went on with them. The units that a run counted since it last waited count on as well. Runs that a version before this one wrote are let go.
+
 ## 0.1.0-alpha.79
 
 28 December 2026.

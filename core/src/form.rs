@@ -518,8 +518,14 @@ pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
 #[derive(Debug)]
 pub(crate) struct PackAction {
     pub(crate) name: Box<str>,
+    /// The pack that has it.
+    pub(crate) pack: Box<str>,
     /// What it takes: arguments that do not fit are `bad_arguments` at use.
     pub(crate) params: Schema,
+    /// What it gives. The host of a run holds what it answers to this. A run that was
+    /// made again looks, since its answer may be older than the pack. `None` where any
+    /// value will do, as with most actions.
+    pub(crate) gives: Option<Box<Schema>>,
 }
 
 /// An event that sets a rule off, with what it is asked for.

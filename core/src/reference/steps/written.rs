@@ -1,13 +1,13 @@
 //! What is written down of steps that wait, and the steps made of it again (RFC 0017,
 //! "The language: rules", a run that waits).
 //!
-//! A host that keeps writes a run down where it waits for a time, so that it goes on
-//! when the host starts again. What is written is in terms of the text: each use of an
-//! action that the run is inside, the outermost first, with the names of the text and
-//! their values, and what is open in it that holds something, each by the line and the
-//! column of its step. A `for` holds what it goes through and how far it has come, a
-//! call its tries and what it was given, and the last of them is the step at which
-//! the use waits.
+//! A host that keeps writes a run down where it waits for a time, or for the answer to
+//! a call that outlasts the host, so that it goes on when the host starts again. What
+//! is written is in terms of the text: each use of an action that the run is inside,
+//! the outermost first, with the names of the text and their values, and what is open
+//! in it that holds something, each by the line and the column of its step. A `for`
+//! holds what it goes through and how far it has come, a call its tries and what it was
+//! given, and the last of them is the step at which the use waits.
 //!
 //! A block, an `if` and a `while` hold nothing: they follow from where the innermost
 //! step stands in the text. So do the steps that a block has put off, which are the
@@ -20,12 +20,15 @@
 use crate::tables::HashMap;
 
 use super::{Awaiting, Calling, Doing, Frame, Given, Looping, Machine, Open, StepAt, Waits};
-use crate::form::{Action, BlockAt, Callee, Else, Form, Step};
+use crate::about::Spot;
+use crate::fits;
+use crate::form::{Action, BlockAt, Callee, Else, Form, PackAction, Step};
+use crate::span::Origin;
 use crate::value::{Duration, List, Record, Value};
 
 /// What steps that were made again wait for: the host answers it as it answers what a
 /// run asks, with the number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Waiting {
     /// A time: a `wait`, the wait of a rule's `every` where `again` is set, or the
     /// time between two tries of a call. The host answers [`crate::Reply::Go`] when
@@ -45,6 +48,24 @@ pub enum Waiting {
         id: u32,
         /// The limit of the step.
         limit: Duration,
+    },
+    /// The answer to a use of an action of a pack that a host before this one was
+    /// asked for. It is not asked for anew: this host finds out what became of it, by
+    /// the name that it gave the call and kept with the run, and answers with
+    /// [`crate::Reply::Gave`] or [`crate::Reply::Failed`]. A call that was not begun
+    /// it begins now, with these arguments. Where it cannot tell whether the call was
+    /// done, it answers with a failure that has the code `lost` and is final, so that
+    /// no `retry` does the call a second time.
+    #[non_exhaustive]
+    Call {
+        /// The number of what is asked.
+        id: u32,
+        /// The name of the action.
+        action: String,
+        /// Its arguments, as they were computed when the call was asked for.
+        args: Record,
+        /// The step that uses it.
+        at: Origin,
     },
 }
 
@@ -157,11 +178,11 @@ fn word_of(step: &Step) -> Option<&'static str> {
 }
 
 impl Machine {
-    /// What is written down of steps that wait for a time and for nothing else: a
-    /// list with one record for each use of an action that they are inside, the
-    /// outermost first. `None` where the steps are no such steps: they have ended or
-    /// are being ended, they await an action, a stream or uses beside one another, or
-    /// they stand in something that was put off.
+    /// What is written down of steps that wait for a time or for one answer, and for
+    /// nothing else: a list with one record for each use of an action that they are
+    /// inside, the outermost first. `None` where the steps are no such steps: they
+    /// have ended or are being ended, they await a stream or uses beside one another,
+    /// or they stand in something that was put off or in a stream's `for`.
     pub(crate) fn written(&self, forms: &[Form]) -> Option<Value> {
         let whole = self.closing.is_empty()
             && self.closes.is_none()
@@ -179,9 +200,10 @@ impl Machine {
         Some(Value::list(uses))
     }
 
-    /// What steps wait for, where it is a time and they could be written down.
-    pub(crate) fn waiting(&self) -> Option<Waiting> {
-        match self.frames.last()?.doing.last()? {
+    /// What steps wait for, where it is a time or the answer to one call.
+    pub(crate) fn waiting(&self, forms: &[Form]) -> Option<Waiting> {
+        let frame = self.frames.last()?;
+        match frame.doing.last()? {
             Doing::Wait { id, anew, .. } => Some(Waiting::Time {
                 id: *id,
                 again: *anew,
@@ -202,6 +224,22 @@ impl Machine {
                 id: *id,
                 again: false,
             }),
+            Doing::Call(Calling {
+                at,
+                waits: Waits::Answer(id),
+                given: Some(Given::OfPack(args)),
+                beside: None,
+                ..
+            }) => {
+                let form = forms.get(frame.form as usize)?;
+                args.hand_over();
+                Some(Waiting::Call {
+                    id: *id,
+                    action: pack_action(form, *at)?.name.to_string(),
+                    args: args.clone(),
+                    at: form.origin(*at),
+                })
+            }
             _ => None,
         }
     }
@@ -273,10 +311,17 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
                     (Waits::Else, false, _) => "else",
                     (Waits::Action, true, false) => "use",
                     (Waits::Pause { rests: true, .. }, true, true) => "retry",
+                    (Waits::Answer(_), true, true) => "answer",
                     _ => return None,
                 };
                 let mut entry = entry("call", form, calling.at)?;
                 entry.set("waits".into(), Value::text(waits));
+                // The action of a pack is the host's, and the host may have another
+                // under the name when the run goes on.
+                if let ("retry" | "answer", Some(action)) = (waits, pack_action(form, calling.at)) {
+                    entry.set("action".into(), Value::text(&*action.name));
+                    entry.set("pack".into(), Value::text(&*action.pack));
+                }
                 entry.set("tries".into(), Value::Int(i64::from(calling.tries)));
                 let each = calling.each.as_ref().map(|(looping, gave)| {
                     let mut each = Record::default();
@@ -397,6 +442,40 @@ fn loop_of(of: &Record, at: StepAt) -> Result<Looping, String> {
     })
 }
 
+/// The action of a pack that the call at a step uses, where it uses one.
+fn pack_action(form: &Form, at: StepAt) -> Option<&PackAction> {
+    match step(form, at)? {
+        Step::Call(call) => match &call.action {
+            Callee::OfPack { action, .. } => form.pack_actions.get(*action as usize),
+            Callee::OfFile { .. } => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether a use of an action of a pack that is written is one of the action that
+/// stands there now, and its arguments are such as that one takes. The text is the
+/// same: it is the pack that may be another.
+fn is_of(action: &PackAction, of: &Record, given: Option<&Given>) -> Result<(), String> {
+    let (name, pack) = (text(of, "action")?, text(of, "pack")?);
+    if (name, pack) != (&*action.name, &*action.pack) {
+        return Err(format!(
+            "the call is of `{name}` of the pack `{pack}`, and there is `{}` of the pack `{}` by now",
+            action.name, action.pack
+        ));
+    }
+    let Some(Given::OfPack(args)) = given else {
+        return Ok(());
+    };
+    match fits::refuses_fields(&action.params, args, &Spot::Named(name)) {
+        Some(misfit) => Err(format!(
+            "a call has arguments that its action does not take any more: {}",
+            misfit.message
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The call that an entry holds, at its step, with what it waits for. Where the call
 /// uses an action of a file, the file and the action.
 fn call_of(
@@ -452,16 +531,23 @@ fn call_of(
     let fits = match &waits {
         Waits::Action => uses.is_some() && given.is_some(),
         Waits::Pause { .. } => given.is_some() && call.retry.is_some(),
+        Waits::Answer(_) => uses.is_none() && given.is_some(),
         _ => true,
     };
     if !fits {
         return Err("a call waits for what its step does not wait for".to_owned());
+    }
+    // A call that is done with uses its arguments no more, and its action neither.
+    if let (Waits::Pause { .. } | Waits::Answer(_), Some(action)) = (&waits, pack_action(form, at))
+    {
+        is_of(action, of, given.as_ref())?;
     }
     let calling = Calling {
         at,
         each,
         tries,
         given,
+        asked_before: matches!(waits, Waits::Answer(_)),
         waits,
         beside: None,
     };
@@ -643,6 +729,7 @@ fn use_of(
                     id: ASKED,
                     rests: true,
                 },
+                ("answer", true) => Waits::Answer(ASKED),
                 _ => return Err("a call waits for what it does not wait for there".to_owned()),
             };
             let (calling, uses) = call_of(forms, form, waits_at, waits, waits_for)?;

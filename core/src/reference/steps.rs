@@ -17,9 +17,11 @@ pub use written::Waiting;
 pub(crate) use written::stands;
 
 use super::{Reference, wrong_kind};
+use crate::about::Spot;
 use crate::engine::Flow;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
-use crate::form::{At, BlockAt, Callee, Each, Else, Form, Step};
+use crate::fits;
+use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
 use crate::ops;
 use crate::run::{Counts, Needs, Reply};
 use crate::value::{Duration, List, Record, Value};
@@ -170,6 +172,9 @@ struct Calling {
     /// The arguments of the use that goes on, which are computed once.
     given: Option<Given>,
     waits: Waits,
+    /// Whether the use was asked for by a host before this one, so that its answer may
+    /// be older than the packs of this one.
+    asked_before: bool,
     /// The uses that go on beside one another, where the call says `concurrent`
     /// or `parallel`.
     beside: Option<Beside>,
@@ -1131,6 +1136,7 @@ impl Machine {
                     tries: 0,
                     given: None,
                     waits: Waits::Nothing,
+                    asked_before: false,
                     beside,
                 }));
                 // A list or a number that fails is the failure of the step, and its
@@ -1431,14 +1437,21 @@ impl Machine {
             // What a host hands over is held to the sizes of values, and counts as
             // what made it, as a fact that is read does.
             (Waits::Answer(asked), Some((id, Reply::Gave(value)))) if *asked == id => {
-                let outcome = value.count_made(cx.work).map(|()| {
+                let mut outcome = value.count_made(cx.work).map(|()| {
                     value.hand_over();
                     value
                 });
+                if std::mem::take(&mut calling.asked_before)
+                    && let (Ok(value), Callee::OfPack { action, .. }) = (&outcome, &call.action)
+                    && let Some(failure) = not_given(&form.pack_actions[*action as usize], value)
+                {
+                    outcome = Err(failure);
+                }
                 return self.gave(cx, counts, outcome);
             }
             (Waits::Answer(asked), Some((id, Reply::Failed(failure)))) if *asked == id => {
                 let failure = handed(failure, cx.work);
+                calling.asked_before = false;
                 return self.gave(cx, counts, Err(failure));
             }
             (Waits::Pause { id: asked, rests }, Some((id, Reply::Go))) if *asked == id => {
@@ -1670,6 +1683,23 @@ impl Looping {
         self.next += 1;
         Some(element)
     }
+}
+
+/// The failure of an answer that is not what the action gives. Only a run that was made
+/// again is answered so by a host that keeps to its packs: the answer came before the
+/// pack was another. The same answer would come again, so the failure is final. It is
+/// `wrong_kind` for `none` as well: the answer is there, and is not what it should be.
+#[cold]
+fn not_given(action: &PackAction, value: &Value) -> Option<Box<Failure>> {
+    let what = Spot::Said {
+        words: &format!("the answer to `{}`", action.name),
+        name: &action.name,
+    };
+    let misfit = fits::refuses(action.gives.as_deref()?, value, &what)?;
+    let mut failure = Failure::by_language(FailureCode::WrongKind, misfit.message);
+    failure.about = Some(Box::new(misfit.about));
+    failure.is_final = true;
+    Some(failure)
 }
 
 /// What a `for` goes through, with the number of its `take`.

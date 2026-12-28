@@ -616,12 +616,12 @@ fn the_two_numbers_of_a_state_are_read_apart() {
     let mut w = world("keep n = 0\non came { set n = 7; wait 1h }\non went { note f\"{n}\" }");
     w.event("came", "");
     let state = w.made.states["house.cotl"].clone().expect("a state");
-    let line = b"cotl state 0 0\n";
+    let line = b"cotl state 0 1\n";
     assert!(state.starts_with(line), "{state:?}");
     let with = |forms: &str| [forms.as_bytes(), &state[line.len()..]].concat();
     // Runs in another form are let go, whatever stands there. The values stay.
     let other = |made: &mut Made| {
-        let mut other = with("cotl state 0 1\n");
+        let mut other = with("cotl state 0 0\n");
         other.extend(b"and more");
         made.states.insert("house.cotl".into(), Ok(other));
     };
@@ -635,8 +635,8 @@ fn the_two_numbers_of_a_state_are_read_apart() {
     );
     // Values in the form of a later version, and what is no state, are refused.
     for (bytes, expected) in [
-        (with("cotl state 1 0\n"), Unread::Later(1)),
-        (with("cotl state x 0\n"), Unread::NoState),
+        (with("cotl state 1 1\n"), Unread::Later(1)),
+        (with("cotl state x 1\n"), Unread::NoState),
         (with("cotl folder 0 0\n"), Unread::NoState),
         (state[..state.len() - 1].to_vec(), Unread::NoState),
         ([&state[..], b"more"].concat(), Unread::NoState),

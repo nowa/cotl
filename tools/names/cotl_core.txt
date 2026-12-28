@@ -694,10 +694,11 @@ cotl_core::ValueError: enum, may grow
 cotl_core::ValueError: impl fmt::Display for ValueError
 cotl_core::ValueError: impl std::error::Error for ValueError
 cotl_core::ValueError: is Clone, Debug
+cotl_core::Waiting: Call { id: u32, action: String, args: Record, at: Origin }
 cotl_core::Waiting: Time { id: u32, again: bool }
 cotl_core::Waiting: Until { id: u32, limit: Duration }
 cotl_core::Waiting: enum
-cotl_core::Waiting: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Waiting: is Clone, Debug
 cotl_core::Watched: asked: Option<Value>
 cotl_core::Watched: event: String
 cotl_core::Watched: is Clone, Debug

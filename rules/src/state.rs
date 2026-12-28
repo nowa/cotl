@@ -15,7 +15,7 @@ use cotl_core::{Failure, Fallible, Record, Sent, Value};
 /// reads this one.
 const KEPT: u32 = 0;
 /// The form in which the runs are written.
-const RUNS: u32 = 0;
+const RUNS: u32 = 1;
 /// What a state begins with, before the two numbers.
 const MARK: &str = "cotl state ";
 
