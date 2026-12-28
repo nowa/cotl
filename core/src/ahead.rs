@@ -403,6 +403,8 @@ pub(crate) struct Gives<'h> {
 }
 
 struct Ahead<'h, 'e> {
+    /// The host, where the findings of the file are asked for.
+    host: Option<&'h Host>,
     /// The number that the form has among those that were loaded together.
     own: u32,
     /// What the files that this one uses give, by the numbers of their forms. What is
@@ -646,6 +648,7 @@ pub(crate) fn look<'h>(
         _ => None,
     };
     let ahead = Ahead {
+        host: Some(host),
         own: forms.len() as u32,
         earlier,
         facts: form.facts.iter().map(|name| fact(name)).collect(),
@@ -720,6 +723,7 @@ pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
 /// a build checks itself.
 pub(crate) fn of_nodes(form: &Form, own: u32) -> Vec<KindSet> {
     let ahead = Ahead {
+        host: None,
         own,
         earlier: &[],
         facts: vec![None; form.facts.len()],
@@ -1479,7 +1483,14 @@ impl<'h> Look<'_, 'h, '_> {
                     if let Some(schema) = action.params.property(name.as_str()) {
                         let of = Spot::Named(&action.name);
                         let what = Spot::Of(name.as_str(), &of);
-                        self.typed(*at, schema.kinds, &what, None);
+                        let host = self
+                            .ahead
+                            .host
+                            .filter(|_| !self.may(*at, kinds_of(schema.kinds)));
+                        let hint = host.and_then(|host| {
+                            host.takes_instead(action, name.as_str(), self.said(*at))
+                        });
+                        self.typed(*at, schema.kinds, &what, hint);
                         self.elements_of(*at, items_of(schema), &what);
                     }
                 }

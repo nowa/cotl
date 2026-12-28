@@ -195,6 +195,22 @@
         }
       },
       "effect": ["signals"]
+    },
+    {
+      "name": "proc.stop_pid",
+      "description": "Ends a process by its number, for a program that this run did not start: sends it a signal, waits for its end, and sends KILL where it still runs. It ends that process alone, neither its group nor what it started, and gives an empty record. It is done at once where no such process runs. Where the system does not let the host signal the process, it fails with refused, and the process runs on.",
+      "main": "pid",
+      "params": {
+        "type": "object",
+        "properties": {
+          "pid": {"type": "integer", "minimum": 2, "maximum": 2147483647, "description": "The number of the process, and not that of the host itself. A text of a file is read with int(t)."},
+          "within": {"type": "number", "description": "How long the end is waited for before KILL: a duration, as 2s, or its seconds. Without it, 5 s."},
+          "signal": {"type": "string", "description": "The signal to send first, as \"INT\". Without it, \"TERM\"."}
+        },
+        "required": ["pid"]
+      },
+      "gives": {"type": "object", "additionalProperties": false},
+      "effect": ["signals"]
     }
   ]
 }

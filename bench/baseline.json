@@ -2,12 +2,12 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 761611,
-      "heap": 62225
+      "instructions": 669775,
+      "heap": 60167
     },
     "start_ten": {
-      "instructions": 1202345,
-      "heap": 87369
+      "instructions": 1092631,
+      "heap": 84847
     },
     "cond": {
       "instructions": 1747.1,
@@ -70,55 +70,86 @@
       "heap": 1440999
     },
     "action": {
-      "instructions": 3508.6,
-      "heap": 139706
+      "instructions": 3504.9,
+      "heap": 138748
     },
     "host": {
-      "instructions": 331766.6,
-      "heap": 56801
+      "instructions": 314714.5,
+      "heap": 54357
     },
     "load": {
       "instructions": 39465.9,
-      "heap": 7200637
+      "heap": 7184875
     },
     "format": {
       "instructions": 30805.4,
-      "heap": 5700467
+      "heap": 5691569
     },
     "effects": {
       "instructions": 40404.3,
-      "heap": 5334648
+      "heap": 5325750
     },
     "examples": {
-      "instructions": 6513.7,
-      "heap": 4956685
+      "instructions": 6513.4,
+      "heap": 4947763
     },
     "rules_1": {
-      "instructions": 15640.2,
-      "heap": 42480
+      "instructions": 15633.3,
+      "heap": 41756
     },
     "rules_100": {
       "instructions": 196087.5,
-      "heap": 908656
+      "heap": 904696
     },
     "rules_1000": {
       "instructions": 1803407.0,
-      "heap": 8400976
+      "heap": 8367997
     },
     "rules_load": {
       "instructions": 90251.6,
-      "heap": 8400996
+      "heap": 8368017
     },
     "edit": {
       "instructions": 57098456.0,
-      "heap": 5193317
+      "heap": 5184419
     },
     "complete": {
       "instructions": 106685975.6,
-      "heap": 5193321
+      "heap": 5184423
     }
   },
-  "said": [],
+  "said": [
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "start_empty instructions",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    },
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "start_empty heap",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    },
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "start_ten instructions",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    },
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "start_ten heap",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    },
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "host instructions",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    },
+    {
+      "version": "0.1.0-alpha.100",
+      "count": "host heap",
+      "why": "`proc.json` has one more action, `proc.stop_pid`, with its parameters and their texts. The packs are made anew at every start, so each action costs this much."
+    }
+  ],
   "raised": [],
   "moved": [
     {

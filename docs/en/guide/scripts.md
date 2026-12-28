@@ -63,6 +63,7 @@ proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [inp
 proc.write program [text=] [close=] [within=]
 proc.wait program [ok=] [within=]
 proc.stop program [within=] [signal=]
+proc.stop_pid pid [within=] [signal=]
 file.write path text= [append=] [mode=]
 file.copy from to=
 file.move from to=

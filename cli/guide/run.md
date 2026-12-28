@@ -190,6 +190,7 @@ action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from
 action proc.write program [text=] [close=] [within=]
 action proc.wait program [ok=] [within=]
 action proc.stop program [within=] [signal=]
+action proc.stop_pid pid [within=] [signal=]
 action file.write path text= [append=] [mode=]
 action file.copy from to=
 action file.move from to=
@@ -272,6 +273,10 @@ action script.fail [message] [status=]
   program, waits for the program and for every process that is left in its group, and sends
   `"KILL"` after `within`, 5 s without it. Where the system does not let the host signal the
   program, as one that `sudo` started, it fails with `refused` and the program runs on.
+- `proc.stop_pid` does the same to one process by its number, for a program that this run did
+  not start: `proc.stop_pid int(file.read("app.pid"))`. It ends that process alone, neither its
+  group nor what it started, and gives `{}`. Where no such process runs it is done at once. It
+  may stand in a `defer`.
 
 A step of a program fails with one of these codes, which `failed.code` is in its `else`:
 

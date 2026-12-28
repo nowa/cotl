@@ -12,12 +12,14 @@ use std::sync::Arc;
 
 use crate::effects::Effect;
 use crate::failure::{Failure, FailureCode};
+use crate::functions::KindSet;
 use crate::head::ActionHead;
+use crate::names::kinds_taken;
 use crate::ops;
-use crate::pack::{Action, DataError, Event, Fact, Pack, Place, Schema, fits};
+use crate::pack::{Action, DataError, Event, Fact, Kinds, Pack, Place, Schema, fits};
 use crate::shape::Shape;
 use crate::token::is_word;
-use crate::value::{Record, Value};
+use crate::value::{Kind, Record, Value};
 
 /// A place and the packs of its host, checked against one another.
 #[derive(Clone, Debug)]
@@ -767,6 +769,32 @@ impl Host {
         self.mounted()
             .flat_map(|pack| &pack.actions)
             .filter(|action| self.place.mounts(&action.name))
+    }
+
+    /// What takes a value that a parameter of an action does not: the action whose name goes
+    /// on from that of this one, or this one's from its, as `proc.stop_pid` from `proc.stop`.
+    /// Where a text stands for an int, it is said how one is read from it.
+    pub(crate) fn takes_instead(
+        &self,
+        action: &Action,
+        param: &str,
+        is: KindSet,
+    ) -> Option<String> {
+        let goes_on = |long: &Action, short: &Action| {
+            let more = long.name.strip_prefix(&short.name);
+            more.is_some_and(|more| more.starts_with('_'))
+        };
+        let other = self.actions().find_map(|other| {
+            let main = other.main.as_deref()?;
+            let takes = kinds_taken(other.params.property(main)?.kinds);
+            let is_it = (goes_on(other, action) || goes_on(action, other)) && takes.meets(is);
+            is_it.then(|| format!("`{}` takes {is} as `{main}`", other.name))
+        });
+        let other = other.filter(|_| action.main.as_deref() == Some(param));
+        let is_int = |schema: &Schema| schema.kinds == Kinds::INTEGER;
+        let reads =
+            is == KindSet::one(Kind::Text) && action.params.property(param).is_some_and(is_int);
+        other.or_else(|| reads.then(|| "`int(t)` reads an int from a text".to_owned()))
     }
 
     /// The events that the place mounts.

@@ -368,35 +368,51 @@ fn a_mask_is_of_the_programs_of_its_step_and_a_mode_of_what_the_host_makes() {
     );
 }
 
-/// Runs a script where the system refuses every signal that the tool sends: under a
-/// filter that answers its `kill` with "not permitted", in a sandbox of `bwrap` whose
-/// processes are its own and are gone with it. Gives nothing on a machine that has no
-/// `bwrap` which makes such a sandbox.
+/// The number of `kill` among the calls of this architecture.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn run_where_no_signal_is_let_through(scratch: &Scratch, script: &str) -> Option<Output> {
-    // A filter of seccomp, each instruction a code, two jumps and a number: the call
-    // `kill` of this architecture is refused, and every other call goes through.
-    let filter: [(u16, u8, u8, u32); 7] = [
+const KILL: u32 = 62;
+/// Those by which the host takes hold of a process that it did not start, and sends it a
+/// signal.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OPEN_PROCESS: u32 = 434;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const SEND_BY_FILE: u32 = 424;
+
+/// Runs a script where the system does not do some of its calls, each with the number of
+/// the error that it answers: under a filter, in a sandbox of `bwrap` whose processes are
+/// its own and are gone with it. `more` is further words for `bwrap`. Gives nothing on a
+/// machine that has no `bwrap` which makes such a sandbox.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_without_calls(
+    scratch: &Scratch,
+    script: &str,
+    calls: &[(u32, u32)],
+    more: &str,
+) -> Option<Output> {
+    // A filter of seccomp, each instruction a code, two jumps and a number.
+    let mut filter: Vec<(u16, u8, u8, u32)> = vec![
         (0x20, 0, 0, 4),           // the architecture of the call
-        (0x15, 0, 4, 0xC000_003E), // another than x86_64: let through
-        (0x20, 0, 0, 0),           // the number of the call
-        (0x15, 1, 0, 62),          // kill
-        (0x06, 0, 0, 0x7FFF_0000), // let through
-        (0x06, 0, 0, 0x0005_0001), // refused, as not permitted
-        (0x06, 0, 0, 0x7FFF_0000), // let through
+        (0x15, 1, 0, 0xC000_003E), // another than x86_64: let through
+        (0x06, 0, 0, 0x7FFF_0000),
+        (0x20, 0, 0, 0), // the number of the call
     ];
+    for (call, error) in calls {
+        filter.push((0x15, 0, 1, *call));
+        filter.push((0x06, 0, 0, 0x0005_0000 | error));
+    }
+    filter.push((0x06, 0, 0, 0x7FFF_0000)); // let through
     let mut bytes = Vec::new();
     for (code, yes, no, number) in filter {
         bytes.extend(code.to_le_bytes());
         bytes.extend([yes, no]);
         bytes.extend(number.to_le_bytes());
     }
-    let path = scratch.0.join("no-kill.bpf");
+    let path = scratch.0.join("calls.bpf");
     std::fs::write(&path, bytes).expect("the filter is written");
     let sandbox = |words: &[&str]| {
         Command::new("sh")
             .arg("-c")
-            .arg("exec bwrap --dev-bind / / --unshare-pid --die-with-parent --seccomp 9 \"$@\" 9< \"$0\"")
+            .arg(format!("exec bwrap --dev-bind / / {more} --unshare-pid --die-with-parent --seccomp 9 \"$@\" 9< \"$0\""))
             .arg(&path)
             .args(words)
             .ended()
@@ -405,6 +421,19 @@ fn run_where_no_signal_is_let_through(scratch: &Scratch, script: &str) -> Option
         return None;
     }
     Some(sandbox(&[env!("CARGO_BIN_EXE_cotl"), "run", script]))
+}
+
+/// Runs a script where the system refuses every signal that the tool sends, as not
+/// permitted.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_where_no_signal_is_let_through(scratch: &Scratch, script: &str) -> Option<Output> {
+    let not_permitted = 1;
+    run_without_calls(
+        scratch,
+        script,
+        &[(KILL, not_permitted), (SEND_BY_FILE, not_permitted)],
+        "",
+    )
 }
 
 #[test]
@@ -3051,6 +3080,200 @@ fn a_started_program_is_waited_for_and_stopped() {
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert!(began.elapsed() < Duration::from_secs(4));
     assert_eq!(running(&format!("sleep ({sleeper}|{stubborn}|{both})")), "");
+}
+
+/// `proc.stop_pid` ends one process that the run did not start, by its number, and
+/// nothing beside it.
+#[test]
+fn a_process_is_ended_by_its_number() {
+    let scratch = Scratch::new("stop-pid");
+    let (sleeper, under) = (own_time(91), own_time(92));
+    let script = scratch.file(
+        "stop.cotl",
+        &r#"action main() {
+  # A program of its own, which no step waits for.
+  proc.read ["sh", "-c", "sleep SLEEPER >/dev/null 2>&1 & echo $!"] as told
+  let pid = int(told)
+  let from = clock.now
+  proc.stop_pid pid as gave
+  out.print f"{json.text(gave)} {clock.now - from < 2s}"
+  # It has ended, which is no failure.
+  proc.stop_pid pid as gave
+  out.print json.text(gave)
+
+  # One that does not end at TERM is sent KILL after `within`, also in a `defer`.
+  proc.read ["sh", "-c", "trap '' TERM; (while :; do sleep 0.02; done) >/dev/null 2>&1 & echo $!"] as deaf
+  _defers int(deaf)
+
+  # The group of a process is none of its matter, nor is what it started.
+  proc.read ["sh", "-c", "sh -c 'sleep UNDER & wait' >/dev/null 2>&1 & echo $!"] as parent
+  while true {
+    proc.run ["pgrep", "-f", "^sleep UNDER"] ok=[0, 1] output="keep" as found
+    if found.output != "" { break }
+    wait 10ms
+  }
+  proc.stop_pid int(parent)
+  proc.read ["pgrep", "-f", "^sleep UNDER"] as child
+  out.print "it runs on"
+  proc.stop_pid int(child) signal="KILL"
+
+  # What a run started is ended so as well, and its status is there.
+  proc.start ["sleep", "SLEEPER"] as mine
+  proc.stop_pid mine.pid signal="INT"
+  proc.wait mine else { out.print json.text(failed.result) }
+}
+
+action _defers(pid: int) {
+  let from = clock.now
+  defer {
+    proc.stop_pid pid within=300ms
+    let took = clock.now - from
+    out.print f"{took >= 300ms} {took < 3s}"
+  }
+  out.print "the steps"
+}
+"#
+        .replace("SLEEPER", &sleeper)
+        .replace("UNDER", &under),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(
+        out(&ended),
+        "{} true\n{}\nthe steps\ntrue true\nit runs on\n{\"signal\": \"INT\"}\n",
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(running(&format!("sleep ({sleeper}|{under})")), "");
+}
+
+#[test]
+fn a_number_that_is_no_process_of_another_is_bad_arguments() {
+    let scratch = Scratch::new("stop-pid-wrong");
+    let script = scratch.file(
+        "wrong.cotl",
+        r#"action main() {
+  proc.read ["sh", "-c", "echo $PPID"] as host
+  let zero = len("")
+  for pid in [zero - 5, zero, zero + 1, zero + 2147483648, int(host)] {
+    proc.stop_pid pid else { out.print f"{failed.code}: {replace(failed.message, trim(host), "HOST")}" }
+  }
+  proc.stop_pid int(host) signal="NONE" else { out.print failed.code }
+}
+"#,
+    );
+    let ended = run(&script, &[]);
+    let of = "bad_arguments: `pid` of `proc.stop_pid` is from 2 to 2147483647, and this is";
+    assert_eq!(
+        out(&ended),
+        format!(
+            "{of} -5\n{of} 0\n{of} 1\n{of} 2147483648\n\
+             bad_arguments: process HOST is this host itself\nbad_arguments\n"
+        ),
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(ended.status.code(), Some(0));
+}
+
+/// A program and its number are two things, each with an action, and the finding for one
+/// that is given to the other names it.
+#[test]
+fn a_program_and_its_number_are_told_apart() {
+    let scratch = Scratch::new("stop-hints");
+    let check = |script: &str| {
+        Command::new(env!("CARGO_BIN_EXE_cotl"))
+            .args(["check", script])
+            .ended()
+    };
+    let script = scratch.file(
+        "mixed.cotl",
+        r#"action main(n: int) {
+  proc.start ["true"] as p
+  proc.stop 12
+  proc.stop_pid {pid: 12}
+  proc.stop_pid "12"
+  proc.stop_pid 1
+}
+"#,
+    );
+    let said = out(&check(&script));
+    let (by_number, by_program) = (
+        "takes a record, and this is an int\n    hint: `proc.stop_pid` takes an int as `pid`\n",
+        "\n    hint: `proc.stop` takes a record as `program`\n",
+    );
+    let number = "\n    hint: `int(t)` reads an int from a text\n";
+    assert!(
+        said.contains(by_number) && said.contains(by_program),
+        "{said}"
+    );
+    assert!(said.contains(number), "{said}");
+    assert!(
+        said.contains("is from 2 to 2147483647, and this is 1\n"),
+        "{said}"
+    );
+    // What is worked out is told in the same way.
+    let script = scratch.file(
+        "named.cotl",
+        r#"action main(n: int) {
+  proc.start ["true"] as p
+  proc.stop n
+  proc.stop_pid p
+  proc.stop_pid file.read("a.pid")
+}
+"#,
+    );
+    let said = out(&check(&script));
+    assert!(
+        said.contains(by_number) && said.contains(by_program),
+        "{said}"
+    );
+    assert!(said.contains(number), "{said}");
+}
+
+/// Where the system does not let the host signal the process, the step fails at once.
+/// Where it has no file that stands for a process, as before Linux 5.3, the host knows
+/// the process by its number and its beginning, and fails where it is told of neither.
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn a_process_is_held_by_what_the_system_has_for_it() {
+    let scratch = Scratch::new("stop-pid-held");
+    let script = scratch.file(
+        "held.cotl",
+        r#"action main() {
+  proc.start ["sh", "-c", "trap '' TERM; echo ready; while :; do sleep 0.02; done"] output="read" as p
+  for line in proc.lines(p) take 1 { }
+  let from = clock.now
+  proc.stop_pid p.pid within=200ms else {
+    out.print f"{failed.code}: {replace(failed.message, text(p.pid), "PID")}"
+    stop
+  }
+  proc.wait p else { out.print f"{json.text(failed.result)} {clock.now - from >= 200ms}" }
+}
+"#,
+    );
+    let Some(ended) = run_where_no_signal_is_let_through(&scratch, &script) else {
+        common::not_run("this machine has no bwrap that makes a sandbox");
+        return;
+    };
+    assert_eq!(
+        out(&ended),
+        "refused: the system does not let this host send process PID a signal, and it runs on\n",
+        "{}",
+        err(&ended)
+    );
+    let not_built = 38;
+    for (more, says) in [
+        ("--proc /proc", "{\"signal\": \"KILL\"} true\n"),
+        (
+            "",
+            "io: process PID: the system does not say which process has the number\n",
+        ),
+    ] {
+        let calls = [(OPEN_PROCESS, not_built)];
+        let ended = run_without_calls(&scratch, &script, &calls, more).expect("as before");
+        assert_eq!(out(&ended), says, "{}", err(&ended));
+    }
 }
 
 /// A program of a `pipe` that left the group of its start is not reached by a signal
