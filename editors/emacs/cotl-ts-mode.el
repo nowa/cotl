@@ -157,19 +157,34 @@ OVERRIDE, START and END are what `treesit-fontify-with-override' takes."
                  cotl-ts-mode--queries))
   "The highlighting of `cotl-ts-mode', in the order of the patterns.")
 
+(defvar cotl-ts-mode--holders
+  (rx bos
+      (or "file" "block" "parameters" "function_call" "only" "list" "built_list"
+          "record" "built_record" "round")
+      eos)
+  "The nodes that hold items, steps or the elements of a bracket.")
+
+(defun cotl-ts-mode--beginning (_node parent _bol)
+  "The first character of the line that a line inside PARENT is indented from.
+What a bracket holds stands a step further in than the line of the bracket.
+Any other line goes on with an item, a step or an element, and stands a step
+further in than the line on which that one begins."
+  (let ((part parent) (above (treesit-node-parent parent)))
+    (unless (treesit-node-match-p part cotl-ts-mode--holders)
+      (while (and above (not (treesit-node-match-p above cotl-ts-mode--holders)))
+        (setq part above
+              above (treesit-node-parent above))))
+    (save-excursion
+      (goto-char (treesit-node-start part))
+      (back-to-indentation)
+      (point))))
+
 (defvar cotl-ts-mode--indent-rules
   `((cotl
      ((parent-is "\\`file\\'") column-0 0)
      ((node-is ,(rx bos (or "}" "]" ")") eos)) parent-bol 0)
-     ((parent-is ,(rx bos
-                      (or "block" "parameters" "function_call" "list"
-                          "built_list" "record" "built_record" "round")
-                      eos))
-      parent-bol cotl-ts-mode-indent-offset)
-     (catch-all parent-bol cotl-ts-mode-indent-offset)))
-  "The indentation of `cotl-ts-mode'.
-What stands between two brackets is a step further in than the line of the
-first, and so is a line that goes on with the one above it.")
+     (catch-all cotl-ts-mode--beginning cotl-ts-mode-indent-offset)))
+  "The indentation of `cotl-ts-mode'.")
 
 (defun cotl-ts-mode--item-p (node)
   "Whether NODE is an item of a file, and not the word that begins one.

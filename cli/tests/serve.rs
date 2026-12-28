@@ -810,15 +810,23 @@ fn a_rule_that_names_an_event_twice_is_set_off_by_it_once() {
   proc.run ["sleep", "0.2"]
 }
 
-on clock.tick 150ms, clock.tick 150ms mode parallel 2 {
-  out.print "tick"
-  proc.run ["sleep", "0.05"]
+on clock.tick 150ms, clock.tick 150ms mode parallel 8 {
+  out.print "twice named"
+}
+
+on clock.tick 150ms mode parallel 8 {
+  out.print "once named"
 }
 "#,
     );
+    // How often the clock ticks while the source runs turns on how busy the machine is.
     let ended = with_source(&file, "job", "echo a; sleep 0.4");
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
-    assert_eq!(out(&ended), "job a\ntick\ntick\n");
+    let said = out(&ended);
+    let times = |line: &str| said.lines().filter(|said| *said == line).count();
+    assert_eq!(times("job a"), 1, "{said}");
+    assert!(times("once named") >= 1, "{said}");
+    assert_eq!(times("twice named"), times("once named"), "{said}");
 }
 
 #[test]
