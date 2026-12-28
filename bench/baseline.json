@@ -1,121 +1,130 @@
 {
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
-  "measures": {
+  "floors": {
     "start_empty": {
-      "instructions": 797353,
-      "heap": 77511
+      "instructions": 761611,
+      "heap": 62225
     },
     "start_ten": {
-      "instructions": 1236923,
-      "heap": 103776
+      "instructions": 1202345,
+      "heap": 87369
     },
     "cond": {
-      "instructions": 1748.0,
-      "heap": 1450314
+      "instructions": 1747.1,
+      "heap": 1440998
     },
     "sum_of": {
       "instructions": 68.0,
-      "heap": 1450316
+      "heap": 1441000
     },
     "fib": {
       "instructions": 242.1,
-      "heap": 1450313
+      "heap": 1440997
     },
     "words": {
-      "instructions": 394.4,
-      "heap": 1450315
+      "instructions": 393.2,
+      "heap": 1440999
     },
     "append": {
       "instructions": 218.0,
-      "heap": 1639052
+      "heap": 1629736
     },
     "join_of": {
-      "instructions": 353.7,
-      "heap": 1450317
+      "instructions": 354.6,
+      "heap": 1441001
     },
     "fields": {
-      "instructions": 2087.2,
-      "heap": 1450316
+      "instructions": 2084.7,
+      "heap": 1441000
     },
     "records": {
-      "instructions": 3401.5,
-      "heap": 1591593
+      "instructions": 3395.7,
+      "heap": 1590553
     },
     "order": {
-      "instructions": 755.4,
-      "heap": 1450315
+      "instructions": 755.1,
+      "heap": 1440999
     },
     "pattern": {
-      "instructions": 1637.9,
-      "heap": 1450317
+      "instructions": 1587.4,
+      "heap": 1441001
     },
     "texts": {
-      "instructions": 3441.6,
-      "heap": 1450315
+      "instructions": 3441.0,
+      "heap": 1440999
     },
     "json_read": {
-      "instructions": 3701.8,
-      "heap": 1698253
+      "instructions": 3699.1,
+      "heap": 1697213
     },
     "json_write": {
-      "instructions": 2126.8,
-      "heap": 1450320
+      "instructions": 2126.4,
+      "heap": 1441004
     },
     "shell_seen": {
-      "instructions": 28835.9,
-      "heap": 1450320
+      "instructions": 28851.5,
+      "heap": 1441004
     },
     "times": {
-      "instructions": 1264.1,
-      "heap": 1450315
+      "instructions": 1263.8,
+      "heap": 1440999
     },
     "action": {
-      "instructions": 3503.8,
-      "heap": 141624
+      "instructions": 3508.6,
+      "heap": 139706
     },
     "host": {
-      "instructions": 371151.3,
-      "heap": 72034
+      "instructions": 331766.6,
+      "heap": 56801
     },
     "load": {
-      "instructions": 39820.8,
-      "heap": 7224634
+      "instructions": 39465.9,
+      "heap": 7200637
     },
     "format": {
-      "instructions": 30780.2,
-      "heap": 5720106
+      "instructions": 30805.4,
+      "heap": 5700467
     },
     "effects": {
-      "instructions": 40554.8,
-      "heap": 5354303
+      "instructions": 40404.3,
+      "heap": 5334648
     },
     "examples": {
-      "instructions": 6510.1,
-      "heap": 4976236
+      "instructions": 6513.7,
+      "heap": 4956685
     },
     "rules_1": {
-      "instructions": 15697.3,
-      "heap": 43608
+      "instructions": 15640.2,
+      "heap": 42480
     },
     "rules_100": {
-      "instructions": 197521.0,
-      "heap": 916100
+      "instructions": 196087.5,
+      "heap": 908656
     },
     "rules_1000": {
-      "instructions": 1818086.4,
-      "heap": 8465801
+      "instructions": 1803407.0,
+      "heap": 8400976
     },
     "rules_load": {
-      "instructions": 91153.0,
-      "heap": 8465821
+      "instructions": 90251.6,
+      "heap": 8400996
     },
     "edit": {
-      "instructions": 57670287.3,
-      "heap": 5212940
+      "instructions": 57098456.0,
+      "heap": 5193317
     },
     "complete": {
-      "instructions": 107250273.3,
-      "heap": 5212944
+      "instructions": 106685975.6,
+      "heap": 5193321
     }
-  }
+  },
+  "said": [],
+  "raised": [],
+  "moved": [
+    {
+      "from": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
+      "to": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
+      "why": "Counted without random keys, without the functions for AVX2, and from a build of its own: the source is that of alpha.94, and each floor keeps its distance to what it takes."
+    }
+  ]
 }

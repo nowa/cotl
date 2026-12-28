@@ -1,22 +1,40 @@
 #!/usr/bin/env -S cotl run
-# What the language takes, held against baseline.json. README.md says how to read it.
+# What the language takes, held against the least that it ever took. README.md says how to read it.
 #
-# Instructions are counted, not timed: a machine that does other work counts the same.
+# Instructions are counted, not timed: a machine that does other work counts the same. The build
+# fixes the keys of the hash tables (`tasks.cotl`), so the same program counts the same each time.
+#
+# baseline.json has for each count its floor, the least that it was in any version; what was said of
+# a change that takes more; and the tools that it was counted with. A floor only falls by itself.
 
 let baseline = path.join([script.dir, "baseline.json"])
 
-# By how much a count may be over the baseline before `check` fails.
-let most_more = 0.02
+# By how much a count may be over its floor, a change may raise a count, and the mean of a kind of
+# counts may be over the mean of its floors. Two builds of one source differ by less than half of the
+# second; the third sees a loss that is spread over all of them.
+let most_over_floor = 0.02
+let most_at_once = 0.005
+let most_on_average = 0.005
 
-fn is_more(was, now) = now > was * (1 + most_more)
+fn is_over(was, now, by) = now > was * (1 + by)
 
-example is_more(1000, 1020) gives false
-example is_more(1000, 1021) gives true
+example is_over(1000, 1020, 0.02) gives false
+example is_over(1000, 1021, 0.02) gives true
 
-fn change(was, now) = f"{text(num(round((now / was - 1) * 1000)) / 10, digits=1)}%"
+fn change(was, now) = f"{text(num(round((now / was - 1) * 10000)) / 100, digits=2)}%"
 
-example change(1000, 1021) gives "2.1%"
-example change(1000, 995) gives "-0.5%"
+example change(1000, 1021) gives "2.10%"
+example change(1000, 995) gives "-0.50%"
+
+# By how much the counts of a kind are over their floors in the mean, by the logarithms of what each is
+# to its floor: twice as much of one and half of another are 0.
+fn mean_over(changes, kind) {
+  let of_kind = [math.log(c.now / c.was) for c in changes where c.name ends f" {kind}"]
+  return sum(of_kind) / len(of_kind)
+}
+
+example mean_over([{name: "a heap", was: 100, now: 110}, {name: "b heap", was: 100, now: 100}, {name: "b instructions", was: 1, now: 9}], "heap") < 0.05 gives true
+example mean_over([{name: "a heap", was: 100, now: 200}, {name: "b heap", was: 100, now: 50}], "heap") gives 0.0
 
 # The instructions of a program, and the most bytes that its heap held, as Valgrind says them.
 fn instructions(said) = int(replace(re.find(said, re"I +refs: +([0-9,]+)").groups[0], ",", ""))
@@ -28,58 +46,107 @@ example heap("==7== At t-gmax: 98,317 bytes in 744 blocks\n") gives 98317
 # The scripts that are started as whole programs, beside the measures of `cotl-bench`.
 let scripts = ["empty", "ten"]
 
-# Counts each measure and holds it against the baseline.
-action check(bin = "target/release") {
+# The counts that a change raises by more than `most_at_once`, and of which it does not say so.
+fn unsaid(changes, said, version) = [
+  c for c in changes where is_over(c.was, c.now, most_at_once)
+    and not any s in said where s.version == version and s.count == c.name
+]
+
+example unsaid([{name: "a heap", was: 100, now: 101}], [], "1") gives [{name: "a heap", was: 100, now: 101}]
+example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "1", count: "a heap", why: "it holds more"}], "1") gives []
+example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "0", count: "a heap", why: "it held more"}], "1") gives [{name: "a heap", was: 100, now: 101}]
+
+# Counts each measure and holds it against its floor, and against the build `before` where one is
+# given: a folder with the `cotl` and the `cotl-bench` of the version before this one.
+action check(bin = "target/bench/release", before = "") {
   let kept = json.parse(file.read(baseline))
   _made_by bin as by
-  _count_all bin as counts
-  if by != kept.by {
-    out.error f"The baseline was counted with {kept.by}, and this is {by}."
+  _count_builds (if before == "" then {new: bin} else {new: bin, old: before}) as counted
+  let counts = counted.new
+  let over = _changes(kept.floors, counts)
+  let raised = if before == "" then [] else _changes(counted.old, counts)
+  _show over raised=raised
+  let is_other = by != kept.by or sort(keys(kept.floors)) != sort(keys(counts))
+  proc.read [path.join(bin, "cotl"), "--version"] as version
+  let said = unsaid(raised, kept.said, split(version)[1])
+  let wrong = [f"{c.name} is {change(c.was, c.now)} over its floor, and may be 2%" for c in over where is_over(c.was, c.now, most_over_floor)]
+    + [f"{c.name} takes {change(c.was, c.now)} more than the version before, and `said` in baseline.json does not say why" for c in said]
+    + [f"the {kind} are {change(1, 1 + mean_over(over, kind))} over their floors in the mean, and may be 0.5%" for kind in ["instructions", "heap"] where mean_over(over, kind) > most_on_average]
+  if is_other {
+    out.error f"The floors are of {kept.by}, and this is {by}, or the measures are others: see `moved` in README.md."
   }
-  _show was=kept.measures now=counts
-  let changes = _changes(kept.measures, counts)
-  let raised = [c for c in changes where is_more(c.was, c.now)]
-  let fallen = [c for c in changes where is_more(c.now, c.was)]
-  let is_other = by != kept.by or sort(keys(kept.measures)) != sort(keys(counts))
-  if raised != [] or fallen != [] or is_other {
-    out.print "\nThe counts of this run, as `keep` writes them:\n"
-    out.print _written(by, counts)
+  out.print "\nThe counts of this run, for `keep` and `move`:\n"
+  out.print json.text({by: by, counts: counts})
+  if wrong != [] or is_other {
+    out.error ""
+    out.error line each line in wrong
+    script.fail "the counts are not within their limits"
   }
-  if raised != [] or is_other {
-    script.fail f"{len(raised)} counts are more than 2% over the baseline"
-  }
-  if fallen != [] {
-    out.print f"{len(fallen)} counts are more than 2% under the baseline: write the new ones into it"
-  }
-  out.print "ok: no count is more than 2% over the baseline"
+  out.print "\nok: no count is too far over its floor or over the version before"
 }
 
-# Counts each measure and writes the baseline.
-action keep(bin = "target/release") {
-  _made_by bin as by
-  _count_all bin as counts
-  file.write baseline text=_written(by, counts)
-  out.print f"{len(counts)} measures, counted with {by}"
+# Takes the counts of a run, as `check` prints them, for a floor wherever they are less. It raises none.
+action keep(counts) {
+  let kept = json.parse(file.read(baseline))
+  let now = json.parse(file.read(counts))
+  if now.by != kept.by { script.fail f"the counts are of {now.by}, and the floors of {kept.by}: use `move`" }
+  let floors = {
+    (name): {instructions: min([kept.floors[name].instructions, now.counts[name].instructions]), heap: min([kept.floors[name].heap, now.counts[name].heap])}
+    for name in keys(kept.floors)
+  }
+  _write merge(kept, {floors: floors})
+}
+
+# Moves the floors to other tools: `old` and `new` are the counts of one source, with the tools of the
+# floors and with the ones that follow. Each floor keeps its distance to what the source takes.
+action move(old, new, why) {
+  let kept = json.parse(file.read(baseline))
+  let was = json.parse(file.read(old))
+  let now = json.parse(file.read(new))
+  if was.by != kept.by { script.fail f"the counts of {old} are of {was.by}, and the floors of {kept.by}" }
+  let floors = {(name): {(of): _moved(kept.floors[name][of], was.counts[name][of], now.counts[name][of]) for of in ["instructions", "heap"]} for name in keys(kept.floors)}
+  _write merge(kept, {by: now.by, floors: floors, moved: kept.moved + [{from: kept.by, to: now.by, why: why}]})
+}
+
+fn _moved(floor, was, now) = if kind(floor) == "int" then round(floor * now / was) else round(floor * now / was, 1)
+
+example _moved(980, 1000, 1100) gives 1078
+example _moved(98.0, 100.0, 110.0) gives 107.8
+
+# Raises the floor of one count to what a run counted, which the maintainer has agreed to.
+action raise(count, counts, version, why) {
+  let kept = json.parse(file.read(baseline))
+  let now = json.parse(file.read(counts))
+  let of = split(count)
+  let is_now = now.counts[of[0]][of[1]]
+  let was = kept.floors[of[0]][of[1]]
+  let floors = merge(kept.floors, {(of[0]): merge(kept.floors[of[0]], {(of[1]): is_now})})
+  _write merge(kept, {floors: floors, raised: kept.raised + [{version: version, count: count, was: was, now: is_now, why: why}]})
+}
+
+action _write(kept: record) {
+  file.write baseline text=(json.text(kept, 2) + "\n")
 }
 
 # Counts each measure in two builds, each a folder with `cotl` and `cotl-bench`.
-action compare(old, new = "target/release") {
-  _count_all old as was
-  _count_all new as now
-  _show was=was now=now
+action compare(old, new = "target/bench/release") {
+  _count_builds {old: old, new: new} as counted
+  _show _changes(counted.old, counted.new)
 }
 
-fn _written(by, counts) = json.text({by: by, measures: counts}, 2) + "\n"
-
-fn _changes(was, now) = flat([_both(name, was=was[name], now=now[name]) for name in keys(now)])
+# The counts that both have.
+fn _changes(was, now) = flat([_both(name, was=was[name], now=now[name]) for name in keys(now) where name in keys(was)])
 
 fn _both(name, was, now) = [
   {name: f"{name} {of}", was: was[of], now: now[of]} for of in ["instructions", "heap"]
 ]
 
-action _show(was: record, now: record) {
-  for c in _changes(was, now) {
-    out.print f"{pad(c.name, 28)}{pad(text(c.was), 12, true)}{pad(text(c.now), 12, true)}{pad(change(c.was, c.now), 9, true)}"
+# A line for each count: its floor or what it was, what it is, and by how much it is over it; and by
+# how much it is over the version before, where that was counted.
+action _show(over: list, raised: list = []) {
+  for c in over {
+    let before = [change(r.was, r.now) for r in raised where r.name == c.name][0] ?? ""
+    out.print f"{pad(c.name, 28)}{pad(text(c.was), 12, true)}{pad(text(c.now), 12, true)}{pad(change(c.was, c.now), 9, true)}{pad(before, 9, true)}"
   }
 }
 
@@ -91,41 +158,67 @@ action _made_by(bin) {
   return f"rustc {trim(rustc)}, {trim(valgrind)}, {trim(libc)}"
 }
 
+# Every measure of each build of `builds`, by the names of the builds. A program sees its own path, the
+# folder that it is started in and the paths of its files, and they change its counts. So each build is
+# copied to a place of its own in one folder, under names of one length, and started from there.
+action _count_builds(builds: record) {
+  file.temp dir=true as folder
+  file.mkdir path.join(folder, "start")
+  file.copy _script(name, ending="cotl") to=path.join([folder, "start", f"{name}.cotl"]) each name in scripts
+  let counted = {}
+  for build in entries(builds) {
+    file.mkdir path.join(folder, build.key)
+    file.copy path.join(build.value, name) to=path.join([folder, build.key, name]) each name in ["cotl", "cotl-bench"]
+    _count_all folder build=build.key as counts
+    set counted[build.key] = counts
+  }
+  return counted
+}
+
 # Every measure of a build: a record of the names, each with what one of its things takes.
-action _count_all(bin) {
-  proc.read [path.join(bin, "cotl-bench")] as listed
+action _count_all(folder, build) {
+  proc.read [f"{build}/cotl-bench"] folder=folder as listed
   let measures = [split(line) for line in lines(trim(listed))]
-  _count_start bin=bin name=name each name in scripts parallel 2 as started
-  _count bin=bin name=of[0] rounds=int(of[1]) things=int(of[2]) each of in measures parallel 8 as counted
+  _count_start folder=folder build=build name=name each name in scripts parallel 2 as started
+  _count folder=folder build=build name=of[0] rounds=int(of[1]) things=int(of[2]) each of in measures parallel 8 as counted
   return {(c.name): {instructions: c.instructions, heap: c.heap} for c in started + counted}
 }
 
-action _count(bin, name, rounds: int, things: int) {
-  let program = [path.join(bin, "cotl-bench"), name]
-  _valgrind program + [text(rounds)] tool="cachegrind" as with_rounds
-  _valgrind program + ["0"] tool="cachegrind" as without
-  _valgrind program + ["1"] tool="dhat" as held
+action _count(folder, build, name, rounds: int, things: int) {
+  let program = [f"{build}/cotl-bench", name]
+  _valgrind program + [text(rounds)] tool="cachegrind" folder=folder as with_rounds
+  _valgrind program + ["0"] tool="cachegrind" folder=folder as without
+  _valgrind program + ["1"] tool="dhat" folder=folder as held
   let each = (instructions(with_rounds) - instructions(without)) / (rounds * things)
   return {name: name, instructions: round(each, 1), heap: heap(held)}
 }
 
-action _count_start(bin, name) {
-  let program = [path.join(bin, "cotl"), "run", path.join([script.dir, "start", f"{name}.cotl"])]
-  _valgrind program tool="cachegrind" as counted
-  _valgrind program tool="dhat" as held
+action _count_start(folder, build, name) {
+  let program = [f"{build}/cotl", "run", f"start/{name}.cotl"]
+  _valgrind program tool="cachegrind" folder=folder as counted
+  _valgrind program tool="dhat" folder=folder as held
   return {name: f"start_{name}", instructions: instructions(counted), heap: heap(held)}
 }
 
-# The C library copies a large text by one instruction of the processor or by a loop, as it lies
-# in memory, and Valgrind counts the two differently. So the loop is always taken.
-let tunables = "glibc.cpu.x86_rep_movsb_threshold=1000000000:glibc.cpu.x86_rep_stosb_threshold=1000000000"
+# What the C library does with a text depends on the processor and on where the text lies, and each
+# build lays its texts out anew. A large text is copied by one instruction or by a loop, which
+# Valgrind counts differently: the loop is always taken. Two texts are compared by a function for
+# AVX2, which takes more instructions near the end of a page: the plain one is taken.
+let tunables = join(
+  [
+    "glibc.cpu.x86_rep_movsb_threshold=1000000000",
+    "glibc.cpu.x86_rep_stosb_threshold=1000000000",
+    "glibc.cpu.hwcaps=-AVX2"
+  ],
+  ":"
+)
 
 # What a tool of Valgrind says of a program. The program sees the same environment each time.
-action _valgrind(program: list, tool) {
+action _valgrind(program: list, tool, folder) {
   let options = if tool == "cachegrind" then ["--cache-sim=no", "--cachegrind-out-file=/dev/null"] else ["--dhat-out-file=/dev/null"]
   let beside = env("VALGRIND_LIB")
   proc.run ["valgrind", f"--tool={tool}"] + options + program
-    inherit_env=false output="drop" errors="keep"
+    folder=folder inherit_env=false output="drop" errors="keep"
     env=merge({PATH: env("PATH"), GLIBC_TUNABLES: tunables}, if beside == none then {} else {VALGRIND_LIB: beside}) as ran
   return ran.errors
 }
