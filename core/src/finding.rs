@@ -82,6 +82,8 @@ pub enum Code {
     DeferLast,
     /// A `while` whose steps wait and use no action.
     Polling,
+    /// A `stop` where an action has nothing to do, which ends what used the action too.
+    StopsCaller,
     /// A step that begins with a word of the language which is also an action of the file.
     StepWord,
     /// An answer or a fact with arguments of the place that has the name of a function of
@@ -123,6 +125,7 @@ impl Code {
             Self::LeadingZero => "leading_zero",
             Self::DeferLast => "defer_last",
             Self::Polling => "polling",
+            Self::StopsCaller => "stops_caller",
             Self::StepWord => "step_word",
             Self::HidesFunction => "hides_function",
             Self::HidesAction => "hides_action",

@@ -548,19 +548,25 @@ impl<'a> Finder<'a> {
 
 /// Whether a block holds a step of some kind, at any depth.
 fn has(block: &Block, wanted: &impl Fn(&StepKind) -> bool) -> bool {
-    block.steps.iter().any(|step| {
-        if wanted(&step.kind) {
-            return true;
+    block.steps.iter().any(|step| is_in(step, wanted))
+}
+
+/// Whether a step, or a step inside it, is a wanted one.
+pub(super) fn is_in(step: &Step, wanted: &impl Fn(&StepKind) -> bool) -> bool {
+    if wanted(&step.kind) {
+        return true;
+    }
+    let after = |otherwise: &Option<Else>| matches!(otherwise, Some(Else::Steps(block)) if has(block, wanted));
+    match &step.kind {
+        StepKind::Call(call) => after(&call.otherwise),
+        StepKind::If { arms, otherwise } => {
+            arms.iter().any(|(_, block)| has(block, wanted))
+                || otherwise.as_ref().is_some_and(|block| has(block, wanted))
         }
-        let after = |otherwise: &Option<Else>| matches!(otherwise, Some(Else::Steps(block)) if has(block, wanted));
-        match &step.kind {
-            StepKind::Call(call) => after(&call.otherwise),
-            StepKind::If { arms, otherwise } => {
-                arms.iter().any(|(_, block)| has(block, wanted)) || otherwise.as_ref().is_some_and(|block| has(block, wanted))
-            }
-            StepKind::For { block, .. } | StepKind::While { block, .. } | StepKind::Defer(block) => has(block, wanted),
-            StepKind::WaitUntil { otherwise, .. } => after(otherwise),
-            _ => false,
+        StepKind::For { block, .. } | StepKind::While { block, .. } | StepKind::Defer(block) => {
+            has(block, wanted)
         }
-    })
+        StepKind::WaitUntil { otherwise, .. } => after(otherwise),
+        _ => false,
+    }
 }

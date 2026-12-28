@@ -12,6 +12,7 @@ mod arguments;
 pub(crate) mod lower;
 mod only;
 mod steps;
+mod stops;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -194,6 +195,7 @@ pub(crate) fn find<'a>(
         finder.item(file, after, item);
     }
     finder.unfit_heads(file);
+    finder.stops(file);
     finder.cycles();
     let held = finder.put_off();
     let of_run = finder.put_apart();

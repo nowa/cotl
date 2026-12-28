@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.90
+
+2026 年 12 月 28 日。
+
+### 工具新增
+
+- **`cotl check` 新增警告 `stops_caller`，** 指出会连调用者一起结束的 `stop`（见[步骤](../reference/steps.md)）。动作没有事可做时写 `stop`，会把使用它的运行也结束，之后的步骤不再执行；`return none` 只结束这个动作。其他文件中对它的使用不在检查范围内。
+
 ## 0.1.0-alpha.89
 
 2026 年 12 月 28 日。
