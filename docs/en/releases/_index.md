@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.77
+
+28 December 2026.
+
+### New in the language
+
+- **`cotl check` warns where a parameter that may be left out is used as if it were given.** With `= none` in a head, `action tag(name: text = none) { proc.run ["git", "tag", name] }` passed the check, and failed as it ran, and only for a caller that left `name` out. It is the warning `may_be_none` now, at the first place that reads the parameter, where that place does not take `none`: an argument, an operation, `f"…"`, a `for`. A place that asks, as `if name != none { … }`, or gives a value instead, as `name ?? "latest"`, is told nothing, and neither is one whose failure a `??` or the `else` of its step takes. The page [Checks before a run](../reference/types.md) has the rule. In Rust it is `Code::MayBeNone`.
+
 ## 0.1.0-alpha.76
 
 28 December 2026.

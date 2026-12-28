@@ -328,6 +328,12 @@ impl About {
         }
     }
 
+    /// The same, where the kinds are known of the value alone.
+    pub(crate) const fn with_given(mut self, given: KindSet) -> Self {
+        self.given = Some(given);
+        self
+    }
+
     /// An error about a name.
     pub(crate) fn named(name: &str) -> Self {
         Self::of(Some(name.to_owned()), None, Vec::new())

@@ -259,7 +259,7 @@ fn a_default_that_is_never_taken_is_a_warning() {
     }
     // Elsewhere what is meant is not known, and there is a hint alone.
     for (value, shown) in [
-        ("m > 0 ?? 1", "0"),
+        ("(m ?? 1) > 0 ?? 1", "0"),
         ("n ?? 1", "n"),
         ("5s ?? 1s", "5s"),
         ("[x for x in xs where x == n ?? 1]", "n"),

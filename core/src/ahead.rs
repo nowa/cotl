@@ -4,7 +4,8 @@
 //! Of each value it is worked out which kinds it may have. A use is an error where a
 //! value may have no kind that is taken there. `none` is never the reason: what is given
 //! `none` where none is taken fails with `not_there`, and `??` may stand behind it for
-//! just that.
+//! just that. Of a parameter that may be left out one thing is told all the same, as a
+//! warning: [`left_out`].
 //!
 //! A pack says what its facts are and what its actions give, and its word is taken here.
 //! It must be taken nowhere else: the engine counts on [`crate::kinds`], which holds
@@ -792,6 +793,7 @@ impl<'h> Look<'_, 'h, '_> {
             self.typed(asked.at, asked.kinds, &what, None);
             self.elements_of(asked.at, asked.items, &what);
         }
+        self.left_out();
     }
 
     fn kinds(&self, at: At) -> KindSet {
@@ -1483,6 +1485,8 @@ impl<'h> Look<'_, 'h, '_> {
         }
     }
 }
+
+mod left_out;
 
 #[cfg(test)]
 mod tests;

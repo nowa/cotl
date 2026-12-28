@@ -70,6 +70,9 @@ pub enum Code {
     PlainBraces,
     /// `??` after a fact that always has a value.
     NeverNone,
+    /// A parameter that is `none` where a use leaves it out, read first where `none`
+    /// fails.
+    MayBeNone,
     /// A text in single quotes that is nothing but `\n` and `\t`.
     RawEscape,
     /// A whole number that is written with a 0 before it, as `0755`: it is read in tens.
@@ -114,6 +117,7 @@ impl Code {
             Self::Cycle => "cycle",
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",
+            Self::MayBeNone => "may_be_none",
             Self::RawEscape => "raw_escape",
             Self::LeadingZero => "leading_zero",
             Self::DeferLast => "defer_last",
@@ -284,6 +288,15 @@ impl Kept {
 
     pub(crate) fn has_error(&self) -> bool {
         self.errors > 0
+    }
+
+    /// Whether an error stands at a part of the text, on more of it or on less.
+    pub(crate) fn has_error_at(&self, span: Span) -> bool {
+        self.found.iter().any(|found| {
+            found.level == Level::Error
+                && found.span.start < span.end
+                && span.start < found.span.end
+        })
     }
 
     /// The findings in the order of the text.
