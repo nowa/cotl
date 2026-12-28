@@ -185,6 +185,7 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)
 pow(x, power)            # x at a power, which is an int
+math.sqrt(x)  math.log(x, base?)    # each a num; without `base`, the natural logarithm
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 bits of an int
 bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays

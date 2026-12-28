@@ -79,6 +79,15 @@ impl<'a> Given<'a> {
         }
     }
 
+    /// A number as a `num`: an `int` as the one that is nearest to it.
+    pub(super) fn num(&self, at: usize) -> Fallible<f64> {
+        match self.value(at) {
+            Value::Int(int) => Ok(*int as f64),
+            Value::Num(num) => Ok(num.get()),
+            _ => Err(self.wrong(at, "a number")),
+        }
+    }
+
     /// A bool that may be left out, and is not then.
     pub(super) fn may_bool(&self, at: usize) -> Fallible<bool> {
         match self.value(at) {
@@ -93,6 +102,14 @@ impl<'a> Given<'a> {
         match self.value(at) {
             Value::None => Ok(None),
             _ => self.text(at).map(Some),
+        }
+    }
+
+    /// A number as a `num`, that may be left out.
+    pub(super) fn may_num(&self, at: usize) -> Fallible<Option<f64>> {
+        match self.value(at) {
+            Value::None => Ok(None),
+            _ => self.num(at).map(Some),
         }
     }
 

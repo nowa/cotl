@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.0-alpha.88
+
+2026 年 12 月 28 日。
+
+### 语言新增
+
+- **`math.sqrt(x)` 与 `math.log(x, base?)`** 计算平方根和对数，不写底数时为自然对数（见[函数](../reference/functions.md)）。结果都取最接近精确值的 `num`，在任何机器上都相同：`math.log(1000, 10)` 就是 3.0。一次对数计 100 个步数单位（见[上限](../reference/limits.md)）。
+
 ## 0.1.0-alpha.87
 
 2026 年 12 月 28 日。

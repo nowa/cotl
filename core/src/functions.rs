@@ -13,6 +13,7 @@ mod lists;
 mod numbers;
 mod paths;
 pub mod patterns;
+mod roots;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -86,6 +87,8 @@ fn run_of(name: &str) -> Option<Run> {
         "ceil" => Plain(numbers::ceil),
         "abs" => Plain(numbers::abs),
         "pow" => Plain(numbers::pow),
+        "math.sqrt" => Plain(roots::sqrt),
+        "math.log" => Plain(roots::log),
         "bit.and" => Plain(numbers::bit_and),
         "bit.or" => Plain(numbers::bit_or),
         "bit.xor" => Plain(numbers::bit_xor),
@@ -523,6 +526,18 @@ pub static FUNCTIONS: &[Function] = &[
         &[needs("x", NUMBER), needs("power", INT)],
         "int or num",
         "A number at a whole power. An int at a power that is not below 0 gives an int. A num gives a num, multiplied out by squares, and at a power below 0 a number gives 1 divided by its power without the sign, as a num.",
+    ),
+    function(
+        "math.sqrt",
+        &[needs("x", NUMBER)],
+        "num",
+        "The square root of a number that is not below 0: the num that is nearest to it.",
+    ),
+    function(
+        "math.log",
+        &[needs("x", NUMBER), may("base", NUMBER)],
+        "num",
+        "The logarithm of a number above 0 to a base, or the natural one without a base: the num that is nearest to it. math.log(1000, 10) is 3.0.",
     ),
     function(
         "bit.and",
@@ -1021,7 +1036,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 71);
+        assert_eq!(FUNCTIONS.len(), 73);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]
