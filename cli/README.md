@@ -3,7 +3,7 @@
 [cotl](https://cotl.dev) is a language for scripts, rules and plugins whose text shows what a program may do before it runs. This is its tool.
 
 ```text
-cargo install cotl --version 0.1.0-alpha.79
+cargo install cotl --version 0.1.0-alpha.86
 ```
 
 ```cotl

@@ -7,6 +7,12 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.86
+
+28 December 2026.
+
+This version is on [crates.io](https://crates.io/crates/cotl), where the one before it was 0.1.0-alpha.79. What changed since then is in the entries below. This one changes the version that the pages name, and nothing else.
+
 ## 0.1.0-alpha.85
 
 28 December 2026.
