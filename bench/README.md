@@ -22,16 +22,30 @@ Both are the same on an idle machine and on a busy one. That is why the check us
 
 ## The check
 
-`cotl run tasks.cotl bench` builds the release binaries, counts every measure and compares it with [baseline.json](baseline.json). It needs Valgrind and `getconf`. A figure more than 2% over its baseline fails the check. GitHub runs it for every pull request.
+`cotl run tasks.cotl bench` builds the binaries into `target/bench`, counts every measure and holds it against [baseline.json](baseline.json). It needs Valgrind and `getconf`. With the folder of another such build, as GitHub gives it for every pull request, it also holds each count against the version before.
 
-- **A figure that has to rise** is written into the baseline in the same pull request, which gives the reason. The maintainer decides whether the reason holds.
-- **A figure that falls** passes, and the job prints the new baseline. Write it into the file as well, or a later loss of the same size goes unnoticed.
-- **The compiler, the C library and Valgrind** change the figures too. The baseline names the versions with which it was counted, those of the job on GitHub, and the check fails where they differ. The job then prints the new baseline, ready to be committed.
+The file has a **floor** for each count: the least that it was in any version. Three things fail the check:
 
-On another machine, compare two builds instead. Each argument is a folder with the binaries `cotl` and `cotl-bench`:
+- **A count more than 2% over its floor.** However many versions a loss is spread over, 2% is all there is.
+- **A count that one change raises by more than 0.5%,** where the change does not say so. Two builds of one source differ by less than half of that, and by no more than 0.05% where their checkouts have paths of one length. The change says so in `said`: `{"version": "0.1.0-alpha.95", "count": "format instructions", "why": "…"}`. The floor stays where it was.
+- **The mean of the instructions, or of the heap, more than 0.5% over the floors.** That finds a loss that is small everywhere.
+
+The job prints its counts at the end. Three actions of [bench.cotl](bench.cotl) write them into the file, each from a file with such a line:
+
+- **`keep COUNTS`** takes each count that is under its floor. A change that makes something faster runs it, or a later loss of the same size goes unnoticed. It raises nothing.
+- **`raise COUNT --counts COUNTS --version VERSION --why …`** raises the floor of one count. The maintainer decides whether the reason holds, and `raised` keeps it.
+- **`move OLD --new NEW --why …`** is for another compiler, C library or Valgrind, or another way of counting, which change the counts too. The check fails where `by` names others than the job has. `OLD` and `NEW` are the counts of one source, with the tools that the floors were counted with and with the others. Each floor keeps its distance to what that source takes, and `moved` says from what to what.
+
+What does not belong to the source is held still:
+
+- **The keys of the hash tables** are fixed in this build (`--cfg fuzzing`). A program for people draws them anew at each start, and `cond` then takes 0.3% more or less from one run to the next.
+- **The functions of the C library** are the plain ones, whatever the processor has. Those for AVX2 take more instructions where a text lies near the end of a page, and each build lays its texts out anew.
+- **The folder, the names and the environment** are the same: the programs are copied into one folder under names of one length and started from there.
+
+On another machine, compare two builds instead. Build each with `RUSTFLAGS="--cfg fuzzing"`. Each argument is a folder with the binaries `cotl` and `cotl-bench`:
 
 ```sh
-cotl run bench/bench.cotl compare OLD/target/release target/release
+cotl run bench/bench.cotl compare OLD/target/bench/release target/bench/release
 ```
 
 ## Times

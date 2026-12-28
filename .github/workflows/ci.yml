@@ -54,8 +54,15 @@ jobs:
   bench:
     name: Hold the performance baseline
     runs-on: ubuntu-24.04
+    env:
+      # The keys of the hash tables are fixed: drawn anew for each start, they change the counts.
+      RUSTFLAGS: --cfg fuzzing
     steps:
+      # A pull request is checked out as it would be merged, and the version before its last commit
+      # lies two steps behind that.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
 
       - name: Install pinned Rust toolchain and Valgrind
         run: |
@@ -63,7 +70,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends valgrind
 
-      - name: Count instructions and heap, and compare them with bench/baseline.json
+      # Its folder has a name as long as that of this one, since a path may end up in a program.
+      - name: Build the version before this one
         run: |
-          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench
-          ./target/release/cotl run tasks.cotl bench
+          at=HEAD
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then at=HEAD^2; fi
+          git worktree add --detach ../prev "$at^"
+          cd ../prev
+          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+
+      - name: Count instructions and heap, and hold them against their floors and the version before
+        run: |
+          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+          ./target/bench/release/cotl run tasks.cotl bench "$PWD/../prev/target/bench/release"

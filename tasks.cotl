@@ -106,10 +106,14 @@ action verify() {
   _cotl ["run", "tools/verify.cotl"]
 }
 
-# Counts what the language takes and holds it against bench/baseline.json (needs Valgrind).
-action bench() {
-  _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench"]
-  _cotl ["run", "bench/bench.cotl", "check", path.join([script.dir, "target", "release"])]
+# Counts what the language takes and holds it against bench/baseline.json (needs Valgrind), and against
+# the version before where `before` names the folder of its build. The keys of the hash tables are
+# fixed, as in the build of a fuzzer: drawn anew for each start, they change the counts.
+action bench(before = "") {
+  _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench", "--target-dir", "target/bench"]
+    set_env={RUSTFLAGS: "--cfg fuzzing"}
+  let built = path.join([script.dir, "target", "bench", "release"])
+  proc.run [path.join(built, "cotl"), "run", "bench/bench.cotl", "check", built, before] folder=script.dir
 }
 
 # Installs the `cotl` CLI binary into ~/.cargo/bin.

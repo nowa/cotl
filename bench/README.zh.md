@@ -22,16 +22,30 @@
 
 ## 检查
 
-`cotl run tasks.cotl bench` 构建 release 二进制文件，统计所有测量项，并与 [baseline.json](baseline.json) 比较。运行它需要 Valgrind 和 `getconf`。任何数值超出基线 2% 以上，检查即失败。GitHub 对每个 pull request 都运行这项检查。
+`cotl run tasks.cotl bench` 把二进制文件构建到 `target/bench`，统计每一项，并与 [baseline.json](baseline.json) 比较。需要 Valgrind 和 `getconf`。如果再给出另一个这样的构建所在的目录，还会与上一个版本逐项比较；GitHub 对每个 pull request 都这样做。
 
-- **数值必须上升时**，在同一个 pull request 中更新基线并写明原因，由维护者判断理由是否成立。
-- **数值下降时**检查通过，并输出新基线。此时也应更新基线文件，否则以后同等幅度的退化不会被发现。
-- **编译器、C 库和 Valgrind** 的版本也会影响数值。基线记录了统计时的版本，即 GitHub 检查环境中的版本；版本不一致时检查失败，并输出可直接提交的新基线。
+文件为每个计数记录一个**历史最好值**，也就是它在所有版本中的最小值。出现以下任何一种情况，检查就会失败：
 
-在其他机器上，请改为比较两个构建。每个参数是一个目录，其中包含 `cotl` 和 `cotl-bench` 两个二进制文件：
+- **某个计数比历史最好值多 2% 以上。** 无论变慢分散在多少个版本里，总共只有这 2% 的余量。
+- **一次改动让某个计数增加 0.5% 以上，而没有说明原因。** 同一份代码两次构建的差别不到这个数的一半；检出目录的路径等长时，不超过 0.05%。原因写在 `said` 中：`{"version": "0.1.0-alpha.95", "count": "format instructions", "why": "…"}`。历史最好值不变。
+- **全部指令数的平均值，或全部堆内存的平均值，比历史最好值多 0.5% 以上。** 这能发现每一项都只慢一点的情况。
+
+任务最后会输出本次的计数。[bench.cotl](bench.cotl) 有三个动作可以把它们写入文件，输入都是存有这一行的文件：
+
+- **`keep COUNTS`** 只写入比历史最好值更小的计数。让某一项变快的改动应当执行它，否则以后同样幅度的变慢不会被发现。它不会调高任何值。
+- **`raise COUNT --counts COUNTS --version VERSION --why …`** 调高一个计数的历史最好值。理由是否成立由维护者决定，并保留在 `raised` 中。
+- **`move OLD --new NEW --why …`** 用于更换编译器、C 库、Valgrind 或计数方式，它们也会改变计数。`by` 与任务实际使用的工具不同时，检查会失败。`OLD` 和 `NEW` 是同一份源码分别用旧工具和新工具得到的计数。每个历史最好值与这份源码的差距保持不变，`moved` 记录从哪一套工具换到哪一套。
+
+与源码无关的因素都保持不变：
+
+- **哈希表的密钥**在这种构建中是固定的（`--cfg fuzzing`）。供人使用的程序每次启动都重新生成密钥，`cond` 的计数会因此在两次运行之间相差 0.3%。
+- **C 库的函数**一律使用基础版，与处理器型号无关。AVX2 版在文本靠近内存页末尾时要多执行一些指令，而每次构建都会重新安排文本的位置。
+- **目录、名称和环境变量**都相同：程序会先复制到同一个目录中，使用等长的名称，再从那里启动。
+
+在其他机器上，请改为比较两个构建。两个构建都要设置 `RUSTFLAGS="--cfg fuzzing"`。每个参数是一个目录，其中包含 `cotl` 和 `cotl-bench` 两个二进制文件：
 
 ```sh
-cotl run bench/bench.cotl compare OLD/target/release target/release
+cotl run bench/bench.cotl compare OLD/target/bench/release target/bench/release
 ```
 
 ## 耗时
