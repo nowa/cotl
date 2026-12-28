@@ -228,6 +228,9 @@ action script.fail [message] [status=]
   After a `for` that ended early nothing takes its lines any more, and the program waits at
   its write once the system holds no more for it: stop it then, or give a program that is to
   write on a file, with `to=`.
+- `proc.wait` takes no line away, in the middle of a `for` or before it: what the program writes
+  meanwhile is kept, up to the most that a text may hold. The `for` that goes on past that fails
+  with `limit`.
 - `for line in proc.lines(p, idle=1s) { }` is given `none` each time that it has waited so long
   and no whole line has come, so its steps can look at the time, or `break`. A line of which a
   part has come is given once it is whole.
@@ -248,8 +251,9 @@ action script.fail [message] [status=]
   input, and `from` a file for it, of any size and of any bytes. `pipe` is a list of commands
   that follow, each reading what the one before it wrote.
 - `ok` is a list of statuses that are no failure, `[0]` without it. `within` is a duration,
-  the longest that the step waits. A `proc.wait` that takes longer fails with `late`, and the
-  program runs on: `proc.wait p within=0s` asks whether it still runs.
+  the longest that the step waits. A `proc.run` or a `proc.read` that takes longer ends its
+  programs, with all that they started, and fails with `late`. A `proc.wait` that takes longer
+  fails with `late`, and the program runs on: `proc.wait p within=0s` asks whether it still runs.
 - `output` is `"show"`, `"drop"` or `"keep"`; `errors` is `"show"`, `"drop"`, `"keep"` or `"output"`, which puts
   the standard error with the standard output. With `pipe`, that is where the output of the
   step goes, after its last program, and the errors of no program go into the pipe.

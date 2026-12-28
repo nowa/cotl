@@ -18,6 +18,9 @@ pub(crate) struct Lines {
     looked: usize,
     /// Whether the source has ended: nothing more is read.
     ended: bool,
+    /// Whether lines after those that are held were let go: whoever goes on to them is
+    /// told so.
+    lost: bool,
     /// Whether the rest of a line that was too long is still to be passed over.
     passing: bool,
     /// The most bytes of a line: the limit of a text.
@@ -36,6 +39,7 @@ impl Lines {
             from: 0,
             looked: 0,
             ended: false,
+            lost: false,
             passing: false,
             limit,
             head: Vec::new(),
@@ -58,6 +62,23 @@ impl Lines {
         self.bytes.extend_from_slice(bytes);
     }
 
+    /// What was read before anybody asked for it is kept up to the most that a text may
+    /// hold. Where more came, this keeps the whole lines of that much and lets go of the
+    /// rest, and of all that comes: then it gives no.
+    pub(crate) fn keep(&mut self) -> bool {
+        let most = usize::try_from(self.limit).unwrap_or(usize::MAX);
+        if self.bytes.len() - self.from <= most {
+            return true;
+        }
+        let kept = &self.bytes[self.from..self.from + most];
+        let end = kept.iter().rposition(|byte| *byte == b'\n');
+        self.bytes.truncate(self.from + end.map_or(0, |at| at + 1));
+        self.looked = self.from;
+        self.ended = true;
+        self.lost = true;
+        false
+    }
+
     /// The source has ended.
     pub(crate) fn end(&mut self) {
         self.ended = true;
@@ -75,6 +96,7 @@ impl Lines {
         self.looked = 0;
         self.passing = false;
         self.ended = true;
+        self.lost = false;
     }
 
     /// What was read and not given, as bytes: after this nothing is held.
@@ -112,6 +134,9 @@ impl Lines {
                     return None;
                 }
                 if self.from == self.bytes.len() {
+                    if self.lost {
+                        return Some(Reply::Failed(self.were_let_go(what)));
+                    }
                     return Some(Reply::Ended);
                 }
                 let from = std::mem::replace(&mut self.from, self.bytes.len());
@@ -158,6 +183,16 @@ impl Lines {
             FailureCode::BadInput,
             format!("a line of {what} is not UTF-8"),
         ))
+    }
+
+    fn were_let_go(&self, what: &str) -> Box<Failure> {
+        Failure::new(
+            FailureCode::Limit,
+            format!(
+                "{what} while no `for` took its lines is more than a text may hold here, {} bytes, and the lines after those were let go",
+                self.limit
+            ),
+        )
     }
 
     fn too_long(&self, what: &str) -> Box<Failure> {

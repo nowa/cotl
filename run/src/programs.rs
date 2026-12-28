@@ -17,11 +17,15 @@ use std::time::{Duration, Instant};
 
 use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
 
+use crate::kin::Kin;
 use crate::step_files::{Opened, StepFiles};
 use crate::sys::{self, End, Sent};
 
 /// How long a program has after TERM before KILL is sent to it.
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
+
+/// How long the host waits before it looks again whether what a program started has ended.
+pub(crate) const LOOK: Duration = Duration::from_millis(20);
 
 /// The `exit_status` of the failure for a program that is not there, which a script
 /// that does not handle the failure ends with: what a shell ends with there.
@@ -270,6 +274,8 @@ pub(crate) struct Job {
     /// Why the programs are being ended before their end, once they are: with TERM
     /// first, and with KILL at the time that stands here.
     ending: Option<(Box<Failure>, Instant)>,
+    /// What the programs started, once they are being ended: it ends with them.
+    kin: Kin,
 }
 
 /// The output or the errors of a step, taken as a text.
@@ -704,6 +710,7 @@ impl Job {
             raw: asked.raw,
             late_at: asked.late_at,
             ending: None,
+            kin: Kin::default(),
         })
     }
 
@@ -763,28 +770,38 @@ impl Job {
         if self.ending.is_some() {
             return;
         }
-        for program in &self.programs {
-            if program.runs() {
-                let _ = sys::signal(program.child.id(), sys::TERM, false);
-            }
-        }
+        self.signal(sys::TERM);
         self.ending = Some((failure, Instant::now() + GRACE));
     }
 
-    /// Sends a signal to each program that still runs: the one that the host itself
-    /// was sent, where the system has not sent it to them already.
-    pub(crate) fn signal(&self, signal: i32) {
-        for program in &self.programs {
-            if program.runs() {
-                let _ = sys::signal(program.child.id(), signal, false);
-            }
-        }
+    /// The programs that still run, by their numbers.
+    fn running(&self) -> Vec<u32> {
+        let running = self.programs.iter().filter(|program| program.runs());
+        running.map(|program| program.child.id()).collect()
+    }
+
+    /// Sends a signal to each program that still runs, and to all that they started: the
+    /// one that ends them, or the one that the host itself was sent, where the system has
+    /// not sent it to them already.
+    pub(crate) fn signal(&mut self, signal: i32) {
+        self.kin.end(&self.running(), signal);
+    }
+
+    /// The system has sent a signal to the group of this host, as at a ctrl+c, which the
+    /// programs of a step are in. What they started and has left that group is sent it
+    /// here, and all that they started is remembered.
+    pub(crate) fn signal_was_sent(&mut self, signal: i32) {
+        self.kin.find(&self.running());
+        self.kin.signal(signal, Some(sys::own_group()));
     }
 
     /// The next time at which the step must be looked at, where there is one.
     pub(crate) fn due(&self) -> Option<Instant> {
         match (&self.ending, self.late_at) {
-            (Some((_, kill_at)), _) => Some(*kill_at),
+            // The end of a program wakes the host by itself, and that of what it started
+            // does not.
+            (Some((_, kill_at)), _) if self.programs.iter().any(Program::runs) => Some(*kill_at),
+            (Some(_), _) => Some(Instant::now() + LOOK),
             (None, late_at) => late_at,
         }
     }
@@ -801,10 +818,15 @@ impl Job {
             // The programs had their time after TERM. One that the system does
             // not let the host signal is waited for no longer.
             Some((_, kill_at)) if now >= *kill_at => {
+                self.kin.end(&self.running(), sys::KILL);
                 for program in &mut self.programs {
                     if program.runs() {
                         program.kill();
                     }
+                }
+                if now >= *kill_at + GRACE {
+                    // The system does not end what it was told to.
+                    self.kin = Kin::default();
                 }
             }
             Some(_) => {}
@@ -814,7 +836,8 @@ impl Job {
             }
             None => {}
         }
-        let running = self.programs.iter().any(Program::runs);
+        let running =
+            self.programs.iter().any(Program::runs) || self.ending.is_some() && self.kin.lives();
         // What is taken is taken to its end, unless the programs were ended: something
         // that they started may hold the pipe open for as long as it likes.
         let open = |which| self.reads(which).is_some();
@@ -901,13 +924,19 @@ impl Job {
         }
     }
 
-    /// Whether every program of the step has ended.
+    /// Whether every program of the step has ended, and all that was found under them.
     pub(crate) fn has_ended(&mut self) -> bool {
         for program in &mut self.programs {
             if program.ended.is_none() {
                 program.ended = program.child.try_wait().ok().flatten().map(end_of);
             }
         }
+        !self.programs.iter().any(Program::runs) && !self.kin.lives()
+    }
+
+    /// Whether only what its programs started is still waited for: nothing tells the host
+    /// of its end, so it is looked for.
+    pub(crate) fn is_looked_for(&self) -> bool {
         !self.programs.iter().any(Program::runs)
     }
 
@@ -915,6 +944,7 @@ impl Job {
     /// the step may be left. One that the system does not let the host signal is
     /// left, and noted.
     pub(crate) fn kill(&mut self) {
+        self.kin.end(&self.running(), sys::KILL);
         for program in &mut self.programs {
             if program.runs() {
                 program.kill();
@@ -922,6 +952,12 @@ impl Job {
                     program.ended = program.child.wait().ok().map(end_of);
                 }
             }
+        }
+        // The system ends them at once, but for one that is in the middle of a call which
+        // it cannot leave.
+        let until = Instant::now() + LOOK * 10;
+        while self.kin.lives() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 }

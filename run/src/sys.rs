@@ -995,6 +995,138 @@ pub(crate) fn group_lives(pid: u32) -> bool {
         && signal(std::process::id(), 0, false) == Sent::Taken
 }
 
+/// A process that runs, as the system tells of it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Process {
+    pub(crate) pid: u32,
+    pub(crate) parent: u32,
+    pub(crate) group: u32,
+    /// Whether a signal has stopped it, so that it does nothing until it goes on. One
+    /// that waits where no signal reaches it is not: it may be starting another one.
+    pub(crate) stopped: bool,
+    /// When it began, in a measure of the system's own: the system gives a number again,
+    /// and with this the number names one process.
+    began: u64,
+}
+
+/// All but these may change, and it is the same process still.
+impl PartialEq for Process {
+    fn eq(&self, other: &Self) -> bool {
+        (self.pid, self.began) == (other.pid, other.began)
+    }
+}
+
+impl Process {
+    /// Whether it runs still.
+    pub(crate) fn runs(&self) -> bool {
+        process(self.pid).as_ref() == Some(self)
+    }
+}
+
+/// The processes that run and that the system tells this one of.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn processes() -> Vec<Process> {
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    all.filter_map(|entry| process(entry.ok()?.file_name().to_str()?.parse().ok()?))
+        .collect()
+}
+
+/// The process with this number, where one has it and runs: not one that has ended and
+/// is still to be awaited.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn process(pid: u32) -> Option<Process> {
+    let told = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    // The name of the program stands in parentheses and may hold any byte. What comes
+    // after the last one are a letter and numbers.
+    let after = told.iter().rposition(|byte| *byte == b')')? + 1;
+    let mut fields = std::str::from_utf8(&told[after..])
+        .ok()?
+        .split_ascii_whitespace();
+    let state = fields.next()?;
+    if matches!(state, "Z" | "X") {
+        return None;
+    }
+    let parent = fields.next()?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    // The 22nd field of all, of which the 6th is the next here.
+    let began = fields.nth(16)?.parse().ok()?;
+    Some(Process {
+        pid,
+        parent,
+        group,
+        stopped: matches!(state, "T" | "t"),
+        began,
+    })
+}
+
+/// The processes that run and that the system tells this one of.
+#[cfg(target_vendor = "apple")]
+pub(crate) fn processes() -> Vec<Process> {
+    // SAFETY: without room the call writes nothing and says how many there are.
+    let there = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    // Some may begin meanwhile.
+    let mut pids: Vec<libc::pid_t> = vec![0; usize::try_from(there).unwrap_or(0) + 64];
+    let room = libc::c_int::try_from(std::mem::size_of_val(&pids[..])).unwrap_or(0);
+    // SAFETY: the call writes numbers into the room that it is told of, and no more.
+    let written = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), room) };
+    pids.truncate(usize::try_from(written).unwrap_or(0));
+    pids.iter()
+        .filter_map(|pid| process(u32::try_from(*pid).ok()?))
+        .collect()
+}
+
+/// The process with this number, where one has it and runs: not one that has ended and
+/// is still to be awaited.
+#[cfg(target_vendor = "apple")]
+pub(crate) fn process(pid: u32) -> Option<Process> {
+    // SAFETY: the facts of a process are plain numbers and bytes, for which zeroes are a
+    // value.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = libc::c_int::try_from(std::mem::size_of_val(&info)).ok()?;
+    // SAFETY: the call writes the facts into the room that it is given, of the size that
+    // it is told.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            libc::pid_t::try_from(pid).ok()?,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    if written != size || info.pbi_status == libc::SZOMB {
+        return None;
+    }
+    Some(Process {
+        pid,
+        parent: info.pbi_ppid,
+        group: info.pbi_pgid,
+        stopped: info.pbi_status == libc::SSTOP,
+        began: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
+    })
+}
+
+/// The processes that run: a system that this host does not know how to ask tells of none.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+pub(crate) fn processes() -> Vec<Process> {
+    Vec::new()
+}
+
+/// The process with this number, as far as [`processes`] tells of any.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+pub(crate) fn process(_: u32) -> Option<Process> {
+    None
+}
+
+/// The group of this process.
+pub(crate) fn own_group() -> u32 {
+    // SAFETY: the call takes nothing and gives a number.
+    let group = unsafe { libc::getpgrp() };
+    u32::try_from(group).unwrap_or(0)
+}
+
 /// The signals that have a name here, each with its number.
 const NAMES: [(&str, i32); 16] = [
     ("HUP", libc::SIGHUP),
@@ -1038,6 +1170,10 @@ pub(crate) const PIPE: i32 = libc::SIGPIPE;
 pub(crate) const TERM: i32 = libc::SIGTERM;
 /// The number of the signal KILL.
 pub(crate) const KILL: i32 = libc::SIGKILL;
+/// What stops a process where it is, whatever it does about signals.
+pub(crate) const STOP: i32 = libc::SIGSTOP;
+/// What lets it go on.
+pub(crate) const CONT: i32 = libc::SIGCONT;
 
 #[cfg(test)]
 mod tests {

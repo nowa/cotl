@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 mod common;
 
-use common::{Starts, nothing_reads, own_time, running};
+use common::{Starts, command, nothing_reads, own_time, running};
 
 const RFC_0018: &str =
     include_str!("../../docs/en/rfcs/0018-cotl-run-a-host-for-everyday-scripts.md");
@@ -3062,8 +3062,8 @@ fn the_lines_of_a_started_program_are_taken_as_they_come() {
     assert_eq!(ended.status.code(), Some(1));
 
     // A second `for` goes on where the first left; a line comes when it is written
-    // and not when the program ends; after `proc.wait` or `proc.stop` there is none;
-    // and a program that the run does not read has no lines.
+    // and not when the program ends; after `proc.wait` they are there still, and after
+    // `proc.stop` there is none; and a program that the run does not read has no lines.
     let long = own_time(11);
     let script = scratch.file(
         "lines.cotl",
@@ -3076,7 +3076,7 @@ fn the_lines_of_a_started_program_are_taken_as_they_come() {
 
   proc.start ["sh", "-c", "echo d; echo e"] output="read" as q
   proc.wait q
-  for line in proc.lines(q) { out.print "never" }
+  for line in proc.lines(q) { out.print f"after {line}" }
 
   proc.start ["sh", "-c", "printf 'f\\r\\n\\ng'"] pipe=[["cat"]] output="read" as r
   for line in proc.lines(r) { out.print f"[{line}]" }
@@ -3098,7 +3098,7 @@ action _lines(program: record) {
     let ended = run(&script, &[]);
     assert_eq!(
         out(&ended),
-        "a\nthen b\nthen c\n[f]\n[]\n[g]\nnot_there\nnot_there\nok\n",
+        "a\nthen b\nthen c\nafter d\nafter e\n[f]\n[]\n[g]\nnot_there\nnot_there\nok\n",
         "{}",
         err(&ended)
     );
@@ -3108,6 +3108,236 @@ action _lines(program: record) {
         err(&ended)
     );
     assert_eq!(ended.status.code(), Some(1));
+    assert_eq!(running(&format!("sleep {long}")), "");
+}
+
+/// A `proc.wait` in the middle of a `for` over the lines of the program takes none of them
+/// away, whether it asks if the program still runs or waits for its end.
+#[test]
+fn a_wait_leaves_the_lines_to_the_for() {
+    let scratch = Scratch::new("wait-lines");
+    let script = scratch.script(
+        r#"proc.start ["sh", "-c", "for i in 1 2 3 4; do echo $i; sleep 0.1; done"] output="read" as p
+  for line in proc.lines(p) {
+    proc.wait p within=0s else { out.print f"{line} {failed.code}" }
+  }
+  proc.start ["seq", "1", "300000"] output="read" as q
+  let n = 0
+  for line in proc.lines(q) {
+    set n += 1
+    if n == 1 { proc.wait q }
+  }
+  out.print n"#,
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(
+        out(&ended),
+        "1 late\n2 late\n3 late\n4 late\n300000\n",
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(ended.status.code(), Some(0));
+
+    // The host reads nothing ahead of a loop that is in the middle of the lines, however
+    // long its steps take: a program without an end waits for it, and nothing is let go.
+    let word = format!("y{}", own_time(30));
+    let script = scratch.script(
+        &r#"proc.start ["yes", "WORD"] output="read" as y
+  let n = 0
+  for line in proc.lines(y) take 1000 {
+    set n += 1
+    if n == 1 {
+      proc.wait y within=0s else pass
+      wait 500ms
+    }
+  }
+  out.print n"#
+            .replace("WORD", &format!("{word}{}", "x".repeat(100_000))),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(out(&ended), "1000\n", "{}", err(&ended));
+    assert_eq!(running(&format!("yes {word}")), "");
+}
+
+/// While a step waits, what a program writes is kept up to the most that a text may hold.
+/// Only a `for` that goes on to what was let go fails.
+#[test]
+fn a_wait_keeps_no_more_lines_than_a_text_may_hold() {
+    // 70 lines of a million bytes, of which 67 are kept.
+    let much = r#"proc.start ["sh", "-c", "l=$(head -c 999999 /dev/zero | tr '\\0' x); i=0; while [ $i -lt 70 ]; do echo $l; i=$((i+1)); done"] output="read" as p
+  let n = 0
+"#;
+    let scratch = Scratch::new("wait-much");
+    let run_of = |steps: &str| run(&scratch.script(&format!("{much}  {steps}")), &[]);
+    let told = "limit: what the program wrote while no `for` took its lines is more than a text may hold here, 67108864 bytes, and the lines after those were let go\n";
+
+    // One that is in the middle of the lines, and one that begins after the wait.
+    for steps in [
+        "for line in proc.lines(p) {\n    set n += 1\n    if n == 1 { proc.wait p }\n    out.print n\n  }",
+        "proc.wait p\n  for line in proc.lines(p) {\n    set n += 1\n    out.print n\n  }",
+    ] {
+        let ended = run_of(steps);
+        assert!(err(&ended).ends_with(told), "{steps}: {}", err(&ended));
+        // The first line of the first form was taken before the wait.
+        let last = out(&ended).lines().last().unwrap_or("").to_owned();
+        assert!(last == "67" || last == "68", "{steps}: {last}");
+        assert_eq!(ended.status.code(), Some(1), "{steps}");
+    }
+
+    // A script that goes on to none of them ends as it would.
+    for steps in [
+        "for line in proc.lines(p) {\n    proc.wait p\n    break\n  }\n  out.print \"done\"",
+        "for line in proc.lines(p) take 1 { }\n  proc.wait p\n  out.print \"done\"",
+        "proc.wait p\n  for line in proc.lines(p) take 60 { }\n  out.print \"done\"",
+    ] {
+        let ended = run_of(steps);
+        assert_eq!(out(&ended), "done\n", "{steps}: {}", err(&ended));
+        assert_eq!(ended.status.code(), Some(0), "{steps}");
+    }
+}
+
+/// A step that is ended ends all that its programs started: what lost its parent on the
+/// way, what does not mind TERM, and what left the group.
+#[test]
+fn a_step_that_is_ended_ends_what_its_programs_started() {
+    let scratch = Scratch::new("kin");
+    let long = own_time(31);
+    let forms = [
+        format!("sleep {long} & wait"),
+        format!("sh -c 'sleep {long} & wait' & wait"),
+        format!("setsid sleep {long} & wait"),
+        format!("sleep {long} & sleep {long} | sleep {long}"),
+    ];
+    for form in &forms {
+        for how in ["proc.run", "proc.read"] {
+            let script = scratch.script(&format!(
+                "{how} [\"sh\", \"-c\", \"{form}\"] within=200ms else {{ out.print failed.code }}"
+            ));
+            let began = Instant::now();
+            let ended = run(&script, &[]);
+            assert_eq!(out(&ended), "late\n", "{form}: {}", err(&ended));
+            assert_eq!(running(&format!("sleep {long}")), "", "{how}: {form}");
+            // The end of what it started is looked for, and not waited for up to KILL.
+            assert!(began.elapsed() < Duration::from_secs(4), "{how}: {form}");
+        }
+    }
+
+    // One that starts a program after the other is in the middle of that, below the
+    // program of the step and further down. It is stopped before it is looked under. The
+    // C library puts TERM off while it starts a process, so one more may begin as it ends,
+    // which has no parent then: one at the most, where a dozen begin during a look.
+    let starts = format!("for i in $(seq 3000); do sleep {long} & done; wait");
+    for line in [starts.clone(), format!("sh -c '{starts}' & wait")] {
+        let script = scratch.script(&format!(
+            "proc.run [\"sh\", \"-c\", \"{line}\"] output=\"drop\" errors=\"drop\" within=100ms else {{ out.print failed.code }}"
+        ));
+        for _ in 0..4 {
+            let ended = run(&script, &[]);
+            assert_eq!(out(&ended), "late\n", "{line}: {}", err(&ended));
+            let left = running(&format!("sleep {long}"));
+            for process in left.lines().filter_map(|line| line.split(' ').next()) {
+                let _ = Command::new("kill").args(["-KILL", process]).status();
+            }
+            assert!(left.lines().count() <= 1, "{line}: {left}");
+        }
+    }
+
+    // What does not mind TERM is sent KILL after its while, though its parent has ended.
+    let deaf = format!("sh -c 'trap \\\"\\\" TERM; while :; do sleep 0.1; done; : {long}' & wait");
+    let script = scratch.script(&format!(
+        "proc.run [\"sh\", \"-c\", \"{deaf}\"] within=200ms else {{ out.print failed.code }}"
+    ));
+    let began = Instant::now();
+    let ended = run(&script, &[]);
+    assert_eq!(out(&ended), "late\n", "{}", err(&ended));
+    assert!(began.elapsed() > Duration::from_secs(5));
+    assert_eq!(running(&format!(": {long}")), "");
+}
+
+/// So does a run that a signal ends: one that a process sent to the host alone, and a
+/// second one that ends all at once.
+#[test]
+fn a_signal_that_ends_a_run_ends_what_its_step_started() {
+    let scratch = Scratch::new("kin-signal");
+    let long = own_time(32);
+    let there = scratch.0.join("there");
+    let line = format!("setsid sleep {long} & : > {}; wait", there.display());
+    let script = scratch.script(&format!("proc.run [\"sh\", \"-c\", \"{line}\"]"));
+    let (ended, took) = ended_once_there(&script, &there, &[]);
+    assert_eq!(ended.status.code(), Some(143));
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(running(&format!("sleep {long}")), "");
+
+    std::fs::remove_file(&there).unwrap();
+    let deaf = format!(
+        "sh -c 'trap \\\"\\\" TERM; : > {}; while :; do sleep 0.1; done; : {long}' & wait",
+        there.display()
+    );
+    let script = scratch.script(&format!("proc.run [\"sh\", \"-c\", \"{deaf}\"]"));
+    let (ended, took) = ended_once_there(&script, &there, &[300]);
+    assert_eq!(ended.status.code(), Some(143));
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(running(&format!(": {long}")), "");
+
+    // What takes a while to end, when the program itself has ended already, is waited for,
+    // and no longer than it takes: nothing tells the host of its end.
+    std::fs::remove_file(&there).unwrap();
+    let late = scratch.file(
+        "late.sh",
+        &format!(
+            "trap 'sleep 0.5; exit' TERM\n: > {}\nwhile :; do sleep 0.05; done\n",
+            there.display()
+        ),
+    );
+    let script = scratch.script(&format!(
+        "proc.run [\"sh\", \"-c\", \"sh {late} {long} & wait\"]"
+    ));
+    let (ended, took) = ended_once_there(&script, &there, &[]);
+    assert_eq!(ended.status.code(), Some(143));
+    let between = Duration::from_millis(500)..Duration::from_secs(4);
+    assert!(between.contains(&took), "{took:?}");
+    assert_eq!(running(&format!("late.sh {long}")), "");
+}
+
+/// A ctrl+c goes to the group of the script without the host, which sends it on to what a
+/// program started and has left that group.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_ctrl_c_reaches_what_left_the_group() {
+    use std::io::Write;
+
+    let scratch = Scratch::new("kin-ctrl-c");
+    let long = own_time(33);
+    let there = scratch.0.join("there");
+    // The program takes a while to end by the signal, as `make` does.
+    let line = format!(
+        "trap 'sleep 0.3; exit 1' INT; setsid sleep {long} & : > {}; wait",
+        there.display()
+    );
+    let file = scratch.script(&format!("proc.run [\"sh\", \"-c\", \"{line}\"]"));
+    let mut terminal = command("script")
+        .args([
+            "-qec",
+            &format!("{} run {file}", env!("CARGO_BIN_EXE_cotl")),
+            "/dev/null",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .started();
+    let began = Instant::now();
+    while !there.exists() {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "it did not begin"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let mut keys = terminal.stdin.take().unwrap();
+    keys.write_all(b"\x03").unwrap();
+    let ended = terminal.ended();
+    assert_eq!(ended.status.code(), Some(130), "{}", out(&ended));
     assert_eq!(running(&format!("sleep {long}")), "");
 }
 
