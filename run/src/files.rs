@@ -31,6 +31,24 @@ pub(crate) fn failed(what: &str, error: &io::Error) -> Box<Failure> {
     io_failure(format!("{what}: {error}"))
 }
 
+/// The same of a step that was to make `to`. Where the folder is missing in which it was
+/// to lie, that folder is what is told of: `to` is not there yet in any case.
+fn unmade(to: &str, error: &io::Error) -> Box<Failure> {
+    let mut failure = failed(to, error);
+    if error.kind() == ErrorKind::NotFound
+        && let Some(above) = Path::new(to).parent()
+        // A link to nothing is there, and no folder can be made in its place.
+        && !above.as_os_str().is_empty()
+        && fs::symlink_metadata(above).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+    {
+        failure.message = format!(
+            "the folder {} is not there: `file.mkdir` makes it",
+            above.display()
+        );
+    }
+    failure
+}
+
 pub(crate) fn io_failure(message: String) -> Box<Failure> {
     Failure::new(FailureCode::Other("io".into()), message)
 }
@@ -440,7 +458,7 @@ pub(crate) fn write(path: &str, text: &str, append: bool, mode: Option<&str>) ->
             }
             file.write_all(text.as_bytes())
         })();
-        return written.map_err(|error| failed(path, &error));
+        return written.map_err(|error| unmade(path, &error));
     }
     if target.is_dir() {
         return Err(io_failure(format!("{path} is a folder, and no file")));
@@ -468,7 +486,7 @@ pub(crate) fn write(path: &str, text: &str, append: bool, mode: Option<&str>) ->
     })();
     written.map_err(|error| {
         let _ = fs::remove_file(&whole);
-        failed(path, &error)
+        unmade(path, &error)
     })
 }
 
@@ -571,7 +589,7 @@ fn copy_apart(from: &str, about: &fs::Metadata, to: &str) -> Fallible<()> {
     }
     match copy_tree(source, about, target, None) {
         Ok(()) => Ok(()),
-        Err(Stopped::Failed(error)) => Err(ended().unwrap_or_else(|| failed(to, &error))),
+        Err(Stopped::Failed(error)) => Err(ended().unwrap_or_else(|| unmade(to, &error))),
         // The paths do not say that one lies in the other: a part of the folder is
         // mounted elsewhere, and `to` lies there. What the copy made is taken away.
         Err(Stopped::AtItself) => Err(match fs::remove_dir_all(target) {
@@ -606,7 +624,7 @@ pub(crate) fn copy(from: &str, to: &str) -> Fallible<()> {
         }
         return fs::copy(from, to)
             .map(|_| ())
-            .map_err(|error| failed(to, &error));
+            .map_err(|error| unmade(to, &error));
     }
     copy_apart(from, &about, to)
 }
@@ -648,7 +666,7 @@ pub(crate) fn rename(from: &str, to: &str) -> Fallible<()> {
             copy_apart(from, &about, to)?;
             remove(from, true)
         }
-        Err(error) => Err(failed(to, &error)),
+        Err(error) => Err(unmade(to, &error)),
     }
 }
 

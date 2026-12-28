@@ -897,7 +897,9 @@ fn an_action_of_the_file_takes_what_its_head_says() {
     // A parameter without a type is a text.
     assert_eq!(
         step("greet 5"),
-        ["5:9 bad_arguments `name` of `greet` takes a text, and this is an int"]
+        [
+            "1:14 bad_arguments `name` is a text, since the head names no type for it, and is given an int on line 5"
+        ]
     );
     assert_eq!(
         step("greet \"x\" n=\"two\""),
@@ -915,21 +917,6 @@ fn an_action_of_the_file_takes_what_its_head_says() {
     assert_eq!(
         found("rules", "action a(n: int = \"one\") {\n  stop\n}\n"),
         ["1:19 bad_arguments `n` of `a` takes an int, and this is a text"]
-    );
-    // A parameter that names no type is a text, and the finding says how the head names one.
-    let finding = one(
-        "rules",
-        "action git(args) {\n  command.run [\"git\"] + args\n}\naction a() {\n  git [\"status\"]\n}\n",
-    );
-    assert_eq!(
-        finding.message,
-        "`args` of `git` takes a text, and this is a list"
-    );
-    assert_eq!(
-        finding.hint.as_deref(),
-        Some(
-            "a parameter of an action that names no type is a text: `args: list` in the head of `git` takes a list"
-        )
     );
     // `none` after `=` says "not given", whatever the type, and may be given as well.
     fine(
@@ -2061,17 +2048,75 @@ fn the_name_of_a_function_that_is_given_is_mended() {
 /// finding says how the head names it.
 #[test]
 fn a_parameter_that_names_no_type_is_told_of_its_value() {
-    let finding = one("rules", "action a(limit = 5m) {\n  stop\n}\n");
+    let source = "action a(limit = 5m) {\n  stop\n}\n";
+    let finding = one("rules", source);
     assert_eq!(
         finding.message,
-        "`limit` of `a` takes a text, and this is a duration"
+        "`limit` is a text, since the head names no type for it, and is given a duration on line 1"
     );
     assert_eq!(
-        finding.hint.as_deref(),
-        Some(
-            "a parameter of an action that names no type is a text: `limit: duration` in the head of `a` takes a duration"
-        )
+        finding.fixed(source).as_deref(),
+        Some("action a(limit: duration = 5m) {\n  stop\n}\n")
     );
+}
+
+/// One word is missing in the head, and each use of the action is wrong for it: that is
+/// told once, there, and its fix writes the word.
+#[test]
+fn what_an_action_without_a_type_is_given_everywhere_is_its_type() {
+    let head = "action git(args) {\n  command.run [\"git\"]\n}\n";
+    let uses = |values: &[&str]| {
+        let uses: String = values
+            .iter()
+            .map(|value| format!("  git {value}\n"))
+            .collect();
+        format!("{head}action a(x = \"y\") {{\n  let made = [x]\n{uses}}}\n")
+    };
+    let source = uses(&["[\"status\"]"]);
+    let finding = one("rules", &source);
+    assert_eq!((finding.start.line, finding.start.column), (1, 12));
+    assert_eq!(
+        finding.message,
+        "`args` is a text, since the head names no type for it, and is given a list on line 6"
+    );
+    let typed = finding.fixed(&source).expect("a fix");
+    assert_eq!(typed, source.replace("git(args)", "git(args: list)"));
+    fine("rules", &typed);
+    // What no reader of the text knows the kind of says nothing, here.
+    let source = uses(&["[1]", "made", "[]"]);
+    assert_eq!(
+        one("rules", &source).message,
+        "`args` is a text, since the head names no type for it, and is given a list 2 times, first on line 6"
+    );
+    // Where they differ, or one is a text, each is told by itself.
+    let own = |line: u32, takes: &str, kind: &str| {
+        format!(
+            "{line}:7 bad_arguments `args` of `git` takes a text, and this is {takes} | a parameter of an action that names no type is a text: `args: {kind}` in the head of `git` takes {takes}"
+        )
+    };
+    let hinted = |source: &str| -> Vec<String> {
+        let told = |found: &Finding| {
+            format!(
+                "{} {} {} | {}",
+                found.start,
+                found.code.as_str(),
+                found.message,
+                found.hint.as_deref().unwrap_or_default()
+            )
+        };
+        findings("rules", source).iter().map(told).collect()
+    };
+    assert_eq!(
+        hinted(&uses(&["[1]", "{b: 1}"])),
+        [own(6, "a list", "list"), own(7, "a record", "record")]
+    );
+    assert_eq!(hinted(&uses(&["\"b\"", "[1]"])), [own(7, "a list", "list")]);
+    // The value after `=` is one of them.
+    let source = uses(&["[1]"]).replace("args)", "args = \"b\")");
+    assert_eq!(hinted(&source), [own(6, "a list", "list")]);
+    let source = uses(&["[1]"]).replace("args)", "args = none)");
+    let finding = one("rules", &source);
+    fine("rules", &finding.fixed(&source).expect("a fix"));
 }
 
 /// An object that names no fields is any record where it is the type of a value, and

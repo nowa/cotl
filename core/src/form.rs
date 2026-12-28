@@ -404,6 +404,8 @@ pub(crate) struct Param {
     pub(crate) schema: Option<Schema>,
     /// Whether it is one of an action that names no type, and so is a text.
     pub(crate) untyped: bool,
+    /// Where its name stands in the text of its file.
+    pub(crate) at: Span,
 }
 
 /// An argument of an answer, which becomes a field of a record: what it must be is

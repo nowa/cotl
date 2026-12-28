@@ -30,6 +30,7 @@ use crate::pack::{Action, Fact, Kinds, Schema};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
 use crate::tree::{Operator, Quantity};
+use crate::untyped::Untyped;
 use crate::value::{Kind, Value};
 
 const NONE: KindSet = KindSet::one(Kind::None);
@@ -667,6 +668,7 @@ pub(crate) fn look<'h>(
         once: OnceCell::new(),
         unfit: HashMap::default(),
         told: HashSet::default(),
+        untyped: Untyped::default(),
         found: Kept::of(found),
     };
     look.file();
@@ -752,6 +754,8 @@ struct Look<'l, 'h, 'e> {
     /// Where something was told already: the condition of a rule with `held` or `every`
     /// is computed in several places, and stands in the text once.
     told: HashSet<(Span, String)>,
+    /// What is given for the parameters of the file's actions that name no type.
+    untyped: Untyped,
     found: Kept,
 }
 
@@ -779,7 +783,7 @@ impl<'h> Look<'_, 'h, '_> {
         for (name, params) in functions.chain(actions) {
             for param in params {
                 if let Some(default) = &param.default {
-                    self.param(default.value, param, name);
+                    self.param(default.value, param, name, true);
                 }
             }
         }
@@ -792,6 +796,9 @@ impl<'h> Look<'_, 'h, '_> {
             let what = Spot::Of(&asked.param, &of);
             self.typed(asked.at, asked.kinds, &what, None);
             self.elements_of(asked.at, asked.items, &what);
+        }
+        for told in std::mem::take(&mut self.untyped).told(self.source) {
+            self.found.keep(told);
         }
         self.left_out();
     }
@@ -1093,7 +1100,8 @@ impl<'h> Look<'_, 'h, '_> {
     }
 
     /// A value for a parameter of a head of the file `name`, or of one that it uses.
-    fn param(&mut self, at: At, param: &Param, name: &str) {
+    /// `here` says that it is one of the file.
+    fn param(&mut self, at: At, param: &Param, name: &str, here: bool) {
         let Some(schema) = &param.schema else { return };
         let word = param.name.as_str();
         // A parameter of an action that names no type is a text, and the head says so
@@ -1111,8 +1119,28 @@ impl<'h> Look<'_, 'h, '_> {
         });
         let of = Spot::Named(name);
         let what = Spot::Of(word, &of);
+        let before = self.found.len();
         self.typed(at, schema.kinds, &what, hint);
+        if here && param.untyped {
+            self.without_a_type(at, param.at, before);
+        }
         self.elements_of(at, items_of(schema), &what);
+    }
+
+    /// A value that is given for a parameter of the file without a type, for which what
+    /// was found after there were `before` is told. It waits for what the others give.
+    fn without_a_type(&mut self, at: At, name: Span, before: usize) {
+        let kinds = self.kinds(at).without(NONE);
+        let mut kinds = kinds.kinds();
+        let one = kinds.next().filter(|_| kinds.next().is_none());
+        if self.found.len() > before {
+            for found in self.found.take_after(before) {
+                self.untyped.refused(name, one, found);
+            }
+        } else if one.is_some() {
+            // One that may be of several kinds says nothing of the type.
+            self.untyped.given(name, one);
+        }
     }
 
     /// The elements of a list for a parameter that has a type for them.
@@ -1238,7 +1266,7 @@ impl<'h> Look<'_, 'h, '_> {
                 if let Some(function) = form.functions.get(*function as usize) {
                     for (param, at) in function.params.iter().zip(args) {
                         if let Some(at) = at {
-                            self.param(*at, param, &function.name);
+                            self.param(*at, param, &function.name, false);
                         }
                     }
                 }
@@ -1457,11 +1485,12 @@ impl<'h> Look<'_, 'h, '_> {
                 }
             }
             Callee::OfFile { form, action, args } => {
-                let form = self.forms.get(*form as usize).unwrap_or(self.form);
+                let used = self.forms.get(*form as usize);
+                let form = used.unwrap_or(self.form);
                 if let Some(action) = form.actions.get(*action as usize) {
                     for (param, at) in action.params.iter().zip(args) {
                         if let Some(at) = at {
-                            self.param(*at, param, &action.name);
+                            self.param(*at, param, &action.name, used.is_none());
                         }
                     }
                 }

@@ -722,10 +722,10 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// The packs of the events that the rule hears, each of them once.
+    /// The packs of the events that the rule of the answers hears, each of them once.
     fn givers(&self) -> Vec<Option<&'a str>> {
         let host = self.host;
-        let triggers = self.rule.iter().flat_map(|rule| &rule.triggers);
+        let triggers = self.answering.iter().flat_map(|rule| &rule.triggers);
         let mut packs: Vec<Option<&'a str>> = Vec::new();
         for pack in triggers.map(|trigger| host.pack_of_event(&trigger.name.text())) {
             if !packs.contains(&pack) {

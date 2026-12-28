@@ -178,7 +178,11 @@ pub(crate) fn lower<'a>(
             };
             if let Some((action, rule)) = of {
                 let given = put(&mut lower, "given", &example.value);
+                if let Some(rule) = super::rule_before(file, after) {
+                    lower.finder.answers_of(rule);
+                }
                 let gives = put(&mut lower, "gives", &example.gives);
+                lower.finder.no_answers();
                 lower.form.action_examples.push(crate::form::ActionExample {
                     span: item.span,
                     at: lines.position(item.span.start),
@@ -360,6 +364,7 @@ impl<'a> Lower<'a> {
                     default: param.default.as_ref().map(|value| self.row(value)),
                     schema: slot.schema.map(Cow::into_owned),
                     untyped: slot.untyped,
+                    at: param.name.span,
                 }
             })
             .collect()
@@ -429,21 +434,12 @@ impl<'a> Lower<'a> {
     fn rule(&mut self, rule: &'a tree::Rule, span: Span) {
         let host: &'a Host = self.finder.host;
         let number = self.form.rules.len();
-        let mut answers: Option<Vec<&'a Answer>> = None;
+        let mut answers = None;
         let mut triggers = Vec::with_capacity(rule.triggers.len());
         for trigger in &rule.triggers {
             let name = trigger.name.text();
             if let Mounted::Here(event) = host.event(&name) {
-                // A rule on several events gives the answers that all of them take.
-                answers = Some(match answers {
-                    None => event.answers.iter().collect(),
-                    Some(so_far) => {
-                        let also = |answer: &&Answer| {
-                            event.answers.iter().any(|other| other.name == answer.name)
-                        };
-                        so_far.into_iter().filter(also).collect()
-                    }
-                });
+                super::takes_too(&mut answers, event);
             }
             // What an event is asked for is a value that is written.
             let asked = trigger.asked.as_ref().and_then(|asked| {
@@ -490,7 +486,7 @@ impl<'a> Lower<'a> {
             }
         }
         self.finder.rule = Some(rule);
-        self.finder.answers = answers.unwrap_or_default();
+        self.finder.answers_are(rule, answers);
 
         // The condition: an action that gives its value.
         let when = rule.when.as_ref().map(|when| {
@@ -578,6 +574,7 @@ impl<'a> Lower<'a> {
         let then = self.of_rule(format!("_rule {number}"), &by, span, block);
         self.finder.rule = None;
         let answers = self.finder.answers.drain(..).cloned().collect();
+        self.finder.no_answers();
         self.form.rules.push(Rule {
             span,
             said,
@@ -649,6 +646,7 @@ impl<'a> Lower<'a> {
                     }),
                     schema: None,
                     untyped: false,
+                    at: span,
                 },
                 Param {
                     name: Text::new("event_name"),
@@ -662,6 +660,7 @@ impl<'a> Lower<'a> {
                         ..Schema::any()
                     }),
                     untyped: false,
+                    at: span,
                 },
             ],
             head: ActionHead {

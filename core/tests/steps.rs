@@ -2200,7 +2200,7 @@ action untyped(limit = 5m) { say limit }
             "7 bad_arguments `x` of `next` takes a number, and this is a duration",
             "9 bad_arguments `t` of `year` takes a time, and this is a text",
             "10 bad_arguments `d` of `twice` takes a duration, and this is an int",
-            "13 bad_arguments `limit` of `untyped` takes a text, and this is a duration",
+            "13 bad_arguments `limit` is a text, since the head names no type for it, and is given a duration on line 13",
         ]
     );
     // What a function of the language gives is known as well, once the rest holds.

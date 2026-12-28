@@ -456,14 +456,25 @@ fn a_parameter_without_a_type_says_how_it_gets_one() {
     let found = findings(source);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
+        found[0].message,
+        "`what` is a text, since the head names no type for it, and is given a record on line 4"
+    );
+    let typed = found[0].fixed(source).expect("a fix");
+    assert_eq!(typed, source.replace("what)", "what: record)"));
+    // Where another use gives a text, each is told by itself, and so is one whose head
+    // names the type, without a word on how to name it.
+    let both = source.replace("  _go rig\n", "  _go rig\n  _go text(1)\n");
+    let found = findings(&both);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
         found[0].hint.as_deref(),
         Some(
             "a parameter of an action that names no type is a text: `what: record` in the head of `_go` takes a record"
         )
     );
-    // One whose head names the type has no such hint.
     let source = source.replace("what)", "what: text)");
-    assert_eq!(findings(&source)[0].hint, None);
+    let found = findings(&source);
+    assert_eq!((found[0].start.line, found[0].hint.as_deref()), (4, None));
 }
 
 #[test]

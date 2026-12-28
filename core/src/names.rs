@@ -28,13 +28,14 @@ use crate::finding::{Code, Found, Kept};
 use crate::functions;
 use crate::head::ActionHead;
 use crate::host::{Host, Mounted, nearest, nearest_within};
-use crate::pack::{Answer, Fact, Schema};
+use crate::pack::{Answer, Event, Fact, Schema};
 use crate::span::Span;
 use crate::token::is_word;
 use crate::tree::{
     Action, Example, Field, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Name,
     Param, Rule, Then, Type, Value, ValueKind, Word,
 };
+use crate::untyped::Untyped;
 
 /// The work that one reading of a text spends on the nearest names to names that
 /// are nothing, among the names that the text gives: pairs of characters held
@@ -194,6 +195,9 @@ pub(crate) fn find<'a>(
         }
         finder.item(file, after, item);
     }
+    for told in std::mem::take(&mut finder.untyped).told(source) {
+        finder.found.keep(told);
+    }
     finder.unfit_heads(file);
     finder.stops(file);
     finder.cycles();
@@ -328,6 +332,8 @@ struct Finder<'a> {
     failed: bool,
     /// The answers that every event of the rule takes.
     answers: Vec<&'a Answer>,
+    /// The rule whose answers those are.
+    answering: Option<&'a Rule>,
     in_function: bool,
     /// Whether the value of a `keep` is being read: it names no fact and nothing of
     /// the file.
@@ -358,6 +364,8 @@ struct Finder<'a> {
     parts: Vec<Vec<usize>>,
     /// What the units use of the place and of used files, and the lists of the file.
     noted: only::Noted<'a>,
+    /// What is given for the parameters of the file's actions that name no type.
+    untyped: Untyped,
 }
 
 impl<'a> Finder<'a> {
@@ -383,6 +391,7 @@ impl<'a> Finder<'a> {
             rule: None,
             failed: false,
             answers: Vec::new(),
+            answering: None,
             in_function: false,
             in_keep: false,
             in_defer: false,
@@ -396,6 +405,7 @@ impl<'a> Finder<'a> {
             apart: Vec::new(),
             parts: Vec::new(),
             noted: only::Noted::default(),
+            untyped: Untyped::default(),
         }
     }
 
@@ -894,7 +904,7 @@ impl<'a> Finder<'a> {
                 None => found,
             });
         }
-        let mut answers: Option<Vec<&'a Answer>> = None;
+        let mut answers = None;
         for trigger in &rule.triggers {
             let name = trigger.name.text();
             let span = trigger.name.span();
@@ -903,16 +913,7 @@ impl<'a> Finder<'a> {
             }
             match host.event(&name) {
                 Mounted::Here(event) => {
-                    // A rule on several events gives the answers that all of them take.
-                    answers = Some(match answers {
-                        None => event.answers.iter().collect(),
-                        Some(so_far) => {
-                            let also = |answer: &&Answer| {
-                                event.answers.iter().any(|other| other.name == answer.name)
-                            };
-                            so_far.into_iter().filter(also).collect()
-                        }
-                    });
+                    takes_too(&mut answers, event);
                     match (&trigger.asked, &event.asked_for) {
                         (Some(asked), None) => {
                             let message = format!("the event `{name}` is asked for nothing");
@@ -961,7 +962,7 @@ impl<'a> Finder<'a> {
             }
         }
         self.rule = Some(rule);
-        self.answers = answers.unwrap_or_default();
+        self.answers_are(rule, answers);
         if let Some(when) = &rule.when {
             self.value(when);
         }
@@ -973,7 +974,29 @@ impl<'a> Finder<'a> {
             Then::Steps(block) => self.block(block),
         }
         self.rule = None;
+        self.no_answers();
+    }
+
+    /// The names of the answers of a rule are functions from here on.
+    fn answers_are(&mut self, rule: &'a Rule, answers: Option<Vec<&'a Answer>>) {
+        self.answers = answers.unwrap_or_default();
+        self.answering = Some(rule);
+    }
+
+    /// The same for an example of a rule, whose events are not looked up yet.
+    fn answers_of(&mut self, rule: &'a Rule) {
+        let mut answers = None;
+        for trigger in &rule.triggers {
+            if let Mounted::Here(event) = self.host.event(&trigger.name.text()) {
+                takes_too(&mut answers, event);
+            }
+        }
+        self.answers_are(rule, answers);
+    }
+
+    fn no_answers(&mut self) {
         self.answers.clear();
+        self.answering = None;
     }
 
     /// The events of the rule that is read, as the head of a sentence: "the event `x` does".
@@ -1038,6 +1061,10 @@ impl<'a> Finder<'a> {
                 _ => &[],
             };
             self.given(&example.value, params);
+            // What a rule gives is an answer, and stands here as the rule writes it.
+            if let Some(rule) = rule_before(file, after) {
+                self.answers_of(rule);
+            }
         } else {
             self.value(&example.value);
         }
@@ -1045,6 +1072,7 @@ impl<'a> Finder<'a> {
             self.given(given, &[]);
         }
         self.value(&example.gives);
+        self.no_answers();
     }
 
     /// What an example is given: a written record. The values in it are read, and its
@@ -1292,6 +1320,25 @@ pub(crate) fn stood_after(file: &File) -> Vec<Option<usize>> {
         after
     });
     after.collect()
+}
+
+/// Leaves of the answers of a rule those that one more of its events takes: a rule on
+/// several events gives the answers that all of them take.
+fn takes_too<'a>(answers: &mut Option<Vec<&'a Answer>>, event: &'a Event) {
+    match answers {
+        None => *answers = Some(event.answers.iter().collect()),
+        Some(so_far) => {
+            so_far.retain(|answer| event.answers.iter().any(|also| also.name == answer.name));
+        }
+    }
+}
+
+/// The rule that an example stands after, where it stands after one.
+fn rule_before(file: &File, after: Option<usize>) -> Option<&Rule> {
+    match &file.items[after?].kind {
+        ItemKind::Rule(rule) => Some(rule),
+        _ => None,
+    }
 }
 
 /// Whether an example is one of the rule or the action that it stands after: its

@@ -645,3 +645,72 @@ fn an_example_says_which_event_came() {
         ]
     );
 }
+
+/// What a rule gives stands in its example as the rule writes it, and is the record that
+/// it is there: the arguments are held to the answer, and so is what the rule gave.
+#[test]
+fn an_example_of_a_rule_writes_an_answer_as_the_rule_does() {
+    let rule = "on tool.use when event.tool == \"shell\" => deny(\"not here\")\n";
+    let bad = |example: &str| -> Vec<String> {
+        let source = format!("{rule}{example}\n");
+        let bad = loaded(&source, "").examples(&source, &host(""), &Ahead(0));
+        bad.into_iter().map(|finding| finding.message).collect()
+    };
+    let shell = "example {event: {tool: \"shell\"}} gives";
+    for gives in [
+        "deny(\"not here\")",
+        "{answer: \"deny\", text: \"not here\"}",
+    ] {
+        assert_eq!(bad(&format!("{shell} {gives}")), [""; 0], "{gives}");
+    }
+    // A second example after the first is one of the rule as well.
+    assert_eq!(
+        bad(&format!(
+            "{shell} deny(text=\"not here\")\n{shell} deny(\"not\" + \" here\")"
+        )),
+        [""; 0]
+    );
+    for gives in ["deny(\"nor there\")", "allow()"] {
+        let bad = bad(&format!("{shell} {gives}"));
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert!(bad[0].starts_with("the example gives "), "{bad:?}");
+    }
+    let found = |source: &str| -> Vec<String> {
+        let found = cotl_core::check(source, &host(""));
+        found
+            .iter()
+            .map(|one| format!("{} {}", one.code.as_str(), one.message))
+            .collect()
+    };
+    for (gives, says) in [
+        (
+            "deny(1)",
+            "bad_arguments `text` of the answer `deny` takes a text, and this is an int",
+        ),
+        ("deny()", "bad_arguments the answer `deny` needs `text`"),
+        (
+            "respond(200)",
+            "no_function `respond` is an answer, and stands in a rule on the event `http.get`",
+        ),
+        // The event is what the example gives, and no name in what follows.
+        ("event", "no_fact "),
+    ] {
+        let found = found(&format!("{rule}{shell} {gives}\n"));
+        assert_eq!(found.len(), 1, "{gives}: {found:?}");
+        assert!(found[0].starts_with(says), "{gives}: {found:?}");
+    }
+    // Elsewhere it is no function: in what is given, after an action, and in an example
+    // of a value.
+    for source in [
+        format!("{rule}example {{event: deny(\"x\")}} gives none\n"),
+        format!("{rule}example 1 gives deny(\"x\")\n"),
+        "action a() { return 1 }\nexample {} gives deny(\"x\")\n".to_owned(),
+    ] {
+        let found = found(&source);
+        assert_eq!(found.len(), 1, "{source}{found:?}");
+        assert!(
+            found[0].starts_with("no_function `deny` is an answer, and stands in a rule on"),
+            "{found:?}"
+        );
+    }
+}
