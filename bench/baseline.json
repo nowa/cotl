@@ -9,6 +9,10 @@
       "instructions": 1069665,
       "heap": 84802
     },
+    "start_lines": {
+      "instructions": 59875717,
+      "heap": 195673
+    },
     "cond": {
       "instructions": 1747.1,
       "heap": 1440998

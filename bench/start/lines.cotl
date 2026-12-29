@@ -1,0 +1,7 @@
+# Goes through a file line by line, with little to do for each.
+action main(from: text) {
+  let longest = 0
+  for line in file.lines(from) {
+    if len(line) > longest { set longest = len(line) }
+  }
+}

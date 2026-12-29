@@ -12,7 +12,8 @@ let repo_scripts = [
   "bench/bench.cotl",
   "bench/src/programs.cotl",
   "bench/start/empty.cotl",
-  "bench/start/ten.cotl"
+  "bench/start/ten.cotl",
+  "bench/start/lines.cotl"
 ]
 
 # Builds the optimized release `cotl` CLI binary.
