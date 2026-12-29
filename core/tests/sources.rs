@@ -550,6 +550,20 @@ fn elements_are_compared_by_the_field_of_a_field() {
     }
 }
 
+/// A seed decides which element stands where, and is no part of any of them.
+#[test]
+fn a_seed_decides_about_the_order() {
+    let steps = "let all = [{of: p, n: \"x\"}, {of: \"b\", n: \"y\"}]\n\
+                 let mixed = random.order(all, q)\n\
+                 act mixed[0].n id=1";
+    assert_eq!(said_last(steps), "act: value by the argument q");
+    let steps = "act random.numbers(2, len(p), q) id=1";
+    assert_eq!(
+        said_last(steps),
+        "act: value from the argument p, the argument q"
+    );
+}
+
 /// A maker whose choices are all made comes to its end.
 #[test]
 fn a_program_is_made_of_few_bytes() {

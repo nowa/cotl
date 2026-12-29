@@ -647,6 +647,8 @@ fn what_is_known_goes_on_through_names() {
         "for l in file.lines(cwd) { say text(l + 1) }",
         "for n in range(3) { say n }",
         "for t in sort(tags) { say text(t - 1) }",
+        "for t in random.order(tags, 1) { say text(t - 1) }",
+        "for n in random.numbers(3, 9, 1) { say upper(n) }",
         "for x in [1, 2] { say upper(x) }",
         "for x in [n * 2 for n in range(3)] { say upper(x) }",
         "for one in front.args { say one.n }",
@@ -752,6 +754,10 @@ fn a_list_for_words_has_texts_alone() {
         (
             "let xs = [\"a\", 5]; let ys = tags + reverse(xs); to sort(ys)",
             "4:52 bad_arguments an element of `args` of `to` takes a text, and one of this list is an int",
+        ),
+        (
+            "let xs = [\"a\", 5]; to random.order(xs, 1)",
+            "4:23 bad_arguments an element of `args` of `to` takes a text, and one of this list is an int",
         ),
         (
             "say join([[1], \"a\"], \",\")",

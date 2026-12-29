@@ -1019,7 +1019,10 @@ impl<'t, 'a> Walk<'t, 'a> {
             whole.from.add(&decided);
         }
         // What gives the elements that it is given keeps their parts apart.
-        let gives_elements = matches!(name, "sort" | "unique" | "slice" | "reverse");
+        let gives_elements = matches!(
+            name,
+            "sort" | "unique" | "slice" | "reverse" | "random.order"
+        );
         let first = values.first().filter(|_| gives_elements);
         let Some(first) = first.filter(|first| first.inner != Inner::Plain) else {
             return whole;
@@ -1029,13 +1032,16 @@ impl<'t, 'a> Walk<'t, 'a> {
             rest.take_in(value);
         }
         let mut kept = first.clone();
-        if matches!(name, "sort" | "unique") {
+        match name {
             // What is compared decides which element stands where, and of two that are
             // equal which is kept.
-            kept.by.add(&rest.all());
-            kept.by.add(&compared.unwrap_or_else(|| whole.all()));
-        } else {
-            kept.take_in(&rest);
+            "sort" | "unique" => {
+                kept.by.add(&rest.all());
+                kept.by.add(&compared.unwrap_or_else(|| whole.all()));
+            }
+            // So does the seed.
+            "random.order" => kept.by.add(&rest.all()),
+            _ => kept.take_in(&rest),
         }
         kept
     }

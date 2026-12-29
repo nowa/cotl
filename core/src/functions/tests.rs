@@ -4156,3 +4156,80 @@ fn roots_and_logarithms() {
     assert_eq!(gives("math.sqrt", &[r#""4""#]), "wrong_kind");
     assert_eq!(gives("math.log", &["4", r#""2""#]), "wrong_kind");
 }
+
+/// What the text of RFC 0017 says beside its table of values, which `rfcs.rs` goes through.
+#[test]
+fn a_seed_draws_the_same_every_time() {
+    let list = |text: &str| -> Vec<Value> {
+        let Value::List(list) = value(text) else {
+            panic!("{text} is no list");
+        };
+        list.iter().cloned().collect()
+    };
+    // The first two are the draws themselves, as SplitMix64 is published with them. The
+    // third is past the bound, and is its rest.
+    let bound = "9223372036854775807";
+    assert_eq!(
+        gives("random.numbers", &["3", bound, "1234567"]),
+        "[6457827717110365317, 3203168211198807973, 594119895343594616]"
+    );
+    // A shorter list is how a longer one begins, and each number is below its bound.
+    let long = list(&gives("random.numbers", &["200", "7", "3"]));
+    for count in [0, 1, 2, 199] {
+        let short = gives("random.numbers", &[&count.to_string(), "7", "3"]);
+        assert_eq!(written(&Value::list(long[..count].to_vec())), short);
+    }
+    for number in 0..7 {
+        assert!(long.iter().any(|one| one.equals(&Value::Int(number))));
+    }
+    assert!(long.iter().all(|one| matches!(one, Value::Int(0..7))));
+    // The same elements stand in another order, equal ones as often as before.
+    let given = "[3, 1, 2, 1, \"a\", null]";
+    let mixed = gives("random.order", &[given, "5"]);
+    assert_ne!(mixed, given);
+    for one in list(given) {
+        let often = |all: &[Value]| all.iter().filter(|other| other.equals(&one)).count();
+        assert_eq!(often(&list(&mixed)), often(&list(given)), "{mixed}");
+    }
+    // Each order of three comes about as often as any other.
+    let mut orders = crate::tables::HashMap::default();
+    for seed in 0..6000 {
+        let order = gives("random.order", &["[1, 2, 3]", &seed.to_string()]);
+        *orders.entry(order).or_insert(0) += 1;
+    }
+    assert_eq!(orders.len(), 6);
+    assert!(orders.values().all(|often| (850..1150).contains(often)));
+}
+
+/// What is wrong is told before anything is drawn, whatever the count is.
+#[test]
+fn a_draw_that_cannot_be_is_told() {
+    for (args, says) in [
+        (
+            ["-1", "0", "1"],
+            "`random.numbers`: a `count` is not below 0",
+        ),
+        (
+            ["0", "0", "1"],
+            "`random.numbers`: no number from 0 is below a `bound` of less than 1",
+        ),
+        (
+            ["9223372036854775807", "-3", "1"],
+            "`random.numbers`: no number from 0 is below a `bound` of less than 1",
+        ),
+    ] {
+        let args = args.map(value);
+        let failure = call("random.numbers", &args).expect_err(says);
+        assert_eq!(failure.message, says);
+        assert_eq!(failure.code, FailureCode::OutOfRange);
+    }
+    assert_eq!(
+        gives("random.numbers", &["9223372036854775807", "2", "1"]),
+        "limit"
+    );
+    for args in [["1.0", "2", "1"], ["1", "2.0", "1"], ["1", "2", "1.0"]] {
+        assert_eq!(gives("random.numbers", &args), "wrong_kind", "{args:?}");
+    }
+    assert_eq!(gives("random.order", &["\"abc\"", "1"]), "wrong_kind");
+    assert_eq!(gives("random.order", &["[1]", "\"1\""]), "wrong_kind");
+}

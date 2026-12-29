@@ -197,6 +197,8 @@ slice(x, from, to?)      # a part of a text or a list; a place past an end is th
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+random.numbers(count, bound, seed)  # ints from 0 up to bound; the same seed gives the same
+random.order(list, seed)            # slice(random.order(xs, seed), 0, 3) picks three
 keys(r)  values(r)  merge(r, with)     # in merge, a field of `with` wins
 entries(r)               # a list of {key, value}, to go through a record
 group(list, by)          # a list of {key, items}
