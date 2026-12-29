@@ -63,7 +63,7 @@ description: "宿主用来声明事实、动作、事件与挂载点的 JSON 格
 - **Schema 中会被读取的关键字**有 `type`、`properties`、`required`、`additionalProperties`、`items`、`enum`、`const`、`anyOf`、`oneOf`、`minimum`、`maximum`、`minItems`、`maxItems`、`format` 与 `description`；参数的 Schema 还会读取 `effect`，它不是 JSON Schema 的关键字。`anyOf` 与 `oneOf` 的各个分支只读取 `type`。
 - **取值范围。** `minimum` 与 `maximum` 规定数值的下限和上限，`minItems` 与 `maxItems` 规定列表元素个数的下限和上限，均包含边界值。校验的时机与类型相同：字面量越界，加载文件时报 `bad_arguments`；计算得出的值越界，调用时以 `bad_arguments` 失败。`int` 与 `num` 按数值精确比较，`duration` 按秒数比较。范围只约束对应类型的值：参数同时接受 `integer` 与 `string` 时，`minimum` 只约束数值。`minimum` 或 `maximum` 不是数值、`minItems` 或 `maxItems` 不是非负整数，或者下限大于上限时，能力包无法加载。
 - **不校验的关键字。** 其余关键字一律忽略，违反它们的值仍会交给宿主，由宿主自行校验。为避免作者误以为这些限制已经生效，`cotl check --pack FILE` 在不带 cotl 文件时会逐一列出它们及其在能力包中的位置：`exclusiveMinimum`、`multipleOf`、`minLength`、`pattern`、`uniqueItems`、`not`、`$ref` 等关键字，语言不认识的 `format`，写成 Schema 的 `additionalProperties`，`anyOf`、`oneOf` 分支中 `type` 以外的关键字，以及因同一 Schema 中另有关键字而不读取的关键字：与 `type` 并列的 `anyOf` 或 `oneOf`、与 `anyOf` 并列的 `oneOf`、与 `enum` 并列的 `const`。`title`、`default`、`examples`、`deprecated`、`readOnly`、`writeOnly`、`$comment`、`$schema`、`$id` 以及以 `x-` 开头的名称不限制取值，不会列出。检查 cotl 文件时不提示这些关键字，因为文件的作者通常不是能力包的作者。
-- **前向兼容忽略未知字段：** 解析器遇到不认识的额外 JSON 字段时必须静默忽略。
+- 读取方忽略不认识的字段：能力包可以写上只供自己的宿主或以后版本读取的内容。为了让作者发现写错的字段名，`cotl check --pack FILE` 在不带 cotl 文件时会逐一列出能力包、事实、动作、事件与应答中没有读取的字段及其位置；如果有相近的字段名，也一并给出。以 `x-` 开头的字段以及 `$schema`、`$comment` 不会列出。
 - **跨包命名唯一性：** 同一挂载点同时挂载的多个能力包之间绝不允许出现重名条目；能力包自身的 `pack` 名称不作为包内条目名称的前缀。一族事实占有它的全部成员名称：同一能力包内的其他事实不得使用其中任何一个，其他能力包中出现这样的名称同样视为重名。
 - **应答、带参事实与内置函数的命名：** 同一挂载点上的应答与带参事实不得同名。宿主不应让二者与内置函数同名，也不应声明会包含内置函数名称的带参事实族，如 `json.*`：宿主的名称优先，该挂载点上的文件会因此用不到那个内置函数。
 

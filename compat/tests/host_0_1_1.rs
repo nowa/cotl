@@ -7,7 +7,7 @@
 
 use cotl_core::{
     Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
-    UseError, Used, Value,
+    UnreadField, UseError, Used, Value,
 };
 use cotl_rules::{
     Awaited, Ended, NotStarted, Now, Occurrence, Output, Rules, Setup, Source, Start, WhyNot,
@@ -243,4 +243,29 @@ on desk.bell mode parallel 1 { wait until rung > 5 up to 2h }
     };
     let all = [waits(1), waits(2), waits(3), waits(9)];
     assert_eq!(all, ["time 61", "time 3601", "value 7201", "[]"]);
+}
+
+#[test]
+fn a_host_is_told_which_fields_of_a_pack_are_not_read() {
+    let text = r#"{"pack": "p", "facts": [{"name": "p.f", "gives": {}, "colour": 1}]}"#;
+    let pack = Pack::from_json(text).expect("the pack is read");
+    let unread: Vec<UnreadField> = pack.not_read();
+    let said: Vec<_> = unread
+        .iter()
+        .map(|field| {
+            (
+                field.at.as_str(),
+                field.field.as_str(),
+                field.near,
+                field.of,
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("facts[0].gives", "gives", Some("type"), "fact"),
+            ("facts[0].colour", "colour", None, "fact"),
+        ]
+    );
 }

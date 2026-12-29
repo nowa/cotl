@@ -21,9 +21,11 @@ use std::fmt::Write as _;
 const FEW: usize = 32;
 
 mod not_held;
+mod not_read;
 mod range;
 
 pub use not_held::NotHeld;
+pub use not_read::UnreadField;
 pub(crate) use range::Range;
 
 /// A list of facts, actions and events that a host declares.
