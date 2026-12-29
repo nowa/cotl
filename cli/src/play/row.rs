@@ -13,7 +13,7 @@ use cotl_rules::{End, State};
 use crate::json_most;
 
 /// The fields that a line may have, and beside which one of others each of them stands.
-const FIELDS: [(&str, &[&str]); 34] = [
+const FIELDS: [(&str, &[&str]); 36] = [
     ("at", &[]),
     ("late", &[]),
     ("start", &[]),
@@ -22,6 +22,8 @@ const FIELDS: [(&str, &[&str]); 34] = [
     ("asked", &["event"]),
     ("asks", &["event"]),
     ("awaited", &["event"]),
+    ("number", &["event"]),
+    ("cancel", &[]),
     ("facts", &[]),
     ("told", &["facts"]),
     ("action", &[]),
@@ -53,9 +55,9 @@ const FIELDS: [(&str, &[&str]); 34] = [
 /// The fields of which a line has one: each says what the line is about. `action` is not
 /// among them, since it stands beside `call` as well, and neither is `zone`, which the first
 /// line has beside anything.
-const ABOUT: [&str; 12] = [
-    "event", "facts", "call", "ended", "given_up", "stream", "element", "no_more", "clock", "zone",
-    "end", "over",
+const ABOUT: [&str; 13] = [
+    "event", "cancel", "facts", "call", "ended", "given_up", "stream", "element", "no_more",
+    "clock", "zone", "end", "over",
 ];
 
 /// A line of the row.
@@ -85,6 +87,8 @@ pub(super) enum What {
         asked: Asked,
         awaited: bool,
     },
+    /// The answer to the event of this line is not needed any more.
+    Cancel(u32),
     /// Facts have other values, and the rules are told so, or are not.
     Facts {
         facts: Vec<Stated>,
@@ -460,6 +464,7 @@ pub(super) fn row_of(text: &str, host: &Host) -> Row {
         line: 0,
         calls: BTreeMap::new(),
         streams: BTreeMap::new(),
+        events: BTreeMap::new(),
     };
     let first = text.lines().find(|line| !line.trim().is_empty());
     let first = first.and_then(cotl_run::recorded);
@@ -517,6 +522,8 @@ struct Reader<'h> {
     /// The calls and the streams that were named, by their numbers.
     calls: BTreeMap<i64, usize>,
     streams: BTreeMap<i64, usize>,
+    /// The lines of the events that have a number, by it, and whether an answer is awaited.
+    events: BTreeMap<i64, (u32, bool)>,
 }
 
 /// How a line names a call or a stream.
@@ -636,6 +643,16 @@ impl Reader<'_> {
         };
         match about {
             "event" => self.event(said, of),
+            "cancel" => {
+                let number = number_of("cancel", said)?;
+                match self.events.get(&number) {
+                    Some((line, true)) => Ok(What::Cancel(*line)),
+                    Some((line, false)) => {
+                        Err(format!("the event {number}, in line {line}, awaits no answer").into())
+                    }
+                    None => Err(format!("no line above this one has the event {number}").into()),
+                }
+            }
             "facts" => self.facts(said, of),
             "action" => self.action(said, of),
             "call" => self.call(said, of, at),
@@ -696,7 +713,7 @@ impl Reader<'_> {
         }
     }
 
-    fn event(&self, name: &Value, of: &Record) -> Result<What, Bad> {
+    fn event(&mut self, name: &Value, of: &Record) -> Result<What, Bad> {
         let Value::Text(name) = name else {
             return Err("`event` is the name of an event".into());
         };
@@ -727,6 +744,13 @@ impl Reader<'_> {
             Some(awaited @ Value::Bool(_)) => awaited.holds() && event.takes_answers(),
             Some(_) => return Err("`awaited` is true or false".into()),
         };
+        if let Some(number) = of.get_str("number") {
+            let number = number_of("number", number)?;
+            if let Some((line, _)) = self.events.get(&number) {
+                return Err(format!("the event {number} stands in line {line} already").into());
+            }
+            self.events.insert(number, (self.line, awaited));
+        }
         Ok(What::Event {
             name: name.to_owned(),
             fields,

@@ -200,13 +200,14 @@ on motion mode restart {
 | `zone`，可带 `from` | 时区从此刻起比 UTC 快这么多秒。带有 `from` 时，指从该时间起、到下一个写明的时间为止。第一行可以在其他内容之外再写 `zone` |
 | `end` | 宿主在此刻退出。`"as_they_wait"`：事件源已结束，不再有事件，各次运行继续到结束或进入等待；`"with_defer"`：收到信号，终止各次运行并执行它们的延迟步骤；`"at_once"`：不再等待延迟步骤 |
 | `call`（编号）、`action` 与 `with` | 规则在这一时刻发起过这次调用。这一行本身不引起任何动作，`ended` 与 `given_up` 可以用编号指明这次调用。`given_up` 表示运行不再等待它 |
+| `cancel`（编号） | 不再需要对某个事件的应答。编号就是该事件 `event` 行中的 `number` |
 | `stream`（编号）、`fact` 与 `with` | 规则在这一时刻打开过这个流，`with` 是参数列表。`of` 与 `no_more` 可以用编号指明这个流 |
 
 - **`late`** 可以写在任何一行，表示宿主晚了这么久。在这一行之前的这段时间里到期的内容，都推迟到这一行时一并处理；错过多次也只算一次。`{"at": "9h", "late": "8h"}` 就是机器睡眠 8 小时后的情形。
-- **`event`** 可以用 `asks` 代替 `asked`，列出多个值：事件交给订阅参数等于其中任一值的规则，`null` 表示没有订阅参数的规则。`"awaited": false` 表示没有人等待应答。
+- **`event`** 可以用 `asks` 代替 `asked`，列出多个值：事件交给订阅参数等于其中任一值的规则，`null` 表示没有订阅参数的规则。`"awaited": false` 表示没有人等待应答。`number` 是该事件的编号，供 `cancel` 行引用。
 - **`facts`** 中的值可以写成 `{"$fails": {"code": "…", "message": "…"}}`，表示读取这个事实会失败。带有 `"told": false` 时，值从此刻起改变，但 `wait until` 与 `held` 要到下一次重新求值时才会发现。
 - 如果能力包没有声明某个文本是时间还是时长，可以按 [`cotl run --record`](run.md#录制与重放) 的写法写成 `{"$time": "…"}` 与 `{"$duration": "…"}`。
-- 某一行指明的调用或流如果并不存在或已经结束，或者 `end` 之后又有事件，该行会被忽略，并在输出中说明。
+- 某一行指明的调用或流如果并不存在或已经结束，`cancel` 指明的事件如果不再等待应答，或者 `end` 之后又有事件，该行会被忽略，并在输出中说明。
 
 - **未说明的内容。** 事实取其类型的空值，动作立即返回 `none`。`--assume` 从播放开始就给出某个事实的值或某个动作的返回值。除了命令行上的文件，不读取机器上的任何内容，也不读取已保存的状态：每个 `keep` 持久值都取声明中的初始值。因此同一组文件在任何机器上的输出都相同。
 - **时间。** `clock.now` 与时钟事件都遵循播放的时钟。它从 2026-01-01 00:00 开始，也可以在第一行用 `start` 指定，例如 `"2026-03-01T08:00:00+01:00"`。没有写明别的时区时，时区为 UTC。读取 `clock.now` 的 `wait until` 每 100 毫秒重新求值一次，与 `cotl serve` 相同。
@@ -225,7 +226,8 @@ on motion mode restart {
 | `call` | 运行调用一个动作 | `run`、`do`、`with`、`file`、`line`、`deferred`；播放录制文件时另有 `recorded`，即这次调用在录制中的时刻，没有时为 `null`。只负责打印的调用没有这一字段 |
 | `given_up` | 运行不再等待某次调用 | `run`、`do`、`file`、`line` |
 | `keeps` | `keep` 持久值改变 | `file`、`name`、`value` |
-| `answer` | 需要应答的事件得到应答 | `event`、`answer`；没有规则应答时，`answer` 为 `null` |
+| `answer` | 需要应答的事件得到应答 | `event`、`answer`；没有规则应答时，`answer` 为 `null`。有规则[没有给出判断](serve.md#事件分发与规则触发)时，还有 `busy`、`failed` 与 `late`，即这些规则的数目 |
+| `cancel` | 不再需要对某个事件的应答 | `event` |
 | `ended` | 一次运行结束 | `file`、`line`、`run` 和结果 `ended`：`done`、`stopped`，或 `failed`，附失败信息和 `failed_at` |
 | `goes_on` | 播放结束时运行仍在进行 | `file`、`line`、`run`、`waits` |
 | `clock`、`zone`、`end` | `EVENTS` 中的一行如此说明 | `clock`；`zone` 与 `from`；`end` |

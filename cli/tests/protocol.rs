@@ -626,8 +626,8 @@ rest
     assert_eq!(
         heard[1..],
         [
-            r#"{"kind": "answer", "event": 1}"#,
-            r#"{"kind": "answer", "event": 2}"#,
+            r#"{"kind": "answer", "event": 1, "refused": true}"#,
+            r#"{"kind": "answer", "event": 2, "refused": true}"#,
             r#"{"kind": "answer", "event": 3, "answer": "allow", "with": {}}"#,
         ]
     );
@@ -691,8 +691,8 @@ fn a_rule_that_only_prints_before_it_answers_answers_each_event() {
     assert_eq!(
         heard[2..],
         [
-            r#"{"kind": "answer", "event": "b"}"#.to_owned(),
-            r#"{"kind": "answer", "event": "c"}"#.to_owned(),
+            r#"{"kind": "answer", "event": "b", "busy": 1}"#.to_owned(),
+            r#"{"kind": "answer", "event": "c", "busy": 1}"#.to_owned(),
             denied("a", 1),
         ]
     );
@@ -757,7 +757,7 @@ rest
             // Without a mode, the second event sets nothing off while the run of
             // the first goes on: nothing is answered to it, at once.
             r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "single"}, "event": "s1"}"#,
-            r#"{"kind": "answer", "event": "s2"}"#,
+            r#"{"kind": "answer", "event": "s2", "busy": 1}"#,
             r#"{"kind": "answer", "event": "s1", "answer": "allow", "with": {}}"#,
             // With `queue`, the second waits its turn, and is answered after it.
             r#"{"kind": "call", "call": 2, "do": "note.add", "with": {"text": "queue"}, "event": "q1"}"#,
@@ -771,8 +771,8 @@ rest
             // its run has ended.
             r#"{"kind": "call", "call": 4, "do": "note.add", "with": {"text": "restart"}, "event": "r1"}"#,
             r#"{"kind": "call", "call": 5, "do": "note.add", "with": {"text": "ending"}, "event": "r1"}"#,
-            r#"{"kind": "answer", "event": "r2"}"#,
-            r#"{"kind": "answer", "event": "r1"}"#,
+            r#"{"kind": "answer", "event": "r2", "busy": 1}"#,
+            r#"{"kind": "answer", "event": "r1", "busy": 1}"#,
             r#"{"kind": "call", "call": 6, "do": "note.add", "with": {"text": "restart"}, "event": "r3"}"#,
             // What a run gave is its answer once its deferred steps are done.
             r#"{"kind": "call", "call": 7, "do": "note.add", "with": {"text": "ending"}, "event": "r3"}"#,
@@ -781,6 +781,105 @@ rest
     );
     assert_eq!(err(&ended), "");
 }
+/// Whoever asked has gone: the program that a rule started for the answer is ended, and the
+/// rule that works for itself goes on.
+#[test]
+fn a_cancel_ends_what_is_done_for_the_answer_alone() {
+    let scratch = Scratch::new("cancel");
+    let (began, ended) = (scratch.path("began"), scratch.path("ended"));
+    let rules = format!(
+        r#"on tool.use mode single when event.n == 1 {{
+  defer {{ note.add "stopped" }}
+  proc.read ["sh", "-c", "trap 'echo ended > {ended}; exit 0' TERM; echo began > {began}; while :; do sleep 0.05; done"] errors="drop"
+  note.add "never"
+  return deny("too late")
+}}
+
+on tool.use mode single when event.n == 1 {{
+  note.add "works"
+  note.add "on"
+}}
+"#
+    );
+    let steps = format!(
+        r#"{HELLO}hear
+say '{{"kind": "event", "event": "e1", "name": "tool.use", "fields": {{"n": 1}}}}'
+hear
+until [ -s {began} ]; do sleep 0.02; done
+say '{{"kind": "cancel", "event": "e1"}}'
+hear
+hear
+say '{{"kind": "done", "call": 2}}'
+say '{{"kind": "done", "call": 1}}'
+hear
+say2 '{{"kind": "cancel", "event": "e1"}}' '{{"kind": "cancel", "event": 7}}'
+say '{{"kind": "cancel", "event": null}}'
+say '{{"kind": "event", "event": "e2", "name": "tool.use", "fields": {{"n": 2}}}}'
+hear
+say '{{"kind": "done", "call": 3}}'
+rest
+"#
+    );
+    let (host, heard) = spoken(&scratch, &[], &rules, GUARD, &steps);
+    assert_eq!(host.status.code(), Some(0), "{}", err(&host));
+    assert_eq!(
+        heard[1..],
+        [
+            r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "works"}, "event": "e1"}"#,
+            r#"{"kind": "answer", "event": "e1"}"#,
+            r#"{"kind": "call", "call": 2, "do": "note.add", "with": {"text": "stopped"}, "event": "e1"}"#,
+            r#"{"kind": "call", "call": 3, "do": "note.add", "with": {"text": "on"}, "event": "e1"}"#,
+            r#"{"kind": "answer", "event": "e2"}"#,
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&ended).expect("the file"),
+        "ended\n"
+    );
+    // A cancel and an answer may cross, so one for an event that waits for no answer is told
+    // to nobody. One that names no event is a mistake of the source.
+    assert_eq!(
+        err(&host),
+        "cotl serve: a line of the source is passed over: the `event` of a `cancel` is a text or a whole number\n"
+    );
+}
+
+/// A rule that denies, and whose answer is more than a line may be: it is not taken for one
+/// that has nothing against the event.
+#[test]
+fn an_answer_that_no_line_holds_is_a_rule_that_failed() {
+    let scratch = Scratch::new("large-answer");
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+            "only": ["out.*"], "units": 10000000, "calls": 10000, "parallel": 64,
+            "limits": {"text": 20000, "list": 1000}}"#,
+    );
+    // Each quote takes two bytes in the line of the answer.
+    let rules = "on tool.use => deny(replace(event.pad, \"a\", \"\\\"\"))\n";
+    let steps = format!(
+        r#"{HELLO}hear
+pad=$(printf '%012000d' 0 | tr 0 a)
+say "{{\"kind\": \"event\", \"event\": 1, \"name\": \"tool.use\", \"fields\": {{\"pad\": \"$pad\"}}}}"
+hear
+rest
+"#
+    );
+    let (ended, heard) = spoken(&scratch, &["--place", &place], rules, GUARD, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        heard[1..],
+        [r#"{"kind": "answer", "event": 1, "failed": 1}"#]
+    );
+    assert!(
+        err(&ended).starts_with(
+            "cotl serve: an answer cannot be written, and nothing is answered: limit: "
+        ),
+        "{}",
+        err(&ended)
+    );
+}
+
 #[test]
 fn an_answer_is_said_when_it_is_known_and_not_before() {
     let scratch = Scratch::new("known");
@@ -1042,7 +1141,7 @@ printf 'the input ended\n' >> "$heard"
         [
             r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "ready"}}"#,
             r#"{"kind": "call", "call": 2, "do": "note.add", "with": {"text": "bye"}}"#,
-            r#"{"kind": "answer", "event": 5}"#,
+            r#"{"kind": "answer", "event": 5, "refused": true}"#,
             // The source ended by the end of its input, and had its while to do
             // so: a signal at once would have ended it before it wrote this.
             "the input ended",
@@ -1125,10 +1224,10 @@ rest
     assert_eq!(
         heard[1..],
         [
-            r#"{"kind": "answer", "event": 1}"#,
-            r#"{"kind": "answer", "event": 2}"#,
+            r#"{"kind": "answer", "event": 1, "failed": 1}"#,
+            r#"{"kind": "answer", "event": 2, "failed": 1}"#,
             r#"{"kind": "call", "call": 1, "do": "note.count", "with": {}, "event": 3}"#,
-            r#"{"kind": "answer", "event": 3}"#,
+            r#"{"kind": "answer", "event": 3, "failed": 1}"#,
             r#"{"kind": "call", "call": 2, "do": "note.count", "with": {}, "event": 4}"#,
             r#"{"kind": "answer", "event": 4, "answer": "allow", "with": {}}"#,
         ]
@@ -1540,7 +1639,7 @@ rest
     assert_eq!(
         heard[1..],
         [
-            r#"{"kind": "answer", "event": 1}"#,
+            r#"{"kind": "answer", "event": 1, "refused": true}"#,
             r#"{"kind": "answer", "event": 3, "answer": "allow", "with": {}}"#,
         ]
     );
@@ -1887,6 +1986,7 @@ fn a_run_that_is_worked_out_ends_at_an_action_that_never_gives() {
   note.add "before"
   note.stop "no further"
   note.add "never"
+  return allow()
 }
 
 on tick {
@@ -1906,6 +2006,7 @@ rest
     );
     let (ended, heard) = spoken(&scratch, &["--dry-run"], rules, pack, &steps);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    // What this host would have said is printed, and the source hears that no rule answered.
     assert_eq!(heard[1], r#"{"kind": "answer", "event": "a1"}"#);
     // The use is printed, and the run ends there as failed, as an example and a
     // trial end (RFC 0017, "Packs"): the step after it is not worked out. With an
@@ -1923,10 +2024,10 @@ rest
         [
             "2: note.add \"before\"",
             "3: note.stop \"no further\"",
-            r#"{"kind": "answer", "event": "a1"}"#,
-            "8: note.stop \"ends here\"",
-            "9: note.add \"failed: ends here, true\"",
-            "11: note.add \"after the else\"",
+            r#"{"kind": "answer", "event": "a1", "failed": 1}"#,
+            "9: note.stop \"ends here\"",
+            "10: note.add \"failed: ends here, true\"",
+            "12: note.add \"after the else\"",
         ],
         "{said}"
     );

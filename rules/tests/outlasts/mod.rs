@@ -108,7 +108,7 @@ fn a_call_has_no_ticket_where_its_run_is_not_kept() {
     // The event waits for the answer of the rule. Once it has one, the run is kept.
     let mut w = asks("on may { ask.name; ask.name; return allow() }");
     assert_eq!(first(&mut w, "may"), ("1: ask.name ".into(), 0));
-    assert_eq!(w.after(5.0), ["answer 1: nothing"]);
+    assert_eq!(w.after(5.0), ["answer 1: nothing (1 late)"]);
     let said = w.ended(1, Ok(Value::text("Ada")));
     assert_eq!(said[0], "keep house.cotl");
     assert!(said[1].starts_with("2: ask.name  [house.cotl:"), "{said:?}");

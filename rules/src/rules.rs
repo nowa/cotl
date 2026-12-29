@@ -14,7 +14,7 @@ use cotl_core::{
     Record, Reply, RuleHead, Run, StopWord, Time, Value, Waiting, Zone, answer_of,
 };
 
-use crate::asked::Asked;
+use crate::asked::{Asked, Missed, Why};
 use crate::clock::Clock;
 use crate::files::{self, NotRead, Read, Source, no_longer};
 use crate::state::{Kept, State, StateRead, Unread};
@@ -378,6 +378,10 @@ pub enum Output {
         /// The answer: a record with its name in the field `answer`. `None` where no rule
         /// answered.
         answer: Option<Record>,
+        /// How many of the rules that may answer gave no judgement. Whoever goes ahead where
+        /// nothing is answered looks at it: with one of its numbers, no answer does not say
+        /// that no rule was against the event. After [`Rules::cancel`] each is 0.
+        missed: Missed,
     },
     /// A run of a rule or of an action began, or was taken up from the state that a host
     /// before this one kept.
@@ -594,6 +598,8 @@ struct Going {
     kept: bool,
     /// Whether it is being ended.
     ending: bool,
+    /// Whether it is ended for the next event of a rule with `restart`.
+    restarted: bool,
     /// Whether it goes on without an answer once its turn comes: it has just begun, or
     /// has just asked for something.
     turn: bool,
@@ -1112,6 +1118,7 @@ impl Rules {
             began: false,
             kept: true,
             ending: false,
+            restarted: false,
             turn: false,
             holds: false,
             looked: 0,
@@ -1381,7 +1388,9 @@ impl Rules {
         rules.sort_unstable();
         rules.dedup();
         if self.ending.is_some() {
-            rules.clear();
+            for rule in rules.drain(..) {
+                self.misses(number, rule, Why::Late);
+            }
         }
         // What was due before the event is done before it.
         self.todo.push_back(Todo::Due);
@@ -1460,12 +1469,66 @@ impl Rules {
             self.first -= usize::from(at < self.first);
             self.says_what_is_awaited(run, ticket, None);
         }
+        self.ends(run);
+        if !matches!(self.todo.back(), Some(Todo::Due)) {
+            self.todo.push_back(Todo::Due);
+        }
+    }
+
+    /// Whether an event waits for its answer, named as the host calls it.
+    #[must_use]
+    pub fn awaits_answer(&self, event: &Value) -> bool {
+        self.asked.iter().any(|asked| asked.is_called(event))
+    }
+
+    /// The answer to an event is not needed any more, as where whoever asked has gone. The
+    /// event is named as the host calls it, [`Occurrence::id`]. It is answered with nothing
+    /// at once, and what is done for that answer alone is ended: the runs that it set off, of
+    /// rules that may answer ([`RuleHead::may_answer`]), end as [`Rules::stop`] ends one, and
+    /// where it waits for the turn of such a rule it waits no longer. Every other rule goes
+    /// on. Gives whether there was such an event: one that is answered by now, or that never
+    /// came, is passed over.
+    pub fn cancel(&mut self, event: &Value, now: Now) -> bool {
+        let Some(at) = self.asked.iter().position(|asked| asked.is_called(event)) else {
+            return false;
+        };
+        self.tells(now);
+        let number = self.asked.remove(at).number;
+        self.out.push_back(Output::Answer {
+            event: event.clone(),
+            answer: None,
+            missed: Missed::default(),
+        });
+        let (told_of, of) = (&self.told_of, Some(number));
+        let answers = |rule: usize| told_of[rule].head.may_answer;
+        let stays = |todo: &Todo| match todo {
+            Todo::Look { rule, event } => event.asked != of || !answers(*rule),
+            _ => true,
+        };
+        // No look stands among what goes before the rest, so `first` stays as it is.
+        self.todo.retain(stays);
+        for (at, rule) in self.rules.iter_mut().enumerate() {
+            if answers(at) {
+                rule.waiting.retain(|event| event.asked != of);
+                rule.next.take_if(|event| event.asked == of);
+            }
+        }
+        let going = self.going.iter();
+        let going = going.filter(|going| going.asked == of && answers(going.rule));
+        let runs: Vec<u64> = going.map(|going| going.id).collect();
+        for run in runs {
+            self.ends(run);
+        }
+        self.todo.push_back(Todo::Due);
+        true
+    }
+
+    /// A run is ended before what else is to be worked through, after those that are ended
+    /// already. One that is being ended is passed over.
+    fn ends(&mut self, run: u64) {
         if self.gives_up_what_it_asked(run) {
             self.todo.insert(self.first, Todo::Ends(run));
             self.first += 1;
-        }
-        if !matches!(self.todo.back(), Some(Todo::Due)) {
-            self.todo.push_back(Todo::Due);
         }
     }
 
@@ -1587,8 +1650,18 @@ impl Rules {
     pub fn end(&mut self, how: End, now: Now) {
         self.tells(now);
         self.ending = Some(how);
-        self.todo
-            .retain(|todo| !matches!(todo, Todo::Look { .. } | Todo::Clock(_)));
+        let mut unseen = Vec::new();
+        self.todo.retain(|todo| match todo {
+            Todo::Look { rule, event } => {
+                unseen.push((event.asked, *rule));
+                false
+            }
+            Todo::Clock(_) => false,
+            _ => true,
+        });
+        for (asked, rule) in unseen {
+            self.misses(asked, rule, Why::Late);
+        }
         self.first = 0;
         if how == End::AsTheyWait {
             return;
@@ -1637,7 +1710,7 @@ impl Rules {
         let rule = &mut self.rules[at];
         let events: Vec<_> = rule.waiting.drain(..).chain(rule.next.take()).collect();
         for event in events {
-            self.closes(event.asked, at, None);
+            self.closes(event.asked, at, Err(Why::Busy));
         }
     }
 
@@ -1778,6 +1851,9 @@ impl Rules {
                 let mut ended = std::mem::take(&mut self.restarts);
                 ended.sort_unstable();
                 ended.retain(|id| self.gives_up_what_it_asked(*id));
+                for going in &mut self.going {
+                    going.restarted |= ended.binary_search(&going.id).is_ok();
+                }
                 self.stands_first(ended.into_iter().map(Todo::Ends).collect::<Vec<_>>());
                 if let Some(number) = asked {
                     if let Some(asked) = self.asked.iter_mut().find(|asked| asked.number == number)
@@ -1968,6 +2044,7 @@ impl Rules {
             }
             None => return,
             Some(Err(failure)) => {
+                self.misses(event.asked, at, Why::Failed);
                 self.out.push_back(Output::ConditionFailed {
                     rule: at,
                     event: event.id.clone(),
@@ -2006,11 +2083,14 @@ impl Rules {
                 self.opens(event.asked, at);
                 if let Some(before) = before {
                     self.is_not_set_off(at, &before, WhyNot::Overtaken);
-                    self.closes(before.asked, at, None);
+                    self.closes(before.asked, at, Err(Why::Busy));
                 }
                 return;
             }
         };
+        if !matches!(why, WhyNot::Waits) {
+            self.misses(event.asked, at, Why::Busy);
+        }
         self.is_not_set_off(at, event, why);
     }
 
@@ -2035,7 +2115,7 @@ impl Rules {
         };
         self.opens(event.asked, at);
         let Some(mut run) = run else {
-            self.closes(event.asked, at, None);
+            self.closes(event.asked, at, Ok(None));
             return;
         };
         if let Some(word) = &self.stop {
@@ -2076,6 +2156,7 @@ impl Rules {
             began: false,
             kept: false,
             ending: false,
+            restarted: false,
             turn: true,
             holds: false,
             looked: 0,
@@ -2444,6 +2525,13 @@ impl Rules {
             Of::Rule(_) => (answer_of(&gave).ok().flatten().cloned(), Value::None),
             Of::Action => (None, gave),
         };
+        let judged = match (&how, answer) {
+            (_, Some(answer)) => Ok(Some(answer)),
+            (Ended::Done, None) => Ok(None),
+            (_, None) if going.restarted => Err(Why::Busy),
+            (Ended::Failed(_), None) => Err(Why::Failed),
+            (Ended::Stopped | Ended::Stands, None) => Err(Why::Late),
+        };
         let run = id;
         self.out.push_back(Output::Ended {
             run,
@@ -2453,7 +2541,7 @@ impl Rules {
         });
         self.rules[rule].going.retain(|of| *of != id);
         self.freed.push(rule);
-        self.closes(going.asked, rule, answer);
+        self.closes(going.asked, rule, judged);
     }
 
     /// Notes that a rule may still answer an event.
@@ -2464,9 +2552,25 @@ impl Rules {
         }
     }
 
-    /// Notes what a rule answered to an event, or that it answers nothing.
-    fn closes(&mut self, asked: Option<u64>, rule: usize, answer: Option<Record>) {
+    /// Notes that a rule which may answer an event gives no judgement of it.
+    fn misses(&mut self, asked: Option<u64>, rule: usize, why: Why) {
+        if !self.told_of[rule].head.may_answer {
+            return;
+        }
+        let asked = asked.and_then(|of| self.asked.iter_mut().find(|asked| asked.number == of));
+        if let Some(asked) = asked {
+            asked.misses(why);
+        }
+    }
+
+    /// Notes what a rule answered to an event, that it answers nothing, or why it gave no
+    /// judgement.
+    fn closes(&mut self, asked: Option<u64>, rule: usize, judged: Result<Option<Record>, Why>) {
         let Some(number) = asked else { return };
+        let answer = judged.unwrap_or_else(|why| {
+            self.misses(asked, rule, why);
+            None
+        });
         let Some(asked) = self.asked.iter_mut().find(|asked| asked.number == number) else {
             return;
         };
@@ -2479,11 +2583,26 @@ impl Rules {
     fn settles(&mut self, number: u64) {
         let now = self.now.passed.0;
         let known = |asked: &Asked| asked.number == number && asked.is_known(now);
-        if let Some(at) = self.asked.iter().position(known) {
-            let (event, answer) = self.asked.remove(at).answer();
-            self.gives_states();
-            self.out.push_back(Output::Answer { event, answer });
+        let Some(at) = self.asked.iter().position(known) else {
+            return;
+        };
+        for rule in self.asked[at].is_without() {
+            let mut going = self.going.iter();
+            let going = going.find(|going| going.rule == rule && going.asked == Some(number));
+            let is_late = going.is_some_and(|going| !going.restarted);
+            self.misses(
+                Some(number),
+                rule,
+                if is_late { Why::Late } else { Why::Busy },
+            );
         }
+        let (event, answer, missed) = self.asked.remove(at).answer();
+        self.gives_states();
+        self.out.push_back(Output::Answer {
+            event,
+            answer,
+            missed,
+        });
     }
 }
 

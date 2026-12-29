@@ -551,6 +551,9 @@ pub(crate) struct Rule {
     /// The answers that every one of its events takes: what a run of it may give.
     pub(crate) answers: Vec<Answer>,
     pub(crate) mode: Mode,
+    /// Whether a run of it may give an answer: its events take one, and it has `=>`, or a
+    /// `return` in its own steps whose value is not a written `none`.
+    pub(crate) may_answer: bool,
     /// Where its head stands, up to the last of its events, when the head names no `mode`.
     pub(crate) without_mode: Option<Span>,
     /// Whether it has `held`, and whether it has `every`: both are steps of what
@@ -746,6 +749,19 @@ impl Form {
                 }
             }
         }
+    }
+
+    /// Whether a `return` stands in a block, or in one inside it, whose value is not a
+    /// written `none`.
+    pub(crate) fn returns_a_value(&self, block: BlockAt) -> bool {
+        let mut returns = false;
+        self.each_step(block, |step, _| {
+            if let Step::Return(value) = step {
+                let node = &self.nodes[*value as usize];
+                returns |= !matches!(node, Node::Constant(Value::None));
+            }
+        });
+        returns
     }
 
     /// The value nodes that the steps of a block compute, and those of the blocks inside.

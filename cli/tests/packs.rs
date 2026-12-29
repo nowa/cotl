@@ -571,7 +571,7 @@ fn a_line_that_answers_no_call_is_passed_over() {
     assert!(
         scratch
             .heard()
-            .contains("{\"kind\": \"answer\", \"event\": \"e1\"}\nended\n"),
+            .contains("{\"kind\": \"answer\", \"event\": \"e1\", \"refused\": true}\nended\n"),
         "{}",
         scratch.heard()
     );

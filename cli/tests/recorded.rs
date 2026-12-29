@@ -465,7 +465,7 @@ const GUARD: &str = r#"{"pack": "guard", "version": 3,
    "fields": {"type": "object", "properties": {"since": {"type": "string", "format": "date-time"}}},
    "answers": [{"name": "deny", "main": "text",
      "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"name": "allow"}],
-   "combine": ["deny", "allow"]}]}"#;
+   "combine": ["deny", "allow"]}, {"name": "tick"}]}"#;
 
 /// A source that speaks the protocol: events with times and with what the rules ask for,
 /// one whose answer nobody awaits, calls that the source ends, one that fails, and one that
@@ -533,4 +533,73 @@ event ', "event": 4' "[1]"; read call
         ),
         (2, 2, 1)
     );
+}
+
+/// A play knows by its number which of the events that wait for an answer was cancelled.
+#[test]
+fn a_cancel_is_recorded_and_played() {
+    let folder = Folder::new("cancels");
+    folder.file("guard.json", GUARD);
+    folder.file(
+        "rules.cotl",
+        r#"place serve pack "guard.json"
+
+on tool.use mode parallel 8 {
+  defer { out.print f"over {event.since}" }
+  note.add f"{event.since}" as count
+  out.print f"{count} for {event.since}"
+  return allow()
+}
+
+on tick { note.add "tick" }
+"#,
+    );
+    let source = r#"echo '{"kind": "hello", "protocol": 0, "pack": "guard", "version": 3}'
+read watches
+event() { echo "{\"kind\": \"event\", \"event\": $1, \"name\": \"tool.use\", \"fields\": {\"since\": \"2026-12-29T00:00:0$2+01:00\"}}"; read call; }
+event '"one"' 1
+event 7 2
+event '"one"' 3
+echo '{"kind": "cancel", "event": "one"}'; read answer
+echo '{"kind": "cancel", "event": "two"}'
+echo '{"kind": "cancel", "event": 7}'; read answer
+echo '{"kind": "done", "call": 3, "gives": 3}'; read answer
+echo '{"kind": "cancel", "event": "one"}'
+echo '{"kind": "event", "event": "one", "name": "tick"}'; read call; echo '{"kind": "done", "call": 4, "gives": 4}'
+event '"one"' 4
+echo '{"kind": "cancel", "event": "one"}'; read answer
+"#;
+    folder.file("source.sh", source);
+    let ended = folder.serves(&["rules.cotl", "--", "sh", "source.sh"]);
+    assert_eq!(text(&ended.stderr), "");
+    assert_eq!(ended.status.code(), Some(0));
+    let said = text(&ended.stdout);
+    assert_eq!(
+        said.lines().filter(|line| line.starts_with("over")).count(),
+        4
+    );
+    assert_eq!(
+        said.lines().filter(|line| line.contains(" for ")).count(),
+        1
+    );
+    let made = records(&folder.read("made.jsonl"));
+    let numbers = |name: &str| -> Vec<i64> {
+        let of = made.iter().filter_map(|line| line.get_str(name));
+        of.map(|number| match number {
+            Value::Int(number) => *number,
+            other => panic!("{other:?}"),
+        })
+        .collect()
+    };
+    assert_eq!(numbers("number"), [1, 2, 3, 4]);
+    // The source called two of them alike, and the one that waited longer was meant. A cancel
+    // of an event that waits for no answer is in no line.
+    assert_eq!(numbers("cancel"), [1, 2, 4]);
+    let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
+    assert_eq!(status, Some(0), "{play}");
+    assert_eq!(printed(&play), said, "{play}");
+    let count = |of: &str| play.lines().filter(|line| line.ends_with(of)).count();
+    assert_eq!(count(": tool.use needs no answer any more"), 3);
+    assert_eq!(count(": tool.use is answered by no rule"), 3);
+    assert_eq!(count(r#": tool.use is answered with {answer: "allow"}"#), 1);
 }
