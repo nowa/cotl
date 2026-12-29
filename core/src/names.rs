@@ -654,6 +654,10 @@ impl<'a> Finder<'a> {
         for count in (1..=words.len().min(host.longest_fact())).rev() {
             let head = words[..count].join(".");
             match host.fact(&head) {
+                // Behind a fact that takes arguments stand brackets, and here a dot: so a
+                // longer name that is not mounted is what was meant, as `env.names` is
+                // where a place has `env` alone.
+                Mounted::Here(fact) if fact.params.is_some() && elsewhere.is_some() => break,
                 Mounted::Here(fact) => {
                     return Lookup::Fact {
                         fact,

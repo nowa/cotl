@@ -88,6 +88,7 @@ impl Standard {
         Some(match name {
             "clock.now" => now(),
             "env" => text_of(name, args).and_then(variable),
+            "env.names" => self.variables(),
             "file.exists" => text_of(name, args).and_then(|path| exists(&self.path(path))),
             "file.read" => {
                 let (path, invalid) = args.split_at(args.len().min(1));
@@ -139,6 +140,25 @@ impl Standard {
                 format!("{written} is not UTF-8"),
             )),
         }
+    }
+
+    /// `env.names`: the names that `env` takes and of which there is a variable, in the
+    /// order of their bytes.
+    fn variables(&self) -> Fallible<Value> {
+        let names = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
+        let mut names: Vec<String> = names.filter(|name| is_name(name)).collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.len() as u64 > self.limits.list {
+            return Err(Failure::new(
+                FailureCode::Limit,
+                format!(
+                    "the environment holds more names than a list may hold here, {}",
+                    self.limits.list
+                ),
+            ));
+        }
+        Ok(Value::list(names.into_iter().map(Value::text).collect()))
     }
 
     /// `file.list`: the names in a folder, in the order of their bytes.
@@ -222,8 +242,7 @@ fn now() -> Fallible<Value> {
 
 /// `env(name)`: a variable of the environment, or none.
 fn variable(name: &str) -> Fallible<Value> {
-    // A name that no variable can have names none: the system would refuse it.
-    if name.is_empty() || name.contains(['=', '\0']) {
+    if !is_name(name) {
         return Ok(Value::None);
     }
     match std::env::var(name) {
@@ -234,6 +253,11 @@ fn variable(name: &str) -> Fallible<Value> {
             format!("the variable {name} is not UTF-8"),
         )),
     }
+}
+
+/// Whether a variable can have the name: the system would refuse another.
+fn is_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['=', '\0'])
 }
 
 /// `file.exists(path)`: whether a file or a folder is there. A link that leads nowhere
@@ -366,11 +390,18 @@ mod tests {
             .collect();
         assert_eq!(
             facts,
-            ["clock.now", "env", "file.exists", "file.read", "file.list"]
+            [
+                "clock.now",
+                "env",
+                "env.names",
+                "file.exists",
+                "file.read",
+                "file.list"
+            ]
         );
         let standard = Standard::new("/", Limits::default());
         for name in facts {
-            let args: &[Value] = if name == "clock.now" {
+            let args: &[Value] = if ["clock.now", "env.names"].contains(&name) {
                 &[]
             } else {
                 &[Value::text("x")]
@@ -408,6 +439,28 @@ mod tests {
         }
         let wrong = standard.fact("env", &[Value::Int(1)]).unwrap();
         assert_eq!(code(wrong), "wrong_kind");
+    }
+
+    #[test]
+    fn the_names_of_the_variables_are_those_that_have_a_value() {
+        let standard = Standard::new("/", Limits::default());
+        let Ok(Value::List(names)) = standard.fact("env.names", &[]).unwrap() else {
+            panic!("no list");
+        };
+        let names: Vec<String> = (names.iter())
+            .map(|name| match name {
+                Value::Text(name) => name.as_str().to_owned(),
+                other => panic!("the name {other:?}"),
+            })
+            .collect();
+        assert!(names.iter().any(|name| name == "PATH"));
+        assert!(names.is_sorted() && !names.iter().any(|name| name.contains('=')));
+        for name in &names {
+            assert!(
+                !matches!(fact(&standard, "env", name), Ok(Value::None)),
+                "{name}"
+            );
+        }
     }
 
     #[test]

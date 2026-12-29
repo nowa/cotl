@@ -314,7 +314,7 @@ What `main` returns is not used.
 
 ```json
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"],
+ "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 
@@ -1019,3 +1019,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2026-12-28: `invalid="replace"` of `proc.run`, `proc.read`, `proc.start` and `file.lines` gives U+FFFD for what is no UTF-8 ([The pack proc](#the-pack-proc), [The pack files](#the-pack-files)). One such byte in the output of a program, or in a log, lost a script the whole text or the rest of the lines. `errors="keep"` follows the same rule: a character that was begun and not completed is one U+FFFD, and was one for each of its bytes. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-28: `cotl describe pack NAME` prints a pack of the tool as a file, and a hint says where a place was taken for one of `cotl serve` ([The tool](#the-tool)). A host of its own mounts the clock beside its pack, as the readme of `cotl-rules` says. With that pack alone, `cotl check` said that the place did not have the facts of it, and not that the pack of the clock was wanting, nor where to get it. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-28: `proc.stop_pid` ends a process by its number ([The pack proc](#the-pack-proc)). `proc.stop` takes what `proc.start` gave and nothing else, so a script had `kill` alone for a program that another one started, as an application that `open` starts on macOS. A `defer` does not wait, so it could not send TERM, wait and send KILL. It is an action of its own, since a place allows actions by their names: a file that may stop what it started may not stop any other program by that. The maintainer confirmed this revision on 2026-12-28.
+- 2026-12-29: the place `run` mounts the fact `env.names` as well ([The place](#the-place)), which the pack `env` has since that day ([RFC 0017](0017-a-language-for-rules-and-steps.md#the-standard-packs)). The maintainer confirmed this revision on 2026-12-29.

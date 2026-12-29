@@ -111,7 +111,7 @@ deploy.cotl:6: not_recorded: the script calls proc.run ["make", "release"], and 
 
 ```json
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"],
+ "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 

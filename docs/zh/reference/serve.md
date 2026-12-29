@@ -47,7 +47,7 @@ description: "规则宿主怎样从程序读取事件、作出应答并保存状
 
 ```json
 {"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```

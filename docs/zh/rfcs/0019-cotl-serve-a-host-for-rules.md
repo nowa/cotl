@@ -238,7 +238,7 @@ cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-h
 
 ```json
 {"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -565,3 +565,4 @@ source  {"kind": "failed", "call": 2, "code": "not_there", "message": "the clien
 - 2026-12-27：修正审阅 crate 时发现的三处问题。其一，前一个宿主开始的等待，在系统时钟被校正之后仍在保存的时刻结束。没有硬件时钟的机器启动时，时间往往停在很久以前，联网之后才校正；而剩余时间此前只在启动时计算一次，时钟落后几天，一小时的等待就会多等几天。其二，事件源结束后，因此被终止的运行在执行延迟步骤时没有时限，其中的一个程序就能让宿主一直不退出；现在的时限与收到信号时相同（见[事件源](#事件源)）。其三，内嵌 `cotl-rules` 的程序加载规则时，若两个文件会共用同一份状态，则拒绝加载；宿主也可以说明自己保存有状态但读取失败（见[在自己的程序中运行规则](#在自己的程序中运行规则)）。维护者已于 2026-12-27 确认本次修订。
 - 2026-12-28：`cotl-rules` 会保存正在等待跨宿主调用的运行（见[在自己的程序中运行规则](#在自己的程序中运行规则)）。它在每次调用之前询问宿主，为这样的调用分配票号，并在启动后告知哪些调用仍有运行在等待。`cotl serve` 的行为不变。[状态目录与落盘规则](#状态目录与落盘规则)补充了此前没有写明的一点：状态目录无法写入期间，宿主若被强制杀死，部分步骤会再执行一遍。维护者已于 2026-12-28 确认本次修订。
 - 2026-12-28：某次运行改变保留值后，`held` 与 `wait until` 立即重新求值（见[在自己的程序中运行规则](#在自己的程序中运行规则)）。此前只在宿主告知变化或到达间隔时才重新求值：`cotl serve` 会漏掉 100 ms 之内变了又变回来的值；宿主没有提供间隔时，条件早已不成立的 `held` 仍会执行步骤。维护者已于 2026-12-29 确认本次修订。
+- 2026-12-29：挂载点 `serve` 同时挂载事实 `env.names`，该事实于当日加入 `env` 能力包（[RFC 0017](0017-a-language-for-rules-and-steps.md#标准能力包)）。维护者已于 2026-12-29 确认本次修订。
