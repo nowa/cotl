@@ -1,9 +1,10 @@
 //! The hash tables of this crate.
 //!
 //! A table of the standard library draws the keys of its hashes at random, so that no one
-//! can write names that all fall in one place of it. The fuzzer's build fixes them
-//! (`--cfg fuzzing`): the same input then goes the same way through each table and
-//! reaches the same code each time. So the crate names its tables by this one, and
+//! can write names that all fall in one place of it. The builds of the fuzzer
+//! and of the performance counts (`bench/`) fix them, both with `--cfg fuzzing`: the same
+//! input then goes the same way through each table, reaches the same code and takes the
+//! same number of instructions each time. So the crate names its tables by this one, and
 //! `clippy.toml` beside `Cargo.toml` refuses the names of the standard library.
 
 /// The keys that the hashes of a table are made with.

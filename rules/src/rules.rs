@@ -1071,8 +1071,8 @@ impl Rules {
             going.looked += 1;
             return true;
         }
-        for ask in going.asks.iter_mut().filter(|of| of.id == ask) {
-            if let Waits::Until { look, .. } = &mut ask.waits {
+        for asked in going.asks.iter_mut().filter(|asked| asked.id == ask) {
+            if let Waits::Until { look, .. } = &mut asked.waits {
                 *look = Some(now);
             }
         }

@@ -784,13 +784,13 @@ impl Host {
             let more = long.name.strip_prefix(&short.name);
             more.is_some_and(|more| more.starts_with('_'))
         };
-        let other = self.actions().find_map(|other| {
+        let is_main = action.main.as_deref() == Some(param);
+        let other = self.actions().filter(|_| is_main).find_map(|other| {
             let main = other.main.as_deref()?;
             let takes = kinds_taken(other.params.property(main)?.kinds);
             let is_it = (goes_on(other, action) || goes_on(action, other)) && takes.meets(is);
             is_it.then(|| format!("`{}` takes {is} as `{main}`", other.name))
         });
-        let other = other.filter(|_| action.main.as_deref() == Some(param));
         let is_int = |schema: &Schema| schema.kinds == Kinds::INTEGER;
         let reads =
             is == KindSet::one(Kind::Text) && action.params.property(param).is_some_and(is_int);

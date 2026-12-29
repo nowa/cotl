@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
 
+## 0.1.0-alpha.106
+
+29 December 2026.
+
+### Mended
+
+- **`cotl check` of a file with many `held` rules takes the time of reading it.** Since alpha.102 each such rule read again all the functions that its `when` uses. A file of 558 KB, with 4,000 rules that use one function of 4,000 lines, took 30 seconds, and an editor waited as long at each change. It takes a tenth of a second now.
+- **The mode for Emacs indents in Emacs 29 too.** It used a function that Emacs has since 30.1, so each indentation failed in Emacs 29, from which on the mode is said to work. A line that begins inside a text keeps its spaces, in every version of Emacs: they are of the text, and were changed.
+- **On macOS a step that is ended while a program starts another one is ended at once.** cotl stops the programs of a step before it ends them, so that none starts more. macOS loses a signal that comes while a process becomes another program, and cotl then waited a second for it. It sends the signal again now.
+
 ## 0.1.0-alpha.103
 
 29 December 2026.

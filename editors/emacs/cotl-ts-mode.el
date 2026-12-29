@@ -164,14 +164,19 @@ OVERRIDE, START and END are what `treesit-fontify-with-override' takes."
       eos)
   "The nodes that hold items, steps or the elements of a bracket.")
 
+(defun cotl-ts-mode--holds-p (node)
+  "Whether NODE holds items, steps or the elements of a bracket.
+`treesit-node-match-p' says the same, and Emacs 29 has none."
+  (string-match-p cotl-ts-mode--holders (treesit-node-type node)))
+
 (defun cotl-ts-mode--beginning (_node parent _bol)
   "The first character of the line that a line inside PARENT is indented from.
 What a bracket holds stands a step further in than the line of the bracket.
 Any other line goes on with an item, a step or an element, and stands a step
 further in than the line on which that one begins."
   (let ((part parent) (above (treesit-node-parent parent)))
-    (unless (treesit-node-match-p part cotl-ts-mode--holders)
-      (while (and above (not (treesit-node-match-p above cotl-ts-mode--holders)))
+    (unless (cotl-ts-mode--holds-p part)
+      (while (and above (not (cotl-ts-mode--holds-p above)))
         (setq part above
               above (treesit-node-parent above))))
     (save-excursion
@@ -179,8 +184,14 @@ further in than the line on which that one begins."
       (back-to-indentation)
       (point))))
 
+(defun cotl-ts-mode--in-text-p (_node _parent bol &rest _)
+  "Whether the line at BOL begins inside a text that goes over several lines."
+  (nth 3 (save-excursion (syntax-ppss bol))))
+
 (defvar cotl-ts-mode--indent-rules
   `((cotl
+     ;; The spaces that such a line begins with are of the text.
+     (cotl-ts-mode--in-text-p no-indent 0)
      ((parent-is "\\`file\\'") column-0 0)
      ((node-is ,(rx bos (or "}" "]" ")") eos)) parent-bol 0)
      (catch-all cotl-ts-mode--beginning cotl-ts-mode-indent-offset)))

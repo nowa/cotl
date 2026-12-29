@@ -27,6 +27,15 @@ struct Given {
 impl Untyped {
     /// A value of a known kind is given for the parameter whose name stands at `name`.
     pub(crate) fn given(&mut self, name: Span, kind: Option<Kind>) {
+        self.of_kind(name, kind);
+    }
+
+    /// The same of one that is refused, with what is told of it.
+    pub(crate) fn refused(&mut self, name: Span, kind: Option<Kind>, found: Found) {
+        self.of_kind(name, kind).refused.push(found);
+    }
+
+    fn of_kind(&mut self, name: Span, kind: Option<Kind>) -> &mut Given {
         let given = self.of.entry(name).or_insert(Given {
             kind,
             refused: Vec::new(),
@@ -34,14 +43,7 @@ impl Untyped {
         if given.kind != kind {
             given.kind = None;
         }
-    }
-
-    /// The same of one that is refused, with what is told of it.
-    pub(crate) fn refused(&mut self, name: Span, kind: Option<Kind>, found: Found) {
-        self.given(name, kind);
-        if let Some(given) = self.of.get_mut(&name) {
-            given.refused.push(found);
-        }
+        given
     }
 
     /// What is told of a file, in the order of its text.

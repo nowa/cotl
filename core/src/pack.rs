@@ -16,6 +16,10 @@ use crate::parse::NEVER;
 use crate::token::is_word;
 use std::fmt::Write as _;
 
+/// How many members a schema has before they are also kept in the order of their names:
+/// fewer are found sooner by going through them.
+const FEW: usize = 32;
+
 mod not_held;
 mod range;
 
@@ -457,9 +461,6 @@ impl Schema {
 
     /// A schema with these members: they are found by their names from here on.
     pub(crate) fn with_properties(mut self, properties: Vec<(String, Self)>) -> Self {
-        /// How many members a schema has before they are also kept in the order of
-        /// their names: fewer are found sooner by going through them.
-        const FEW: usize = 32;
         self.by_name = (properties.len() > FEW).then(|| {
             let mut by_name: Vec<u32> = (0u32..).take(properties.len()).collect();
             by_name.sort_unstable_by_key(|&at| &*properties[at as usize].0);
@@ -1489,7 +1490,7 @@ mod tests {
         // A schema of many members keeps them in the order of their names too. Each is
         // found, in a schema of few and of many, one that is none is not, and a
         // member that is needed is one of them wherever it stands.
-        for count in [1usize, 16, 17, 400] {
+        for count in [1usize, FEW, FEW + 1, 400] {
             let members: Vec<String> = (0..count)
                 .map(|at| format!(r#""m{at}": {{"type": "integer", "description": "{at}"}}"#))
                 .collect();

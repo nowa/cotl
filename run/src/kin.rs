@@ -19,6 +19,9 @@ const MOST_LOOKS: usize = 64;
 /// How long it waits in all for them to stop. On a machine with much to do one that was
 /// sent a signal has its turn only after a while.
 const MOST_TIME: Duration = Duration::from_secs(1);
+/// How long it waits for one of them to stop before it sends the signal once more. macOS
+/// loses a signal that comes while a process becomes another program.
+const AGAIN: Duration = Duration::from_millis(20);
 
 /// The processes under the programs of a step, as far as they were found.
 #[derive(Debug, Default)]
@@ -138,21 +141,32 @@ impl Kin {
     /// arrives, and a process may be in the middle of starting another one, so the host
     /// looks until each has stopped.
     fn stop(&mut self, programs: &[u32], until: Instant) {
-        let mut sent: Vec<u32> = programs
+        // A program was not awaited yet, so its number is its own still.
+        let mut sent: Vec<(u32, Option<usize>)> = programs
             .iter()
-            .copied()
-            .filter(|pid| sys::signal(*pid, sys::STOP, false) == Sent::Taken)
+            .filter(|pid| sys::signal(**pid, sys::STOP, false) == Sent::Taken)
+            .map(|pid| (*pid, None))
             .collect();
-        for kin in &mut self.0 {
+        for (at, kin) in self.0.iter_mut().enumerate() {
             if kin.send(sys::STOP) == Sent::Taken {
                 kin.held = true;
-                sent.push(kin.process.pid);
+                sent.push((kin.process.pid, Some(at)));
             }
         }
-        for pid in sent {
-            while matches!(sys::process(pid), Said::Runs(process) if !process.stopped)
-                && Instant::now() < until
-            {
+        for (pid, at) in sent {
+            let mut again = Instant::now() + AGAIN;
+            while matches!(sys::process(pid), Said::Runs(process) if !process.stopped) {
+                let now = Instant::now();
+                if now >= until {
+                    break;
+                }
+                if now >= again {
+                    let _ = match at {
+                        Some(at) => self.0[at].send(sys::STOP),
+                        None => sys::signal(pid, sys::STOP, false),
+                    };
+                    again = now + AGAIN;
+                }
                 std::thread::sleep(Duration::from_micros(100));
             }
         }

@@ -7,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 mod common;
 
 use common::{Starts, unread};
+use cotl_core::Pack;
 
 fn cotl(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cotl"))
@@ -771,8 +772,15 @@ fn describe_prints_the_entries_of_a_place() {
 #[test]
 fn describe_prints_a_pack_as_its_file() {
     let names = ["clock", "env", "file", "files", "proc", "out", "script"];
+    // They are the packs that a script is given: a new one is described too.
+    let packs = cotl_run::packs();
+    let mut given: Vec<&str> = packs.iter().map(Pack::name).collect();
+    given.sort_by_key(|given| names.iter().position(|name| name == given));
+    assert_eq!(given, names);
     for name in names {
         let text = out(&cotl(&["describe", "pack", name]));
+        let pack = packs.iter().find(|pack| pack.name() == name);
+        assert_eq!(Pack::from_json(&text).ok().as_ref(), pack, "{name}");
         assert_eq!(out(&cotl(&["describe", "--json", "pack", name])), text);
         // One object, which has neither a kind nor a line behind it.
         assert!(text.starts_with(&format!("{{\n  \"pack\": \"{name}\",\n")));

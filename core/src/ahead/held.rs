@@ -9,17 +9,28 @@ use super::Look;
 use crate::finding::{Code, Found};
 use crate::flow::parts;
 use crate::form::{At, BlockAt, Body, Form, Node};
-use crate::tables::HashSet;
+use crate::tables::{HashMap, HashSet};
 
 impl Look<'_, '_, '_> {
     /// Warns of each rule with `held` whose `when` can only stay as it is.
     pub(super) fn held(&mut self) {
         let form = self.form;
+        let mut pieces = Pieces {
+            forms: self.forms,
+            own: form,
+            numbers: HashMap::default(),
+            pieces: Vec::new(),
+        };
+        let mut whens = Vec::new();
         for rule in form.rules.iter().filter(|rule| rule.held) {
-            let (Some(when), Some(span)) = (rule.when, rule.condition) else {
-                continue;
-            };
-            if self.may_change(form.actions[when as usize].block) {
+            if let (Some(when), Some(span)) = (rule.when, rule.condition) {
+                let block = form.actions[when as usize].block;
+                whens.push((pieces.number(Piece::When(block)), span));
+            }
+        }
+        let change = pieces.that_change();
+        for (when, span) in whens {
+            if change[when] {
                 continue;
             }
             self.found.keep(
@@ -32,61 +43,121 @@ impl Look<'_, '_, '_> {
             );
         }
     }
+}
 
-    /// Whether the values of a block read a fact or a kept value, themselves or in a
-    /// function or a `let` that they use, of the file or of one that it uses.
-    fn may_change(&self, block: BlockAt) -> bool {
-        let own = self.forms.len();
-        let of = |number: usize| {
-            if number == own {
-                self.form
-            } else {
-                &self.forms[number]
+/// A piece of a file that is read by itself, whoever uses it. The first number is that of
+/// the file among those that were loaded together.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum Piece {
+    /// The `when` of a rule of the file itself.
+    When(BlockAt),
+    /// The value of a `let` of a file.
+    Let(u32, u32),
+    /// The body of a function.
+    Function(u32, u32),
+    /// The value after the `=` of a parameter of a function.
+    Default(u32, u32, usize),
+}
+
+/// The pieces that the `when`s of a file use, each of them once: rules share functions,
+/// and functions use one another, in a ring too. Each is read once, for whether it reads a
+/// fact or a kept value itself and for the pieces that it uses. What changes is then
+/// carried back from each to those that use it. So all of it takes the time of reading the
+/// files once, however many rules there are.
+struct Pieces<'l> {
+    forms: &'l [Form],
+    own: &'l Form,
+    numbers: HashMap<Piece, usize>,
+    /// The pieces by their number, each with those that use it.
+    pieces: Vec<(Piece, Vec<usize>)>,
+}
+
+impl<'l> Pieces<'l> {
+    /// The number of a piece, which is a new one where it was not met.
+    fn number(&mut self, piece: Piece) -> usize {
+        let next = self.pieces.len();
+        let number = *self.numbers.entry(piece).or_insert(next);
+        if number == next {
+            self.pieces.push((piece, Vec::new()));
+        }
+        number
+    }
+
+    fn uses(&mut self, user: usize, piece: Piece) {
+        let number = self.number(piece);
+        self.pieces[number].1.push(user);
+    }
+
+    /// Whether each piece reads a fact or a kept value, itself or in one that it uses.
+    fn that_change(mut self) -> Vec<bool> {
+        let mut change = Vec::new();
+        // The list grows by the pieces that each one uses.
+        while let Some((piece, _)) = self.pieces.get(change.len()) {
+            let piece = *piece;
+            change.push(self.reads(change.len(), piece));
+        }
+        let mut open: Vec<usize> = (0..change.len()).filter(|&at| change[at]).collect();
+        while let Some(number) = open.pop() {
+            for &user in &self.pieces[number].1 {
+                if !std::mem::replace(&mut change[user], true) {
+                    open.push(user);
+                }
+            }
+        }
+        change
+    }
+
+    /// Whether a piece reads a fact or a kept value itself. The pieces that it uses are put
+    /// down on the way.
+    fn reads(&mut self, user: usize, piece: Piece) -> bool {
+        // The file itself has the number after those of the files that it uses.
+        let (forms, own) = (self.forms, self.own);
+        let of = |number: u32| forms.get(number as usize).unwrap_or(own);
+        let mut open: Vec<At> = Vec::new();
+        let form = match piece {
+            Piece::When(block) => {
+                own.values_in(block, &mut open);
+                own
+            }
+            Piece::Let(form, number) => {
+                open.push(of(form).lets[number as usize].1.value);
+                of(form)
+            }
+            Piece::Function(form, number) => {
+                match &of(form).functions[number as usize].body {
+                    Body::Value(value) => open.push(*value),
+                    Body::Steps(block) => of(form).values_in(*block, &mut open),
+                }
+                of(form)
+            }
+            Piece::Default(form, function, param) => {
+                let param = &of(form).functions[function as usize].params[param];
+                open.extend(param.default.as_ref().map(|row| row.value));
+                of(form)
             }
         };
-        let mut open: Vec<(usize, At)> = Vec::new();
-        let mut inside = Vec::new();
-        let body = |form: &Form, body: &Body, inside: &mut Vec<At>| match body {
-            Body::Value(value) => inside.push(*value),
-            Body::Steps(block) => form.values_in(*block, inside),
-        };
-        self.form.values_in(block, &mut inside);
-        open.extend(inside.drain(..).map(|at| (own, at)));
-        let mut met: HashSet<(usize, At)> = open.iter().copied().collect();
-        while let Some((number, at)) = open.pop() {
-            let form = of(number);
-            let mut other = number;
-            match &form.nodes[at as usize] {
+        let mut met: HashSet<At> = HashSet::default();
+        while let Some(at) = open.pop() {
+            if !met.insert(at) {
+                continue;
+            }
+            let node = &form.nodes[at as usize];
+            match node {
                 Node::Fact { .. } | Node::Kept { .. } => return true,
-                Node::FileLet { form, number } => {
-                    other = *form as usize;
-                    inside.push(of(other).lets[*number as usize].1.value);
-                }
+                Node::FileLet { form, number } => self.uses(user, Piece::Let(*form, *number)),
                 Node::CallFile {
                     form,
                     function,
                     args,
                 } => {
-                    for at in args.iter().flatten() {
-                        if met.insert((number, *at)) {
-                            open.push((number, *at));
-                        }
+                    self.uses(user, Piece::Function(*form, *function));
+                    for param in (0..args.len()).filter(|&at| args[at].is_none()) {
+                        self.uses(user, Piece::Default(*form, *function, param));
                     }
-                    other = *form as usize;
-                    let function = &of(other).functions[*function as usize];
-                    let left = function.params.iter().zip(args);
-                    let left = left.filter(|(_, arg)| arg.is_none());
-                    inside
-                        .extend(left.filter_map(|(param, _)| Some(param.default.as_ref()?.value)));
-                    body(of(other), &function.body, &mut inside);
                 }
-                node => parts(node, &mut inside),
+                _ => {}
             }
-            for at in inside.drain(..) {
-                if met.insert((other, at)) {
-                    open.push((other, at));
-                }
-            }
+            parts(node, &mut open);
         }
         false
     }
@@ -111,6 +182,10 @@ fn steps(n) {
   return n
 }
 fn _kept() = last
+fn odd(n) = if n == 0 then false else even(n - 1)
+fn even(n) = if n == 0 then door.open else odd(n - 1)
+fn down(n) = if n < 1 then 0 else up(n)
+fn up(n) = down(n - 1)
 ";
 
     struct Library;
@@ -156,6 +231,7 @@ fn _kept() = last
             "lib.is_high(event.n)",
             "lib.ten > event.n",
             "any x in event.all where x > five",
+            "lib.down(event.n) == 0",
         ] {
             assert!(
                 is_told(&format!("held 10m when {condition}")),
@@ -185,11 +261,45 @@ fn _kept() = last
             "lib.deep(event.n)",
             "lib.steps(event.n) == 1",
             "len(sort(event.all, by=x => x == here)) > 1",
+            // Functions that use one another, of which one reads a fact.
+            "lib.odd(event.n)",
+            "lib.even(event.n)",
         ] {
             assert!(
                 !is_told(&format!("held 10m when {condition}")),
                 "{condition}"
             );
+        }
+    }
+
+    /// Many rules that use one long function are read as fast as the function and the rules
+    /// are long: with each rule reading all of it, this took half a minute.
+    #[test]
+    fn many_rules_with_held_share_what_they_use() {
+        use std::fmt::Write as _;
+        let place = r#"{"place": "p", "level": 3, "packs": ["p"], "keeps": true}"#;
+        let packs = vec![Pack::from_json(PACK).unwrap()];
+        let host = Host::new(Place::from_json(place).unwrap(), packs).unwrap();
+        // What the function reads in its last line changes, or nothing that it reads does.
+        for (last, told) in [("n", true), ("if door.open then n else 0", false)] {
+            let mut source = "fn long(n) {\n".to_owned();
+            for at in 0..4000 {
+                writeln!(source, "  let a{at} = n + {at}").unwrap();
+            }
+            writeln!(source, "  return {last}\n}}").unwrap();
+            for at in 0..4000 {
+                writeln!(
+                    source,
+                    "on came held 1m when long({at}) > 1 {{ let x = 1 }}"
+                )
+                .unwrap();
+            }
+            let began = std::time::Instant::now();
+            let found = check_file("main.cotl", &source, &host, &mut Library);
+            let took = began.elapsed();
+            assert!(took.as_secs() < 10, "{last}: {took:?}");
+            let fixed = found.iter().filter(|one| one.code.as_str() == "held_fixed");
+            assert_eq!(fixed.count() > 0, told, "{last}: {:?}", found.first());
         }
     }
 }
