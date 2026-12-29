@@ -30,10 +30,11 @@ cotl check journal.cotl
 cotl serve --state ~/.local/state/journal journal.cotl -- journalctl -f -o json
 ```
 
-## 2. 时钟事件与跨重启状态持久化（`--state FOLDER`）
+## 2. 时钟事件、文件变化与跨重启状态持久化（`--state FOLDER`）
 
 - `on clock.tick 5m`：自启动起每满 `5m` 触发一次。
 - `on clock.at "08:30"`：每天按系统本地时区在 `08:30` 定点触发。
+- `on file.changed "src/**/*.rs"`：符合模式的文件新建、写入、改名或删除时触发。`event.paths` 列出这些路径，保存一次只触发一次。它不需要在 `--` 之后另接程序，见[文件变化](../reference/serve.md#文件变化)。
 - 指定 `--state FOLDER` 后，`keep NAME = VALUE` 持久状态以及停留在 `wait`、`wait until`、`held` 或 `every` 中的运行续体会自动原子落盘，宿主重启后原地恢复计时。
 
 ```cotl

@@ -441,7 +441,7 @@ fn the_page_of_a_host_has_each_name_as_the_tool_writes_it() {
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    assert_eq!(events, ["clock.at", "clock.tick"]);
+    assert_eq!(events, ["clock.at", "clock.tick", "file.changed"]);
     for event in events {
         assert!(
             serve.contains(&format!("on {event} ")),

@@ -230,20 +230,11 @@ fn fits(part: &str, name: &str) -> bool {
 
 /// `file.glob(pattern)`: the paths that fit, in order.
 pub(crate) fn glob(pattern: &str, limits: Limits) -> Fallible<Value> {
-    let absolute = pattern.starts_with('/');
-    let mut parts: Vec<&str> = pattern.split('/').filter(|part| !part.is_empty()).collect();
-    // `**` after `**` says nothing more. At the end of a pattern `**` is every name
-    // below, as `**/*` is: taken as no folder or any folders alone, it would leave
-    // nothing to fit a name.
-    parts.dedup_by(|part, before| *part == "**" && *before == "**");
-    if parts.last() == Some(&"**") {
-        parts.push("*");
-    }
+    let pattern = Pattern::of(pattern);
     let mut found: Vec<String> = Vec::new();
-    if let Some(first) = parts.first() {
-        let at: &[usize] = if *first == "**" { &[0, 1] } else { &[0] };
-        let (folder, shown) = if absolute { ("/", "/") } else { (".", "") };
-        Pattern { parts, limits }.walk(Path::new(folder), shown, at, &mut found)?;
+    if let Some((shown, at)) = pattern.begins() {
+        let folder = folder_of(shown);
+        pattern.walk(folder, shown, at, limits, &mut found)?;
     }
     found.sort_unstable();
     // Every folder is gone through once, so nothing was found twice.
@@ -253,7 +244,7 @@ pub(crate) fn glob(pattern: &str, limits: Limits) -> Fallible<Value> {
 
 /// The names of a folder as texts, without those that are not UTF-8: such a name is no
 /// text that a pattern could give back.
-fn names(folder: &Path) -> Vec<(String, bool)> {
+pub(crate) fn names(folder: &Path) -> Vec<(String, bool)> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -271,18 +262,153 @@ fn names(folder: &Path) -> Vec<(String, bool)> {
     names
 }
 
+/// The folder that a pattern shows by such a beginning of its paths: nothing is the folder
+/// that the host works in.
+pub(crate) fn folder_of(shown: &str) -> &Path {
+    Path::new(if shown.is_empty() { "." } else { shown })
+}
+
+/// The path of a name in a folder that a pattern shows so.
+pub(crate) fn joined(shown: &str, name: &str) -> String {
+    if shown.is_empty() || shown.ends_with('/') {
+        format!("{shown}{name}")
+    } else {
+        format!("{shown}/{name}")
+    }
+}
+
 /// Whether a part of a pattern is a name as it is written, with no `*` and no `?`.
 fn written(part: &str) -> bool {
     !part.contains(['*', '?'])
 }
 
-/// A pattern as its parts. No `**` follows another, and none is the last part.
-struct Pattern<'a> {
-    parts: Vec<&'a str>,
-    limits: Limits,
+/// A pattern of paths as its parts. No `**` follows another, and none is the last part.
+pub(crate) struct Pattern {
+    parts: Vec<String>,
+    absolute: bool,
 }
 
-impl Pattern<'_> {
+/// What a name in a folder is to a pattern.
+#[derive(Default)]
+pub(crate) struct Fit {
+    /// Whether the path of the name fits the pattern.
+    pub(crate) whole: bool,
+    /// The parts that are tried in what the name is, where it is a folder: in order and
+    /// each once.
+    pub(crate) next: Vec<usize>,
+}
+
+impl Pattern {
+    /// The pattern that a script or a rule writes.
+    pub(crate) fn of(pattern: &str) -> Self {
+        let parts = pattern.split('/').filter(|part| !part.is_empty());
+        let mut parts: Vec<String> = parts.map(str::to_owned).collect();
+        // `**` after `**` says nothing more. At the end of a pattern `**` is every name
+        // below, as `**/*` is: taken as no folder or any folders alone, it would leave
+        // nothing to fit a name.
+        parts.dedup_by(|part, before| part == "**" && before == "**");
+        if parts.last().is_some_and(|part| part == "**") {
+            parts.push("*".to_owned());
+        }
+        Self {
+            parts,
+            absolute: pattern.starts_with('/'),
+        }
+    }
+
+    /// The folder that the pattern begins in, as its paths show it, and the parts that are
+    /// tried there. `None` for a pattern with no part, which nothing fits.
+    pub(crate) fn begins(&self) -> Option<(&'static str, &'static [usize])> {
+        let first = self.parts.first()?;
+        let at: &[usize] = if first == "**" { &[0, 1] } else { &[0] };
+        Some((if self.absolute { "/" } else { "" }, at))
+    }
+
+    /// The folder that the pattern names before its first part with `*` or `?`, as its paths
+    /// show it. The last part is no folder, whatever it is.
+    pub(crate) fn folder(&self) -> String {
+        let folders = &self.parts[..self.parts.len().saturating_sub(1)];
+        let written = folders.iter().take_while(|part| written(part));
+        let first = if self.absolute { "/" } else { "" };
+        written.fold(first.to_owned(), |shown, part| joined(&shown, part))
+    }
+
+    /// Whether a folder is read for these parts. A part that is a name is looked for: no
+    /// folder is read for it, and it finds `..`, and a name in a folder that may be gone
+    /// into and not read.
+    pub(crate) fn reads(&self, at: &[usize]) -> bool {
+        at.iter().any(|&place| !written(&self.parts[place]))
+    }
+
+    /// Whether a path ends at one of these parts, so that what is in the folder may fit.
+    pub(crate) fn ends_at(&self, at: &[usize]) -> bool {
+        at.iter().any(|place| place + 1 == self.parts.len())
+    }
+
+    /// Puts the names that these parts write behind those that were read of the folder, the
+    /// first `read`: each that is there and is not among them.
+    pub(crate) fn look_for(
+        &self,
+        folder: &Path,
+        at: &[usize],
+        names: &mut Vec<(String, bool)>,
+        read: usize,
+    ) {
+        for &place in at {
+            let part = &self.parts[place];
+            let among_read = names[..read]
+                .binary_search_by(|(name, _)| name.cmp(part))
+                .is_ok();
+            let looked_for = names[read..].iter().any(|(name, _)| name == part);
+            if written(part)
+                && !among_read
+                && !looked_for
+                && folder.join(part).symlink_metadata().is_ok()
+            {
+                names.push((part.clone(), false));
+            }
+        }
+    }
+
+    /// What a name in a folder is to these parts. `was_read` says that the folder was read
+    /// for it, and `is_folder` that it is a folder and no link to one.
+    pub(crate) fn fit(&self, at: &[usize], name: &str, was_read: bool, is_folder: bool) -> Fit {
+        let parts = &self.parts;
+        let mut fit = Fit::default();
+        for &place in at {
+            let part = &parts[place];
+            if part == "**" {
+                // No folder, or any folders: the part after it was tried here,
+                // and both are tried in each folder below. A link is not followed,
+                // so that no path is gone round, and a folder whose name begins
+                // with a dot is not gone into.
+                if was_read && is_folder && !name.starts_with('.') {
+                    fit.next.extend([place, place + 1]);
+                }
+                continue;
+            }
+            let fits = if written(part) {
+                part == name
+            } else {
+                was_read && fits(part, name)
+            };
+            if !fits {
+                continue;
+            }
+            if place + 1 == parts.len() {
+                fit.whole = true;
+                continue;
+            }
+            fit.next.push(place + 1);
+            if parts[place + 1] == "**" {
+                fit.next.push(place + 2);
+            }
+        }
+        fit.next.sort_unstable();
+        fit.next.dedup();
+        fit
+    }
+
     /// Goes through a folder with every part of the pattern that its names are tried
     /// at: `at` is their places, in order and each once. With `**` in a pattern a
     /// folder is reached at more than one part, and it is still gone through once, so
@@ -293,89 +419,33 @@ impl Pattern<'_> {
         folder: &Path,
         shown: &str,
         at: &[usize],
+        limits: Limits,
         found: &mut Vec<String>,
     ) -> Fallible<()> {
         // A tree of any size: a signal ends the walk between two folders.
         if let Some(ended) = ended() {
             return Err(ended);
         }
-        let parts = &self.parts;
-        let joined = |name: &str| {
-            if shown.is_empty() || shown.ends_with('/') {
-                format!("{shown}{name}")
-            } else {
-                format!("{shown}/{name}")
-            }
-        };
-        // The folder is read where a part with `*` or `?` is tried in it. A part that
-        // is a name is looked for: no folder is read for it, and it finds `..`, and a
-        // name in a folder that may be gone into and not read.
-        let mut names = if at.iter().any(|&place| !written(parts[place])) {
+        let mut names = if self.reads(at) {
             names(folder)
         } else {
             Vec::new()
         };
         let read = names.len();
-        for &place in at {
-            let part = parts[place];
-            let among_read = names[..read]
-                .binary_search_by(|(name, _)| name.as_str().cmp(part))
-                .is_ok();
-            let looked_for = names[read..].iter().any(|(name, _)| name == part);
-            if written(part)
-                && !among_read
-                && !looked_for
-                && folder.join(part).symlink_metadata().is_ok()
-            {
-                names.push((part.to_string(), false));
-            }
-        }
+        self.look_for(folder, at, &mut names, read);
         for (number, (name, is_folder)) in names.iter().enumerate() {
             let was_read = number < read;
-            let mut whole = false;
-            let mut next: Vec<usize> = Vec::new();
-            for &place in at {
-                let part = parts[place];
-                if part == "**" {
-                    // No folder, or any folders: the part after it was tried here,
-                    // and both are tried in each folder below. A link is not followed,
-                    // so that no path is gone round, and a folder whose name begins
-                    // with a dot is not gone into.
-                    if was_read && *is_folder && !name.starts_with('.') {
-                        next.extend([place, place + 1]);
-                    }
-                    continue;
-                }
-                let fit = if written(part) {
-                    part == name
-                } else {
-                    was_read && fits(part, name)
-                };
-                if !fit {
-                    continue;
-                }
-                if place + 1 == parts.len() {
-                    whole = true;
-                    continue;
-                }
-                next.push(place + 1);
-                if parts[place + 1] == "**" {
-                    next.push(place + 2);
-                }
-            }
-            if whole {
-                if found.len() as u64 >= self.limits.list {
+            let fit = self.fit(at, name, was_read, *is_folder);
+            if fit.whole {
+                if found.len() as u64 >= limits.list {
                     return Err(Failure::new(
                         FailureCode::Limit,
-                        format!(
-                            "more paths fit than a list may hold here, {}",
-                            self.limits.list
-                        ),
+                        format!("more paths fit than a list may hold here, {}", limits.list),
                     ));
                 }
-                found.push(joined(name));
+                found.push(joined(shown, name));
             }
-            if next.is_empty() {
+            if fit.next.is_empty() {
                 continue;
             }
             // A link to a folder is gone into as the folder is, by a part that is
@@ -384,9 +454,7 @@ impl Pattern<'_> {
             if !(was_read && *is_folder) && !path.is_dir() {
                 continue;
             }
-            next.sort_unstable();
-            next.dedup();
-            self.walk(&path, &joined(name), &next, found)?;
+            self.walk(&path, &joined(shown, name), &fit.next, limits, found)?;
         }
         Ok(())
     }

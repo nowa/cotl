@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.2-alpha.6
+
+2026 年 12 月 30 日。
+
+### 宿主新增
+
+- **规则可以在文件变化时触发**（见[文件变化](../reference/serve.md#文件变化)）：`on file.changed "src/**/*.rs" { … }`，变化的路径在 `event.paths` 中。Linux 与 macOS 上的行为相同，不需要另装程序；编辑器保存一次只触发一次。需要常驻并响应文件变化的脚本，现在写成规则文件，由 `cotl serve FILE` 运行；原定的 `cotl run --stay` 不再做。
+
 ## 0.1.2-alpha.5
 
 2026 年 12 月 30 日。

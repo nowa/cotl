@@ -1,10 +1,10 @@
 # cotl serve on one page
 
 `cotl serve FILE ... [-- PROGRAM ...]` stays, takes events, and sets off the rules of files of
-cotl. Its events are the clock's and those of one program that it starts, the source. The
-language, with its rules, is on the page of `cotl guide language`, and the steps of a rule use
-what a script uses, on the page of `cotl guide run`. `cotl describe place serve` lists every
-name.
+cotl. Its events are the clock's, files that change, and those of one program that it starts,
+the source. The language, with its rules, is on the page of `cotl guide language`, and the
+steps of a rule use what a script uses, on the page of `cotl guide run`. `cotl describe place
+serve` lists every name.
 
 ```cotl file=journal.cotl
 place serve lines journal
@@ -56,7 +56,7 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   one of them may say it for all. A line that says otherwise than an option, or than the
   line of another file, is an error, `not_here`, and nothing is started. `place serve` goes
   with `--place FILE`, which narrows it.
-- With no `--`, the host serves the clock alone.
+- With no `--`, the host serves the clock and the files that change.
 - Where a file has an error, nothing is started, and the status is 2.
 
 ## The events
@@ -65,6 +65,12 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   time one duration after the host began. `on clock.at "08:30"` is set off at that time of
   each day, in the zone of the system. `event.time` is the time. A time that passed while the
   host did not run is not made up for.
+- **Files that change.** `on file.changed "src/**/*.rs"` is set off when files that fit the
+  pattern, one as that of `file.glob`, are made, written, renamed or removed. `event.paths` has
+  their paths, of which one may be gone, and `event.time` the time. What changes within 50 ms is
+  one event. The folder before the first `*` has to be there when the host begins. A rule that
+  writes a file which fits its own pattern sets itself off again: watch `src`, and not the
+  folder that the rule fills. `mode restart` ends the run of the change before.
 - **A plain source,** with `lines NAME`. A line that is a JSON object is the fields of the
   event, and any other line is the event `{line: TEXT}`. The name is words of small letters,
   digits and `_`, each beginning with a letter, with dots between them. Such an event takes no

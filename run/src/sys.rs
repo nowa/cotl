@@ -25,6 +25,8 @@
     reason = "the calls of the system are made in this module and in no other of the crate"
 )]
 
+pub(crate) mod notices;
+
 use std::cell::Cell;
 use std::ffi::CString;
 use std::fmt;
@@ -1277,6 +1279,63 @@ pub(crate) fn line_feed(bytes: &[u8]) -> Option<usize> {
     (!found.is_null()).then(|| found.addr() - start.addr())
 }
 
+/// How many files the process could have open before this host asked for more, where it did:
+/// the programs that it starts have as many. No limit is nothing.
+static FILES: AtomicU64 = AtomicU64::new(0);
+
+/// Asks the system that this process may have so many files open at a time, where that is
+/// more than it may now, or for as many as the system gives. On macOS each file that is
+/// watched is one that is open.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn may_open(files: u64) {
+    /// What macOS gives where it refuses more.
+    const LESS: u64 = 10_240;
+    // SAFETY: zeroes are a limit, and the call fills the room that it is given.
+    let mut limit = unsafe {
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) == -1 {
+            return;
+        }
+        limit
+    };
+    let had = limit.rlim_cur;
+    for most in [files, LESS] {
+        limit.rlim_cur = most.min(limit.rlim_max);
+        if limit.rlim_cur <= had {
+            return;
+        }
+        // SAFETY: the call reads the limit, which lives through it.
+        if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } == 0 {
+            // The first that it had is what its programs are given.
+            let _ = FILES.compare_exchange(0, had, Ordering::SeqCst, Ordering::SeqCst);
+            return;
+        }
+    }
+}
+
+/// Gives a program that is about to be started the limit of open files that this process
+/// had before the host asked for more.
+pub(crate) fn with_files_as_before(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let had = FILES.load(Ordering::SeqCst);
+    if had == 0 {
+        return;
+    }
+    // SAFETY: the closure runs in the new process before the program takes it over, where
+    // only what a handler of a signal may call is allowed. The two calls take a number and
+    // a room on the stack of the closure, and touch no other memory.
+    unsafe {
+        command.pre_exec(move || {
+            let mut limit: libc::rlimit = std::mem::zeroed();
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) == 0 {
+                limit.rlim_cur = had as libc::rlim_t;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit);
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Gives a program that is about to be started a mask for the files that it makes:
 /// the bits of a mode that a new file of it, and of what it starts, does not get.
 pub(crate) fn with_mask(command: &mut std::process::Command, mask: u32) {
@@ -1803,6 +1862,49 @@ mod tests {
     /// One test at a time looks at what the pipes of the seats hold, or sets what a
     /// signal does: a handler of the host writes into the pipe of every seat.
     static ONE: Mutex<()> = Mutex::new(());
+
+    /// In a process of its own: the limit is one of the whole process, and on macOS each test
+    /// that watches files asks for more.
+    #[test]
+    fn a_program_has_as_many_files_as_the_host_had_before_it_asked_for_more() {
+        const APART: &str = "COTL_TEST_APART";
+        if std::env::var_os(APART).is_none() {
+            let _alone = alone();
+            let mut apart = std::process::Command::new(std::env::current_exe().expect("a path"));
+            let name =
+                "sys::tests::a_program_has_as_many_files_as_the_host_had_before_it_asked_for_more";
+            let ran = apart.args([name, "--exact"]).env(APART, "1").output();
+            let ran = ran.expect("this program starts");
+            let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let of = |command: &mut std::process::Command| {
+            let said = command
+                .args(["-c", "ulimit -Sn"])
+                .output()
+                .expect("a shell");
+            let said = String::from_utf8(said.stdout).expect("UTF-8");
+            said.trim().parse::<u64>().unwrap_or(u64::MAX)
+        };
+        let shell = || std::process::Command::new("sh");
+        // As many as it may have at all is the most that a process may ask for.
+        let less = of(&mut shell()).saturating_sub(1).min(100_000);
+        // SAFETY: zeroes are a limit, and the calls fill it and read it.
+        unsafe {
+            let mut limit: libc::rlimit = std::mem::zeroed();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit), 0);
+            limit.rlim_cur = less as libc::rlim_t;
+            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit), 0);
+        }
+        let had = of(&mut shell());
+        assert_eq!(had, less);
+        may_open(had + 1);
+        let more = of(&mut shell());
+        let mut as_before = shell();
+        with_files_as_before(&mut as_before);
+        assert_eq!((of(&mut as_before), more), (had, had + 1));
+    }
 
     #[test]
     #[cfg(any(target_os = "linux", target_os = "android"))]

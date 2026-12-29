@@ -555,12 +555,15 @@ impl<'a> Play<'a> {
         let asked_for = match asked {
             Asked::Nothing => None,
             Asked::For(value) => Some(("asked", value.clone())),
-            Asked::One(all) => Some(("asks", Value::list(all.clone()))),
+            Asked::One(all) | Asked::Just(all) => Some(("asks", Value::list(all.clone()))),
         };
         if self.json {
             let mut said = vec![("event", text(name))];
             if let Some((field, asked)) = &asked_for {
                 said.push((field, json(asked)?));
+            }
+            if matches!(asked, Asked::Just(_)) {
+                said.push(("just", "true".to_owned()));
             }
             said.push(("fields", json(&all)?));
             said.push(("events_line", step.line.to_string()));
@@ -1373,11 +1376,13 @@ fn asked_by(rules: &Rules, event: &str, asked: &Asked) -> (Vec<usize>, bool) {
     let mut is_named = false;
     let mut of = Vec::new();
     for (at, rule) in rules.rules().iter().enumerate() {
-        for watched in rule.head.events.iter().filter(|of| of.event == event) {
-            is_named = true;
-            if asked.takes(watched.asked.as_ref()) && of.last() != Some(&at) {
-                of.push(at);
-            }
+        let watched = || rule.head.events.iter().filter(|of| of.event == event);
+        if watched().next().is_none() {
+            continue;
+        }
+        is_named = true;
+        if asked.takes(watched().map(|watched| watched.asked.as_ref())) {
+            of.push(at);
         }
     }
     (of, is_named)

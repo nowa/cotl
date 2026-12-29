@@ -20,7 +20,7 @@ description: "How a host of rules reads events from a program, answers them and 
 | `--dry-run` | Works every run out and uses no action, as `cotl run --dry-run` does. Each call and each answer is printed on the standard output. An `--assume NAME=VALUE` says what an action or a fact of the place or of the source gives, as with `cotl run`. |
 
 - A program after `--` needs `--lines` or `--pack`, and each of the two needs a program. Otherwise nothing is done, and the status is 2. The first line of a file may say either in place of the option, and the file of a place in place of `--place`, as [The files](#the-files) have it.
-- With no `--`, the host serves the clock's events alone. Where no rule of the files names one of them either, nothing could set a rule off: nothing is done, and the status is 2.
+- With no `--`, the host serves its own events alone: those of the clock, and [files that change](#files-that-change). Where no rule of the files names one of them either, nothing could set a rule off: nothing is done, and the status is 2.
 - An option stands before the files or after them, and before `--`: what follows `--` is the source's.
 - The program is started as an element of a command of [`proc.run`](standard-packs.md#the-pack-proc) is: by its name, found on `PATH`, with each argument as it is.
 
@@ -136,6 +136,32 @@ From the host:
 
   They come with an answer too, as they stand when it is written. Where `combine` makes the answer known early, a rule whose run still goes on is not `late`, since what it gives would not change the answer. They are numbers alone, without a file or a line: a source may hand them to somebody else. A source that goes ahead where nothing is answered, as the hook of an agent whose rules only deny, should look at them: an empty answer that has one of them does not say that no rule was against it.
 - **`cancel` ends what is done for the answer alone.** The host answers the event with nothing at once, without the fields above, so each event that takes an answer still has one line. Of the runs that the event set off, those of rules that may answer are ended as `mode restart` ends one: they wait for no call any more, do their deferred steps, and have ended as stopped. Where the event still waits in the `queue` of such a rule, or for its turn with `restart`, it is taken out. Every other rule goes on: a deployment or a message is not left half done because whoever asked has gone. A rule that is to do both is written as two on the same event. A run that was taken up from the state is not touched, since its event was that of a host before this one.
+
+## Files that change
+
+`file.changed` is an event of the host's own, as those of the clock are. It takes no source, and stands beside one as well.
+
+```cotl
+place serve
+
+on file.changed "src/**/*.rs" mode restart {
+  out.print f"{len(event.paths)} files changed"
+  proc.run ["cargo", "test"]
+}
+```
+
+- **What a rule asks for** is a pattern of paths, written and read as that of `file.glob`. It cannot be left out: without one, or with an empty one, the status is 2, as for `clock.tick` without a duration. It is looked at before anything is started: the folder that it names before its first `*` or `?` must be there, or the status is 2.
+- **What counts as a change:** a file that fits is made, removed or renamed, or its size, its time of change or the file itself is not what the host saw last, as where an editor writes another file and renames it. A change of its mode alone and a reading of it do not count, and neither does what happens to a folder itself. A link is what it leads to.
+- **`event.paths`** has the paths that changed, in order and each once, written as `file.glob` gives them. A file among them may be gone. Each rule has those alone that fit its own pattern, and a rule that names the event several times has one event with the paths that fit any of them. `event.time` is the time at which it was set off.
+- **Changes that come together.** For one saving of an editor the system may tell of several changes. The host waits until 50 ms have passed without another, and sets off one event for all of them. Where the changes never stop, it does so once a second.
+- **Nothing is made up for.** A change while the host did not run sets nothing off, and a file that is there when the host begins is no change.
+- **How many.** A host watches 20,000 folders and files at the most, for all its patterns together. Where there are more at the start, or the system lets the host watch fewer, the status is 2, with the pattern. Where there come to be more later, the host says so once on its standard error, and goes on with those that it has.
+- **Where a watched folder goes,** its files count as removed. The host says so on its standard error where it is the folder that the pattern names, and watches the folder again once it is back.
+- **What a rule writes itself** sets the rule off again where it fits the pattern. A pattern leaves out what its rule makes: `src`, and not `target`.
+- **A source that has an event of this name** keeps it, and the host watches no files then.
+- In a recording and in a play it is as every event: the recording has the paths, and a play looks at no file.
+
+`cotl run` does not have the event, since a script has no rules. A script that is to stay and act at a change or a time is a file of rules, run by `cotl serve FILE`.
 
 ## The run
 

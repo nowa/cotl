@@ -13,6 +13,7 @@
 
 mod apart;
 mod asks;
+mod changes;
 mod files;
 mod kin;
 mod lines;
@@ -73,6 +74,8 @@ pub fn packs() -> Vec<Pack> {
 
 /// The packs of this host that came after 0.1.0.
 const LATER: [&str; 1] = ["ask"];
+/// The names that packs of 0.1.0 gained after it.
+const LATER_NAMES: [&str; 2] = ["env.names", changes::CHANGED];
 
 /// The packs of this host for a place that has given ones beside them, and the place.
 ///
@@ -80,6 +83,8 @@ const LATER: [&str; 1] = ["ask"];
 /// read still: a later pack is left out where a given one has its name or one of its names.
 /// In a place that a person wrote, `is_ours` is false, and the name of the pack alone counts:
 /// the place lists the packs that the person means.
+/// A name that an earlier pack gained is taken out of it at any place, since a place that lists
+/// that pack may be as old as the pack.
 pub(crate) fn packs_beside(place: Place, given: &[Pack], is_ours: bool) -> (Place, Vec<Pack>) {
     let (mut place, mut packs) = (place, packs());
     if given.is_empty() {
@@ -104,6 +109,16 @@ pub(crate) fn packs_beside(place: Place, given: &[Pack], is_ours: bool) -> (Plac
             let ours = packs.remove(at);
             if is_ours {
                 place = cotl_core::tools::without_pack(place, &ours, &why);
+            }
+        }
+    }
+    for name in LATER_NAMES {
+        if given
+            .iter()
+            .any(|given| cotl_core::tools::has_name(given, name))
+        {
+            for pack in &mut packs {
+                cotl_core::tools::without_name(pack, name);
             }
         }
     }
@@ -169,6 +184,11 @@ pub fn host_at(place: &str) -> Result<Host, PlaceError> {
 pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceError> {
     let with = |place: Place, is_ours: bool| {
         let (place, mut packs) = packs_beside(place, beside, is_ours);
+        // A script sets nothing off. A place that lists the pack `files` may have been written
+        // before the pack had this event, and has with it what a script has.
+        for pack in &mut packs {
+            cotl_core::tools::without_name(pack, changes::CHANGED);
+        }
         let place = beside.iter().fold(place, cotl_core::tools::with_program);
         packs.extend(beside.iter().cloned());
         let host = Host::new(place, packs)?;
@@ -198,6 +218,14 @@ mod tests {
     fn a_place_that_is_written_is_told_why_it_is_none_of_this_host() {
         // A place with less than `run` is taken.
         assert!(host_at(r#"{"place": "quiet", "level": 3, "packs": ["out", "file"]}"#).is_ok());
+        // So is one with each pack that has no event of 0.1.0, as it was then.
+        for only in ["", r#", "only": ["file.*"]"#] {
+            let whole = format!(
+                r#"{{"place": "whole", "level": 3, "packs": ["env", "file", "files", "proc", "out", "script"]{only}}}"#
+            );
+            let host = host_at(&whole).expect("a place with less than `run`");
+            assert!(host.event_named(changes::CHANGED).is_none());
+        }
         // What is no place, and a place of a pack that this host has not: an error
         // of the data, which this error says as it stands and has nothing under.
         for text in ["{", r#"{"place": "odd", "level": 1, "packs": ["nothing"]}"#] {
@@ -244,7 +272,7 @@ mod tests {
         let lines = host.described_json();
         assert_eq!(
             lines[0],
-            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
+            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
         );
         let names = |kind: &str| -> Vec<String> {
             lines
@@ -306,6 +334,38 @@ mod tests {
             ]
         );
         assert!(names("event").is_empty());
+    }
+
+    /// What this host gained after 0.1.0 is in the way of no pack that a person has: whatever
+    /// it is there, the pack is taken and keeps it.
+    #[test]
+    fn a_name_that_came_later_is_in_the_way_of_no_given_pack() {
+        let later = LATER_NAMES
+            .into_iter()
+            .chain(["ask.confirm", "ask.text", "mine.do"]);
+        // A place that was written for 0.1.0 lists packs that gained a name since.
+        let written = r#"{"place": "mine", "level": 2, "packs": ["env", "file", "files", "out"], "units": 1000, "calls": 10}"#;
+        for name in later {
+            for (of, what) in [("mine", "actions"), ("ask", "actions"), ("mine", "events")] {
+                let text = format!(
+                    r#"{{"pack": "{of}", "version": 1, "program": ["x"], "{what}": [{{"name": "{name}"}}]}}"#
+                );
+                let given = Pack::from_json(&text).expect("a pack");
+                let told = format!("{of}, {what}: {name}");
+                for place in [None, Some(written)] {
+                    let host = host_of_rules(place, Some(&given), false).expect(&told);
+                    let theirs = match what {
+                        "events" => host.event_named(name).is_some(),
+                        _ => cotl_core::tools::of_source(&host, name),
+                    };
+                    assert!(theirs, "{told}");
+                }
+                let host = host_with(None, std::slice::from_ref(&given)).expect(&told);
+                // A script takes the actions of such a pack alone.
+                let theirs = cotl_core::tools::from_program(&host, name).is_some();
+                assert_eq!(theirs, what == "actions", "{told}");
+            }
+        }
     }
 
     #[test]

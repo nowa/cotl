@@ -16,7 +16,6 @@ First, what a host needs that judges or runs programs which others wrote:
 
 Then, what a script needs:
 
-- **`cotl run --stay`.** A script stays and acts when a file changes or a time comes.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## In 0.2.0

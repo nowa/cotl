@@ -13,7 +13,7 @@ use cotl_rules::{End, State};
 use crate::json_most;
 
 /// The fields that a line may have, and beside which one of others each of them stands.
-const FIELDS: [(&str, &[&str]); 36] = [
+const FIELDS: [(&str, &[&str]); 37] = [
     ("at", &[]),
     ("late", &[]),
     ("start", &[]),
@@ -21,6 +21,7 @@ const FIELDS: [(&str, &[&str]); 36] = [
     ("fields", &["event"]),
     ("asked", &["event"]),
     ("asks", &["event"]),
+    ("just", &["event"]),
     ("awaited", &["event"]),
     ("number", &["event"]),
     ("cancel", &[]),
@@ -171,17 +172,36 @@ pub(super) enum Asked {
     For(Value),
     /// Those that ask for one of these, where `none` stands for those that ask for nothing.
     One(Vec<Value>),
+    /// Those that ask for all of these and for nothing else.
+    Just(Vec<Value>),
 }
 
 impl Asked {
-    /// Whether the event is for a rule that asks for this.
-    pub(super) fn takes(&self, asked: Option<&Value>) -> bool {
+    /// Whether the event is for a rule that asks it for these, one after the other.
+    pub(super) fn takes<'a>(&self, asked: impl Iterator<Item = Option<&'a Value>>) -> bool {
+        let Self::Just(all) = self else {
+            let mut asked = asked;
+            return asked.any(|asked| self.takes_one(asked));
+        };
+        let asked: Vec<&Value> = asked.map(|asked| asked.unwrap_or(&Value::None)).collect();
+        all.iter()
+            .all(|value| asked.iter().any(|asked| value.equals(asked)))
+            && asked
+                .iter()
+                .all(|asked| all.iter().any(|value| value.equals(asked)))
+    }
+
+    fn takes_one(&self, asked: Option<&Value>) -> bool {
         match (self, asked) {
             (Self::Nothing | Self::For(_), None) => true,
             (Self::Nothing, Some(_)) => false,
             (Self::For(value), Some(asked)) => value.equals(asked),
-            (Self::One(all), None) => all.iter().any(|value| matches!(value, Value::None)),
-            (Self::One(all), Some(asked)) => all.iter().any(|value| value.equals(asked)),
+            (Self::One(all) | Self::Just(all), None) => {
+                all.iter().any(|value| matches!(value, Value::None))
+            }
+            (Self::One(all) | Self::Just(all), Some(asked)) => {
+                all.iter().any(|value| value.equals(asked))
+            }
         }
     }
 }
@@ -203,6 +223,12 @@ impl Stated {
     pub(super) fn is_of(&self, name: &str, args: &[Value]) -> bool {
         self.name == name && self.args.as_deref().is_none_or(|own| same(own, args))
     }
+}
+
+/// Whether two values are one and the same in JSON. Of two that are too long to be written,
+/// that is not known.
+fn is_written_as(one: &Value, other: &Value) -> bool {
+    json_most(one).is_some_and(|one| json_most(other).is_some_and(|other| one == other))
 }
 
 pub(super) fn same(some: &[Value], others: &[Value]) -> bool {
@@ -234,7 +260,7 @@ impl Named {
         self.action == action
             && self.with.iter().all(|(name, value)| {
                 let own = args.get_str(name.as_str());
-                own.is_some_and(|own| own.equals(value) || json_most(own) == json_most(value))
+                own.is_some_and(|own| own.equals(value) || is_written_as(own, value))
             })
     }
 }
@@ -754,11 +780,23 @@ impl Reader<'_> {
         Ok(What::Event {
             name: name.to_owned(),
             fields,
-            asked: match of.get_str("asks") {
-                Some(Value::List(all)) if self.is_recorded => {
-                    Asked::One(all.iter().cloned().collect())
+            asked: {
+                let asked = match of.get_str("asks") {
+                    Some(Value::List(all)) if self.is_recorded => {
+                        Asked::One(all.iter().cloned().collect())
+                    }
+                    _ => asked_of(name, asks, of)?,
+                };
+                let just = match of.get_str("just") {
+                    None => false,
+                    Some(just @ Value::Bool(_)) => just.holds(),
+                    Some(_) => return Err("`just` is true or false".into()),
+                };
+                match asked {
+                    asked if !just => asked,
+                    Asked::One(all) => Asked::Just(all),
+                    _ => return Err("`just` stands beside `asks`".into()),
                 }
-                _ => asked_of(name, asks, of)?,
             },
             awaited,
         })

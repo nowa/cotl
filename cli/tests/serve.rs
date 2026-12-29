@@ -1411,7 +1411,7 @@ on job when event.n > 1 {
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!(
         err(&ended),
-        "{\"kind\": \"host\", \"message\": \"nothing sets a rule of these files off: no rule names an event of the clock, and no source is given\"}\n"
+        "{\"kind\": \"host\", \"message\": \"nothing sets a rule of these files off: no rule names an event of the clock or `file.changed`, and no source is given\"}\n"
     );
 }
 

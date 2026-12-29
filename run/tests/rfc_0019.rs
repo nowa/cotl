@@ -52,10 +52,11 @@ fn the_place_of_the_specification_is_the_place_of_the_host() {
 
 #[test]
 fn the_rules_of_a_plain_source_are_read_at_the_place() {
-    // The blocks whose rules name the event of a plain source, with that name.
+    // The blocks whose rules name the event of a plain source, with that name, or the event
+    // of the host that takes no source.
     let mut read = 0;
     for (line, block) in blocks(RFC_0019, "text") {
-        let names = ["journal", "build"];
+        let names = ["journal", "build", "file.changed"];
         let Some(name) = names
             .into_iter()
             .find(|name| block.contains(&format!("on {name} ")))
@@ -63,8 +64,8 @@ fn the_rules_of_a_plain_source_are_read_at_the_place() {
             continue;
         };
         let pack = cotl_run::lines_pack(name).expect("a name of an event");
-        let host =
-            cotl_run::host_of_rules(None, Some(&pack), false).expect("the place with a source");
+        let source = (name != "file.changed").then_some(&pack);
+        let host = cotl_run::host_of_rules(None, source, false).expect("the place with a source");
         let found = check_file("rules.cotl", &block, &host, &mut NoFiles);
         assert!(
             found.is_empty(),
@@ -73,7 +74,7 @@ fn the_rules_of_a_plain_source_are_read_at_the_place() {
         read += 1;
     }
     // The number is written down, so that a block that is passed over is seen.
-    assert_eq!(read, 2);
+    assert_eq!(read, 3);
 }
 
 #[test]
@@ -84,9 +85,17 @@ fn a_plain_source_gives_one_event_beside_those_of_the_clock() {
     assert!(host.event_named("clock.tick").is_some());
     assert!(host.event_named("clock.at").is_some());
     assert!(!host.event_named("build.done").unwrap().takes_answers());
-    // Without a source, the place has the events of the clock alone.
+    // Without a source, the place has the events of the host alone.
     let alone = cotl_run::host_of_rules(None, None, false).expect("the place");
     assert!(alone.event_named("build.done").is_none());
+    let changed = alone
+        .event_named("file.changed")
+        .expect("files that change");
+    assert!(!changed.takes_answers());
+    // A source that has this event keeps it: a line of it has any fields.
+    let lines = cotl_run::lines_pack("file.changed").expect("a name with a dot");
+    let own = cotl_run::host_of_rules(None, Some(&lines), false).expect("the source's own");
+    assert_ne!(own.event_named("file.changed"), Some(changed));
     // A name of the host's own packs is no name for the lines of a source, and
     // neither is one that is no name.
     let clock = cotl_run::lines_pack("clock.tick").expect("a name");

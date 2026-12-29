@@ -589,6 +589,7 @@ pub(crate) fn spawn(how: &How, opened: Opened, own_group: bool) -> Fallible<Spaw
         if let Some(mask) = how.mask {
             sys::with_mask(&mut command, mask);
         }
+        sys::with_files_as_before(&mut command);
         let stdin = match (previous.take().or_else(|| first.take()), &how.input) {
             (Some(before), _) => before,
             (None, Input::Script) => Stdio::inherit(),

@@ -146,6 +146,8 @@ pub(crate) enum Came<'a> {
         /// What the watches ask for that it is of, with `none` for one that asks for
         /// nothing. `None` where each of them asks for nothing.
         asks: Option<Vec<Value>>,
+        /// Whether it is for the rules alone that ask for all of these and for nothing else.
+        just: bool,
         /// Whether it takes an answer, and none is awaited.
         unawaited: bool,
         /// What the source calls it, where it awaits an answer.
@@ -574,6 +576,7 @@ impl Book {
                 name,
                 fields,
                 asks,
+                just,
                 unawaited,
                 id,
             } => {
@@ -582,6 +585,9 @@ impl Book {
                     .with("fields", &Value::Record((*fields).clone()));
                 if let Some(asks) = asks {
                     line = line.with("asks", &Value::list(asks.clone()));
+                }
+                if *just {
+                    line = line.with("just", &Value::bool(true));
                 }
                 if *unawaited {
                     line = line.with("awaited", &Value::bool(false));

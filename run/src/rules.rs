@@ -37,6 +37,7 @@ use cotl_rules::{
     Source as RuleFile, Unread,
 };
 
+use crate::changes::{CHANGED, Changes};
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Judged, Said, Says};
@@ -391,6 +392,8 @@ struct Serving<'l> {
     sent: Option<i32>,
     /// Where the host ends, when the deferred steps of its runs have had their time.
     until: Option<Instant>,
+    /// The files that the rules ask for, for as long as the host takes events.
+    changes: Option<Changes>,
     /// Whether the source speaks the protocol.
     speaks: bool,
     /// Whether the output of the source has ended.
@@ -701,13 +704,30 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     for loaded in read.iter().filter_map(|file| rules.loaded(&file.known)) {
         note_the_tool(loaded);
     }
-    let sourced = sourced(&rules);
+    let sourced = sourced(&rules, &host);
     let mut heads = rules.rules().iter().flat_map(|rule| &rule.head.events);
-    if source.is_empty() && !heads.any(|watched| is_of_the_clock(&watched.event)) {
+    if source.is_empty() && !heads.any(|watched| is_of_the_host(&host, &watched.event)) {
         return not_started(
-            "nothing sets a rule of these files off: no rule names an event of the clock, and no source is given",
+            "nothing sets a rule of these files off: no rule names an event of the clock or `file.changed`, and no source is given",
         );
     }
+    let changes = if cotl_core::tools::of_source(&host, CHANGED) {
+        Ok(None)
+    } else {
+        Changes::of(&rules)
+    };
+    let changes = match changes {
+        Ok(changes) => changes,
+        Err(why) => {
+            let head = &rules.rules()[why.rule];
+            let of = read.iter().find(|of| *of.known == *head.file);
+            let of = of.map_or(&*head.file, |of| of.written.as_str());
+            let fields = vec![("message", Value::text(&why.message))];
+            let line = Some(i64::from(head.head.line));
+            told::at("host", of, line, &why.message, fields);
+            return NOT_STARTED;
+        }
+    };
 
     // The recording has its first line before anything is started.
     let mut book = None;
@@ -829,6 +849,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     serving.state = state;
     serving.speaks = speaks;
     serving.says = says;
+    serving.changes = changes;
     let status = serving.serve(source);
     // What the host was to end at its own end and could not.
     say_what_runs_on();
@@ -982,7 +1003,7 @@ fn fed_lines(
     lines: &[&str],
 ) -> Result<Vec<String>, FedError> {
     let limits = host.place().limits();
-    let sourced = sourced(&rules);
+    let sourced = sourced(&rules, host);
     let made = io::pipe().and_then(|(reader, writer)| {
         sys::no_wait(reader.as_fd())?;
         Ok((reader, Says::new(writer, limits.text)?))
@@ -1101,15 +1122,17 @@ fn rules_of(
     }
 }
 
-/// Whether an event is one that the rules see to themselves.
-fn is_of_the_clock(event: &str) -> bool {
+/// Whether an event is one of the clock, which the rules see to themselves, or one that this
+/// host sets off.
+fn is_of_the_host(host: &Host, event: &str) -> bool {
     matches!(event, "clock.tick" | "clock.at")
+        || event == CHANGED && !cotl_core::tools::of_source(host, event)
 }
 
 /// The events of the source that the rules name. The place mounts them beside those of
-/// the clock: each with what it is asked for is a watch, and a rule that names one twice
+/// the host: each with what it is asked for is a watch, and a rule that names one twice
 /// is set off by it once.
-fn sourced(rules: &Rules) -> Vec<Sourced> {
+fn sourced(rules: &Rules, host: &Host) -> Vec<Sourced> {
     let mut sourced: Vec<Sourced> = Vec::new();
     // Whether two rules ask an event for the same.
     let same = |asked: &Option<Value>, other: &Option<Value>| match (asked, other) {
@@ -1119,7 +1142,7 @@ fn sourced(rules: &Rules) -> Vec<Sourced> {
     };
     for (at, rule) in rules.rules().iter().enumerate() {
         let events = rule.head.events.iter();
-        for watched in events.filter(|watched| !is_of_the_clock(&watched.event)) {
+        for watched in events.filter(|watched| !is_of_the_host(host, &watched.event)) {
             let known = sourced
                 .iter_mut()
                 .find(|watch| watch.name == watched.event && same(&watch.asked, &watched.asked));
@@ -1220,6 +1243,7 @@ impl<'l> Serving<'l> {
             phase: Phase::Serving,
             sent: Some(sys::TERM),
             until: None,
+            changes: None,
             speaks: false,
             over: false,
             says: None,
@@ -1331,6 +1355,7 @@ impl<'l> Serving<'l> {
             if self.listens() {
                 went |= self.take_lines(&mut source, now);
             }
+            went |= self.look_at_the_files(now);
             went |= self.look_at_the_time(now);
             went |= self.give_turns(now);
             went |= self.does_what_the_rules_say(now);
@@ -1383,6 +1408,9 @@ impl<'l> Serving<'l> {
             for left in &self.left {
                 by(left.due(now));
             }
+            if let Some(at) = self.changes.as_ref().and_then(Changes::due) {
+                by(at);
+            }
             let wakes = self.rules.wake_at().map(|at| at.0);
             if let Some(at) = wakes.into_iter().chain(self.look_at).min() {
                 // The system's wait counts no time that the machine sleeps, and the clock
@@ -1407,6 +1435,9 @@ impl<'l> Serving<'l> {
             };
             let of_source = lines.is_some();
             waited.extend(lines);
+            let changed = self.changes.as_ref().and_then(Changes::waits_for);
+            let of_files = changed.is_some();
+            waited.extend(changed);
             let mut readers: Vec<(usize, Reads)> = Vec::new();
             for (at, run) in self.desk.runs.iter().enumerate() {
                 for from in run.script.reads() {
@@ -1433,7 +1464,13 @@ impl<'l> Serving<'l> {
                 self.fail_what_was_not_told();
             }
             let ready = &ready[..reads];
-            let first = 1 + usize::from(of_source);
+            let first = 1 + usize::from(of_source) + usize::from(of_files);
+            if of_files
+                && ready[first - 1]
+                && let Some(changes) = &mut self.changes
+            {
+                changes.is_told(now);
+            }
             if of_source
                 && ready[1]
                 && let Some(source) = &mut source
@@ -1510,7 +1547,8 @@ impl<'l> Serving<'l> {
                     rules.dedup();
                     // Every watch is of the one event that the lines are.
                     if let Some(of) = source.watches.first() {
-                        self.came(of.name.clone(), fields, None, (rules, None), now);
+                        let rules = (rules, None, false);
+                        self.came(of.name.clone(), fields, None, rules, now);
                     }
                 }
                 Err(failure) => self.no_event(&failure, now),
@@ -1715,17 +1753,45 @@ impl<'l> Serving<'l> {
         let fields = of.with_times(event.fields);
         let nothing = !asks.is_empty() && asks.iter().all(|asked| matches!(asked, Value::None));
         let asks = (!nothing).then_some(asks);
-        self.came(event.name, fields, event.id, (rules, asks), now);
+        self.came(event.name, fields, event.id, (rules, asks, false), now);
+    }
+
+    /// Tells the rules which files have changed, where it is time to. Whether any has.
+    fn look_at_the_files(&mut self, now: Instant) -> bool {
+        if self.phase != Phase::Serving {
+            self.changes = None;
+        }
+        let Some(changes) = &mut self.changes else {
+            return false;
+        };
+        let came = changes.come(now, told::host);
+        let of = |(set, paths): (usize, Vec<String>)| {
+            let set = &changes.sets[set];
+            (set.rules.clone(), set.asks.clone(), paths)
+        };
+        let came: Vec<_> = came.into_iter().map(of).collect();
+        let any = !came.is_empty();
+        for (rules, asks, paths) in came {
+            let mut fields = Record::default();
+            let time = Time::at(wall()).unwrap_or(Time::FIRST);
+            fields.set("time".into(), Value::Time(time));
+            let paths = paths.into_iter().map(Value::text).collect();
+            fields.set("paths".into(), Value::list(paths));
+            let rules = (rules, Some(asks), true);
+            self.came(CHANGED.to_owned(), fields, None, rules, now);
+        }
+        any
     }
 
     /// Tells the rules an event, and does what comes of it. It is for these rules, which ask
-    /// for this where any of them asks for something.
+    /// for this where any of them asks for something: each for one of them, or for all of them
+    /// and for nothing else.
     fn came(
         &mut self,
         name: String,
         fields: Record,
         id: Option<Value>,
-        (rules, asks): (Vec<usize>, Option<Vec<Value>>),
+        (rules, asks, just): (Vec<usize>, Option<Vec<Value>>, bool),
         now: Instant,
     ) {
         let event = self.host.event_named(&name);
@@ -1734,6 +1800,7 @@ impl<'l> Serving<'l> {
             name: &name,
             fields: &fields,
             asks,
+            just,
             unawaited: id.is_none() && takes_answers,
             id: id.as_ref().filter(|_| takes_answers),
         });
@@ -2608,7 +2675,7 @@ mod tests {
             &mut NoFiles,
         );
         let Began { rules, state, .. } = made.unwrap_or_else(|_| panic!("the rules"));
-        let sourced = sourced(&rules);
+        let sourced = sourced(&rules, &host);
         let (mut reader, writer) = io::pipe().expect("a pipe");
         sys::no_wait(reader.as_fd()).expect("no wait");
         let mut serving = Serving::of(&host, &read, rules, &signals, begins);
