@@ -112,6 +112,9 @@ struct Desk {
     /// The streams whose end was made as an answer, by the number of what was asked:
     /// each is forgotten when the run is given that answer.
     ends: HashMap<u32, u32>,
+    /// Which elements of a stream the host has at hand: none of them, every one, or every
+    /// second one and so on.
+    at_hand: usize,
 }
 
 impl Facts for Desk {
@@ -125,9 +128,35 @@ impl Facts for Desk {
             )),
         }
     }
+
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        if self.at_hand == 0 || !self.asked.len().is_multiple_of(self.at_hand) {
+            return None;
+        }
+        let reply = self.gives_next(stream);
+        if !matches!(reply, Reply::Gave(_)) {
+            self.streams.remove(&stream);
+        }
+        Some(reply)
+    }
 }
 
 impl Desk {
+    /// The next element of a stream that is open, or its end.
+    fn gives_next(&mut self, stream: u32) -> Reply {
+        let Some((name, left, fails)) = self.streams.get_mut(&stream) else {
+            panic!("no stream {stream} is open")
+        };
+        self.asked.push(format!("next s{name}"));
+        match left.pop() {
+            Some(element) => Reply::Gave(element),
+            None if *fails => {
+                Reply::Failed(Failure::new(FailureCode::named("broken_pipe"), "broken"))
+            }
+            None => Reply::Ended,
+        }
+    }
+
     /// Does an action of the desk.
     fn does(&mut self, action: &str, args: &Record) -> Reply {
         let text = |name: &str| match args.get_str(name) {
@@ -232,17 +261,7 @@ impl Desk {
                     self.streams
                         .insert(stream, (self.opened, left, fact == "broken"));
                 }
-                let Some((name, left, fails)) = self.streams.get_mut(&stream) else {
-                    panic!("no stream {stream} is open")
-                };
-                self.asked.push(format!("next s{name}"));
-                let reply = match left.pop() {
-                    Some(element) => Reply::Gave(element),
-                    None if *fails => {
-                        Reply::Failed(Failure::new(FailureCode::named("broken_pipe"), "broken"))
-                    }
-                    None => Reply::Ended,
-                };
+                let reply = self.gives_next(stream);
                 if !matches!(reply, Reply::Gave(_)) {
                     self.ends.insert(id, stream);
                 }
@@ -311,12 +330,29 @@ struct Ran {
     calls: u64,
 }
 
+/// Runs an action, with a host that is asked for each element of a stream. One that has them
+/// at hand, all or some, sees the same: what is asked in which order, the end and the counts.
+#[track_caller]
 fn ran_at(source: &str, limits: &str, action: &str, args: &[(&str, Value)]) -> Ran {
+    let ran = ran_by(source, limits, action, args, 0);
+    for at_hand in 1..=3 {
+        let other = ran_by(source, limits, action, args, at_hand);
+        assert_eq!(other.asked, ran.asked, "with elements at hand, {at_hand}");
+        let end = |ran: &Ran| (ran.how.clone(), ran.units, ran.calls);
+        assert_eq!(end(&other), end(&ran), "with elements at hand, {at_hand}");
+    }
+    ran
+}
+
+fn ran_by(source: &str, limits: &str, action: &str, args: &[(&str, Value)], at_hand: usize) -> Ran {
     let loaded = loaded(source, limits);
     let mut run = loaded
         .start(action, record(args))
         .unwrap_or_else(|| panic!("no action `{action}`"));
-    let mut desk = Desk::default();
+    let mut desk = Desk {
+        at_hand,
+        ..Desk::default()
+    };
     let first = run.go(None, &mut desk, &Ahead(0));
     let how = desk.goes_on(&mut run, first);
     Ran {

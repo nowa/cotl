@@ -1219,6 +1219,15 @@ pub(crate) fn may_make_in(folder: &Path) -> io::Result<()> {
     }
 }
 
+/// Where the first line feed is.
+pub(crate) fn line_feed(bytes: &[u8]) -> Option<usize> {
+    let start = bytes.as_ptr();
+    // SAFETY: the call reads as many bytes as there are at most, and gives a place among
+    // them or none.
+    let found = unsafe { libc::memchr(start.cast(), b'\n'.into(), bytes.len()) };
+    (!found.is_null()).then(|| found.addr() - start.addr())
+}
+
 /// Gives a program that is about to be started a mask for the files that it makes:
 /// the bits of a mode that a new file of it, and of what it starts, does not get.
 pub(crate) fn with_mask(command: &mut std::process::Command, mask: u32) {

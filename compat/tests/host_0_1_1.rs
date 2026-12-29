@@ -6,8 +6,8 @@
 //! of its own.
 
 use cotl_core::{
-    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
-    UnreadField, UseError, Used, Value,
+    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Needs, Pack, Place,
+    Record, Reply, Time, UnreadField, UseError, Used, Value,
 };
 use cotl_rules::{
     Awaited, Ended, NotStarted, Now, Occurrence, Output, Rules, Setup, Source, Start, WhyNot,
@@ -268,4 +268,59 @@ fn a_host_is_told_which_fields_of_a_pack_are_not_read() {
             ("facts[0].colour", "colour", None, "fact"),
         ]
     );
+}
+
+/// Counts up to a number, and has all but the first two at hand.
+struct Counts {
+    left: i64,
+    needs: usize,
+}
+
+impl Counts {
+    fn next(&mut self) -> Reply {
+        self.left -= 1;
+        if self.left < 0 {
+            Reply::Ended
+        } else {
+            Reply::Gave(Value::Int(self.left))
+        }
+    }
+}
+
+impl Facts for Counts {
+    fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
+        Nothing.fact(name, args)
+    }
+
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        assert_eq!(stream, 0, "the only stream of the run");
+        (self.needs > 1).then(|| self.next())
+    }
+}
+
+#[test]
+fn a_host_gives_the_elements_that_it_has_at_hand() {
+    let pack = r#"{"pack": "n", "facts": [{"name": "n.down", "stream": true, "effect": ["reads"],
+        "params": {"type": "object", "properties": {"from": {"type": "integer"}},
+                   "required": ["from"]}, "gives": {"type": "integer"}}]}"#;
+    let place = r#"{"place": "n", "level": 3, "packs": ["n"], "units": 10000}"#;
+    let pack = Pack::from_json(pack).expect("the pack");
+    let host = Host::new(Place::from_json(place).expect("the place"), vec![pack]);
+    let text = "action main() {\n  let sum = 0\n  for n in n.down(100) { set sum += n }\n  \
+                return sum\n}\n";
+    let loaded = cotl_core::load("n.cotl", text, &host.expect("the host"), &mut Nothing);
+    let mut counts = Counts {
+        left: 100,
+        needs: 0,
+    };
+    let loaded = loaded.expect("the file is read");
+    let mut run = loaded.start("main", Record::default()).expect("an action");
+    let mut needs = run.go(None, &mut counts, &Ahead(0));
+    while let Needs::Next { id, .. } = needs {
+        counts.needs += 1;
+        let reply = counts.next();
+        needs = run.go(Some((id, reply)), &mut counts, &Ahead(0));
+    }
+    assert!(matches!(needs, Needs::Done(Value::Int(4950))), "{needs:?}");
+    assert_eq!(counts.needs, 2);
 }

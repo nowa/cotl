@@ -24,6 +24,7 @@ use crate::form::{
 };
 use crate::functions::{FUNCTIONS, patterns};
 use crate::ops::{self, Stars};
+use crate::run::Reply;
 use crate::time::Zone;
 use crate::tree::{Operator, Quantity};
 use crate::value::{List, Names, Record, Text, Value};
@@ -75,6 +76,20 @@ pub trait Facts {
             FailureCode::Refused,
             format!("this host keeps nothing, and `{name}` is a kept value"),
         ))
+    }
+
+    /// The next element of a stream that the run goes through, where the host has it at
+    /// hand: what it would answer to [`Needs::Next`](crate::Needs::Next) at once. With
+    /// `None` the run asks by that need, as it does for the first element of each stream.
+    ///
+    /// It saves the way to the host and back for each element, and changes nothing else: the
+    /// element is counted and checked as one that the host gives to [`Run::go`](crate::Run::go).
+    /// The stream is one of this run, with the number that the need had. A host that wants to
+    /// see each need, as one that writes them down, gives `None`. So does one that waits for
+    /// something else as well, after some elements: a stream may have always one more.
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        let _ = stream;
+        None
     }
 }
 

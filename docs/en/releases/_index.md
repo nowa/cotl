@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.13
+
+29 December 2026.
+
+### New in the hosts
+
+- **`Facts::next_element` gives the next element of a stream that is at hand** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)). A run took each element by a need and an answer of its own. A host that does not have the method is asked as before.
+
+### Changed
+
+- **`cotl run` goes through the lines of a file or a program faster.** Whether bytes are a text is looked at for many lines together, and a loop whose steps wait for nothing takes one line after another.
+
+### Mended
+
+- **A long stream leaves the uses beside it their turns.** Where one use of a `concurrent` call went through a large file, a `wait` of another went on only after the last line, and so did a program that had ended.
+
 ## 0.1.1-alpha.11
 
 29 December 2026.

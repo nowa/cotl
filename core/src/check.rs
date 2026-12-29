@@ -11,7 +11,7 @@ use crate::tables::HashSet;
 use crate::Computed;
 use crate::failure::{Failure, FailureCode, Fallible};
 use crate::reference::Facts;
-use crate::run::Needs;
+use crate::run::{Needs, Reply};
 use crate::value::Value;
 
 /// What was asked of the host, with what it gave: a fact, a kept value that was
@@ -36,6 +36,10 @@ enum Asked {
         size: u64,
         gave: Fallible<()>,
     },
+    NextElement {
+        stream: u32,
+        gave: Option<Reply>,
+    },
 }
 
 impl Asked {
@@ -46,6 +50,7 @@ impl Asked {
             Self::Kept { name, .. } => format!("the kept value `{name}`"),
             Self::Past { name, .. } => format!("what the kept value `{name}` counts as"),
             Self::Keep { name, value, .. } => format!("to keep {value:?} as `{name}`"),
+            Self::NextElement { stream, .. } => format!("the next element of the stream {stream}"),
         }
     }
 }
@@ -112,6 +117,15 @@ impl Facts for Told<'_> {
         });
         gave
     }
+
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        let gave = self.facts.next_element(stream);
+        self.asked.push(Asked::NextElement {
+            stream,
+            gave: gave.clone(),
+        });
+        gave
+    }
 }
 
 /// The facts that were asked for the first time, each given again as the host gave it.
@@ -134,7 +148,7 @@ impl Again {
 
 impl Again {
     /// What the engine asked for where the reference asks for something.
-    fn next(&mut self, what: &dyn Fn() -> String) -> &Asked {
+    fn asked(&mut self, what: &dyn Fn() -> String) -> &Asked {
         let Some(asked) = self.asked.get(self.next) else {
             panic!(
                 "the engine and the reference differ in how many facts they ask for\nthe reference asks for {}, and the engine asked for no more",
@@ -157,7 +171,7 @@ fn differ(asked: &Asked, what: String) -> ! {
 impl Facts for Again {
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
         let what = || format!("the fact `{name}` with {args:?}");
-        match self.next(&what) {
+        match self.asked(&what) {
             Asked::Fact {
                 name: asked,
                 args: with,
@@ -175,7 +189,7 @@ impl Facts for Again {
     fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
         let named = format!("{file}: {name}");
         let what = || format!("the kept value `{named}`");
-        match self.next(&what) {
+        match self.asked(&what) {
             Asked::Kept { name: asked, gave } if *asked == named => gave.clone(),
             asked => differ(asked, what()),
         }
@@ -184,7 +198,7 @@ impl Facts for Again {
     fn kept_past(&mut self, file: &str, name: &str) -> Option<u64> {
         let named = format!("{file}: {name}");
         let what = || format!("what the kept value `{named}` counts as");
-        match self.next(&what) {
+        match self.asked(&what) {
             Asked::Past { name: asked, gave } if *asked == named => *gave,
             asked => differ(asked, what()),
         }
@@ -193,13 +207,24 @@ impl Facts for Again {
     fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {
         let named = format!("{file}: {name}");
         let what = || format!("to keep {value:?} as `{named}`");
-        match self.next(&what) {
+        match self.asked(&what) {
             Asked::Keep {
                 name: asked,
                 value: kept,
                 size: counted,
                 gave,
             } if *asked == named && same(kept, &value) && *counted == size => gave.clone(),
+            asked => differ(asked, what()),
+        }
+    }
+
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        let what = || format!("the next element of the stream {stream}");
+        match self.asked(&what) {
+            Asked::NextElement {
+                stream: asked,
+                gave,
+            } if *asked == stream => gave.clone(),
             asked => differ(asked, what()),
         }
     }

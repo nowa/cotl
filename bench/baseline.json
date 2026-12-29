@@ -7,10 +7,10 @@
     },
     "start_ten": {
       "instructions": 1069665,
-      "heap": 84802
+      "heap": 79444
     },
     "start_lines": {
-      "instructions": 59875717,
+      "instructions": 33090845,
       "heap": 195673
     },
     "cond": {
@@ -58,7 +58,7 @@
       "heap": 1440999
     },
     "json_read": {
-      "instructions": 3699.1,
+      "instructions": 3699.0,
       "heap": 1697213
     },
     "json_write": {
@@ -74,7 +74,7 @@
       "heap": 1440999
     },
     "action": {
-      "instructions": 3504.9,
+      "instructions": 3413.8,
       "heap": 138748
     },
     "host": {
@@ -102,7 +102,7 @@
       "heap": 39780
     },
     "rules_100": {
-      "instructions": 169137.6,
+      "instructions": 169096.7,
       "heap": 904696
     },
     "rules_1000": {
