@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.14
+
+29 December 2026.
+
+### New in the tool
+
+- **`cotl check` warns of a comparison that never holds** ([Checks before a run](../reference/types.md)). `file.stat(p).kind == "folder"` passed the check, ran without an error, and skipped every folder, since the value is `"dir"`. Where a pack, the head of an action or the function `kind` says which values or which kinds the other side can have, and the written one is none of them, that is the warning `never_equal`. It names those values, and has a `fix` where one is close in its letters.
+
 ## 0.1.1-alpha.13
 
 29 December 2026.

@@ -1,0 +1,544 @@
+//! A comparison that never holds (RFC 0017, "The language: kinds known ahead").
+//!
+//! `file.stat(p).kind == "folder"` passes over every folder without a word where the pack
+//! gives `"dir"`. So a value that is written, in a comparison, is held against the type of
+//! the other side: the one that a pack or a head writes, and the names that `kind` gives.
+//!
+//! The type of a value is looked for where the value comes from, and only where a written
+//! value stands against it: most values of a file are compared with nothing. What is not
+//! followed has no type here, and nothing is told of it. A name that is given a value in
+//! two places is not followed, nor is what a function or an action does in steps.
+
+use super::{DURATION, INT, LIST, Look, NONE, NUMBER, TEXT, kinds_of, written_text};
+use crate::about::value as value_of;
+use crate::finding::{Code, Found};
+use crate::fits::is_one_of;
+use crate::flow::{Var, Write};
+use crate::form::{At, Body, Callee, Form, Node, Rule};
+use crate::functions::{FUNCTIONS, KindSet};
+use crate::host::{Mounted, nearest_within};
+use crate::json::Json;
+use crate::names::NEAR_WORK;
+use crate::ops;
+use crate::pack::Schema;
+use crate::tree::Quantity;
+use crate::value::{Kind, Value};
+
+/// How many nodes, names and events are gone through for the type of one value.
+const MOST: usize = 64;
+/// How many of the values that a type names stand in the message.
+const SHOWN: usize = 12;
+/// The most bytes of each of them there.
+const LONGEST: usize = 100;
+/// The work of a look at one of the values that a type names, against [`NEAR_WORK`]. A head
+/// may name as many as its text has room for, and a file compare as often: past the bound
+/// nothing is told.
+const EACH: u64 = 16;
+
+/// What says which values something may have.
+#[derive(Clone, Copy)]
+enum Type<'t> {
+    /// A type that a pack or a head writes.
+    Of(&'t Schema),
+    /// A list of which only the type of the elements is known.
+    ListOf(&'t Schema),
+    /// The name of a kind, as the function `kind` gives it.
+    KindName,
+    /// The record `event` of this rule.
+    Event(&'t Rule),
+}
+
+/// The type of a value, and whether the value is there for certain, as far as the type
+/// says so: a fact, or a field that its pack requires.
+#[derive(Clone, Copy)]
+struct Known<'t> {
+    of: Type<'t>,
+    certain: bool,
+}
+
+impl<'t> Known<'t> {
+    const fn of(of: Type<'t>) -> Self {
+        Self { of, certain: false }
+    }
+
+    /// An element of a list. A text has places too, and gives texts there.
+    fn element(self) -> Option<Self> {
+        match self.of {
+            Type::ListOf(of) => Some(Self::of(Type::Of(of))),
+            Type::Of(schema) if only_a_list(schema) => {
+                Some(Self::of(Type::Of(schema.items.as_deref()?)))
+            }
+            _ => None,
+        }
+    }
+
+    /// A list of other elements of the same type, as `sort` gives one.
+    fn same_elements(self) -> Option<Self> {
+        match self.element()?.of {
+            Type::Of(of) => Some(Self::of(Type::ListOf(of))),
+            _ => None,
+        }
+    }
+
+    /// One or the other of two values. It has a type here where both have the same.
+    fn or(self, other: Self) -> Option<Self> {
+        let same = match (self.of, other.of) {
+            (Type::Of(one), Type::Of(other)) | (Type::ListOf(one), Type::ListOf(other)) => {
+                std::ptr::eq(one, other)
+            }
+            (Type::KindName, Type::KindName) => true,
+            (Type::Event(one), Type::Event(other)) => std::ptr::eq(one, other),
+            _ => false,
+        };
+        same.then_some(Self {
+            certain: self.certain && other.certain,
+            ..self
+        })
+    }
+
+    /// What says that the value is never equal to a written one, or nothing.
+    /// `left` is the work that is left for going through the values that types name.
+    fn never(self, value: &Value, left: &mut u64) -> Option<Never<'t>> {
+        match self.of {
+            Type::Of(schema) => {
+                if matches!(value, Value::None) {
+                    let certain = self.certain && !kinds_of(schema.kinds).has(Kind::None);
+                    return certain.then_some(Never::IsThere);
+                }
+                if schema.fits_nothing() {
+                    return None;
+                }
+                if let Some(values) = &schema.one_of {
+                    *left = left.checked_sub(EACH * (1 + values.len() as u64))?;
+                    return (!is_one_of(values, value)).then_some(Never::OneOf(values));
+                }
+                let mut kinds = kinds_of(schema.kinds).without(NONE);
+                // A text that is a time comes as a time.
+                if schema.is_time() {
+                    kinds = kinds.without(TEXT);
+                }
+                let may = match value {
+                    Value::Int(_) => kinds.meets(NUMBER),
+                    // Numbers are equal by their size: `3.0` is an int's value as well.
+                    Value::Num(num) => {
+                        kinds.has(Kind::Num) || kinds.has(Kind::Int) && num.get().fract() == 0.0
+                    }
+                    other => kinds.has(other.kind()),
+                };
+                (!may).then_some(Never::Kinds(kinds))
+            }
+            Type::KindName => {
+                let may = match value {
+                    Value::None => true,
+                    Value::Text(text) => {
+                        Kind::ALL.iter().any(|kind| kind.as_str() == text.as_str())
+                    }
+                    _ => false,
+                };
+                (!may).then_some(Never::KindName)
+            }
+            Type::ListOf(_) | Type::Event(_) => None,
+        }
+    }
+}
+
+/// Whether a value of the type is a list, or `none`, and nothing else.
+fn only_a_list(schema: &Schema) -> bool {
+    kinds_of(schema.kinds).without(NONE) == LIST
+}
+
+/// Why two sides are never equal: what the side is that is not written.
+enum Never<'t> {
+    /// One of these values.
+    OneOf(&'t [Json]),
+    /// The name of a kind.
+    KindName,
+    /// A value of these kinds.
+    Kinds(KindSet),
+    /// A value that is there, where `none` is written.
+    IsThere,
+}
+
+/// Where the written value stands.
+#[derive(Clone, Copy)]
+enum Stands {
+    /// On a side of `==` and `!=`.
+    Beside,
+    /// Among the elements that are written after `in`.
+    Among,
+    /// Before `in`.
+    Before,
+}
+
+/// Where the names of a unit are written, and the rules by the parameter that has their event.
+pub(super) struct Origins {
+    /// For each name, the number of what is written into it, among all writings.
+    once: Vec<Once>,
+}
+
+/// What is written into a name.
+#[derive(Clone, Copy)]
+enum Once {
+    Nothing,
+    This(u32),
+    /// The event of a rule, by its number.
+    Event(u32),
+    /// More than one thing.
+    Twice,
+}
+
+/// The work that is left for the values that types name, of all comparisons of a file.
+pub(super) struct Left(u64);
+
+impl Default for Left {
+    fn default() -> Self {
+        Self(NEAR_WORK)
+    }
+}
+
+impl<'l> Look<'l, '_, '_> {
+    /// `left == right`, and `!=`.
+    pub(super) fn equal(&mut self, left: At, right: At, negated: bool) {
+        for (one, other) in [(left, right), (right, left)] {
+            let Some(value) = self.written(one) else {
+                continue;
+            };
+            if self.written(other).is_some() {
+                return;
+            }
+            let known = self.origin(other);
+            if let Some(never) = known.and_then(|known| known.never(&value, &mut self.never.0)) {
+                self.never_equal(one, &value, &never, Stands::Beside, negated);
+            }
+        }
+    }
+
+    /// `left in right`, and `not in`.
+    pub(super) fn within(&mut self, left: At, right: At, negated: bool) {
+        let form = self.form;
+        let before = self.written(left);
+        if let Node::List(elements) = &form.nodes[right as usize] {
+            if before.is_some() {
+                return;
+            }
+            let written = |look: &Self, at: At| look.written(at).map(|value| (at, value));
+            let mut elements = elements
+                .iter()
+                .filter_map(|at| written(self, *at))
+                .peekable();
+            if elements.peek().is_none() {
+                return;
+            }
+            let elements: Vec<(At, Value)> = elements.collect();
+            let Some(known) = self.origin(left) else {
+                return;
+            };
+            for (at, value) in elements {
+                if let Some(never) = known.never(&value, &mut self.never.0) {
+                    self.never_equal(at, &value, &never, Stands::Among, negated);
+                }
+            }
+        } else if let Some(value) = before {
+            // A text is asked for a part of it, and a record for a name.
+            let element = self.origin(right).and_then(Known::element);
+            if let Some(never) = element.and_then(|known| known.never(&value, &mut self.never.0)) {
+                self.never_equal(left, &value, &never, Stands::Before, negated);
+            }
+        }
+    }
+
+    /// A text, a number, a duration, a bool or `none` that is written.
+    fn written(&self, at: At) -> Option<Value> {
+        let nodes = &self.form.nodes;
+        match &nodes[at as usize] {
+            Node::Constant(Value::List(_) | Value::Record(_)) => None,
+            Node::Constant(value) => Some(value.clone()),
+            Node::Negative(inside) => match &nodes[*inside as usize] {
+                Node::Constant(value) => ops::negative(value).ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn never_equal(
+        &mut self,
+        at: At,
+        value: &Value,
+        never: &Never<'_>,
+        stands: Stands,
+        negated: bool,
+    ) {
+        let side = match (stands, negated) {
+            (Stands::Beside, false) => "`==` never holds here: the other side",
+            (Stands::Beside, true) => "`!=` always holds here: the other side",
+            (Stands::Among, _) => "this element is never met: the value before `in`",
+            (Stands::Before, false) => "`in` never holds here: an element of the list",
+            (Stands::Before, true) => "`not in` always holds here: an element of the list",
+        };
+        let message = match never {
+            Never::IsThere => format!("{side} always has a value"),
+            Never::Kinds(kinds) => {
+                format!(
+                    "{side} is {kinds}, and this is {}",
+                    value.kind().with_article()
+                )
+            }
+            Never::OneOf(values) => {
+                format!(
+                    "{side} is {}",
+                    one_of(values.len(), values.iter().filter_map(value_of))
+                )
+            }
+            Never::KindName => format!("{side} is {}", one_of(Kind::ALL.len(), kind_names())),
+        };
+        let mut found = Found::warning(Code::NeverEqual, self.span(at), message);
+        match (never, value) {
+            (Never::OneOf(_) | Never::KindName, Value::Text(text)) => {
+                let left = &mut self.never.0;
+                let near = match never {
+                    Never::OneOf(values) => {
+                        let texts = values.iter().filter_map(|value| match value {
+                            Json::Text(text) => Some(&**text),
+                            _ => None,
+                        });
+                        nearest_within(text.as_str(), texts, left)
+                    }
+                    _ => {
+                        let names = Kind::ALL.iter().map(|kind| kind.as_str());
+                        nearest_within(text.as_str(), names, left)
+                    }
+                };
+                if let Some(first) = near.first() {
+                    let mut fix = String::new();
+                    ops::write(&Value::text(first.as_str()), &mut fix);
+                    found = found.fix(fix);
+                }
+                found = found.nearest(near);
+            }
+            (Never::Kinds(kinds), Value::Text(_)) if kinds.meets(NUMBER) => {
+                found = found.hint("a number is written without quotes");
+            }
+            (Never::Kinds(kinds), Value::Text(_)) if *kinds == KindSet::one(Kind::Bool) => {
+                found = found.hint("a bool is written `true` or `false`, without quotes");
+            }
+            (Never::Kinds(kinds), Value::Int(_) | Value::Num(_)) if *kinds == TEXT => {
+                found =
+                    found.hint("a text is written in quotes, and `int(t)` reads a number from one");
+            }
+            (Never::Kinds(kinds), Value::Int(_) | Value::Num(_)) if *kinds == DURATION => {
+                found = found.hint("a duration is written with its unit, as `5s`, `200ms` or `2m`");
+            }
+            _ => {}
+        }
+        // The condition of a rule may be computed in several places, and is in the text once.
+        self.tell_once(found);
+    }
+
+    /// The type of a value of the file, from where it comes.
+    fn origin(&self, at: At) -> Option<Known<'l>> {
+        self.follow(self.form, at, &mut { MOST })
+    }
+
+    /// The file that a node names by the number of its form.
+    fn file_of(&self, number: u32) -> Option<&'l Form> {
+        if number == self.ahead.own {
+            Some(self.form)
+        } else {
+            self.forms.get(number as usize)
+        }
+    }
+
+    fn follow(&self, form: &'l Form, at: At, left: &mut usize) -> Option<Known<'l>> {
+        *left = left.checked_sub(1)?;
+        // The names of another file are not followed: what it gives is, as far as it has none.
+        let own = std::ptr::eq(form, self.form);
+        match &form.nodes[at as usize] {
+            Node::Slot(slot) if own => self.of_name(self.flow.name(at, *slot)?, left),
+            Node::FileLet { form, number } => {
+                let form = self.file_of(*form)?;
+                self.follow(form, form.lets.get(*number as usize)?.1.value, left)
+            }
+            Node::Fact { fact, .. } => {
+                let fact = if own {
+                    self.ahead.facts[*fact as usize]?
+                } else {
+                    let Mounted::Here(fact) = self.ahead.host?.fact(&form.facts[*fact as usize])
+                    else {
+                        return None;
+                    };
+                    fact
+                };
+                Some(Known {
+                    of: Type::Of(&fact.kind),
+                    certain: true,
+                })
+            }
+            Node::Index { base, key } => {
+                let base = self.follow(form, *base, left)?;
+                match written_text(form, *key) {
+                    Some(name) => self.field(base, name, left),
+                    None if own && self.kinds(*key) == INT => base.element(),
+                    None => None,
+                }
+            }
+            Node::Default { first, second, .. } | Node::Or { first, second } => {
+                let first = self.follow(form, *first, left)?;
+                first.or(self.follow(form, *second, left)?)
+            }
+            Node::If {
+                then, otherwise, ..
+            } => {
+                let then = self.follow(form, *then, left)?;
+                then.or(self.follow(form, *otherwise, left)?)
+            }
+            Node::Let { then, .. } => self.follow(form, *then, left),
+            Node::Search {
+                quantity: Quantity::First,
+                list,
+                ..
+            } => self.follow(form, *list, left)?.element(),
+            Node::Build {
+                key: None, value, ..
+            } => match self.follow(form, *value, left)?.of {
+                Type::Of(schema) => Some(Known::of(Type::ListOf(schema))),
+                _ => None,
+            },
+            Node::Call { function, args, .. } => match FUNCTIONS[*function as usize].name {
+                "kind" => Some(Known::of(Type::KindName)),
+                "sort" | "reverse" | "unique" | "slice" | "random.order" => {
+                    self.follow(form, *args.first()?, left)?.same_elements()
+                }
+                _ => None,
+            },
+            Node::CallFile { form, function, .. } => {
+                let form = self.file_of(*form)?;
+                match form.functions.get(*function as usize)?.body {
+                    Body::Value(value) => self.follow(form, value, left),
+                    Body::Steps(_) => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The type of what a name has, where one writing gives it: a `set` is another.
+    fn of_name(&self, name: Var, left: &mut usize) -> Option<Known<'l>> {
+        let written = match self.origins().once[name as usize] {
+            Once::This(written) => written,
+            Once::Event(rule) => {
+                return Some(Known::of(Type::Event(&self.form.rules[rule as usize])));
+            }
+            Once::Nothing | Once::Twice => return None,
+        };
+        match self.flow.written[written as usize].write {
+            Write::Value(value) => self.follow(self.form, value, left),
+            Write::Element(list) => self.follow(self.form, list, left)?.element(),
+            Write::Stream(fact) => {
+                let fact = self.ahead.facts[fact as usize]?;
+                Some(Known::of(Type::Of(&fact.kind)))
+            }
+            Write::Param(param) => {
+                let schema = param.schema.as_ref().filter(|_| !param.untyped)?;
+                Some(Known::of(Type::Of(schema)))
+            }
+            Write::Gave(call) => {
+                let Callee::OfPack { action, .. } = &call.action else {
+                    return None;
+                };
+                let gives = &self.ahead.actions[*action as usize]?.gives;
+                Some(Known::of(match call.each {
+                    Some(_) => Type::ListOf(gives),
+                    None => Type::Of(gives),
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type of a field, where the type of the record names it. Each event of a rule must
+    /// say the same of it.
+    fn field(&self, of: Known<'l>, name: &str, left: &mut usize) -> Option<Known<'l>> {
+        let member = |schema: &'l Schema| {
+            let certain = schema.required.iter().any(|must| must == name);
+            Some((schema.property(name)?, certain))
+        };
+        let (schema, certain) = match of.of {
+            Type::Of(schema) => member(schema)?,
+            Type::Event(rule) => {
+                let mut same: Option<(&Schema, bool)> = None;
+                for trigger in &rule.triggers {
+                    *left = left.checked_sub(1)?;
+                    let Mounted::Here(event) = self.ahead.host?.event(&trigger.event) else {
+                        return None;
+                    };
+                    let (schema, certain) = member(&event.fields)?;
+                    same = Some(match same {
+                        None => (schema, certain),
+                        Some((first, all)) if first == schema => (first, all && certain),
+                        Some(_) => return None,
+                    });
+                }
+                same?
+            }
+            Type::ListOf(_) | Type::KindName => return None,
+        };
+        Some(Known {
+            of: Type::Of(schema),
+            certain,
+        })
+    }
+
+    fn origins(&self) -> &Origins {
+        self.origins.get_or_init(|| {
+            let form: &'l Form = self.form;
+            let mut once = vec![Once::Nothing; self.flow.count];
+            for (at, written) in self.flow.written.iter().enumerate() {
+                let once = &mut once[written.to as usize];
+                *once = match *once {
+                    Once::Nothing => Once::This(at as u32),
+                    _ => Once::Twice,
+                };
+            }
+            // The event is the first name of the condition of a rule, and of its steps.
+            for (number, rule) in form.rules.iter().enumerate() {
+                for action in rule.when.into_iter().chain([rule.then]) {
+                    let action = &form.actions[action as usize];
+                    if action.params.is_empty() {
+                        continue;
+                    }
+                    if let Some(event) = self.flow.name_in(action.block, 0)
+                        && let once @ Once::This(_) = &mut once[event as usize]
+                    {
+                        *once = Once::Event(number as u32);
+                    }
+                }
+            }
+            Origins { once }
+        })
+    }
+}
+
+/// The names that `kind` gives.
+fn kind_names() -> impl Iterator<Item = Value> {
+    Kind::ALL.iter().map(|kind| Value::text(kind.as_str()))
+}
+
+/// Values as a message lists them: `"file", "dir" or "link"`.
+fn one_of(count: usize, values: impl Iterator<Item = Value>) -> String {
+    let mut shown = String::new();
+    for (at, value) in values.take(SHOWN).enumerate() {
+        if at > 0 {
+            let last = at + 1 == count;
+            shown.push_str(if last { " or " } else { ", " });
+        }
+        ops::write_most(&value, &mut shown, LONGEST);
+    }
+    if count > SHOWN {
+        shown.push_str(&format!(" or one of {} more", count - SHOWN));
+    }
+    shown
+}
+
+#[cfg(test)]
+mod tests;

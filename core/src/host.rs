@@ -32,7 +32,7 @@ pub struct Host {
     /// The families of facts, each under the words before its `*`.
     families: HashMap<String, Entry>,
     actions: HashMap<String, Entry>,
-    events: HashMap<String, Entry>,
+    events: ByLength,
     /// The first words of the names that the place mounts.
     heads: HashSet<String>,
     /// The most words that the name of a fact has.
@@ -96,6 +96,30 @@ struct Entry {
     pack: usize,
     at: usize,
     mounted: bool,
+}
+
+/// The entries of names that are few and asked for often, as those of the events, of which each
+/// rule names one: in the order of their lengths, and of their texts where these are the same.
+#[derive(Clone, Debug)]
+struct ByLength(Vec<(String, Entry)>);
+
+impl ByLength {
+    fn of(entries: HashMap<String, Entry>) -> Self {
+        let mut entries: Vec<_> = entries.into_iter().collect();
+        entries.sort_unstable_by(|(one, _), (other, _)| Self::order(one, other));
+        Self(entries)
+    }
+
+    fn order(one: &str, other: &str) -> std::cmp::Ordering {
+        one.len()
+            .cmp(&other.len())
+            .then_with(|| one.as_bytes().cmp(other.as_bytes()))
+    }
+
+    fn get(&self, name: &str) -> Option<&Entry> {
+        let at = self.0.binary_search_by(|(of, _)| Self::order(of, name));
+        Some(&self.0[at.ok()?].1)
+    }
 }
 
 /// What a name is at a place.
@@ -289,7 +313,7 @@ impl Host {
             facts,
             families,
             actions,
-            events,
+            events: ByLength::of(events),
             heads,
             longest_fact,
             head_rule: HeadRule::default(),
@@ -357,22 +381,20 @@ impl Host {
         let mut more = Vec::new();
         // The names that this place mounts and the other does not. A fact of this
         // place that is a name of a family of the other is there too.
-        let mut mounts = |ours: &HashMap<String, Entry>, there: &dyn Fn(&str) -> bool| {
-            let mounted = ours.iter().filter(|(_, entry)| entry.mounted);
-            let mut names: Vec<&String> = mounted
-                .map(|(name, _)| name)
-                .filter(|name| !there(name))
-                .collect();
+        let mounted = |(name, entry): (&'_ String, &Entry)| entry.mounted.then(|| name.clone());
+        let mut mounts = |mut names: Vec<String>, there: &dyn Fn(&str) -> bool| {
+            names.retain(|name| !there(name));
             names.sort();
             more.extend(names.iter().map(|name| format!("it mounts `{name}`")));
         };
-        mounts(&self.facts, &|name| {
+        mounts(self.facts.iter().filter_map(mounted).collect(), &|name| {
             matches!(other.fact(name), Mounted::Here(_))
         });
-        mounts(&self.actions, &|name| {
+        mounts(self.actions.iter().filter_map(mounted).collect(), &|name| {
             matches!(other.action(name), Mounted::Here(_))
         });
-        mounts(&self.events, &|name| {
+        let events = self.events.0.iter().map(|(name, entry)| (name, entry));
+        mounts(events.filter_map(mounted).collect(), &|name| {
             matches!(other.event(name), Mounted::Here(_))
         });
         let (ours, theirs) = (&self.place, &other.place);
@@ -969,6 +991,32 @@ mod tests {
 
     fn place(text: &str) -> Place {
         Place::from_json(text).unwrap()
+    }
+
+    /// The events are found by the length of their names first: those of one length are told
+    /// apart, and one that is not there is not taken for another.
+    #[test]
+    fn an_event_is_found_among_others_of_its_length() {
+        let names = ["left", "came", "door.open", "door.shut", "a", "went"];
+        let events: Vec<String> = names
+            .iter()
+            .map(|name| format!(r#"{{"name": "{name}"}}"#))
+            .collect();
+        let events = format!(r#"{{"pack": "a", "events": [{}]}}"#, events.join(", "));
+        let host = Host::new(
+            place(r#"{"place": "p", "level": 1, "units": 100, "packs": ["a"]}"#),
+            vec![pack(&events)],
+        )
+        .unwrap();
+        for name in names {
+            assert!(
+                matches!(host.event(name), Mounted::Here(event) if event.name == name),
+                "{name}"
+            );
+        }
+        for name in ["", "b", "gone", "door.lock", "door.opens"] {
+            assert!(matches!(host.event(name), Mounted::Nothing), "{name}");
+        }
     }
 
     #[test]
