@@ -11,7 +11,7 @@ use cotl_core::Origin;
 use cotl_core::tools::sha256;
 use cotl_rules::{End, Output, State};
 
-use super::row::{Made as MadeThen, Numbered, OfFile, Recording, What};
+use super::row::{Made as MadeThen, Numbered, OfFile, Recording, Step, What};
 use super::{Calling, Play, Streaming, Written, text};
 use cotl_core::{Record, Value};
 
@@ -25,6 +25,8 @@ pub(super) struct Again {
     /// Whether the host was asked to end while its rules had more to say. A signal that
     /// comes while they compute ends them at a place that no line has.
     is_cut_short: bool,
+    /// Before which line every one is of this moment or tells the rules nothing.
+    later: usize,
 }
 
 /// A use of an action that the rules ask for.
@@ -43,7 +45,7 @@ fn is_it(then: &MadeThen, action: &str, args: &Record) -> bool {
     then.action == action && cotl_run::alike(&value(&then.args), &value(args))
 }
 
-impl Play<'_> {
+impl<'a> Play<'a> {
     /// Plays a recording as it was, to its end. Whether it went as it was.
     pub(super) fn plays_again(&mut self) -> Written<bool> {
         // The first line says what the recording is.
@@ -55,6 +57,9 @@ impl Play<'_> {
                 break;
             }
             self.is_told()?;
+        }
+        if self.is_unread() {
+            return Ok(true);
         }
         let differs = self.again.as_mut().and_then(|again| again.differs.take());
         if let Some((line, why)) = differs {
@@ -72,7 +77,7 @@ impl Play<'_> {
 
     fn stops(&self) -> bool {
         let again = self.again.as_ref();
-        again.is_none_or(|again| again.is_over || again.differs.is_some())
+        self.is_unread() || again.is_none_or(|again| again.is_over || again.differs.is_some())
     }
 
     /// The rules do something else than the next line has.
@@ -132,11 +137,7 @@ impl Play<'_> {
     fn knows(&mut self) -> Written {
         let row = self.row;
         while let Some(step) = row.steps.get(self.next) {
-            let is_known = matches!(
-                step.what,
-                What::Facts { told: false, .. } | What::Zone { .. } | What::Clock(_)
-            );
-            if !is_known || step.at > self.now {
+            if !step.is_known() || step.at > self.now {
                 break;
             }
             self.next += 1;
@@ -145,18 +146,25 @@ impl Play<'_> {
         Ok(())
     }
 
+    /// The first line of a later moment that tells the rules something. The time only goes
+    /// on, so what was passed over for one line is passed over for all that follow it.
+    fn next_of_later(&mut self) -> Option<&'a Step> {
+        let row = self.row;
+        let again = self.again.as_mut()?;
+        again.later = again.later.max(self.next);
+        while let Some(step) = row.steps.get(again.later) {
+            if step.at > self.now && !step.is_known() {
+                return Some(step);
+            }
+            again.later += 1;
+        }
+        None
+    }
+
     /// Does what the rules say until they say nothing more, or as much as the host took from
     /// them before it told them the next thing.
     fn works_again(&mut self) -> Written {
-        let next = self.row.steps[self.next.min(self.row.steps.len())..]
-            .iter()
-            .find(|step| {
-                step.at > self.now
-                    && !matches!(
-                        step.what,
-                        What::Facts { told: false, .. } | What::Zone { .. } | What::Clock(_)
-                    )
-            });
+        let next = self.next_of_later();
         let most = next.and_then(|step| step.after);
         let ends = next.is_some_and(|step| matches!(step.what, What::End(_)));
         let mut heard = 0;

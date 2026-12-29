@@ -375,6 +375,9 @@ pub enum Output {
     Answer {
         /// What the host calls the event.
         event: Value,
+        /// Which of the events that [`Rules::event`] said are answered it is, from 1 on in
+        /// the order in which they came. It tells those apart that the host calls alike.
+        number: u64,
         /// The answer: a record with its name in the field `answer`. `None` where no rule
         /// answered.
         answer: Option<Record>,
@@ -1496,6 +1499,7 @@ impl Rules {
         let number = self.asked.remove(at).number;
         self.out.push_back(Output::Answer {
             event: event.clone(),
+            number,
             answer: None,
             missed: Missed::default(),
         });
@@ -2600,6 +2604,7 @@ impl Rules {
         self.gives_states();
         self.out.push_back(Output::Answer {
             event,
+            number,
             answer,
             missed,
         });

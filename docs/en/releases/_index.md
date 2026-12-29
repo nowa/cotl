@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.9
+
+30 December 2026.
+
+### New in the hosts
+
+- **`Output::Answer` has the `number` of its event** ([The language in your own program](../design/embedding.md#rules)), which tells two events apart that the source calls alike.
+
+### Mended
+
+- **A script could end by itself after exactly 999 lines.** Where one use of a `concurrent` call waited for a call with `parallel` and another went through 999 lines meanwhile, the script ended with status 143 and without a word, and the steps after the call were not done. This came with 0.1.1.
+- **A recording of `cotl serve --record` can be played where the source calls events alike and cancels several of them.** The second `cancel` was written with the number 0, and `cotl try --events` then refused the whole recording.
+- **Facts for which a recording has no room end it** as the pages say, with `"over": "limit"`. They were written as a line that is no JSON, and nothing of the recording could be played.
+- **A play of a recording ends once nobody reads it,** as `| head -1`, also where the rules are those of the recording. A recording of many events of one moment is played in time in proportion to its lines.
+- **`invalid="replace"` goes through a long file that is not UTF-8** in time in proportion to its bytes, also where line ends are rare in a part of it.
+
 ## 0.1.2-alpha.8
 
 30 December 2026.

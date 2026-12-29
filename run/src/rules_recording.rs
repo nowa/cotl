@@ -216,9 +216,10 @@ pub(crate) struct Book {
     streams: HashMap<u64, i64>,
     /// The numbers of the events that await an answer, by what the source calls them, as JSON
     /// has it: a source may call more than one alike, and means the one that waits longest.
-    awaited: HashMap<String, VecDeque<i64>>,
-    /// How many calls, streams and events that awaited an answer there were.
-    named: (i64, i64, i64),
+    /// The rules count them as the recording does.
+    awaited: HashMap<String, VecDeque<u64>>,
+    /// How many calls and streams there were, and events that awaited an answer.
+    named: (i64, i64, u64),
 }
 
 /// A zone that says what a play is to be told of it.
@@ -454,21 +455,19 @@ impl Book {
         self.add(line);
     }
 
-    /// An event has its answer, and no line names it any more.
-    pub(crate) fn answers(&mut self, event: &Value) {
-        self.waits_no_longer(event);
-    }
-
-    /// The number of the event that the source calls this and that waited for its answer
-    /// longest, which waits no longer.
-    fn waits_no_longer(&mut self, event: &Value) -> Option<i64> {
+    /// The event of this number, which the source calls so, has its answer, and no line
+    /// names it any more.
+    pub(crate) fn answers(&mut self, event: &Value, number: u64) {
         let of = written(event);
-        let numbers = self.awaited.get_mut(&of)?;
-        let number = numbers.pop_front();
+        let Some(numbers) = self.awaited.get_mut(&of) else {
+            return;
+        };
+        if let Some(at) = numbers.iter().position(|of| *of == number) {
+            numbers.remove(at);
+        }
         if numbers.is_empty() {
             self.awaited.remove(&of);
         }
-        number
     }
 
     pub(crate) fn closes(&mut self, stream: u64) {
@@ -534,23 +533,26 @@ impl Book {
         }
         let looks = held.as_ref().is_some_and(|held| held.looks);
         let is_new = !news.is_empty() || !zones.is_empty();
-        let facts = || {
-            let mut facts = Line::of_most(LINE);
-            for (of, value) in &news {
-                facts = facts.raw(of, value);
-            }
-            facts.closed()
-        };
+        let mut facts = Line::of_most(self.left.min(LINE));
+        for (of, value) in &news {
+            facts = facts.raw(of, value);
+        }
+        if facts.is_over() {
+            // No line has room for them, so the recording ends here.
+            self.add(facts);
+            return;
+        }
+        let facts = facts.closed();
         if !looks && !news.is_empty() {
             let line = self
                 .line()
-                .raw("facts", &facts())
+                .raw("facts", &facts)
                 .with("told", &Value::bool(false));
             self.add(line);
         }
         if let Some(held) = held.filter(|held| held.brought || is_new) {
             let line = if looks {
-                held.line.raw("facts", &facts())
+                held.line.raw("facts", &facts)
             } else {
                 held.line
             };
@@ -596,13 +598,15 @@ impl Book {
                     self.named.2 += 1;
                     let of = self.awaited.entry(written(id)).or_default();
                     of.push_back(self.named.2);
-                    line = line.with("number", &Value::Int(self.named.2));
+                    line = line.with("number", &Value::Int(self.named.2 as i64));
                 }
                 line
             }
             Came::Cancel(event) => {
-                let number = self.waits_no_longer(event).unwrap_or(0);
-                line.with("cancel", &Value::Int(number))
+                // Its answer comes next, and takes it out.
+                let waits = self.awaited.get(&written(event));
+                let number = waits.and_then(|numbers| numbers.front()).copied();
+                line.with("cancel", &Value::Int(number.unwrap_or(0) as i64))
             }
             Came::Ended { number, how, holds } => {
                 let call = self.calls.remove(number).unwrap_or(0);
@@ -767,6 +771,64 @@ mod tests {
         }
         for (of, ahead) in asked {
             assert_eq!(play.ahead(of), ahead, "{of:?}: {lines:?}");
+        }
+    }
+
+    /// The source calls two events alike, and a line names each by its own number: the one
+    /// that it cancels is the one that waits longest, whichever the rules answered before.
+    #[test]
+    fn events_that_the_source_calls_alike_have_a_number_each() {
+        let zone = Rc::new(Noted::new(Ahead(0), true, wall()));
+        let (mut book, file) = book("alike", zone);
+        let (called, fields) = (Value::text("s1"), Record::default());
+        for number in 1..=4 {
+            let came = Came::Event {
+                name: "tool.use",
+                fields: &fields,
+                asks: None,
+                just: false,
+                unawaited: false,
+                id: Some(&called),
+            };
+            book.comes(at(number * 1_000_000), None, None, &came);
+        }
+        // A rule that is busy answers a later one at once.
+        book.answers(&called, 2);
+        for (micros, number) in [(5_000_000, 1), (6_000_000, 3), (7_000_000, 4)] {
+            book.comes(at(micros), None, None, &Came::Cancel(&called));
+            book.answers(&called, number);
+        }
+        assert!(book.awaited.is_empty());
+        book.ends(BEGAN + 8_000_000);
+        let lines = made(&file);
+        let cancels = lines.iter().filter(|line| line.contains("cancel"));
+        let cancels: Vec<&String> = cancels.collect();
+        assert_eq!(
+            cancels,
+            [
+                r#"{"at": 5, "cancel": 1}"#,
+                r#"{"at": 6, "cancel": 3}"#,
+                r#"{"at": 7, "cancel": 4}"#
+            ]
+        );
+    }
+
+    /// Facts for which a line has no room end the recording, and no line is written that is
+    /// none.
+    #[test]
+    fn facts_that_no_line_has_room_for_end_the_recording() {
+        for came in [Came::Time, Came::Look] {
+            let zone = Rc::new(Noted::new(Ahead(0), true, wall()));
+            let (mut book, file) = book("facts", zone);
+            book.left = 2000;
+            book.comes(at(1_000_000), None, None, &came);
+            for (path, bytes) in [("/a", 100), ("/b", 3000), ("/c", 100)] {
+                let read = || Ok(Value::text("x".repeat(bytes)));
+                book.fact("file.read", &[Value::text(path)], read)
+                    .expect("a text");
+            }
+            book.ends(BEGAN + 2_000_000);
+            assert_eq!(made(&file), [r#"{"at": 1, "over": "limit"}"#]);
         }
     }
 

@@ -75,6 +75,16 @@ pub(super) struct Step {
     pub(super) what: What,
 }
 
+impl Step {
+    /// Whether the line only says what the rules read, and tells them nothing.
+    pub(super) const fn is_known(&self) -> bool {
+        matches!(
+            self.what,
+            What::Facts { told: false, .. } | What::Zone { .. } | What::Clock(_)
+        )
+    }
+}
+
 /// What a line says.
 pub(super) enum What {
     /// How long the play goes on.

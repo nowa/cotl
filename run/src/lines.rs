@@ -25,6 +25,9 @@ pub(crate) struct Lines {
     given: usize,
     /// Up to where no end of a line was found.
     looked: usize,
+    /// Where the last of the lines ends that were looked at together, where one of them was
+    /// no text: that end is not looked for again for each line before it.
+    together: usize,
     /// Whether the source has ended: nothing more is read.
     ended: bool,
     /// Whether lines after those that are held were let go: whoever goes on to them is
@@ -54,6 +57,7 @@ impl Lines {
             ready: String::new(),
             given: 0,
             looked: 0,
+            together: 0,
             ended: false,
             lost: false,
             passing: false,
@@ -73,6 +77,7 @@ impl Lines {
             room.extend_from_slice(&self.bytes[self.from..]);
             self.bytes = room;
             self.looked -= self.from;
+            self.together = self.together.saturating_sub(self.from);
             self.from = 0;
             self.given = 0;
         }
@@ -81,10 +86,12 @@ impl Lines {
         if self.from == self.bytes.len() {
             self.bytes.clear();
             self.looked = 0;
+            self.together = 0;
             self.from = 0;
         } else if self.from > self.bytes.len() / 2 {
             self.bytes.drain(..self.from);
             self.looked -= self.from;
+            self.together = self.together.saturating_sub(self.from);
             self.from = 0;
         }
         self.bytes.extend_from_slice(bytes);
@@ -125,6 +132,7 @@ impl Lines {
         self.ready = String::new();
         self.given = 0;
         self.looked = 0;
+        self.together = 0;
         self.passing = false;
         self.ended = true;
         self.lost = false;
@@ -152,21 +160,29 @@ impl Lines {
         }
         self.ready.clear();
         self.given = 0;
+        self.together = 0;
     }
 
     /// Takes the whole lines that are held, up to the first that is no text and some at the
     /// most. Whether there was one.
     fn looks_ahead(&mut self) -> bool {
-        let until = self.bytes.len().min(self.from + AHEAD);
-        if self.passing || self.looked >= until {
+        if self.passing {
             return false;
         }
         let end_in = |bytes: &[u8]| bytes.iter().rposition(|byte| *byte == b'\n');
-        let Some(last) = end_in(&self.bytes[self.looked..until]) else {
-            self.looked = until;
-            return false;
+        let end = if self.together > self.from {
+            self.together
+        } else {
+            let until = self.bytes.len().min(self.from + AHEAD);
+            if self.looked >= until {
+                return false;
+            }
+            let Some(last) = end_in(&self.bytes[self.looked..until]) else {
+                self.looked = until;
+                return false;
+            };
+            self.looked + last + 1
         };
-        let end = self.looked + last + 1;
         if self.moves_ahead(end) {
             return true;
         }
@@ -174,6 +190,7 @@ impl Lines {
         let lines = match std::str::from_utf8(lines) {
             Ok(lines) => lines,
             Err(error) => {
+                self.together = end;
                 let valid = &lines[..error.valid_up_to()];
                 let whole = end_in(valid).map_or(0, |last| last + 1);
                 std::str::from_utf8(&valid[..whole]).unwrap_or_default()
@@ -201,6 +218,7 @@ impl Lines {
                 self.given = 0;
                 self.bytes = behind;
                 self.looked = 0;
+                self.together = 0;
                 true
             }
             Err(error) => {
@@ -503,6 +521,65 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Where the lines are no text and the next end of a line is far, no line looks for that
+    /// end anew: a log of such lines is gone through in time in proportion to its bytes.
+    #[test]
+    fn lines_that_are_no_text_are_not_looked_through_for_each_of_them() {
+        const EACH: usize = 1 << 15;
+        let mut piece = b"\xff\n".repeat(EACH);
+        piece.extend(vec![b'x'; AHEAD - 1]);
+        piece.push(b'\n');
+        let mut lines = Lines::new(1 << 20, true);
+        let began = std::time::Instant::now();
+        let mut count = 0;
+        for _ in 0..8 {
+            lines.feed(&piece);
+            count += all(&mut lines).len() - 1;
+        }
+        assert_eq!(count, 8 * (EACH + 1));
+        // It is a small part of a second, and was half a minute.
+        assert!(began.elapsed().as_secs() < 10, "{:?}", began.elapsed());
+    }
+
+    /// An end that was found beyond a line which is no text counts for the bytes that are
+    /// held then, and not for those that stand there after some were let go.
+    #[test]
+    fn an_end_that_was_found_ahead_goes_with_its_bytes() {
+        let begun = || {
+            let mut lines = Lines::new(4, false);
+            lines.feed(b"\xff\n1\n2\n3\n");
+            assert_eq!(told(&mut lines), "<bad_input>");
+            lines
+        };
+        let mut lines = begun();
+        assert!(!lines.keep());
+        assert_eq!([(); 3].map(|()| told(&mut lines)), ["1", "2", "<limit>"]);
+        let mut lines = begun();
+        lines.drop_all();
+        assert_eq!(all(&mut lines), ["<end>"]);
+        let mut lines = begun();
+        assert_eq!(lines.rest(), b"1\n2\n3\n");
+        lines.feed(b"a\nb");
+        assert_eq!(all(&mut lines), ["a", "<more>"]);
+        // All of them were taken, and other bytes stand in their place.
+        let mut lines = Lines::new(100, false);
+        lines.feed(b"\xff\n1\n\xff\n");
+        assert_eq!(
+            all(&mut lines),
+            ["<bad_input>", "1", "<bad_input>", "<more>"]
+        );
+        lines.feed(b"ab");
+        assert_eq!(told(&mut lines), "<more>");
+        lines.feed(b"c\nd\n");
+        assert_eq!(all(&mut lines), ["abc", "d", "<more>"]);
+        // The line before it was given with its room, and what is behind it is no line yet.
+        let mut lines = Lines::new(100, false);
+        lines.feed(b"\xff\xff\n1\n");
+        assert_eq!(told(&mut lines), "<bad_input>");
+        lines.feed(b"ab");
+        assert_eq!(all(&mut lines), ["1", "<more>"]);
     }
 
     /// With their ends the lines are the text, however its bytes come, and a `for` that
