@@ -287,30 +287,23 @@ fn condition_of(
         return (Ok(true), None);
     };
     let outcome = work_out_noting(loaded, when, given, host, zone, true);
-    let form = loaded.main();
-    let units = Some(loaded.units.unwrap_or(UNITS));
-    let mut read = Vec::with_capacity(outcome.read.listed.len());
-    for (name, value) in outcome.read.listed {
-        // A kept value that was not given is what its `keep` says: the row of that
-        // value, which the run computed for itself.
-        let value = value.or_else(|| {
-            let row = format!("keep {name}");
-            let number = form.lets.iter().position(|(of, _)| **of == *row)?;
-            let mut facts = Given::new(Some(given), host, loaded);
-            let computed = loaded.compute_number(number, units, &mut facts, zone);
-            computed.value.ok()
-        });
-        if let Some(value) = value {
-            read.push((name, value));
-        }
-    }
+    let mut facts = Given::new(Some(given), host, loaded);
+    let more = outcome.read.more;
     let text = source.get(at.start as usize..at.end as usize);
     let condition = Condition {
         said: text.map(on_one_line).unwrap_or_default(),
-        read,
-        more: outcome.read.more,
+        read: outcome.read.values(loaded, &mut facts, zone),
+        more,
     };
     (outcome.ended.map(|value| value.holds()), Some(condition))
+}
+
+/// The value after the `when` of a rule on one line, as the file writes it. `None` where the
+/// rule has none.
+pub(crate) fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String> {
+    let at = loaded.main().rules.get(rule)?.condition?;
+    let text = source.get(at.start as usize..at.end as usize)?;
+    Some(on_one_line(text))
 }
 
 /// A piece of the text of a file on one line. What stands between two tokens is one
@@ -506,6 +499,85 @@ impl Reads {
         }
         self.known.insert(said.clone());
         self.listed.push((said, value.cloned()));
+    }
+
+    /// What is listed, each with its value. A kept value that was not given is what its
+    /// `keep` says: the row of that value, which the run computed for itself.
+    fn values(
+        self,
+        loaded: &Loaded,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Vec<(String, Value)> {
+        let form = loaded.main();
+        let units = Some(loaded.units.unwrap_or(UNITS));
+        let with_value = |(name, value): (String, Option<Value>)| {
+            let value = value.or_else(|| {
+                let row = format!("keep {name}");
+                let number = form.lets.iter().position(|(of, _)| **of == *row)?;
+                let computed = loaded.compute_number(number, units, &mut *facts, zone);
+                computed.value.ok()
+            })?;
+            Some((name, value))
+        };
+        self.listed.into_iter().filter_map(with_value).collect()
+    }
+}
+
+/// The facts of a host, and what is read of them: each fact, as a file writes its use, and
+/// each kept value of one file, once. A host that says why a rule was not set off has the
+/// `when` read them through this.
+pub struct Noting<'a> {
+    facts: &'a mut dyn Facts,
+    loaded: &'a Loaded,
+    read: Reads,
+}
+
+impl std::fmt::Debug for Noting<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Noting").finish_non_exhaustive()
+    }
+}
+
+impl<'a> Noting<'a> {
+    /// Nothing is read as yet. The kept values are those of `loaded`.
+    pub fn new(loaded: &'a Loaded, facts: &'a mut dyn Facts) -> Self {
+        Self {
+            facts,
+            loaded,
+            read: Reads::default(),
+        }
+    }
+
+    /// What was read, with its value, as [`Condition::read`] has it, and how often something
+    /// was read that is not listed: the list has [`READS`] at the most.
+    pub fn read(self, zone: &dyn Zone) -> (Vec<(String, Value)>, u64) {
+        let more = self.read.more;
+        (self.read.values(self.loaded, self.facts, zone), more)
+    }
+}
+
+impl Facts for Noting<'_> {
+    fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
+        let value = self.facts.fact(name, args);
+        self.read.note(use_of(name, args), value.as_ref().ok());
+        value
+    }
+
+    fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
+        let value = self.facts.kept(file, name);
+        if *file == *self.loaded.main().name {
+            self.read.note(name.to_owned(), value.as_ref());
+        }
+        value
+    }
+
+    fn kept_past(&mut self, file: &str, name: &str) -> Option<u64> {
+        self.facts.kept_past(file, name)
+    }
+
+    fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()> {
+        self.facts.keep(file, name, value, size)
     }
 }
 

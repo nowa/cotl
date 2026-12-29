@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.4
+
+29 December 2026.
+
+### New in the tool
+
+- **`cotl try --events EVENTS FILE …` plays a row of events to rules by a clock of its own** ([Events played by their times](../reference/cli.md#events-played-by-their-times)). Each line of `EVENTS` says when it counts, and an event, the value of a fact, or how long a call takes and what it gives. The output has each run, call and kept value with its time, and says why an event did not set off a rule. Until now only one event at a time could be tried, and what depends on time and order was seen only with a real source.
+
+### New in the hosts
+
+- **`cotl-rules` says why an event did not set off a rule,** where the host asks for it with `Setup::says_why_not`: the condition with what it read, the runs that go on, or a full `queue` ([The language in your own program](../design/embedding.md#rules)). `Rules::awaited` says what a run waits for, and `State::values` gives the kept values that were set.
+
 ## 0.1.1-alpha.3
 
 29 December 2026.

@@ -120,6 +120,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 | `cotl fmt FILE …` | 把文件重写为语言唯一的规范格式：每行的缩进和行内的空格。换行位置仍由作者决定。加 `--check` 时不写入任何内容，只列出不符合规范格式的文件。 |
 | `cotl effects FILE …` | 列出每一处有副作用的调用：文件可能启动、写入、删除和读取的内容，以及每处调用的来源。 |
 | `cotl try FILE:LINE` | 空跑指定行上的动作或规则，不执行任何操作。 |
+| `cotl try --events EVENTS FILE` | 用自己的时钟，按时间向规则播放一组事件。 |
 | `cotl describe` | 打印语言版本及其内置函数；`cotl describe place run` 打印一个挂载点及其挂载的全部名称。 |
 | `cotl guide` | 打印指南：语言部分一页，每个宿主各一页，另有一页讲解如何迁移 shell 脚本、justfile 或简短的 Python 脚本。 |
 | `cotl lsp` | 通过 Language Server Protocol 与编辑器通信：边写边给出 `cotl check` 的诊断项及其修复、每个名称的语义、文件所定义名称的定义处与引用、跨文件重命名，以及 `cotl fmt` 的规范格式。 |

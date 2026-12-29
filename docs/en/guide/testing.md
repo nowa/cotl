@@ -79,6 +79,24 @@ release.cotl:7: failed: there are changes that are not committed
 
 The status is that of a real run, here 1. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
 
+## Rules and time
+
+Two events that come close together, a `held` that is a second short, a call that is still going on when the next event comes: what goes wrong in rules is mostly a matter of time and order. `cotl try --events` plays a row of events to the rules of a file by a clock of its own, so three minutes take no time:
+
+```sh
+cotl try --events hall.jsonl hall.cotl
+```
+
+Each line of `hall.jsonl` says when it counts, and an event, the value of a fact, or how long a call takes and what it gives:
+
+```json
+{"at": "0s", "action": "proc.run", "takes": "15s"}
+{"at": "10s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "5m"}
+```
+
+The output has a line for each run that begins or ends, each call and each kept value that is set, with its time, and says why an event did not set off a rule. [Events played by their times](../reference/cli.md#events-played-by-their-times) has the whole of it.
+
 ## The same run once more
 
 A script that fails on another machine, or one night in thirty, is hard to look at: by the morning the disk has room again. Let it write down what it was answered:

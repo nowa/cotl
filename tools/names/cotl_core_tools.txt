@@ -5,6 +5,7 @@ cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
 cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
 cotl_core::tools: fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead>
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
+cotl_core::tools: fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String>
 cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
 cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)
 cotl_core::tools: fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str>
@@ -15,11 +16,14 @@ cotl_core::tools: fn fixed_through(source: &str, read: impl FnMut(&str) -> (Vec<
 cotl_core::tools: fn from_program<'h>(host: &'h Host, action: &str) -> Option<&'h Pack>
 cotl_core::tools: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
+cotl_core::tools: fn heard(event: &Event) -> (&Schema, Option<&Schema>)
+cotl_core::tools: fn is_stream(host: &Host, name: &str) -> bool
 cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
 cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
 cotl_core::tools: fn marks(source: &str, host: &Host) -> Marks
 cotl_core::tools: fn marks_checked(source: &str, host: &Host) -> Result<Marks, MarksError>
 cotl_core::tools: fn more_than(host: &Host, other: &Host) -> Vec<String>
+cotl_core::tools: fn mounted(host: &Host, entry: Entry) -> Vec<&str>
 cotl_core::tools: fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String
 cotl_core::tools: fn never_gives(host: &Host, name: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<String>
@@ -89,6 +93,11 @@ cotl_core::tools::MarksError: enum, may grow
 cotl_core::tools::MarksError: impl fmt::Display for MarksError
 cotl_core::tools::MarksError: impl std::error::Error for MarksError
 cotl_core::tools::MarksError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Noting: fn new(loaded: &'a Loaded, facts: &'a mut dyn Facts) -> Self
+cotl_core::tools::Noting: fn read(self, zone: &dyn Zone) -> (Vec<(String, Value)>, u64)
+cotl_core::tools::Noting: impl Facts for Noting<'_>
+cotl_core::tools::Noting: impl std::fmt::Debug for Noting<'_>
+cotl_core::tools::Noting: struct
 cotl_core::tools::Param: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::Param: kinds: KindSet
 cotl_core::tools::Param: name: &'static str

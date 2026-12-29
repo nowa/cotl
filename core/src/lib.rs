@@ -200,6 +200,9 @@ pub struct Loaded {
     /// The places that the last value was computed in, which the next one takes: a
     /// value that is computed often, as a condition is, takes no memory each time.
     places: std::cell::RefCell<engine::Files>,
+    /// The name of the event that a condition was last looked at for. A host asks one rule
+    /// after another about one event, and each of them reads the same text.
+    event_name: std::cell::RefCell<Option<Value>>,
     /// The `let`s of the file by their names, each with its number among them:
     /// put together when the first one is asked for by its name.
     numbers: std::cell::OnceCell<tables::HashMap<Box<str>, usize>>,
@@ -361,6 +364,7 @@ fn loaded(
                 std::rc::Rc::new(engine::make(&forms))
             },
             places: std::cell::RefCell::default(),
+            event_name: std::cell::RefCell::default(),
             numbers: std::cell::OnceCell::new(),
             main: forms.len() - 1,
             forms: std::rc::Rc::new(forms),
@@ -424,6 +428,7 @@ impl Loaded {
             main: form,
             program: std::rc::Rc::clone(&self.program),
             places: std::cell::RefCell::default(),
+            event_name: std::cell::RefCell::default(),
             numbers: std::cell::OnceCell::new(),
             warnings: Vec::new(),
             units: self.units,
@@ -945,7 +950,7 @@ impl Loaded {
         // over is held to the sizes of values, and counts as what made it: for the first
         // rule that is asked it is gone through, and for the others it is known. The host
         // holds it still.
-        let (event, by) = (Value::Record(event.clone()), Value::text(by));
+        let (event, by) = (Value::Record(event.clone()), self.name_of_event(by));
         for given in [&by, &event] {
             given.hand_over();
             if let Err(failure) = given.count_made(&mut work) {
@@ -987,6 +992,15 @@ impl Loaded {
             )),
         };
         (holds, work.units())
+    }
+
+    /// The name of an event as a value: that of the last look, where it is the same.
+    fn name_of_event(&self, name: &str) -> Value {
+        let mut last = self.event_name.borrow_mut();
+        match &*last {
+            Some(Value::Text(text)) if text.as_str() == name => Value::Text(text.clone()),
+            _ => last.insert(Value::text(name)).clone(),
+        }
     }
 
     /// A run of an action of a rule, by its number, with the event and its name as its

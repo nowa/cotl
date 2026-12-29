@@ -8,6 +8,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use cotl_core::tools::Noting;
 use cotl_core::{
     Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
     Record, Reply, RuleHead, Run, StopWord, Time, Value, Waiting, Zone, answer_of,
@@ -52,6 +53,7 @@ pub struct Setup<'a> {
     states: &'a mut dyn FnMut(&str) -> Stored,
     stop: Option<StopWord>,
     worked_out: bool,
+    says_why_not: bool,
 }
 
 impl<'a> Setup<'a> {
@@ -80,6 +82,7 @@ impl<'a> Setup<'a> {
             states,
             stop: None,
             worked_out: false,
+            says_why_not: false,
         }
     }
 
@@ -111,6 +114,15 @@ impl<'a> Setup<'a> {
         self.worked_out = worked_out;
         self
     }
+
+    /// Whether [`Output::NotSetOff`] tells which rules an event did not set off, and why. It
+    /// is for a host that shows a person what their rules make of events: most events set
+    /// most rules off by nothing, so another host is not told.
+    #[must_use]
+    pub fn says_why_not(mut self, says: bool) -> Self {
+        self.says_why_not = says;
+        self
+    }
 }
 
 impl fmt::Debug for Setup<'_> {
@@ -118,6 +130,7 @@ impl fmt::Debug for Setup<'_> {
         f.debug_struct("Setup")
             .field("look_every", &self.look_every)
             .field("worked_out", &self.worked_out)
+            .field("says_why_not", &self.says_why_not)
             .finish_non_exhaustive()
     }
 }
@@ -407,6 +420,18 @@ pub enum Output {
         /// Its failure.
         failure: Box<Failure>,
     },
+    /// An event did not set off a rule that it was for, or not yet. Only a host that asked
+    /// for it with [`Setup::says_why_not`] is told. Of a condition that failed,
+    /// [`Output::ConditionFailed`] tells every host.
+    #[non_exhaustive]
+    NotSetOff {
+        /// The rule, by its place in [`Rules::rules`].
+        rule: usize,
+        /// What the host calls the event.
+        event: Value,
+        /// Why.
+        why: WhyNot,
+    },
     /// A run that waited in the state does not go on: its file, or one that it uses, is
     /// another by now, or the run is written in a form that this version does not read.
     /// None of its deferred steps is done.
@@ -438,6 +463,48 @@ pub enum End {
     All,
     /// Every run is let go where it stands, and none of its deferred steps is done.
     AtOnce,
+}
+
+/// What a run waits for, [`Rules::awaited`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Awaited {
+    /// A time to pass: the time that has passed by then, as [`Now::passed`] counts it.
+    Time(Duration),
+    /// A value of the text to hold, as `wait until` and `held` wait for one, and the time
+    /// that has passed when it is waited for no longer.
+    Until(Duration),
+    /// The end of the call with this number, [`Output::Call`].
+    Call(u64),
+    /// The next element of the stream with this number, [`Output::Open`].
+    Element(u64),
+}
+
+/// Why an event did not set off a rule, or did not yet.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum WhyNot {
+    /// Its `when` does not hold.
+    #[non_exhaustive]
+    Condition {
+        /// What the condition read: each fact as a file writes its use, and each kept value
+        /// of the file under its name, once, with what it was.
+        read: Vec<(String, Value)>,
+        /// How often it read what is not listed. The list has [`cotl_core::READS`] at the
+        /// most.
+        more: u64,
+    },
+    /// A run of the rule goes on, and it has `mode single`, as a rule without a `mode` has.
+    GoesOn,
+    /// As many runs of the rule go on as its `mode parallel` allows, which is this number.
+    Parallel(u32),
+    /// The event waits in the `queue` of the rule for the end of a run, and begins one then.
+    Waits,
+    /// So many events wait in the `queue` of the rule, and it takes no more.
+    Full(u32),
+    /// The event waited for the end of the run that it was to follow, by `mode restart`, and a
+    /// later event took its place.
+    Overtaken,
 }
 
 /// How a run ended.
@@ -738,6 +805,7 @@ pub struct Rules {
     most: u64,
     stop: Option<StopWord>,
     worked_out: bool,
+    says_why_not: bool,
     /// What is still to be worked through, and how many of the first the host told since
     /// it last took an output: those stand before the others, in the order in which they
     /// were told.
@@ -792,6 +860,7 @@ impl Rules {
             most,
             stop: setup.stop,
             worked_out: setup.worked_out,
+            says_why_not: setup.says_why_not,
             todo: VecDeque::new(),
             first: 0,
             looks: VecDeque::new(),
@@ -1227,6 +1296,22 @@ impl Rules {
         let runs = self.going.iter().flat_map(|going| &going.asks);
         let first = clocks.chain(answers).chain(runs.filter_map(Ask::due)).min();
         first.map(Duration)
+    }
+
+    /// What a run that goes on waits for: several things where uses of actions go on side by
+    /// side, and nothing where no run has this number. Known once [`Rules::next_output`] has
+    /// nothing more.
+    #[must_use]
+    pub fn awaited(&self, run: u64) -> Vec<Awaited> {
+        let going = self.going.iter().filter(|going| going.id == run);
+        let asks = going.flat_map(|going| &going.asks);
+        let awaited = |ask: &Ask| match ask.waits {
+            Waits::Time { at } => Awaited::Time(Duration(at)),
+            Waits::Until { limit, .. } => Awaited::Until(Duration(limit)),
+            Waits::Call { number, .. } => Awaited::Call(number),
+            Waits::Element { stream, .. } => Awaited::Element(stream),
+        };
+        asks.map(awaited).collect()
     }
 
     /// Whether the rules were ended, and every run that goes on is being ended: what the
@@ -1839,9 +1924,22 @@ impl Rules {
         };
         let loaded = &self.files[file].loaded;
         let (name, zone) = (Some(event.name.as_str()), &*self.zone);
-        match loaded.holds(number, name, &event.fields, &mut desk, zone) {
+        let mut noting = None;
+        let facts: &mut dyn Facts = if self.says_why_not {
+            noting.insert(Noting::new(loaded, &mut desk))
+        } else {
+            &mut desk
+        };
+        match loaded.holds(number, name, &event.fields, facts, zone) {
             Some(Ok(true)) => {}
-            Some(Ok(false)) | None => return,
+            Some(Ok(false)) => {
+                if let Some(noting) = noting {
+                    let (read, more) = noting.read(zone);
+                    self.is_not_set_off(at, event, WhyNot::Condition { read, more });
+                }
+                return;
+            }
+            None => return,
             Some(Err(failure)) => {
                 self.out.push_back(Output::ConditionFailed {
                     rule: at,
@@ -1862,12 +1960,16 @@ impl Rules {
             self.begins(at, event);
             return;
         }
-        match rule.mode {
-            Mode::Single | Mode::Parallel(_) => {}
+        let why = match rule.mode {
+            Mode::Single => WhyNot::GoesOn,
+            Mode::Parallel(most) => WhyNot::Parallel(most),
             Mode::Queue(most) => {
                 if rule.waiting.len() < most as usize {
                     rule.waiting.push_back(event.clone());
                     self.opens(event.asked, at);
+                    WhyNot::Waits
+                } else {
+                    WhyNot::Full(most)
                 }
             }
             Mode::Restart => {
@@ -1876,9 +1978,23 @@ impl Rules {
                 self.restarts.extend(&rule.going);
                 self.opens(event.asked, at);
                 if let Some(before) = before {
+                    self.is_not_set_off(at, &before, WhyNot::Overtaken);
                     self.closes(before.asked, at, None);
                 }
+                return;
             }
+        };
+        self.is_not_set_off(at, event, why);
+    }
+
+    /// Tells a host that asked for it why an event did not set off a rule.
+    fn is_not_set_off(&mut self, rule: usize, event: &Pending, why: WhyNot) {
+        if self.says_why_not {
+            self.out.push_back(Output::NotSetOff {
+                rule,
+                event: event.id.clone(),
+                why,
+            });
         }
     }
 

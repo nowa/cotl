@@ -11,7 +11,7 @@ use cotl_core::{
 };
 use cotl_rules::{
     Asker, End, Ended, NotRead, NotStarted, Now, Occurrence, Output, RuleFacts, Rules, Setup,
-    Source, Start,
+    Source, Start, WhyNot,
 };
 
 /// 1 May 2026, 08:00 in UTC.
@@ -103,6 +103,7 @@ pub(crate) struct Made {
     pub(crate) look_every: Option<i64>,
     pub(crate) stop: Option<StopWord>,
     pub(crate) worked_out: bool,
+    pub(crate) says_why_not: bool,
     /// The bytes of each, or why the host does not read them.
     pub(crate) states: BTreeMap<String, Result<Vec<u8>, String>>,
     /// The time that has passed, in microseconds, and the time of the wall.
@@ -120,6 +121,7 @@ impl Made {
             look_every: None,
             stop: None,
             worked_out: false,
+            says_why_not: false,
             states: BTreeMap::new(),
             passed: 0,
             wall: START * Duration::SECOND,
@@ -149,7 +151,9 @@ impl Made {
         if let Some(word) = &self.stop {
             setup = setup.stop_at(word.clone());
         }
-        let setup = setup.worked_out(self.worked_out);
+        let setup = setup
+            .worked_out(self.worked_out)
+            .says_why_not(self.says_why_not);
         let rules = Rules::new(&sources, setup, self.now())?;
         Ok(World {
             rules,
@@ -476,6 +480,20 @@ impl World {
             },
             Output::ConditionFailed { rule, failure, .. } => {
                 format!("condition of rule {rule} failed: {}", failure.message)
+            }
+            Output::NotSetOff {
+                rule, event, why, ..
+            } => {
+                let why = match why {
+                    WhyNot::Condition { read, more, .. } => {
+                        let read = read.iter().take(9);
+                        let read = read.map(|(name, value)| format!("{name} = {}", said(value)));
+                        let read = read.collect::<Vec<_>>().join(", ");
+                        format!("its condition read [{read}] and {more} more")
+                    }
+                    other => format!("{other:?}"),
+                };
+                format!("not rule {rule} for {}: {why}", said(&event))
             }
             Output::LetGo {
                 file,

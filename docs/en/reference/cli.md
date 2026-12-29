@@ -80,6 +80,8 @@ Exit status: 0; 2 where a file has an error, whose findings stand in the place o
 ```text
 cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
          [--event JSON] [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION
+cotl try --events EVENTS [--json] [--place FILE] [--pack FILE]… [--lines NAME]
+         [--assume NAME=VALUE]… FILE …
 ```
 
 Works out the rule or the action that stands on that line, or the action of the file that has that name, with the facts and what the actions give as assumed, and carries out no action. It prints whether a rule would be set off, the value of its condition with the facts it read, each call it would make, the kept values it would set, and what it would give or how it would fail.
@@ -87,6 +89,8 @@ Works out the rule or the action that stands on that line, or the action of the 
 The `VALUE` of an `--assume` is a value as a file writes it, a text in quotes, and an `--assume` is given once for a name. A `NAME` that is a parameter of the action gives that argument; `event_name` gives the event that sets a rule off, which is the first that the rule names where it is not given, and one that the rule does not name is a wrong use; any other is a fact, or an action and what it gives, and what is assumed for a fact holds for any arguments. The `JSON` of `--event` is the record `event`; a text in it is a time where the pack says so of the field of the event that sets the rule off.
 
 Exit status: For a rule, 0 when it would be set off and 1 when not, however its run would end. For an action, 0 when the run would end as done and 1 when it would fail. 2 for a file with an error, for a line on which neither stands, and for a name that no action has.
+
+With `--events`, a row of events is played to all rules of the files: see [Events played by their times](#events-played-by-their-times).
 
 ### `cotl describe`
 
@@ -135,6 +139,81 @@ Exit status: 0; 2 where nothing has the name that is asked for, and where a file
 
 - `cotl guide [language | run | serve | moving]`: prints the embedded Markdown guides.
 - `cotl lsp [--stdio]`: starts the Language Server Protocol server on stdin/stdout.
+
+## Events played by their times
+
+`cotl try --events EVENTS FILE …` plays a row of events to the rules of the files by a clock of its own, and does nothing. It shows what one event at a time does not: two events that come close together, a `held` that is a second short, a `queue` that is full, a call that is still going on when the next event comes.
+
+For a file `hall.cotl` that holds
+
+```cotl file=hall.cotl
+place serve lines motion
+
+# Lights the hall, and puts the light out three minutes after the last motion.
+on motion mode restart {
+  proc.run ["light", "on"]
+  wait 3m
+  proc.run ["light", "off"]
+}
+```
+
+and a file `hall.jsonl` with these lines
+
+```json
+{"at": "0s", "action": "proc.run", "takes": "15s"}
+{"at": "10s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "20s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "5m"}
+```
+
+`cotl try --events hall.jsonl hall.cotl` prints:
+
+```text
+10s: motion {room: "hall"}
+10s: hall.cotl:4: run 1 begins
+10s: hall.cotl:5: proc.run ["light", "on"]
+20s: motion {room: "hall"}
+20s: hall.cotl:5: run 1 waits no longer for proc.run
+20s: hall.cotl:4: run 1 has ended: stopped
+20s: hall.cotl:4: run 2 begins
+20s: hall.cotl:5: proc.run ["light", "on"]
+215s: hall.cotl:7: proc.run ["light", "off"]
+230s: hall.cotl:4: run 2 has ended: done
+```
+
+**The lines of `EVENTS`.** Each is an object of JSON. `at` says how long after the beginning the line counts: a duration as a file of cotl writes one, in a text, or a number of seconds. No line counts before the one above it. An empty line is passed over. Beside `at` a line has one of these, or nothing where it only says how long the play goes on:
+
+| The line has | From then on |
+|---|---|
+| `event`, with `fields` and `asked` | The event comes, once, with these fields. With `asked` it is for the rules that ask it for this value, as `on file.changed "notes"` does, and for those that ask it for nothing. Without `asked` it is for the latter alone. |
+| `facts`, an object | Each fact in it has this value: a use of the fact as a file writes it, `env("HOME")`, or its name alone, which stands for all arguments of which nothing else is said. The value of a stream is a list of its elements. |
+| `action`, with `takes`, `gives` and `fails` | A call of this action takes so long and then gives this value, or fails with the `code` and the `message` of `fails`. Without `takes` it takes no time, and without `gives` it gives `none`. A call that goes on already stays as it is. |
+
+- **What nothing says.** A fact is the empty value of its type, and an action gives `none` at once. `--assume` gives a fact, or what an action gives, from the beginning. Nothing of the machine is read but the files, and no kept state: each kept value begins as its `keep` says. The same files give the same output on every machine.
+- **The time.** `clock.now` and the events of the clock go by the clock of the play. It begins on 2026-01-01 at 00:00, or at the time that the first line gives in `start`, as `"2026-03-01T08:00:00+01:00"`. The zone is UTC. A `wait until` that reads `clock.now` computes its value again every 100 ms, as with `cotl serve`.
+- **What comes first at one moment.** What is due by the time of a line is done before the line: a call that ends, a wait that is over, an event of the clock.
+- **The end.** The play ends with the last line. The runs that go on are printed with what they wait for, and their deferred steps are not done. Each run is held to the units and the calls that `cotl try` allows one.
+- **What is wrong with a line.** The lines are held against the place before anything is played. An event, a fact or an action that the place lacks is an error, and so are a value of another type than the pack says and a field that the pack rules out. So is an event without `asked` where each rule that hears it asks it for something.
+
+**The output.** Each line begins with the time that is over since the beginning. A rule that an event did not set off says why: its condition with what that read, the runs that go on where its `mode` lets no more begin, or a `queue` in which the event waits or which is full. With `--json` each line is an object with `at`, in seconds, and `kind`:
+
+| `kind` | What it says | Fields |
+|---|---|---|
+| `event` | An event came | `event`, `asked`, `fields` |
+| `facts` | Facts have other values | `facts` |
+| `not_set_off` | An event did not set off a rule | `file`, `line` and `why`: `condition` with `when`, `read` and `more`; `failed` with the failure of the condition; `goes_on`, `parallel`, `waits` and `full` with `runs`, those that go on; or `overtaken` |
+| `begins` | A run begins | `file`, `line`, `run` |
+| `call` | A run uses an action | `run`, `do`, `with`, `file`, `line`, `deferred` |
+| `given_up` | A run waits no longer for a call | `run`, `do`, `file`, `line` |
+| `keeps` | A kept value has another value | `file`, `name`, `value` |
+| `answer` | An event that takes an answer has it | `event`, `answer`, which is `null` where no rule answered |
+| `ended` | A run has ended | `file`, `line`, `run`, and `ended`: `done`, `stopped`, or `failed` with the failure and `failed_at` |
+| `goes_on` | At the end of the play, a run goes on | `file`, `line`, `run`, `waits` |
+| `summary` | The last line | `runs`, `calls`, `failed` |
+
+Where a line is about an event of `EVENTS`, `events_line` is the line there.
+
+Exit status: 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file, with `EVENTS` or with the command line.
 
 ## How the words are read
 
