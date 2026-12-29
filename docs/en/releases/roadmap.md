@@ -7,11 +7,6 @@ description: "What is planned for cotl next, in order, and what is not planned."
 
 This is the order of work, without dates. Each item is designed in the open before it is built, so its form may still change, and an item may move to a later version.
 
-## Before 0.1.0
-
-- **The tests run on macOS as well,** at every change, and the programs of a version are built for Linux and macOS and can be downloaded.
-- **Three tools of [cotty](https://nowa.im/cotty/) move from Python to cotl.** What they show to be shaped wrongly is changed before 0.1.0 promises its [interfaces](compatibility.md). What is only missing can be added later.
-
 ## In 0.1.x
 
 First, what a host needs that judges or runs programs which others wrote:

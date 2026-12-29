@@ -5,7 +5,21 @@ weight: 50
 description: "cotl 各版本的变化。"
 ---
 
-cotl 尚未发布第一个稳定版。每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。第 1 版之前哪些内容仍可能变化，见[兼容性](compatibility.md)。
+每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
+
+## 0.1.0
+
+2026 年 12 月 29 日。
+
+cotl 的第一个稳定版。cotl 是一门编程语言，用来编写脚本和常驻规则，也可以嵌入其他程序，用来运行别人编写的代码。cotl 程序可能做什么都写明在源码中，因此运行之前就能查看、列出并作出判断。
+
+- **可以直接下载的程序。** 支持 Linux 与 macOS，x86-64 与 ARM 都有，安装方法见[快速上手](../learn/_index.md)。也可以用 `cargo install cotl` 从 [crates.io](https://crates.io/crates/cotl) 编译安装同一个工具。
+- **保持稳定的接口。** 使用 `cotl-core`、`cotl-rules` 或 `cotl-std` 的程序，换用之后任何一个 `0.1.x` 版本都无需修改就能编译。供其他程序读写的格式同样保持不变，包括能力包、`cotl serve` 的协议、持久化的状态、录制文件与 `--json` 的输出（见[兼容性](compatibility.md)）。
+- **语言本身仍可能变化。** 语言目前处于版本 0。以后的版本如果改变文件的含义，会在本页写明。
+
+crates.io 上的前一个版本是 [0.1.0-alpha.86](#010-alpha86)。此后语言增加了平方根、对数以及网址编码与解码的函数，跨行列表的最后一个元素后可以写逗号，示例可以写明动作收到了什么参数。`proc.stop_pid` 可以按进程号结束程序，`invalid="replace"` 可以读取不是 UTF-8 的内容；`held` 的条件一旦成立就不会再变，或者 `stop` 结束的不只是所在的动作时，`cotl check` 会给出警告。停止程序时，它正在启动的子进程现在也会一并结束，macOS 上同样如此。`cotl fmt` 会把跨行元素的后续行多缩进一级，已有文件可能需要重新排版一次。每项变化的细节见以下各版本的条目。
+
+后续计划见[路线图](roadmap.md)。
 
 ## 0.1.0-alpha.106
 

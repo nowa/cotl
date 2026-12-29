@@ -5,22 +5,35 @@ weight: 10
 description: "Install cotl, write your first everyday script and durable event rule, inspect static side effects, and simulate runs with --dry-run."
 ---
 
-`cotl` builds as a single self-contained binary on Linux and macOS with Rust's stable toolchain (`libc` is its sole external dependency).
+`cotl` is one program without parts to install beside it, for Linux and macOS.
 
 ## 1. Install
 
+Each [release](https://github.com/nowa/cotl/releases) has the program for four systems. Set `target` to yours:
+
 ```sh
-cargo install --git https://github.com/nowa/cotl cotl
+version=0.1.0
+target=x86_64-unknown-linux-gnu
+from=https://github.com/nowa/cotl/releases/download/v$version
+curl -fLO "$from/cotl-$version-$target.tar.gz"
+tar -xzf "cotl-$version-$target.tar.gz"
+sudo install -m 755 "cotl-$version-$target/cotl" /usr/local/bin/cotl
 cotl version
 ```
 
-Or build directly from a local clone:
+| System | `target` |
+|---|---|
+| Linux on x86-64, with glibc 2.35 or newer | `x86_64-unknown-linux-gnu` |
+| Linux on ARM, with glibc 2.35 or newer | `aarch64-unknown-linux-gnu` |
+| macOS on Apple silicon | `aarch64-apple-darwin` |
+| macOS on Intel | `x86_64-apple-darwin` |
+
+Beside the archives, `SHA256SUMS` has the checksum of each. The programs for macOS are tried on macOS 15, and carry no signature of a registered developer: macOS runs one that `curl` loaded, and stops one that a browser loaded until you allow it.
+
+With Rust 1.100 or newer, Cargo builds the program from [crates.io](https://crates.io/crates/cotl), on Linux without glibc as well:
 
 ```sh
-git clone https://github.com/nowa/cotl
-cd cotl
-cargo build --release -p cotl
-# Binary is at target/release/cotl
+cargo install cotl
 ```
 
 At any moment offline, `cotl guide` prints the complete built-in documentation (`language`, `run`, `serve`, `moving`), and `cotl describe place run` prints every mounted fact and action.
