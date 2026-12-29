@@ -1,0 +1,173 @@
+//! A host that takes what version 0.1.1 added, beside the one of `host_0_1_0.rs`.
+//!
+//! **Once 0.1.1 is out, nobody changes this file while versions begin with 0.1.** A version
+//! that does not build it, or with which it says something else, is not compatible with
+//! 0.1.1: the version is to be mended, or it is 0.2.0. What a later version adds has a host
+//! of its own.
+
+use cotl_core::{
+    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
+    UseError, Used, Value,
+};
+use cotl_rules::{Ended, NotStarted, Now, Output, Rules, Setup, Source, Start};
+
+const PACK: &str = r#"{"pack": "desk", "version": 1, "actions": [
+  {"name": "desk.note", "main": "text", "effect": ["writes"], "params": {
+    "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}]}"#;
+const PLACE: &str = r#"{"place": "desk", "level": 2, "packs": ["desk"], "keeps": true, "units": 100000, "calls": 100}"#;
+const TEXT: &str = "# Waits for someone.
+action tell_when(who, after: duration) {
+  defer { desk.note f\"over for {who}\" }
+  wait after
+  return f\"{who} may go\"
+}
+";
+
+struct Nothing;
+
+impl Facts for Nothing {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        let message = format!("there is no fact `{name}`");
+        Err(Failure::new(FailureCode::NotThere, message))
+    }
+}
+
+impl Files for Nothing {
+    fn used(&mut self, _: &str, _: &str) -> Result<Used, UseError> {
+        Err(UseError::new("this host has no other files"))
+    }
+}
+
+fn now(seconds: i64) -> Now {
+    Now {
+        passed: Duration(seconds * Duration::SECOND),
+        wall: Time::at((1_000_000 + seconds) * Duration::SECOND).expect("a moment"),
+    }
+}
+
+fn rules(text: &str, kept: Option<&[u8]>) -> Rules {
+    let place = Place::from_json(PLACE).expect("the place");
+    let pack = Pack::from_json(PACK).expect("the pack");
+    let name = "wait-1.cotl";
+    let mut files = Nothing;
+    let mut states = |_: &str| Ok(kept.map(<[u8]>::to_vec));
+    let setup = Setup::new(
+        Host::new(place, vec![pack]).expect("the host"),
+        Ahead(0),
+        &mut files,
+        &mut states,
+    );
+    Rules::new(&[Source { name, text }], setup, now(0)).expect("a file without an error")
+}
+
+fn shown(value: &Value) -> String {
+    match value {
+        Value::None => "none".to_owned(),
+        value => value.shown(&Ahead(0)).expect("a value with a text"),
+    }
+}
+
+/// What the rules say, as lines. Each call is done at once. The last state is put into `kept`.
+fn says(rules: &mut Rules, at: Now, kept: &mut Vec<u8>) -> Vec<String> {
+    let mut said = Vec::new();
+    while let Some(output) = rules.next_output(&mut Nothing) {
+        match output {
+            Output::Keep { state, .. } => *kept = state.bytes(),
+            Output::Call { number, args, .. } => {
+                said.push(format!(
+                    "note {}",
+                    shown(args.get_str("text").expect("a text"))
+                ));
+                rules.call_ended(number, Ok(Value::None), at);
+            }
+            Output::Began {
+                rule, goes_on, id, ..
+            } => {
+                let of = &rules.rules()[rule];
+                let action = of.action.as_deref().expect("an action");
+                said.push(format!(
+                    "{action} on line {} for {}{}",
+                    of.head.line,
+                    shown(&id),
+                    if goes_on { " goes on" } else { "" }
+                ));
+            }
+            Output::Ended { how, gave, .. } => said.push(match how {
+                Ended::Done => format!("done: {}", shown(&gave)),
+                Ended::Stopped => format!("stopped: {}", shown(&gave)),
+                Ended::Failed(failure) => format!("failed: {}", failure.code.as_str()),
+                _ => "another end".to_owned(),
+            }),
+            Output::LetGo { id, .. } => said.push(format!("let go for {}", shown(&id))),
+            _ => {}
+        }
+    }
+    said
+}
+
+fn start(who: &str, seconds: i64) -> Start {
+    let mut args = Record::default();
+    args.set("who".into(), Value::text(who));
+    let after = Duration(seconds * Duration::SECOND);
+    args.set("after".into(), Value::Duration(after));
+    Start::new("wait-1.cotl", "tell_when", args).id(Value::text(who))
+}
+
+#[test]
+fn a_host_starts_an_action_stops_a_run_and_knows_the_others_again() {
+    let mut kept = Vec::new();
+    let mut first = rules(TEXT, None);
+    for (who, seconds) in [("Ada", 60), ("Bob", 90), ("Cy", 120)] {
+        first.start(start(who, seconds), now(0)).expect("a run");
+    }
+    let run = first.start(start("Di", 60), now(0)).expect("a run");
+    first.stop(run, now(0));
+    assert_eq!(
+        says(&mut first, now(0), &mut kept),
+        [
+            "tell_when on line 2 for Ada",
+            "tell_when on line 2 for Bob",
+            "tell_when on line 2 for Cy",
+            "tell_when on line 2 for Di",
+            "stopped: none"
+        ]
+    );
+    first.time_passed(now(60));
+    let over = ["note over for Ada", "done: Ada may go"];
+    assert_eq!(says(&mut first, now(60), &mut kept), over);
+
+    // Another host goes on with the other two.
+    let mut second = rules(TEXT, Some(&kept));
+    let on = [
+        "tell_when on line 2 for Bob goes on",
+        "tell_when on line 2 for Cy goes on",
+    ];
+    assert_eq!(says(&mut second, now(0), &mut kept), on);
+    second.stop(1, now(0));
+    let stopped = ["note over for Bob", "stopped: none"];
+    assert_eq!(says(&mut second, now(0), &mut kept), stopped);
+
+    // A text that has changed goes on with none of them, and the host knows whom to tell.
+    let mut third = rules(&TEXT.replace("may go", "goes"), Some(&kept));
+    assert_eq!(says(&mut third, now(0), &mut kept), ["let go for Cy"]);
+}
+
+#[test]
+fn what_is_not_started_is_told() {
+    let mut rules = rules(TEXT, None);
+    let args = Record::default;
+    let why = rules.start(Start::new("other.cotl", "tell_when", args()), now(0));
+    assert_eq!(why, Err(NotStarted::NoFile("other.cotl".to_owned())));
+    let why = rules.start(Start::new("wait-1.cotl", "other", args()), now(0));
+    assert!(matches!(why, Err(NotStarted::NoAction { action, .. }) if action == "other"));
+    // Arguments that do not fit fail the run.
+    let run = Start::new("wait-1.cotl", "tell_when", args());
+    rules.start(run, now(0)).expect("a run");
+    let said = says(&mut rules, now(0), &mut Vec::new());
+    assert_eq!(
+        said,
+        ["tell_when on line 2 for none", "failed: bad_arguments"]
+    );
+    rules.end(cotl_rules::End::All, now(0));
+    assert_eq!(rules.start(start("Ada", 1), now(0)), Err(NotStarted::Ends));
+}

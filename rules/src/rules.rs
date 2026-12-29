@@ -122,15 +122,79 @@ impl fmt::Debug for Setup<'_> {
     }
 }
 
-/// A rule of one of the files.
+/// A rule of one of the files, or an action of one that the host has started.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Rule {
     /// The name of its file.
     pub file: Arc<str>,
-    /// Its head, with the line and the events.
+    /// Its head, with the line and the events. An action has no event.
     pub head: RuleHead,
+    /// The name of the action, where the host started this one with [`Rules::start`].
+    pub action: Option<Arc<str>>,
 }
+
+/// An action that the host starts, [`Rules::start`]: the file and the action with its
+/// arguments, by [`Start::new`], and what the host calls the run.
+#[derive(Clone, Debug)]
+pub struct Start {
+    file: String,
+    action: String,
+    args: Record,
+    id: Value,
+}
+
+impl Start {
+    /// An action of a file, both by their names, with its arguments by theirs.
+    pub fn new(file: impl Into<String>, action: impl Into<String>, args: Record) -> Self {
+        Self {
+            file: file.into(),
+            action: action.into(),
+            args,
+            id: Value::None,
+        }
+    }
+
+    /// What the host calls the run. It comes back where the run begins, and stands in the
+    /// state with it: the numbers of the runs begin anew with each host, and by this name the
+    /// next one knows whose run goes on. It counts toward what the place keeps for the file,
+    /// and is `none` where nothing is said.
+    #[must_use]
+    pub fn id(mut self, id: Value) -> Self {
+        self.id = id;
+        self
+    }
+}
+
+/// Why an action was not started. Nothing was begun.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NotStarted {
+    /// The rules were made without a file of this name.
+    NoFile(String),
+    /// The file gives no action of this name.
+    #[non_exhaustive]
+    NoAction {
+        /// The file.
+        file: String,
+        /// The name.
+        action: String,
+    },
+    /// The host ends, [`Rules::end`].
+    Ends,
+}
+
+impl fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoFile(file) => write!(f, "no file was given under the name {file}"),
+            Self::NoAction { file, action } => write!(f, "{file} gives no action `{action}`"),
+            Self::Ends => f.write_str("the host ends, and nothing is started any more"),
+        }
+    }
+}
+
+impl std::error::Error for NotStarted {}
 
 /// An event that came: its name and its fields, by [`Occurrence::new`], and what the
 /// host says of it beside them, by the methods.
@@ -302,8 +366,8 @@ pub enum Output {
         /// answered.
         answer: Option<Record>,
     },
-    /// A run of a rule began, or was taken up from the state that a host before this one
-    /// kept.
+    /// A run of a rule or of an action began, or was taken up from the state that a host
+    /// before this one kept.
     #[non_exhaustive]
     Began {
         /// The number of the run.
@@ -315,6 +379,9 @@ pub enum Output {
         event: Value,
         /// Whether it waited in the state, and goes on.
         goes_on: bool,
+        /// What the host calls the run, where it started it: [`Start::id`], also for a run
+        /// that goes on. `none` for the run of a rule.
+        id: Value,
     },
     /// A run has ended, with its deferred steps.
     #[non_exhaustive]
@@ -325,6 +392,9 @@ pub enum Output {
         rule: usize,
         /// How.
         how: Ended,
+        /// What the action gave with its `return`, where the host started the run and it is
+        /// done. Else `none`: what the run of a rule gives is its answer to the event.
+        gave: Value,
     },
     /// The condition of a rule failed, so it does not hold. A host that tells of it does
     /// so once in a while: the event may come often.
@@ -348,6 +418,9 @@ pub enum Output {
         line: Option<i64>,
         /// Why.
         why: String,
+        /// What the host called the run, where it started it and that was read: so it can
+        /// tell whoever waits for the run. Else `none`.
+        id: Value,
     },
 }
 
@@ -373,8 +446,8 @@ pub enum End {
 pub enum Ended {
     /// Its last step was done, or it ended with `return` or `stop`.
     Done,
-    /// It was ended, for the next event of a rule with `restart` or at the end of the
-    /// host.
+    /// It was ended, for the next event of a rule with `restart`, by [`Rules::stop`] or at
+    /// the end of the host.
     Stopped,
     /// It stands in the state as it waits, and goes on when the host starts again.
     Stands,
@@ -390,13 +463,21 @@ struct Store {
     kept: Kept,
 }
 
-/// A rule, with the runs of it.
+/// What the runs of an entry of the list are of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Of {
+    /// A rule, by its place among those of its file.
+    Rule(usize),
+    /// An action, which the host starts and no event sets off.
+    Action,
+}
+
+/// A rule, with the runs of it, or an action that the host has started.
 #[derive(Debug)]
 struct Ruled {
-    /// The file, by its place among those of the host, and the rule, by its place among
-    /// those of the file.
+    /// The file, by its place among those of the host.
     file: usize,
-    number: usize,
+    of: Of,
     mode: Mode,
     /// The runs of it that go on, by their numbers.
     going: Vec<u64>,
@@ -427,6 +508,8 @@ const MOST_LOOKS: u32 = 100;
 struct Going {
     id: u64,
     rule: usize,
+    /// What the host calls it, where it started it.
+    called: Value,
     run: Run,
     /// What it waits for.
     asks: Vec<Ask>,
@@ -512,8 +595,8 @@ enum Next {
     Asked,
     /// The run waits.
     Waits,
-    /// The run has ended, with its answer to the event.
-    Ended(Ended, Option<Record>),
+    /// The run has ended, with what it gave.
+    Ended(Ended, Value),
 }
 
 /// Something that is to be worked through.
@@ -633,8 +716,13 @@ pub struct Rules {
     clocks: Vec<(String, Clock, Vec<usize>)>,
     stores: Vec<Store>,
     /// The runs that go on, in the order in which they began, which is that of their
-    /// numbers.
-    going: Vec<Going>,
+    /// numbers. A run is taken out for each turn and put back, so it stays where it is and
+    /// only its place is moved.
+    #[expect(
+        clippy::vec_box,
+        reason = "a run is large, and is moved with each turn"
+    )]
+    going: Vec<Box<Going>>,
     /// The rules of which a run has ended, whose next run may begin.
     freed: Vec<usize>,
     asked: Vec<Asked>,
@@ -716,7 +804,7 @@ impl Rules {
                 made.watches(&name, &head, now)?;
                 made.rules.push(Ruled {
                     file: at,
-                    number,
+                    of: Of::Rule(number),
                     mode: head.mode,
                     going: Vec::new(),
                     waiting: VecDeque::new(),
@@ -725,6 +813,7 @@ impl Rules {
                 made.told_of.push(Rule {
                     file: name.clone(),
                     head,
+                    action: None,
                 });
             }
         }
@@ -813,16 +902,14 @@ impl Rules {
         // Every state was read by now, and what is let go is let go for good.
         for (file, runs) in waited {
             let Some(runs) = runs else {
-                self.lets_go(
-                    &file,
-                    None,
-                    "the runs are in a form of another version".into(),
-                );
+                let why = "the runs are in a form of another version".into();
+                self.lets_go(&file, None, Value::None, why);
                 continue;
             };
             for run in runs {
+                let called = called_in(&run);
                 if let Err((line, why)) = self.takes_up(&file, run, now) {
-                    self.lets_go(&file, line, why);
+                    self.lets_go(&file, line, called, why);
                 }
             }
         }
@@ -830,7 +917,7 @@ impl Rules {
     }
 
     /// Tells that a run that was kept does not go on. The state is written without it.
-    fn lets_go(&mut self, file: &Arc<str>, line: Option<i64>, why: String) {
+    fn lets_go(&mut self, file: &Arc<str>, line: Option<i64>, id: Value, why: String) {
         if let Some(store) = store(&mut self.stores, file) {
             store.kept.changed = true;
         }
@@ -838,6 +925,7 @@ impl Rules {
             file: file.clone(),
             line,
             why,
+            id,
         });
     }
 
@@ -882,11 +970,19 @@ impl Rules {
         if let Some(word) = &self.stop {
             run.stop_at(word.clone());
         }
-        let rule = run.rule().and_then(|number| {
-            let same = |rule: &Ruled| rule.file == file && rule.number == number;
-            self.rules.iter().position(same)
-        });
-        let rule = rule.ok_or_else(of_no_rule)?;
+        // The place of an action in the list is made once its run is taken up for sure.
+        let rule = match run.rule() {
+            Some(number) => {
+                let same = |rule: &Ruled| rule.file == file && rule.of == Of::Rule(number);
+                Ok(self.rules.iter().position(same).ok_or_else(of_no_rule)?)
+            }
+            None => match written.get_str("action") {
+                Some(Value::Text(action)) if gives(read, action.as_str()) => {
+                    Err(action.as_str().to_owned())
+                }
+                _ => return Err(of_no_rule()),
+            },
+        };
         let wait = match (run.waits(), until, &ticket) {
             // The host that kept the run was another, so its wait ends by the clock of the
             // wall.
@@ -926,10 +1022,15 @@ impl Rules {
         }
         self.runs = id;
         self.asked_host += u64::from(ticket.is_some());
+        let rule = match rule {
+            Ok(rule) => rule,
+            Err(action) => self.place_of(file, &action).ok_or_else(of_no_rule)?,
+        };
         self.rules[rule].going.push(id);
-        self.going.push(Going {
+        self.going.push(Box::new(Going {
             id,
             rule,
+            called: called_in(&whole),
             run,
             asks: vec![wait],
             until,
@@ -941,21 +1042,49 @@ impl Rules {
             turn: false,
             holds: false,
             looked: 0,
-        });
+        }));
         match ticket {
             Some(ticket) => self.todo.push_back(Todo::Awaits { run: id, ticket }),
-            None => self.goes_on(id, rule),
+            None => self.goes_on(id, rule, called_in(&whole)),
         }
         Ok(())
     }
 
-    fn goes_on(&mut self, run: u64, rule: usize) {
+    fn goes_on(&mut self, run: u64, rule: usize, id: Value) {
         self.out.push_back(Output::Began {
             run,
             rule,
             event: Value::None,
             goes_on: true,
+            id,
         });
+    }
+
+    /// The place of an action in the list of the rules, which it has from its first run on.
+    /// `None` where the file gives no such action.
+    fn place_of(&mut self, file: usize, action: &str) -> Option<usize> {
+        let is_it =
+            |(of, rule): (&Rule, &Ruled)| rule.file == file && of.action.as_deref() == Some(action);
+        let known = self.told_of.iter().zip(&self.rules).position(is_it);
+        if known.is_some() {
+            return known;
+        }
+        let read = &self.files[file];
+        let head = cotl_core::tools::action_as_a_rule(&read.loaded, action)?;
+        self.rules.push(Ruled {
+            file,
+            of: Of::Action,
+            mode: head.mode,
+            going: Vec::new(),
+            waiting: VecDeque::new(),
+            next: None,
+        });
+        self.told_of.push(Rule {
+            file: read.name.as_str().into(),
+            head,
+            action: Some(action.into()),
+        });
+        Some(self.rules.len() - 1)
     }
 
     /// Says the call that a run which was read waits for, or lets the run go where the
@@ -966,6 +1095,7 @@ impl Rules {
             return;
         };
         let (rule, number) = (going.rule, going.asks.first().and_then(Ask::number));
+        let called = going.called.clone();
         let Some((
             Waiting::Call {
                 action, args, at, ..
@@ -976,7 +1106,7 @@ impl Rules {
             return;
         };
         if facts.is_none_or(|facts| facts.outlasts(going.asker(), &action, &args)) {
-            self.goes_on(id, rule);
+            self.goes_on(id, rule, called);
             self.out.push_back(Output::Awaits {
                 number,
                 run: id,
@@ -995,12 +1125,17 @@ impl Rules {
         let file = self.told_of[rule].file.clone();
         let line = i64::from(self.told_of[rule].head.line);
         let why = format!("the host says by now that this call of `{action}` does not outlast it");
-        self.lets_go(&file, Some(line), why);
+        self.lets_go(&file, Some(line), called, why);
     }
 
     /// The rules of the files, in the order of the files and of the lines: the place of
     /// a rule in this list is its name elsewhere. Their events say what the host is to
     /// watch for. `clock.tick` and `clock.at` are seen to here.
+    ///
+    /// Behind them stand the actions that were started, each once, with
+    /// [`Rule::action`]. An action comes in with its first [`Rules::start`], or here at the
+    /// start where a run of it is taken up from a state. So a host that starts actions looks
+    /// a place up in this list when it needs it, and keeps no copy of the list.
     #[must_use]
     pub fn rules(&self) -> &[Rule] {
         &self.told_of
@@ -1056,7 +1191,7 @@ impl Rules {
             let asks = asks.filter(|ask| matches!(ask.waits, Waits::Until { .. }));
             asks.map(move |ask| (id, ask.id)).collect::<Vec<_>>()
         };
-        self.going.iter().flat_map(of_run).collect()
+        self.going.iter().flat_map(|going| of_run(going)).collect()
     }
 
     /// Whether a run looks now at what it waits for. Two runs may set what the other waits
@@ -1132,6 +1267,7 @@ impl Rules {
             self.asked.push(asked);
             self.asks
         });
+        // An action has no events, so none is for it.
         let names = |rule: usize| {
             let rule = self.told_of.get(rule);
             rule.is_some_and(|rule| rule.head.events.iter().any(|of| of.event == came.name))
@@ -1157,6 +1293,79 @@ impl Rules {
         };
         self.todo.extend(Self::sets_off(&rules, event));
         Ok(number.is_some())
+    }
+
+    /// Starts an action that a file gives, and gives the number of its run. The run is worked
+    /// through as that of a rule is: it stands in the state where it waits, asks for calls
+    /// that outlast the host, and is ended with the others or by [`Rules::stop`]. Any number
+    /// of runs of one action go on beside one another, and how many is for the host to
+    /// bound. [`Output::Ended`] says what the action gave.
+    ///
+    /// An argument that the action does not take, and one that is missing, fail the run with
+    /// `bad_arguments` before its first step.
+    ///
+    /// # Errors
+    ///
+    /// Where there is no such file or action, and once the host ends. Nothing is begun then.
+    pub fn start(&mut self, start: Start, now: Now) -> Result<u64, NotStarted> {
+        let Start {
+            file: name,
+            action,
+            args,
+            id: called,
+        } = start;
+        if self.ending.is_some() {
+            return Err(NotStarted::Ends);
+        }
+        let Some(file) = self.files.iter().position(|file| file.name == name) else {
+            return Err(NotStarted::NoFile(name));
+        };
+        let Some(mut run) = self.files[file].loaded.start(&action, args) else {
+            return Err(NotStarted::NoAction { file: name, action });
+        };
+        let Some(rule) = self.place_of(file, &action) else {
+            return Err(NotStarted::NoAction { file: name, action });
+        };
+        if let Some(word) = &self.stop {
+            run.stop_at(word.clone());
+        }
+        self.tells(now);
+        let id = self.joins(rule, run, called, Value::None, None);
+        // What was due before is done before its first step.
+        self.todo.push_back(Todo::Due);
+        self.todo.push_back(Todo::Goes {
+            run: id,
+            answer: None,
+            deferred: false,
+        });
+        Ok(id)
+    }
+
+    /// Ends one run, of an action or of a rule, as `restart` ends one: what it waits for is
+    /// given up, and it leaves its blocks with their deferred steps, whose calls the host
+    /// still does. It has ended then as [`Ended::Stopped`]. A host that does not wait for
+    /// such a call says of it that it failed. A number of no run is passed over, and so is
+    /// that of a run which is being ended already.
+    ///
+    /// A run that computes and asks for nothing is ended by the word of the host,
+    /// [`Setup::stop_at`].
+    pub fn stop(&mut self, run: u64, now: Now) {
+        self.tells(now);
+        // What a run waits for that was read is said before the run ends.
+        let is_it = |todo: &Todo| matches!(todo, Todo::Awaits { run: of, .. } if *of == run);
+        if let Some(at) = self.todo.iter().position(is_it)
+            && let Some(Todo::Awaits { ticket, .. }) = self.todo.remove(at)
+        {
+            self.first -= usize::from(at < self.first);
+            self.says_what_is_awaited(run, ticket, None);
+        }
+        if self.gives_up_what_it_asked(run) {
+            self.todo.insert(self.first, Todo::Ends(run));
+            self.first += 1;
+        }
+        if !matches!(self.todo.back(), Some(Todo::Due)) {
+            self.todo.push_back(Todo::Due);
+        }
     }
 
     /// The call under this number has ended, with what the action gave or with its
@@ -1328,7 +1537,7 @@ impl Rules {
         if !matches!(how, Ended::Stands) {
             self.is_kept_no_longer(&mut going);
         }
-        self.has_ended(going, how, None);
+        self.has_ended(going, how, Value::None);
     }
 
     /// Gives up what a run that is ended waits for, but for the calls of a deferred step
@@ -1351,14 +1560,17 @@ impl Rules {
         });
         going.turn = false;
         // What was answered by now is of things that the run gives up here.
-        self.todo.retain(|todo| match todo {
+        let stays = |todo: &Todo| match todo {
             Todo::Goes {
                 run,
                 answer,
                 deferred,
             } => *run != id || (answer.is_some() && *deferred),
             _ => true,
-        });
+        };
+        let told = self.todo.iter().take(self.first);
+        self.first = told.filter(|todo| stays(todo)).count();
+        self.todo.retain(stays);
         true
     }
 
@@ -1400,9 +1612,9 @@ impl Rules {
             return false;
         }
         if self.ending == Some(End::AsTheyWait) {
-            let asks = |going: &&Going| going.asks.iter().any(|ask| ask.number().is_some());
-            let waits = |going: &&Going| !going.ending && (going.kept || !asks(going));
-            let run = self.going.iter().find(waits);
+            let asks = |going: &Going| going.asks.iter().any(|ask| ask.number().is_some());
+            let waits = |going: &Going| !going.ending && (going.kept || !asks(going));
+            let run = self.going.iter().find(|going| waits(going));
             if let Some((id, rule, kept)) = run.map(|run| (run.id, run.rule, run.kept)) {
                 if kept {
                     self.lets_the_next_go(rule);
@@ -1580,20 +1792,22 @@ impl Rules {
             // ended is told so before it has an answer, and what it set lets others look.
             let before = self.todo.iter();
             let before = before.take_while(|todo| matches!(todo, Todo::Ends(_) | Todo::Looks));
-            let at = self.first.max(before.count());
+            let ends = |todo: &Todo| matches!(todo, Todo::Ends(of) if *of == run);
+            let told = self.todo.iter().position(ends).map_or(0, |at| at + 1);
+            let at = self.first.max(before.count()).max(told);
             self.todo.insert(at, goes);
             self.first = at + 1;
         }
     }
 
     /// Takes a run out of the row of those that go on, to go on with it.
-    fn takes(&mut self, id: u64) -> Option<Going> {
+    fn takes(&mut self, id: u64) -> Option<Box<Going>> {
         let at = self.going.iter().position(|going| going.id == id)?;
         Some(self.going.remove(at))
     }
 
     /// Puts a run that waits into the row, at the place of its number.
-    fn puts_back(&mut self, going: Going) {
+    fn puts_back(&mut self, going: Box<Going>) {
         let at = self.going.partition_point(|other| other.id < going.id);
         self.going.insert(at, going);
     }
@@ -1612,7 +1826,8 @@ impl Rules {
 
     /// Sets a rule off by an event where its condition holds, as its `mode` says.
     fn looks(&mut self, at: usize, event: &Pending, facts: &mut dyn RuleFacts) {
-        let Ruled { file, number, .. } = self.rules[at];
+        let Ruled { file, of, .. } = self.rules[at];
+        let Of::Rule(number) = of else { return };
         let mut desk = Desk {
             by: Asker {
                 rule: at,
@@ -1669,9 +1884,12 @@ impl Rules {
 
     /// Begins the run of a rule, which goes on before anything else.
     fn begins(&mut self, at: usize, event: &Pending) {
-        let Ruled { file, number, .. } = self.rules[at];
+        let Ruled { file, of, .. } = self.rules[at];
         let loaded = &self.files[file].loaded;
-        let run = loaded.set_off(number, Some(&event.name), event.fields.clone());
+        let run = match of {
+            Of::Rule(rule) => loaded.set_off(rule, Some(&event.name), event.fields.clone()),
+            Of::Action => None,
+        };
         self.opens(event.asked, at);
         let Some(mut run) = run else {
             self.closes(event.asked, at, None);
@@ -1680,31 +1898,46 @@ impl Rules {
         if let Some(word) = &self.stop {
             run.stop_at(word.clone());
         }
+        let id = self.joins(at, run, Value::None, event.id.clone(), event.asked);
+        self.has_its_turn(id);
+    }
+
+    /// A run that has just begun is one of those that go on. Gives its number.
+    fn joins(
+        &mut self,
+        rule: usize,
+        run: Run,
+        called: Value,
+        event: Value,
+        asked: Option<u64>,
+    ) -> u64 {
         self.runs += 1;
         let id = self.runs;
-        self.rules[at].going.push(id);
+        self.rules[rule].going.push(id);
         self.out.push_back(Output::Began {
             run: id,
-            rule: at,
-            event: event.id.clone(),
+            rule,
+            event,
             goes_on: false,
+            id: called.clone(),
         });
-        self.going.push(Going {
+        self.going.push(Box::new(Going {
             id,
-            rule: at,
+            rule,
+            called,
             run,
             asks: Vec::new(),
             until: None,
             streams: Vec::new(),
-            asked: event.asked,
+            asked,
             began: false,
             kept: false,
             ending: false,
             turn: true,
             holds: false,
             looked: 0,
-        });
-        self.has_its_turn(id);
+        }));
+        id
     }
 
     /// A run goes on before anything else, once the host did what stands before that.
@@ -1735,7 +1968,7 @@ impl Rules {
     /// is the limit of the `wait until` that looks again, which runs already.
     fn goes(
         &mut self,
-        mut going: Going,
+        mut going: Box<Going>,
         answer: Option<(u32, Reply)>,
         runs: Option<i64>,
         facts: &mut dyn RuleFacts,
@@ -1751,7 +1984,7 @@ impl Rules {
     /// ended. A run that asked has its next turn once the host has taken that.
     fn goes_through(
         &mut self,
-        mut going: Going,
+        mut going: Box<Going>,
         mut needs: Needs,
         mut runs: Option<i64>,
         facts: &mut dyn RuleFacts,
@@ -1773,8 +2006,8 @@ impl Rules {
                     self.puts_back(going);
                     return;
                 }
-                Next::Ended(how, answer) => {
-                    self.has_ended(going, how, answer);
+                Next::Ended(how, gave) => {
+                    self.has_ended(going, how, gave);
                     return;
                 }
             };
@@ -1831,7 +2064,9 @@ impl Rules {
                 Next::Asked
             }
             // The steps of an `every` are worked out once.
-            Needs::Wait { again: true, .. } if self.worked_out => Next::Ended(Ended::Done, None),
+            Needs::Wait { again: true, .. } if self.worked_out => {
+                Next::Ended(Ended::Done, Value::None)
+            }
             Needs::Wait { id, time, .. } if time.0 <= 0 || self.worked_out => {
                 Next::Goes(Some((id, Reply::Go)))
             }
@@ -1915,14 +2150,11 @@ impl Rules {
                 Ok(()) => Next::Waits,
                 Err((id, failure)) => Next::Goes(Some((id, Reply::Failed(failure)))),
             },
-            Needs::Done(gave) => {
-                let answer = answer_of(&gave).ok().flatten().cloned();
-                Next::Ended(Ended::Done, answer)
-            }
+            Needs::Done(gave) => Next::Ended(Ended::Done, gave),
             // The failure is that of the word, and nothing failed.
-            Needs::Failed(_) if going.run.is_stopped() => Next::Ended(Ended::Stopped, None),
-            Needs::Failed(failure) => Next::Ended(Ended::Failed(failure), None),
-            Needs::Stopped => Next::Ended(Ended::Stopped, None),
+            Needs::Failed(_) if going.run.is_stopped() => Next::Ended(Ended::Stopped, Value::None),
+            Needs::Failed(failure) => Next::Ended(Ended::Failed(failure), Value::None),
+            Needs::Stopped => Next::Ended(Ended::Stopped, Value::None),
         }
     }
 
@@ -1993,7 +2225,7 @@ impl Rules {
         };
         let left = ends.saturating_sub(self.now.passed.0);
         let at = self.now.wall.micros().saturating_add(left);
-        let whole = whole_run(&file.hashes, written, ("at", Value::Int(at)));
+        let whole = whole_run(&file.hashes, &going.called, written, ("at", Value::Int(at)));
         let ask = ask.id;
         match store.kept.waits(going.id, whole, self.most) {
             Ok(()) => {
@@ -2029,7 +2261,10 @@ impl Rules {
             going.id,
             &file.name,
             self.now.wall.micros(),
-            |ticket| whole_run(&file.hashes, written, ("ticket", Value::text(ticket))),
+            |ticket| {
+                let waits = ("ticket", Value::text(ticket));
+                whole_run(&file.hashes, &going.called, written, waits)
+            },
             self.most,
         )?;
         going.kept = true;
@@ -2047,8 +2282,9 @@ impl Rules {
         }
     }
 
-    /// A run has ended.
-    fn has_ended(&mut self, mut going: Going, how: Ended, answer: Option<Record>) {
+    /// A run has ended, with what it gave: that of an action is told, and that of a rule is its
+    /// answer to the event.
+    fn has_ended(&mut self, mut going: Box<Going>, how: Ended, gave: Value) {
         for number in going.asks.drain(..).filter_map(|ask| ask.number()) {
             if matches!(how, Ended::Stands) {
                 // The next host begins what this one has not taken yet.
@@ -2061,7 +2297,17 @@ impl Rules {
             self.out.push_back(Output::Close { stream });
         }
         let (id, rule) = (going.id, going.rule);
-        self.out.push_back(Output::Ended { run: id, rule, how });
+        let (answer, gave) = match self.rules[rule].of {
+            Of::Rule(_) => (answer_of(&gave).ok().flatten().cloned(), Value::None),
+            Of::Action => (None, gave),
+        };
+        let run = id;
+        self.out.push_back(Output::Ended {
+            run,
+            rule,
+            how,
+            gave,
+        });
         self.rules[rule].going.retain(|of| *of != id);
         self.freed.push(rule);
         self.closes(going.asked, rule, answer);
@@ -2099,13 +2345,30 @@ impl Rules {
 }
 
 /// A run as it stands in the state of its file, with what it waits for: the time `at`
-/// which that ends, or the `ticket` of a call.
-fn whole_run(hashes: &Value, written: Record, waits: (&str, Value)) -> Value {
+/// which that ends, or the `ticket` of a call. That of an action has beside it what the host
+/// calls it, where it does.
+fn whole_run(hashes: &Value, called: &Value, written: Record, waits: (&str, Value)) -> Value {
     let mut whole = Record::default();
     whole.set(waits.0.into(), waits.1);
+    if !matches!(called, Value::None) {
+        whole.set("id".into(), called.clone());
+    }
     whole.set("files".into(), hashes.clone());
     whole.set("run".into(), Value::Record(written));
     Value::Record(whole)
+}
+
+/// What the host called a run that stands in a state.
+fn called_in(whole: &Value) -> Value {
+    match whole {
+        Value::Record(whole) => whole.get_str("id").cloned().unwrap_or(Value::None),
+        _ => Value::None,
+    }
+}
+
+/// Whether a file gives an action of this name.
+fn gives(file: &Read, action: &str) -> bool {
+    file.loaded.actions().any(|name| name == action)
 }
 
 fn is_call(number: u64) -> impl Fn(&Waits) -> bool {

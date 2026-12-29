@@ -10,7 +10,8 @@ use cotl_core::{
     UseError, Used, Value, Zone, read_value,
 };
 use cotl_rules::{
-    Asker, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup, Source,
+    Asker, End, Ended, NotRead, NotStarted, Now, Occurrence, Output, RuleFacts, Rules, Setup,
+    Source, Start,
 };
 
 /// 1 May 2026, 08:00 in UTC.
@@ -290,6 +291,36 @@ impl World {
         self.says()
     }
 
+    /// The host starts an action of the first file, and calls the run by a text, or by none.
+    pub(crate) fn starts(&mut self, action: &str, args: &str, id: &str) -> Vec<String> {
+        let started = self.starts_only(action, args, id);
+        started.expect("an action of the file");
+        self.says()
+    }
+
+    /// The same, and takes nothing of what the rules say then. Gives the number of the run.
+    pub(crate) fn starts_only(
+        &mut self,
+        action: &str,
+        args: &str,
+        id: &str,
+    ) -> Result<u64, NotStarted> {
+        let start = Start::new(self.made.files[0].0.as_str(), action, record(args));
+        let id = match id {
+            "" => Value::None,
+            id => Value::text(id),
+        };
+        let now = self.made.now();
+        self.rules.start(start.id(id), now)
+    }
+
+    /// The host stops one run.
+    pub(crate) fn stops(&mut self, run: u64) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.stop(run, now);
+        self.says()
+    }
+
     /// A call ends.
     pub(crate) fn ended(&mut self, number: u64, how: Fallible<Value>) -> Vec<String> {
         let now = self.made.now();
@@ -413,12 +444,24 @@ impl World {
                 None => format!("answer {}: nothing", said(&event)),
             },
             Output::Began {
-                run, rule, goes_on, ..
+                run,
+                rule,
+                goes_on,
+                id,
+                ..
             } => {
                 let begins = if goes_on { "goes on" } else { "begins" };
-                format!("run {run} of rule {rule} {begins}")
+                let called = match id {
+                    Value::None => String::new(),
+                    id => format!(" for {}", said(&id)),
+                };
+                format!("run {run} of rule {rule} {begins}{called}")
             }
-            Output::Ended { run, how, .. } => match how {
+            Output::Ended { run, how, gave, .. } => match how {
+                Ended::Done if !matches!(gave, Value::None) => {
+                    format!("run {run} done: {}", said(&gave))
+                }
+                _ if !matches!(gave, Value::None) => panic!("only a run that is done gives"),
                 Ended::Done => format!("run {run} done"),
                 Ended::Stopped => format!("run {run} stopped"),
                 Ended::Stands => format!("run {run} stands"),
@@ -435,18 +478,33 @@ impl World {
                 format!("condition of rule {rule} failed: {}", failure.message)
             }
             Output::LetGo {
-                file, line, why, ..
-            } => format!("let go {file}:{line:?}: {why}"),
+                file,
+                line,
+                why,
+                id,
+                ..
+            } => {
+                let called = match id {
+                    Value::None => String::new(),
+                    id => format!(" for {}", said(&id)),
+                };
+                format!("let go {file}:{line:?}{called}: {why}")
+            }
             other => panic!("an output that the tests do not know: {other:?}"),
         })
     }
 }
 
-pub(crate) fn occurrence(name: &str, fields: &str, rules: Option<Vec<usize>>) -> Occurrence {
-    let fields = match read_value(if fields.is_empty() { "{}" } else { fields }) {
+/// A record as a file of cotl writes one, or an empty one.
+fn record(fields: &str) -> Record {
+    match read_value(if fields.is_empty() { "{}" } else { fields }) {
         Ok(Value::Record(fields)) => fields,
         other => panic!("the fields are a record: {other:?}"),
-    };
+    }
+}
+
+pub(crate) fn occurrence(name: &str, fields: &str, rules: Option<Vec<usize>>) -> Occurrence {
+    let fields = record(fields);
     let came = Occurrence::new(name, fields).awaited(true);
     match rules {
         Some(rules) => came.for_rules(rules),

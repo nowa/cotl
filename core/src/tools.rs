@@ -11,8 +11,8 @@
 //! here stays as it is while the version begins with `0.1`.
 
 use crate::{
-    Effect, Entry, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, Run, Shape, Source,
-    SourcePlace, Tried, Value, Zone, loaded, token, uses,
+    Effect, Entry, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, RuleHead, Run,
+    Shape, Source, SourcePlace, Tried, Value, Zone, loaded, rules, token, uses,
 };
 
 pub use crate::changes::compared;
@@ -61,6 +61,13 @@ pub fn closing_brace(text: &str) -> Option<usize> {
 /// holds one list many times over is counted in the time that `most` allows.
 pub fn kept_size(value: &Value, most: u64) -> Option<u64> {
     functions::json_bytes(value, most)
+}
+
+/// The head of an action that a file gives, in the form of that of a rule: its line,
+/// `action NAME`, no event, and nothing that bounds its runs. `cotl-rules` has the runs of
+/// both in one list. `None` where the file gives no action of that name.
+pub fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead> {
+    rules::head_of_action(loaded.main(), action)
 }
 
 /// Reads a file as [`crate::load`] does, and takes one whose values are of kinds that are never

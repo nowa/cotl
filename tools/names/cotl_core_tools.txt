@@ -3,6 +3,7 @@
 cotl_core::tools: const LIST_WRITTEN: usize = 64 << 20
 cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
 cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
+cotl_core::tools: fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead>
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
 cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
 cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)

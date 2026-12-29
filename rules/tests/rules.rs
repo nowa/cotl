@@ -2,6 +2,7 @@
 //! a program of one's own"), on a clock that a test moves.
 
 mod outlasts;
+mod started;
 mod world;
 
 use cotl_core::{Duration, Failure, FailureCode, Time, Value};
