@@ -381,7 +381,7 @@ impl Walk<'_> {
                 ItemKind::Example(example) => {
                     self.value(&example.value);
                     self.values(&example.given);
-                    self.value(&example.gives);
+                    self.value(&example.wanted);
                 }
             }
         }

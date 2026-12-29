@@ -769,7 +769,7 @@ impl<'a> Marker<'a> {
                             self.given_to(given, &[]);
                         }
                     }
-                    self.value(&example.gives);
+                    self.value(&example.wanted);
                 }
             }
         }

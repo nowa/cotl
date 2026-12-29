@@ -199,7 +199,10 @@ pub(crate) enum Then {
 pub(crate) struct Example {
     pub(crate) value: Value,
     pub(crate) given: Option<Value>,
-    pub(crate) gives: Value,
+    /// What stands after `gives`, or after `fails`.
+    pub(crate) wanted: Value,
+    /// Whether it is `fails`: the failure that must come.
+    pub(crate) fails: bool,
 }
 
 #[derive(Debug, PartialEq)]

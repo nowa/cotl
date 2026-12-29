@@ -170,8 +170,10 @@ module.exports = grammar({
       'example',
       field('value', $._value),
       optional(seq('given', field('given', $._value))),
-      'gives',
-      field('gives', $._value),
+      choice(
+        seq('gives', field('gives', $._value)),
+        seq('fails', field('fails', $._value)),
+      ),
     ),
 
     // Steps.

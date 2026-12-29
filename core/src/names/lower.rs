@@ -178,10 +178,10 @@ pub(crate) fn lower<'a>(
             };
             if let Some((action, rule)) = of {
                 let given = put(&mut lower, "given", &example.value);
-                if let Some(rule) = super::rule_before(file, after) {
+                if let Some(rule) = super::rule_before(file, after).filter(|_| !example.fails) {
                     lower.finder.answers_of(rule);
                 }
-                let gives = put(&mut lower, "gives", &example.gives);
+                let wanted = put(&mut lower, "wanted", &example.wanted);
                 lower.finder.no_answers();
                 lower.form.action_examples.push(crate::form::ActionExample {
                     span: item.span,
@@ -189,7 +189,8 @@ pub(crate) fn lower<'a>(
                     action,
                     rule,
                     given,
-                    gives,
+                    wanted,
+                    fails: example.fails,
                 });
             }
             continue;
@@ -199,13 +200,14 @@ pub(crate) fn lower<'a>(
             .given
             .as_ref()
             .map(|given| put(&mut lower, "given", given));
-        let gives = put(&mut lower, "gives", &example.gives);
+        let wanted = put(&mut lower, "wanted", &example.wanted);
         lower.form.examples.push(crate::form::Example {
             span: item.span,
             at: lines.position(item.span.start),
             value,
             given,
-            gives,
+            wanted,
+            fails: example.fails,
         });
     }
     lower.form

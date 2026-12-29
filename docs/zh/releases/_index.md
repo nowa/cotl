@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.1-alpha.15
+
+2026 年 12 月 29 日。
+
+### 语言新增
+
+- **例子可以写明应当出现的失败**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example half(3) fails "odd"`、`example port("x") fails {code: "bad_input"}`。`fails` 之后写的内容与 `fail` 相同；写成记录时，只比较写出的字段。此前，例子只能检验函数接受什么，不能检验它拒绝什么。
+
 ## 0.1.1-alpha.14
 
 2026 年 12 月 29 日。

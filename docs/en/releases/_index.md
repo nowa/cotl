@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.15
+
+29 December 2026.
+
+### New in the language
+
+- **An example may say the failure that must come** ([Examples](../reference/files.md#examples)): `example half(3) fails "odd"`, `example port("x") fails {code: "bad_input"}`. What stands after `fails` is what `fail` takes, and of a record only the fields that are written are compared. Examples could hold only what a function takes, and not what it refuses.
+
 ## 0.1.1-alpha.14
 
 29 December 2026.

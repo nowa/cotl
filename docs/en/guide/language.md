@@ -229,6 +229,17 @@ example {is_open: true, opened: 2} gives ["proc.run"]
 example {is_open: false} gives []
 ```
 
+With `fails` in place of `gives`, an example names the failure that must come:
+
+```cotl
+fn half(n: int) {
+  if n % 2 != 0 { fail "odd" }
+  return int(n / 2)
+}
+example half(3) fails "odd"
+example int("x") fails {code: "bad_input"}
+```
+
 ## Mechanical fixes for habits from other languages
 
 `cotl check --fix` automatically repairs foreign syntax habits:

@@ -8,7 +8,7 @@
   // --- 0. Shared Zero-XSS `cotl` Semantic Tokenizer ---
   const KEYWORDS = new Set([
     "action", "fn", "on", "let", "keep", "set", "place", "use",
-    "example", "given", "gives", "when", "if", "then", "else",
+    "example", "given", "gives", "fails", "when", "if", "then", "else",
     "for", "in", "where", "take", "while", "each", "parallel",
     "concurrent", "retry", "wait", "until", "up", "to", "within",
     "defer", "return", "stop", "break", "continue", "fail", "pass", "mode", "held",

@@ -1,6 +1,7 @@
 //! The examples of a file, computed: `example VALUE gives VALUE`, with `given RECORD`
 //! where the value reads facts, and `example RECORD gives VALUE` directly after an
-//! action, whose run is worked out with what the record gives and uses nothing.
+//! action, whose run is worked out with what the record gives and uses nothing. With
+//! `fails` in the place of `gives`, a failure must come.
 //!
 //! An example is computed with nothing but what it is given. A fact that the record
 //! names is that value, for any arguments, and one that it does not name is the
@@ -26,8 +27,10 @@ use crate::value::{Duration, List, Num, Record, Text, Time, Value};
 use crate::{Loaded, ops};
 
 mod calls;
+mod failing;
 
-use calls::{Bad, as_written, held, wanted as wanted_calls};
+use calls::{Bad, Wanted, as_written, held, wanted as wanted_calls};
+use failing::Failing;
 
 /// The units of what is worked out and not done, at a place that sets none.
 pub(crate) const UNITS: u64 = 10_000_000;
@@ -712,6 +715,25 @@ fn written(value: &Value) -> String {
     out
 }
 
+/// What must come of the run of an example.
+enum Must<'w> {
+    /// The value that the example writes.
+    Give,
+    /// These calls, however the run ends.
+    Use(Vec<Wanted>),
+    /// This failure.
+    Fail(Failing<'w>),
+}
+
+/// The finding of a value after `gives` or `fails` that cannot be computed.
+fn not_said(fails: bool, failure: &Failure) -> String {
+    let what = if fails { "fail with" } else { "give" };
+    format!(
+        "what the example is to {what} fails with {}",
+        failed(failure)
+    )
+}
+
 /// The finding of two values that took more to compare than what is worked out has.
 fn not_compared(failure: &Failure) -> String {
     format!(
@@ -838,19 +860,26 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 }
             },
         };
-        let wanted = loaded.compute_number(example.gives as usize, units, &mut nothing, zone);
+        let wanted = loaded.compute_number(example.wanted as usize, units, &mut nothing, zone);
         let wanted = match wanted.value {
             Ok(wanted) => wanted,
             Err(failure) => {
-                bad(format!(
-                    "what the example is to give fails with {}",
-                    failed(&failure)
-                ));
+                bad(not_said(example.fails, &failure));
                 continue;
             }
         };
         let mut facts = Given::new(given.as_ref(), host, loaded);
         let gave = loaded.compute_number(example.value as usize, units, &mut facts, zone);
+        if example.fails {
+            let mut work = Work::new(units, loaded.limits);
+            let otherwise = Failing::of(&wanted, &mut near).and_then(|wanted| {
+                wanted.held(gave.value.as_ref().map_err(Box::as_ref), &mut work)
+            });
+            if let Err(otherwise) = otherwise {
+                findings.push((example.span, example.at, otherwise));
+            }
+            continue;
+        }
         match gave.value {
             Ok(gave) => {
                 // Two values whose parts are held more than once may hold more
@@ -897,33 +926,30 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
-        let wanted = loaded.compute_number(example.gives as usize, units, &mut nothing, zone);
+        let wanted = loaded.compute_number(example.wanted as usize, units, &mut nothing, zone);
         let wanted = match wanted.value {
             Ok(wanted) => wanted,
             Err(failure) => {
-                bad(format!(
-                    "what the example is to give fails with {}",
-                    failed(&failure)
-                ));
+                bad(not_said(example.fails, &failure));
                 continue;
             }
         };
-        // A list is the actions that are used, in order, however the run ends.
-        let calls = match &wanted {
-            Value::List(list) => {
-                let is_of_file = |name: &str| {
-                    let mut own = loaded.main().actions.iter();
-                    own.any(|action| *action.name == *name)
-                };
-                match wanted_calls(list, host, is_of_file, &mut near) {
-                    Ok(calls) => Some(calls),
-                    Err(bad) => {
-                        findings.push((example.span, example.at, bad));
-                        continue;
-                    }
-                }
+        let is_of_file = |name: &str| {
+            let mut own = loaded.main().actions.iter();
+            own.any(|action| *action.name == *name)
+        };
+        let must = match &wanted {
+            wanted if example.fails => Failing::of(wanted, &mut near).map(Must::Fail),
+            // A list is the actions that are used, in order, however the run ends.
+            Value::List(list) => wanted_calls(list, host, is_of_file, &mut near).map(Must::Use),
+            _ => Ok(Must::Give),
+        };
+        let must = match must {
+            Ok(must) => must,
+            Err(bad) => {
+                findings.push((example.span, example.at, bad));
+                continue;
             }
-            _ => None,
         };
         let mut bad = |message: String| {
             findings.push((example.span, example.at, Bad::from(message)));
@@ -942,8 +968,18 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             work_out(loaded, example.action, &given, host, zone)
         };
         let mut work = Work::new(units, loaded.limits);
-        match (calls, outcome.ended) {
-            (Some(calls), _) => match held(&outcome.used, &calls, &wanted, &mut work) {
+        match (must, outcome.ended) {
+            // A rule that is not set off has not failed.
+            (Must::Fail(failure), _) if not_set_off => bad(format!(
+                "the rule is not set off, and the example was to fail with {failure}"
+            )),
+            (Must::Fail(failure), ended) => {
+                if let Err(otherwise) = failure.held(ended.as_ref().map_err(Box::as_ref), &mut work)
+                {
+                    findings.push((example.span, example.at, otherwise));
+                }
+            }
+            (Must::Use(calls), _) => match held(&outcome.used, &calls, &wanted, &mut work) {
                 Ok(None) => {}
                 Ok(Some(_)) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to use {}",
@@ -952,7 +988,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 Ok(Some(message)) => bad(message),
                 Err(failure) => bad(not_compared(&failure)),
             },
-            (_, Ok(gave)) => match as_written(&gave, &wanted, false, &mut work) {
+            (Must::Give, Ok(gave)) => match as_written(&gave, &wanted, false, &mut work) {
                 Ok(true) => {}
                 Ok(false) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to give {}",
@@ -965,7 +1001,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 )),
                 Err(failure) => bad(not_compared(&failure)),
             },
-            (_, Err(failure)) => bad(format!(
+            (Must::Give, Err(failure)) => bad(format!(
                 "the example fails with {}, and was to give {}",
                 failed(&failure),
                 written(&wanted)

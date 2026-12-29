@@ -564,8 +564,8 @@ pub(crate) struct Rule {
     pub(crate) then: u32,
 }
 
-/// An example of a value, `example VALUE [given RECORD] gives VALUE`: its values by
-/// their numbers among the `let`s of the file.
+/// An example of a value, `example VALUE [given RECORD] gives VALUE`, or with `fails` in
+/// the place of `gives`: its values by their numbers among the `let`s of the file.
 #[derive(Debug)]
 pub(crate) struct Example {
     pub(crate) span: Span,
@@ -574,11 +574,13 @@ pub(crate) struct Example {
     pub(crate) at: Position,
     pub(crate) value: u32,
     pub(crate) given: Option<u32>,
-    pub(crate) gives: u32,
+    /// What stands after `gives`, or after `fails`.
+    pub(crate) wanted: u32,
+    pub(crate) fails: bool,
 }
 
 /// An example of an action, which stands directly after it: `example RECORD gives
-/// VALUE`. The record is what is given, and both values stand among the `let`s.
+/// VALUE`, or with `fails`. The record is what is given, and both values stand among the `let`s.
 #[derive(Debug)]
 pub(crate) struct ActionExample {
     pub(crate) span: Span,
@@ -590,7 +592,9 @@ pub(crate) struct ActionExample {
     /// The rule, by its number in the file, where the example is one of a rule.
     pub(crate) rule: Option<u32>,
     pub(crate) given: u32,
-    pub(crate) gives: u32,
+    /// What stands after `gives`, or after `fails`.
+    pub(crate) wanted: u32,
+    pub(crate) fails: bool,
 }
 
 /// A `use` of a file: where its path stands, the path as it is written, and the file

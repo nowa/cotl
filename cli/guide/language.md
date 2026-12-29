@@ -498,7 +498,21 @@ of an action as a text, or a record with the name and the arguments that must be
 is waited. Where a parameter or a kept value is called `file`, what
 `file.exists` gives is written whole: `"file.exists": true`.
 
+With `fails` in the place of `gives`, the value or the run must fail as is said. After it
+stands what stands after `fail`: a text for `fail "TEXT"`, or a record, of which the fields
+that are written are compared. For a failure of the language or of the host write the code
+alone, `fails {code: "bad_input"}`: the message may change.
+
 ```cotl
+# A half that is whole.
+fn half(n: int) {
+  if n % 2 != 0 { fail "odd" }
+  return int(n / 2)
+}
+example half(4) gives 2
+example half(3) fails "odd"
+example int("x") fails {code: "bad_input"}
+
 # Says whether the folder is a crate.
 action is_crate(folder) { return file.exists(path.join(folder, "Cargo.toml")) }
 example {folder: "/srv/app", file: {exists: true}} gives true
