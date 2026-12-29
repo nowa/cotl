@@ -45,12 +45,10 @@ pub(super) fn wanted(
     for element in list.iter() {
         let (name, args) = match element {
             Value::Text(name) => (name.clone(), None),
-            Value::Record(fields) if fields.len() == 1 => {
-                let Some((name, args)) = fields.iter().next() else {
-                    continue;
-                };
-                (name.clone(), Some(args))
-            }
+            Value::Record(fields) => match fields.iter().next() {
+                Some((name, args)) if fields.len() == 1 => (name.clone(), Some(args)),
+                _ => return Err(no_call(element)),
+            },
             other => return Err(no_call(other)),
         };
         let action = match host.action(name.as_str()) {

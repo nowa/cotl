@@ -112,15 +112,23 @@
                   (if (cotl-check--open-p 3) "goes on" "ends")))))
 
 (defun cotl-check--indented (list)
-  "Say how many files of LIST Emacs indents as they were, from no indentation."
+  "Say how many files of LIST Emacs indents as they were, from no indentation.
+A line that begins inside a text keeps its spaces, which are of the text."
   (let ((same 0) (all 0) (other nil))
     (dolist (path (cotl-check--lines list))
       (with-temp-buffer
         (insert-file-contents path)
-        (let ((before (buffer-string)) (inhibit-message t))
+        (let ((before (buffer-string)) (inhibit-message t) (spaces nil))
+          (cotl-ts-mode)
           (goto-char (point-min))
           (while (re-search-forward "^[ \t]+" nil t)
-            (replace-match ""))
+            (let ((from (match-beginning 0)) (to (match-end 0)))
+              (unless (nth 3 (save-excursion (syntax-ppss from)))
+                (push (cons from to) spaces))))
+          ;; They are taken out from the end on, and the mode is told of it once.
+          (fundamental-mode)
+          (dolist (of spaces)
+            (delete-region (car of) (cdr of)))
           (cotl-ts-mode)
           (indent-region (point-min) (point-max))
           (setq all (1+ all))

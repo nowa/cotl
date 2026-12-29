@@ -66,9 +66,10 @@ Of what the other editors are given it says whether
   text are the reader's; it opens a file of cotl in the mode, by its name and by
   its first line; it finds the items of a file; a value in a text has not the face
   of the text; it writes a comment; it indents each file `*.cotl` of the repository
-  as the file is, after every line of it has lost its indentation; and Eglot starts
-  the server of the tool, shows its findings, has its hover and its completions,
-  and puts in a fix, after which no finding is left;
+  as the file is, after every line of it has lost its indentation, but for a line
+  that begins inside a text, whose spaces are of the text; and Eglot starts the
+  server of the tool, shows its findings, has its hover and its completions, and
+  puts in a fix, after which no finding is left;
 - the test of the client of VS Code passes: the client under Node, with a stand-in
   for the editor, speaking with the server of the tool;
 - where a VS Code is named, the extension in it, through `vscode/inside.js`: the

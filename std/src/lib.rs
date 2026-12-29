@@ -175,6 +175,15 @@ impl Standard {
 /// `file.read` gives with `invalid="replace"`, for a host that reads a file in another
 /// way, as line by line. Nothing where the text would be longer, and no more of it is made
 /// then.
+///
+/// ```
+/// use cotl_std::replaced;
+///
+/// assert_eq!(replaced(b"a\xffb", 5).as_deref(), Some("a\u{fffd}b"));
+/// // U+FFFD is three bytes, so the text is one of five.
+/// assert_eq!(replaced(b"a\xffb", 4), None);
+/// ```
+#[must_use]
 pub fn replaced(bytes: &[u8], most: u64) -> Option<String> {
     let mut text = String::new();
     for chunk in bytes.utf8_chunks() {
@@ -461,7 +470,6 @@ mod tests {
         assert_eq!(code(fact(&standard, "file.list", ".")), "limit");
     }
 
-    #[cfg(unix)]
     /// U+FFFD is three bytes, and the limit is of the text that has it.
     #[test]
     fn a_file_is_read_with_what_is_no_utf_8_replaced_where_it_is_asked_for() {
@@ -485,6 +493,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_the_system_does_not_let_a_fact_read_is_refused() {
         use std::os::unix::fs::PermissionsExt;

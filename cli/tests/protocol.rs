@@ -119,6 +119,14 @@ rest() { exec 1>&-; while IFS= read -r line; do printf '%s\n' "$line" >> "$heard
 const HELLO: &str =
     "say '{\"kind\": \"hello\", \"protocol\": 0, \"pack\": \"guard\", \"version\": 3}'\n";
 
+/// A source that tidies up at TERM does this first.
+const TIDIES: &str = "trap 'printf \"tidied up\\n\" >> \"$heard\"; exit 0' TERM\n";
+/// And this last, while it has nothing to do. It does not `wait` for a long `sleep`: macOS
+/// loses a signal that comes while a process becomes another program, as that `sleep` does,
+/// and the `sh` of macOS then waits for it to the end before it does what it does at TERM.
+/// A shell may say of the short one that TERM ended it: nobody is to hear that.
+const TURNS: &str = "exec 2> /dev/null\nwhile :; do sleep 0.05; done\n";
+
 fn cotl() -> Command {
     common::command(env!("CARGO_BIN_EXE_cotl"))
 }
@@ -1616,14 +1624,7 @@ fn a_signal_before_the_hello_of_a_source_ends_the_host_with_nothing_said() {
     let rules = "on tick {\n  out.print \"set off\"\n}\n";
     // The source says that it is there, in the file of what it hears, and says no
     // `hello`: the host waits for one. It tidies up at TERM, as a program does.
-    // What `wait` of dash says of the `sleep` that the same TERM ended is dropped.
-    let long = own_time(46);
-    let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
-printf 'there\n' >> "$heard"
-sleep LONG &
-wait $! 2> /dev/null
-"#
-    .replace("LONG", &long);
+    let steps = format!("{TIDIES}printf 'there\\n' >> \"$heard\"\n{TURNS}");
     let (ended, heard, took) = signalled(&scratch, rules, GUARD, &steps, 1);
     // A signal that ends the host is no failure of it, and no source was refused:
     // the status is 0, and the host says nothing. The source is ended as a program
@@ -1632,7 +1633,6 @@ wait $! 2> /dev/null
     assert_eq!((out(&ended).as_str(), err(&ended).as_str()), ("", ""));
     assert_eq!(heard, ["there", "tidied up"]);
     assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(running_as(&format!("sleep {long}")), "");
 }
 
 #[test]
@@ -1642,15 +1642,9 @@ fn a_source_whose_hello_is_wrong_has_its_while_to_end() {
     // The source tidies up at TERM, as a program does that made something for its
     // work. The host sends TERM and waits for the group to go: KILL comes only to
     // what is left after a while.
-    // Its `sleep` gets the same TERM, and where that ends first, `wait` of dash says
-    // `Terminated`: this word is the shell's, and is dropped.
     let long = own_time(31);
-    let steps = r#"trap 'printf "tidied up\n" >> "$heard"; exit 0' TERM
-say '{"kind": "hello", "protocol": 1, "pack": "guard", "version": 3}'
-sleep LONG &
-wait $! 2> /dev/null
-"#
-    .replace("LONG", &long);
+    let hello = r#"say '{"kind": "hello", "protocol": 1, "pack": "guard", "version": 3}'"#;
+    let steps = format!("{TIDIES}sleep {long} &\n{hello}\n{TURNS}");
     let (ended, heard) = spoken(&scratch, &[], rules, GUARD, &steps);
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!(
