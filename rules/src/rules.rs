@@ -2060,7 +2060,10 @@ impl Rules {
         let rule = &mut self.rules[at];
         let busy = rule.going.len();
         let begins = match rule.mode {
-            Mode::Single | Mode::Restart => busy == 0,
+            Mode::Single => busy == 0,
+            // An event that waits for the run that has just ended is overtaken by this one,
+            // and does not begin a run behind it.
+            Mode::Restart => busy == 0 && rule.next.is_none(),
             Mode::Queue(_) => busy == 0 && rule.waiting.is_empty(),
             Mode::Parallel(most) => busy < most as usize,
         };
