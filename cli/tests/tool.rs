@@ -1192,7 +1192,8 @@ fn an_action_whose_pack_does_not_say_what_it_does_is_told_of() {
     assert_eq!(
         out(&folder.cotl(&["check", "--json", "--pack", "it.json"])),
         "{\"kind\": \"no_effect\", \"file\": \"it.json\", \"name\": \"it.wipe\"}\n\
-         {\"kind\": \"summary\", \"packs\": 1, \"not_held\": 0, \"no_effect\": 1}\n"
+         {\"kind\": \"summary\", \"packs\": 1, \"not_read\": 0, \"not_held\": 0, \
+         \"no_effect\": 1}\n"
     );
     // Of a pack with a program the list says at the least that a use starts it, where the
     // host does.
@@ -1213,6 +1214,38 @@ fn an_action_whose_pack_does_not_say_what_it_does_is_told_of() {
     let described = out(&described);
     let says = "    effect: unknown, since the pack does not say it\n";
     assert!(described.contains(says), "{described}");
+}
+
+/// A pack whose fields have names that the reader passes over: one of an action, two that
+/// are written wrongly, one that nothing is near to, and two that are its host's own.
+const PASSED_OVER: &str = r#"{"pack": "ops", "x-owner": "a", "facts": [
+  {"name": "ops.load", "gives": {"type": "number"}, "about": "The load."}],
+  "actions": [{"name": "ops.stop", "effct": ["writes"], "effect": [], "colour": 1}]}"#;
+
+#[test]
+fn check_of_packs_alone_lists_the_fields_that_are_not_read() {
+    let folder = Folder::new("passed-over", &[("ops.json", PASSED_OVER)]);
+    let read = folder.cotl(&["check", "--pack", "ops.json"]);
+    assert_eq!(read.status.code(), Some(0), "{}", err(&read));
+    assert_eq!(
+        out(&read),
+        "ops.json: facts[0].gives: `gives` is not read; a fact has `type`\n\
+         ops.json: facts[0].about: `about` is not read; a fact has `description`\n\
+         ops.json: actions[0].effct: `effct` is not read; an action has `effect`\n\
+         ops.json: actions[0].colour: `colour` is not read\n\
+         1 pack: 4 fields are not read\n"
+    );
+    let json = folder.cotl(&["check", "--json", "--pack", "ops.json"]);
+    let lines = out(&json);
+    let lines: Vec<&str> = lines.lines().collect();
+    assert_eq!(
+        [lines[0], lines[3], lines[4]],
+        [
+            r#"{"kind": "not_read", "file": "ops.json", "at": "facts[0].gives", "field": "gives", "near": "type"}"#,
+            r#"{"kind": "not_read", "file": "ops.json", "at": "actions[0].colour", "field": "colour"}"#,
+            r#"{"kind": "summary", "packs": 1, "not_read": 4, "not_held": 0, "no_effect": 0}"#,
+        ]
+    );
 }
 
 /// A pack with a range that is held and three words that are not.
@@ -1260,7 +1293,7 @@ fn check_of_packs_alone_lists_the_words_that_are_not_held() {
     );
     assert_eq!(
         lines[1..].last(),
-        Some(&r#"{"kind": "summary", "packs": 1, "not_held": 3, "no_effect": 0}"#)
+        Some(&r#"{"kind": "summary", "packs": 1, "not_read": 0, "not_held": 3, "no_effect": 0}"#)
     );
     assert_eq!(
         out(&folder.cotl(&["check", "--pack", "fine.json"])),

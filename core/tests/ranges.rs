@@ -498,3 +498,60 @@ fn the_words_of_every_schema_of_a_pack_are_looked_at() {
         ]
     );
 }
+
+/// The fields of a pack that are not read, each as `PLACE NEAR`.
+fn not_read(pack: &str) -> Vec<String> {
+    let pack = Pack::from_json(pack).unwrap_or_else(|error| panic!("{pack}: {error}"));
+    let all = pack.not_read().into_iter();
+    all.map(|field| {
+        assert!(field.at.ends_with(&field.field), "{field:?}");
+        format!("{} {}", field.at, field.near.unwrap_or("-"))
+    })
+    .collect()
+}
+
+#[test]
+fn each_field_of_a_pack_that_is_not_read_is_listed_with_the_one_that_was_meant() {
+    let pack = r#"{"pack": "p", "$schema": "s", "x-a": 1, "action": [], "owner": "o",
+        "facts": [
+          {"name": "a", "type": {"type": "string", "gives": 1}, "gives": {}, "streams": true},
+          {"name": "b", "$comment": "c", "doc": "d", "main": "x"}],
+        "actions": [
+          {"name": "c", "type": {}, "of_runs": true, "stream": true, "effect": []}],
+        "events": [
+          {"name": "e", "answer": [], "params": {}, "witin": 1,
+           "answers": [{"name": "yes", "x-b": 1, "param": {}, "description": "d"}]}]}"#;
+    assert_eq!(
+        not_read(pack),
+        [
+            "action actions",
+            "owner -",
+            "facts[0].gives type",
+            "facts[0].streams stream",
+            "facts[1].doc description",
+            "facts[1].main -",
+            "actions[0].type gives",
+            "actions[0].of_runs of_run",
+            "actions[0].stream -",
+            "events[0].answer answers",
+            "events[0].params fields",
+            "events[0].witin within",
+            "events[0].answers[0].param params",
+            "events[0].answers[0].description -",
+        ]
+    );
+}
+
+#[test]
+fn a_pack_with_every_field_that_is_read_has_none_that_is_not() {
+    let pack = r#"{"pack": "p", "version": 1, "program": ["p"],
+        "facts": [{"name": "a", "description": "d", "type": {}, "params": {"type": "object"},
+          "effect": ["reads"], "stream": true, "of_run": true}],
+        "actions": [{"name": "c", "description": "d", "params": {"type": "object",
+          "properties": {"x": {}}}, "main": "x", "gives": {}, "effect": [], "of_run": true}],
+        "events": [{"name": "e", "description": "d", "fields": {"type": "object"},
+          "asked_for": {}, "combine": "first", "within": 1,
+          "answers": [{"name": "yes", "main": "x", "params": {"type": "object",
+            "properties": {"x": {}}}}]}]}"#;
+    assert_eq!(not_read(pack), [""; 0]);
+}

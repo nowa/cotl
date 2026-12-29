@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.8
+
+29 December 2026.
+
+### New in the tool
+
+- **`cotl check --pack FILE` lists the fields of a pack that are not read** ([The command line](../reference/cli.md)). A field whose name was written wrongly was passed over without a word: a fact whose `type` was written as `gives` could be any value. Each line has the place of the field and the name that was probably meant. What is read stays as it is, and no pack is refused.
+
+### New in the hosts
+
+- **`Pack::not_read` gives the same list** to a program that has cotl in it.
+
 ## 0.1.1-alpha.5
 
 29 December 2026.

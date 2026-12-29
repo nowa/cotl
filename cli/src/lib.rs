@@ -35,7 +35,7 @@ use texts::{OfHost, Role, Texts};
 use cotl_core::tools::{self, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, Failure, Finding, Host, LANGUAGE, LayoutError, Limits, Listed,
-    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, Value,
+    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, UnreadField, Value,
 };
 use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
 use std::fmt::{self, Write as _};
@@ -123,9 +123,11 @@ file is read again, up to eight times, and each fix that was put in is printed w
 `fixed` for its level. The fix of a warning is not put in: a file without errors is
 loaded, and --fix changes no file that is loaded. Every file is read before one is
 written, so a file that cannot be read leaves the others as they are.
-With --pack alone, given once for each, it reads the packs, and lists each word of
-their schemas that may forbid a value and that no file is held to, as `pattern`: the
-host of the pack has to hold its arguments to it.",
+With --pack alone, given once for each, it reads the packs, and lists what their author
+may take for read and is not: each field that is passed over, as `gives` of a fact, whose
+`type` was meant; each word of their schemas that may forbid a value and that no file is
+held to, as `pattern`: the host of the pack has to hold its arguments to it; and each
+action without an `effect`.",
     ),
     (
         "effects",
@@ -1416,6 +1418,30 @@ fn fmt_input(check: bool) -> Result<ExitCode, String> {
     }
 }
 
+/// A field of a pack that is not read, as a line for its author.
+fn not_read_line(path: &str, of: &UnreadField, json: bool) -> String {
+    if json {
+        let near = of.near.map_or_else(String::new, |near| {
+            format!(", \"near\": {}", text_as_json(near))
+        });
+        return format!(
+            "{{\"kind\": \"not_read\", \"file\": {}, \"at\": {}, \"field\": {}{near}}}",
+            text_as_json(path),
+            text_as_json(&of.at),
+            text_as_json(&of.field)
+        );
+    }
+    let near = of.near.map_or_else(String::new, |near| {
+        let one = if of.of.starts_with(['a', 'e']) {
+            "an"
+        } else {
+            "a"
+        };
+        format!("; {one} {} has `{near}`", of.of)
+    });
+    format!("{path}: {}: `{}` is not read{near}", of.at, of.field)
+}
+
 /// `cotl check --pack FILE`, without a file of cotl: what the author of a pack is told
 /// of it. Every pack is read before a line is printed.
 fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
@@ -1424,9 +1450,13 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
         packs.push((path, pack_at(path, &reading.read, Pack::from_json)?));
     }
     let json = reading.json.get();
-    let (mut count, mut unsaid) = (0usize, 0usize);
+    let (mut unread, mut count, mut unsaid) = (0usize, 0usize, 0usize);
     let mut out = Printed::new("check");
     for (path, pack) in &packs {
+        for field in pack.not_read() {
+            unread += 1;
+            out.line(&not_read_line(path, &field, json));
+        }
         for word in pack.not_held() {
             count += 1;
             out.line(&if json {
@@ -1467,10 +1497,16 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
     let read = packs.len();
     if json {
         out.line(&format!(
-            "{{\"kind\": \"summary\", \"packs\": {read}, \"not_held\": {count}, \"no_effect\": {unsaid}}}"
+            "{{\"kind\": \"summary\", \"packs\": {read}, \"not_read\": {unread}, \
+             \"not_held\": {count}, \"no_effect\": {unsaid}}}"
         ));
     } else {
         let packs = if read == 1 { "pack" } else { "packs" };
+        let fields = match unread {
+            0 => None,
+            1 => Some("1 field is not read".to_owned()),
+            _ => Some(format!("{unread} fields are not read")),
+        };
         let words = match count {
             0 => None,
             1 => Some("1 word is not held".to_owned()),
@@ -1481,7 +1517,7 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
             1 => Some("1 action has no `effect`".to_owned()),
             _ => Some(format!("{unsaid} actions have no `effect`")),
         };
-        let told: Vec<String> = words.into_iter().chain(actions).collect();
+        let told: Vec<String> = [fields, words, actions].into_iter().flatten().collect();
         out.line(&if told.is_empty() {
             format!("ok: {read} {packs}")
         } else {

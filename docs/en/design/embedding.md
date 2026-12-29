@@ -22,7 +22,7 @@ Write a pack for the events and actions of your program, and start `cotl serve -
 
 Your program gives no facts this way, since a value never waits for another program. What a rule has to know comes with the event, in its fields, or from an action of yours that reads: see [A fact or an action](../reference/packs.md#a-fact-or-an-action).
 
-After each change of the pack, run `cotl check --pack pack.json` without a file: it lists the words of your schemas that the language does not hold, as `pattern`. Your program has to look at those itself. It also names each action that has no `effect`: the list of what a file may do shows a use of it as unknown.
+After each change of the pack, run `cotl check --pack pack.json` without a file: it lists the words of your schemas that the language does not hold, as `pattern`. Your program has to look at those itself. It lists the fields that are not read, among which may be a name that is written wrongly. It also names each action that has no `effect`: the list of what a file may do shows a use of it as unknown.
 
 This way needs no Rust, and a rule that fails cannot take your program down.
 
@@ -30,7 +30,7 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 `cotl-core` reads a file, checks it and works it out. It has no dependencies, uses no `unsafe`, and does nothing on its own: each action of a run is handed to your code, which does it and gives back the result.
 
-1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`. `Pack::not_held` gives the words of a pack that your code has to hold its arguments to, and `Pack::without_effect` the actions of which it does not say what they do.
+1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`. `Pack::not_held` gives the words of a pack that your code has to hold its arguments to, `Pack::not_read` the fields that are passed over, and `Pack::without_effect` the actions of which it does not say what they do.
 2. Make a `Host` of them, and read a file with `cotl_core::load`.
 3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`. A file whose list would pass its [bound](../reference/limits.md) has none: both give a finding in its place, and a host that shows the list before a run shows that.
 

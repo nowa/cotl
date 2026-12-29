@@ -406,6 +406,7 @@ cotl_core::Pack: fn from_json(text: &str) -> Result<Self, DataError>
 cotl_core::Pack: fn gives(&self, action: &str) -> Option<&Schema>
 cotl_core::Pack: fn name(&self) -> &str
 cotl_core::Pack: fn not_held(&self) -> Vec<NotHeld>
+cotl_core::Pack: fn not_read(&self) -> Vec<UnreadField>
 cotl_core::Pack: fn program(&self) -> Option<&[String]>
 cotl_core::Pack: fn version(&self) -> i64
 cotl_core::Pack: fn without_effect(&self) -> Vec<&str>
@@ -648,6 +649,12 @@ cotl_core::UnfitHead: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::UnfitHead: message: String
 cotl_core::UnfitHead: param: usize
 cotl_core::UnfitHead: struct, may grow
+cotl_core::UnreadField: at: String
+cotl_core::UnreadField: field: String
+cotl_core::UnreadField: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::UnreadField: near: Option<&'static str>
+cotl_core::UnreadField: of: &'static str
+cotl_core::UnreadField: struct, may grow
 cotl_core::UseApart: fn read(bytes: &mut &[u8]) -> Option<Self>
 cotl_core::UseApart: fn write(&self, out: &mut Vec<u8>)
 cotl_core::UseApart: is Clone, Debug, PartialEq, Send, Sync

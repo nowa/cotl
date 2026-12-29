@@ -171,7 +171,7 @@ cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
   rest, as `pattern`: the source looks at what it is given.
 - **What an action does** is its `effect`, in words of yours, and `[]` where it does nothing
   outside the file. Without the field `cotl effects` lists each use with `effect unknown`.
-  `cotl check --pack FILE` names what a pack leaves out.
+  `cotl check --pack FILE` names what a pack leaves out, and each field that is not read.
 - **What an event is asked for** stands after its name: `on http.post "/hooks/deploy"`. What
   the value means is the pack's.
 - **An answer** is written as a function is, with the answer's first parameter without its

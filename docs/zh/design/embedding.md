@@ -22,7 +22,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 用这种方式时，你的程序不能提供事实，因为求值从不等待外部程序。规则需要的数据由事件的字段带来，或者通过你提供的只读动作取得，见[事实还是动作](../reference/packs.md#事实还是动作)。
 
-每次修改能力包后，运行不带文件的 `cotl check --pack pack.json`：它会列出各 Schema 中语言不校验的关键字（如 `pattern`），这些限制需要由你的程序自行校验。它还会列出没有声明 `effect` 的动作：在文件的副作用清单中，对它们的调用会标为未知。
+每次修改能力包后，运行不带文件的 `cotl check --pack pack.json`：它会列出各 Schema 中语言不校验的关键字（如 `pattern`），这些限制需要由你的程序自行校验。它会列出没有读取的字段，其中可能有写错的名称。它还会列出没有声明 `effect` 的动作：在文件的副作用清单中，对它们的调用会标为未知。
 
 这种方式不需要编写 Rust，规则失败也不会影响你的程序。
 
@@ -30,7 +30,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 `cotl-core` 负责读取、检查和求值。它没有依赖，不使用 `unsafe`，自身也不执行任何外部操作：运行中的每个动作都会交给你的代码执行，再由你的代码交回结果。
 
-1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；`Pack::not_held` 给出需要由你的代码自行校验的关键字，`Pack::without_effect` 给出没有说明自己做什么的动作；
+1. 用 `Place::from_json` 和 `Pack::from_json` 创建 `Place` 与 `Pack`，或在构建时用 `cotl_core::ready` 预先生成 Rust 代码；`Pack::not_held` 给出需要由你的代码自行校验的关键字，`Pack::not_read` 给出没有读取的字段，`Pack::without_effect` 给出没有说明自己做什么的动作；
 2. 用它们创建 `Host`，再用 `cotl_core::load` 读取文件；
 3. 用 `loaded.compute` 求值，用 `loaded.listed` 列出副作用及其来源（只需要副作用时用 `loaded.effects`），或用 `run.go` 逐步推进一次运行。清单超出[上限](../reference/limits.md)的文件没有清单，这两个方法会改为返回一条诊断项；要求先看清单再运行的宿主，应把它展示给用户。
 

@@ -72,7 +72,7 @@ pub use host::{Host, UnfitHead};
 pub use layout::{LayoutError, laid_out};
 pub use near::Nearest;
 pub use opens::{OpenElement, Outside};
-pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema};
+pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema, UnreadField};
 pub use reference::Facts;
 pub use reference::steps::Waiting;
 pub use rules::{Mode, RuleHead, Watched, answer_of};
