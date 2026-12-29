@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.1-alpha.14
+
+2026 年 12 月 29 日。
+
+### 工具新增
+
+- **永远不成立的比较，`cotl check` 会发出警告**（见[运行前的类型检查](../reference/types.md)）。`file.stat(p).kind == "folder"` 过去能通过检查，运行也不报错，却跳过了所有目录，因为这个值写作 `"dir"`。能力包、形参声明或函数 `kind` 说明了另一边可能的取值或类型，而写出的值不在其中时，检查器报 `never_equal` 警告，列出可能的取值；拼写相近时附带 `fix`。
+
 ## 0.1.1-alpha.13
 
 2026 年 12 月 29 日。

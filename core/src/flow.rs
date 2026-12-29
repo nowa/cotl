@@ -94,7 +94,8 @@ pub(crate) struct Flow<'a> {
     pub(crate) written: Vec<Written<'a>>,
     functions: Var,
     actions: Var,
-    count: usize,
+    /// How many variables there are.
+    pub(crate) count: usize,
 }
 
 /// The `let`s of a form, the values after `=`, its functions and its actions, in a fixed

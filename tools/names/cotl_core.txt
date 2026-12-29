@@ -85,6 +85,7 @@ cotl_core::Code: HidesFunction
 cotl_core::Code: LeadingZero
 cotl_core::Code: Limit
 cotl_core::Code: MayBeNone
+cotl_core::Code: NeverEqual
 cotl_core::Code: NeverNone
 cotl_core::Code: NoAction
 cotl_core::Code: NoEvent

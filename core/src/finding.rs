@@ -71,6 +71,8 @@ pub enum Code {
     PlainBraces,
     /// `??` after a fact that always has a value.
     NeverNone,
+    /// A comparison with a written value that the other side never has.
+    NeverEqual,
     /// A parameter that is `none` where a use leaves it out, read first where `none`
     /// fails.
     MayBeNone,
@@ -122,6 +124,7 @@ impl Code {
             Self::Cycle => "cycle",
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",
+            Self::NeverEqual => "never_equal",
             Self::MayBeNone => "may_be_none",
             Self::RawEscape => "raw_escape",
             Self::LeadingZero => "leading_zero",

@@ -1497,7 +1497,7 @@ fn a_file_is_read_in_time_in_proportion_to_its_text() {
 #[test]
 fn a_fix_that_is_put_in_takes_its_finding_away() {
     let sources = [
-        ("rules", "let a = folder == null\n"),
+        ("rules", "let a = program == null\n"),
         ("rules", "let a = folder()\n"),
         ("rules", "let a = replace(t=folder, \"a\", \"b\")\n"),
         ("rules", "let a = re.find(folder, \"x+\")\n"),

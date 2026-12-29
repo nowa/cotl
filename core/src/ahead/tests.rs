@@ -883,7 +883,7 @@ fn what_is_not_certain_is_passed() {
         "say text(since - 3s); say since; say text(since.year + 1)",
         "say cwd times=3s",
         // What takes every kind.
-        "say text(3 == \"a\"); if tags { say \"x\" }; say text(not tags); say text(1 in tags)",
+        "say text(3 == \"a\"); if tags { say \"x\" }; say text(not tags); say text(1 in unsaid)",
         "say text(cwd in front); say text(3 in front)",
         // What is never reached has no kind.
         "quit as q; say q + 1",

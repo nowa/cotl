@@ -669,6 +669,8 @@ pub(crate) fn look<'h>(
         source,
         first: OnceCell::new(),
         once: OnceCell::new(),
+        origins: OnceCell::new(),
+        never: never_equal::Left::default(),
         unfit: HashMap::default(),
         told: HashSet::default(),
         untyped: Untyped::default(),
@@ -752,6 +754,10 @@ struct Look<'l, 'h, 'e> {
     first: OnceCell<HashMap<Var, u32>>,
     /// For each name of a run that is given a value once, the node of that value.
     once: OnceCell<HashMap<Var, At>>,
+    /// Where the names of the file come from: made for the first comparison with a value
+    /// that is written.
+    origins: OnceCell<never_equal::Origins>,
+    never: never_equal::Left,
     /// The first element of a written list that is of no kind of a set, by the list and
     /// the set: many uses may name one long list.
     unfit: HashMap<(At, KindSet), Option<Unfit>>,
@@ -1182,7 +1188,19 @@ impl<'h> Look<'_, 'h, '_> {
         match &form.nodes[at as usize] {
             Node::Index { base, key } => self.pair(Pairs::Part, *base, *key, span),
             Node::Order { left, right, .. } => self.pair(Pairs::Order, *left, *right, span),
-            Node::In { left, right, .. } => self.pair(Pairs::In, *left, *right, span),
+            Node::In {
+                left,
+                right,
+                negated,
+            } => {
+                self.pair(Pairs::In, *left, *right, span);
+                self.within(*left, *right, *negated);
+            }
+            Node::Equal {
+                left,
+                right,
+                negated,
+            } => self.equal(*left, *right, *negated),
             Node::Starts {
                 left,
                 right,
@@ -1287,7 +1305,6 @@ impl<'h> Look<'_, 'h, '_> {
             | Node::And { .. }
             | Node::Or { .. }
             | Node::Not { .. }
-            | Node::Equal { .. }
             | Node::If { .. }
             | Node::List(_)
             | Node::Let { .. }
@@ -1532,6 +1549,7 @@ impl<'h> Look<'_, 'h, '_> {
 
 mod held;
 mod left_out;
+mod never_equal;
 
 #[cfg(test)]
 mod tests;

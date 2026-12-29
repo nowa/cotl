@@ -466,6 +466,9 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   before such a one is used, `if tag != none { … }`, or give a value in its place,
   `tag ?? "latest"`: `cotl check` warns, `may_be_none`, where the first use does not take
   `none`. In `action main(limit = 5m)` the type is still `text`: write `limit: duration = 5m`.
+- A comparison with a value that the other side never has is the warning `never_equal`, as
+  `file.stat(p).kind == "folder"`: the finding names the values that there are, here `"file"`,
+  `"dir"` and `"link"`.
 - `keep` is for a host that keeps, and is an error elsewhere. Its value is written alone: it
   names no fact and nothing of the file.
 
