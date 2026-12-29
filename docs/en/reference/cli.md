@@ -29,7 +29,7 @@ Runs `FILE` as a Level 3 script. Options before `FILE` belong to `cotl run`; eve
 ### `cotl serve`
 
 ```text
-cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+cotl serve [--record FILE | --dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
            [--state FOLDER] [--lines NAME | --pack FILE] FILE …
            [-- PROGRAM [ARGUMENT …]]
 ```
@@ -189,8 +189,27 @@ and a file `hall.jsonl` with these lines
 | `facts`, an object | Each fact in it has this value: a use of the fact as a file writes it, `env("HOME")`, or its name alone, which stands for all arguments of which nothing else is said. The value of a stream is a list of its elements. |
 | `action`, with `takes`, `gives` and `fails` | A call of this action takes so long and then gives this value, or fails with the `code` and the `message` of `fails`. Without `takes` it takes no time, and without `gives` it gives `none`. A call that goes on already stays as it is. |
 
+**More lines.** A [recording of `cotl serve`](serve.md#recording) has these as well, and they may be written by hand:
+
+| The line has | Meaning |
+|---|---|
+| `ended`, with `gives` or `fails` | A call ends now. `ended` is the name of an action, for the call of it that began first and has not ended, and `with` may say its arguments, or some of them. A call for which such a line is to come does not go by the lines with `action`. |
+| `element`, with `of` | The next element of a stream comes now. `of` is the name of the fact, for the stream of it that was opened first and has not ended. |
+| `no_more`, with `fails` | The stream of this fact has no more elements. With `fails` it ends with that failure. |
+| `clock` | From now on the clock of the wall shows this time. |
+| `zone`, with `from` | From now on the zone is so many seconds ahead of UTC. With `from`, from that time up to the next one of which a line says so. The first line may have a `zone` beside anything else. |
+| `end` | The host ends now. `"as_they_wait"`: its source has ended, no more events come, and each run goes on to its end or to a wait. `"with_defer"`: a signal has come, and each run is ended with its deferred steps. `"at_once"`: it waits for no deferred step any longer. |
+| `call`, a number, with `action` and `with` | The rules made this call at this moment. The line does nothing by itself: `ended` and `given_up` may name the call by its number. `given_up` says that its run waited for it no longer. |
+| `stream`, a number, with `fact` and `with` | The rules opened this stream at this moment, with this list of arguments. `of` and `no_more` may name it by its number. |
+
+- **`late`** may stand in any line: the host is so late. What came due in that time before the line is done with the line, and what came due several times is done once. `{"at": "9h", "late": "8h"}` is a machine that slept for eight hours.
+- **`event`** may have `asks` in the place of `asked`: a list of values, where the event is for the rules that ask for one of them, and `null` stands for the rules that ask for nothing. `"awaited": false` says that no one waits for an answer.
+- **`facts`** may have `{"$fails": {"code": "…", "message": "…"}}` as a value: reading the fact fails. With `"told": false` the values are others from now on, and a `wait until` and a `held` find it when they look next.
+- A time and a duration may be written as [`cotl run --record`](run.md#a-recording-and-its-replay) writes them, `{"$time": "…"}` and `{"$duration": "…"}`, where the pack does not say which a text is.
+- A line that names a call or a stream of which nothing goes on, and an event after the `end`, are passed over, and the output says so.
+
 - **What nothing says.** A fact is the empty value of its type, and an action gives `none` at once. `--assume` gives a fact, or what an action gives, from the beginning. Nothing of the machine is read but the files, and no kept state: each kept value begins as its `keep` says. The same files give the same output on every machine.
-- **The time.** `clock.now` and the events of the clock go by the clock of the play. It begins on 2026-01-01 at 00:00, or at the time that the first line gives in `start`, as `"2026-03-01T08:00:00+01:00"`. The zone is UTC. A `wait until` that reads `clock.now` computes its value again every 100 ms, as with `cotl serve`.
+- **The time.** `clock.now` and the events of the clock go by the clock of the play. It begins on 2026-01-01 at 00:00, or at the time that the first line gives in `start`, as `"2026-03-01T08:00:00+01:00"`. The zone is UTC where no line says another. A `wait until` that reads `clock.now` computes its value again every 100 ms, as with `cotl serve`.
 - **What comes first at one moment.** What is due by the time of a line is done before the line: a call that ends, a wait that is over, an event of the clock.
 - **The end.** The play ends with the last line. The runs that go on are printed with what they wait for, and their deferred steps are not done. Each run is held to the units and the calls that `cotl try` allows one.
 - **What is wrong with a line.** The lines are held against the place before anything is played. An event, a fact or an action that the place lacks is an error, and so are a value of another type than the pack says and a field that the pack rules out. So is an event without `asked` where each rule that hears it asks it for something.
@@ -199,21 +218,28 @@ and a file `hall.jsonl` with these lines
 
 | `kind` | What it says | Fields |
 |---|---|---|
-| `event` | An event came | `event`, `asked`, `fields` |
-| `facts` | Facts have other values | `facts` |
+| `event` | An event came | `event`, `asked` or `asks`, `fields` |
+| `facts` | Facts have other values | `facts`, and `told` where it is `false` |
 | `not_set_off` | An event did not set off a rule | `file`, `line` and `why`: `condition` with `when`, `read` and `more`; `failed` with the failure of the condition; `goes_on`, `parallel`, `waits` and `full` with `runs`, those that go on; or `overtaken` |
-| `begins` | A run begins | `file`, `line`, `run` |
-| `call` | A run uses an action | `run`, `do`, `with`, `file`, `line`, `deferred` |
+| `begins` | A run begins, or with `goes_on` goes on from where it waited when the host ended | `file`, `line`, `run`, `goes_on` |
+| `call` | A run uses an action | `run`, `do`, `with`, `file`, `line`, `deferred`, and in the play of a recording `recorded`, the moment of the call there, or `null`. A call that only prints has none |
 | `given_up` | A run waits no longer for a call | `run`, `do`, `file`, `line` |
 | `keeps` | A kept value has another value | `file`, `name`, `value` |
 | `answer` | An event that takes an answer has it | `event`, `answer`, which is `null` where no rule answered |
 | `ended` | A run has ended | `file`, `line`, `run`, and `ended`: `done`, `stopped`, or `failed` with the failure and `failed_at` |
 | `goes_on` | At the end of the play, a run goes on | `file`, `line`, `run`, `waits` |
+| `clock`, `zone`, `end` | A line of `EVENTS` says so | `clock`; `zone` and `from`; `end` |
+| `passed_over` | A line of `EVENTS` has nothing to act on | `events_line`, `why` |
+| `let_go` | A run that waited cannot go on with the rules as they are | `file`, `line`, `why` |
+| `not_recorded` | The rules read a fact that a recording does not have, told once | `fact`, `value` |
+| `not_made` | At the end, the rules did not make all calls of a recording | `calls`, `first` with `at` and `do` |
+| `recording_ends` | Why a recording has no more lines | `over`: `host`, `limit` or `unsaid` |
+| `replay_differs` | A recording that is played with the same rules does not go as it went | `events_line`, `message` |
 | `summary` | The last line | `runs`, `calls`, `failed` |
 
 Where a line is about an event of `EVENTS`, `events_line` is the line there.
 
-Exit status: 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file, with `EVENTS` or with the command line.
+Exit status: 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file, with `EVENTS` or with the command line, or where a recording that is played with the same rules differs.
 
 ## How the words are read
 

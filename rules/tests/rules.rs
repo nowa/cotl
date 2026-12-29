@@ -224,6 +224,37 @@ fn a_host_that_cannot_tell_of_facts_has_them_looked_at_every_so_often() {
 }
 
 #[test]
+fn all_that_wait_for_a_value_look_at_one_moment() {
+    let mut made = Made::of("on came mode parallel 9 {\n  wait until door up to 1h\n}");
+    made.look_every = Some(3);
+    let mut w = made.starts().expect("the rules");
+    w.is("door", Value::bool(false));
+    let looks = |w: &mut World, at: i64| {
+        assert_eq!(w.rules.wake_at().expect("a look").0, at * 1_000_000);
+    };
+    w.event("came", "");
+    looks(&mut w, 3);
+    // One that begins later looks with the first, and not three seconds after it began.
+    w.later(1.0).event("came", "");
+    looks(&mut w, 3);
+    w.after(2.0);
+    looks(&mut w, 6);
+    // A word of the host is a look of all as well.
+    w.later(1.0).facts_changed();
+    looks(&mut w, 7);
+    w.is("door", Value::bool(true));
+    let said = w.after(3.0);
+    assert!(
+        said.contains(&"run 1 done".to_owned()) && said.contains(&"run 2 done".to_owned()),
+        "{said:?}"
+    );
+    // Nothing waits by then. A wait that begins looks after the whole time.
+    w.is("door", Value::bool(false));
+    w.later(10.0).event("came", "");
+    looks(&mut w, 20);
+}
+
+#[test]
 fn held_and_every_go_by_their_condition() {
     let rules = "on came held 5s every 10s when door {\n  note \"on\"\n}";
     let mut w = world(rules);

@@ -438,7 +438,7 @@ fn what_is_wrong_with_a_line_is_told_before_anything_is_played() {
         ),
         (
             r#"{"at": 5, "event": "ask.plain", "facts": {}}"#,
-            "a line has one of `event`, `facts` and `action`",
+            "a line is about one thing, and this one has both `event` and `facts`",
         ),
         (r#"{"at": 5, "takes": 5}"#, "`takes` stands beside `action`"),
         (
@@ -484,6 +484,125 @@ fn what_is_wrong_with_a_line_is_told_before_anything_is_played() {
         (
             r#"{"at": 5, "facts": {"proc.lines": ["x", 5]}}"#,
             "the fact `proc.lines` takes a text or none, and this is an int",
+        ),
+        (
+            r#"{"at": 5, "late": 6}"#,
+            "`late` is no longer than the time that is over by then",
+        ),
+        (
+            r#"{"at": 5, "ended": "ask.persn"}"#,
+            "the place `serve` has no action `ask.persn`\n    nearest: ask.person",
+        ),
+        (
+            r#"{"at": 5, "ended": 7}"#,
+            "no line above this one has the call 7",
+        ),
+        (
+            r#"{"at": 5, "call": 7}"#,
+            "a line with `call` says in `action` what was called",
+        ),
+        (
+            r#"{"at": 5, "call": 7, "action": "ask.person", "with": {"question": "a"}}"#,
+            "",
+        ),
+        (
+            r#"{"at": 5, "call": 7, "action": "ask.person"}"#,
+            "the call 7 stands in line 35 already",
+        ),
+        (
+            r#"{"at": 5, "ended": 7, "gives": "maybe"}"#,
+            "`gives` is one of the values that its schema names, and this is none of them",
+        ),
+        (r#"{"at": 5, "ended": 7, "gives": "yes"}"#, ""),
+        (
+            r#"{"at": 5, "given_up": 7}"#,
+            "a line above this one says what became of the call 7",
+        ),
+        (
+            r#"{"at": 5, "given_up": "ask.person"}"#,
+            "`given_up` is a number from 1",
+        ),
+        (
+            r#"{"at": 5, "stream": 1, "fact": "env"}"#,
+            "the fact `env` is no stream",
+        ),
+        (
+            r#"{"at": 5, "stream": 1, "with": []}"#,
+            "a line with `stream` says in `fact` what was opened",
+        ),
+        (
+            r#"{"at": 5, "element": "a", "of": "file.exists"}"#,
+            "the fact `file.exists` is no stream",
+        ),
+        (
+            r#"{"at": 5, "element": "a"}"#,
+            "a line with `element` says in `of` of which stream it is",
+        ),
+        (r#"{"at": 5, "of": 1}"#, "`of` stands beside `element`"),
+        (
+            r#"{"at": 5, "stream": 1, "fact": "proc.lines", "with": [{"pid": 7}]}"#,
+            "",
+        ),
+        (
+            r#"{"at": 5, "element": 5, "of": 1}"#,
+            "`element` takes a text or none, and this is an int",
+        ),
+        (r#"{"at": 5, "no_more": 1}"#, ""),
+        (
+            r#"{"at": 5, "element": "a", "of": 1}"#,
+            "the stream 1 has ended above this line",
+        ),
+        (
+            r#"{"at": 5, "no_more": 2}"#,
+            "no line above this one has the stream 2",
+        ),
+        (
+            r#"{"at": 5, "clock": 5}"#,
+            "`clock` is a time with its zone, as \"2026-03-01T08:00:00+01:00\"",
+        ),
+        (
+            r#"{"at": 5, "zone": "UTC"}"#,
+            "`zone` is the number of seconds that the zone is ahead of UTC, as 3600, and less than a day",
+        ),
+        (
+            r#"{"at": 5, "from": "2026-12-29T00:00:00Z"}"#,
+            "`from` stands beside `zone`",
+        ),
+        (
+            r#"{"at": 5, "end": "now"}"#,
+            "`end` is \"as_they_wait\", \"with_defer\" or \"at_once\"",
+        ),
+        (
+            r#"{"at": 5, "over": "now"}"#,
+            "`over` is \"host\" or \"limit\"",
+        ),
+        (
+            r#"{"at": 5, "event": "ask.plain", "awaited": 1}"#,
+            "`awaited` is true or false",
+        ),
+        (
+            r#"{"at": 5, "event": "ask.done", "asks": "sh"}"#,
+            "`asks` is a list of what rules ask the event for",
+        ),
+        (
+            r#"{"at": 5, "event": "ask.done", "asks": ["sh"], "asked": "sh"}"#,
+            "a line has one of `asked` and `asks`",
+        ),
+        (
+            r#"{"at": 5, "facts": {"env": "x"}, "told": 1}"#,
+            "`told` is true or false",
+        ),
+        (
+            r#"{"at": 5, "facts": {"env": {"$fails": {"code": "Not"}}}}"#,
+            "`$fails` is an object with a `code`, a word in small letters, and a `message`",
+        ),
+        (
+            r#"{"at": 5, "recording": 1}"#,
+            "`recording` stands in the first line",
+        ),
+        (
+            r#"{"at": 5, "cotl": "0.1.1"}"#,
+            "`cotl` stands beside `recording`",
         ),
         (
             r#"{"at": 5"#,
@@ -751,4 +870,215 @@ fn what_a_condition_read_past_the_bound_of_the_list_is_counted() {
     );
     let json = folder.plays(0, &["--json", "--events", "row.jsonl", "many.cotl"]);
     assert!(json.contains("\"env(\\\"V999\\\")\": null}, \"more\": 200, "));
+}
+
+const LINES: &str = r#"place serve lines door
+
+on door mode parallel 4 when event.line == "calls" {
+  defer { proc.run ["tidy"] }
+  proc.read ["ask", "a"] as a
+  proc.read ["ask", "b"] as b
+  out.print f"{a} {b} {clock.now}"
+}
+
+on door when event.line == "waits" {
+  wait until file.exists("ok") up to 1m
+  out.print f"{env("HOME") ?? "none"} {clock.now}"
+}
+
+on clock.tick 1h { out.print f"tick {clock.now}" }
+
+on clock.at "08:00" { out.print f"eight {clock.now}" }
+
+on door when event.line == "stays" {
+  defer { proc.run ["bye"] }
+  proc.run ["long"]
+}
+"#;
+
+/// The lines that a recording has beside the others, written by hand: calls that end where
+/// a line says so, facts of which the rules are not told, a clock and a zone that are set,
+/// a host that comes late, and its end.
+#[test]
+fn a_line_may_say_what_becomes_of_the_host_and_its_calls() {
+    let folder = Folder::new("lines");
+    folder.file("lines.cotl", LINES);
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "start": "2026-12-29T00:00:00Z", "zone": 3600, "action": "proc.run", "takes": "2h"}
+{"at": 1, "event": "door", "fields": {"line": "calls"}}
+{"at": 2, "event": "door", "fields": {"line": "calls"}}
+{"at": 3, "ended": "proc.read", "gives": "first"}
+{"at": 4, "ended": "proc.read", "with": {"command": ["ask", "a"]}, "gives": "second"}
+{"at": 5, "ended": "proc.read", "fails": {"code": "exit", "message": "it ended with 1"}}
+{"at": 6, "ended": "proc.read", "gives": "third"}
+{"at": 7, "ended": "proc.read", "gives": "nobody"}
+{"at": 10, "event": "door", "fields": {"line": "waits"}}
+{"at": 11, "facts": {"file.exists(\"ok\")": true, "env(\"HOME\")": {"$fails": {"code": "not_there", "message": "no such name"}}}, "told": false}
+{"at": 12, "zone": 7200}
+{"at": 13, "clock": "2026-12-29T05:00:00Z"}
+{"at": "9h", "late": "8h"}
+{"at": "9h", "event": "door", "fields": {"line": "stays"}}
+{"at": "9h", "end": "with_defer"}
+{"at": "9h", "event": "door", "fields": {"line": "stays"}}
+{"at": "10h", "end": "at_once"}
+"#,
+    );
+    let said = folder.plays(1, &["--events", "row.jsonl", "lines.cotl"]);
+    let told: Vec<&str> = said
+        .lines()
+        .filter(|line| !line.contains("not set off: when"))
+        .collect();
+    let expected = r#"1s: door {line: "calls"}
+1s: lines.cotl:3: run 1 begins
+1s: lines.cotl:5: proc.read ["ask", "a"]
+2s: door {line: "calls"}
+2s: lines.cotl:3: run 2 begins
+2s: lines.cotl:5: proc.read ["ask", "a"]
+3s: lines.cotl:6: proc.read ["ask", "b"]
+4s: lines.cotl:6: proc.read ["ask", "b"]
+5s: lines.cotl:4: proc.run ["tidy"]
+6s: lines.cotl:7: out.print "second third 2026-12-29T01:00:06+01:00"
+6s: lines.cotl:4: proc.run ["tidy"]
+7s: line 8 is passed over: no such call of `proc.read` goes on
+10s: door {line: "waits"}
+10s: lines.cotl:10: run 3 begins
+11s: file.exists("ok") = true, env("HOME") fails: not_there: no such name
+12s: the zone is 2h ahead of UTC
+13s: the clock shows time.parse("2026-12-29T05:00:00Z")
+70s: lines.cotl:12: out.print "none 2026-12-29T07:00:57+02:00"
+70s: lines.cotl:10: run 3 has ended: done
+9h: lines.cotl:15: run 4 begins
+9h: lines.cotl:15: out.print "tick 2026-12-29T15:59:47+02:00"
+9h: lines.cotl:15: run 4 has ended: done
+9h: lines.cotl:17: run 5 begins
+9h: lines.cotl:17: out.print "eight 2026-12-29T15:59:47+02:00"
+9h: lines.cotl:17: run 5 has ended: done
+9h: lines.cotl:3: run 1 has ended: failed at lines.cotl:6: exit: it ended with 1
+9h: lines.cotl:3: run 2 has ended: done
+9h: door {line: "stays"}
+9h: lines.cotl:19: run 6 begins
+9h: lines.cotl:21: proc.run ["long"]
+9h: the host ends, with the deferred steps of the runs
+9h: lines.cotl:21: run 6 waits no longer for proc.run
+9h: lines.cotl:20: proc.run ["bye"]
+9h: door {line: "stays"}
+9h: line 16 is passed over: the host takes no more events
+10h: the host ends, and waits for no deferred step any longer
+10h: lines.cotl:20: run 6 waits no longer for proc.run
+10h: lines.cotl:19: run 6 has ended: stopped
+"#;
+    assert_eq!(told.join("\n") + "\n", expected);
+    let json = folder.plays(1, &["--json", "--events", "row.jsonl", "lines.cotl"]);
+    for line in [
+        r#"{"kind": "passed_over", "at": 7, "events_line": 8, "why": "no such call of `proc.read` goes on"}"#,
+        r#"{"kind": "facts", "at": 11, "facts": {"file.exists(\"ok\")": true, "env(\"HOME\")": {"$fails": {"code": "not_there", "message": "no such name", "by": "host"}}}, "told": false}"#,
+        r#"{"kind": "zone", "at": 12, "zone": 7200}"#,
+        r#"{"kind": "clock", "at": 13, "clock": "2026-12-29T05:00:00Z"}"#,
+        r#"{"kind": "end", "at": 32400, "end": "with_defer"}"#,
+        r#"{"kind": "end", "at": 36000, "end": "at_once"}"#,
+    ] {
+        assert!(
+            json.lines().any(|of| of == line),
+            "{line}\nis not in\n{json}"
+        );
+    }
+}
+
+/// A stream gives what lines of the row say of it: by its number where a line names it, and
+/// by the name of its fact, the one that was opened first.
+#[test]
+fn a_line_may_have_an_element_of_a_stream() {
+    let folder = Folder::new("elements");
+    folder.file(
+        "place.json",
+        r#"{"place": "serve", "level": 3, "packs": ["clock", "proc", "out"], "only": ["clock.*", "proc.*", "out.*"], "keeps": false}"#,
+    );
+    folder.file(
+        "stream.cotl",
+        r#"place "place.json" lines go
+
+on go mode parallel 4 {
+  defer { out.print f"tidy {event.pid}" }
+  for line in proc.lines({pid: event.pid}) { out.print f"{event.pid} {line}" }
+  proc.run ["after", text(event.pid)]
+}
+"#,
+    );
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "event": "go", "fields": {"pid": 1}}
+{"at": 0, "stream": 4, "fact": "proc.lines", "with": [{"pid": 1}]}
+{"at": 1, "element": "a", "of": 4}
+{"at": 3, "no_more": 4}
+{"at": 3, "call": 9, "action": "proc.run", "with": {"command": ["after", "1"]}}
+{"at": 5, "ended": 9, "gives": {"exit_status": 0}}
+{"at": 10, "event": "go", "fields": {"pid": 2}}
+{"at": 11, "event": "go", "fields": {"pid": 3}}
+{"at": 12, "element": "b", "of": "proc.lines"}
+{"at": 13, "no_more": "proc.lines", "fails": {"code": "read", "message": "gone"}}
+{"at": 14, "element": "c", "of": "proc.lines"}
+{"at": 15, "no_more": "proc.lines"}
+{"at": 16, "element": "d", "of": "proc.lines"}
+{"at": 20, "end": "as_they_wait"}
+"#,
+    );
+    let said = folder.plays(1, &["--events", "row.jsonl", "stream.cotl"]);
+    let expected = r#"0s: go {pid: 1}
+0s: stream.cotl:3: run 1 begins
+1s: stream.cotl:5: out.print "1 a"
+3s: stream.cotl:6: proc.run ["after", "1"]
+5s: stream.cotl:4: out.print "tidy 1"
+5s: stream.cotl:3: run 1 has ended: done
+10s: go {pid: 2}
+10s: stream.cotl:3: run 2 begins
+11s: go {pid: 3}
+11s: stream.cotl:3: run 3 begins
+12s: stream.cotl:5: out.print "2 b"
+13s: stream.cotl:4: out.print "tidy 2"
+13s: stream.cotl:3: run 2 has ended: failed at stream.cotl:5: read: gone
+14s: stream.cotl:5: out.print "3 c"
+15s: stream.cotl:6: proc.run ["after", "3"]
+15s: stream.cotl:4: out.print "tidy 3"
+15s: stream.cotl:3: run 3 has ended: done
+16s: line 13 is passed over: no stream of `proc.lines` is open
+20s: no more events come, and each run goes on to its end or to a wait
+"#;
+    assert_eq!(said, expected);
+}
+
+/// An event may be for the rules that ask for one of a list, and be awaited by no one.
+#[test]
+fn an_event_may_be_for_the_rules_that_ask_for_one_of_a_list() {
+    let folder = tools("asks");
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 1, "event": "ask.done", "asks": ["sh", "rm"]}
+{"at": 2, "event": "ask.done", "asks": ["rm", null]}
+{"at": 3, "event": "ask.tool", "asks": ["sh"], "fields": {"tool": "rm"}, "awaited": false}
+{"at": 4, "event": "ask.tool", "asks": [null], "fields": {"tool": "rm"}, "awaited": false}
+{"at": 5, "event": "ask.tool", "asks": [null], "fields": {"tool": "rm"}}
+"#,
+    );
+    let mut words = AT_ASK.to_vec();
+    words.extend(["--events", "row.jsonl", "tools.cotl"]);
+    let said = folder.plays(0, &words);
+    let expected = r#"1s: ask.done ["sh", "rm"]
+1s: tools.cotl:13: run 1 begins
+1s: tools.cotl:13: out.print "done at 2026-01-01T00:00:01Z"
+1s: tools.cotl:13: run 1 has ended: done
+2s: ask.done ["rm", none]
+3s: ask.tool ["sh"] {tool: "rm"}
+3s: tools.cotl:3: run 2 begins
+3s: tools.cotl:4: ask.person "May rm run?"
+3s: tools.cotl:3: run 2 has ended: done
+4s: ask.tool [none] {tool: "rm"}
+4s: tools.cotl:9: run 3 begins
+4s: tools.cotl:9: run 3 has ended: done
+5s: ask.tool [none] {tool: "rm"}
+5s: tools.cotl:9: run 4 begins
+5s: tools.cotl:9: run 4 has ended: done
+5s: ask.tool is answered with {answer: "deny", reason: "never"}
+"#;
+    assert_eq!(said, expected);
 }

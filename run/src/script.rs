@@ -149,7 +149,7 @@ impl Files for Disk {
 /// loads the files again, and is given the same texts, whatever the disk holds by
 /// then.
 #[derive(Debug, Default)]
-struct Kept(Vec<((String, String), Used)>);
+pub(crate) struct Kept(pub(crate) Vec<((String, String), Used)>);
 
 impl Files for Kept {
     fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {

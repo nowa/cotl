@@ -25,22 +25,25 @@ use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
     DataError, Event, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits, Origin,
-    Pack, Place, Record, Reply, Time, UseError, Used, Value, load,
+    Pack, Place, Record, Reply, Time, UseError, Used, Value, Zone as _, load,
 };
 use cotl_rules::{
-    Asker, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
+    Asker, Awaited, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
     Source as RuleFile, Unread,
 };
 
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Said, Says};
+use crate::recording::SourceFile;
+use crate::rules_recording::{Book, Came, Noted};
 use crate::script::{
-    Did, Disk, Left, Reads, Script, Shows, kept_errors, let_go, note_the_tool, shown,
+    Did, Disk, Kept, Left, Reads, Script, Shows, kept_errors, let_go, note_the_tool, shown,
     working_folder,
 };
 use crate::started::Started;
@@ -79,6 +82,8 @@ pub struct Serve {
     pub pack: Option<String>,
     /// The folder in which the host keeps: with it the place keeps.
     pub state: Option<String>,
+    /// The file into which all is written that the rules go by.
+    pub record: Option<String>,
     /// Whether every run is worked out and nothing is done: each call that a run
     /// would make is printed on the standard output, and so is each answer.
     pub dry: bool,
@@ -98,9 +103,12 @@ const SOURCE_FAILED: u8 = 1;
 const TIDY: Duration = Duration::from_secs(15);
 /// The most things that the rules say which are done before the host looks at the rest.
 const SAID_A_PASS: usize = 4096;
-/// How often a `wait until` and a `held` look again: this host is not told when a file or
-/// a variable changes.
+/// How often a `wait until` and a `held` look again, all of them at one moment: this host is
+/// not told when a file or a variable changes.
 const LOOK: Duration = Duration::from_millis(100);
+/// How long after the rules asked for something they are told of it as of the same moment,
+/// where it was there at once. What takes longer has a moment of its own.
+const AT_ONCE: Duration = Duration::from_millis(1);
 /// The most lines of the source that are taken before the runs have their turns.
 const LINES_A_PASS: usize = 64;
 /// The longest that the host waits where its rules wait for a time: the clock of the wall
@@ -249,6 +257,9 @@ struct Working<'l> {
     /// The calls of its deferred steps that wait until the programs of the steps that
     /// were given up have ended.
     behind: VecDeque<Use>,
+    /// What it asked of the source that the source was never told, with the failure that the
+    /// run has in its next turn.
+    untold: VecDeque<(Asked, Reply)>,
 }
 
 /// Something that a run waits for, by its number among what the rules ask.
@@ -278,15 +289,25 @@ struct Desk<'l> {
     file_of: Vec<usize>,
     /// In the order in which they began.
     runs: Vec<Working<'l>>,
+    /// The recording, where the host makes one.
+    book: Option<Box<Book>>,
 }
 
 impl RuleFacts for Desk<'_> {
     fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
         let of = by.run;
         let run = of.and_then(|of| self.runs.iter_mut().find(|run| run.id == of));
-        match run {
-            Some(run) => Facts::fact(&mut run.script, name, args),
-            None => Facts::fact(&mut self.files[self.file_of[by.rule]], name, args),
+        let script = match run {
+            Some(run) => &mut run.script,
+            None => &mut self.files[self.file_of[by.rule]],
+        };
+        let mut read = || Facts::fact(script, name, args);
+        match &mut self.book {
+            // The two are another for each file, and a recording has the name of each.
+            Some(book) if !matches!(name, "script.path" | "script.dir") => {
+                book.fact(name, args, read)
+            }
+            _ => read(),
         }
     }
 }
@@ -349,8 +370,12 @@ struct Serving<'l> {
     state: Option<State>,
     /// The rules, with the runs of them that go on.
     rules: Rules,
-    /// When they were last told the time.
-    told_at: i64,
+    /// When they were last told something, which has a time of its own each time.
+    told_at: Now,
+    /// How many things they have said since, and whether they have nothing more to say.
+    heard: (usize, bool),
+    /// When they look again at what they wait for, where a run waits for a value.
+    look_at: Option<i64>,
     desk: Desk<'l>,
     /// What runs that have ended left behind, on its way out.
     left: Vec<Left>,
@@ -511,6 +536,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     };
     let (lines_named, pack_named) = (both.lines.clone(), both.packs.first().cloned());
     // The place, with the pack of the source.
+    let mut pack_text = String::new();
     let pack = match (&lines_named, &pack_named, source.is_empty()) {
         (Some(_), Some(_), _) => {
             return not_started(
@@ -523,7 +549,11 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         },
         (None, Some(path), false) => {
             let read = crate::read::text_of(path).map_err(|error| error.to_string());
-            let pack = read.and_then(|text| Pack::from_json(&text).map_err(|why| why.to_string()));
+            let pack = read.and_then(|text| {
+                let pack = Pack::from_json(&text).map_err(|why| why.to_string());
+                pack_text = text;
+                pack
+            });
             match (pack, &pack_by) {
                 (Ok(pack), _) => Some(pack),
                 // A pack that a file names is the file's to get right.
@@ -602,13 +632,28 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     if let Some(why) = crate::script::assumes_nothing(&host, &options.assume) {
         return not_started(&why);
     }
+    if options.dry && options.record.is_some() {
+        return not_started("a host that works its runs out has nothing to record");
+    }
 
     // What the host keeps: the kept values of each file, and of each file that one of them
     // uses, by the names under which they are loaded. A host that works its runs out
     // reads the folder, and neither makes nor takes nor writes it.
     let folder = options.state.as_deref().map(Path::new);
-    let (rules, state) = match rules_of(&read, &host, folder, options.dry, &mut Disk) {
-        Ok(rules) => rules,
+    let mut used = Kept::default();
+    let now = now();
+    let zone = Rc::new(Noted::new(
+        Shows::System,
+        options.record.is_some(),
+        now.wall,
+    ));
+    let made = rules_of(&read, &host, (folder, options.dry), &zone, now, &mut used);
+    let Began {
+        rules,
+        state,
+        states,
+    } = match made {
+        Ok(began) => began,
         Err(NotReady::State(why)) => {
             let folder = options.state.as_deref().unwrap_or_default();
             return not_started(&format!("--state {folder}: {why}"));
@@ -661,6 +706,44 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         return not_started(
             "nothing sets a rule of these files off: no rule names an event of the clock, and no source is given",
         );
+    }
+
+    // The recording has its first line before anything is started.
+    let mut book = None;
+    if let Some(path) = &options.record {
+        let ahead = Shows::System.ahead(now.wall);
+        let mut files: Vec<(SourceFile, String)> = Vec::new();
+        let mut has = |role: &str, known: &str, text: &str| {
+            let way = crate::files::path_from(&read[0].known, known);
+            let file = (SourceFile::new(role, Some(way), text), known.to_owned());
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        };
+        for file in &read {
+            has("named", &file.known, &file.text);
+        }
+        for (_, used) in &used.0 {
+            has("used", &used.name, &used.text);
+        }
+        let known = |path: &String| Disk::known_as(Path::new(path));
+        if let (Some(path), Some(text)) = (&place_named, &place) {
+            has("place", &known(path), text);
+        }
+        if let Some(path) = &pack_named {
+            has("pack", &known(path), &pack_text);
+        }
+        let of = |name: &str| files.iter().position(|(_, known)| known == name);
+        let states = states.iter().filter_map(|(name, bytes)| {
+            let state = cotl_rules::State::from_bytes(bytes).ok()?;
+            Some((of(name)?, state.to_record()))
+        });
+        let kept: Option<Vec<_>> = options.state.is_some().then(|| states.collect());
+        let began = (now.passed.0, now.wall);
+        match Book::begin(path, began, zone, ahead, &files, kept.as_deref()) {
+            Ok(begun) => book = Some(Box::new(begun)),
+            Err(why) => return not_started(&format!("{path}: {why}")),
+        }
     }
 
     let signals = match Signals::take() {
@@ -739,8 +822,9 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             Unserved::Refused(why) => not_started(&format!("the source: {why}")),
         };
     }
-    let mut serving = Serving::of(&host, &read, rules, &signals);
+    let mut serving = Serving::of(&host, &read, rules, &signals, now);
     serving.does_its_runs(options.trace, options.dry, &options.assume);
+    serving.desk.book = book;
     serving.state = state;
     serving.speaks = speaks;
     serving.says = says;
@@ -867,8 +951,10 @@ pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, FedError> {
         known: "/rules.cotl".to_owned(),
         text: rules.to_owned(),
     }];
-    let rules = match rules_of(&read, &host, None, false, &mut NoFiles) {
-        Ok((rules, _)) => rules,
+    let now = now();
+    let zone = Rc::new(Noted::new(Shows::System, false, now.wall));
+    let rules = match rules_of(&read, &host, (None, false), &zone, now, &mut NoFiles) {
+        Ok(began) => began.rules,
         Err(NotReady::Rules(NotRead::Files(files))) => {
             let found = files.into_iter().flat_map(|(_, found)| found);
             return Err(FedError::Rules(found.filter(Finding::is_error).collect()));
@@ -881,7 +967,7 @@ pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, FedError> {
     };
     let signals = Signals::quiet()?;
     told::keep();
-    let said = fed_lines(&host, &read, rules, &signals, lines);
+    let said = fed_lines(&host, &read, (rules, now), &signals, lines);
     let told = told::kept();
     said.map(|said| Fed { said, told })
 }
@@ -890,7 +976,7 @@ pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, FedError> {
 fn fed_lines(
     host: &Host,
     read: &[Read],
-    rules: Rules,
+    (rules, now): (Rules, Now),
     signals: &Signals,
     lines: &[&str],
 ) -> Result<Vec<String>, FedError> {
@@ -907,7 +993,7 @@ fn fed_lines(
     if let Ok(line) = protocol::watches(named, limits) {
         says.say(&line);
     }
-    let mut serving = Serving::of(host, read, rules, signals);
+    let mut serving = Serving::of(host, read, rules, signals, now);
     serving.speaks = true;
     serving.says = Some(says);
     // What the host said, as the bytes that its source would read.
@@ -916,7 +1002,7 @@ fn fed_lines(
         serving.said_by_the_source(&sourced, line, Instant::now());
         serving.come_to_rest(&mut reader, &mut heard);
     }
-    serving.source_is_over();
+    serving.source_is_over(Instant::now());
     serving.come_to_rest(&mut reader, &mut heard);
     // The host is asked to end: the deferred steps of its runs are done as far as
     // they go without a wait, and what still waits then has no time left.
@@ -936,16 +1022,34 @@ enum NotReady {
     State(String),
 }
 
-/// Reads the rules of the files, and then what is kept for them in the folder. The
-/// examples of a file are computed before anything is done, and one that does not hold is
-/// an error of the file.
+/// The rules of the files, as they begin.
+struct Began {
+    rules: Rules,
+    /// The folder in which the host keeps, where it was given one.
+    state: Option<State>,
+    /// What the folder had of each file that has something kept, by its name.
+    states: Vec<(String, Vec<u8>)>,
+}
+
+/// What the clocks of the system show.
+fn now() -> Now {
+    Now {
+        passed: cotl_core::Duration(sys::passed()),
+        wall: Time::at(wall()).unwrap_or(Time::FIRST),
+    }
+}
+
+/// Reads the rules of the files, and then what is kept for them in the folder, which a host
+/// that is `dry` only looks at. The examples of a file are computed before anything is done,
+/// and one that does not hold is an error of the file.
 fn rules_of(
     read: &[Read],
     host: &Host,
-    folder: Option<&Path>,
-    dry: bool,
+    (folder, dry): (Option<&Path>, bool),
+    zone: &Rc<Noted<Shows>>,
+    now: Now,
     files: &mut dyn Files,
-) -> Result<(Rules, Option<State>), NotReady> {
+) -> Result<Began, NotReady> {
     let sources: Vec<RuleFile<'_>> = read
         .iter()
         .map(|file| RuleFile {
@@ -954,6 +1058,7 @@ fn rules_of(
         })
         .collect();
     let mut state = None;
+    let mut had = Vec::new();
     // The rules ask for this once every file is read without an error.
     let mut states = |file: &str| {
         let Some(folder) = folder else {
@@ -966,23 +1071,26 @@ fn rules_of(
                 State::open(folder)?
             });
         }
-        match &mut state {
+        let bytes = match &mut state {
             Some(state) => state.of(file),
             None => Ok(None),
+        };
+        if let Ok(Some(bytes)) = &bytes {
+            had.push((file.to_owned(), bytes.clone()));
         }
+        bytes
     };
     // The clock of such a host is that of the wall, and so is what its rules show of a
-    // time (RFC 0019, "The place").
-    let setup = Setup::new(host.clone(), Shows::System, files, &mut states)
-        .look_every(cotl_core::Duration(LOOK.as_micros() as i64))
+    // time (RFC 0019, "The place"). When they look again at a value, the loop says.
+    let setup = Setup::new(host.clone(), zone.clone(), files, &mut states)
         .stop_at(sys::stop_word())
         .worked_out(dry);
-    let now = Now {
-        passed: cotl_core::Duration(sys::passed()),
-        wall: Time::at(wall()).unwrap_or(Time::FIRST),
-    };
     match Rules::new(&sources, setup, now) {
-        Ok(rules) => Ok((rules, state)),
+        Ok(rules) => Ok(Began {
+            rules,
+            state,
+            states: had,
+        }),
         // The folder has said why, and which file of it is meant.
         Err(NotRead::State {
             why: Unread::ByTheHost(why),
@@ -1079,7 +1187,7 @@ fn greeted(program: &mut Started, signals: &Signals, pack: &Pack, limits: Limits
 impl<'l> Serving<'l> {
     /// A host of these rules before anything came. It traces nothing, keeps nothing, does
     /// its runs, and has no source that it speaks to, until its fields say otherwise.
-    fn of(host: &'l Host, files: &'l [Read], rules: Rules, signals: &'l Signals) -> Self {
+    fn of(host: &'l Host, files: &'l [Read], rules: Rules, signals: &'l Signals, now: Now) -> Self {
         let file_of = rules.rules().iter().map(|rule| {
             let of = files.iter().position(|file| *file.known == *rule.file);
             of.expect("a rule is of one of the files")
@@ -1098,9 +1206,12 @@ impl<'l> Serving<'l> {
                 files: Vec::new(),
                 file_of: file_of.collect(),
                 runs: Vec::new(),
+                book: None,
             },
             rules,
-            told_at: sys::passed(),
+            told_at: now,
+            heard: (0, false),
+            look_at: None,
             left: Vec::new(),
             staying: Vec::new(),
             said: Seldom::default(),
@@ -1144,13 +1255,25 @@ impl<'l> Serving<'l> {
         script.worked_out(self.dry, self.assume)
     }
 
-    /// The time that the rules are told with everything.
-    fn time(&mut self) -> Now {
-        self.told_at = sys::passed();
-        Now {
-            passed: cotl_core::Duration(self.told_at),
-            wall: Time::at(wall()).unwrap_or(Time::FIRST),
+    /// The rules are about to be told something: the time that they are told with it, which
+    /// is a later one each time. So a recording has the order of all that they were told.
+    fn time(&mut self, came: &Came<'_>) -> Now {
+        let last = self.told_at.passed.0;
+        let passed = sys::passed().max(last.saturating_add(1));
+        let mut wall = wall();
+        if let Some(book) = &mut self.desk.book {
+            wall = book.wall(passed, wall);
+            let due = self.rules.wake_at().map(|at| passed.saturating_sub(at.0));
+            let late = due.filter(|late| *late >= 0);
+            let (said, rest) = self.heard;
+            book.comes((passed, wall), late, (!rest).then_some(said), came);
         }
+        self.heard = (0, false);
+        self.told_at = Now {
+            passed: cotl_core::Duration(passed),
+            wall: Time::at(wall).unwrap_or(Time::FIRST),
+        };
+        self.told_at
     }
 
     /// For a host that is fed: what the rules say is done until nothing more comes of it,
@@ -1182,6 +1305,8 @@ impl<'l> Serving<'l> {
     /// The loop of the host, to its end, and the status that the tool ends with.
     fn serve(&mut self, mut source: Option<Source>) -> u8 {
         let stdin = io::stdin();
+        // The runs that waited go on from where they were before anything comes.
+        self.does_what_the_rules_say(Instant::now());
         loop {
             // The time is taken anew each time round: how long the turns below took
             // counts for what is waited for.
@@ -1230,9 +1355,13 @@ impl<'l> Serving<'l> {
             // waited for, and then what was held for the source is said.
             self.keep(now);
             if over {
+                if let Some(book) = &mut self.desk.book {
+                    book.ends(sys::passed());
+                }
                 return self.end_source(source);
             }
-            if went {
+            // What the source was not told is told to the runs that waited for it.
+            if went || self.desk.runs.iter().any(|run| !run.untold.is_empty()) {
                 continue;
             }
 
@@ -1253,12 +1382,16 @@ impl<'l> Serving<'l> {
             for left in &self.left {
                 by(left.due(now));
             }
-            if let Some(at) = self.rules.wake_at() {
+            let wakes = self.rules.wake_at().map(|at| at.0);
+            if let Some(at) = wakes.into_iter().chain(self.look_at).min() {
                 // The system's wait counts no time that the machine sleeps, and the clock
                 // of the wall may be set: the host looks again after a while.
-                let left = at.0.saturating_sub(sys::passed()).max(0);
+                let left = at.saturating_sub(sys::passed()).max(0);
                 let left = Duration::from_micros(left as u64);
                 by(now + left.min(WALL));
+            }
+            if let Some(book) = &mut self.desk.book {
+                book.rests();
             }
             let millis = due.map(|due| {
                 let left = due.saturating_duration_since(now);
@@ -1357,7 +1490,7 @@ impl<'l> Serving<'l> {
                 }
                 // The output of the source has ended: no more events are taken.
                 Some(_) => {
-                    self.source_is_over();
+                    self.source_is_over(now);
                     return true;
                 }
             };
@@ -1376,7 +1509,7 @@ impl<'l> Serving<'l> {
                     rules.dedup();
                     // Every watch is of the one event that the lines are.
                     if let Some(of) = source.watches.first() {
-                        self.came(of.name.clone(), fields, None, rules, now);
+                        self.came(of.name.clone(), fields, None, (rules, None), now);
                     }
                 }
                 Err(failure) => self.no_event(&failure, now),
@@ -1390,35 +1523,33 @@ impl<'l> Serving<'l> {
     /// that a run waits for fails. Its input stays open: what the rules answer to
     /// its last events is said still, for as long as it reads. Each run goes on until it
     /// has ended or waits for a time.
-    fn source_is_over(&mut self) {
+    fn source_is_over(&mut self, now: Instant) {
         self.over = true;
         if self.phase == Phase::Serving {
             self.phase = Phase::Draining;
         }
         let why = "the output of the source ended before it said what became of the call";
-        self.fail_calls(|_| true, why);
-        let now = self.time();
-        self.rules.end(End::AsTheyWait, now);
+        for call in self.lost_calls(|_| true) {
+            let failure = Failure::new(FailureCode::Refused, why);
+            self.call_is_over(call, Reply::Failed(failure), now);
+        }
+        let time = self.time(&Came::End("as_they_wait"));
+        self.rules.end(End::AsTheyWait, time);
+        self.does_what_the_rules_say(now);
     }
 
-    /// Fails the calls of the source that this names, in the order in which they were
-    /// made.
-    fn fail_calls(&mut self, lost: impl Fn(&Called) -> bool, why: &str) {
+    /// The calls of the source that this names, in the order in which they were made.
+    fn lost_calls(&self, lost: impl Fn(&Called) -> bool) -> Vec<i64> {
         let calls = self.calls.iter().filter(|(_, call)| lost(call));
         let mut numbers: Vec<i64> = calls.map(|(number, _)| *number).collect();
         numbers.sort_unstable();
-        for number in numbers {
-            if let Some(call) = self.calls.remove(&number) {
-                let now = self.time();
-                let failure = Failure::new(FailureCode::Refused, why);
-                self.rules.call_ended(call.number, Err(failure), now);
-            }
-        }
+        numbers
     }
 
     /// The input of the source was closed, by the host or by the source: a call
     /// whose line the pipe had not taken as a whole never came to the source, and
-    /// fails. One that the pipe took may have been read, and is waited for.
+    /// fails, which its run is told in its next turn. One that the pipe took may have been
+    /// read, and is waited for.
     fn fail_what_was_not_told(&mut self) {
         let Some(says) = &self.says else {
             return;
@@ -1428,7 +1559,17 @@ impl<'l> Serving<'l> {
         }
         let taken = says.taken();
         let why = "the source was not told the call: its input was closed before it took the line";
-        self.fail_calls(|call| call.upto > taken, why);
+        for call in self.lost_calls(|call| call.upto > taken) {
+            let Some(Called { run, number, .. }) = self.calls.remove(&call) else {
+                continue;
+            };
+            if let Some(run) = self.desk.runs.iter_mut().find(|of| of.id == run) {
+                let asked = Asked::Call(number);
+                run.asked.retain(|(_, of)| *of != asked);
+                let failure = Failure::new(FailureCode::Refused, why);
+                run.untold.push_back((asked, Reply::Failed(failure)));
+            }
+        }
     }
 
     /// A line of a source that speaks the protocol was longer than a text may be, or no
@@ -1525,11 +1666,15 @@ impl<'l> Serving<'l> {
             return;
         };
         let mut rules: Vec<usize> = Vec::new();
+        let mut asks: Vec<Value> = Vec::new();
+        let mut is_of = |watch: &Sourced| {
+            rules.extend(&watch.rules);
+            asks.push(watch.asked.clone().unwrap_or(Value::None));
+        };
         match &event.watches {
             None => {
-                for watch in watches.iter().filter(|watch| watch.name == event.name) {
-                    rules.extend(&watch.rules);
-                }
+                let of_name = watches.iter().filter(|watch| watch.name == event.name);
+                of_name.for_each(is_of);
             }
             Some(numbers) => {
                 for number in numbers {
@@ -1538,7 +1683,7 @@ impl<'l> Serving<'l> {
                         .and_then(|at| at.checked_sub(1));
                     let watch = at.and_then(|at| watches.get(at));
                     match watch.filter(|watch| watch.name == event.name) {
-                        Some(watch) => rules.extend(&watch.rules),
+                        Some(watch) => is_of(watch),
                         None => {
                             let line = format!(
                                 "an event `{}` of the source names the watch {number}, which is no watch of that event",
@@ -1558,23 +1703,32 @@ impl<'l> Serving<'l> {
             self.say_once("event id".to_owned(), &line, now);
         }
         let fields = of.with_times(event.fields);
-        self.came(event.name, fields, event.id, rules, now);
+        let nothing = !asks.is_empty() && asks.iter().all(|asked| matches!(asked, Value::None));
+        let asks = (!nothing).then_some(asks);
+        self.came(event.name, fields, event.id, (rules, asks), now);
     }
 
-    /// Tells the rules an event, and does what comes of it.
+    /// Tells the rules an event, and does what comes of it. It is for these rules, which ask
+    /// for this where any of them asks for something.
     fn came(
         &mut self,
         name: String,
         fields: Record,
         id: Option<Value>,
-        rules: Vec<usize>,
+        (rules, asks): (Vec<usize>, Option<Vec<Value>>),
         now: Instant,
     ) {
+        let takes_answers = |event: &Event| event.takes_answers();
+        let time = self.time(&Came::Event {
+            name: &name,
+            fields: &fields,
+            asks,
+            unawaited: id.is_none() && self.host.event_named(&name).is_some_and(takes_answers),
+        });
         let came = Occurrence::new(name, fields)
             .awaited(id.is_some())
             .id(id.unwrap_or(Value::None))
             .for_rules(rules);
-        let time = self.time();
         // The name is one that the place has, since a rule names it or it was looked for.
         let _ = self.rules.event(came, time);
         self.does_what_the_rules_say(now);
@@ -1588,23 +1742,57 @@ impl<'l> Serving<'l> {
             // The deferred steps have had their time: what is left of the runs is let go
             // where it stands.
             self.until = None;
-            let time = self.time();
+            let time = self.time(&Came::End("at_once"));
             self.rules.end(End::AtOnce, time);
+            self.does_what_the_rules_say(now);
             return true;
         }
         let passed = sys::passed();
         let is_due = self.rules.wake_at().is_some_and(|at| at.0 <= passed);
         // The clock of the wall may have been set since they were told.
-        if !is_due && passed.saturating_sub(self.told_at) < WALL.as_micros() as i64 {
-            return false;
+        let told_at = self.told_at.passed.0;
+        if is_due || passed.saturating_sub(told_at) >= WALL.as_micros() as i64 {
+            let time = self.time(&Came::Time);
+            self.rules.time_passed(time);
+            self.does_what_the_rules_say(now);
         }
-        let time = self.time();
-        self.rules.time_passed(time);
-        is_due
+        is_due | self.look_again(now)
     }
 
-    /// Does what the rules say, one after the other, a great many at the most. Whether
-    /// there was something.
+    /// Lets every run that waits for a value look at it again, once in a while. Whether they
+    /// did.
+    fn look_again(&mut self, now: Instant) -> bool {
+        let mut awaits = self.rules.awaits();
+        if !awaits.any(|(_, of)| matches!(of, Awaited::Until(_))) {
+            self.look_at = None;
+            return false;
+        }
+        drop(awaits);
+        let every = LOOK.as_micros() as i64;
+        let next = self.told_at.passed.0.saturating_add(every);
+        if sys::passed() < *self.look_at.get_or_insert(next) {
+            return false;
+        }
+        let records = self.desk.book.is_some();
+        let before: Option<Vec<_>> = records.then(|| self.rules.awaits().collect());
+        let time = self.time(&Came::Look);
+        self.look_at = Some(time.passed.0.saturating_add(every));
+        self.rules.facts_changed(time);
+        self.does_what_the_rules_say(now);
+        // A `held` that begins to hold says nothing, and waits for something else by then.
+        if let Some(before) = before
+            && !self.rules.awaits().eq(before)
+            && let Some(book) = &mut self.desk.book
+        {
+            book.brings();
+        }
+        true
+    }
+
+    /// Does what the rules say, one after the other, a great many at the most, and tells
+    /// them what is there by then of what they asked: before anything else comes to them, a
+    /// step that took a while is done, as one that took no time is. Whether there was
+    /// something.
     fn does_what_the_rules_say(&mut self, now: Instant) -> bool {
         for done in 0..SAID_A_PASS {
             // Rules that ask for one thing after another, each done at once, may not come
@@ -1613,8 +1801,13 @@ impl<'l> Serving<'l> {
                 return true;
             }
             let Some(output) = self.rules.next_output(&mut self.desk) else {
+                self.heard.1 = true;
                 return done > 0;
             };
+            self.heard.0 += 1;
+            if let Some(book) = &mut self.desk.book {
+                book.brings();
+            }
             self.does(output, now);
         }
         true
@@ -1643,6 +1836,9 @@ impl<'l> Serving<'l> {
                 deferred,
                 ..
             } => {
+                if let Some(book) = &mut self.desk.book {
+                    book.calls(number, &action, &args);
+                }
                 let Some(of) = self.desk.runs.iter().position(|of| of.id == run) else {
                     return;
                 };
@@ -1657,7 +1853,7 @@ impl<'l> Serving<'l> {
                 if self.desk.runs[of].script.waits_for_the_dying() {
                     self.desk.runs[of].behind.push_back(asked);
                 } else {
-                    self.uses(of, asked, now);
+                    self.uses(of, asked, true, now);
                 }
             }
             Output::Open {
@@ -1667,6 +1863,9 @@ impl<'l> Serving<'l> {
                 args,
                 ..
             } => {
+                if let Some(book) = &mut self.desk.book {
+                    book.opens(stream, &fact, &args);
+                }
                 if let Some(run) = self.desk.runs.iter_mut().find(|of| of.id == run) {
                     run.asks += 1;
                     let own = run.asks;
@@ -1676,6 +1875,9 @@ impl<'l> Serving<'l> {
             }
             Output::Next { number, stream, .. } => self.asks_a_stream(number, stream),
             Output::Close { stream, .. } => {
+                if let Some(book) = &mut self.desk.book {
+                    book.closes(stream);
+                }
                 for run in &mut self.desk.runs {
                     if let Some(at) = run.streams.iter().position(|(_, of, _)| *of == stream) {
                         let (own, ..) = run.streams.remove(at);
@@ -1684,8 +1886,12 @@ impl<'l> Serving<'l> {
                 }
             }
             Output::GiveUp { number, .. } => {
+                if let Some(book) = &mut self.desk.book {
+                    book.gives_up(number);
+                }
                 let is_it = |asked: &Asked| matches!(asked, Asked::Call(of) | Asked::Element(of, _) if *of == number);
                 for run in &mut self.desk.runs {
+                    run.untold.retain(|(asked, _)| !is_it(asked));
                     if let Some(at) = run.asked.iter().position(|(_, asked)| is_it(asked)) {
                         let (id, _) = run.asked.remove(at);
                         run.script.gives_up(id, self.sent);
@@ -1749,12 +1955,14 @@ impl<'l> Serving<'l> {
             asks: 0,
             streams: Vec::new(),
             behind: VecDeque::new(),
+            untold: VecDeque::new(),
         });
     }
 
     /// Does a use of an action, or begins it. What the runs set before it is in the folder
-    /// by then, and what was held for the source is said.
-    fn uses(&mut self, at: usize, asked: Use, now: Instant) {
+    /// by then, and what was held for the source is said. `at_once` says that the rules
+    /// have asked for it just now.
+    fn uses(&mut self, at: usize, asked: Use, at_once: bool, now: Instant) {
         self.keep(now);
         let Use {
             number,
@@ -1767,11 +1975,16 @@ impl<'l> Serving<'l> {
         run.asks += 1;
         let id = run.asks;
         match run.script.does_for_a_rule(id, action, args, step) {
-            Did::Gave(reply) => self.is_done(at, Asked::Call(number), reply),
+            Did::Gave(reply) => self.is_there(at, Asked::Call(number), reply, at_once),
             Did::Waits => {
                 run.asked.push((id, Asked::Call(number)));
                 for (_, action, args) in run.script.asked_outside() {
-                    self.ask_the_source(at, number, &action, &args, now);
+                    let failed = self.ask_the_source(at, number, &action, &args, now);
+                    if let Some(failure) = failed {
+                        let asked = Asked::Call(number);
+                        self.desk.runs[at].asked.retain(|(_, of)| *of != asked);
+                        self.is_there(at, asked, Reply::Failed(failure), at_once);
+                    }
                 }
             }
             // What read the output has gone. The loop ends every run, this one among
@@ -1780,7 +1993,7 @@ impl<'l> Serving<'l> {
             Did::Broken => {
                 self.broken = true;
                 if deferred {
-                    self.is_done(at, Asked::Call(number), let_go());
+                    self.is_there(at, Asked::Call(number), let_go(), at_once);
                 }
             }
         }
@@ -1802,7 +2015,7 @@ impl<'l> Serving<'l> {
             None => run.script.line(own),
         };
         match reply {
-            Some(reply) => self.is_done(at, Asked::Element(number, own), reply),
+            Some(reply) => self.is_there(at, Asked::Element(number, own), reply, true),
             None => {
                 run.asks += 1;
                 run.script.waits_for_a_line(run.asks, own);
@@ -1811,9 +2024,33 @@ impl<'l> Serving<'l> {
         }
     }
 
-    /// Tells the rules what became of something that a run asked.
+    /// Something that a run asked is there without a wait, and the rules are told so before
+    /// they say anything more: as of the same moment where they have just asked for it, and
+    /// with a time of its own where it took a while.
+    fn is_there(&mut self, at: usize, asked: Asked, reply: Reply, at_once: bool) {
+        let since = sys::passed().saturating_sub(self.told_at.passed.0);
+        if at_once && since < AT_ONCE.as_micros() as i64 {
+            self.tells_the_rules(at, asked, reply, true);
+        } else {
+            self.is_done(at, asked, reply);
+        }
+    }
+
+    /// Tells the rules what became of something that a run asked, with a time of its own.
     fn is_done(&mut self, at: usize, asked: Asked, reply: Reply) {
-        let now = self.time();
+        self.tells_the_rules(at, asked, reply, false);
+    }
+
+    fn tells_the_rules(&mut self, at: usize, asked: Asked, reply: Reply, at_once: bool) {
+        let time = |serving: &mut Self, came: &Came<'_>| {
+            if !at_once {
+                return serving.time(came);
+            }
+            if let Some(book) = &mut serving.desk.book {
+                book.is_there(came);
+            }
+            serving.told_at
+        };
         let run = &mut self.desk.runs[at];
         match asked {
             Asked::Call(number) => {
@@ -1822,9 +2059,16 @@ impl<'l> Serving<'l> {
                     Reply::Failed(failure) => Err(failure),
                     _ => Ok(Value::None),
                 };
+                let holds = self.state.is_some() && !run.script.holds_nothing();
                 if self.state.is_some() {
-                    self.rules.holds(run.id, !run.script.holds_nothing());
+                    self.rules.holds(run.id, holds);
                 }
+                let came = Came::Ended {
+                    number,
+                    how: &how,
+                    holds,
+                };
+                let now = time(self, &came);
                 self.rules.call_ended(number, how, now);
             }
             Asked::Element(number, own) => {
@@ -1833,9 +2077,20 @@ impl<'l> Serving<'l> {
                     Reply::Failed(failure) => Err(failure),
                     _ => Ok(None),
                 };
-                if !matches!(element, Ok(Some(_))) {
+                let of = run.streams.iter().find(|(of, ..)| *of == own);
+                let stream = of.map_or(0, |(_, stream, _)| *stream);
+                let is_over = !matches!(element, Ok(Some(_)));
+                if is_over {
                     // The stream is over, and the rules do not close it.
                     run.streams.retain(|(of, ..)| *of != own);
+                }
+                let came = Came::Next {
+                    stream,
+                    next: &element,
+                };
+                let now = time(self, &came);
+                if is_over && let Some(book) = &mut self.desk.book {
+                    book.closes(stream);
                 }
                 self.rules.next_element(number, element, now);
             }
@@ -1912,7 +2167,7 @@ impl<'l> Serving<'l> {
     }
 
     /// The source is asked for one of its actions, as a call with a number, and the run
-    /// waits for what the source says of it.
+    /// waits for what the source says of it. Where it cannot be asked, this is why.
     fn ask_the_source(
         &mut self,
         at: usize,
@@ -1920,9 +2175,9 @@ impl<'l> Serving<'l> {
         action: &str,
         args: &Record,
         now: Instant,
-    ) {
+    ) -> Option<Box<Failure>> {
         let run = &mut self.desk.runs[at];
-        let failure = if self.over {
+        Some(if self.over {
             Failure::new(
                 FailureCode::Refused,
                 format!(
@@ -1942,7 +2197,7 @@ impl<'l> Serving<'l> {
                         upto: self.says.as_ref().map_or(0, Says::said),
                     };
                     self.calls.insert(self.called, call);
-                    return;
+                    return None;
                 }
                 Ok(_) => Failure::new(
                     FailureCode::Refused,
@@ -1952,11 +2207,7 @@ impl<'l> Serving<'l> {
                 ),
                 Err(failure) => failure,
             }
-        };
-        self.desk.runs[at]
-            .asked
-            .retain(|(_, asked)| *asked != Asked::Call(number));
-        self.is_done(at, Asked::Call(number), Reply::Failed(failure));
+        })
     }
 
     /// The source said what became of a call. One that no run waits for is passed
@@ -2076,8 +2327,15 @@ impl<'l> Serving<'l> {
             while !self.desk.runs[at].script.waits_for_the_dying()
                 && let Some(asked) = self.desk.runs[at].behind.pop_front()
             {
-                self.uses(at, asked, now);
+                self.uses(at, asked, false, now);
                 went = true;
+            }
+            if let Some((asked, reply)) = self.desk.runs[at].untold.pop_front() {
+                self.is_done(at, asked, reply);
+                self.does_what_the_rules_say(now);
+                went = true;
+                at = self.desk.runs.partition_point(|run| run.id < id);
+                continue;
             }
             let run = &mut self.desk.runs[at];
             if let Some((id, reply)) = run.script.ready(now)
@@ -2136,13 +2394,18 @@ impl<'l> Serving<'l> {
                 run.script.tells_the_dying(signal);
             }
         }
-        let time = self.time();
+        let time = self.time(&Came::End("with_defer"));
         self.rules.end(End::WaitingStand, time);
+        self.does_what_the_rules_say(now);
     }
 
     /// A second signal: nothing more is done. What runs is ended at once, and the
     /// status is 128 and the number of the signal.
     fn end_at_once(&mut self, source: Option<Source>, signal: i32) -> u8 {
+        self.time(&Came::End("at_once"));
+        if let Some(book) = &mut self.desk.book {
+            book.ends(sys::passed());
+        }
         for mut run in std::mem::take(&mut self.desk.runs) {
             let mut left = run.script.leave();
             left.gone(true);
@@ -2303,12 +2566,21 @@ mod tests {
             text: COUNTS.to_owned(),
         }];
         let signals = Signals::quiet().expect("signals");
-        let ready = rules_of(&read, &host, Some(&folder), false, &mut NoFiles);
-        let (rules, state) = ready.unwrap_or_else(|_| panic!("the rules"));
+        let begins = super::now();
+        let zone = Rc::new(Noted::new(Shows::System, false, begins.wall));
+        let made = rules_of(
+            &read,
+            &host,
+            (Some(&folder), false),
+            &zone,
+            begins,
+            &mut NoFiles,
+        );
+        let Began { rules, state, .. } = made.unwrap_or_else(|_| panic!("the rules"));
         let sourced = sourced(&rules);
         let (mut reader, writer) = io::pipe().expect("a pipe");
         sys::no_wait(reader.as_fd()).expect("no wait");
-        let mut serving = Serving::of(&host, &read, rules, &signals);
+        let mut serving = Serving::of(&host, &read, rules, &signals, begins);
         serving.speaks = true;
         serving.says = Some(Says::new(writer, host.place().limits().text).expect("says"));
         serving.state = state;
@@ -2389,10 +2661,19 @@ mod tests {
         // A second host reads from the folder what the first one set.
         drop(serving);
         drop(crate::state::open_let_go(&folder).expect("the folder"));
-        let ready = rules_of(&read, &host, Some(&folder), false, &mut NoFiles);
-        let (rules, state) = ready.unwrap_or_else(|_| panic!("the rules"));
+        let begins = super::now();
+        let zone = Rc::new(Noted::new(Shows::System, false, begins.wall));
+        let made = rules_of(
+            &read,
+            &host,
+            (Some(&folder), false),
+            &zone,
+            begins,
+            &mut NoFiles,
+        );
+        let Began { rules, state, .. } = made.unwrap_or_else(|_| panic!("the rules"));
         let (mut reader, writer) = io::pipe().expect("a pipe");
-        let mut serving = Serving::of(&host, &read, rules, &signals);
+        let mut serving = Serving::of(&host, &read, rules, &signals, begins);
         serving.speaks = true;
         serving.says = Some(Says::new(writer, host.place().limits().text).expect("says"));
         serving.state = state;

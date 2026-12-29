@@ -76,6 +76,7 @@ cotl_rules::RuleFacts: fn fact(&mut self, by: Asker, name: &str, args: &[Value])
 cotl_rules::RuleFacts: fn outlasts(&mut self, by: Asker, action: &str, args: &Record) -> bool
 cotl_rules::RuleFacts: trait
 cotl_rules::Rules: fn awaited(&self, run: u64) -> Vec<Awaited>
+cotl_rules::Rules: fn awaits(&self) -> impl Iterator<Item = (u64, Awaited)>
 cotl_rules::Rules: fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now)
 cotl_rules::Rules: fn end(&mut self, how: End, now: Now)
 cotl_rules::Rules: fn event(&mut self, came: Occurrence, now: Now) -> Result<bool, NoEvent>
@@ -112,7 +113,11 @@ cotl_rules::Start: is Clone, Debug
 cotl_rules::Start: struct
 cotl_rules::State: const fn values(&self) -> &Record
 cotl_rules::State: fn bytes(&self) -> Vec<u8>
+cotl_rules::State: fn from_bytes(bytes: &[u8]) -> Result<Self, Unread>
+cotl_rules::State: fn from_record(record: &Record) -> Option<Self>
 cotl_rules::State: fn is_empty(&self) -> bool
+cotl_rules::State: fn renamed(mut self, name: impl Fn(&str) -> Option<String>) -> Self
+cotl_rules::State: fn to_record(&self) -> Record
 cotl_rules::State: is Clone, Debug
 cotl_rules::State: struct
 cotl_rules::Unread: ByTheHost(String)

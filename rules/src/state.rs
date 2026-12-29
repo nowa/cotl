@@ -133,6 +133,117 @@ impl State {
         bytes
     }
 
+    /// Reads the bytes of a state, as the rules read what the host gives them. Runs in a form
+    /// of another version are not among those of the state.
+    ///
+    /// # Errors
+    ///
+    /// The bytes are no state, or the kept values are in a form of a later version.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Unread> {
+        let StateRead {
+            tickets,
+            values,
+            runs,
+        } = Self::read(bytes)?;
+        Ok(Self {
+            tickets,
+            values,
+            runs: runs.unwrap_or_default(),
+        })
+    }
+
+    /// The state as a record, for a host that writes it among values of its own: the kept
+    /// values in `values`, and beside them in `waiting` the runs that wait and the count of
+    /// the tickets, where there are some. What stands in `waiting` is for
+    /// [`State::from_record`] alone, and another from one version to the next.
+    #[must_use]
+    pub fn to_record(&self) -> Record {
+        let mut record = Record::default();
+        record.set("values".into(), Value::Record(self.values.clone()));
+        if self.tickets.is_some() || !self.runs.is_empty() {
+            let mut waiting = Record::default();
+            waiting.set("form".into(), Value::Int(i64::from(RUNS)));
+            if let Some(tickets) = self.tickets {
+                waiting.set("tickets".into(), Value::Record(tickets.written()));
+            }
+            waiting.set("runs".into(), Value::list(self.runs.clone()));
+            record.set("waiting".into(), Value::Record(waiting));
+        }
+        record
+    }
+
+    /// The state that [`State::to_record`] made a record of: without the runs where they are
+    /// in a form of another version. `None` where the record is of no state.
+    #[must_use]
+    pub fn from_record(record: &Record) -> Option<Self> {
+        let Some(Value::Record(values)) = record.get_str("values") else {
+            return None;
+        };
+        let mut state = Self {
+            tickets: None,
+            values: values.clone(),
+            runs: Vec::new(),
+        };
+        let Some(waiting) = record.get_str("waiting") else {
+            return Some(state);
+        };
+        let Value::Record(waiting) = waiting else {
+            return None;
+        };
+        if let Some(tickets) = waiting.get_str("tickets") {
+            let Value::Record(tickets) = tickets else {
+                return None;
+            };
+            state.tickets = Some(Tickets::read(tickets)?);
+        }
+        let (Some(Value::Int(form)), Some(Value::List(runs))) =
+            (waiting.get_str("form"), waiting.get_str("runs"))
+        else {
+            return None;
+        };
+        if *form == i64::from(RUNS) {
+            state.runs = runs.iter().cloned().collect();
+        }
+        Some(state)
+    }
+
+    /// The state at a host that knows the files under other names: `name` gives the one of a
+    /// file, or `None` where it has the same. A run goes on only where the files that it uses
+    /// have the names and the texts with which it was kept.
+    #[must_use]
+    pub fn renamed(mut self, name: impl Fn(&str) -> Option<String>) -> Self {
+        let own = |run: &Value| {
+            let Value::Record(run) = run else {
+                return run.clone();
+            };
+            let mut run = run.clone();
+            if let Some(Value::List(files)) = run.get_str("files") {
+                let mut files: Vec<(String, Value)> = files
+                    .iter()
+                    .filter_map(|file| {
+                        let Value::Record(file) = file else {
+                            return None;
+                        };
+                        let Some(Value::Text(known)) = file.get_str("file") else {
+                            return None;
+                        };
+                        let known = name(known.as_str()).unwrap_or(known.as_str().to_owned());
+                        let mut file = file.clone();
+                        file.set("file".into(), Value::text(&known));
+                        Some((known, Value::Record(file)))
+                    })
+                    .collect();
+                // They stand in the order of their names.
+                files.sort_by(|(one, _), (other, _)| one.cmp(other));
+                let files = files.into_iter().map(|(_, file)| file);
+                run.set("files".into(), Value::list(files.collect()));
+            }
+            Value::Record(run)
+        };
+        self.runs = self.runs.iter().map(own).collect();
+        self
+    }
+
     /// Reads what [`State::bytes`] of this version or of one before it wrote.
     pub(crate) fn read(bytes: &[u8]) -> Result<StateRead, Unread> {
         let end = bytes.iter().position(|byte| *byte == b'\n');

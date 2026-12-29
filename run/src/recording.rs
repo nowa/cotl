@@ -27,7 +27,7 @@ const TOO_LONG: &str = "a line of a recording takes 256 MiB at most, and this on
 
 /// Whether an action uses nothing that a recording holds a changed script to: it
 /// prints, or it fails by what it was given.
-pub(crate) fn is_free(action: &str) -> bool {
+pub fn is_free(action: &str) -> bool {
     matches!(action, "out.print" | "out.error" | "script.fail")
 }
 
@@ -197,7 +197,7 @@ pub(crate) fn written(value: &Value) -> String {
 /// Whether two values would be written alike. This goes along both at once and as deep
 /// as `one` goes, so that what the recording has says how long it takes, and not what a
 /// script made.
-pub(crate) fn alike(one: &Value, other: &Value) -> bool {
+pub fn alike(one: &Value, other: &Value) -> bool {
     let mut left = vec![(one, other)];
     while let Some(pair) = left.pop() {
         let holds = match pair {
@@ -306,6 +306,8 @@ fn kind_of(fields: Record) -> Option<Value> {
             matches!(read, Value::Duration(_)).then_some(read)
         }
         ("$time", Value::Text(text)) => Time::parse(text.as_str()).ok().map(Value::Time),
+        // How a fact failed, in the recording of a host of rules.
+        ("$fails", Value::Record(_)) => Some(Value::Record(fields.clone())),
         ("$record", Value::List(pairs)) => {
             let mut record = Record::default();
             for pair in pairs.iter() {
@@ -445,7 +447,7 @@ impl Line {
         Self::of_most(LINE)
     }
 
-    fn of_most(most: usize) -> Self {
+    pub(crate) fn of_most(most: usize) -> Self {
         Self {
             text: "{".to_owned(),
             most,
@@ -453,13 +455,49 @@ impl Line {
         }
     }
 
+    /// Whether the line takes more than it may.
+    pub(crate) const fn is_over(&self) -> bool {
+        self.over
+    }
+
+    /// The object that the line is.
+    pub(crate) fn closed(mut self) -> String {
+        self.text.push('}');
+        self.text
+    }
+
+    /// The bytes that the line has with its end.
+    pub(crate) fn len(&self) -> usize {
+        self.text.len() + 2
+    }
+
+    /// A field whose value is written already.
+    pub(crate) fn raw(mut self, name: &str, value: &str) -> Self {
+        if self.over {
+            return self;
+        }
+        self.begins_a_field();
+        let most = self.most.saturating_sub(2);
+        let _ = put_text(name, &mut self.text, most);
+        self.text.push_str(": ");
+        self.over = self.text.len().saturating_add(value.len()) > most;
+        if !self.over {
+            self.text.push_str(value);
+        }
+        self
+    }
+
+    fn begins_a_field(&mut self) {
+        if self.text.len() > 1 {
+            self.text.push_str(", ");
+        }
+    }
+
     pub(crate) fn with(mut self, name: &str, value: &Value) -> Self {
         if self.over {
             return self;
         }
-        if self.text.len() > 1 {
-            self.text.push_str(", ");
-        }
+        self.begins_a_field();
         // The bracket and the end of the line have room as well.
         let most = self.most.saturating_sub(2);
         let fits = put_text(name, &mut self.text, most) && {
@@ -475,19 +513,22 @@ impl Line {
     }
 
     /// What something gave, or how it failed.
-    fn given(self, given: &Fallible<Value>) -> Self {
+    pub(crate) fn given(self, given: &Fallible<Value>) -> Self {
         match given {
             Ok(value) => self.with("gives", value),
-            Err(failure) => {
-                let mut fails = Record::default();
-                fails.set("code".into(), Value::text(failure.code.as_str()));
-                fails.set("message".into(), Value::text(failure.message.as_str()));
-                fails.set("result".into(), failure.result.clone());
-                fails.set("final".into(), Value::bool(failure.is_final));
-                self.with("fails", &Value::Record(fails))
-            }
+            Err(failure) => self.with("fails", &failed(failure)),
         }
     }
+}
+
+/// A failure as a recording has it.
+pub(crate) fn failed(failure: &Failure) -> Value {
+    let mut fails = Record::default();
+    fails.set("code".into(), Value::text(failure.code.as_str()));
+    fails.set("message".into(), Value::text(failure.message.as_str()));
+    fails.set("result".into(), failure.result.clone());
+    fails.set("final".into(), Value::bool(failure.is_final));
+    Value::Record(fails)
 }
 
 /// What a run waits for under a number.
@@ -502,18 +543,27 @@ enum Asked {
     Next,
 }
 
-/// Writes the recording of a run while it is done.
+/// The file of a recording while it is made: lines, which the system is given in their
+/// order.
 #[derive(Debug)]
-pub(crate) struct Recorder {
+pub(crate) struct Sheet {
     path: String,
     file: File,
     /// The lines that the system was not given yet.
     lines: String,
     /// The most bytes of a line.
     most: usize,
-    /// Whether the recording has ended before the run: the system refused a line, or
-    /// one was too long.
+    /// Whether the recording has ended before what it records: the system refused a line,
+    /// or one was too long.
     broken: bool,
+    /// Says to the person that it has ended so.
+    tell: fn(&str),
+}
+
+/// Writes the recording of a run while it is done.
+#[derive(Debug)]
+pub(crate) struct Recorder {
+    sheet: Sheet,
     /// The units that the run had counted at the last line of the order that a changed
     /// script is held to.
     base: u64,
@@ -527,10 +577,10 @@ pub(crate) struct Recorder {
 /// The most bytes that are held back before the system is given them.
 const HELD: usize = 1 << 16;
 
-impl Recorder {
+impl Sheet {
     /// Begins a recording: a new file that only the person can read has the first line,
     /// and then takes the name `path`. What stood under that name is not written to.
-    pub(crate) fn begin(path: &str, head: Line) -> Result<Self, String> {
+    pub(crate) fn begin(path: &str, head: Line, tell: fn(&str)) -> Result<Self, String> {
         let place = Path::new(path);
         match std::fs::symlink_metadata(place) {
             Ok(about) if !about.is_file() => {
@@ -545,36 +595,38 @@ impl Recorder {
             return Err(TOO_LONG.to_owned());
         }
         let (beside, file) = new_beside(place).map_err(|error| error.to_string())?;
-        let mut recorder = Self {
+        let mut sheet = Self {
             path: path.to_owned(),
             file,
             lines: String::new(),
             most: LINE,
             broken: false,
-            base: 0,
-            stops: 0,
-            asked: Vec::new(),
-            looked: 0,
+            tell,
         };
-        recorder.add(head);
-        let given = recorder
+        sheet.add(head);
+        let given = sheet
             .file
-            .write_all(recorder.lines.as_bytes())
+            .write_all(sheet.lines.as_bytes())
             .and_then(|()| std::fs::rename(&beside, place));
         if let Err(error) = given {
             let _ = std::fs::remove_file(&beside);
             return Err(error.to_string());
         }
-        recorder.lines.clear();
-        Ok(recorder)
+        sheet.lines.clear();
+        Ok(sheet)
     }
 
     /// A line that is begun. Nothing is written to one behind the end of the recording.
-    fn line(&self) -> Line {
+    pub(crate) fn line(&self) -> Line {
         Line::of_most(if self.broken { 0 } else { self.most })
     }
 
-    fn add(&mut self, line: Line) {
+    /// Whether the recording has ended before what it records.
+    pub(crate) const fn is_broken(&self) -> bool {
+        self.broken
+    }
+
+    pub(crate) fn add(&mut self, line: Line) {
         if line.over {
             // What stands before it is whole, and stays.
             self.flush();
@@ -604,12 +656,37 @@ impl Recorder {
         self.lines.clear();
     }
 
-    fn ends_here(&mut self, code: &str, why: &str) {
+    pub(crate) fn ends_here(&mut self, code: &str, why: &str) {
         self.broken = true;
-        crate::script::tell(&format!(
+        (self.tell)(&format!(
             "{}: {code}: the recording ends here: {why}",
             self.path
         ));
+    }
+}
+
+impl Recorder {
+    /// Begins the recording of a run, as [`Sheet::begin`] does.
+    pub(crate) fn begin(path: &str, head: Line) -> Result<Self, String> {
+        Ok(Self {
+            sheet: Sheet::begin(path, head, crate::script::tell)?,
+            base: 0,
+            stops: 0,
+            asked: Vec::new(),
+            looked: 0,
+        })
+    }
+
+    fn line(&self) -> Line {
+        self.sheet.line()
+    }
+
+    fn add(&mut self, line: Line) {
+        self.sheet.add(line);
+    }
+
+    pub(crate) fn flush(&mut self) {
+        self.sheet.flush();
     }
 
     /// A fact that was read.
@@ -805,13 +882,17 @@ impl SourceFile {
     }
 
     fn to_value(&self) -> Value {
+        Value::Record(self.to_record())
+    }
+
+    pub(crate) fn to_record(&self) -> Record {
         let mut record = Record::default();
         record.set("role".into(), Value::text(self.role.as_str()));
         if let Some(path) = &self.path {
             record.set("path".into(), Value::text(path.as_str()));
         }
         record.set("sha256".into(), Value::text(self.sha256.as_str()));
-        Value::Record(record)
+        record
     }
 
     fn from_value(value: &Value) -> Option<Self> {
@@ -993,12 +1074,16 @@ fn given_of(record: &Record) -> Option<Fallible<Value>> {
     if let Some(value) = record.get_str("gives") {
         return Some(Ok(value.clone()));
     }
-    let fails = record_of(record, "fails")?;
-    let code = FailureCode::named(&text_of(&fails, "code")?);
-    let mut failure = Failure::new(code, text_of(&fails, "message")?);
+    Some(Err(failure_of(&record_of(record, "fails")?)?))
+}
+
+/// The failure that a line of a recording has. `None` where it is none.
+pub fn failure_of(fails: &Record) -> Option<Box<Failure>> {
+    let code = FailureCode::named(&text_of(fails, "code")?);
+    let mut failure = Failure::new(code, text_of(fails, "message")?);
     failure.result = fails.get_str("result").cloned().unwrap_or(Value::None);
     failure.is_final = fails.get_str("final").is_some_and(Value::holds);
-    Some(Err(failure))
+    Some(failure)
 }
 
 impl Row {
@@ -1182,6 +1267,11 @@ impl Rows {
         }
         row
     }
+}
+
+/// Reads a line of a recording, with the types that its values had. `None` where it is none.
+pub fn recorded(line: &str) -> Option<Record> {
+    read_line(line)
 }
 
 fn read_line(text: &str) -> Option<Record> {
@@ -1416,7 +1506,7 @@ mod tests {
         let path = at.to_str().expect("a path of text");
         let head = Line::new().with("recording", &Value::Int(1));
         let mut recorder = Recorder::begin(path, head).expect("a recording");
-        recorder.most = most;
+        recorder.sheet.most = most;
         asks(&mut recorder);
         let text = std::fs::read_to_string(&at).expect("a recording");
         let _ = std::fs::remove_file(&at);

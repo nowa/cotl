@@ -29,7 +29,7 @@ cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
 ### `cotl serve`
 
 ```text
-cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
+cotl serve [--record FILE | --dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
            [--state FOLDER] [--lines NAME | --pack FILE] FILE …
            [-- PROGRAM [ARGUMENT …]]
 ```
@@ -189,8 +189,27 @@ on motion mode restart {
 | `facts`，一个对象 | 其中每个事实取所写的值。键可以是源码中的完整写法，例如 `env("HOME")`；也可以只写事实的名称，对没有单独说明的所有参数生效。数据流的值写成由各元素组成的列表 |
 | `action`，可带 `takes`、`gives` 和 `fails` | 此后对该动作的调用耗时 `takes`，然后返回 `gives`，或以 `fails` 中的 `code` 和 `message` 失败。省略 `takes` 时不耗时，省略 `gives` 时返回 `none`。已经发出的调用不受影响 |
 
+**其他行。** [`cotl serve` 的录制文件](serve.md#录制)还包含下列各种行，它们也可以手写：
+
+| 该行包含 | 含义 |
+|---|---|
+| `ended`，可带 `gives` 或 `fails` | 一次调用在此刻结束。`ended` 写动作名，指该动作最早发起、尚未结束的一次调用，还可以用 `with` 写明全部或部分参数。有这样一行等着的调用，不按 `action` 行处理 |
+| `element` 与 `of` | 流的下一个元素在此刻到来。`of` 写事实名，指最早打开、尚未结束的那个流 |
+| `no_more`，可带 `fails` | 该事实的流不再有元素。带有 `fails` 时，流以这一失败告终 |
+| `clock` | 墙钟从此刻起显示这一时间 |
+| `zone`，可带 `from` | 时区从此刻起比 UTC 快这么多秒。带有 `from` 时，指从该时间起、到下一个写明的时间为止。第一行可以在其他内容之外再写 `zone` |
+| `end` | 宿主在此刻退出。`"as_they_wait"`：事件源已结束，不再有事件，各次运行继续到结束或进入等待；`"with_defer"`：收到信号，终止各次运行并执行它们的延迟步骤；`"at_once"`：不再等待延迟步骤 |
+| `call`（编号）、`action` 与 `with` | 规则在这一时刻发起过这次调用。这一行本身不引起任何动作，`ended` 与 `given_up` 可以用编号指明这次调用。`given_up` 表示运行不再等待它 |
+| `stream`（编号）、`fact` 与 `with` | 规则在这一时刻打开过这个流，`with` 是参数列表。`of` 与 `no_more` 可以用编号指明这个流 |
+
+- **`late`** 可以写在任何一行，表示宿主晚了这么久。在这一行之前的这段时间里到期的内容，都推迟到这一行时一并处理；错过多次也只算一次。`{"at": "9h", "late": "8h"}` 就是机器睡眠 8 小时后的情形。
+- **`event`** 可以用 `asks` 代替 `asked`，列出多个值：事件交给订阅参数等于其中任一值的规则，`null` 表示没有订阅参数的规则。`"awaited": false` 表示没有人等待应答。
+- **`facts`** 中的值可以写成 `{"$fails": {"code": "…", "message": "…"}}`，表示读取这个事实会失败。带有 `"told": false` 时，值从此刻起改变，但 `wait until` 与 `held` 要到下一次重新求值时才会发现。
+- 如果能力包没有声明某个文本是时间还是时长，可以按 [`cotl run --record`](run.md#录制与重放) 的写法写成 `{"$time": "…"}` 与 `{"$duration": "…"}`。
+- 某一行指明的调用或流如果并不存在或已经结束，或者 `end` 之后又有事件，该行会被忽略，并在输出中说明。
+
 - **未说明的内容。** 事实取其类型的空值，动作立即返回 `none`。`--assume` 从播放开始就给出某个事实的值或某个动作的返回值。除了命令行上的文件，不读取机器上的任何内容，也不读取已保存的状态：每个 `keep` 持久值都取声明中的初始值。因此同一组文件在任何机器上的输出都相同。
-- **时间。** `clock.now` 与时钟事件都遵循播放的时钟。它从 2026-01-01 00:00 开始，也可以在第一行用 `start` 指定，例如 `"2026-03-01T08:00:00+01:00"`。时区为 UTC。读取 `clock.now` 的 `wait until` 每 100 毫秒重新求值一次，与 `cotl serve` 相同。
+- **时间。** `clock.now` 与时钟事件都遵循播放的时钟。它从 2026-01-01 00:00 开始，也可以在第一行用 `start` 指定，例如 `"2026-03-01T08:00:00+01:00"`。没有写明别的时区时，时区为 UTC。读取 `clock.now` 的 `wait until` 每 100 毫秒重新求值一次，与 `cotl serve` 相同。
 - **同一时刻的先后。** 到某一行的时刻为止应当发生的事，会先于这一行处理：调用结束、等待到期、时钟事件触发。
 - **结束。** 播放到最后一行为止。此时仍在进行的运行会连同它们等待的内容一起打印，它们的延迟步骤不会执行。每次运行的步数单位与调用次数上限和 `cotl try` 相同。
 - **行内的错误。** 开始播放之前，先按挂载点检查每一行。写了挂载点没有的事件、事实或动作，值的类型与能力包的声明不符，或者写了能力包不允许的字段，都会报错。监听该事件的每条规则都带有订阅参数，而这一行没有写 `asked` 时，同样报错。
@@ -199,21 +218,28 @@ on motion mode restart {
 
 | `kind` | 含义 | 字段 |
 |---|---|---|
-| `event` | 事件到来 | `event`、`asked`、`fields` |
-| `facts` | 事实的值改变 | `facts` |
+| `event` | 事件到来 | `event`、`asked` 或 `asks`、`fields` |
+| `facts` | 事实的值改变 | `facts`；`told` 为 `false` 时也写出 |
 | `not_set_off` | 事件没有触发某条规则 | `file`、`line` 和原因 `why`：`condition`，附 `when`、`read` 和 `more`；`failed`，附条件的失败信息；`goes_on`、`parallel`、`waits` 和 `full`，附仍在进行的运行 `runs`；或 `overtaken` |
-| `begins` | 一次运行开始 | `file`、`line`、`run` |
-| `call` | 运行调用一个动作 | `run`、`do`、`with`、`file`、`line`、`deferred` |
+| `begins` | 一次运行开始；带有 `goes_on` 时，从宿主上次退出时等待的位置继续 | `file`、`line`、`run`、`goes_on` |
+| `call` | 运行调用一个动作 | `run`、`do`、`with`、`file`、`line`、`deferred`；播放录制文件时另有 `recorded`，即这次调用在录制中的时刻，没有时为 `null`。只负责打印的调用没有这一字段 |
 | `given_up` | 运行不再等待某次调用 | `run`、`do`、`file`、`line` |
 | `keeps` | `keep` 持久值改变 | `file`、`name`、`value` |
 | `answer` | 需要应答的事件得到应答 | `event`、`answer`；没有规则应答时，`answer` 为 `null` |
 | `ended` | 一次运行结束 | `file`、`line`、`run` 和结果 `ended`：`done`、`stopped`，或 `failed`，附失败信息和 `failed_at` |
 | `goes_on` | 播放结束时运行仍在进行 | `file`、`line`、`run`、`waits` |
+| `clock`、`zone`、`end` | `EVENTS` 中的一行如此说明 | `clock`；`zone` 与 `from`；`end` |
+| `passed_over` | `EVENTS` 中的一行没有作用对象 | `events_line`、`why` |
+| `let_go` | 按现在的规则，某次等待中的运行无法继续 | `file`、`line`、`why` |
+| `not_recorded` | 规则读取了录制文件中没有的事实，只说明一次 | `fact`、`value` |
+| `not_made` | 播放结束时，录制中有些调用没有发起 | `calls`，以及 `first`，含 `at` 与 `do` |
+| `recording_ends` | 录制文件为什么到此为止 | `over`：`host`、`limit` 或 `unsaid` |
+| `replay_differs` | 规则没有改动，播放却与录制不同 | `events_line`、`message` |
 | `summary` | 最后一行 | `runs`、`calls`、`failed` |
 
 若某一行与 `EVENTS` 中的事件有关，`events_line` 是该事件在文件中的行号。
 
-退出码：播放到最后返回 `0`；其中有运行或条件失败时返回 `1`；文件、`EVENTS` 或命令行有误时返回 `2`。
+退出码：播放到最后返回 `0`；其中有运行或条件失败时返回 `1`；文件、`EVENTS` 或命令行有误，或者规则没有改动而播放与录制不同时，返回 `2`。
 
 ## 命令行参数的解析
 

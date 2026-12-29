@@ -60,6 +60,20 @@ impl OfHost {
         read.push((role, path.to_owned(), Rc::clone(&text)));
         Ok(text)
     }
+
+    /// The files that were read: the role of each, the whole name by which it is known, and
+    /// its text.
+    pub(crate) fn all(&self) -> Vec<(&'static str, String, Rc<str>)> {
+        let read = self.0.borrow();
+        let all = read.iter().map(|(role, path, text)| {
+            (
+                role.name(),
+                Disk::known_as(Path::new(path)),
+                Rc::clone(text),
+            )
+        });
+        all.collect()
+    }
 }
 
 /// The lines and the columns of a text, for an offset in it, whatever the length of the
