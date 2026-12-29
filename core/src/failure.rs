@@ -272,7 +272,7 @@ impl Failure {
 }
 
 /// Whether a text is a code: a word in lower case, as `no_program`.
-fn is_code(code: &Text) -> bool {
+pub(crate) fn is_code(code: &Text) -> bool {
     let mut bytes = code.as_str().bytes();
     bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')

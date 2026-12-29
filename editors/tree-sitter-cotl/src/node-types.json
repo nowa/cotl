@@ -1035,6 +1035,16 @@
     "type": "example",
     "named": true,
     "fields": {
+      "fails": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          }
+        ]
+      },
       "given": {
         "multiple": false,
         "required": false,
@@ -1047,7 +1057,7 @@
       },
       "gives": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_value",
@@ -3541,6 +3551,10 @@
   },
   {
     "type": "fail",
+    "named": false
+  },
+  {
+    "type": "fails",
     "named": false
   },
   {

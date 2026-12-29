@@ -85,6 +85,7 @@
   "example"
   "given"
   "gives"
+  "fails"
   "wait"
   "until"
   "up"

@@ -620,7 +620,7 @@ impl Parser<'_> {
         }))
     }
 
-    /// `example = "example" value [ "given" value ] "gives" value`
+    /// `example = "example" value [ "given" value ] ( "gives" | "fails" ) value`
     fn example(&mut self) -> Read<ItemKind> {
         self.bump();
         let value = self.value()?;
@@ -629,20 +629,21 @@ impl Parser<'_> {
         } else {
             None
         };
-        if !self.is_word(0, "gives") {
+        // `fails` is a word of the language here alone, and a name everywhere else.
+        let fails = self.is_word(0, "fails");
+        if !fails && !self.is_word(0, "gives") {
             let token = self.peek();
             let message = format!("{} where `gives` was expected", self.shown(token));
-            return self.stop(
-                Found::syntax(token.span, message).hint(
-                    "`example VALUE gives VALUE`, or `example VALUE given RECORD gives VALUE`",
-                ),
-            );
+            return self.stop(Found::syntax(token.span, message).hint(
+                "`example VALUE gives VALUE`, or `example VALUE given RECORD gives VALUE`, and `fails FAILURE` in the place of `gives VALUE` for a failure that must come",
+            ));
         }
         self.bump();
         Ok(ItemKind::Example(Example {
             value,
             given,
-            gives: self.value()?,
+            wanted: self.value()?,
+            fails,
         }))
     }
 }

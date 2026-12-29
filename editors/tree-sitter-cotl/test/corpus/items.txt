@@ -338,6 +338,8 @@ example double(2) gives 4
 example greet("x") given {name: "y"} gives none
 example clamp(2)
   gives 1
+example half(3) fails "odd"
+example port("x") given {fails: 1} fails {code: "bad_input"}
 
 ---
 
@@ -363,7 +365,26 @@ example clamp(2)
       function: (name
         (word))
       (number))
-    gives: (number)))
+    gives: (number))
+  (example
+    value: (function_call
+      function: (name
+        (word))
+      (number))
+    fails: (text))
+  (example
+    value: (function_call
+      function: (name
+        (word))
+      (text))
+    given: (record
+      (field
+        key: (word)
+        value: (number)))
+    fails: (record
+      (field
+        key: (word)
+        value: (text)))))
 
 ==================
 What a used file may reach

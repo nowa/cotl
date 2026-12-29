@@ -229,6 +229,17 @@ example {is_open: true, opened: 2} gives ["proc.run"]
 example {is_open: false} gives []
 ```
 
+把 `gives` 换成 `fails`，例子就写明应当出现的失败：
+
+```cotl
+fn half(n: int) {
+  if n % 2 != 0 { fail "odd" }
+  return int(n / 2)
+}
+example half(3) fails "odd"
+example int("x") fails {code: "bad_input"}
+```
+
 ## 跨语言惯用写法的自动纠偏
 
 当用户或大模型误写出其他语言的语法时，`cotl check --fix` 会直接给出精准提示并自动修复：

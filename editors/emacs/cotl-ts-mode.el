@@ -109,7 +109,7 @@ a backslash does go with the character after it."
     (constant . "(true) @font-lock-constant-face
 (false) @font-lock-constant-face
 (none) @font-lock-constant-face")
-    (keyword . "[\"place\" \"pack\" \"lines\" \"let\" \"keep\" \"set\" \"on\" \"held\" \"every\" \"mode\" \"single\" \"restart\" \"queue\" \"parallel\" \"when\" \"example\" \"given\" \"gives\" \"wait\" \"until\" \"up\" \"to\" \"defer\" \"pass\" \"retry\" \"as\" \"concurrent\"] @font-lock-keyword-face
+    (keyword . "[\"place\" \"pack\" \"lines\" \"let\" \"keep\" \"set\" \"on\" \"held\" \"every\" \"mode\" \"single\" \"restart\" \"queue\" \"parallel\" \"when\" \"example\" \"given\" \"gives\" \"fails\" \"wait\" \"until\" \"up\" \"to\" \"defer\" \"pass\" \"retry\" \"as\" \"concurrent\"] @font-lock-keyword-face
 [\"fn\" \"action\"] @font-lock-keyword-face
 \"use\" @font-lock-keyword-face
 (use \"as\" @font-lock-keyword-face)

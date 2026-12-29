@@ -1066,7 +1066,8 @@ impl<'a> Finder<'a> {
             };
             self.given(&example.value, params);
             // What a rule gives is an answer, and stands here as the rule writes it.
-            if let Some(rule) = rule_before(file, after) {
+            // A failure is none.
+            if let Some(rule) = rule_before(file, after).filter(|_| !example.fails) {
                 self.answers_of(rule);
             }
         } else {
@@ -1075,7 +1076,7 @@ impl<'a> Finder<'a> {
         if let Some(given) = &example.given {
             self.given(given, &[]);
         }
-        self.value(&example.gives);
+        self.value(&example.wanted);
         self.no_answers();
     }
 

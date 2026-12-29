@@ -1056,3 +1056,80 @@ example double(2) given {
         key: (word)
         value: (number)))
     gives: (number)))
+
+==================
+fails is a word of the language after the first value of an example, and a name elsewhere
+==================
+
+let fails = [1, 2]
+let n = fails[0] - 1
+example fails gives [1, 2]
+example fails.other fails {fails: 1}
+example n given {fails: 1} fails "odd"
+action run(fails) {
+  if fails { notice.show text=fails }
+  fails.show fails
+}
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (list
+      (number)
+      (number)))
+  (let
+    name: (word)
+    value: (sum
+      left: (index
+        base: (name
+          (word))
+        key: (number))
+      right: (number)))
+  (example
+    value: (name
+      (word))
+    gives: (list
+      (number)
+      (number)))
+  (example
+    value: (name
+      (word)
+      (word))
+    fails: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (word)
+        value: (number)))
+    fails: (text))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)))
+    steps: (block
+      (if
+        test: (name
+          (word))
+        then: (block
+          (call
+            action: (name
+              (word)
+              (word))
+            (argument
+              name: (word)
+              value: (name
+                (word))))))
+      (call
+        action: (name
+          (word)
+          (word))
+        value: (name
+          (word))))))
