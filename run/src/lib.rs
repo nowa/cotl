@@ -61,20 +61,17 @@ pub const OUT: &str = include_str!("../packs/out.json");
 /// The pack `script`, as JSON.
 pub const SCRIPT: &str = include_str!("../packs/script.json");
 
-/// The packs of this host: the standard ones, and its own four. No start reads the
-/// JSON of the four, nor that of the place `run`: the build script of this crate did,
-/// and wrote down the Rust that makes what it found (`build.rs`).
+/// The packs of this host: the standard ones, and its own four. No start reads their JSON:
+/// the build script of this crate did, and wrote down the Rust that makes what it found
+/// (`build.rs`).
 pub fn packs() -> Vec<Pack> {
-    let mut packs = cotl_std::packs();
-    packs.extend(packs_ready());
-    packs
+    packs_ready()
 }
 
-/// The place `run` with the packs of this host.
+/// The place `run` with the packs of this host. It makes of a pack only what is asked for, so
+/// what a pack holds and a script does not use is no work at a start.
 pub fn host() -> Host {
-    Host::new(place_ready(), packs())
-        .expect("the packs of this crate fit its place")
-        .with_head_rule(words::unfit_heads)
+    cotl_core::ready::host(&BUILT).with_head_rule(words::unfit_heads)
 }
 
 include!(concat!(env!("OUT_DIR"), "/ready.rs"));
@@ -135,6 +132,10 @@ pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceErro
         Ok::<_, PlaceError>(host.with_head_rule(words::unfit_heads))
     };
     let Some(place) = place else {
+        // The usual script: nothing is made that it does not name.
+        if beside.is_empty() {
+            return Ok(host());
+        }
         return with(place_ready());
     };
     let host = with(Place::from_json(place)?)?;
@@ -176,21 +177,14 @@ mod tests {
 
     #[test]
     fn what_is_held_ready_is_what_its_json_is_read_as() {
-        let ready = packs_ready();
-        assert_eq!(ready.len(), 4);
-        for (ready, text) in ready.iter().zip([FILES, PROC, OUT, SCRIPT]) {
-            let read = Pack::from_json(text).expect("a pack of this crate is read");
-            assert!(
-                *ready == read,
-                "the pack `{}` is not what its JSON is read as",
-                read.name()
-            );
-        }
-        let read = Place::from_json(PLACE).expect("the place of this crate is read");
-        assert!(
-            place_ready() == read,
-            "the place `run` is not what its JSON is read as"
-        );
+        let read = |text| Pack::from_json(text).expect("a pack of this host is read");
+        let packs = [cotl_std::CLOCK, cotl_std::ENV, cotl_std::FILE];
+        let packs = packs.into_iter().chain([FILES, PROC, OUT, SCRIPT]);
+        let packs: Vec<Pack> = packs.map(read).collect();
+        assert!(packs_ready() == packs);
+        let place = Place::from_json(PLACE).expect("the place of this crate is read");
+        let given = Host::new(place, packs).expect("they go with the place");
+        assert_eq!(cotl_core::ready::differs(&host(), &given), None);
     }
 
     /// No use of a script is listed as one of which it is not known what it does.

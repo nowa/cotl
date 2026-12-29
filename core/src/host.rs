@@ -4,7 +4,7 @@
 //! and the place does not mount is told apart from what nothing has, so that the finding
 //! can say which it is.
 
-use crate::tables::{HashMap, HashSet};
+use crate::tables::HashMap;
 use std::borrow::Cow;
 use std::fmt;
 use std::rc::Rc;
@@ -17,26 +17,20 @@ use crate::head::ActionHead;
 use crate::names::kinds_taken;
 use crate::ops;
 use crate::pack::{Action, DataError, Event, Fact, Kinds, Pack, Place, Schema, fits};
+use crate::ready::Built;
 use crate::shape::Shape;
 use crate::token::is_word;
 use crate::value::{Kind, Record, Value};
+use names::{Entries, Entry, Given, Names};
+
+pub(crate) mod names;
 
 /// A place and the packs of its host, checked against one another.
 #[derive(Clone, Debug)]
 pub struct Host {
     place: Place,
-    packs: Vec<Pack>,
-    /// Where each name is, so that a file is read in time in proportion to its text
-    /// whatever the host has.
-    facts: HashMap<String, Entry>,
-    /// The families of facts, each under the words before its `*`.
-    families: HashMap<String, Entry>,
-    actions: HashMap<String, Entry>,
-    events: ByLength,
-    /// The first words of the names that the place mounts.
-    heads: HashSet<String>,
-    /// The most words that the name of a fact has.
-    longest_fact: usize,
+    /// The packs, and where each name is among them.
+    names: Names,
     /// What it says of the heads of a file's actions, where it begins them by those.
     head_rule: HeadRule,
 }
@@ -89,38 +83,6 @@ impl UnfitHead {
 
 /// The word of an effect that says that programs are started.
 const STARTS: &str = "starts";
-
-/// Where a name is among the packs: the pack and the place in its list.
-#[derive(Clone, Copy, Debug)]
-struct Entry {
-    pack: usize,
-    at: usize,
-    mounted: bool,
-}
-
-/// The entries of names that are few and asked for often, as those of the events, of which each
-/// rule names one: in the order of their lengths, and of their texts where these are the same.
-#[derive(Clone, Debug)]
-struct ByLength(Vec<(String, Entry)>);
-
-impl ByLength {
-    fn of(entries: HashMap<String, Entry>) -> Self {
-        let mut entries: Vec<_> = entries.into_iter().collect();
-        entries.sort_unstable_by(|(one, _), (other, _)| Self::order(one, other));
-        Self(entries)
-    }
-
-    fn order(one: &str, other: &str) -> std::cmp::Ordering {
-        one.len()
-            .cmp(&other.len())
-            .then_with(|| one.as_bytes().cmp(other.as_bytes()))
-    }
-
-    fn get(&self, name: &str) -> Option<&Entry> {
-        let at = self.0.binary_search_by(|(of, _)| Self::order(of, name));
-        Some(&self.0[at.ok()?].1)
-    }
-}
 
 /// What a name is at a place.
 #[derive(Clone, Copy, Debug)]
@@ -257,73 +219,72 @@ impl Host {
                 }
             }
         }
-        let heads = mounted
-            .keys()
-            .filter_map(|name| name.split('.').next())
-            .map(str::to_owned)
-            .collect();
-        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, mounts: &dyn Fn(&str, &str) -> bool| {
-            let named: Vec<Vec<&str>> = packs.iter().map(entries).collect();
-            let mut found: HashMap<String, Entry> = HashMap::default();
-            found.reserve(named.iter().map(Vec::len).sum());
-            for ((pack_at, pack), names) in packs.iter().enumerate().zip(named) {
-                let of_place = place.packs.contains(&pack.name);
-                for (at, name) in names.into_iter().enumerate() {
-                    let entry = Entry {
-                        pack: pack_at,
-                        at,
-                        mounted: of_place && mounts(&pack.name, name),
-                    };
-                    // Where several packs have a name, the one that is mounted is it.
-                    if entry.mounted || !found.contains_key(name) {
-                        found.insert(name.to_owned(), entry);
-                    }
-                }
-            }
-            found
-        };
-        let facts = index(
-            &|pack| pack.facts.iter().map(|fact| fact.name.as_str()).collect(),
-            &|pack, name| place.mounts_fact(pack, name),
-        );
-        let actions = index(
-            &|pack| {
-                pack.actions
-                    .iter()
-                    .map(|action| action.name.as_str())
-                    .collect()
-            },
-            &|_, name| place.mounts(name),
-        );
-        let events = index(
-            &|pack| {
-                pack.events
-                    .iter()
-                    .map(|event| event.name.as_str())
-                    .collect()
-            },
-            &|pack, name| place.mounts_event(pack, name),
-        );
-        let longest_fact = facts
-            .keys()
-            .map(|name| name.split('.').count())
-            .max()
-            .unwrap_or(0);
-        let families = facts
-            .iter()
-            .filter_map(|(name, entry)| Some((name.strip_suffix(".*")?.to_owned(), *entry)))
-            .collect();
+        drop(mounted);
+        let names = Names::Given(Box::new(Given::of(&place, packs)));
         Ok(Self {
             place,
-            packs,
-            facts,
-            families,
-            actions,
-            events: ByLength::of(events),
-            heads,
-            longest_fact,
+            names,
             head_rule: HeadRule::default(),
         })
+    }
+
+    /// The entries of all names, for the build script that writes them down.
+    pub(crate) fn entries(&self) -> Entries {
+        self.names.entries()
+    }
+
+    /// A name that the two hosts have otherwise, for the tests of one whose program was built
+    /// with its packs.
+    pub(crate) fn differs(&self, other: &Self) -> Option<String> {
+        if self.place != other.place || self.packs() != other.packs() {
+            return Some("the packs or the place".to_owned());
+        }
+        if self.longest_fact() != other.longest_fact() {
+            return Some("the longest name".to_owned());
+        }
+        let (ours, theirs) = (self.entries(), other.entries());
+        let sorted = |mut heads: Vec<String>| {
+            heads.sort_unstable();
+            heads
+        };
+        let heads = sorted(ours.heads);
+        if heads != sorted(theirs.heads) || !heads.iter().all(|word| self.begins_a_name(word)) {
+            return Some("the first words".to_owned());
+        }
+        let (ones, others) = (&self.names, &other.names);
+        type Equal<'a> = &'a dyn Fn(Entry, Entry) -> bool;
+        let same = |one: Option<Entry>, other: Option<Entry>, equal: Equal| {
+            let (Some(one), Some(other)) = (one, other) else {
+                return one.is_none() && other.is_none();
+            };
+            (one.pack, one.mounted) == (other.pack, other.mounted)
+                && ones.pack_name(one) == others.pack_name(other)
+                && equal(one, other)
+        };
+        let fact = |one, other| ones.fact_at(one) == others.fact_at(other);
+        let action = |one, other| ones.action_at(one) == others.action_at(other);
+        let event = |one, other| ones.event_at(one) == others.event_at(other);
+        // Each name of either is looked for in both, in each of the tables.
+        let all = [ours.facts, ours.families, ours.actions, ours.events];
+        let all =
+            all.into_iter()
+                .chain([theirs.facts, theirs.families, theirs.actions, theirs.events]);
+        let mut names = all.flatten().map(|(name, _)| name);
+        names.find(|name| {
+            !(same(ones.fact(name), others.fact(name), &fact)
+                && same(ones.family(name), others.family(name), &fact)
+                && same(ones.action(name), others.action(name), &action)
+                && same(ones.event(name), others.event(name), &event))
+        })
+    }
+
+    /// The host whose packs and place its program was built with.
+    pub(crate) fn built(of: &'static Built) -> Self {
+        Self {
+            place: (of.place)(),
+            names: Names::Built(of),
+            head_rule: HeadRule::default(),
+        }
     }
 
     /// The same host with a rule for the heads of a file's actions, for a host that begins
@@ -351,7 +312,7 @@ impl Host {
 
     /// The packs of the host, those that the place does not mount among them.
     pub fn packs(&self) -> &[Pack] {
-        &self.packs
+        self.names.packs()
     }
 
     /// The same host for a run that is worked out and not done: where the place sets
@@ -387,20 +348,17 @@ impl Host {
         let mut more = Vec::new();
         // The names that this place mounts and the other does not. A fact of this
         // place that is a name of a family of the other is there too.
-        let mounted = |(name, entry): (&'_ String, &Entry)| entry.mounted.then(|| name.clone());
-        let mut mounts = |mut names: Vec<String>, there: &dyn Fn(&str) -> bool| {
+        let [facts, actions, events] = self.names.mounted();
+        let mut mounts = |mut names: Vec<&str>, there: &dyn Fn(&str) -> bool| {
             names.retain(|name| !there(name));
-            names.sort();
+            names.sort_unstable();
             more.extend(names.iter().map(|name| format!("it mounts `{name}`")));
         };
-        mounts(self.facts.iter().filter_map(mounted).collect(), &|name| {
-            matches!(other.fact(name), Mounted::Here(_))
-        });
-        mounts(self.actions.iter().filter_map(mounted).collect(), &|name| {
+        mounts(facts, &|name| matches!(other.fact(name), Mounted::Here(_)));
+        mounts(actions, &|name| {
             matches!(other.action(name), Mounted::Here(_))
         });
-        let events = self.events.0.iter().map(|(name, entry)| (name, entry));
-        mounts(events.filter_map(mounted).collect(), &|name| {
+        mounts(events, &|name| {
             matches!(other.event(name), Mounted::Here(_))
         });
         let (ours, theirs) = (&self.place, &other.place);
@@ -460,7 +418,7 @@ impl Host {
 
     /// The packs that the place mounts.
     fn mounted(&self) -> impl Iterator<Item = &Pack> {
-        self.packs
+        self.packs()
             .iter()
             .filter(|pack| self.place.packs.contains(&pack.name))
     }
@@ -631,25 +589,23 @@ impl Host {
     /// mounted, it is that one.
     pub(crate) fn fact(&self, name: &str) -> Mounted<'_, Fact> {
         let family = match name.rsplit_once('.') {
-            Some((beginning, last)) if !self.families.is_empty() && is_word(last) => {
-                self.families.get(beginning)
+            Some((beginning, last)) if self.names.has_families() && is_word(last) => {
+                self.names.family(beginning)
             }
             _ => None,
         };
-        let both = [self.facts.get(name), family];
-        let mounted = both.iter().flatten().find(|entry| entry.mounted);
-        match mounted.or_else(|| both.iter().flatten().next()) {
-            Some(entry) if entry.mounted => Mounted::Here(&self.packs[entry.pack].facts[entry.at]),
+        let both = [self.names.fact(name), family];
+        let mounted = both.into_iter().flatten().find(|entry| entry.mounted);
+        match mounted.or_else(|| both.into_iter().flatten().next()) {
+            Some(entry) if entry.mounted => Mounted::Here(self.names.fact_at(entry)),
             Some(_) => Mounted::NotHere,
             None => Mounted::Nothing,
         }
     }
 
     pub(crate) fn action(&self, name: &str) -> Mounted<'_, Action> {
-        match self.actions.get(name) {
-            Some(entry) if entry.mounted => {
-                Mounted::Here(&self.packs[entry.pack].actions[entry.at])
-            }
+        match self.names.action(name) {
+            Some(entry) if entry.mounted => Mounted::Here(self.names.action_at(entry)),
             Some(_) => Mounted::NotHere,
             None => Mounted::Nothing,
         }
@@ -657,22 +613,22 @@ impl Host {
 
     /// The name of the pack that has a fact, by a name that [`Self::fact`] finds.
     pub(crate) fn pack_of_fact(&self, name: &str) -> Option<&str> {
-        let family = || self.families.get(name.rsplit_once('.')?.0);
-        let entry = self.facts.get(name).filter(|entry| entry.mounted);
+        let family = || self.names.family(name.rsplit_once('.')?.0);
+        let entry = self.names.fact(name).filter(|entry| entry.mounted);
         let entry = entry.or_else(family)?;
-        Some(&self.packs[entry.pack].name)
+        Some(self.names.pack_name(entry))
     }
 
     /// The name of the pack that has an event.
     pub(crate) fn pack_of_event(&self, name: &str) -> Option<&str> {
-        let entry = self.events.get(name)?;
-        Some(&self.packs[entry.pack].name)
+        let entry = self.names.event(name)?;
+        Some(self.names.pack_name(entry))
     }
 
     /// The name of the pack that has an action which the place mounts.
     pub(crate) fn pack_of_action(&self, name: &str) -> Option<&str> {
-        let entry = self.actions.get(name).filter(|entry| entry.mounted)?;
-        Some(&self.packs[entry.pack].name)
+        let entry = self.names.action(name).filter(|entry| entry.mounted)?;
+        Some(self.names.pack_name(entry))
     }
 
     /// What an action that the place mounts takes as its arguments: an object, whose
@@ -697,18 +653,23 @@ impl Host {
     /// a source: the host of the place does not do such an action itself, it asks the
     /// source for it.
     pub(crate) fn of_source(&self, name: &str) -> bool {
-        let entry = self.actions.get(name).or_else(|| self.events.get(name));
+        if self.place.sources.is_empty() {
+            return false;
+        }
+        let entry = self.names.action(name).or_else(|| self.names.event(name));
         entry.is_some_and(|entry| {
-            entry.mounted && self.place.sources.contains(&self.packs[entry.pack].name)
+            let pack = self.names.pack_name(entry);
+            entry.mounted && self.place.sources.iter().any(|source| source == pack)
         })
     }
 
     /// The pack that has an action of this name, where a program does its actions which
     /// the host starts for a run: the host asks that program for the action.
     pub(crate) fn pack_of_program(&self, action: &str) -> Option<&Pack> {
-        let entry = self.actions.get(action).filter(|entry| entry.mounted)?;
-        let pack = &self.packs[entry.pack];
-        self.place.has_program(&pack.name).then_some(pack)
+        let entry = self.names.action(action).filter(|entry| entry.mounted)?;
+        let pack = self.names.pack_name(entry);
+        let has_program = self.place.has_program(pack);
+        has_program.then(|| &self.packs()[entry.pack])
     }
 
     /// Why a fact, an action or an event of this name is not mounted: what a finding
@@ -720,16 +681,16 @@ impl Host {
         }
         let entry = self
             .fact_or_event(name)
-            .or_else(|| self.actions.get(name))?;
-        let pack = &self.packs[entry.pack].name;
+            .or_else(|| self.names.action(name))?;
+        let pack = self.names.pack_name(entry);
         if entry.mounted {
             None
-        } else if self.place.sources.contains(pack) && self.is_a_fact(name) {
+        } else if self.place.sources.iter().any(|of| of == pack) && self.is_a_fact(name) {
             let why = self.place.taken_for_source.as_deref().unwrap_or_default();
             Some(format!(
                 "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and a source gives no facts{why}"
             ))
-        } else if self.place.packs.contains(pack) {
+        } else if self.place.packs.iter().any(|of| of == pack) {
             Some(format!(
                 "it is of the pack `{pack}`, of which the place has only some names"
             ))
@@ -744,19 +705,19 @@ impl Host {
     /// program.
     pub(crate) fn left_out_of_a_program(&self, name: &str) -> Option<&'static str> {
         let entry = self.fact_or_event(name)?;
-        let is_left = !entry.mounted && self.place.has_program(&self.packs[entry.pack].name);
+        let is_left = !entry.mounted && self.place.has_program(self.names.pack_name(entry));
         is_left.then_some("a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`")
     }
 
     /// Where a fact of this name is, one of its family, or an event.
-    fn fact_or_event(&self, name: &str) -> Option<&Entry> {
-        self.fact_entry(name).or_else(|| self.events.get(name))
+    fn fact_or_event(&self, name: &str) -> Option<Entry> {
+        self.fact_entry(name).or_else(|| self.names.event(name))
     }
 
     /// Where a fact of this name is, or one of its family.
-    fn fact_entry(&self, name: &str) -> Option<&Entry> {
-        let family = || self.families.get(name.rsplit_once('.')?.0);
-        self.facts.get(name).or_else(family)
+    fn fact_entry(&self, name: &str) -> Option<Entry> {
+        let family = || self.names.family(name.rsplit_once('.')?.0);
+        self.names.fact(name).or_else(family)
     }
 
     fn is_a_fact(&self, name: &str) -> bool {
@@ -783,8 +744,8 @@ impl Host {
     }
 
     pub(crate) fn event(&self, name: &str) -> Mounted<'_, Event> {
-        match self.events.get(name) {
-            Some(entry) if entry.mounted => Mounted::Here(&self.packs[entry.pack].events[entry.at]),
+        match self.names.event(name) {
+            Some(entry) if entry.mounted => Mounted::Here(self.names.event_at(entry)),
             Some(_) => Mounted::NotHere,
             None => Mounted::Nothing,
         }
@@ -839,15 +800,20 @@ impl Host {
         })
     }
 
+    /// Whether the place mounts an event.
+    pub(crate) fn hears(&self) -> bool {
+        self.names.hears()
+    }
+
     /// Whether a word begins a name of the place: `file` where it mounts `file.read`.
     pub fn begins_a_name(&self, word: &str) -> bool {
-        self.heads.contains(word)
+        self.names.begins(word)
     }
 
     /// The most words that the name of a fact of the host has: no longer beginning of a
     /// name with dots can be a fact.
     pub(crate) fn longest_fact(&self) -> usize {
-        self.longest_fact
+        self.names.longest_fact()
     }
 }
 

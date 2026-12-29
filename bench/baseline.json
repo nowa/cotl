@@ -2,16 +2,16 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 650820,
-      "heap": 60167
+      "instructions": 456330,
+      "heap": 9266
     },
     "start_ten": {
-      "instructions": 1069665,
-      "heap": 79444
+      "instructions": 886366,
+      "heap": 33940
     },
     "start_lines": {
-      "instructions": 33090845,
-      "heap": 195673
+      "instructions": 32896862,
+      "heap": 146520
     },
     "cond": {
       "instructions": 1747.1,
@@ -75,38 +75,38 @@
     },
     "action": {
       "instructions": 3413.8,
-      "heap": 138748
+      "heap": 138668
     },
     "host": {
-      "instructions": 281331.7,
-      "heap": 54357
+      "instructions": 3417.2,
+      "heap": 2213
     },
     "load": {
       "instructions": 39465.9,
-      "heap": 7184716
+      "heap": 7159464
     },
     "format": {
       "instructions": 30805.4,
-      "heap": 5691524
+      "heap": 5665660
     },
     "effects": {
       "instructions": 40404.3,
-      "heap": 5325705
+      "heap": 5280737
     },
     "examples": {
-      "instructions": 6513.4,
-      "heap": 4947718
+      "instructions": 6505.0,
+      "heap": 4921974
     },
     "rules_1": {
-      "instructions": 14527.0,
+      "instructions": 14394.8,
       "heap": 39780
     },
     "rules_100": {
-      "instructions": 169096.7,
+      "instructions": 168873.6,
       "heap": 904696
     },
     "rules_1000": {
-      "instructions": 1542468.4,
+      "instructions": 1542347.9,
       "heap": 8367997
     },
     "rules_load": {
@@ -115,11 +115,11 @@
     },
     "edit": {
       "instructions": 57098456.0,
-      "heap": 5184374
+      "heap": 5158454
     },
     "complete": {
       "instructions": 106685975.6,
-      "heap": 5184378
+      "heap": 5158458
     }
   },
   "said": [

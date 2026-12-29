@@ -26,9 +26,10 @@ libc.workspace = true
 cotl-core = { workspace = true, features = ["checks"] }
 
 [build-dependencies]
-# The build script reads the packs and the place of this crate and writes the Rust
-# that makes them.
+# The build script reads the packs and the place of this crate, and the standard packs, and
+# writes the Rust that makes them.
 cotl-core.workspace = true
+cotl-std.workspace = true
 
 [lints]
 workspace = true
