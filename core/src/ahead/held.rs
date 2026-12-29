@@ -141,6 +141,8 @@ impl<'l> Pieces<'l> {
             if !met.insert(at) {
                 continue;
             }
+            #[cfg(test)]
+            tests::READ.set(tests::READ.get() + 1);
             let node = &form.nodes[at as usize];
             match node {
                 Node::Fact { .. } | Node::Kept { .. } => return true,
@@ -165,7 +167,14 @@ impl<'l> Pieces<'l> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use crate::{Files, Host, Pack, Place, UseError, Used, check_file};
+
+    thread_local! {
+        /// How many values this thread has read to see what a `when` depends on.
+        pub(super) static READ: Cell<usize> = const { Cell::new(0) };
+    }
 
     const PACK: &str = r#"{"pack": "p", "actions": [], "events": [{"name": "came"}],
       "facts": [{"name": "door.open", "type": {"type": "boolean"}}]}"#;
@@ -272,8 +281,8 @@ fn up(n) = down(n - 1)
         }
     }
 
-    /// Many rules that use one long function are read as fast as the function and the rules
-    /// are long: with each rule reading all of it, this took half a minute.
+    /// Many rules that use one long function read it once. With each rule reading all of it,
+    /// these would read some fifty million values.
     #[test]
     fn many_rules_with_held_share_what_they_use() {
         use std::fmt::Write as _;
@@ -294,10 +303,13 @@ fn up(n) = down(n - 1)
                 )
                 .unwrap();
             }
-            let began = std::time::Instant::now();
+            READ.set(0);
             let found = check_file("main.cotl", &source, &host, &mut Library);
-            let took = began.elapsed();
-            assert!(took.as_secs() < 10, "{last}: {took:?}");
+            let read = READ.get();
+            assert!(
+                (8_000..50_000).contains(&read),
+                "{last}: {read} values for 8,000 lines"
+            );
             let fixed = found.iter().filter(|one| one.code.as_str() == "held_fixed");
             assert_eq!(fixed.count() > 0, told, "{last}: {:?}", found.first());
         }

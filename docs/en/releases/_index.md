@@ -68,7 +68,7 @@ What comes next is on the [Roadmap](roadmap.md).
 
 ### Mended
 
-- **`cotl check` of a file with many `held` rules takes the time of reading it.** Since alpha.102 each such rule read again all the functions that its `when` uses. A file of 558 KB, with 4,000 rules that use one function of 4,000 lines, took 30 seconds, and an editor waited as long at each change. It takes a tenth of a second now.
+- **`cotl check` of a file with many `held` rules takes the time of reading it.** Since alpha.102 each such rule read again all the functions that its `when` uses. A file of 558 KB, with 4,000 rules that use one function of 4,000 lines, took half a minute where we measured it, and an editor waited as long at each change. Each function is read once now, and the same file took a tenth of a second.
 - **The mode for Emacs indents in Emacs 29 too.** It used a function that Emacs has since 30.1, so each indentation failed in Emacs 29, from which on the mode is said to work. A line that begins inside a text keeps its spaces, in every version of Emacs: they are of the text, and were changed.
 - **On macOS a step that is ended while a program starts another one is ended at once.** cotl stops the programs of a step before it ends them, so that none starts more. macOS loses a signal that comes while a process becomes another program, and cotl then waited a second for it. It sends the signal again now.
 
@@ -79,7 +79,7 @@ What comes next is on the [Roadmap](roadmap.md).
 ### Mended
 
 - **On macOS, a started program that had ended by itself no longer fails the run.** `proc.start` with a program that ended before the run did was told as one that runs on, with `refused: … the system does not let this host signal it`, and the run ended with the status 1. `proc.stop` of such a program failed with `refused` as well. macOS has one answer for a group that has ended and for a process of another user, and cotl tells the two apart now.
-- **A stop ends also what the program is starting at that moment** ([Programs](../reference/run.md)). A signal to a group of processes passes over one that is being started just then: always on macOS, and on Linux about once in a thousand stops of a program that starts others, on a busy machine. So `proc.stop`, and the end of a run, waited the whole `within`, 5 seconds without it. On macOS KILL passed over it as well, and it ran on after the run. Such a process is sent the signal by itself now, and on macOS KILL is sent until nothing of the group runs.
+- **A stop ends also what the program is starting at that moment** ([Programs](../reference/run.md)). A signal to a group of processes may pass over one that is being started just then. This was seen again and again on macOS, and seldom on Linux, on a busy machine. So `proc.stop`, and the end of a run, waited the whole `within`, 5 seconds without it. On macOS KILL passed over it as well, and it ran on after the run. Such a process is sent the signal by itself now, and on macOS KILL is sent until nothing of the group runs.
 
 ## 0.1.0-alpha.102
 
