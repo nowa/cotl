@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.10
+
+30 December 2026.
+
+### Mended
+
+- **`file.changed` on macOS leaves files for the runs of its rules.** Where the system lets the host have fewer files open than it would watch, the host watches fewer, and says so. It went on until none was left, and then no rule could start a program.
+- **A folder of many names takes no more of the host than a fifth of its time** for `file.changed`, however often something in it changes. A single look of more than 2.5 s is the exception, since the host waits 10 s at the most. A file that was removed and is still written to makes the host look at nothing.
+- **What leaves a folder makes room at once** for what came with it, where the host watches as many files as it may. It said that there were too many, and left the new ones out.
+- **Where the system watches nothing more, the message names the bound** that is reached, as `fs.inotify.max_user_watches`, and not a disk that is full.
+- **The folder in which the host works is watched again** once it can be seen again, as the message says.
+- **A pipe or a device that fits a pattern is not opened** on macOS. The host counted as a reader of the pipe there.
+
 ## 0.1.2-alpha.9
 
 30 December 2026.

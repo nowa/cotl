@@ -242,20 +242,33 @@ pub(crate) fn glob(pattern: &str, limits: Limits) -> Fallible<Value> {
     Ok(Value::list(found.into_iter().map(Value::text).collect()))
 }
 
+/// What a name in a folder is, as far as the folder says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Named {
+    Folder,
+    File,
+    /// A link, or what the folder does not say.
+    Other,
+}
+
 /// The names of a folder as texts, without those that are not UTF-8: such a name is no
 /// text that a pattern could give back.
-pub(crate) fn names(folder: &Path) -> Vec<(String, bool)> {
+pub(crate) fn names(folder: &Path) -> Vec<(String, Named)> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut names: Vec<(String, bool)> = entries
+    let mut names: Vec<(String, Named)> = entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             // A link to a folder is gone into as the folder is, by a part that is
             // written; `**` does not follow it, so that no path is gone round.
-            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            Some((name, is_dir))
+            let is = match entry.file_type() {
+                Ok(kind) if kind.is_dir() => Named::Folder,
+                Ok(kind) if kind.is_file() => Named::File,
+                _ => Named::Other,
+            };
+            Some((name, is))
         })
         .collect();
     names.sort_unstable();
@@ -351,7 +364,7 @@ impl Pattern {
         &self,
         folder: &Path,
         at: &[usize],
-        names: &mut Vec<(String, bool)>,
+        names: &mut Vec<(String, Named)>,
         read: usize,
     ) {
         for &place in at {
@@ -365,7 +378,7 @@ impl Pattern {
                 && !looked_for
                 && folder.join(part).symlink_metadata().is_ok()
             {
-                names.push((part.clone(), false));
+                names.push((part.clone(), Named::Other));
             }
         }
     }
@@ -433,9 +446,10 @@ impl Pattern {
         };
         let read = names.len();
         self.look_for(folder, at, &mut names, read);
-        for (number, (name, is_folder)) in names.iter().enumerate() {
+        for (number, (name, is)) in names.iter().enumerate() {
             let was_read = number < read;
-            let fit = self.fit(at, name, was_read, *is_folder);
+            let is_folder = *is == Named::Folder;
+            let fit = self.fit(at, name, was_read, is_folder);
             if fit.whole {
                 if found.len() as u64 >= limits.list {
                     return Err(Failure::new(
@@ -451,7 +465,7 @@ impl Pattern {
             // A link to a folder is gone into as the folder is, by a part that is
             // written: what came by `**` alone came through a folder that is none.
             let path = folder.join(name);
-            if !(was_read && *is_folder) && !path.is_dir() {
+            if !(was_read && is_folder) && !path.is_dir() {
                 continue;
             }
             self.walk(&path, &joined(shown, name), &fit.next, limits, found)?;

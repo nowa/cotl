@@ -1284,17 +1284,17 @@ pub(crate) fn line_feed(bytes: &[u8]) -> Option<usize> {
 static FILES: AtomicU64 = AtomicU64::new(0);
 
 /// Asks the system that this process may have so many files open at a time, where that is
-/// more than it may now, or for as many as the system gives. On macOS each file that is
-/// watched is one that is open.
+/// more than it may now, or for as many as the system gives. Gives how many it may then. On
+/// macOS each file that is watched is one that is open.
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn may_open(files: u64) {
+pub(crate) fn may_open(files: u64) -> u64 {
     /// What macOS gives where it refuses more.
     const LESS: u64 = 10_240;
     // SAFETY: zeroes are a limit, and the call fills the room that it is given.
     let mut limit = unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) == -1 {
-            return;
+            return files;
         }
         limit
     };
@@ -1302,15 +1302,16 @@ pub(crate) fn may_open(files: u64) {
     for most in [files, LESS] {
         limit.rlim_cur = most.min(limit.rlim_max);
         if limit.rlim_cur <= had {
-            return;
+            break;
         }
         // SAFETY: the call reads the limit, which lives through it.
         if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } == 0 {
             // The first that it had is what its programs are given.
             let _ = FILES.compare_exchange(0, had, Ordering::SeqCst, Ordering::SeqCst);
-            return;
+            return limit.rlim_cur;
         }
     }
+    had
 }
 
 /// Gives a program that is about to be started the limit of open files that this process
@@ -1899,7 +1900,9 @@ mod tests {
         }
         let had = of(&mut shell());
         assert_eq!(had, less);
-        may_open(had + 1);
+        assert_eq!(may_open(had + 1), had + 1);
+        // It has them already, and keeps them.
+        assert_eq!(may_open(had), had + 1);
         let more = of(&mut shell());
         let mut as_before = shell();
         with_files_as_before(&mut as_before);
