@@ -769,13 +769,18 @@ impl<'a> Marker<'a> {
                             self.given_to(given, &[]);
                         }
                     }
-                    self.value(&example.wanted);
+                    if let Some(wanted) = &example.wanted {
+                        self.value(wanted);
+                    }
+                    if let Some(keeps) = &example.keeps {
+                        self.given_to(keeps, &[]);
+                    }
                 }
             }
         }
     }
 
-    /// What an example is given. A key of a record that is written there names what
+    /// What an example is given, or says to be kept. A key of a record that is written there names what
     /// the example gives a value to: a parameter of the action of the example, or a
     /// kept value of the file. Any other key is a field, and what is no written
     /// record is a value like any other.

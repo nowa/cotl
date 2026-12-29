@@ -84,7 +84,9 @@ pub(crate) enum ItemKind {
     },
     Action(Action),
     Rule(Rule),
-    Example(Example),
+    /// In a box: with its four values it is larger than every other item, and each item of a
+    /// file takes the room of the largest.
+    Example(Box<Example>),
 }
 
 /// `place NAME` or `place "PATH"`, with the packs and the lines that stand after it.
@@ -199,10 +201,12 @@ pub(crate) enum Then {
 pub(crate) struct Example {
     pub(crate) value: Value,
     pub(crate) given: Option<Value>,
-    /// What stands after `gives`, or after `fails`.
-    pub(crate) wanted: Value,
+    /// What stands after `gives`, or after `fails`. Without it there is a `keeps`.
+    pub(crate) wanted: Option<Value>,
     /// Whether it is `fails`: the failure that must come.
     pub(crate) fails: bool,
+    /// What stands after `keeps`: the kept values as they must be after the run.
+    pub(crate) keeps: Option<Value>,
 }
 
 #[derive(Debug, PartialEq)]

@@ -340,6 +340,9 @@ example clamp(2)
   gives 1
 example half(3) fails "odd"
 example port("x") given {fails: 1} fails {code: "bad_input"}
+example {event: {to: "on"}} gives ["say"] keeps {washing: true}
+example {n: 1} fails "odd" keeps {count: 3}
+example {n: 1} keeps {count: 3}
 
 ---
 
@@ -384,7 +387,40 @@ example port("x") given {fails: 1} fails {code: "bad_input"}
     fails: (record
       (field
         key: (word)
-        value: (text)))))
+        value: (text))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (record
+          (field
+            key: (word)
+            value: (text)))))
+    gives: (list
+      (text))
+    keeps: (record
+      (field
+        key: (word)
+        value: (true))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    fails: (text)
+    keeps: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    keeps: (record
+      (field
+        key: (word)
+        value: (number)))))
 
 ==================
 What a used file may reach

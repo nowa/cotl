@@ -86,6 +86,7 @@
   "given"
   "gives"
   "fails"
+  "keeps"
   "wait"
   "until"
   "up"

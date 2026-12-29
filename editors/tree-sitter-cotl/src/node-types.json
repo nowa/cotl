@@ -1065,6 +1065,16 @@
           }
         ]
       },
+      "keeps": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          }
+        ]
+      },
       "value": {
         "multiple": false,
         "required": true,
@@ -3599,6 +3609,10 @@
   },
   {
     "type": "keep",
+    "named": false
+  },
+  {
+    "type": "keeps",
     "named": false
   },
   {

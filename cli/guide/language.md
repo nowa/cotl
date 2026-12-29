@@ -503,6 +503,10 @@ stands what stands after `fail`: a text for `fail "TEXT"`, or a record, of which
 that are written are compared. For a failure of the language or of the host write the code
 alone, `fails {code: "bad_input"}`: the message may change.
 
+An example of a rule or an action may end with `keeps {NAME: VALUE}`, after `gives VALUE` or
+`fails FAILURE` or by itself: the kept values of the file as they must be after the run, each
+equal as a whole. Those that are not written are not compared.
+
 ```cotl
 # A half that is whole.
 fn half(n: int) {

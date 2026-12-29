@@ -620,7 +620,8 @@ impl Parser<'_> {
         }))
     }
 
-    /// `example = "example" value [ "given" value ] ( "gives" | "fails" ) value`
+    /// `example = "example" value [ "given" value ] expected`, and
+    /// `expected = ( "gives" | "fails" ) value [ "keeps" value ] | "keeps" value`
     fn example(&mut self) -> Read<ItemKind> {
         self.bump();
         let value = self.value()?;
@@ -629,21 +630,32 @@ impl Parser<'_> {
         } else {
             None
         };
-        // `fails` is a word of the language here alone, and a name everywhere else.
+        // `fails` and `keeps` are words of the language here alone, and names everywhere
+        // else.
         let fails = self.is_word(0, "fails");
-        if !fails && !self.is_word(0, "gives") {
+        let wanted = if fails || self.is_word(0, "gives") {
+            Some(self.after_word()?)
+        } else {
+            None
+        };
+        let keeps = if self.is_word(0, "keeps") {
+            Some(self.after_word()?)
+        } else {
+            None
+        };
+        if wanted.is_none() && keeps.is_none() {
             let token = self.peek();
             let message = format!("{} where `gives` was expected", self.shown(token));
             return self.stop(Found::syntax(token.span, message).hint(
-                "`example VALUE gives VALUE`, or `example VALUE given RECORD gives VALUE`, and `fails FAILURE` in the place of `gives VALUE` for a failure that must come",
+                "`example VALUE gives VALUE`, or `example VALUE given RECORD gives VALUE`, and `fails FAILURE` in the place of `gives VALUE` for a failure that must come; `keeps RECORD` says what a run leaves in the kept values",
             ));
         }
-        self.bump();
-        Ok(ItemKind::Example(Example {
+        Ok(ItemKind::Example(Box::new(Example {
             value,
             given,
-            wanted: self.value()?,
+            wanted,
             fails,
-        }))
+            keeps,
+        })))
     }
 }

@@ -181,8 +181,11 @@ pub(crate) fn lower<'a>(
                 if let Some(rule) = super::rule_before(file, after).filter(|_| !example.fails) {
                     lower.finder.answers_of(rule);
                 }
-                let wanted = put(&mut lower, "wanted", &example.wanted);
+                let wanted = example.wanted.as_ref();
+                let wanted = wanted.map(|wanted| put(&mut lower, "wanted", wanted));
                 lower.finder.no_answers();
+                let keeps = example.keeps.as_ref();
+                let keeps = keeps.map(|keeps| put(&mut lower, "keeps", keeps));
                 lower.form.action_examples.push(crate::form::ActionExample {
                     span: item.span,
                     at: lines.position(item.span.start),
@@ -191,6 +194,7 @@ pub(crate) fn lower<'a>(
                     given,
                     wanted,
                     fails: example.fails,
+                    keeps,
                 });
             }
             continue;
@@ -200,7 +204,11 @@ pub(crate) fn lower<'a>(
             .given
             .as_ref()
             .map(|given| put(&mut lower, "given", given));
-        let wanted = put(&mut lower, "wanted", &example.wanted);
+        // One with `keeps` alone is one of a run, which the names were held to.
+        let Some(wanted) = &example.wanted else {
+            continue;
+        };
+        let wanted = put(&mut lower, "wanted", wanted);
         lower.form.examples.push(crate::form::Example {
             span: item.span,
             at: lines.position(item.span.start),

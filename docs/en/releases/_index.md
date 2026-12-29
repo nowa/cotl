@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.17
+
+29 December 2026.
+
+### New in the language
+
+- **An example may say what is kept after the run** ([Examples](../reference/files.md#examples)): `example {event: {to: "on"}} gives ["light.set"] keeps {washing: true}`. Each kept value that is written must be equal as a whole to what the run leaves, also where the run failed or the rule was not set off. Examples could give a kept value, and not see that a rule set it wrongly.
+
 ## 0.1.1-alpha.16
 
 29 December 2026.

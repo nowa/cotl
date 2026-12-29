@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.1-alpha.17
+
+2026 年 12 月 29 日。
+
+### 语言新增
+
+- **例子可以写明运行后的保留值**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example {event: {to: "on"}} gives ["light.set"] keeps {washing: true}`。写出的每个保留值都必须与运行留下的值完全相等，运行失败或者规则没有触发时也是如此。此前，例子可以给定保留值，却看不出规则是否把它设置错了。
+
 ## 0.1.1-alpha.16
 
 2026 年 12 月 29 日。

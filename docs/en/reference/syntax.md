@@ -19,7 +19,8 @@ rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block |
 trigger   = name [ text | number | duration ]
 modifier  = "held" duration | "every" duration
           | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
-example   = "example" value [ "given" value ] ( "gives" | "fails" ) value
+example   = "example" value [ "given" value ] expected
+expected  = ( "gives" | "fails" ) value [ "keeps" value ] | "keeps" value
 
 block     = "{" { step end } "}"
 step      = call
@@ -99,7 +100,7 @@ pattern   = "re" text
 ## Reserved words
 
 - **Words that are never names:** `and`, `or`, `not`, `in`, `if`, `then`, `else`, `for`, `where`, `let`, `as`, `when`, `gives`, `starts`, `ends`, `matches`, `true`, `false`, `none` and `retry`. After a dot, any word is a name: `event.as`.
-- **Words that are read by their place.** Every other word of the grammar is a word of the language only where the grammar puts it, and a name elsewhere: an argument may be named `to`, `set` or `on`, and a fact `mode`. Three places need a rule. At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` and `defer` are the language's, so an action with one of those names cannot be used in a step. A file may still give an action such a name: a key or a command line uses it, and a step of the same file that begins with the word is the language's, with the warning `step_word`. After the arguments of a call, `each` with a name and `in` after it is the language's, and a line that begins so goes on the call above it: nothing else begins so, since `in` is never a name. At the start of a value, `any`, `all`, `count` and `first` begin a search of a list when a word and `in` follow them. `fails` is a word of the language only after the first value of an `example` or after its `given` record, and a name everywhere else.
+- **Words that are read by their place.** Every other word of the grammar is a word of the language only where the grammar puts it, and a name elsewhere: an argument may be named `to`, `set` or `on`, and a fact `mode`. Three places need a rule. At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` and `defer` are the language's, so an action with one of those names cannot be used in a step. A file may still give an action such a name: a key or a command line uses it, and a step of the same file that begins with the word is the language's, with the warning `step_word`. After the arguments of a call, `each` with a name and `in` after it is the language's, and a line that begins so goes on the call above it: nothing else begins so, since `in` is never a name. At the start of a value, `any`, `all`, `count` and `first` begin a search of a list when a word and `in` follow them. `fails` is a word of the language only after the first value of an `example` or after its `given` record, and a name everywhere else. `keeps` is one only where it may stand in an `example`.
 
 ## What is refused, and its fix
 

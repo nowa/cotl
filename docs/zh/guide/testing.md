@@ -32,7 +32,7 @@ example tag("1.4.0") gives "v1.4.0"
 `example` 是紧挨着被测代码的测试，有两种形式：
 
 - **测试函数：** `example VALUE gives VALUE`，两边都会求值，结果必须相等。
-- **测试动作或规则：** 在它的正下方写 `example RECORD gives …`。记录中给出参数、事件，以及事实和动作的返回值，例如 `proc: {read: ""}` 就是 `proc.read` 的返回值。`gives` 后面写列表时，表示依次用到的动作：可以只写动作名，也可以连同必须相符的参数一起写，例如 `{"proc.run": {folder: "/srv/app"}}`。写其他值时，表示该动作返回的值。
+- **测试动作或规则：** 在它的正下方写 `example RECORD gives …`。记录中给出参数、事件，以及事实和动作的返回值，例如 `proc: {read: ""}` 就是 `proc.read` 的返回值。`gives` 后面写列表时，表示依次用到的动作：可以只写动作名，也可以连同必须相符的参数一起写，例如 `{"proc.run": {folder: "/srv/app"}}`。写其他值时，表示该动作返回的值。其后还可以用 `keeps {failures: 0}` 写明运行结束后文件的[保留值](../reference/files.md#内联示例断言example)。
 
 示例不会真正执行任何动作，也不会实际等待。只要有一个示例不成立，文件就不会运行，因此示例不会与代码脱节。此时 `cotl check release.cotl` 会同时给出两个值：
 
