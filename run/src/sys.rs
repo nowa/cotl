@@ -925,10 +925,11 @@ fn kill_what_was_passed_over(group: libc::pid_t) {
 
 /// What a signal to a group has passed over, and is sent by itself.
 ///
-/// A process that is being started as the signal is sent does not take it. The one that starts
-/// it ends at the signal, and the new one runs on. macOS passes over each such process. On
-/// Linux it happens where the C library puts signals off for a start: the signal lies with the
-/// one that starts until the new one is there.
+/// A process that is being started as the signal is sent may not take it. The one that starts
+/// it ends at the signal, and the new one runs on. macOS passes over each such process. Linux
+/// hands the signal on to a process whose start it has begun. It passes over one that is
+/// started a moment later by a program that takes no signal just then, as the C library has it
+/// around each start: the signal lies with that one until the new one is there.
 #[derive(Debug, Default)]
 pub(crate) struct PassedOver {
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
@@ -941,11 +942,12 @@ pub(crate) struct PassedOver {
 struct SentTo {
     group: u32,
     signal: i32,
-    /// When it was sent, and the same in the measure of [`Process::began`]: on macOS once it
-    /// was sent, where one that was passed over began before, and on Linux before it was sent,
-    /// where such a one begins after.
+    /// When it was sent, and the same in the measure of [`Process::began`].
     at: std::time::Instant,
     moment: u64,
+    /// The last number that a process had been given before it was sent.
+    #[cfg(not(target_vendor = "apple"))]
+    last: u32,
     /// The processes that are sent it no more: those that were sent it by themselves, and on
     /// macOS those that the system told of before.
     told: Vec<u32>,
@@ -954,32 +956,44 @@ struct SentTo {
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 impl PassedOver {
     /// How long after the signal such a process is looked for. One that comes later ends with
-    /// KILL. On Linux each look reads what the system says of every process.
-    const SOUGHT: Duration = Duration::from_millis(if cfg!(target_vendor = "apple") {
-        1000
-    } else {
-        200
-    });
+    /// KILL.
+    const SOUGHT: Duration = Duration::from_secs(1);
+
+    /// How long after the signal the first is looked for on Linux. The system tells of no
+    /// signal that a process took. So one that was being started and has the signal looks like
+    /// one that was passed over, which is far less common, until it has ended: it has this time
+    /// for it, and else may take the signal twice.
+    #[cfg(not(target_vendor = "apple"))]
+    const FIRST: Duration = Duration::from_millis(100);
 
     /// Sends a signal to a group.
+    #[cfg(target_vendor = "apple")]
     pub(crate) fn signal(&mut self, group: u32, signal: i32) -> Sent {
-        // Linux passes over none that it tells of, so nothing is read there for a stop that
-        // passes over nothing.
-        #[cfg(target_vendor = "apple")]
         let told = members(group).unwrap_or_default();
-        #[cfg(not(target_vendor = "apple"))]
-        let (told, moment) = (Vec::new(), moment());
         let sent = self::signal(group, signal, true);
-        #[cfg(target_vendor = "apple")]
-        let moment = moment();
-        // On Linux KILL passes over nothing.
-        let looks = signal != KILL || cfg!(target_vendor = "apple");
-        self.after = (sent == Sent::Taken && looks).then(|| SentTo {
+        self.after = (sent == Sent::Taken).then(|| SentTo {
             group,
             signal,
             at: std::time::Instant::now(),
-            moment,
+            moment: moment(),
             told,
+        });
+        sent
+    }
+
+    /// Sends a signal to a group.
+    #[cfg(not(target_vendor = "apple"))]
+    pub(crate) fn signal(&mut self, group: u32, signal: i32) -> Sent {
+        let last = last_number();
+        let sent = self::signal(group, signal, true);
+        // KILL passes over nothing here: a start into which it comes is begun anew.
+        self.after = (sent == Sent::Taken && signal != KILL).then(|| SentTo {
+            group,
+            signal,
+            at: std::time::Instant::now(),
+            moment: moment(),
+            last,
+            told: Vec::new(),
         });
         sent
     }
@@ -988,26 +1002,18 @@ impl PassedOver {
     /// One is known by when it began, and by its parent, which has ended. What a program that
     /// goes on starts afterwards, as to tidy up, is sent nothing. After KILL nothing goes on,
     /// so whatever is there is sent it.
+    #[cfg(target_vendor = "apple")]
     pub(crate) fn tell(&mut self) {
         let Some(after) = &mut self.after else {
             return;
         };
-        if after.at.elapsed() > Self::SOUGHT || !names_by_own_numbers() {
+        if after.at.elapsed() > Self::SOUGHT {
             return;
         }
-        #[cfg(target_vendor = "apple")]
         let members: Vec<Process> = members(after.group)
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|pid| match asked_for(pid) {
-                Said::Runs(process) => Some(process),
-                Said::Gone | Said::Nothing => None,
-            })
-            .collect();
-        #[cfg(not(target_vendor = "apple"))]
-        let members: Vec<Process> = processes()
-            .into_iter()
-            .filter(|process| process.group == after.group)
+            .filter_map(runs)
             .collect();
         for process in &members {
             let has_parent = members.iter().any(|member| member.pid == process.parent);
@@ -1022,15 +1028,76 @@ impl PassedOver {
         }
     }
 
+    /// Sends the signal to each process of the group that was passed over and is there by now.
+    /// One is known by its number, which was given out after the signal was sent, by when it
+    /// began, and by its parent, which has ended. What a program that goes on starts
+    /// afterwards, as to tidy up, is sent nothing.
+    #[cfg(not(target_vendor = "apple"))]
+    pub(crate) fn tell(&mut self) {
+        let Some(after) = &mut self.after else {
+            return;
+        };
+        let since = after.at.elapsed();
+        if since < Self::FIRST || since > Self::SOUGHT || !names_by_own_numbers() {
+            return;
+        }
+        let last = last_number();
+        for pid in numbers() {
+            if !came_after(pid, after.last, last) || after.told.contains(&pid) {
+                continue;
+            }
+            let Some(process) = runs(pid).filter(|process| process.group == after.group) else {
+                continue;
+            };
+            // The time is that of a hundredth of a second.
+            let began_then = process.began <= after.moment + 5;
+            let has_parent = runs(process.parent).is_some_and(|of| of.group == after.group);
+            if began_then && !has_parent {
+                let _ = signal(pid, after.signal, false);
+                after.told.push(pid);
+            }
+        }
+    }
+
     /// Whether one is to be looked for while the programs of the group still run: one of them
-    /// may be waiting for it. On Linux, where it is rare and a look takes longer, that is left
-    /// until they have ended.
+    /// may be waiting for it. On Linux, where it is rare, that is left until they have ended.
     pub(crate) fn is_sought(&self) -> bool {
         cfg!(target_vendor = "apple")
             && self
                 .after
                 .as_ref()
                 .is_some_and(|after| after.at.elapsed() <= Self::SOUGHT)
+    }
+}
+
+/// The process of a number, where it runs.
+fn runs(pid: u32) -> Option<Process> {
+    match asked_for(pid) {
+        Said::Runs(process) => Some(process),
+        Said::Gone | Said::Nothing => None,
+    }
+}
+
+/// The number that the system gave out last to a process, as it is in the space of numbers of
+/// this host. 0 where it does not say: a process is known by its time alone then.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn last_number() -> u32 {
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let last = load.split_ascii_whitespace().next_back();
+    last.and_then(|last| last.parse().ok()).unwrap_or(0)
+}
+
+/// Whether a number was given out after one, up to another, which is the last. They are given
+/// out in their order, and after the highest that the system has it begins with the lowest
+/// that are free.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn came_after(pid: u32, before: u32, last: u32) -> bool {
+    if before == 0 {
+        true
+    } else if before <= last {
+        before < pid && pid <= last
+    } else {
+        before < pid || pid <= last
     }
 }
 
@@ -1084,13 +1151,6 @@ fn was_starting(process: &Process, moment: u64, has_parent: bool) -> bool {
     // One that began before and was not told of then was passed over, whatever became of the
     // one that started it.
     process.began <= moment || !has_parent && process.began - moment < 50_000
-}
-
-/// Whether a process of a group was being started as the group was sent a signal, at this
-/// moment in the measure of [`Process::began`], which is a hundredth of a second.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn was_starting(process: &Process, moment: u64, has_parent: bool) -> bool {
-    !has_parent && (moment..=moment + 5).contains(&process.began)
 }
 
 /// The time in the measure of [`Process::began`]: microseconds since 1970.
@@ -1448,10 +1508,6 @@ pub(crate) fn processes() -> Vec<Process> {
     if SAYS_NOTHING.get() {
         return Vec::new();
     }
-    let runs = |pid| match asked_for(pid) {
-        Said::Runs(process) => Some(process),
-        Said::Gone | Said::Nothing => None,
-    };
     numbers().into_iter().filter_map(runs).collect()
 }
 
@@ -1542,14 +1598,25 @@ fn numbers() -> Vec<u32> {
 
 /// The numbers that a call of the system writes into the room that it is given, of so many
 /// bytes. It says how many numbers it wrote, and without room how many there may be. `None`
-/// where it fails.
+/// where it fails, as in a sandbox that lets a program list none. Such a call gives 0 for that,
+/// and never less.
 #[cfg(target_vendor = "apple")]
 fn pids(call: impl Fn(*mut libc::c_void, libc::c_int) -> libc::c_int) -> Option<Vec<u32>> {
+    // Without room it says how many processes the system has, and some more, whichever were
+    // asked for.
     let there = usize::try_from(call(std::ptr::null_mut(), 0)).ok()?;
+    if there == 0 {
+        return None;
+    }
     // Some may begin meanwhile.
     let mut pids: Vec<libc::pid_t> = vec![0; there + 64];
     let room = libc::c_int::try_from(std::mem::size_of_val(&pids[..])).ok()?;
+    // SAFETY: the system has a number of the last error for each thread, and gives its place.
+    unsafe { *libc::__error() = 0 };
     let written = usize::try_from(call(pids.as_mut_ptr().cast(), room)).ok()?;
+    if written == 0 && io::Error::last_os_error().raw_os_error() != Some(0) {
+        return None;
+    }
     pids.truncate(written);
     Some(
         pids.iter()
@@ -1928,6 +1995,31 @@ mod tests {
         }
     }
 
+    /// A list of processes that the system does not give is none, and not an empty one.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_list_that_the_system_refuses_is_no_empty_list() {
+        // SAFETY: the system has a number of the last error for each thread.
+        let fails_with = |error| unsafe { *libc::__error() = error };
+        let refused = |_: *mut libc::c_void, _: libc::c_int| {
+            fails_with(libc::EPERM);
+            0
+        };
+        assert_eq!(pids(refused), None);
+        let refused_with_room = |room: *mut libc::c_void, _: libc::c_int| {
+            if room.is_null() {
+                return 20;
+            }
+            fails_with(libc::EPERM);
+            0
+        };
+        assert_eq!(pids(refused_with_room), None);
+        fails_with(libc::ENOENT);
+        let empty = |room: *mut libc::c_void, _: libc::c_int| if room.is_null() { 20 } else { 0 };
+        assert_eq!(pids(empty), Some(Vec::new()));
+        assert!(!numbers().is_empty());
+    }
+
     /// A group whose one process has ended, and is still to be awaited, takes a signal on
     /// every system: macOS answers the call as it does for a process of another user.
     #[test]
@@ -1949,17 +2041,16 @@ mod tests {
         assert!(!group_lives(pid));
     }
 
-    /// A process that began as its group was sent a signal is sent it by itself once its
-    /// parent has ended, and not while that goes on: then it is there to tidy up.
+    /// A shell that is a group of its own and has started a program, and that program.
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-    #[test]
-    fn what_a_signal_passed_over_is_sent_it_once_its_parent_has_ended() {
+    fn with_a_child() -> (std::process::Child, Process) {
         use std::io::BufRead;
         use std::os::unix::process::CommandExt;
 
-        let _alone = alone();
+        // The program takes no TERM once it says that it is there, and the shell ends at one.
+        let steps = "(trap '' TERM; echo; exec sleep 60) & wait";
         let mut parent = std::process::Command::new("sh")
-            .args(["-c", "sleep 60 & echo; wait"])
+            .args(["-c", steps])
             .process_group(0)
             .stdout(std::process::Stdio::piped())
             .spawn()
@@ -1968,30 +2059,136 @@ mod tests {
         let mut out = io::BufReader::new(parent.stdout.take().expect("its output"));
         out.read_line(&mut line).expect("it says that it is there");
         let group = parent.id();
-        let child = processes()
-            .into_iter()
-            .find(|process| process.group == group && process.pid != group)
-            .expect("the system tells of it");
+        let is_it = |process: &Process| process.group == group && process.pid != group;
+        let child = processes().into_iter().find(is_it);
+        (parent, child.expect("the system tells of it"))
+    }
+
+    /// How many processes are sent the last signal no more.
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    fn told(passed_over: &PassedOver) -> usize {
+        let after = passed_over.after.as_ref();
+        after.expect("a signal was sent").told.len()
+    }
+
+    /// Looks for what the last signal passed over as it is done a tenth of a second after the
+    /// signal, however long this test has taken by now.
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    fn tell_a_while_later(passed_over: &mut PassedOver) {
+        let after = passed_over.after.as_mut().expect("a signal was sent");
+        after.at = std::time::Instant::now() - Duration::from_millis(100);
+        passed_over.tell();
+    }
+
+    /// A process that began as its group was sent a signal is sent it by itself once its
+    /// parent has ended, and not while that goes on: then it is there to tidy up.
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    #[test]
+    fn what_a_signal_passed_over_is_sent_it_once_its_parent_has_ended() {
+        let _alone = alone();
+        let (mut parent, child) = with_a_child();
+        let group = parent.id();
         let mut passed_over = PassedOver {
             after: Some(SentTo {
                 group,
                 signal: libc::SIGTERM,
                 at: std::time::Instant::now(),
                 moment: child.began - 1,
+                #[cfg(not(target_vendor = "apple"))]
+                last: child.pid - 1,
                 told: vec![group],
             }),
         };
-        passed_over.tell();
-        let told = |passed_over: &PassedOver| passed_over.after.as_ref().map(|to| to.told.len());
-        assert_eq!(told(&passed_over), Some(1));
+        tell_a_while_later(&mut passed_over);
+        assert_eq!(told(&passed_over), 1);
 
         assert_eq!(super::signal(group, KILL, false), Sent::Taken);
         parent.wait().expect("it has ended");
-        passed_over.tell();
-        assert_eq!(told(&passed_over), Some(2));
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            // One that has the signal has a while to end by it.
+            let after = passed_over.after.as_mut().expect("a signal was sent");
+            after.at = std::time::Instant::now();
+            passed_over.tell();
+            assert_eq!(told(&passed_over), 1);
+        }
+        // One that began a while after the signal was started by a program that took it.
+        let far = if cfg!(target_vendor = "apple") {
+            60_000
+        } else {
+            6
+        };
+        let moment = |passed_over: &mut PassedOver, moment| {
+            passed_over
+                .after
+                .as_mut()
+                .expect("a signal was sent")
+                .moment = moment;
+        };
+        moment(&mut passed_over, child.began - far);
+        tell_a_while_later(&mut passed_over);
+        assert_eq!(told(&passed_over), 1);
+
+        moment(&mut passed_over, child.began - 1);
+        tell_a_while_later(&mut passed_over);
+        assert_eq!(told(&passed_over), 2);
+        assert_eq!(super::signal(group, KILL, true), Sent::Taken);
         while group_lives(group) {
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// A process that is there as its group is sent a signal takes it with the group, and is
+    /// sent it no second time, however short it has been there.
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    #[test]
+    fn what_took_a_signal_with_its_group_is_not_sent_it_again() {
+        let _alone = alone();
+        let (mut parent, _) = with_a_child();
+        let group = parent.id();
+        let mut passed_over = PassedOver::default();
+        assert_eq!(passed_over.signal(group, libc::SIGTERM), Sent::Taken);
+        let before = told(&passed_over);
+        parent.wait().expect("it has ended");
+        tell_a_while_later(&mut passed_over);
+        assert!(group_lives(group));
+        assert_eq!(told(&passed_over), before);
+        assert_eq!(super::signal(group, KILL, true), Sent::Taken);
+        while group_lives(group) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The numbers of processes begin again with the lowest after the highest.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_number_was_given_out_after_another_also_where_they_began_again() {
+        for (pid, before, last, is) in [
+            (11, 10, 12, true),
+            (12, 10, 12, true),
+            (10, 10, 12, false),
+            (9, 10, 12, false),
+            // One that has ended had its number, and it was given out anew.
+            (13, 10, 12, false),
+            (4000, 3999, 310, true),
+            (300, 3999, 310, true),
+            (311, 3999, 310, false),
+            (3999, 3999, 310, false),
+            // None was given out since.
+            (10, 10, 10, false),
+            // The system does not say.
+            (9, 0, 0, true),
+        ] {
+            assert_eq!(came_after(pid, before, last), is, "{pid} {before} {last}");
+        }
+        // The last number is that of a process that has just begun, or a later one.
+        let _alone = alone();
+        let before = last_number();
+        let mut child = std::process::Command::new("true")
+            .spawn()
+            .expect("it starts");
+        assert!(came_after(child.id(), before, last_number()));
+        child.wait().expect("it has ended");
     }
 
     /// The flags of a file as the system has them: those of what is open, and those

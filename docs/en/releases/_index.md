@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.5
+
+29 December 2026.
+
+### Mended
+
+- **On Linux a program that is stopped gets `TERM` once.** cotl sends the signal by itself to a process that was being started as the group was told, since the signal may pass over it. It took processes that had the signal for such ones, so workers that had just begun got it twice. A program that ends at once at a second `TERM` left its work undone.
+- **On macOS a list of processes that the system refuses is no empty list.** Under a sandbox that lets a program list none, what cotl could not see counted as ended.
+
 ## 0.1.1-alpha.4
 
 29 December 2026.
