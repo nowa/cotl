@@ -54,6 +54,10 @@ action lint() {
   _cotl ["fmt", "--check"] + repo_scripts
   _cotl ["check"] + repo_scripts
   _cotl ["run", "editors/queries.cotl"]
+  _cotl ["run", "tools/dist.cotl", "links"]
+  let workflows = path.join([script.dir, ".github", "workflows"])
+  let rusts = unique([pinned(file.read(path.join(workflows, name))) for name in ["ci.yml", "release.yml"]])
+  if len(rusts) != 1 { script.fail f"the workflows name more than one compiler: {join(rusts, ", ")}" }
 }
 
 # Formats all Rust crates and repository cotl scripts.
@@ -73,13 +77,20 @@ action names(keep: bool = false) {
   _cotl ["run", "tools/names.cotl", if keep then "keep" else "check", path.join(folder, "doc")]
 }
 
-# Compiles cotl-wasm (cotl-core + cotl-lsp) and stages it in site/static/wasm/.
+# Compiles cotl-wasm (cotl-core + cotl-lsp) and stages it in site/static/wasm/. The repository keeps the
+# file, and GitHub holds it to the one that it builds itself. So the compiler is always the one that the
+# workflows name, whatever `CARGO` and `RUST` say.
 action wasm(target = "wasm32-unknown-unknown") {
+  let rust = pinned(file.read(path.join([script.dir, ".github", "workflows", "ci.yml"])))
+  proc.read ["rustup", "which", "--toolchain", rust, "rustc"] as rustc else {
+    script.fail f"the module is built with Rust {rust}: `rustup toolchain install {rust} --profile minimal --target {target}` adds it"
+  }
+  # Cargo is told the compiler: by itself it takes the first `rustc` of PATH, which may be of another
+  # version than Cargo is.
   # The file names no folder of the one who builds it, and is the same on each machine.
   let home = env("HOME") ?? "/root"
-  proc.run cargo_prefix(env("CARGO"), env("RUST"), proc.which("rustup") != none)
-    + ["build", "--profile", "wasm", "-p", "cotl-wasm", "--target", target]
-    folder=script.dir env={RUSTFLAGS: f"--remap-path-prefix={home}=~"}
+  proc.run ["rustup", "run", rust, "cargo", "build", "--locked", "--profile", "wasm", "-p", "cotl-wasm", "--target", target]
+    folder=script.dir env={RUSTC: rustc, RUSTFLAGS: f"--remap-path-prefix={home}=~"}
   let out_dir = path.join([script.dir, "site", "static", "wasm"])
   file.mkdir out_dir
   file.copy path.join([script.dir, "target", target, "wasm", "cotl_wasm.wasm"])
@@ -108,8 +119,8 @@ action verify() {
 }
 
 # Counts what the language takes and holds it against bench/baseline.json (needs Valgrind), and against
-# the version before where `before` names the folder of its build. The keys of the hash tables are
-# fixed, as in the build of a fuzzer: drawn anew for each start, they change the counts.
+# another version where `before` names the folder of its build. The keys of the hash tables are fixed,
+# as in the build of a fuzzer: drawn anew for each start, they change the counts.
 action bench(before = "") {
   _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench", "--target-dir", "target/bench"]
     set_env={RUSTFLAGS: "--cfg fuzzing"}
@@ -140,6 +151,11 @@ action _cotl(words: list) {
   }
   proc.run [bin] + words folder=script.dir
 }
+
+# The compiler that a workflow names.
+fn pinned(workflow) = re.find(workflow, re"\n  RUST: \"([0-9.]+)\"").groups[0]
+
+example pinned("env:\n  RUST: \"1.100.1\"\n") gives "1.100.1"
 
 fn cargo_prefix(cargo_env, rust_env, has_rustup) {
   if (cargo_env ?? "") != "" { return shell.words(cargo_env) }

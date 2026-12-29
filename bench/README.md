@@ -22,18 +22,19 @@ Both are the same on an idle machine and on a busy one. That is why the check us
 
 ## The check
 
-`cotl run tasks.cotl bench` builds the binaries into `target/bench`, counts every measure and holds it against [baseline.json](baseline.json). It needs Valgrind and `getconf`. With the folder of another such build, as GitHub gives it for every pull request, it also holds each count against the version before.
+`cotl run tasks.cotl bench` builds the binaries into `target/bench`, counts every measure and holds it against [baseline.json](baseline.json). It needs Valgrind and `getconf`. With the folder of another such build, it also holds each count against that one. GitHub gives it the version that a change begins at: for a pull request the branch that it goes into, and for a push the commit that the branch was at.
 
 The file has a **floor** for each count: the least that it was in any version. Three things fail the check:
 
 - **A count more than 2% over its floor.** However many versions a loss is spread over, 2% is all there is.
-- **A count that one change raises by more than 0.5%,** where the change does not say so. Two builds of one source differ by less than half of that, and by no more than 0.05% where their checkouts have paths of one length. The change says so in `said`: `{"version": "0.1.0-alpha.95", "count": "format instructions", "why": "…"}`. The floor stays where it was.
+- **A count that one change raises by more than 0.5%,** where the change does not say so. Two builds of one source differ by less than half of that, and by no more than 0.05% where their checkouts have paths of one length. The change says so in `said`: `{"version": "0.1.0-alpha.95", "count": "format instructions", "why": "…"}`. A change of several commits is held as one, and each of its versions may say it. The floor stays where it was.
 - **The mean of the instructions, or of the heap, more than 0.5% over the floors.** That finds a loss that is small everywhere.
 
-The job prints its counts at the end. Three actions of [bench.cotl](bench.cotl) write them into the file, each from a file with such a line:
+The job prints its counts at the end. Four actions of [bench.cotl](bench.cotl) write them into the file, each from a file with such a line:
 
 - **`keep COUNTS`** takes each count that is under its floor. A change that makes something faster runs it, or a later loss of the same size goes unnoticed. It raises nothing.
 - **`raise COUNT --counts COUNTS --version VERSION --why …`** raises the floor of one count. The maintainer decides whether the reason holds, and `raised` keeps it.
+- **`measures COUNTS`** is for a measure that is new or gone. A new one gets its counts for a floor, and the floor of one that is gone is let go. The others stay.
 - **`move OLD --new NEW --why …`** is for another compiler, C library or Valgrind, or another way of counting, which change the counts too. The check fails where `by` names others than the job has. `OLD` and `NEW` are the counts of one source, with the tools that the floors were counted with and with the others. Each floor keeps its distance to what that source takes, and `moved` says from what to what.
 
 What does not belong to the source is held still:
