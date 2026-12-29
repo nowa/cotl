@@ -6,7 +6,7 @@ This folder measures what the language costs, and holds each change against a re
 
 | Group | Measures | One unit |
 |---|---|---|
-| Start | `start_empty`, `start_ten`: `cotl run` on a script without a step, and on one that starts ten programs | The process |
+| Start | `start_empty`, `start_ten`, `start_lines`: `cotl run` on a script without a step, on one that starts ten programs, and on one that goes through a file of 20,000 lines | The process |
 | Programs | `cond`, `sum_of`, `fib`, `words`, `append`, `join_of`, `fields`, `records`, `order`, `pattern`, `texts`, `json_read`, `json_write`, `shell_seen`, `times`: the `let`s of [programs.cotl](src/programs.cotl) | A turn, a call or an element |
 | Actions | `action`: a loop whose body uses an action of the host | A turn |
 | Reading | `load`, `format`, `effects`, `examples` on a file of 1,800 lines, and `host`, which builds the place of `cotl run` | A line; for `examples` an example; for `host` the place |

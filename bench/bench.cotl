@@ -51,7 +51,14 @@ example instructions("==7== \n==7== I   refs:      3,038,401\n") gives 3038401
 example heap("==7== At t-gmax: 98,317 bytes in 744 blocks\n") gives 98317
 
 # The scripts that are started as whole programs, beside the measures of `cotl-bench`.
-let scripts = ["empty", "ten"]
+let scripts = ["empty", "ten", "lines"]
+
+# What a script is given: `lines` a file with 20,000 lines of the length that those of a log have.
+fn _given(name) = if name == "lines" then ["lines.txt"] else []
+fn _log() = join([f"{pad(text(n), 6)} the unit {n % 97} of the service was asked for its state\n" for n in range(20000)], "")
+
+example _given("ten") gives []
+example len(lines(_log())) gives 20000
 
 # The versions before one, in their order.
 let early = {alpha: 0, beta: 1, rc: 2}
@@ -206,6 +213,7 @@ action _count_builds(builds: record) {
   file.temp dir=true as folder
   file.mkdir path.join(folder, "start")
   file.copy _script(name, ending="cotl") to=path.join([folder, "start", f"{name}.cotl"]) each name in scripts
+  file.write path.join(folder, "lines.txt") text=_log()
   let counted = {}
   for build in entries(builds) {
     file.mkdir path.join(folder, build.key)
@@ -235,7 +243,7 @@ action _count(folder, build, name, rounds: int, things: int) {
 }
 
 action _count_start(folder, build, name) {
-  let program = [f"{build}/cotl", "run", f"start/{name}.cotl"]
+  let program = [f"{build}/cotl", "run", f"start/{name}.cotl"] + _given(name)
   _valgrind program tool="cachegrind" folder=folder as counted
   _valgrind program tool="dhat" folder=folder as held
   return {name: f"start_{name}", instructions: instructions(counted), heap: heap(held)}
@@ -276,6 +284,7 @@ action times(builds: list, rounds: int = 5, timings: int = 15, cpu = "2") {
   proc.read [first, "data"] as data
   file.write path.join(folder, "data.json") text=data
   file.write path.join(folder, "data.lua") text=f"return {_as_lua(json.parse(data))}\n"
+  file.write path.join(folder, "lines.txt") text=_log()
   proc.read [first] as listed
   let measures = [split(line) for line in lines(trim(listed))]
   let took = {}
@@ -286,7 +295,7 @@ action times(builds: list, rounds: int = 5, timings: int = 15, cpu = "2") {
         set took = _least(took, row=of[0], column=build, ns=num(trim(said)))
       }
       for name in scripts {
-        _time_start on + [first, "start", text(timings), path.join(build, "cotl"), "run", _script(name, ending="cotl")] as ns
+        _time_start on + [first, "start", text(timings), path.join(build, "cotl"), "run", _script(name, ending="cotl")] + [path.join(folder, of) for of in _given(name)] as ns
         set took = _least(took, row=f"start_{name}", column=build, ns=ns)
       }
     }
@@ -302,7 +311,7 @@ action times(builds: list, rounds: int = 5, timings: int = 15, cpu = "2") {
     for shell in ["bash", "dash"] {
       if proc.which(shell) != none {
         for name in scripts {
-          _time_start on + [first, "start", text(timings), shell, _script(name, ending="sh")] as ns
+          _time_start on + [first, "start", text(timings), shell, _script(name, ending="sh")] + [path.join(folder, of) for of in _given(name)] as ns
           set took = _least(took, row=f"start_{name}", column=shell, ns=ns)
         }
       }
