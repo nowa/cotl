@@ -7,6 +7,11 @@
 # the program asks for no newer glibc than that. Only GitHub's own actions are used, each pinned to
 # a commit, and the toolchain is that of the other workflow.
 #
+# What a tag can have wrong is looked at first, before anything is built: that it is the one of the
+# version, that the page of the releases tells of it, and that its commit is one of `main` on which
+# the checks have passed. A run that is started again takes the draft that is there, and leaves a
+# release alone that was published.
+#
 # A run for a pull request that changes how a release is made builds the archives, and drafts
 # nothing. So does a run that is started by hand.
 
@@ -32,8 +37,32 @@ env:
   RUST: "1.100.1"
 
 jobs:
+  begin:
+    name: Hold the tag to what a release needs
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # whether the checks have passed on the commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0 # `main`, to see that it has the commit
+          persist-credentials: false
+
+      - name: Hold the tag to its version, the page of the releases, and the checks
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tools/dist.cotl begins "$GITHUB_REF_NAME" --at "$GITHUB_REPOSITORY"
+
   program:
     name: Build cotl for ${{ matrix.target }}
+    needs: begin
     strategy:
       fail-fast: false
       matrix:
@@ -96,9 +125,6 @@ jobs:
         run: |
           cotl=$PWD/target/programs/x86_64-unknown-linux-gnu/cotl
           chmod +x "$cotl"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            "$cotl" run tools/dist.cotl tag "$GITHUB_REF_NAME"
-          fi
           "$cotl" run tools/dist.cotl pack target/programs --to target/dist
           # The page of the releases names no version that changes nothing for its readers,
           # and such a one gets no tag.
@@ -131,8 +157,23 @@ jobs:
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           (cd archives && sha256sum --check --quiet SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "cotl ${GITHUB_REF_NAME#v}" \
-            --notes-file archives/notes.md archives/*.tar.gz archives/SHA256SUMS
+          # A version with a `-`, as 0.2.0-rc.1, comes before the one that it is named after.
+          early=false
+          case "$TAG" in *-*) early=true ;; esac
+          if is_draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [ "$is_draft" != true ]; then
+              echo "::error::$TAG is published, and what it holds stays as it is"
+              exit 1
+            fi
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              archives/*.tar.gz archives/SHA256SUMS
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease="$early" \
+              --title "cotl ${TAG#v}" --notes-file archives/notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --prerelease="$early" --title "cotl ${TAG#v}" \
+              --notes-file archives/notes.md archives/*.tar.gz archives/SHA256SUMS
+          fi

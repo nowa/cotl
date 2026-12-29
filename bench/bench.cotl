@@ -53,15 +53,21 @@ example heap("==7== At t-gmax: 98,317 bytes in 744 blocks\n") gives 98317
 # The scripts that are started as whole programs, beside the measures of `cotl-bench`.
 let scripts = ["empty", "ten"]
 
-# A version as one number that orders it: `0.1.0` comes after each `0.1.0-alpha.N`.
+# The versions before one, in their order.
+let early = {alpha: 0, beta: 1, rc: 2}
+
+# A version as one number that orders it: `0.1.0` comes after each `0.1.0-alpha.N` and `0.1.0-rc.N`.
 fn order(version) {
-  let parts = split(version, "-alpha.", 2)
+  let parts = split(version, "-", 2)
   let of = [int(n) for n in split(parts[0], ".")]
-  return ((of[0] * 1000 + of[1]) * 1000 + of[2]) * 1000000 + (if len(parts) == 2 then int(parts[1]) else 999999)
+  let step = if len(parts) == 1 then 999999 else early[split(parts[1], ".")[0]] * 100000 + int(split(parts[1], ".")[1])
+  return ((of[0] * 1000 + of[1]) * 1000 + of[2]) * 1000000 + step
 }
 
 example order("0.1.0-alpha.99") < order("0.1.0-alpha.100") gives true
 example order("0.1.0-alpha.105") < order("0.1.0") gives true
+example order("0.2.0-alpha.105") < order("0.2.0-rc.1") gives true
+example order("0.2.0-rc.1") < order("0.2.0") gives true
 example order("0.1.9") < order("0.2.0-alpha.1") gives true
 
 # The counts that are raised by more than `most_at_once`, and of which no version after `before` says

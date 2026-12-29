@@ -43,7 +43,8 @@ jobs:
       # The site is built from the file in the repository, where there is no Rust.
       - name: Hold the WebAssembly module of the repository to the one that this source gives
         run: |
-          if ! git diff --exit-code --stat -- site/static/wasm; then
+          git status --porcelain -- site/static/wasm
+          if [ -n "$(git status --porcelain -- site/static/wasm)" ]; then
             echo "::error::site/static/wasm is not what this source gives: run \`cotl run tasks.cotl wasm\` and commit it"
             exit 1
           fi
@@ -64,6 +65,26 @@ jobs:
         run: |
           rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tasks.cotl test_builds
+
+  others:
+    name: Check the builds for other systems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain and the targets
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy
+          rustup target add --toolchain "$RUST" \
+            aarch64-apple-darwin x86_64-unknown-freebsd x86_64-unknown-linux-musl
+
+      - name: Lint what macOS and FreeBSD have, and test on Linux without glibc
+        run: |
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tasks.cotl others
 
   macos:
     name: Test on macOS
@@ -103,7 +124,7 @@ jobs:
 
       # A change is held as a whole, however many commits it has. A pull request is checked out as
       # it would be merged, so what it begins at is the first parent: the branch that it goes into.
-      # A push begins at the commit that the branch was at. The folder has a name as long as that of
+      # A push begins at the commit that the branch was at, where GitHub still has that. The folder has a name as long as that of
       # this one, since a path may end up in a program.
       - name: Build the version that the change begins at
         env:
@@ -111,8 +132,11 @@ jobs:
         run: |
           at=HEAD^
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            git fetch --depth=1 origin "$BEFORE"
-            at=$BEFORE
+            if git fetch --depth=1 origin "$BEFORE"; then
+              at=$BEFORE
+            else
+              echo "::warning::GitHub does not give the commit that the branch was at: the last commit alone is held against the one before it"
+            fi
           fi
           git worktree add --detach ../prev "$at"
           cd ../prev

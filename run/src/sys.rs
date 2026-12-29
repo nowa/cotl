@@ -666,6 +666,10 @@ impl Drop for Signals {
 /// The seconds that the clocks of the system's zone are ahead of UTC at a moment,
 /// which is given in seconds from the start of 1970 in UTC. Nothing where the system
 /// cannot say.
+#[cfg_attr(
+    target_env = "musl",
+    expect(deprecated, reason = "the crate `libc` is to have another width of it")
+)]
 pub(crate) fn ahead_at(moment: i64) -> i32 {
     // What the system counts a time in is narrower on some systems.
     let Some(moment) = libc::time_t::try_from(moment).ok() else {
@@ -1334,6 +1338,13 @@ impl PartialEq for Process {
 
 /// What the system says when it is asked for the process with a number.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "android", target_vendor = "apple")),
+    expect(
+        dead_code,
+        reason = "any other system is not asked for its processes, and so says nothing"
+    )
+)]
 pub(crate) enum Said {
     /// One has the number and runs.
     Runs(Process),
@@ -1858,6 +1869,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_env = "musl",
+        expect(deprecated, reason = "the crate `libc` is to have another width of it")
+    )]
     fn the_next_time_of_day_is_after_the_moment_and_shows_that_time() {
         // Moments of several years, at several times of the day. Half past eight is
         // passed over by no clock: the times of summer begin in the night.
