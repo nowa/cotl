@@ -32,6 +32,13 @@ action test_builds() {
   _cargo ["test", "--locked", "-p", "cotl-compat"]
 }
 
+# Holds what is built for other systems than this one: lints what only macOS has of the workspace, lints the tool for FreeBSD, and runs its tests on Linux without glibc. Needs the three targets, as `rustup target add` gives them.
+action others() {
+  _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl", "--all-targets", "--", "-D", "warnings"]
+  _cargo ["clippy", "--locked", "--target", "x86_64-unknown-freebsd", "-p", "cotl-run", "-p", "cotl", "--", "-D", "warnings"]
+  _cargo ["test", "--locked", "--target", "x86_64-unknown-linux-musl", "-p", "cotl-run", "-p", "cotl"]
+}
+
 # Checks Rust formatting, Clippy, shell/JS syntax, cotl scripts, and editor queries.
 action lint() {
   _cargo ["fmt", "--all", "--", "--check"]

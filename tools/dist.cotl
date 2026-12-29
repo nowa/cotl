@@ -2,11 +2,15 @@
 # The archives of a release: one for each system and processor, with the program `cotl`, its two
 # licenses, and the licenses of the work of others that is in it.
 #
+#   cotl run tools/dist.cotl begins TAG --at OWNER/REPOSITORY
 #   cotl run tools/dist.cotl check PROGRAM --target TARGET
 #   cotl run tools/dist.cotl pack PROGRAMS --to FOLDER
 #   cotl run tools/dist.cotl notes
 #   cotl run tools/dist.cotl links
-#   cotl run tools/dist.cotl tag NAME
+#
+# `begins` runs before anything is built. It fails where the tag is not the one of the version of the
+# workspace, where the page of the releases does not tell of the version, and where the commit is
+# not one of `main` on which the checks of GitHub have passed.
 #
 # `check` runs on a machine of TARGET. It fails where the program does not say the version of the
 # workspace, does not check a file or run one, or asks the machine for more than every machine of
@@ -17,8 +21,8 @@
 # and the file SHA256SUMS into FOLDER. An archive is the same for the same programs: its files are
 # in one order, belong to nobody and have the time of the commit.
 #
-# `notes` prints what the page of the releases says of the version, and `tag` fails where a tag is
-# not the one of the version. `links` fails where the page has a link that the notes could not have.
+# `notes` prints what the page of the releases says of the version. `links` fails where the page has
+# a link that the notes could not have.
 # .github/workflows/release.yml runs all but `links`, which `cotl run tasks.cotl verify` runs.
 
 # The targets of a release, as Rust names them.
@@ -107,6 +111,15 @@ fn inside(text) = [m.groups[0] for m in re.all(text, re"\]\(([^)]*)\)") where no
 
 example inside("[a](https://x) [b](#c) [d](../x/y/z.md)") gives ["#c", "../x/y/z.md"]
 example inside(of_site("[a](../rfcs/0017-a-language.md)")) gives []
+
+# Whether the checks have passed on a commit once it was on `main`, from the runs that `gh` lists of
+# it. One that was started again counts as it ended last.
+fn passed(runs) = any run in runs where run.event == "push" and run.headBranch == "main" and run.conclusion == "success"
+
+example passed([{event: "push", headBranch: "main", conclusion: "success"}]) gives true
+example passed([{event: "pull_request", headBranch: "main", conclusion: "success"}, {event: "push", headBranch: "main", conclusion: "failure"}]) gives false
+example passed([{event: "push", headBranch: "main", conclusion: ""}]) gives false
+example passed([]) gives false
 
 fn root() = path.parent(script.dir)
 
@@ -202,8 +215,18 @@ action _all_outside(said) {
   if left != [] { script.fail f"the notes of a release cannot have the link {join(left, ", ")}: name a page as `../FOLDER/PAGE.md`" }
 }
 
-# Fails where a tag is not the one of the version of the workspace.
-action tag(name: text) {
-  let own = version(file.read(path.join([root(), "Cargo.toml"])))
-  if name != f"v{own}" { script.fail f"the tag of the version {own} is v{own}, and not {name}" }
+# Fails where no release begins at this commit under this tag.
+action begins(tag: text, at: text) {
+  let repo = root()
+  let own = version(file.read(path.join([repo, "Cargo.toml"])))
+  if tag != f"v{own}" { script.fail f"the tag of the version {own} is v{own}, and not {tag}" }
+  if part(file.read(path.join([repo, "docs", "en", "releases", "_index.md"])), own) == "" {
+    script.fail f"the page of the releases has no part `{own}`"
+  }
+  proc.run ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"] ok=[0, 1] folder=repo as of_main
+  if of_main.exit_status == 1 { script.fail f"{tag} is at a commit that `main` does not have" }
+  proc.read ["git", "rev-parse", "HEAD"] folder=repo as commit
+  proc.read ["gh", "run", "list", "--repo", at, "--workflow", "ci.yml", "--commit", commit, "--json", "event,headBranch,conclusion"] as runs
+  if not passed(json.parse(runs)) { script.fail f"the checks have not passed on `main` at {slice(commit, 0, 7)}: a release begins once they have" }
+  out.print f"ok: a release of cotl {own} may begin at {slice(commit, 0, 7)}"
 }
