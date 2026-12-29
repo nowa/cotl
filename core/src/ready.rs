@@ -174,7 +174,7 @@ fn fact_code(of: &Fact) -> String {
 }
 
 fn action_code(of: &Action) -> String {
-    format!(
+    let action = format!(
         "{HERE}::action({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
         words_code(&of.description),
@@ -183,7 +183,12 @@ fn action_code(of: &Action) -> String {
         schema_code(&of.gives),
         effects_code(&of.effect),
         of.of_run,
-    )
+    );
+    if of.waits {
+        action
+    } else {
+        format!("{HERE}::at_once({action})")
+    }
 }
 
 fn answer_code(of: &Answer) -> String {
@@ -327,6 +332,17 @@ pub fn action(
         gives,
         effect,
         of_run,
+        waits: true,
+    }
+}
+
+/// An action for which no run waits.
+#[doc(hidden)]
+#[inline(always)]
+pub fn at_once(action: Action) -> Action {
+    Action {
+        waits: false,
+        ..action
     }
 }
 

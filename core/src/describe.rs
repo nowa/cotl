@@ -114,6 +114,10 @@ impl Host {
                         ("pack".to_owned(), Json::Text(pack.name.clone())),
                     ];
                     line.extend(fields.iter().cloned());
+                    // A use waits for the program or the source, whatever the pack says.
+                    if self.place().asks_for(&pack.name) {
+                        line.retain(|(name, _)| name != "waits");
+                    }
                     // The host starts a program for the action: what that adds to the
                     // entry is no word of the pack's.
                     if matches!(of, Of::Action) && self.place().has_program(&pack.name) {
@@ -599,6 +603,9 @@ fn action_told(action: &Action) -> Vec<String> {
     }
     if action.of_run {
         lines.push(OF_RUN.to_owned());
+    }
+    if !action.waits {
+        lines.push("    waits: no, it is done at once".to_owned());
     }
     members(
         &action.params,

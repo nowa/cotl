@@ -551,6 +551,8 @@ pub(crate) struct Rule {
     /// The answers that every one of its events takes: what a run of it may give.
     pub(crate) answers: Vec<Answer>,
     pub(crate) mode: Mode,
+    /// Where its head stands, up to the last of its events, when the head names no `mode`.
+    pub(crate) without_mode: Option<Span>,
     /// Whether it has `held`, and whether it has `every`: both are steps of what
     /// follows, and a host that shows a rule says them.
     pub(crate) held: bool,
@@ -692,7 +694,7 @@ impl Form {
     /// inside it, and the actions of files that its calls use.
     fn calls_of(&self, block: BlockAt) -> (bool, Vec<(u32, u32)>) {
         let (mut side_by_side, mut uses) = (false, Vec::new());
-        self.each_step(block, |step| {
+        self.each_step(block, |step, _| {
             if let Step::Call(call) = step {
                 side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
                 if let Callee::OfFile { form, action, .. } = &call.action {
@@ -705,11 +707,12 @@ impl Form {
 
     /// Goes through the steps of a block and of the blocks inside it, in no order that
     /// means anything: in a loop, since they may stand as deep as a file writes them.
-    fn each_step<'f>(&'f self, block: BlockAt, mut each: impl FnMut(&'f Step)) {
+    pub(crate) fn each_step<'f>(&'f self, block: BlockAt, mut each: impl FnMut(&'f Step, Span)) {
         let mut open = vec![block];
         while let Some(at) = open.pop() {
-            for step in &self.blocks[at as usize].steps {
-                each(step);
+            let block = &self.blocks[at as usize];
+            for (step, span) in block.steps.iter().zip(&block.spans) {
+                each(step, *span);
                 match step {
                     Step::Call(call) => {
                         if let Some(Else::Steps { block, .. }) = call.otherwise {
@@ -747,7 +750,7 @@ impl Form {
 
     /// The value nodes that the steps of a block compute, and those of the blocks inside.
     pub(crate) fn values_in(&self, block: BlockAt, into: &mut Vec<At>) {
-        self.each_step(block, |step| crate::flow::values_of(step, into));
+        self.each_step(block, |step, _| crate::flow::values_of(step, into));
     }
 
     /// Where a step of a block stands in the text of the file.

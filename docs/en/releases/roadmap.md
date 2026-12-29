@@ -16,7 +16,6 @@ First, what a host needs that judges or runs programs which others wrote:
 
 Then, what a script needs:
 
-- **An example says what a rule keeps** ([#82](https://github.com/nowa/cotl/issues/82)).
 - **A line or a time.** `script.lines` may end its wait after a time without a line, as `proc.lines` does.
 - **Questions to the person.** `ask.confirm` and `ask.text` for a script of `cotl run`.
 - **`cotl run --stay`.** A script stays and acts when a file changes or a time comes.
@@ -27,6 +26,7 @@ Then, what a script needs:
 
 - **`bytes`, a kind of value,** with data read by the fields that a layout declares. A new kind of value changes what a host has to handle, so it begins a new version.
 - **A bound that is known before a run.** At levels 1 and 2, where every run ends, `cotl check` says how many units and calls a rule may take at most, as far as the file tells it.
+- **A rule that answers and names no `mode`** has `parallel`, so that no event stays without an answer. From 0.1.1 on `cotl check` tells of the rules that this changes, with `no_mode`.
 
 ## Later
 

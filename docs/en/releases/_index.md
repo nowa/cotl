@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.18
+
+29 December 2026.
+
+### New in the tool
+
+- **`cotl check` warns of a rule that answers, may wait and names no `mode`,** `no_mode` ([Rules](../reference/rules.md)). While such a rule waits, another event has no answer of it: of two edits at once, a rule that asks `git` for the branch denied one and let the other through. `mode parallel 64` in the head gives each event a run of its own, and `mode single` says that events are meant to be passed over. From 0.2.0 on `parallel` is to be the default of such a rule.
+
+### New in the hosts
+
+- **A pack may say of an action that no run waits for it,** `"waits": false` ([Packs](../reference/packs.md)), as of `out.print`. The new warning leaves such an action out, so a rule may write a line before it answers and needs no `mode` for that. For an action that a program or a source does, the field says nothing.
+
 ## 0.1.1-alpha.17
 
 29 December 2026.

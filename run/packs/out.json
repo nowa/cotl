@@ -15,7 +15,8 @@
         "required": ["text"]
       },
       "gives": {"type": "null"},
-      "effect": ["prints"]
+      "effect": ["prints"],
+      "waits": false
     },
     {
       "name": "out.error",
@@ -30,7 +31,8 @@
         "required": ["text"]
       },
       "gives": {"type": "null"},
-      "effect": ["prints"]
+      "effect": ["prints"],
+      "waits": false
     }
   ]
 }

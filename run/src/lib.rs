@@ -309,6 +309,7 @@ mod tests {
                             | "keeps"
                             | "limits"
                             | "gives"
+                            | "waits"
                     )
                 {
                     assert!(line.contains(". "), "no description: {line}");
