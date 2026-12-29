@@ -5,6 +5,7 @@
 #   cotl run tools/dist.cotl check PROGRAM --target TARGET
 #   cotl run tools/dist.cotl pack PROGRAMS --to FOLDER
 #   cotl run tools/dist.cotl notes
+#   cotl run tools/dist.cotl links
 #   cotl run tools/dist.cotl tag NAME
 #
 # `check` runs on a machine of TARGET. It fails where the program does not say the version of the
@@ -17,7 +18,8 @@
 # in one order, belong to nobody and have the time of the commit.
 #
 # `notes` prints what the page of the releases says of the version, and `tag` fails where a tag is
-# not the one of the version. .github/workflows/release.yml runs all four.
+# not the one of the version. `links` fails where the page has a link that the notes could not have.
+# .github/workflows/release.yml runs all but `links`, which `cotl run tasks.cotl verify` runs.
 
 # The targets of a release, as Rust names them.
 let TARGETS = [
@@ -89,15 +91,22 @@ example part("# Releases\n\n## 0.2.0\n\nTwo.\n\n### New\n\n- A\n\n## 0.1.0\n\nOn
 example part("# Releases\n\n## 0.1.0\n\nOne.\n", "0.1.0") gives "One."
 example part("# Releases\n\n## 0.1.0-alpha.1\n\nOne.\n", "0.1.0") gives ""
 
-# The links of a page to others of the site, from the page of the releases, as addresses of the
+# The links of the page of the releases to itself and to other pages of the site, as addresses of the
 # site: the notes of a release are read outside of it.
 fn of_site(text) = re.replace(
-  re.replace(text, re"\]\(\.\./([a-z-]+)/([a-z-]+)\.md(#[^)]*)?\)", m => f"](https://cotl.dev/{m.groups[0]}/{m.groups[1]}/{m.groups[2] ?? ""})"),
-  re"\]\(([a-z-]+)\.md(#[^)]*)?\)",
-  m => f"](https://cotl.dev/releases/{m.groups[0]}/{m.groups[1] ?? ""})"
+  re.replace(text, re"\]\(#", "](https://cotl.dev/releases/#"),
+  re"\]\((\.\./([a-z0-9-]+)/)?([a-z0-9-]+|_index)\.md(#[^)]*)?\)",
+  m => f"](https://cotl.dev/{m.groups[1] ?? "releases"}/{if m.groups[2] == "_index" then "" else f"{m.groups[2]}/"}{m.groups[3] ?? ""})"
 )
 
 example of_site("[a](../reference/files.md#examples) [b](compatibility.md) [c](https://x/y.md)") gives "[a](https://cotl.dev/reference/files/#examples) [b](https://cotl.dev/releases/compatibility/) [c](https://x/y.md)"
+example of_site("[a](../rfcs/0017-a-language.md#limits) [b](../learn/_index.md) [c](#010-alpha81)") gives "[a](https://cotl.dev/rfcs/0017-a-language/#limits) [b](https://cotl.dev/learn/) [c](https://cotl.dev/releases/#010-alpha81)"
+
+# The links of a text that lead nowhere outside of the site.
+fn inside(text) = [m.groups[0] for m in re.all(text, re"\]\(([^)]*)\)") where not m.groups[0] starts "https://"]
+
+example inside("[a](https://x) [b](#c) [d](../x/y/z.md)") gives ["#c", "../x/y/z.md"]
+example inside(of_site("[a](../rfcs/0017-a-language.md)")) gives []
 
 fn root() = path.parent(script.dir)
 
@@ -179,7 +188,18 @@ action notes() {
   let own = version(file.read(path.join([root(), "Cargo.toml"])))
   let said = part(file.read(path.join([root(), "docs", "en", "releases", "_index.md"])), own)
   if said == "" { script.fail f"the page of the releases has no part `{own}`" }
+  _all_outside said
   out.print of_site(said)
+}
+
+# Fails where the page of the releases has a link that `notes` cannot write as an address.
+action links() {
+  _all_outside file.read(path.join([root(), "docs", "en", "releases", "_index.md"]))
+}
+
+action _all_outside(said) {
+  let left = inside(of_site(said))
+  if left != [] { script.fail f"the notes of a release cannot have the link {join(left, ", ")}: name a page as `../FOLDER/PAGE.md`" }
 }
 
 # Fails where a tag is not the one of the version of the workspace.

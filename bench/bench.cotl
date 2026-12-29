@@ -26,15 +26,22 @@ fn change(was, now) = f"{text(num(round((now / was - 1) * 10000)) / 100, digits=
 example change(1000, 1021) gives "2.10%"
 example change(1000, 995) gives "-0.50%"
 
+# What a limit is, for what is told of it.
+fn percent(of) = f"{text(num(round(of * 10000)) / 100)}%"
+
+example percent(0.02) gives "2.0%"
+example percent(0.005) gives "0.5%"
+
 # By how much the counts of a kind are over their floors in the mean, by the logarithms of what each is
-# to its floor: twice as much of one and half of another are 0.
+# to its floor: twice as much of one and half of another are 0. Of no counts it is 0 as well.
 fn mean_over(changes, kind) {
   let of_kind = [math.log(c.now / c.was) for c in changes where c.name ends f" {kind}"]
-  return sum(of_kind) / len(of_kind)
+  return if of_kind == [] then 0.0 else sum(of_kind) / len(of_kind)
 }
 
 example mean_over([{name: "a heap", was: 100, now: 110}, {name: "b heap", was: 100, now: 100}, {name: "b instructions", was: 1, now: 9}], "heap") < 0.05 gives true
 example mean_over([{name: "a heap", was: 100, now: 200}, {name: "b heap", was: 100, now: 50}], "heap") gives 0.0
+example mean_over([{name: "a heap", was: 100, now: 200}], "instructions") gives 0.0
 
 # The instructions of a program, and the most bytes that its heap held, as Valgrind says them.
 fn instructions(said) = int(replace(re.find(said, re"I +refs: +([0-9,]+)").groups[0], ",", ""))
@@ -46,18 +53,30 @@ example heap("==7== At t-gmax: 98,317 bytes in 744 blocks\n") gives 98317
 # The scripts that are started as whole programs, beside the measures of `cotl-bench`.
 let scripts = ["empty", "ten"]
 
-# The counts that a change raises by more than `most_at_once`, and of which it does not say so.
-fn unsaid(changes, said, version) = [
+# A version as one number that orders it: `0.1.0` comes after each `0.1.0-alpha.N`.
+fn order(version) {
+  let parts = split(version, "-alpha.", 2)
+  let of = [int(n) for n in split(parts[0], ".")]
+  return ((of[0] * 1000 + of[1]) * 1000 + of[2]) * 1000000 + (if len(parts) == 2 then int(parts[1]) else 999999)
+}
+
+example order("0.1.0-alpha.99") < order("0.1.0-alpha.100") gives true
+example order("0.1.0-alpha.105") < order("0.1.0") gives true
+example order("0.1.9") < order("0.2.0-alpha.1") gives true
+
+# The counts that are raised by more than `most_at_once`, and of which no version after `before` says
+# why: a change may be of several commits, each with a version of its own.
+fn unsaid(changes, said, before) = [
   c for c in changes where is_over(c.was, c.now, most_at_once)
-    and not any s in said where s.version == version and s.count == c.name
+    and not any s in said where s.count == c.name and order(s.version) > order(before)
 ]
 
-example unsaid([{name: "a heap", was: 100, now: 101}], [], "1") gives [{name: "a heap", was: 100, now: 101}]
-example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "1", count: "a heap", why: "it holds more"}], "1") gives []
-example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "0", count: "a heap", why: "it held more"}], "1") gives [{name: "a heap", was: 100, now: 101}]
+example unsaid([{name: "a heap", was: 100, now: 101}], [], "0.1.0") gives [{name: "a heap", was: 100, now: 101}]
+example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "0.1.1", count: "a heap", why: "it holds more"}], "0.1.0") gives []
+example unsaid([{name: "a heap", was: 100, now: 101}], [{version: "0.1.0", count: "a heap", why: "it held more"}], "0.1.0") gives [{name: "a heap", was: 100, now: 101}]
 
 # Counts each measure and holds it against its floor, and against the build `before` where one is
-# given: a folder with the `cotl` and the `cotl-bench` of the version before this one.
+# given: a folder with the `cotl` and the `cotl-bench` of the version that a change begins at.
 action check(bin = "target/bench/release", before = "") {
   let kept = json.parse(file.read(baseline))
   _made_by bin as by
@@ -67,13 +86,16 @@ action check(bin = "target/bench/release", before = "") {
   let raised = if before == "" then [] else _changes(counted.old, counts)
   _show over raised=raised
   let is_other = by != kept.by or sort(keys(kept.floors)) != sort(keys(counts))
-  proc.read [path.join(bin, "cotl"), "--version"] as version
-  let said = unsaid(raised, kept.said, split(version)[1])
-  let wrong = [f"{c.name} is {change(c.was, c.now)} over its floor, and may be 2%" for c in over where is_over(c.was, c.now, most_over_floor)]
-    + [f"{c.name} takes {change(c.was, c.now)} more than the version before, and `said` in baseline.json does not say why" for c in said]
-    + [f"the {kind} are {change(1, 1 + mean_over(over, kind))} over their floors in the mean, and may be 0.5%" for kind in ["instructions", "heap"] where mean_over(over, kind) > most_on_average]
+  let begins = ""
+  if before != "" {
+    proc.read [path.join(before, "cotl"), "--version"] as printed
+    set begins = split(printed)[1]
+  }
+  let wrong = [f"{c.name} is {change(c.was, c.now)} over its floor, and may be {percent(most_over_floor)}" for c in over where is_over(c.was, c.now, most_over_floor)]
+    + [f"{c.name} takes {change(c.was, c.now)} more than {begins} did, and `said` in baseline.json does not say why" for c in unsaid(raised, kept.said, begins)]
+    + [f"the {kind} are {change(1, 1 + mean_over(over, kind))} over their floors in the mean, and may be {percent(most_on_average)}" for kind in ["instructions", "heap"] where mean_over(over, kind) > most_on_average]
   if is_other {
-    out.error f"The floors are of {kept.by}, and this is {by}, or the measures are others: see `moved` in README.md."
+    out.error f"The floors are of {kept.by}, and this is {by}, or the measures are others: see `move` and `measures` in README.md."
   }
   out.print "\nThe counts of this run, for `keep` and `move`:\n"
   out.print json.text({by: by, counts: counts})
@@ -82,7 +104,7 @@ action check(bin = "target/bench/release", before = "") {
     out.error line each line in wrong
     script.fail "the counts are not within their limits"
   }
-  out.print "\nok: no count is too far over its floor or over the version before"
+  out.print f"\nok: no count is too far over its floor{if begins == "" then "" else f" or over {begins}"}"
 }
 
 # Takes the counts of a run, as `check` prints them, for a floor wherever they are less. It raises none.
@@ -95,6 +117,19 @@ action keep(counts) {
     for name in keys(kept.floors)
   }
   _write merge(kept, {floors: floors})
+}
+
+# Gives each measure that has no floor the counts of a run for one, and lets go the floors of those
+# that the run does not have. The floors of all others stay as they are.
+action measures(counts) {
+  let kept = json.parse(file.read(baseline))
+  let now = json.parse(file.read(counts))
+  if now.by != kept.by { script.fail f"the counts are of {now.by}, and the floors of {kept.by}: use `move` first" }
+  let floors = {(name): kept.floors[name] ?? now.counts[name] for name in keys(now.counts)}
+  let new = [name for name in keys(floors) where name not in keys(kept.floors)]
+  let gone = [name for name in keys(kept.floors) where name not in keys(floors)]
+  _write merge(kept, {floors: floors})
+  out.print f"new: {join(new, ", ")}\ngone: {join(gone, ", ")}"
 }
 
 # Moves the floors to other tools: `old` and `new` are the counts of one source, with the tools of the
@@ -142,7 +177,7 @@ fn _both(name, was, now) = [
 ]
 
 # A line for each count: its floor or what it was, what it is, and by how much it is over it; and by
-# how much it is over the version before, where that was counted.
+# how much it is over the build before, where that was counted.
 action _show(over: list, raised: list = []) {
   for c in over {
     let before = [change(r.was, r.now) for r in raised where r.name == c.name][0] ?? ""

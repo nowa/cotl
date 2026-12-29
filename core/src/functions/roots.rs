@@ -325,10 +325,10 @@ mod tests {
         sizes.into_iter().flat_map(with).collect()
     }
 
-    /// Held against another program, which worked them out to 130 digits in tens: numbers
-    /// and bases of every size, those next to 1, those with a result that is a `num` as it
-    /// is, and, as the 17th, the `num` whose natural logarithm is known to lie nearest to
-    /// the middle between two.
+    /// Held against another program, which worked them out to 130 digits in tens
+    /// (`tests/logs.py`): numbers and bases of every size, those next to 1, those with a
+    /// result that is a `num` as it is, and, as the 17th, the `num` whose natural logarithm
+    /// is known to lie nearest to the middle between two.
     #[test]
     fn a_logarithm_is_the_num_that_is_nearest() {
         use crate::json::Json;
