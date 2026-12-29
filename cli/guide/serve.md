@@ -81,8 +81,9 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   none. A service that reads a stream in a rule asks for level 3,
   with `--place FILE`.
 - The steps use the facts and the actions of `cotl run`, with the same failures, but for
-  four: `script.input`, `script.lines` and `script.terminal` are not here, as a rule has no
-  standard input and no terminal, nor is `script.fail`, as a rule fails with `fail`.
+  six: `script.input`, `script.lines`, `script.terminal`, `ask.confirm` and `ask.text` are
+  not here, as a rule has no standard input and no terminal, nor is `script.fail`, as a rule
+  fails with `fail`.
   `script.path` and `script.dir` are of the file in which the rule stands.
 - What an event carries comes from outside. Where it becomes an element of a command, write
   `"--"` before it, as the first example does, so that a text which begins with `-` is no

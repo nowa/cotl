@@ -19,6 +19,7 @@
     {"name": "proc.lines", "stream": true, "params": {"type": "object", "properties": {"program": {}}, "required": ["program"]}}
   ],
   "actions": [
+    {"name": "ask.confirm", "params": {"type": "object", "additionalProperties": true, "properties": {"title": {}}}, "main": "title"},
     {"name": "ask.pick", "params": {"type": "object", "additionalProperties": true}},
     {"name": "ask.text", "params": {"type": "object", "additionalProperties": true}},
     {"name": "command.run", "params": {"type": "object", "additionalProperties": true}},

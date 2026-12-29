@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::host::Host;
 use crate::host::names::{Entries, Entry, by_length};
+use crate::listed::Listed;
 
 #[doc(hidden)]
 pub use crate::json::Json;
@@ -441,6 +442,17 @@ fn texts_code(items: &[String]) -> String {
     list_code(items, |item| text_code(item))
 }
 
+/// The names that a place lists, in one text.
+fn listed_code(names: &Listed) -> String {
+    let names: Vec<&str> = names.iter().collect();
+    let is_a_name = |name: &&str| !name.is_empty() && !name.contains(char::is_whitespace);
+    assert!(
+        names.iter().all(is_a_name),
+        "no name has a space: {names:?}"
+    );
+    format!("{:?}", names.join(" "))
+}
+
 fn json_code(value: &Json) -> String {
     match value {
         Json::Null => format!("{HERE}::Json::Null"),
@@ -577,8 +589,8 @@ fn place_code(of: &Place) -> String {
          {}u64, {}u32, {}u64), {})",
         text_code(&of.name),
         of.level,
-        texts_code(&of.packs),
-        option_code(of.only.as_ref(), |only| texts_code(only)),
+        listed_code(&of.packs),
+        option_code(of.only.as_ref(), listed_code),
         of.keeps,
         option_code(of.units.as_ref(), |units| format!("{units}u64")),
         option_code(of.calls.as_ref(), |calls| format!("{calls}u64")),
@@ -778,8 +790,8 @@ pub fn limits(text: u64, file: u64, list: u64, depth: u32, kept: u64) -> Limits 
 pub fn place(
     name: String,
     level: u8,
-    packs: Vec<String>,
-    only: Option<Vec<String>>,
+    packs: &'static str,
+    only: Option<&'static str>,
     keeps: bool,
     units: Option<u64>,
     calls: Option<u64>,
@@ -790,8 +802,8 @@ pub fn place(
     Place {
         name,
         level,
-        packs,
-        only,
+        packs: Listed::built(packs),
+        only: only.map(Listed::built),
         keeps,
         units,
         calls,
@@ -799,6 +811,7 @@ pub fn place(
         limits,
         sources,
         taken_for_source: None,
+        gave_way: Vec::new(),
         programs: Vec::new(),
     }
 }

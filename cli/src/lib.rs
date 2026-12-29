@@ -2490,7 +2490,7 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
 }
 
 /// The packs of the tool, each as the text that it is read from.
-const PACKS: [(&str, &str); 7] = [
+const PACKS: [(&str, &str); 8] = [
     ("clock", cotl_std::CLOCK),
     ("env", cotl_std::ENV),
     ("file", cotl_std::FILE),
@@ -2498,6 +2498,7 @@ const PACKS: [(&str, &str); 7] = [
     ("proc", cotl_run::PROC),
     ("out", cotl_run::OUT),
     ("script", cotl_run::SCRIPT),
+    ("ask", cotl_run::ASK),
 ];
 
 fn names_of_packs() -> String {

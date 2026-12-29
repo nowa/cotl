@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 
 mod apart;
+mod asks;
 mod files;
 mod kin;
 mod lines;
@@ -60,12 +61,53 @@ pub const PROC: &str = include_str!("../packs/proc.json");
 pub const OUT: &str = include_str!("../packs/out.json");
 /// The pack `script`, as JSON.
 pub const SCRIPT: &str = include_str!("../packs/script.json");
+/// The pack `ask`, as JSON: questions to the person at the terminal.
+pub const ASK: &str = include_str!("../packs/ask.json");
 
-/// The packs of this host: the standard ones, and its own four. No start reads their JSON:
+/// The packs of this host: the standard ones, and its own five. No start reads their JSON:
 /// the build script of this crate did, and wrote down the Rust that makes what it found
 /// (`build.rs`).
 pub fn packs() -> Vec<Pack> {
     packs_ready()
+}
+
+/// The packs of this host that came after 0.1.0.
+const LATER: [&str; 1] = ["ask"];
+
+/// The packs of this host for a place that has given ones beside them, and the place.
+///
+/// A name that this host gained after 0.1.0 was anybody's before, and what was read then is
+/// read still: a later pack is left out where a given one has its name or one of its names.
+/// In a place that a person wrote, `is_ours` is false, and the name of the pack alone counts:
+/// the place lists the packs that the person means.
+pub(crate) fn packs_beside(place: Place, given: &[Pack], is_ours: bool) -> (Place, Vec<Pack>) {
+    let (mut place, mut packs) = (place, packs());
+    if given.is_empty() {
+        return (place, packs);
+    }
+    for later in LATER {
+        let Some(at) = packs.iter().position(|pack| pack.name() == later) else {
+            continue;
+        };
+        let why = given.iter().find_map(|given| {
+            let name = given.name();
+            if name == later {
+                return Some(format!("the pack `{later}` here is the one that was given"));
+            }
+            let shared = is_ours.then(|| cotl_core::tools::shared_name(&packs[at], given));
+            let shared = shared.flatten()?;
+            Some(format!(
+                "the pack `{later}` of this host is left out: the pack `{name}`, which was given, has `{shared}` as well"
+            ))
+        });
+        if let Some(why) = why {
+            let ours = packs.remove(at);
+            if is_ours {
+                place = cotl_core::tools::without_pack(place, &ours, &why);
+            }
+        }
+    }
+    (place, packs)
 }
 
 /// The place `run` with the packs of this host. It makes of a pack only what is asked for, so
@@ -122,11 +164,12 @@ pub fn host_at(place: &str) -> Result<Host, PlaceError> {
 /// # Errors
 ///
 /// As [`host_at`] has them. Two packs that have one name, or that have a name in
-/// common, are an error of the data as well.
+/// common, are an error of the data as well, but that a pack which this host gained after
+/// 0.1.0 gives way to a given one.
 pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceError> {
-    let with = |place: Place| {
+    let with = |place: Place, is_ours: bool| {
+        let (place, mut packs) = packs_beside(place, beside, is_ours);
         let place = beside.iter().fold(place, cotl_core::tools::with_program);
-        let mut packs = packs();
         packs.extend(beside.iter().cloned());
         let host = Host::new(place, packs)?;
         Ok::<_, PlaceError>(host.with_head_rule(words::unfit_heads))
@@ -136,10 +179,10 @@ pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceErro
         if beside.is_empty() {
             return Ok(host());
         }
-        return with(place_ready());
+        return with(place_ready(), true);
     };
-    let host = with(Place::from_json(place)?)?;
-    let more = cotl_core::tools::more_than(&host, &with(place_ready())?);
+    let host = with(Place::from_json(place)?, false)?;
+    let more = cotl_core::tools::more_than(&host, &with(place_ready(), true)?);
     if more.is_empty() {
         Ok(host)
     } else {
@@ -179,7 +222,7 @@ mod tests {
     fn what_is_held_ready_is_what_its_json_is_read_as() {
         let read = |text| Pack::from_json(text).expect("a pack of this host is read");
         let packs = [cotl_std::CLOCK, cotl_std::ENV, cotl_std::FILE];
-        let packs = packs.into_iter().chain([FILES, PROC, OUT, SCRIPT]);
+        let packs = packs.into_iter().chain([FILES, PROC, OUT, SCRIPT, ASK]);
         let packs: Vec<Pack> = packs.map(read).collect();
         assert!(packs_ready() == packs);
         let place = Place::from_json(PLACE).expect("the place of this crate is read");
@@ -201,7 +244,7 @@ mod tests {
         let lines = host.described_json();
         assert_eq!(
             lines[0],
-            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0}, "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
+            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
         );
         let names = |kind: &str| -> Vec<String> {
             lines
@@ -258,6 +301,8 @@ mod tests {
                 "out.print",
                 "out.error",
                 "script.fail",
+                "ask.confirm",
+                "ask.text",
             ]
         );
         assert!(names("event").is_empty());
@@ -276,6 +321,7 @@ mod tests {
                 "proc" => PROC,
                 "out" => OUT,
                 "script" => SCRIPT,
+                "ask" => ASK,
                 other => panic!("an unknown pack {other}"),
             };
             let entries = text.matches("\"name\": \"").count();

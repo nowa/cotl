@@ -239,6 +239,26 @@ pub fn with_source(place: Place, pack: &Pack) -> Place {
     place.with_source(pack)
 }
 
+/// The place without one of its packs, and why: a finding says it where a file uses an action
+/// of the pack.
+#[must_use]
+pub fn without_pack(place: Place, pack: &Pack, why: &str) -> Place {
+    place.without_pack(pack, why)
+}
+
+/// The first name that two packs have in common: of a fact, an action or an event.
+#[must_use]
+pub fn shared_name(one: &Pack, other: &Pack) -> Option<String> {
+    let names = |pack: &Pack| -> Vec<String> {
+        let facts = pack.facts.iter().map(|fact| fact.name.clone());
+        let actions = pack.actions.iter().map(|action| action.name.clone());
+        let events = pack.events.iter().map(|event| event.name.clone());
+        facts.chain(actions).chain(events).collect()
+    };
+    let others = names(other);
+    names(one).into_iter().find(|name| others.contains(name))
+}
+
 /// The host, which says so much more where a fact of its source is missing: why the pack was
 /// taken for that of a source, and what makes the place another. A tool that reads the files
 /// of several hosts guesses whose place it is, and says here by what.

@@ -813,6 +813,33 @@ thread_local! {
     static OUT_OF_REACH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// For the tests of this crate: a terminal with nobody at it. It is the side of the person,
+/// where what they type is written and what they see is read, and the path of the terminal.
+#[cfg(test)]
+pub(crate) fn terminal() -> (std::fs::File, String) {
+    use std::os::fd::FromRawFd;
+    let (mut person, mut program) = (-1, -1);
+    let mut name = [0; 128];
+    // SAFETY: `openpty` writes two numbers and a name, which is far shorter than its room,
+    // and takes neither a form nor a size where it is given none.
+    let made = unsafe {
+        libc::openpty(
+            &raw mut person,
+            &raw mut program,
+            name.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(made, 0, "{}", io::Error::last_os_error());
+    // The side of the program is left open, so that the terminal is there while none has it.
+    // SAFETY: the system has just opened the file, and nothing else has its number.
+    let person = unsafe { std::fs::File::from_raw_fd(person) };
+    // SAFETY: the system ended the name with a zero.
+    let name = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+    (person, name.to_string_lossy().into_owned())
+}
+
 /// For the tests of this crate, which run side by side in one process: held by a
 /// test while it starts a program, and by a test for which a thing that it lets go
 /// must be gone at once, as the lock of a folder or an end of a pipe. A process that

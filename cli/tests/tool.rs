@@ -771,7 +771,9 @@ fn describe_prints_the_entries_of_a_place() {
 /// `describe pack` prints what `--pack` reads, and nothing beside it.
 #[test]
 fn describe_prints_a_pack_as_its_file() {
-    let names = ["clock", "env", "file", "files", "proc", "out", "script"];
+    let names = [
+        "clock", "env", "file", "files", "proc", "out", "script", "ask",
+    ];
     // They are the packs that a script is given: a new one is described too.
     let packs = cotl_run::packs();
     let mut given: Vec<&str> = packs.iter().map(Pack::name).collect();

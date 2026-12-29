@@ -70,6 +70,7 @@ by side.
 | `mkdir -m 700 dir` | `file.mkdir dir mode="700"` |
 | `umask 077` | `mask="077"` on the steps whose programs make files or that write one with `to=b`, and a mode where the script makes one itself, as `file.mkdir dir mode="700"` and `file.write a text=t mode="600"`: no mask stays for the steps after it |
 | `while read -r line; do …; done < file` | `for line in file.lines(log) { }`, and `script.lines` for the standard input |
+| `read -p "Name: " name`, `read -p "Go? [y/N] "` and a test | `ask.text "Name" as name`, `ask.confirm "Go?"` |
 | `cmd \| while read -r line` | `proc.start cmd output="read" as p`, then `for line in proc.lines(p) { }` |
 | `while [ … ]`, `until` | `while n < 3 { }`; `retry` and `wait until` where the loop only tries again or waits |
 | `xargs -P 4`, or `cmd &` in a loop and `wait` | `proc.run ["cmd", f] each f in files parallel 4` |
@@ -200,14 +201,13 @@ action serve(port: int = 8000) {
 | `(?!…)`, `(?=…)`, `(?<=…)`, `(?<!…)` and `\1` in a pattern | Not in a pattern: match more widely and test, `[m.text for m in re.all(t, re"\w+") where not (m.text matches re"^tmp")]`, or take a group, `re.find(t, re"(\w+)=").groups[0]` |
 | `class`, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
+| `input("Name: ")`, `click.confirm("Go?", abort=True)` | `ask.text "Name" as name`, `ask.confirm "Go?"` |
 | `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |
 
 ## What cannot be carried over
 
 These have nothing here. Start a program for them, or leave the part where it is:
 
-- A question to the person at the terminal, as `read -p` and `input()`. A program that asks is
-  started with `proc.run`, which has the terminal.
 - A variable that is set for everything after it, as `export`, `cd` and `umask` do: each call
   says its own `env=`, `folder=` and `mask=`.
 - A program that takes the place of the script, as `exec` does. The last step may be the

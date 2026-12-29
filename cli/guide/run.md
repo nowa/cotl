@@ -203,6 +203,8 @@ action file.temp [dir=] [prefix=] [under=] [keep=]
 action out.print text [end=]
 action out.error text [end=]
 action script.fail [message] [status=]
+action ask.confirm title
+action ask.text title [initial=]
 ```
 
 ### Programs
@@ -310,6 +312,17 @@ file is read, `shell_placeholder`: a space, a quote or a `;` in the value would 
 code. Hand the value over as an argument of its own,
 `["sh", "-c", "grep \"$1\" notes", "sh", word]`.
 
+### Questions to the person
+
+`ask.confirm "Delete it?"` shows `Delete it? [y/N] ` at the terminal of the script, and goes on
+for `y` or `yes`. A no, an empty line and Ctrl+D fail with `cancelled`, which `retry` does not
+repeat. `ask.text "Name" initial="main" as name` gives the line that the person types, and the
+`initial` for an empty one. Neither reads the standard input or writes the standard output.
+Without a terminal, as in CI or in most tools in which an agent runs commands, both fail with
+`not_there`. Where such a tool gives a terminal, the question waits there. Give the script a
+parameter that leaves the question out, as `action main(yes: bool = false)` with
+`if not yes { ask.confirm "Delete it?" }`.
+
 ### Files, and what is printed
 
 - `file.write` makes a file hold a text, and no reader sees half of it. `mode` is a text as
@@ -347,7 +360,8 @@ write apart. A run has 64 uses going on at most.
 
 With `parallel`, a use of an action of the file is done on a thread of its own. Such an action
 reaches none of `script.input`, `script.lines`, `proc.start`, `proc.write`, `proc.wait`,
-`proc.stop` and `proc.lines`: hand the use what it needs as an argument, or say `concurrent`.
+`proc.stop`, `proc.lines`, `ask.confirm` and `ask.text`: hand the use what it needs as an
+argument, or say `concurrent`.
 
 ## Actions from a program
 

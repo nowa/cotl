@@ -896,6 +896,64 @@ fn a_pack_that_no_script_can_take_is_told_and_nothing_is_done() {
     );
 }
 
+/// This host gained its pack `ask` after 0.1.0. A pack of a program that has its name, or a
+/// name of it, was taken before, and is taken still.
+#[test]
+fn a_pack_that_has_the_name_of_a_later_one_stands_in_its_place() {
+    let scratch = Scratch::new("gives-way");
+    let steps = r#"say '{"kind": "hello", "protocol": 0, "pack": "NAME", "version": 1}'; hear; hear; say '{"kind": "done", "call": 1, "gives": "theirs"}'; rest"#;
+    let text = "action main() {\n  ask.confirm \"Go?\" as said\n  out.print said\n}\n";
+    for name in ["ask", "mine"] {
+        let steps = steps.replace("NAME", name);
+        let program = ["sh", "-c", &format!("{PROGRAM}{steps}"), "sh", "./heard"];
+        let theirs = pack(name, &program).replace(
+            &format!(r#"{{"name": "{name}.query""#),
+            r#"{"name": "ask.confirm""#,
+        );
+        scratch.file("theirs.json", &theirs);
+        let named = format!("place run pack \"theirs.json\"\n\n{text}");
+        scratch.file("named.cotl", &named);
+        scratch.file("plain.cotl", text);
+        for words in [
+            &["run", "named.cotl"][..],
+            &["run", "--pack", "theirs.json", "plain.cotl"],
+        ] {
+            let ran = cotl(&scratch, words);
+            assert_eq!(
+                (ran.status.code(), out(&ran).as_str(), err(&ran).as_str()),
+                (Some(0), "theirs\n", ""),
+                "{name}: {words:?}"
+            );
+        }
+        for words in [&["check", "named.cotl"][..], &["effects", "named.cotl"]] {
+            let told = cotl(&scratch, words);
+            assert_eq!(told.status.code(), Some(0), "{name}: {}", err(&told));
+        }
+        // What stands beside it in the pack of the host is not there then.
+        let of_ours = named.replace("ask.confirm", "ask.text");
+        scratch.file("ours.cotl", &of_ours);
+        let told = cotl(&scratch, &["check", "ours.cotl"]);
+        assert_eq!(told.status.code(), Some(1), "{name}: {}", out(&told));
+        let why = match name {
+            "ask" => "the pack `ask` here is the one that was given",
+            _ => {
+                "the pack `ask` of this host is left out: the pack `mine`, which was given, has `ask.confirm` as well"
+            }
+        };
+        assert!(out(&told).contains(why), "{name}: {}", out(&told));
+    }
+    // A place that a person wrote says which packs it means, and two of them with one name of
+    // an action do not go together.
+    scratch.file(
+        "place.json",
+        r#"{"place": "mine", "level": 3, "packs": ["out", "ask"]}"#,
+    );
+    let words = ["run", "--place", "place.json", "--pack", "theirs.json"];
+    let told = cotl(&scratch, &[&words[..], &["plain.cotl"]].concat());
+    assert_eq!(told.status.code(), Some(2), "{}", out(&told));
+    assert!(err(&told).contains("ask.confirm"), "{}", err(&told));
+}
+
 #[test]
 fn the_events_and_the_facts_of_a_program_are_not_there() {
     let scratch = Scratch::new("facts");

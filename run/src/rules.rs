@@ -162,8 +162,9 @@ pub fn host_of_rules(
         let place = Place::from_json(text)?;
         Ok::<_, PlaceError>(if keeps { place.keeping() } else { place })
     };
-    let with = |place: Place| {
-        let mut packs = crate::packs();
+    let with = |place: Place, is_ours: bool| {
+        let (place, mut packs) =
+            crate::packs_beside(place, source.map_or(&[], std::slice::from_ref), is_ours);
         let place = match source {
             Some(pack) => {
                 packs.push(pack.clone());
@@ -174,13 +175,13 @@ pub fn host_of_rules(
         Host::new(place, packs).map_err(PlaceError::from)
     };
     let Some(text) = place else {
-        return with(read(SERVE)?);
+        return with(read(SERVE)?, true);
     };
-    let host = with(read(text)?)?;
-    let more = cotl_core::tools::more_than(&host, &with(read(WIDEST)?)?);
+    let host = with(read(text)?, false)?;
+    let more = cotl_core::tools::more_than(&host, &with(read(WIDEST)?, true)?);
     if more.is_empty() {
         Ok(host)
-    } else if cotl_core::tools::more_than(&host, &with(read(WIDEST)?.keeping())?).is_empty() {
+    } else if cotl_core::tools::more_than(&host, &with(read(WIDEST)?.keeping(), true)?).is_empty() {
         // All that the place has more is that it keeps.
         Err(PlaceError::Keeps)
     } else {

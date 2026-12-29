@@ -1,8 +1,8 @@
 {
   "place": "run",
   "level": 3,
-  "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
-  "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"],
+  "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
+  "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*", "ask.*"],
   "keeps": false,
   "parallel": 64,
   "limits": {"text": 67108864, "list": 1000000}
