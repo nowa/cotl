@@ -108,7 +108,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
             held += 1;
         }
     }
-    assert_eq!(held, 14 + 12 + 3);
+    assert_eq!(held, 14 + 12 + 4);
 }
 
 /// The vectors of RFC 0021: each row of its table is a text of one line with its

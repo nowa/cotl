@@ -19,6 +19,8 @@
     {"name": "build", "description": "A line of a plain source.", "fields": {"type": "object"}},
     {"name": "clock.tick", "description": "A duration has passed.", "asked_for": {},
      "fields": {"type": "object", "properties": {"time": {}}}},
+    {"name": "file.changed", "description": "Files that fit a pattern changed.", "asked_for": {"type": "string"},
+     "fields": {"type": "object", "properties": {"time": {}, "paths": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "http.get", "description": "A GET request came.", "within": 10,
      "asked_for": {"type": "string"},
      "fields": {"type": "object", "properties": {

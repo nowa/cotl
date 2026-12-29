@@ -246,17 +246,31 @@ pub fn without_pack(place: Place, pack: &Pack, why: &str) -> Place {
     place.without_pack(pack, why)
 }
 
-/// The first name that two packs have in common: of a fact, an action or an event.
+/// Every name of a pack: those of its facts, its actions and its events.
+fn names_of(pack: &Pack) -> impl Iterator<Item = &str> {
+    let facts = pack.facts.iter().map(|fact| fact.name.as_str());
+    let actions = pack.actions.iter().map(|action| action.name.as_str());
+    let events = pack.events.iter().map(|event| event.name.as_str());
+    facts.chain(actions).chain(events)
+}
+
+/// Whether a pack has a fact, an action or an event of this name.
 #[must_use]
-pub fn shared_name(one: &Pack, other: &Pack) -> Option<String> {
-    let names = |pack: &Pack| -> Vec<String> {
-        let facts = pack.facts.iter().map(|fact| fact.name.clone());
-        let actions = pack.actions.iter().map(|action| action.name.clone());
-        let events = pack.events.iter().map(|event| event.name.clone());
-        facts.chain(actions).chain(events).collect()
-    };
-    let others = names(other);
-    names(one).into_iter().find(|name| others.contains(name))
+pub fn has_name(pack: &Pack, name: &str) -> bool {
+    names_of(pack).any(|one| one == name)
+}
+
+/// The first name that two packs have in common.
+#[must_use]
+pub fn shared_name<'p>(one: &'p Pack, other: &Pack) -> Option<&'p str> {
+    names_of(one).find(|name| has_name(other, name))
+}
+
+/// Takes a name out of a pack.
+pub fn without_name(pack: &mut Pack, name: &str) {
+    pack.facts.retain(|fact| fact.name != name);
+    pack.actions.retain(|action| action.name != name);
+    pack.events.retain(|event| event.name != name);
 }
 
 /// The host, which says so much more where a fact of its source is missing: why the pack was

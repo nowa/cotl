@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.6
+
+30 December 2026.
+
+### New in the hosts
+
+- **A rule can be set off by files that change** ([Files that change](../reference/serve.md#files-that-change)): `on file.changed "src/**/*.rs" { … }`, with the paths in `event.paths`. It works alike on Linux and macOS and takes no other program, and one saving of an editor is one event. A script that is to stay and act at a change is a file of rules now, run by `cotl serve FILE`; `cotl run --stay`, which was planned, is not made.
+
 ## 0.1.2-alpha.5
 
 30 December 2026.

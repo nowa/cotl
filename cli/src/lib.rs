@@ -78,10 +78,10 @@ can open it.",
         "cotl serve [--record FILE | --dry-run [--assume NAME=VALUE]…] [--trace] [--json]
            [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE …
            [-- PROGRAM [ARGUMENT …]]",
-        "serve stays and sets off the rules of the files: by the events of the clock, and by
-the lines that the program after -- writes, each an event of the name of --lines, with
-the fields of the line where it is an object of JSON and with the field line
-otherwise. With --pack, the program gives the pack of the file and speaks the
+        "serve stays and sets off the rules of the files: by the events of the clock, by files
+that change, and by the lines that the program after -- writes, each an event of the
+name of --lines, with the fields of the line where it is an object of JSON and with
+the field line otherwise. With --pack, the program gives the pack of the file and speaks the
 protocol: lines of JSON on its output and on its input, by which it says its events,
 is told what the rules answered, and is asked for the actions of its pack. It ends
 when the output of the program has ended, and at a signal, with each run ended. With

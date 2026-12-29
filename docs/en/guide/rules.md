@@ -30,10 +30,11 @@ cotl check journal.cotl
 cotl serve --state ~/.local/state/journal journal.cotl -- journalctl -f -o json
 ```
 
-## 2. Clock triggers and persisted state (`--state FOLDER`)
+## 2. Clock triggers, file changes and persisted state (`--state FOLDER`)
 
 - `on clock.tick 5m`: fires every `5m` starting one interval after launch.
 - `on clock.at "08:30"`: fires daily at `08:30` in the system time zone.
+- `on file.changed "src/**/*.rs"`: fires when files that fit the pattern are made, written, renamed or removed. `event.paths` lists them, and one save is one event. It needs no program after `--`: see [Files that change](../reference/serve.md#files-that-change).
 - With `--state FOLDER`, `keep NAME = VALUE` variables and runs suspended at `wait`, `wait until`, `held`, or `every` are persisted atomically to disk and resumed on restart.
 
 ```cotl

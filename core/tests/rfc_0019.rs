@@ -73,7 +73,7 @@ fn every_block_of_cotl_is_read_at_the_place_of_the_host() {
         read += 1;
     }
     // The number is written down, so that a block that is passed over is seen.
-    assert_eq!(read, 3);
+    assert_eq!(read, 4);
 }
 
 /// The file of the second example: the block that has `signed`.
