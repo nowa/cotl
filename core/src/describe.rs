@@ -9,6 +9,7 @@
 use crate::failure::Work;
 use crate::host::{Host, Mounted};
 use crate::json::Json;
+use crate::listed::Listed;
 use crate::names::listed;
 use crate::pack::{Action, Event, Fact, Kinds, Limits, Pack, Schema};
 use crate::value::{Record, Value};
@@ -46,7 +47,7 @@ impl Host {
         let names = &self.place().packs;
         names
             .iter()
-            .filter_map(|name| self.packs().iter().find(|pack| pack.name == *name))
+            .filter_map(|name| self.packs().iter().find(|pack| pack.name == name))
     }
 
     /// The place and what it mounts, as lines of JSON: an object of kind `place`, and
@@ -139,7 +140,7 @@ impl Host {
     fn place_as_json(&self) -> Json {
         let place = self.place();
         let text = |text: &str| Json::Text(text.to_owned());
-        let texts = |texts: &[String]| Json::List(texts.iter().map(|name| text(name)).collect());
+        let texts = |texts: &Listed| Json::List(texts.iter().map(text).collect());
         let count = |count: u64| Json::Int(i64::try_from(count).unwrap_or(i64::MAX));
         let mut fields = vec![
             ("kind".to_owned(), text("place")),
@@ -194,7 +195,7 @@ impl Host {
             .collect();
         say("packs", packs.join(", "));
         if let Some(only) = &place.only {
-            say("only", only.join(", "));
+            say("only", only.as_slice().join(", "));
         }
         let limit =
             |limit: Option<u64>| limit.map_or("no limit".to_owned(), |most| most.to_string());

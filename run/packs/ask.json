@@ -1,0 +1,36 @@
+{
+  "pack": "ask",
+  "version": 0,
+  "actions": [
+    {
+      "name": "ask.confirm",
+      "main": "title",
+      "of_run": true,
+      "description": "Asks the person at the terminal for a yes. It shows the title and [y/N]: y and yes are a yes, and n, no and an empty line are a no, which fails with cancelled, as Ctrl+D does. That failure is final. Without a terminal it fails with not_there.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "description": "The question, on one line: a line feed or another control character in it is shown as an escape."}
+        },
+        "required": ["title"]
+      },
+      "effect": ["asks"]
+    },
+    {
+      "name": "ask.text",
+      "main": "title",
+      "of_run": true,
+      "description": "Asks the person at the terminal for a line, and gives it without its line end. What is typed is shown. Ctrl+D fails with cancelled, which is final. Without a terminal it fails with not_there.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "description": "What is asked for, on one line: a line feed or another control character in it is shown as an escape."},
+          "initial": {"type": "string", "description": "What an empty line stands for. It is shown behind the title. Without it an empty line gives an empty text."}
+        },
+        "required": ["title"]
+      },
+      "gives": {"type": "string"},
+      "effect": ["asks"]
+    }
+  ]
+}

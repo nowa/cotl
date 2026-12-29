@@ -26,6 +26,7 @@ const PACK_FILES: &str = include_str!("../../run/packs/files.json");
 const PACK_PROC: &str = include_str!("../../run/packs/proc.json");
 const PACK_OUT: &str = include_str!("../../run/packs/out.json");
 const PACK_SCRIPT: &str = include_str!("../../run/packs/script.json");
+const PACK_ASK: &str = include_str!("../../run/packs/ask.json");
 const PLACE_RUN: &str = include_str!("../../run/place.json");
 
 const PACK_COTTY: &str = r#"{
@@ -99,6 +100,7 @@ static BASE_PACKS: LazyLock<Vec<Pack>> = LazyLock::new(|| {
         PACK_PROC,
         PACK_OUT,
         PACK_SCRIPT,
+        PACK_ASK,
     ]
     .into_iter()
     .map(|raw| Pack::from_json(raw).expect("valid built-in pack"))

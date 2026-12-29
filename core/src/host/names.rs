@@ -82,7 +82,7 @@ pub(crate) struct Entries {
 impl Given {
     /// The packs, of which it was looked at that they go with the place.
     pub(super) fn of(place: &Place, packs: Vec<Pack>) -> Self {
-        let of_place = packs.iter().filter(|pack| place.packs.contains(&pack.name));
+        let of_place = packs.iter().filter(|pack| place.packs.has(&pack.name));
         let heads = of_place
             .flat_map(|pack| mounted_names(place, pack))
             .filter_map(|name| name.split('.').next())
@@ -93,7 +93,7 @@ impl Given {
             let mut found: HashMap<String, Entry> = HashMap::default();
             found.reserve(named.iter().map(Vec::len).sum());
             for ((pack_at, pack), names) in packs.iter().enumerate().zip(named) {
-                let of_place = place.packs.contains(&pack.name);
+                let of_place = place.packs.has(&pack.name);
                 for (at, name) in names.into_iter().enumerate() {
                     let entry = Entry {
                         pack: pack_at,

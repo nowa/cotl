@@ -73,6 +73,8 @@ file.temp [dir=] [prefix=] [under=] [keep=]
 out.print text [end=]
 out.error text [end=]
 script.fail [message] [status=]
+ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
+ask.text title [initial=]          # a line that the person types at the terminal
 ```
 
 ## 使用自己程序提供的动作

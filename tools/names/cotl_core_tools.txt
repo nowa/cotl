@@ -36,6 +36,7 @@ cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
 cotl_core::tools: fn saying_why_a_source(mut host: Host, why: String) -> Host
 cotl_core::tools: fn sha256(bytes: &[u8]) -> String
 cotl_core::tools: fn shape_as_value(shape: &Shape) -> Value
+cotl_core::tools: fn shared_name(one: &Pack, other: &Pack) -> Option<String>
 cotl_core::tools: fn shell_code<'a>(written: &[Option<&'a str>]) -> Option<ShellCode<'a>>
 cotl_core::tools: fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32) -> Value
 cotl_core::tools: fn stopped_at(run: &Run) -> &[u64]
@@ -45,6 +46,7 @@ cotl_core::tools: fn try_action(loaded: &Loaded, line: u32, given: &Record, sour
 cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>
 cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
+cotl_core::tools: fn without_pack(place: Place, pack: &Pack, why: &str) -> Place
 cotl_core::tools: static FUNCTIONS: &[Function]
 cotl_core::tools::Fixed: found: Vec<Finding>
 cotl_core::tools::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync

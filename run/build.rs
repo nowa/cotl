@@ -17,6 +17,7 @@ fn main() {
             (&read("packs/proc.json"), "PROC"),
             (&read("packs/out.json"), "OUT"),
             (&read("packs/script.json"), "SCRIPT"),
+            (&read("packs/ask.json"), "ASK"),
         ],
         &read("place.json"),
     );

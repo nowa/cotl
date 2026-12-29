@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.5
+
+30 December 2026.
+
+### New in the tool
+
+- **A script can ask the person at the terminal** ([The pack ask](../reference/standard-packs.md#the-pack-ask)): `ask.confirm "Delete it?"` for a yes, and `ask.text "Name" initial="main" as name` for a line. It asks the terminal itself, so it works where the input or the output of the script is a pipe. Where there is no terminal, as in CI, the step fails and never counts as a yes. A pack of your own that is called `ask`, or that has one of these names, is used in its place.
+
 ## 0.1.2-alpha.4
 
 30 December 2026.

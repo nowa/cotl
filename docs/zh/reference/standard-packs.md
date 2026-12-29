@@ -129,6 +129,30 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 - `out.print` 与 `out.error` 的副作用标记为 `prints`，`script.input` 与 `script.lines` 为 `reads`，`script.fail` 无外部副作用标记。
 - 当本宿主的事实在读取时发生异常，按与 `file.read` 相同的[求值错误码](values.md)机制失败：标准输入包含非法 UTF-8 字节时，`script.input` 以 `bad_input` 失败；总体积超出单字符串上限时以 `limit` 失败。`script.lines` 在读到非法 UTF-8 行或超长单行时按同样规则失败。
 
+## ask 能力包
+
+| 名称 | 类别 | 返回值 |
+|---|---|---|
+| `ask.confirm` | 动作；主参数为 `title` | 无。用户答“否”时以 `cancelled` 失败 |
+| `ask.text` | 动作；主参数为 `title`，可选参数 `initial` | 用户输入的一行文本 |
+
+```cotl
+action clean(folder, yes: bool = false) {
+  if not yes { ask.confirm f"Delete everything in {folder}?" }
+  file.remove folder recursive=true
+}
+```
+
+- **在终端上提问。** 宿主把问题写到运行脚本的终端，也从那里读取回答，既不占用标准输入，也不写标准输出。因此，脚本的输入或输出接在管道上时照样可以提问。
+- **没有终端时以 `not_there` 失败，** 绝不视为同意，例如在定时任务、CI 或不提供终端的 agent 命令工具中。agent 的命令工具若提供了终端，问题会一直等到有人回答或脚本被终止。需要无人值守的脚本，应像上例一样自己声明参数。宿主没有对所有问题一律回答“是”的选项：那会让脚本中的每一处确认都失去作用。
+- **`ask.confirm`** 显示 `TITLE [y/N] `。`y` 和 `yes` 为“是”，`n`、`no` 和空行为“否”，不区分大小写；其他回答会再问一次。
+- **`ask.text`** 显示 `TITLE: `，有 `initial` 时显示 `TITLE [INITIAL]: `，此时空行表示采用 `initial`；没有 `initial` 时，空行返回空字符串。返回的文本不含行尾。用户输入的内容会显示在屏幕上，因此不要用它询问密码。宿主不改动终端的任何设置；如果某个被强行终止的程序使终端停留在按 Enter 无法结束一行的状态，用 `stty sane` 恢复即可。
+- **取消。** 用户在一行开头按 Ctrl+D 时，两者都以 `cancelled` 失败。这是最终的失败，`retry` 不会因此再问一次。Ctrl+C 照旧终止脚本。
+- **`title` 与 `initial` 中的控制字符，** 包括换行符，以及改变文字方向的字符，都以转义形式显示，例如 `\u{1b}`。这样，拼入其中的文本无法伪造提示或操纵终端。要显示多行内容，先用 `out.print`。
+- **一次只问一个问题。** 并发的步骤同时提问时，依次进行。提前键入的行依次回答后续的问题，每行回答一个。两个动作都标为 `of_run`，因此带 `parallel` 的调用所使用的动作不能提问。
+- **试运行**不提问，照常打印这次调用；`ask.text` 的返回值可用 `--assume` 指定。**录制**会记下回答，包括用户输入的文本；重放时不再提问。
+- 两者的 `effect` 都是 `asks`。`cotl serve` 没有这个能力包，因为它运行时没有可以回答的人。
+
 ## 宿主错误码
 
 | 错误码 | 触发条件 | 是否不可重试（Final） |
@@ -140,6 +164,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `not_text` | `proc.read` 捕获的，或 `proc.run`、`proc.wait`、`proc.stop` 保留的标准输出不是合法 UTF-8 文本，或能力包程序写出的某一行不是。 | 是 |
 | `no_file` | 动作所需读取或操作的文件、目录不存在。 | 是 |
 | `io` | 操作系统拒绝了其他文件系统或 I/O 操作，错误消息取自系统底层提示。 | 否 |
+| `cancelled` | 用户对 `ask.confirm` 回答“否”，或按 Ctrl+D 取消了提问。 | 是 |
 | `lost` | 在 `--parallel processes` 模式下，执行调用项的 worker 子进程崩溃异常退出，或写出了宿主无法解析的响应数据。 | 是 |
 
 - `exit`、`signal` 与 `late` 生成的错误消息中仅包含目标程序名，绝不拼接其命令行参数（以防泄露敏感参数）。

@@ -57,7 +57,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The time of day of `clock.at` is of the zone of the system. On a day whose clock passes over that time, the event comes at the time that the system puts in its place.
 - A time is shown in the zone of the system as well: its fields, and its text, as `2026-12-02T09:00:00+08:00`. What is worked out, by an example and by `cotl try`, shows a time in UTC, so that it is the same on every machine.
 - What a rule asks the clock for is looked at before anything is started: `clock.tick` a duration of more than nothing, and `clock.at` a time of day as `"08:30"`. Another value is an error of the file, and the status is 2. The first event of `clock.tick` comes one such duration after the host began.
-- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started.
+- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as for [the packs of a script](run.md#packs-from-a-program).
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands.

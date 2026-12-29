@@ -26,6 +26,7 @@ use cotl_core::{
 use cotl_std::Standard;
 
 use crate::apart::{self, Again, Handed, Inbox, Report, Shared, Threads, Workers};
+use crate::asks::{self, Question};
 use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
@@ -860,6 +861,8 @@ enum Waits {
         then: Box<Then>,
         late_at: Option<Instant>,
     },
+    /// `ask.confirm` and `ask.text`: the line of the person at the terminal.
+    Answer(Question),
     /// An action that this host does not do itself. The program of its pack was asked
     /// for it; or, under a loop with many runs, the loop has asked the source of its
     /// events. The answer comes when that has said what became of it.
@@ -961,6 +964,8 @@ pub(crate) enum Reads {
     Files(u32),
     /// The end of a process that the run did not start, by the number of what was asked.
     End(u32),
+    /// The terminal at which the run has asked, by the number of what was asked.
+    Terminal(u32),
     /// What the program of a pack wrote, by its place among those of the run.
     Pack(usize),
 }
@@ -2097,6 +2102,7 @@ impl<'a> Script<'a> {
                 | Waits::StopPid { .. }
                 | Waits::Write { .. }
                 | Waits::Files { .. }
+                | Waits::Answer(_)
                 | Waits::Outside => given_up(),
             };
             self.answers.push_back((ask.id, reply));
@@ -2408,6 +2414,13 @@ impl<'a> Script<'a> {
         if file == self.known { self.file } else { file }
     }
 
+    /// Whether an action is of a pack that a person gave: of a program, or of the source of
+    /// a host of rules.
+    fn is_given(&self, action: &str) -> bool {
+        tools::from_program(self.host, action).is_some()
+            || self.hosted && tools::of_source(self.host, action)
+    }
+
     /// Uses an action of a pack. `beside` says that a use of a call with `parallel`
     /// asks for it.
     fn call(&mut self, id: u32, action: &str, args: &Record, beside: bool) -> Did {
@@ -2535,6 +2548,19 @@ impl<'a> Script<'a> {
                 Ok(None) => Did::Gave(Reply::Gave(Value::Record(Record::default()))),
                 Err(failure) => Did::Gave(Reply::Failed(failure)),
             },
+            // A given pack may have had this name before the host had it.
+            "ask.confirm" | "ask.text" if !self.is_given(action) => {
+                match Question::new(action, args, self.limits.text) {
+                    Ok(question) => {
+                        self.asks.push(Ask {
+                            id,
+                            waits: Waits::Answer(question),
+                        });
+                        Did::Waits
+                    }
+                    Err(failure) => Did::Gave(Reply::Failed(failure)),
+                }
+            }
             // An action of a pack that comes from a program: the program does it.
             other if tools::from_program(self.host, other).is_some() => {
                 let pack = tools::from_program(self.host, other).map_or("", Pack::name);
@@ -3017,6 +3043,7 @@ impl<'a> Script<'a> {
                 }
                 Waits::Line { idle_at, .. } => *idle_at,
                 Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
+                Waits::Answer(question) => question.file().is_none().then(|| now + asks::LOOK),
                 Waits::Outside => None,
             }))
             .chain(self.programs.iter().filter_map(PackProgram::due))
@@ -3050,6 +3077,10 @@ impl<'a> Script<'a> {
                 }
                 Waits::StopPid { .. } => {
                     reads.push(Reads::End(ask.id));
+                    continue;
+                }
+                Waits::Answer(_) => {
+                    reads.push(Reads::Terminal(ask.id));
                     continue;
                 }
                 _ => continue,
@@ -3112,6 +3143,10 @@ impl<'a> Script<'a> {
                 Waits::StopPid { process, .. } if ask.id == id => process.file(),
                 _ => None,
             }),
+            Reads::Terminal(id) => self.asks.iter().find_map(|ask| match &ask.waits {
+                Waits::Answer(question) if ask.id == id => question.file(),
+                _ => None,
+            }),
             Reads::Pack(at) => self.programs[at].reads(),
         }
     }
@@ -3151,8 +3186,8 @@ impl<'a> Script<'a> {
                 }
             }
             // The next turn asks the stream for its line, which reads, the files of the
-            // step, and the process whether it has ended.
-            Reads::File(_) | Reads::Files(_) | Reads::End(_) => {}
+            // step, the process whether it has ended, and the terminal for the answer.
+            Reads::File(_) | Reads::Files(_) | Reads::End(_) | Reads::Terminal(_) => {}
             Reads::Pack(at) => self.programs[at].read(),
         }
     }
@@ -3160,11 +3195,16 @@ impl<'a> Script<'a> {
     /// The answer to something that was asked, where there is one by now.
     fn answer(&mut self, at: usize, now: Instant) -> Option<Reply> {
         // Of several steps that write to one program, the first writes its text whole
-        // before the next begins.
+        // before the next begins. Of several that ask, the first has its answer before the
+        // next is shown: a line of the person is for the question that it saw.
         let turn = match self.asks[at].waits {
             Waits::Write { program, .. } => !self.asks[..at].iter().any(
                 |ask| matches!(ask.waits, Waits::Write { program: other, .. } if other == program),
             ),
+            Waits::Answer(_) => {
+                let mut before = self.asks[..at].iter();
+                !before.any(|ask| matches!(ask.waits, Waits::Answer(_)))
+            }
             _ => true,
         };
         match &mut self.asks[at].waits {
@@ -3262,6 +3302,7 @@ impl<'a> Script<'a> {
             }
             // The programs of the step are started once its files are open, and the
             // loop above this host answers what it was asked.
+            Waits::Answer(question) => turn.then(|| question.turn()).flatten(),
             Waits::Write { .. } | Waits::Files { .. } | Waits::Outside => None,
         }
     }

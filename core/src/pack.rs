@@ -12,6 +12,7 @@ use std::fmt;
 use crate::about::Spot;
 use crate::fits::{Misfit, Taker};
 use crate::json::Json;
+use crate::listed::Listed;
 use crate::parse::NEVER;
 use crate::token::is_word;
 use std::fmt::Write as _;
@@ -230,10 +231,10 @@ pub enum Combine {
 pub struct Place {
     pub(crate) name: String,
     pub(crate) level: u8,
-    pub(crate) packs: Vec<String>,
+    pub(crate) packs: Listed,
     /// The names of those packs that are mounted, each a name or a beginning with `*`
     /// after it. Without it, all.
-    pub(crate) only: Option<Vec<String>>,
+    pub(crate) only: Option<Listed>,
     pub(crate) keeps: bool,
     pub(crate) units: Option<u64>,
     pub(crate) calls: Option<u64>,
@@ -245,6 +246,8 @@ pub struct Place {
     /// What a host adds where a fact of a source is missing: why it took the pack for
     /// that of a source, and what makes it another.
     pub(crate) taken_for_source: Option<String>,
+    /// The actions of the packs that a host left out, each with why.
+    pub(crate) gave_way: Vec<(String, String)>,
     /// Those of its packs whose actions a program does, which the host starts for a
     /// run: the actions of each are mounted, and none of its facts and its events. No
     /// place that is read names one.
@@ -947,11 +950,15 @@ impl Place {
         let place = Self {
             name: node.need("place")?.word()?.to_owned(),
             level,
-            packs: node.texts("packs")?,
-            only: node
-                .get("only")
-                .map(|only| only.list()?.iter().map(|name| name.pattern()).collect())
-                .transpose()?,
+            packs: node.texts("packs")?.into(),
+            only: match node.get("only") {
+                Some(only) => {
+                    let names = only.list()?;
+                    let names = names.iter().map(|name| name.pattern());
+                    Some(names.collect::<Result<Vec<_>, _>>()?.into())
+                }
+                None => None,
+            },
             keeps: node.get("keeps").map_or(Ok(false), |keeps| keeps.bool())?,
             units: node.get("units").map(|units| units.count()).transpose()?,
             calls: node.get("calls").map(|calls| calls.count()).transpose()?,
@@ -965,6 +972,7 @@ impl Place {
             limits,
             sources: Vec::new(),
             taken_for_source: None,
+            gave_way: Vec::new(),
             programs: Vec::new(),
         };
         // Only a place for scripts may leave its work without a limit.
@@ -992,7 +1000,7 @@ impl Place {
 
     /// The names of the packs that it mounts.
     pub fn packs(&self) -> &[String] {
-        &self.packs
+        self.packs.as_slice()
     }
 
     /// Whether a file may have `keep` there.
@@ -1020,16 +1028,28 @@ impl Place {
     #[must_use]
     pub(crate) fn with_source(mut self, pack: &Pack) -> Self {
         // A place that lists the pack itself mounts it once.
-        if !self.packs.contains(&pack.name) {
-            self.packs.push(pack.name.clone());
+        if !self.packs.has(&pack.name) {
+            self.packs.names().push(pack.name.clone());
         }
         if let Some(only) = &mut self.only {
-            only.extend(pack.events.iter().map(|event| event.name.clone()));
-            only.extend(pack.actions.iter().map(|action| action.name.clone()));
+            only.names()
+                .extend(pack.events.iter().map(|event| event.name.clone()));
+            only.names()
+                .extend(pack.actions.iter().map(|action| action.name.clone()));
         }
         // The facts are left out by the pack, and not by their names: a name of
         // the place may fit a fact of the source, and a place may name none.
         self.sources.push(pack.name.clone());
+        self
+    }
+
+    /// The place without one of its packs, and why, for one who uses an action of it.
+    #[must_use]
+    pub(crate) fn without_pack(mut self, left: &Pack, why: &str) -> Self {
+        self.packs.names().retain(|pack| *pack != left.name);
+        let actions = left.actions.iter();
+        self.gave_way
+            .extend(actions.map(|action| (action.name.clone(), why.to_owned())));
         self
     }
 
@@ -1041,11 +1061,12 @@ impl Place {
     #[must_use]
     pub(crate) fn with_program(mut self, pack: &Pack) -> Self {
         // A place that lists the pack itself mounts it once.
-        if !self.packs.contains(&pack.name) {
-            self.packs.push(pack.name.clone());
+        if !self.packs.has(&pack.name) {
+            self.packs.names().push(pack.name.clone());
         }
         if let Some(only) = &mut self.only {
-            only.extend(pack.actions.iter().map(|action| action.name.clone()));
+            only.names()
+                .extend(pack.actions.iter().map(|action| action.name.clone()));
         }
         self.programs.push(pack.name.clone());
         self
@@ -1740,7 +1761,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((place.name(), place.level()), ("guard", 1));
-        assert_eq!(place.packs, ["guard"]);
+        assert_eq!(place.packs(), ["guard"]);
         assert!(place.mounts("branch") && place.mounts("tool.use") && !place.mounts("log.add"));
         assert_eq!(
             (place.units, place.calls, place.parallel, place.keeps),

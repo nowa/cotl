@@ -110,8 +110,8 @@ impl Host {
                 return fail(format!("two packs are named `{}`", pack.name));
             }
         }
-        for name in &place.packs {
-            if !packs.iter().any(|pack| pack.name == *name) {
+        for name in place.packs.iter() {
+            if !packs.iter().any(|pack| pack.name == name) {
                 return fail(format!(
                     "the place `{}` mounts the pack `{name}`, which was not given",
                     place.name
@@ -141,7 +141,7 @@ impl Host {
         let mut mounted: HashMap<&str, &str> = HashMap::default();
         let names = |pack: &Pack| pack.facts.len() + pack.actions.len() + pack.events.len();
         mounted.reserve(packs.iter().map(names).sum());
-        for pack in packs.iter().filter(|pack| place.packs.contains(&pack.name)) {
+        for pack in packs.iter().filter(|pack| place.packs.has(&pack.name)) {
             for name in mounted_names(&place, pack) {
                 match mounted.insert(name, &pack.name) {
                     Some(earlier) if earlier != pack.name => {
@@ -161,7 +161,7 @@ impl Host {
             .iter()
             .filter_map(|(name, pack)| Some((name.strip_suffix(".*")?, (*name, *pack))))
             .collect();
-        let of_place = || packs.iter().filter(|pack| place.packs.contains(&pack.name));
+        let of_place = || packs.iter().filter(|pack| place.packs.has(&pack.name));
         for pack in of_place().filter(|_| !families.is_empty()) {
             for name in mounted_names(&place, pack) {
                 let family = name
@@ -420,7 +420,7 @@ impl Host {
     fn mounted(&self) -> impl Iterator<Item = &Pack> {
         self.packs()
             .iter()
-            .filter(|pack| self.place.packs.contains(&pack.name))
+            .filter(|pack| self.place.packs.has(&pack.name))
     }
 
     /// A use of an action as a file writes it: the name of the action, the argument
@@ -695,7 +695,7 @@ impl Host {
             Some(format!(
                 "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and a source gives no facts{why}"
             ))
-        } else if self.place.packs.iter().any(|of| of == pack) {
+        } else if self.place.packs.has(pack) {
             Some(format!(
                 "it is of the pack `{pack}`, of which the place has only some names"
             ))
@@ -727,6 +727,13 @@ impl Host {
 
     fn is_a_fact(&self, name: &str) -> bool {
         self.fact_entry(name).is_some()
+    }
+
+    /// Why an action of this name is not there, where the host left its pack out.
+    pub(crate) fn gave_way(&self, action: &str) -> Option<&str> {
+        let mut left = self.place.gave_way.iter();
+        left.find(|(name, _)| name == action)
+            .map(|(_, why)| why.as_str())
     }
 
     /// Takes what is said beside a missing fact of a source ([`Self::left_out`]).

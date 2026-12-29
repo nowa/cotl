@@ -1013,6 +1013,38 @@ on tool.use when event.late == "both" => deny("fast")
     assert_eq!(out(&ended), "");
     assert_eq!(err(&ended), "");
 }
+
+/// A source had its own `ask.confirm` before this host had a pack `ask`. The source does it
+/// still, whatever its pack is called.
+#[test]
+fn a_source_does_its_action_that_has_the_name_of_a_later_one_of_the_host() {
+    for name in ["guard", "ask"] {
+        let scratch = Scratch::new(&format!("later-{name}"));
+        let rules = "on tick {\n  ask.confirm \"Go?\" as said\n  out.print said\n}\n";
+        let pack = GUARD
+            .replace("\"pack\": \"guard\"", &format!("\"pack\": \"{name}\""))
+            .replace("note.add", "ask.confirm");
+        let hello = HELLO.replace("guard", name);
+        let steps = format!(
+            r#"{hello}hear
+say '{{"kind": "event", "name": "tick", "fields": {{}}}}'
+hear
+say '{{"kind": "done", "call": 1, "gives": "theirs"}}'
+rest
+"#
+        );
+        let (ended, heard) = spoken(&scratch, &[], rules, &pack, &steps);
+        assert_eq!(
+            (ended.status.code(), out(&ended).as_str()),
+            (Some(0), "theirs\n"),
+            "{name}: {}",
+            err(&ended)
+        );
+        let call = r#"{"kind": "call", "call": 1, "do": "ask.confirm", "with": {"text": "Go?"}}"#;
+        assert_eq!(heard[1], call, "{name}");
+    }
+}
+
 #[test]
 fn a_call_of_the_source_gives_what_the_source_says_of_it() {
     let scratch = Scratch::new("calls");

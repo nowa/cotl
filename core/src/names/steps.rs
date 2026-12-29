@@ -538,10 +538,14 @@ impl<'a> Finder<'a> {
             self.report(Found::error(Code::NoAction, at, message).hint(hint));
             return;
         }
+        let message = format!("no action is named `{text}`");
+        if let Some(why) = self.host.gave_way(text) {
+            self.report(Found::error(Code::NoAction, at, message).hint(why));
+            return;
+        }
         let of_file = self.actions.keys().copied();
         let known = of_file.chain(self.host.actions().map(|action| action.name.as_str()));
         let near = nearest_within(text, known, &mut self.near);
-        let message = format!("no action is named `{text}`");
         self.report(Found::error(Code::NoAction, at, message).nearest(near));
     }
 }

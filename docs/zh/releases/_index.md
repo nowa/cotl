@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.2-alpha.5
+
+2026 年 12 月 30 日。
+
+### 工具新增
+
+- **脚本可以在终端上向用户提问**（见[ask 能力包](../reference/standard-packs.md#ask-能力包)）：`ask.confirm "要删除吗？"` 请用户确认，`ask.text "名称" initial="main" as name` 请用户输入一行文本。问题直接在终端上提出，脚本的输入或输出接着管道时也能使用。没有终端时（例如在 CI 中），步骤失败，绝不视为同意。你自己的能力包如果也叫 `ask`，或含有其中某个名称，则使用你的能力包。
+
 ## 0.1.2-alpha.4
 
 2026 年 12 月 30 日。
