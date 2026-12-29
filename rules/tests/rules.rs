@@ -162,6 +162,26 @@ fn restart_ends_the_run_with_its_deferred_steps_before_the_next_begins() {
     assert_eq!(w.ended(2, Ok(Value::None)), next);
 }
 
+/// The host tells the end of the last deferred step and a later event before it asks what is
+/// to be done.
+#[test]
+fn restart_begins_no_run_for_an_older_event_behind_a_newer_one() {
+    let mut w = world(
+        "on came mode restart {\n  defer { note f\"out {event.n}\" }\n  note f\"in {event.n}\"\n}",
+    );
+    w.event("came", "{n: 1}");
+    let first = w.event("came", "{n: 2}");
+    assert_eq!(first, ["give up 1", "2: note out 1 (deferred)"]);
+    let now = w.made.now();
+    w.rules.call_ended(2, Ok(Value::None), now);
+    let last = world::occurrence("came", "{n: 3}", None);
+    w.rules.event(last, now).expect("the event");
+    let next = ["run 1 stopped", "run 2 of rule 0 begins", "3: note in 3"];
+    assert_eq!(w.says(), next);
+    assert_eq!(w.ended(3, Ok(Value::None)), ["4: note out 3 (deferred)"]);
+    assert_eq!(w.ended(4, Ok(Value::None)), ["run 2 done"]);
+}
+
 #[test]
 fn waits_end_at_their_time_and_the_host_is_told_when_to_come_back() {
     let mut w = world("on came {\n  wait 2s\n  note \"a\"\n  wait 0s\n  note \"b\"\n}");

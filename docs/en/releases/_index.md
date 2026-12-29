@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.11
+
+30 December 2026.
+
+### Mended
+
+- **With `mode restart`, an older event no longer runs after a newer one** in a program that hosts the rules with `cotl-rules`. Where the program told the end of a run and the next event before it asked for the next output, the newer event began a run, and the older one, whose place it had taken, had a run of its own behind it. `cotl serve` and `cotl try` ask for the output after each of the two.
+
 ## 0.1.2-alpha.10
 
 30 December 2026.
