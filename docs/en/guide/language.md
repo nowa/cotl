@@ -170,7 +170,7 @@ action main(tries: int = 2) {
 }
 ```
 
-Batching across elements supports `concurrent N` (cooperative I/O turns inside one run) and `parallel N` (isolated runs across CPU cores):
+Batching across elements supports `concurrent N` (cooperative I/O turns inside one run) and `parallel N` (isolated runs across CPU cores). [Concurrency and several cores](concurrency.md) says when to use which:
 
 ```cotl
 action main(files: list) {

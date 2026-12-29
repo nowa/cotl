@@ -170,7 +170,7 @@ action main(tries: int = 2) {
 }
 ```
 
-按元素批量执行动作支持 `concurrent N`（同一运行内协作式并发等待 I/O）与 `parallel N`（跨多核独立并行）：
+按元素批量执行动作支持 `concurrent N`（同一运行内协作式并发等待 I/O）与 `parallel N`（跨多核独立并行）。何时用哪一种，见[并发与多核](concurrency.md)：
 
 ```cotl
 action main(files: list) {

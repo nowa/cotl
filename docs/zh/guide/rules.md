@@ -87,3 +87,7 @@ host   -> {"kind": "answer", "event": 7, "answer": "respond", "with": {"status":
 ## 4. 在运行之前试一试规则
 
 `cotl try FILE:LINE --event JSON` 会说明一个事件是否触发该行的规则，以及规则将执行什么。`cotl try --events EVENTS FILE` 按时间播放一组事件，不需要接上事件源，也不需要等待，见[规则与时间](testing.md#规则与时间)。
+
+## 5. 同时处理多个请求，以及使用多个核心
+
+既要等待又要应答的规则需要写明 `mode`；规则占满一个核心的服务可以拆成多个宿主。两者的做法和注意事项见[并发与多核](concurrency.md)。

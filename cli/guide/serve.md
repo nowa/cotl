@@ -93,9 +93,17 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   program, with `errors="keep"`, they stand before it, and with `--json` in the field `errors`.
 - A `when` that fails does not hold, and the host says so.
 - The runs take turns at their steps, and what they wait for goes on side by side. A `set` of
-  a kept value is whole before another run goes on.
+  a kept value is whole before another run goes on. Read and change the value in that one
+  `set`, after the step that waits, as `set sent += 1`: what a `let` read before the wait is
+  old by then, and to write it back undoes what other runs set.
 - `mode` says what an event does that comes while a run of its rule goes on: nothing without
-  it, `restart`, `queue N`, `parallel N`.
+  it, `restart`, `queue N`, `parallel N`. A rule that waits and answers needs one of the last
+  two: without a mode, a request that comes meanwhile is answered with nothing, so a rule
+  that denies something lets it through.
+- A run that computes long holds the others up, and `parallel` in a rule takes turns. Let the
+  rule start a script for it: `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
+  Where the rules fill one core, start several hosts, each with a `--state` of its own, and
+  send all events of one key to the same host. A rule of the clock runs in each of them.
 - A program that a run began with `proc.start` is ended when that run ends. A program that a
   run starts has no standard input, unless `input=`, `from=` or `input_open=true` gives it one.
 - `out.print` writes on the host's standard output, and `out.error` on its standard error.
