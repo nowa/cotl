@@ -7,6 +7,24 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.4
+
+30 December 2026.
+
+### New in the language
+
+- **A fact of which every argument may be left out is read by its name alone as well** ([Values](../reference/values.md)): `script.lines` is `script.lines()`. So a pack may give a fact an argument that is optional, and the files that name the fact stay as they are.
+
+### New in the tool
+
+- **Lines with their ends.** With `raw=true`, `file.lines`, `script.lines` and `proc.lines` give each line as it came, with `\n` or `\r\n` ([Standard packs](../reference/standard-packs.md)). A script that passes an output on line by line writes it as it was, and no longer loses a `\r` or adds a line end to the last line.
+- **`script.lines(idle=1s)`** is given `none` where no line came for so long, as `proc.lines` is.
+- **`proc.stop` and `proc.wait` give what is left of an output** with `output="keep"`: the text that the program wrote and no `for` took, whole or not at all. So a script that is interrupted has what its program writes after the signal, in a `defer`.
+
+### Changed
+
+- **The list of `cotl effects`** writes a fact that is given nothing by its name alone. Of a pack that has such a fact with optional arguments, it wrote empty brackets behind it.
+
 ## 0.1.2-alpha.2
 
 30 December 2026.

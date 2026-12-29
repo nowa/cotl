@@ -159,7 +159,8 @@ fact script.arch gives "x86_64" or "aarch64"
 fact script.tool gives a text            # the path of the cotl that runs the script
 fact script.terminal gives a bool        # whether the standard output is a terminal
 fact script.input gives a text           # the text of the standard input, to its end
-fact script.lines gives a stream of texts            # the lines of the standard input, each without its line end
+fact script.lines(idle, raw) gives a stream of texts or none      # the lines of the standard input, each without its line end;
+                                         # `script.lines` alone where nothing is given to it
 fact env(name) gives a text or none      # a variable of the environment
 fact env.names gives a list of texts     # the names of the variables, sorted, without their values
 fact clock.now gives a time
@@ -167,7 +168,7 @@ fact file.exists(path) gives a bool
 fact file.is_dir(path) gives a bool
 fact file.read(path, invalid) gives a text        # fails with not_there where no file is there, and with
                                          # bad_input for bytes that are no UTF-8: invalid="replace" puts U+FFFD
-fact file.lines(path, invalid) gives a stream of texts        # the lines of a file, each without its line end
+fact file.lines(path, invalid, raw) gives a stream of texts   # the lines of a file, each without its line end
 fact file.list(path) gives a list of texts           # the names in a folder, in the order of sort;
                                          # `file.list(p) ?? []` where the folder may not be there
 fact file.glob(pattern) gives a list of texts        # the paths that fit: * and ? within a name, ** through folders
@@ -176,8 +177,9 @@ fact file.stat(path, follow) gives a record with kind, size, modified and mode, 
                                          # with follow=true, what a link leads to at last, or none
 fact file.sha256(path) gives a text      # of the bytes of a file, as 64 hexadecimal digits
 fact proc.which(name) gives a text or none           # the path of the program that the name would start
-fact proc.lines(program, idle) gives a stream of texts or none     # the lines that a started program writes, as it writes them;
+fact proc.lines(program, idle, raw) gives a stream of texts or none     # the lines that a started program writes, as it writes them;
                                          # with idle=1s, none each time that no line came for so long
+                                         # raw=true, for each of the three: the lines with their ends
 ```
 
 ## Actions
@@ -189,8 +191,8 @@ action proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=]
 action proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=] [invalid=] [raw=]
 action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=] [output=] [to=] [errors_to=] [append=] [errors=] [invalid=] [stay=]
 action proc.write program [text=] [close=] [within=]
-action proc.wait program [ok=] [within=]
-action proc.stop program [within=] [signal=]
+action proc.wait program [ok=] [within=] [output=] [raw=]
+action proc.stop program [within=] [signal=] [output=] [raw=]
 action proc.stop_pid pid [within=] [signal=]
 action file.write path text= [append=] [mode=]
 action file.copy from to=
@@ -239,6 +241,14 @@ action script.fail [message] [status=]
 - `for line in proc.lines(p, idle=1s) { }` is given `none` each time that it has waited so long
   and no whole line has come, so its steps can look at the time, or `break`. A line of which a
   part has come is given once it is whole.
+- `script.lines(idle=1s)` does the same for the standard input.
+- With `raw=true` the lines of `file.lines`, `script.lines` and `proc.lines` have their line
+  ends as they came, and the last has none where the text ends without one. So a script that
+  passes an output on writes it as it was: `out.print line end=""`.
+- `proc.stop p output="keep" as r` and `proc.wait p output="keep" as r` give what the program
+  wrote and no `for` took as `r.output`, whole or not at all. In a `defer`, where no `for`
+  goes through a stream, that is how a script has what its program writes when it is
+  interrupted.
 - With `input_open=true` the standard input of a started program stays open, and
   `proc.write p text=t` writes to it, with no line end behind the text. `close=true` closes it,
   with a text or without one. `proc.wait` and `proc.stop` close it first, so

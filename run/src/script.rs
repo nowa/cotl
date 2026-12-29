@@ -818,6 +818,8 @@ enum Waits {
         program: usize,
         ok: Vec<i64>,
         late_at: Option<Instant>,
+        /// Whether it gives what no `for` took of the output, and then whether raw.
+        rest: Option<bool>,
     },
     /// `proc.stop`: the end of a started program and of what is in its group. At
     /// `kill_at` what still runs is sent KILL, and `killed` says that it was.
@@ -825,6 +827,8 @@ enum Waits {
         program: usize,
         kill_at: Instant,
         killed: bool,
+        /// As for `End`.
+        rest: Option<bool>,
     },
     /// `proc.stop_pid`: the end of a process that this run did not start. At `kill_at` it
     /// is sent KILL, and `killed` says that it was.
@@ -895,16 +899,19 @@ enum Source {
         file: std::fs::File,
         lines: Lines,
         path: String,
+        raw: bool,
     },
     /// `script.lines`: the standard input. The host holds what was read of it for
-    /// every `for`, so the next one goes on where this one left.
-    Input,
+    /// every `for`, so the next one goes on where this one left, whether that one took
+    /// the lines with their ends or not. With `idle` a `for` that has waited so long for
+    /// a line is given `none`.
+    Input { idle: Option<Duration>, raw: bool },
     /// `proc.lines`: a started program, by its place among those of the run, which
-    /// holds what was read of its output in the same way. With `idle` a `for` that has
-    /// waited so long for a line is given `none`.
+    /// holds what was read of its output in the same way.
     Program {
         program: usize,
         idle: Option<Duration>,
+        raw: bool,
     },
     /// What a run that is worked out assumes for a stream: its elements, of which
     /// the next is always there.
@@ -1092,6 +1099,44 @@ fn stops_by(args: &Record) -> Fallible<(i32, Instant)> {
     };
     let within = duration(args.get_str("within"), "within")?.unwrap_or(GRACE);
     Ok((signal, Instant::now() + within))
+}
+
+/// The `idle` of a stream. A `for` that never waits would be a loop that does nothing else.
+/// A time that is less than a clock counts is none either.
+fn idles_for(given: Option<&Value>) -> Fallible<Option<Duration>> {
+    let idle = duration(given, "idle")?;
+    if idle.is_some_and(|idle| idle.is_zero()) {
+        return Err(bad("`idle` takes a time of more than nothing".to_owned()));
+    }
+    Ok(idle)
+}
+
+/// Whether a stream gives its lines as they came, with their ends.
+fn given_raw(given: Option<&Value>) -> bool {
+    given.is_some_and(Value::holds)
+}
+
+/// Whether a `proc.wait` or a `proc.stop` gives what no `for` took of the output of its
+/// program, and then whether raw.
+fn gives_the_rest(args: &Record, started: &Started) -> Fallible<Option<bool>> {
+    if text(args, "output").is_none() {
+        if !matches!(args.get_str("raw"), None | Some(Value::None)) {
+            return Err(bad(
+                "`raw` is of the text that the step gives, and this one keeps none: \
+                 `output=\"keep\"` keeps it"
+                    .to_owned(),
+            ));
+        }
+        return Ok(None);
+    }
+    if !started.is_read() {
+        return Err(bad(format!(
+            "`output=\"keep\"` gives what no `for` took of the output, and that of {} is \
+             not read: proc.start takes `output=\"read\"` for that",
+            started.name()
+        )));
+    }
+    Ok(Some(flag(args, "raw")))
 }
 
 /// `proc.stop_pid`: takes hold of the process and sends it the first signal. It gives what
@@ -2207,22 +2252,22 @@ impl<'a> Script<'a> {
             return Ok(());
         }
         let source = match (fact, args) {
-            ("file.lines", [Value::Text(path), invalid @ ..]) => Source::File {
+            ("file.lines", [Value::Text(path), more @ ..]) => Source::File {
                 file: self.standard.open(path.as_str())?,
-                lines: Lines::new(self.limits.text, replaces(invalid.first())),
+                lines: Lines::new(self.limits.text, replaces(more.first())),
                 path: path.as_str().to_owned(),
+                raw: given_raw(more.get(1)),
             },
-            ("script.lines", []) => Source::Input,
-            ("proc.lines", [program, idle @ ..]) => match self.program(program) {
-                Some(program) if self.started[program].is_read() => {
-                    let idle = duration(idle.first(), "idle")?;
-                    // A `for` that never waits would be a loop that does nothing else. A
-                    // time that is less than a clock counts is none either.
-                    if idle.is_some_and(|idle| idle.is_zero()) {
-                        return Err(bad("`idle` takes a time of more than nothing".to_owned()));
-                    }
-                    Source::Program { program, idle }
-                }
+            ("script.lines", more) => Source::Input {
+                idle: idles_for(more.first())?,
+                raw: given_raw(more.get(1)),
+            },
+            ("proc.lines", [program, more @ ..]) => match self.program(program) {
+                Some(program) if self.started[program].is_read() => Source::Program {
+                    program,
+                    idle: idles_for(more.first())?,
+                    raw: given_raw(more.get(1)),
+                },
                 _ => {
                     return Err(Failure::new(
                         FailureCode::NotThere,
@@ -2253,8 +2298,13 @@ impl<'a> Script<'a> {
             return Some(Reply::Ended);
         };
         let reply = match &mut self.streams[at].1 {
-            Source::File { file, lines, path } => loop {
-                if let Some(reply) = lines.next(path) {
+            Source::File {
+                file,
+                lines,
+                path,
+                raw,
+            } => loop {
+                if let Some(reply) = lines.next(path, *raw) {
                     break Some(reply);
                 }
                 // A file on a disk can always be read. One that has nothing yet, as
@@ -2266,8 +2316,8 @@ impl<'a> Script<'a> {
                     break Some(Reply::Failed(failure));
                 }
             },
-            Source::Input => self.stdin.next("the standard input"),
-            Source::Program { program, .. } => self.started[*program].line(),
+            Source::Input { raw, .. } => self.stdin.next("the standard input", *raw),
+            Source::Program { program, raw, .. } => self.started[*program].line_of(*raw),
             Source::Given(given) => Some(given.pop_front().map_or(Reply::Ended, Reply::Gave)),
         };
         // A stream whose end or whose failure was told is over.
@@ -2295,7 +2345,7 @@ impl<'a> Script<'a> {
     fn idle(&self, stream: u32) -> Option<Duration> {
         let source = self.streams.iter().find(|(number, _)| *number == stream);
         match source {
-            Some((_, Source::Program { idle, .. })) => *idle,
+            Some((_, Source::Program { idle, .. } | Source::Input { idle, .. })) => *idle,
             _ => None,
         }
     }
@@ -2305,14 +2355,23 @@ impl<'a> Script<'a> {
     /// here late.
     fn idles(&mut self, stream: u32) -> Option<Reply> {
         let source = self.streams.iter().find(|(number, _)| *number == stream);
-        if let Some((_, Source::Program { program, .. })) = source {
-            let started = &mut self.started[*program];
-            let there = started
-                .reads()
-                .is_some_and(|from| sys::wait(&[from], Some(0))[0]);
-            if there {
-                started.read();
+        match source {
+            Some((_, Source::Program { program, .. })) => {
+                let started = &mut self.started[*program];
+                let there = started
+                    .reads()
+                    .is_some_and(|from| sys::wait(&[from], Some(0))[0]);
+                if there {
+                    started.read();
+                }
             }
+            Some((_, Source::Input { .. })) if !self.stdin.has_ended() => {
+                let stdin = io::stdin();
+                if sys::wait(&[stdin.as_fd()], Some(0))[0] {
+                    self.read_input(&stdin);
+                }
+            }
+            _ => {}
         }
         Some(self.line(stream).unwrap_or(Reply::Gave(Value::None)))
     }
@@ -2412,10 +2471,11 @@ impl<'a> Script<'a> {
             "proc.wait" => {
                 let asked = self.program_of(args).and_then(|program| {
                     let within = duration(args.get_str("within"), "within")?;
-                    Ok((program, within.map(|within| Instant::now() + within)))
+                    let rest = gives_the_rest(args, &self.started[program])?;
+                    Ok((program, within.map(|within| Instant::now() + within), rest))
                 });
                 match asked {
-                    Ok((program, late_at)) => {
+                    Ok((program, late_at, rest)) => {
                         // What the program writes is read and kept for a `for`, so that
                         // the program never waits for a reader. Nor does it wait for
                         // more to read: the run writes nothing while it waits here.
@@ -2427,6 +2487,7 @@ impl<'a> Script<'a> {
                                 program,
                                 ok: statuses(args),
                                 late_at,
+                                rest,
                             },
                         });
                         Did::Waits
@@ -2437,12 +2498,17 @@ impl<'a> Script<'a> {
             "proc.stop" => {
                 let asked = self.program_of(args).and_then(|program| {
                     let (signal, kill_at) = stops_by(args)?;
-                    Ok((program, signal, kill_at))
+                    let rest = gives_the_rest(args, &self.started[program])?;
+                    Ok((program, signal, kill_at, rest))
                 });
                 match asked {
-                    Ok((program, signal, kill_at)) => {
+                    Ok((program, signal, kill_at, rest)) => {
                         let started = &mut self.started[program];
-                        started.drop_written();
+                        if rest.is_some() {
+                            started.is_waited_for();
+                        } else {
+                            started.drop_written();
+                        }
                         started.close_input();
                         if let Some(refused) = started.stop(signal) {
                             return Did::Gave(refused);
@@ -2453,6 +2519,7 @@ impl<'a> Script<'a> {
                                 program,
                                 kill_at,
                                 killed: false,
+                                rest,
                             },
                         });
                         Did::Waits
@@ -2937,6 +3004,7 @@ impl<'a> Script<'a> {
                     program,
                     kill_at,
                     killed,
+                    ..
                 } => Some(self.started[*program].stopping_due(now, *kill_at, *killed)),
                 Waits::StopPid {
                     process,
@@ -2988,7 +3056,7 @@ impl<'a> Script<'a> {
             };
             let source = self.streams.iter().find(|(number, _)| *number == stream);
             let from = match source {
-                Some((_, Source::Input)) => Reads::Input,
+                Some((_, Source::Input { .. })) => Reads::Input,
                 Some((_, Source::Program { program, .. })) => Reads::Program(*program),
                 Some((_, Source::File { .. })) => Reads::File(stream),
                 // What is given is never waited for.
@@ -2999,10 +3067,12 @@ impl<'a> Script<'a> {
             }
         }
         for (at, started) in self.started.iter().enumerate() {
-            let is_waited_for = self
-                .asks
-                .iter()
-                .any(|ask| matches!(ask.waits, Waits::End { program, .. } if program == at));
+            let is_waited_for = self.asks.iter().any(|ask| {
+                let (Waits::End { program, .. } | Waits::Stop { program, .. }) = ask.waits else {
+                    return false;
+                };
+                program == at
+            });
             let is_taken = self.streams.iter().any(
                 |(_, source)| matches!(source, Source::Program { program, .. } if *program == at),
             );
@@ -3102,10 +3172,15 @@ impl<'a> Script<'a> {
                 program,
                 ok,
                 late_at,
+                rest,
             } => {
-                let started = &self.started[*program];
+                let started = &mut self.started[*program];
                 if started.has_ended() {
-                    Some(started.outcome(ok))
+                    let outcome = started.outcome(ok);
+                    Some(match *rest {
+                        Some(raw) => started.with_the_rest(outcome, raw),
+                        None => outcome,
+                    })
                 } else if late_at.is_some_and(|late_at| now >= late_at) {
                     // The program runs on.
                     Some(Reply::Failed(programs::late(started.name())))
@@ -3117,7 +3192,17 @@ impl<'a> Script<'a> {
                 program,
                 kill_at,
                 killed,
-            } => self.started[*program].stopping(now, *kill_at, killed),
+                rest,
+            } => {
+                let started = &mut self.started[*program];
+                let reply = started.stopping(now, *kill_at, killed)?;
+                match (*rest, &reply) {
+                    // A program that the system lets nobody stop runs on, and what it wrote
+                    // is there for a `for`.
+                    (Some(raw), Reply::Gave(_)) => Some(started.with_the_rest(reply, raw)),
+                    _ => Some(reply),
+                }
+            }
             Waits::StopPid {
                 process,
                 pid,

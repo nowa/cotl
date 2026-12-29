@@ -18,13 +18,14 @@
     {
       "name": "proc.lines",
       "of_run": true,
-      "description": "The lines that a started program writes to its standard output, one at a time as they come, each without its line end, and with `idle` none each time that no line came for so long. The program was started with output=\"read\"; for another it fails with not_there. A `for` over it ends when the program has closed its output, and a second `for` goes on with the lines that the first left.",
+      "description": "The lines that a started program writes to its standard output, one at a time as they come, each without its line end, or with it by `raw`, and with `idle` none each time that no line came for so long. The program was started with output=\"read\"; for another it fails with not_there. A `for` over it ends when the program has closed its output, and a second `for` goes on with the lines that the first left.",
       "type": {"type": ["string", "null"]},
       "params": {
         "type": "object",
         "properties": {
           "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
-          "idle": {"type": "number", "description": "The longest that the `for` waits for a line: a duration, as 1s, or its seconds. Past it the `for` is given none and goes on, and a line of which a part has come stays where it is."}
+          "idle": {"type": "number", "description": "The longest that the `for` waits for a line: a duration, as 1s, or its seconds. Past it the `for` is given none and goes on, and a line of which a part has come stays where it is."},
+          "raw": {"type": "boolean", "description": "With true, each line has its line end as it came, and the last has none where the text ends without one."}
         },
         "required": ["program"]
       },
@@ -161,14 +162,17 @@
         "properties": {
           "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
           "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
-          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds."}
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds."},
+          "output": {"enum": ["keep"], "description": "With \"keep\", what the step gives has as `output` what the program wrote to its standard output and no `for` took. The program was started with output=\"read\". Where a part of it was let go, or it is over the limit of a text, the step fails with limit; where it is no UTF-8, with not_text, unless the program was started with invalid=\"replace\"."},
+          "raw": {"type": "boolean", "description": "With true, that text is given as it was written, with its line ends. A step that keeps nothing does not take it."}
         },
         "required": ["program"]
       },
       "gives": {
         "type": "object",
         "properties": {
-          "exit_status": {"type": "integer", "description": "The status that the program ended with."}
+          "exit_status": {"type": "integer", "description": "The status that the program ended with."},
+          "output": {"type": "string", "description": "With output=\"keep\", what the program wrote and no `for` took."}
         }
       },
       "effect": []
@@ -183,7 +187,9 @@
         "properties": {
           "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
           "within": {"type": "number", "description": "How long the end is waited for before KILL: a duration, as 2s, or its seconds. Without it, 5 s."},
-          "signal": {"type": "string", "description": "The signal to send first, as \"INT\". Without it, \"TERM\"."}
+          "signal": {"type": "string", "description": "The signal to send first, as \"INT\". Without it, \"TERM\"."},
+          "output": {"enum": ["keep"], "description": "With \"keep\", what the step gives has as `output` what the program wrote to its standard output and no `for` took. The program was started with output=\"read\". Where a part of it was let go, or it is over the limit of a text, the step fails with limit; where it is no UTF-8, with not_text, unless the program was started with invalid=\"replace\"."},
+          "raw": {"type": "boolean", "description": "With true, that text is given as it was written, with its line ends. A step that keeps nothing does not take it."}
         },
         "required": ["program"]
       },
@@ -191,7 +197,8 @@
         "type": "object",
         "properties": {
           "exit_status": {"type": "integer", "description": "The status that the program ended with."},
-          "signal": {"type": "string", "description": "The name of the signal that ended it, where one did."}
+          "signal": {"type": "string", "description": "The name of the signal that ended it, where one did."},
+          "output": {"type": "string", "description": "With output=\"keep\", what the program wrote and no `for` took."}
         }
       },
       "effect": ["signals"]

@@ -984,7 +984,8 @@ s.cotl:8: prints: out.print …; in main; at most 1
 }
 
 /// The use of a fact is written so that a file may hold it: an argument after one that is
-/// left out has its name, and the brackets stand where every one is left out.
+/// left out has its name, and where every one is left out the name stands alone, with
+/// brackets behind it in the file or without.
 #[test]
 fn a_use_of_a_fact_is_listed_as_a_file_writes_it() {
     let scratch = Scratch::new("listed");
@@ -1008,12 +1009,13 @@ fn a_use_of_a_fact_is_listed_as_a_file_writes_it() {
     let mut lines = String::new();
     for (at, of) in uses.iter().enumerate() {
         file += &format!("  let v{at} = {of}\n");
+        let of = of.trim_end_matches("()");
         lines += &format!("s.cotl:{}: reads: {of}; in main; at most 1\n", at + 2);
     }
     // One that is computed has its place, or its name, as well.
     file += "  let all = p.f(v0, c=v1)\n}\n";
     lines += "s.cotl:9: reads: p.f(…, c=…); in main; at most 1\n";
-    lines += "  a from p.f()\n  c from p.f(\"x\")\n";
+    lines += "  a from p.f\n  c from p.f(\"x\")\n";
     scratch.write("s.cotl", &file);
     let ended = scratch.told(&["effects", "--pack", "p.json", "s.cotl"]);
     assert_eq!(ended, told(0, &lines, ""));
@@ -1269,4 +1271,327 @@ fn what_is_no_utf_8_is_replaced_where_a_script_asks_for_it() {
          `invalid` is of the output that the run takes, and this step gives it none: `output=\"read\"` does\n\
          bad_input\n";
     assert_eq!(ended, told(0, lines, ""));
+}
+
+#[test]
+fn the_lines_of_a_stream_have_their_ends_where_a_script_asks_for_them() {
+    assert!(RFC_0018.contains("So all the lines joined are the text."));
+    let scratch = Scratch::new("ends");
+    std::fs::write(scratch.0.join("text"), "a\r\nb\n\nlast\r").expect("a file");
+    std::fs::write(scratch.0.join("none"), "").expect("a file");
+    let ended = scratch.run(
+        r#"for path in ["text", "none"] {
+  let whole = file.read(path)
+  let of_file = ""
+  for line in file.lines(path, raw=true) { set of_file += line }
+  proc.start ["cat", path] output="read" as p
+  let of_program = ""
+  for line in proc.lines(p, raw=true) { set of_program += line }
+  out.print of_file == whole and of_program == whole
+}
+for line in file.lines("text", raw=true) { out.print json.text(line) }
+for line in file.lines("text", raw=false) { out.print json.text(line) }
+# One goes on where another left, with the ends or without.
+proc.start ["cat", "text"] output="read" as p
+for line in proc.lines(p, raw=true) take 1 { out.print json.text(line) }
+for line in proc.lines(p) take 1 { out.print json.text(line) }
+for line in proc.lines(p, raw=true, idle=20s) { out.print json.text(line) }"#,
+    );
+    let lines = "true\ntrue\n\"a\\r\\n\"\n\"b\\n\"\n\"\\n\"\n\"last\\r\"\n\"a\"\n\"b\"\n\"\"\n\"last\\r\"\n\"a\\r\\n\"\n\"b\"\n\"\\n\"\n\"last\\r\"\n";
+    assert_eq!(ended, told(0, lines, ""));
+}
+
+/// Runs a script with this standard input, which is written by a program so that it comes
+/// in pieces.
+fn with_input(scratch: &Scratch, input: &str, steps: &str) -> (i32, String, String) {
+    scratch.write("s.cotl", &format!("action main() {{\n{steps}\n}}\n"));
+    let mut tool = common::command("sh");
+    let ended = tool
+        .current_dir(&scratch.0)
+        .args(["-c", &format!("({input}) | \"$0\" run s.cotl")])
+        .arg(env!("CARGO_BIN_EXE_cotl"))
+        .ended();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (
+        ended.status.code().unwrap_or(-1),
+        text(&ended.stdout),
+        text(&ended.stderr),
+    )
+}
+
+#[test]
+fn the_lines_of_the_input_come_with_their_ends_and_with_a_time() {
+    let scratch = Scratch::new("input-idle");
+    // The name alone, the brackets, and what stands in them.
+    let ended = with_input(
+        &scratch,
+        "printf 'a\\r\\nb\\nc\\r\\nd'",
+        r#"for line in script.lines take 1 { out.print json.text(line) }
+for line in script.lines() take 1 { out.print json.text(line) }
+for line in script.lines(raw=true) { out.print json.text(line) }"#,
+    );
+    let lines = "\"a\"\n\"b\"\n\"c\\r\\n\"\n\"d\"\n";
+    assert_eq!(ended, told(0, lines, ""));
+    // `none` comes each time that no line came for so long, and a line of which a part has
+    // come stays where it is.
+    let ended = with_input(
+        &scratch,
+        "echo a; printf b; sleep 1.5; echo c; printf rest",
+        r#"let ticks = 0
+for line in script.lines(idle=400ms) {
+  if line == none { set ticks += 1 } else { out.print line }
+}
+out.print ticks >= 1 and ticks <= 3
+for line in script.lines(idle=400ms) { out.print "never" }"#,
+    );
+    assert_eq!(ended, told(0, "a\nbc\nrest\ntrue\n", ""));
+    // Two at once: each waits as long as it says.
+    let ended = with_input(
+        &scratch,
+        "sleep 1; echo a",
+        r#"for line in script.lines(idle=300ms) take 1 { out.print line ?? "nothing" }
+for line in script.lines { out.print line }"#,
+    );
+    assert_eq!(ended, told(0, "nothing\na\n", ""));
+    let ended = with_input(&scratch, "echo a", "for line in script.lines(idle=0s) { }");
+    let line = "s.cotl:2: bad_arguments: `idle` takes a time of more than nothing\n";
+    assert_eq!(ended, told(1, "", line));
+    // The text of the input is what the lines left, however they were taken.
+    let ended = with_input(
+        &scratch,
+        "printf 'a\\r\\nb\\r\\n'",
+        r#"for line in script.lines(raw=true, idle=20s) take 1 { out.print json.text(line) }
+out.print json.text(script.input)
+for line in script.lines(idle=20s) { out.print "never" }"#,
+    );
+    assert_eq!(ended, told(0, "\"a\\r\\n\"\n\"b\\r\\n\"\n", ""));
+}
+
+#[test]
+fn what_a_program_wrote_and_nobody_took_is_given_at_its_end() {
+    assert!(RFC_0018.contains(
+        "the whole text that the program wrote to its standard output and that no `for` has taken"
+    ));
+    let scratch = Scratch::new("rest");
+    let ended = scratch.run(
+        r#"proc.start ["printf", "1\n2\r\n3\n\n"] output="read" as p
+for line in proc.lines(p) take 1 { out.print line }
+proc.wait p output="keep" as ended
+out.print json.text(ended)
+for line in proc.lines(p) { out.print "never" }
+proc.wait p output="keep" as again
+out.print json.text(again)
+# As it was written.
+proc.start ["printf", "1\n2\r\n3\n\n"] output="read" as p
+proc.wait p output="keep" raw=true as ended
+out.print json.text(ended.output)
+# A step without it leaves the lines to a `for`, and keeps `output` out of what it gives.
+proc.start ["printf", "1\n2"] output="read" as p
+proc.wait p as ended
+out.print json.text(ended)
+for line in proc.lines(p) { out.print line }
+# What a program writes once the signal has come.
+proc.start ["sh", "-c", "trap 'echo late; printf end; exit 4' TERM; echo ready; while :; do sleep 0.05; done"] output="read" errors="drop" as p
+for line in proc.lines(p) take 1 { out.print line }
+proc.stop p output="keep" as ended
+out.print json.text(ended)
+for line in proc.lines(p) { out.print "never" }
+# The status is that of the program, and a signal that ended it is told.
+proc.start ["sh", "-c", "echo ready; exec sleep 100"] output="read" as p
+for line in proc.lines(p) take 1 { }
+proc.stop p output="keep" as ended
+out.print json.text(ended)
+# A `for` that goes through its lines has them read while the program is waited for: one that
+# writes more than a pipe holds before it ends is not held up until it is killed.
+proc.start ["sh", "-c", "trap 'head -c 300000 /dev/zero | tr \"\\0\" x; exit 5' TERM; echo ready; while :; do sleep 0.05; done"] output="read" errors="drop" as p
+for line in proc.lines(p) {
+  proc.stop p output="keep" as ended
+  out.print f"{line} {ended.exit_status} {len(ended.output)}"
+}"#,
+    );
+    let lines = "1\n\
+         {\"exit_status\": 0, \"output\": \"2\\r\\n3\"}\n\
+         {\"exit_status\": 0, \"output\": \"\"}\n\
+         \"1\\n2\\r\\n3\\n\\n\"\n\
+         {\"exit_status\": 0}\n1\n2\n\
+         ready\n\
+         {\"exit_status\": 4, \"output\": \"late\\nend\"}\n\
+         {\"signal\": \"TERM\", \"output\": \"\"}\n\
+         ready 5 300000\n";
+    assert_eq!(ended, told(0, lines, ""));
+}
+
+#[test]
+fn a_wait_that_fails_has_what_the_program_wrote_and_one_that_is_late_takes_nothing() {
+    let scratch = Scratch::new("rest-fails");
+    std::fs::write(scratch.0.join("bytes"), b"a\xffb\n").expect("a file");
+    let ended = scratch.run(
+        r#"proc.start ["sh", "-c", "echo out; exit 3"] output="read" as p
+proc.wait p output="keep" else { out.print f"{failed.code} {json.text(failed.result)}" }
+proc.start ["sh", "-c", "echo out; kill -KILL $$"] output="read" as p
+proc.wait p output="keep" else { out.print f"{failed.code} {json.text(failed.result)}" }
+# A program that writes more than a pipe holds goes on writing while the step waits.
+proc.start ["sh", "-c", "echo first; sleep 0.6; head -c 300000 /dev/zero | tr '\\0' x"] output="read" as p
+proc.wait p output="keep" within=200ms else { out.print failed.code }
+for line in proc.lines(p) take 1 { out.print line }
+proc.wait p output="keep" as ended
+out.print len(ended.output)
+# No text, unless the program was started so.
+proc.start ["cat", "bytes"] output="read" as p
+proc.wait p output="keep" else { out.print f"{failed.code} {json.text(failed.result)}" }
+for line in proc.lines(p) { out.print "never" }
+proc.start ["cat", "bytes"] output="read" as p
+proc.stop p output="keep" within=20s signal="CONT" else { out.print failed.code }
+proc.start ["cat", "bytes"] output="read" invalid="replace" as p
+proc.wait p output="keep" as ended
+out.print ended.output"#,
+    );
+    let lines = "exit {\"exit_status\": 3, \"output\": \"out\"}\n\
+         signal {\"signal\": \"KILL\", \"output\": \"out\"}\n\
+         late\nfirst\n300000\n\
+         not_text {\"exit_status\": 0}\n\
+         not_text\n\
+         a\u{fffd}b\n";
+    assert_eq!(ended, told(0, lines, ""));
+    // For a program of which the run takes nothing there is nothing to give.
+    for (start, step, says) in [
+        (
+            "",
+            "proc.wait p output=\"keep\"",
+            "`output=\"keep\"` gives what no `for` took of the output, and that of true is not read: proc.start takes `output=\"read\"` for that",
+        ),
+        (
+            "",
+            "proc.stop p output=\"keep\" raw=true",
+            "`output=\"keep\"` gives what no `for` took of the output, and that of true is not read: proc.start takes `output=\"read\"` for that",
+        ),
+        (
+            " output=\"read\"",
+            "proc.wait p raw=true",
+            "`raw` is of the text that the step gives, and this one keeps none: `output=\"keep\"` keeps it",
+        ),
+        (
+            " output=\"read\"",
+            "proc.stop p raw=true",
+            "`raw` is of the text that the step gives, and this one keeps none: `output=\"keep\"` keeps it",
+        ),
+    ] {
+        let ended = scratch.run(&format!("proc.start [\"true\"]{start} as p\n{step}"));
+        assert_eq!(
+            ended,
+            told(1, "", &format!("s.cotl:3: bad_arguments: {says}\n"))
+        );
+    }
+}
+
+#[test]
+fn a_rest_over_the_limit_fails_and_the_program_is_ended() {
+    let scratch = Scratch::new("rest-limit");
+    scratch.write(
+        "place.json",
+        r#"{"place": "run", "level": 3, "packs": ["env", "file", "files", "proc", "out", "script"], "limits": {"text": 1000}}"#,
+    );
+    let of = |steps: &str| {
+        scratch.write("s.cotl", &format!("action main() {{\n{steps}\n}}\n"));
+        scratch.told(&["run", "--place", "place.json", "s.cotl"])
+    };
+    let ended = of(
+        r#"proc.start ["sh", "-c", "head -c 1000 /dev/zero | tr '\\0' e"] output="read" as p
+proc.wait p output="keep" as ended
+out.print len(ended.output)"#,
+    );
+    assert_eq!(ended, told(0, "1000\n", ""));
+    // Many lines of which each is short, and one long one; at a wait and at a stop.
+    let long = own_time(33);
+    for writes in ["yes | head -n 501", "head -c 1001 /dev/zero | tr '\\\\0' e"] {
+        for step in ["proc.wait p", "proc.stop p"] {
+            let ended = of(&format!(
+                r#"defer {{ out.print "deferred" }}
+proc.start ["sh", "-c", "{writes}; echo done >&2; test $1 = wait || exec sleep {long}", "sh", "{which}"] output="read" errors="drop" as p
+wait 300ms
+{step} output="keep" else pass"#,
+                which = if step == "proc.wait p" {
+                    "wait"
+                } else {
+                    "stop"
+                },
+            ));
+            let line = "s.cotl:5: limit: what sh wrote while no `for` took its lines is more than a text may hold here, 1000 bytes, and the lines after those were let go\n";
+            assert_eq!(ended, told(1, "deferred\n", line), "{writes} {step}");
+            assert_eq!(running(&format!("sleep {long}")), "");
+        }
+    }
+}
+
+/// In a `defer` there is no `for` over a stream: this is how a script that is interrupted
+/// has what its program writes then.
+#[test]
+fn a_script_that_is_interrupted_has_what_its_program_writes_then() {
+    let scratch = Scratch::new("rest-int");
+    scratch.write(
+        "s.cotl",
+        r#"action main() {
+  let log = "log"
+  file.write log text=""
+  proc.start ["sh", "-c", "trap 'printf \"stopped\\r\\nsum 3\"; exit 0' INT; printf 'one\\r\\n'; while :; do sleep 0.05; done"] output="read" as p
+  defer {
+    proc.stop p signal="INT" within=20s output="keep" raw=true as ended
+    file.write log text=ended.output append=true
+    out.print ended.exit_status
+  }
+  for line in proc.lines(p, raw=true) {
+    file.write log text=line append=true
+    out.print "taken"
+  }
+}
+"#,
+    );
+    let mut tool = common::command(env!("CARGO_BIN_EXE_cotl"));
+    let mut tool = tool
+        .current_dir(&scratch.0)
+        .args(["run", "s.cotl"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .started();
+    let mut first = [0; 6];
+    let output = tool.stdout.as_mut().expect("the output is a pipe");
+    std::io::Read::read_exact(output, &mut first).expect("the first line was taken");
+    let pid = tool.id().to_string();
+    let sent = Command::new("kill").args(["-INT", &pid]).status();
+    assert!(sent.expect("kill starts").success());
+    let ended = tool.ended_within(Duration::from_secs(20));
+    assert_eq!(
+        (ended.status.code(), &*ended.stdout),
+        (Some(130), &b"0\n"[..]),
+        "{}",
+        String::from_utf8_lossy(&ended.stderr)
+    );
+    assert_eq!(scratch.read("log"), "one\r\nstopped\r\nsum 3");
+}
+
+/// The list of effects names a stream as it did, where nothing is given to it.
+#[test]
+fn a_stream_that_is_given_nothing_is_listed_by_its_name() {
+    let scratch = Scratch::new("listed-bare");
+    let of = |stream: &str| {
+        scratch.write(
+            "s.cotl",
+            &format!("action main() {{\n  for line in {stream} {{ }}\n}}\n"),
+        );
+        scratch.told(&["effects", "s.cotl"])
+    };
+    let bare = of("script.lines");
+    assert_eq!(bare.0, 0);
+    assert!(
+        bare.1.contains("script.lines") && !bare.1.contains("script.lines("),
+        "{bare:?}"
+    );
+    assert_eq!(of("script.lines()"), bare);
+    assert!(of("script.lines(idle=1s)").1.contains("script.lines(1s)"));
+    assert!(
+        of("script.lines(raw=true)")
+            .1
+            .contains("script.lines(raw=true)")
+    );
 }

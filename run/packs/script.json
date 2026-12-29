@@ -47,8 +47,15 @@
     {
       "name": "script.lines",
       "of_run": true,
-      "description": "The lines of the standard input that have not been read, one at a time as they come, each without its line end. After a use of script.input there are none.",
-      "type": {"type": "string"},
+      "description": "The lines of the standard input that have not been read, one at a time as they come, each without its line end, or with it by `raw`, and with `idle` none each time that no line came for so long. After a use of script.input there are none.",
+      "type": {"type": ["string", "null"]},
+      "params": {
+        "type": "object",
+        "properties": {
+          "idle": {"type": "number", "description": "The longest that the `for` waits for a line: a duration, as 1s, or its seconds. Past it the `for` is given none and goes on, and a line of which a part has come stays where it is."},
+          "raw": {"type": "boolean", "description": "With true, each line has its line end as it came, and the last has none where the text ends without one."}
+        }
+      },
       "effect": ["reads"],
       "stream": true
     }

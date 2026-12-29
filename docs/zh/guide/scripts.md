@@ -36,19 +36,19 @@ script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # 标准输出是否连接终端
 script.input      -> text          # 读取至 EOF 的完整标准输入文本
-script.lines      -> stream<text>  # 标准输入逐行流（仅用于 `for line in script.lines`）
+script.lines(idle?, raw?) -> stream<text | none>  # 标准输入逐行流（仅用于 `for line in script.lines`）
 env(name)         -> text | none
 clock.now         -> time
 file.exists(path) -> bool
 file.is_dir(path) -> bool
 file.read(path)   -> text
-file.lines(path)  -> stream<text>
+file.lines(path, raw?) -> stream<text>  # `raw=true` 保留行尾
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.sha256(path) -> text          # 64 位小写十六进制哈希
 proc.which(name)  -> text | none
-proc.lines(program, idle?) -> stream<text | none>  # `proc.start … output="read"` 子进程实时输出行流
+proc.lines(program, idle?, raw?) -> stream<text | none>  # `proc.start … output="read"` 子进程实时输出行流
 ```
 
 ## 挂载的外部动作（Actions）
@@ -61,8 +61,8 @@ proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe
 proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
                    [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
 proc.write program [text=] [close=] [within=]
-proc.wait program [ok=] [within=]
-proc.stop program [within=] [signal=]
+proc.wait program [ok=] [within=] [output=] [raw=]
+proc.stop program [within=] [signal=] [output=] [raw=]
 proc.stop_pid pid [within=] [signal=]
 file.write path text= [append=] [mode=]
 file.copy from to=

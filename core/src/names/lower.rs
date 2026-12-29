@@ -19,7 +19,7 @@ use crate::functions::{self, FUNCTIONS, Run, Takes};
 use crate::head::{ActionHead, HeadParam, ParamType};
 use crate::host::{Host, Mounted};
 use crate::ops::{self, Stars};
-use crate::pack::{Answer, Kinds, Schema};
+use crate::pack::{Answer, Fact, Kinds, Schema};
 use crate::pattern::Pattern;
 use crate::span::Span;
 use crate::tree::{
@@ -1347,15 +1347,16 @@ impl<'a> Lower<'a> {
                 },
                 1,
             ),
+            // Its name alone is what empty brackets behind it are.
             Lookup::Fact {
-                name, words: count, ..
-            } => (
-                Node::Fact {
-                    fact: self.fact(&name),
-                    args: Vec::new(),
-                },
-                count,
-            ),
+                fact,
+                name: of_fact,
+                words: count,
+            } => {
+                let args = self.of_fact(fact, &[], name.span());
+                let fact = self.fact(&of_fact);
+                (Node::Fact { fact, args }, count)
+            }
             Lookup::Keep => {
                 // Where nothing was set, the value of its `keep`: the row of that
                 // value stands after the `let`s of the text.
@@ -1418,6 +1419,23 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// The arguments of a use of a fact, in the order of its parameters: one that is left
+    /// out has its place among them.
+    fn of_fact(&mut self, fact: &Fact, arguments: &'a [Argument], span: Span) -> Vec<At> {
+        let params = fact.params.iter();
+        let params = params.flat_map(|params| params.properties.iter());
+        let names: Vec<&str> = params.map(|(name, _)| &**name).collect();
+        let args = placed(&names, arguments).into_iter();
+        args.map(|argument| {
+            let at = self.argument(argument, span);
+            if argument.is_none() {
+                self.form.left_out.push(at);
+            }
+            at
+        })
+        .collect()
+    }
+
     /// A name with brackets after it, which is what the part that finds names says.
     fn call(&mut self, name: &'a Name, arguments: &'a [Argument], span: Span) -> At {
         let text = name.text();
@@ -1446,21 +1464,7 @@ impl<'a> Lower<'a> {
             }
             Called::OfLanguage(function) => self.language(function, arguments, span),
             Called::Fact(fact) | Called::PlainFact(fact) => {
-                let names: Vec<&str> = fact
-                    .params
-                    .iter()
-                    .flat_map(|params| params.properties.iter().map(|(name, _)| &**name))
-                    .collect();
-                let args = placed(&names, arguments)
-                    .into_iter()
-                    .map(|argument| {
-                        let at = self.argument(argument, span);
-                        if argument.is_none() {
-                            self.form.left_out.push(at);
-                        }
-                        at
-                    })
-                    .collect();
+                let args = self.of_fact(fact, arguments, span);
                 let fact = self.fact(&text);
                 self.form.node(Node::Fact { fact, args }, span)
             }

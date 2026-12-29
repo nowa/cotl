@@ -657,6 +657,13 @@ fn program_of(node: &Node<'_, '_>) -> Read<Vec<String>> {
 }
 
 impl Fact {
+    /// Whether an argument must be given to it. A fact that takes arguments and needs none is
+    /// read by its name alone as well.
+    pub(crate) fn needs_arguments(&self) -> bool {
+        let params = self.params.as_ref();
+        params.is_some_and(|params| !params.required.is_empty())
+    }
+
     /// Of a family, the words before its `*`: `var` of `var.*`.
     pub(crate) fn family(&self) -> Option<&str> {
         self.name.strip_suffix(".*")

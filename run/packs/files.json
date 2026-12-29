@@ -52,13 +52,14 @@
     },
     {
       "name": "file.lines",
-      "description": "The lines of a file, one at a time, each without its line end. It fails as file.read does, but that the limit of a text is of each line.",
+      "description": "The lines of a file, one at a time, each without its line end, or with it by `raw`. It fails as file.read does, but that the limit of a text is of each line.",
       "type": {"type": "string"},
       "params": {
         "type": "object",
         "properties": {
           "path": {"type": "string", "description": "The path of the file."},
-          "invalid": {"enum": ["fail", "replace"], "description": "With \"replace\", U+FFFD stands where a line is no UTF-8: one for a character that was begun and not completed, and one for each other byte. Without it, \"fail\": such a line fails with bad_input."}
+          "invalid": {"enum": ["fail", "replace"], "description": "With \"replace\", U+FFFD stands where a line is no UTF-8: one for a character that was begun and not completed, and one for each other byte. Without it, \"fail\": such a line fails with bad_input."},
+          "raw": {"type": "boolean", "description": "With true, each line has its line end as it came, and the last has none where the text ends without one."}
         },
         "required": ["path"]
       },
