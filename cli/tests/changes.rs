@@ -282,6 +282,82 @@ fn a_folder_that_goes_is_watched_again_once_it_is_back() {
     assert_eq!(host.ends(), Some(0));
 }
 
+/// Where no more may be open than that, the host watches fewer and leaves some for its rules.
+#[cfg(target_os = "macos")]
+#[test]
+fn where_few_files_may_be_open_the_rules_have_some() {
+    let folder = Folder::new("fewer");
+    for file in 0..100 {
+        folder.write(&format!("src/{file}.rs"), "");
+    }
+    let rules = "on file.changed \"src/*\" mode queue 99 { proc.run [\"echo\", event.paths[0]] }\n";
+    fs::write(folder.0.join("rules.cotl"), rules).expect("the rules are written");
+    let host = || {
+        let mut host = common::command("sh");
+        host.args(["-c", "ulimit -n 300; exec \"$0\" \"$@\""]);
+        host.args([env!("CARGO_BIN_EXE_cotl"), "serve", "rules.cotl"]);
+        host.current_dir(&folder.0);
+        host
+    };
+    let mut running = Host::of(&mut host());
+    folder.write("src/0.rs", "written");
+    assert_eq!(running.out.line(), "src/0.rs\n");
+    for file in 0..300 {
+        folder.write(&format!("src/more-{file}.rs"), "");
+    }
+    let said = "cotl serve: `file.changed \"src/*\"`: the system lets the host watch no more than 150 folders and files";
+    assert_eq!(
+        running.errors.line(),
+        format!("{said}: what comes to be there now sets nothing off\n")
+    );
+    folder.write("src/99.rs", "written");
+    while running.out.line() != "src/99.rs\n" {}
+    assert_eq!(running.ends(), Some(0));
+    // There are too many for a host that begins now.
+    let output = host().ended();
+    assert_eq!(output.status.code(), Some(2));
+    let words = String::from_utf8(output.stderr).expect("UTF-8");
+    assert!(
+        words.contains("the host watch no more than 150 folders and files"),
+        "{words}"
+    );
+}
+
+/// The folder of the host lies in none that is watched, so the system does not say when it can
+/// be seen again.
+#[test]
+fn the_folder_of_the_host_is_watched_again_once_it_can_be_seen() {
+    let folder = Folder::new("shut");
+    folder.write("a.txt", "a");
+    let mut host = folder.starts(
+        &[],
+        "on file.changed \"*.txt\" mode queue 9 { out.print join(event.paths, \" \") }\n",
+    );
+    let mode = |mode: u32| {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        fs::set_permissions(&folder.0, mode).expect("a mode");
+    };
+    mode(0o000);
+    let is_root = fs::metadata(folder.0.join("a.txt")).is_ok();
+    if is_root {
+        mode(0o700);
+        println!("not run: root goes into every folder");
+        return;
+    }
+    let line = host.errors.line();
+    mode(0o700);
+    assert_eq!(
+        line,
+        "cotl serve: `file.changed \"*.txt\"`: the folder `.` has gone, and is watched again once it is back\n"
+    );
+    // Its files count as removed, and are there again.
+    assert_eq!(host.out.line(), "a.txt\n");
+    assert_eq!(host.out.line(), "a.txt\n");
+    folder.write("b.txt", "b");
+    assert_eq!(host.out.line(), "b.txt\n");
+    assert_eq!(host.ends(), Some(0));
+}
+
 #[test]
 fn what_a_link_leads_to_is_what_changes() {
     let folder = Folder::new("links");

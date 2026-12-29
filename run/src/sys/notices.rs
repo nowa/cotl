@@ -47,6 +47,31 @@ pub(crate) fn is_full(error: &io::Error) -> bool {
     )
 }
 
+/// What a person is told where the system refused to watch one more, by [`is_full`].
+pub(crate) fn why_full(error: &io::Error) -> String {
+    if cfg!(any(target_os = "linux", target_os = "android"))
+        && error.raw_os_error() == Some(libc::ENOSPC)
+    {
+        // Its own words are of a disk that is full.
+        return "the system watches nothing more for this user: \
+                `fs.inotify.max_user_watches` is reached"
+            .to_owned();
+    }
+    format!("the system watches nothing more: {error}")
+}
+
+/// What a person is told where the system gave no queue of notices.
+pub(crate) fn why_no_queue(error: &io::Error) -> String {
+    if cfg!(any(target_os = "linux", target_os = "android"))
+        && error.raw_os_error() == Some(libc::EMFILE)
+    {
+        return "the system lets no more programs of this user watch files: \
+                `fs.inotify.max_user_instances` is reached"
+            .to_owned();
+    }
+    error.to_string()
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod of_system {
     use std::ffi::CString;
@@ -106,7 +131,7 @@ mod of_system {
 
         /// Whether a file has to be watched itself, beside its folder. One that a link leads
         /// to lies elsewhere.
-        pub(crate) fn wants_file(is_link: bool) -> bool {
+        pub(crate) fn wants_file(is_link: bool, _: bool) -> bool {
             is_link
         }
 
@@ -114,7 +139,9 @@ mod of_system {
         pub(crate) fn folder(&self, path: &Path, files: bool) -> io::Result<Hold> {
             let of = if files { NAMES | FILES } else { NAMES };
             // Two paths may lead to one folder, and the second may want less than the first.
-            self.watch(path, of | libc::IN_ONLYDIR | libc::IN_MASK_ADD)
+            // A file that was removed may still be written to, and is none of the folder.
+            let how = libc::IN_ONLYDIR | libc::IN_MASK_ADD | libc::IN_EXCL_UNLINK;
+            self.watch(path, of | how)
         }
 
         /// Watches a file, or what a link leads to.
@@ -244,9 +271,10 @@ mod of_system {
         }
 
         /// Whether a file has to be watched itself, beside its folder: the system tells of a
-        /// folder which names it has, and nothing of what is written to them.
-        pub(crate) fn wants_file(_: bool) -> bool {
-            true
+        /// folder which names it has, and nothing of what is written to them. To watch one is
+        /// to open it, which for a pipe or a device others would notice.
+        pub(crate) fn wants_file(_: bool, is_file: bool) -> bool {
+            is_file
         }
 
         /// Watches the names of a folder.
@@ -385,7 +413,7 @@ mod of_system {
             match *self {}
         }
 
-        pub(crate) fn wants_file(_: bool) -> bool {
+        pub(crate) fn wants_file(_: bool, _: bool) -> bool {
             false
         }
 

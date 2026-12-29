@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::os::fd::BorrowedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -17,9 +18,8 @@ use std::time::{Duration, Instant, SystemTime};
 use cotl_core::Value;
 use cotl_rules::Rules;
 
-use crate::files::{Pattern, folder_of, joined, names};
-use crate::sys::notices::{Hold, Notice, Notices, is_full};
-use crate::tables::HashMap;
+use crate::files::{Named, Pattern, folder_of, joined, names};
+use crate::sys::notices::{Hold, Notice, Notices, is_full, why_full, why_no_queue};
 
 /// A value as a file of cotl writes it.
 fn written(value: &Value) -> String {
@@ -28,6 +28,14 @@ fn written(value: &Value) -> String {
         written.push_str(" …");
     }
     written
+}
+
+/// A folder as a message names it, in one line.
+fn named(folder: &str) -> String {
+    let folder = if folder.is_empty() { "." } else { folder };
+    let shown = written(&Value::text(folder));
+    let shown = shown.strip_prefix('"').unwrap_or(&shown);
+    format!("`{}`", shown.strip_suffix('"').unwrap_or(shown))
 }
 
 /// The most of a pattern that a message shows.
@@ -40,6 +48,8 @@ const MOST: usize = 20_000;
 const QUIET: Duration = Duration::from_millis(50);
 /// How long the rules wait at the most where it does not stop.
 const LONGEST: Duration = Duration::from_secs(1);
+/// The longest time that the host rests after a look that took long.
+const LONGEST_REST: Duration = Duration::from_secs(10);
 /// How far apart two writes may be that a system gives one time. Linux took the time of its last
 /// tick before 6.13, and a tick is 10 ms at the most.
 const TICK: Duration = Duration::from_millis(20);
@@ -59,9 +69,42 @@ fn id_of(about: &fs::Metadata) -> Id {
     (about.dev(), about.ino())
 }
 
+/// What is held for one number of a watch: the folder in which to look, and the name in it
+/// where a file is watched. Two paths may lead to one, so a number may have several.
+type By = BTreeSet<(i32, String, Option<String>)>;
+
+/// All that is held for a number.
+fn all_of(number: i32) -> Range<(i32, String, Option<String>)> {
+    let first = |number: i32| (number, String::new(), None);
+    first(number)..first(number.saturating_add(1))
+}
+
+/// How many folders and files may be watched where each is one that is open, and the process may
+/// have so many open: the rest is for the runs of the rules.
+#[cfg(any(target_os = "macos", test))]
+fn most_open(most: usize, files: u64) -> usize {
+    let left = files - 256.min(files / 2);
+    usize::try_from(left).map_or(most, |left| left.min(most))
+}
+
+/// How long the host does not look again after a look that took so long. A folder may have any
+/// number of names, and the runs of the rules go on in the rest: it looks for a fifth of its
+/// time at the most. The rest has an end, as the whole host may have been stopped in a look.
+fn rest_after(took: Duration) -> Duration {
+    took.saturating_mul(4).min(LONGEST_REST)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many names this thread has asked the system about.
+    static ASKED_ABOUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What is at a path, or what a link there leads to, with whether it is a link. A link that
 /// leads nowhere is what it is itself.
 fn about(path: &Path) -> Option<(fs::Metadata, bool)> {
+    #[cfg(test)]
+    ASKED_ABOUT.set(ASKED_ABOUT.get() + 1);
     let itself = fs::symlink_metadata(path).ok()?;
     if !itself.is_symlink() {
         return Some((itself, false));
@@ -160,14 +203,19 @@ pub(crate) struct Changes {
     /// How many folders and files there are, and how many there may be.
     count: usize,
     most: usize,
+    /// Whether that is what the system allows, and less than the host would watch.
+    is_less: bool,
     notices: Notices,
-    /// The folder in which to look, by the number of a watch, and the name in it where a file
-    /// is watched. Two paths may lead to one.
-    by: HashMap<i32, Vec<(String, Option<String>)>>,
+    by: By,
     /// The folders of which the system told since the host looked last.
     stale: BTreeSet<String>,
     /// Whether the system let notices go, so that every folder is to be looked at.
     lost: bool,
+    /// When the host tries again to see a folder in which a pattern begins, where it could not.
+    /// Such a folder lies in none that is watched, so the system does not say when it is back.
+    tries_at: Option<Instant>,
+    /// Before when the host does not look again, since the last look took long.
+    rests: Option<Instant>,
     /// When the first was told of what the rules have not been told yet.
     first: Option<Instant>,
     /// When the host hears the system again. Until then it does not wait for it: a file that
@@ -244,15 +292,16 @@ impl Changes {
             if !folder_of(&one.folder).is_dir() {
                 return Err(not_watched(
                     of,
-                    format!("the folder `{}` is not there", one.folder),
+                    format!("the folder {} is not there", named(&one.folder)),
                 ));
             }
         }
+        let wanted = most;
         #[cfg(target_os = "macos")]
-        crate::sys::may_open(most as u64 + 256);
+        let most = most_open(most, crate::sys::may_open(most as u64 + 256));
         let notices = match Notices::new() {
             Ok(notices) => notices,
-            Err(error) => return Err(not_watched(0, error.to_string())),
+            Err(error) => return Err(not_watched(0, why_no_queue(&error))),
         };
         let mut changes = Self {
             asked: Vec::new(),
@@ -260,10 +309,13 @@ impl Changes {
             folders: BTreeMap::new(),
             count: 0,
             most,
+            is_less: most < wanted,
             notices,
-            by: HashMap::default(),
+            by: By::new(),
             stale: BTreeSet::new(),
             lost: false,
+            tries_at: None,
+            rests: None,
             first: None,
             hears_at: None,
             is_full: false,
@@ -285,14 +337,9 @@ impl Changes {
             if folder.is_none_or(|folder| folder.hold.is_none()) {
                 let why = changes.watched(&one.folder, true).err();
                 let why = why.map_or_else(|| "it has gone".to_owned(), |why| why.to_string());
-                let shown = if one.folder.is_empty() {
-                    "."
-                } else {
-                    &one.folder
-                };
                 return Err(not_watched(
                     of,
-                    format!("the folder `{shown}` cannot be watched: {why}"),
+                    format!("the folder {} cannot be watched: {why}", named(&one.folder)),
                 ));
             }
         }
@@ -321,7 +368,7 @@ impl Changes {
 
     /// When the host is to look, where it waits for a time.
     pub(crate) fn due(&self) -> Option<Instant> {
-        self.hears_at
+        self.hears_at.into_iter().chain(self.tries_at).min()
     }
 
     /// The system has something to tell.
@@ -336,31 +383,29 @@ impl Changes {
         now: Instant,
         mut say: impl FnMut(&str),
     ) -> Vec<(usize, Vec<String>)> {
-        if self.hears_at.is_none_or(|at| at > now) {
+        let is_quiet = self.is_quiet(now);
+        let tries = self.tries_at.is_some_and(|at| at <= now);
+        if !is_quiet && !tries {
             return Vec::new();
         }
-        let (any, more) = self.hear();
-        if more {
-            self.first.get_or_insert(now);
-        }
-        let Some(first) = self.first else {
-            self.hears_at = any.then(|| now + QUIET);
-            return Vec::new();
-        };
-        if more && now < first + LONGEST {
-            self.hears_at = Some((now + QUIET).min(first + LONGEST));
-            return Vec::new();
-        }
-        (self.first, self.hears_at) = (None, None);
+        let began = Instant::now();
         let mut found = Found::new();
-        let lost = std::mem::take(&mut self.lost);
-        let stale = std::mem::take(&mut self.stale);
-        let to_do = if lost {
+        let (mut lost, mut stale) = (false, BTreeSet::new());
+        if is_quiet {
+            (self.first, self.hears_at) = (None, None);
+            lost = std::mem::take(&mut self.lost);
+            stale = std::mem::take(&mut self.stale);
+        }
+        let mut to_do = if lost || self.tries_at.is_some() {
             self.begins()
         } else {
-            // The last is looked at first, so a folder comes before those below it.
-            stale.into_iter().rev().map(|shown| (shown, None)).collect()
+            Vec::new()
         };
+        if !lost {
+            to_do.retain(|(shown, _)| !self.folders.contains_key(shown));
+            // The last is looked at first, so a folder comes before those below it.
+            to_do.extend(stale.into_iter().rev().map(|shown| (shown, None)));
+        }
         // What the host could not take in is said there, once.
         if let Err(full) = self.look(to_do, lost, false, &mut found)
             && !std::mem::replace(&mut self.is_full, true)
@@ -375,13 +420,18 @@ impl Changes {
             let is_gone = !self.folders.contains_key(&asked.folder);
             if is_gone && !asked.is_gone {
                 say(&format!(
-                    "{}: the folder `{}` has gone, and is watched again once it is back",
+                    "{}: the folder {} has gone, and is watched again once it is back",
                     asked.shown(),
-                    asked.folder
+                    named(&asked.folder)
                 ));
             }
             asked.is_gone = is_gone;
         }
+        let mut begins = self.asked.iter().filter_map(|of| of.pattern.begins());
+        let misses = begins.any(|(shown, _)| !self.folders.contains_key(shown));
+        self.tries_at = misses.then(|| now + LONGEST);
+        let took = began.elapsed();
+        self.rests = self.rests.max(Some(now + took + rest_after(took)));
         let paths = |set: &Set| -> Vec<String> {
             let fits = |of: &BTreeSet<usize>| set.of.iter().any(|one| of.contains(one));
             let paths = found.iter().filter(|(_, of)| fits(of));
@@ -389,6 +439,31 @@ impl Changes {
         };
         let sets = self.sets.iter().map(paths).enumerate();
         sets.filter(|(_, paths)| !paths.is_empty()).collect()
+    }
+
+    /// Hears the system where it is time to, and says whether the host is to look: something
+    /// was told, nothing more came for a while, and the last look is long enough ago.
+    fn is_quiet(&mut self, now: Instant) -> bool {
+        if self.hears_at.is_none_or(|at| at > now) {
+            return false;
+        }
+        let (any, more) = self.hear();
+        if more {
+            self.first.get_or_insert(now);
+        }
+        let Some(first) = self.first else {
+            self.hears_at = any.then(|| now + QUIET);
+            return false;
+        };
+        let waits_until = if more && now < first + LONGEST {
+            Some((now + QUIET).min(first + LONGEST))
+        } else {
+            self.rests.filter(|rests| now < *rests)
+        };
+        if waits_until.is_some() {
+            self.hears_at = waits_until;
+        }
+        waits_until.is_none()
     }
 
     /// Hears the system: whether it told anything, and whether any of it is of a file or a
@@ -404,12 +479,15 @@ impl Changes {
             lost,
             ..
         } = self;
+        // What was told of all that leads to one file or folder, which may be many names: the
+        // same once more says nothing new.
+        let mut heard: BTreeSet<(i32, bool)> = BTreeSet::new();
         notices.hear(|notice| {
             any = true;
             match notice {
                 Notice::Lost => (*lost, more) = (true, true),
                 Notice::Gone(number) => {
-                    for (shown, name) in by.remove(&number).unwrap_or_default() {
+                    for (_, shown, name) in by.extract_if(all_of(number), |_| true) {
                         if let Some(folder) = folders.get_mut(&shown) {
                             // The system has let go of it, and the number is of nothing.
                             let hold = match name {
@@ -432,7 +510,10 @@ impl Changes {
                     is_folder,
                     is_written,
                 } => {
-                    for (shown, _) in by.get(&number).into_iter().flatten() {
+                    if name.is_none() && !heard.insert((number, is_written)) {
+                        return;
+                    }
+                    for (_, shown, file) in by.range(all_of(number)) {
                         let Some(folder) = folders.get_mut(shown) else {
                             continue;
                         };
@@ -442,7 +523,9 @@ impl Changes {
                                 fit.whole || !fit.next.is_empty()
                             })
                         };
-                        if let Some(seen) = name.and_then(|name| folder.files.get_mut(name)) {
+                        // Of a file that is watched itself the system says no name.
+                        let of = name.or(file.as_deref());
+                        if let Some(seen) = of.and_then(|name| folder.files.get_mut(name)) {
                             seen.is_written |= is_written;
                         }
                         if name.is_none_or(fits) {
@@ -523,10 +606,7 @@ impl Changes {
                         return full;
                     }
                 }
-                let hold = hold.ok();
-                self.holds(&shown, None, hold.as_ref());
-                let before = std::mem::replace(&mut folder.hold, hold);
-                self.let_go(&shown, None, before);
+                self.holds(&shown, None, &mut folder.hold, hold.ok());
                 (folder.id, folder.at) = (id_of(&is), at);
             }
 
@@ -543,12 +623,18 @@ impl Changes {
             }
             let mut files: BTreeMap<String, (fs::Metadata, bool, Vec<usize>)> = BTreeMap::new();
             let mut below: BTreeMap<String, (Id, At)> = BTreeMap::new();
-            for (number, (name, is_folder)) in names.into_iter().enumerate() {
+            // Of names that are new, no more are asked about than one more than there is room
+            // for, where all that were known have gone: a program may put any number into a
+            // folder.
+            let known = folder.files.len() + folder.below.len();
+            let mut room = self.most.saturating_sub(self.count) + known + 1;
+            let mut refused = None;
+            for (number, (name, named)) in names.into_iter().enumerate() {
                 let mut whole: Vec<usize> = Vec::new();
                 let mut next = At::new();
                 for (of, at) in &folder.at {
                     let pattern = &self.asked[*of].pattern;
-                    let fit = pattern.fit(at, &name, number < read, is_folder);
+                    let fit = pattern.fit(at, &name, number < read, named == Named::Folder);
                     if fit.whole {
                         whole.push(*of);
                     }
@@ -556,7 +642,19 @@ impl Changes {
                         next.push((*of, fit.next));
                     }
                 }
-                if whole.is_empty() && next.is_empty() {
+                let Some(of) = whole.first().or(next.first().map(|(of, _)| of)) else {
+                    continue;
+                };
+                // A folder that no pattern goes into is nothing here, and neither is a file that
+                // no pattern ends at. Of those there may be any number as well.
+                if named == Named::Folder && next.is_empty()
+                    || named == Named::File && whole.is_empty()
+                {
+                    continue;
+                }
+                let is_new = !folder.files.contains_key(&name) && !folder.below.contains(&name);
+                if is_new && room == 0 {
+                    refused.get_or_insert(*of);
                     continue;
                 }
                 let Some((is, is_link)) = about(&path.join(&name)) else {
@@ -565,13 +663,16 @@ impl Changes {
                 if !is.is_dir() {
                     if !whole.is_empty() {
                         files.insert(name, (is, is_link, whole));
+                        room -= usize::from(is_new);
                     }
                 } else if !next.is_empty() {
                     below.insert(name, (id_of(&is), next));
+                    room -= usize::from(is_new);
                 }
             }
 
-            // The files that went make room before those that came are taken in.
+            // What went makes room before what came is taken in.
+            let there = self.count;
             let went = |name: &String, _: &mut Seen| !files.contains_key(name);
             let gone: Vec<(String, Seen)> = folder.files.extract_if(.., went).collect();
             for (name, seen) in gone {
@@ -581,6 +682,25 @@ impl Changes {
                     .entry(joined(&shown, &name))
                     .or_default()
                     .extend(seen.of);
+            }
+            let went = |name: &String| !below.contains_key(name);
+            for name in folder.below.extract_if(.., went) {
+                let shown = joined(&shown, &name);
+                if let Some(folder) = self.folders.remove(&shown) {
+                    self.leaves(shown, folder, found);
+                }
+            }
+            if let Some(of) = refused {
+                // A folder leaves with all that is below it, which may be more than one place.
+                if self.count < there {
+                    self.folders.insert(shown.clone(), folder);
+                    to_do.push((shown, None));
+                    continue;
+                }
+                full = Err(Full { of, why: None });
+                if at_once {
+                    return full;
+                }
             }
             for (name, (mut is, is_link, of)) in files {
                 let path = path.join(&name);
@@ -605,7 +725,8 @@ impl Changes {
                     }
                 };
                 let is_another = had.is_none_or(|had| had.0 != id_of(&is));
-                if Notices::wants_file(is_link) && (anew || is_another || hold.is_none()) {
+                let wants_file = Notices::wants_file(is_link, is.is_file());
+                if wants_file && (anew || is_another || hold.is_none()) {
                     let new = self.notices.file(&path);
                     if let Err(why) = &new
                         && is_full(why)
@@ -619,16 +740,14 @@ impl Changes {
                             return full;
                         }
                     }
-                    let new = new.ok();
-                    self.holds(&shown, Some(&name), new.as_ref());
-                    self.let_go(&shown, Some(&name), std::mem::replace(&mut hold, new));
+                    self.holds(&shown, Some(&name), &mut hold, new.ok());
                     // What was written before it was watched is seen now, and what is written
                     // from here on is told.
                     if let Some((now, _)) = about(&path) {
                         is = now;
                     }
-                } else if !Notices::wants_file(is_link) {
-                    self.let_go(&shown, Some(&name), hold.take());
+                } else if !wants_file {
+                    self.holds(&shown, Some(&name), &mut hold, None);
                 }
                 let stamp = stamp_of(&is);
                 if had != Some(stamp) {
@@ -645,15 +764,6 @@ impl Changes {
                 folder.files.insert(name, seen);
             }
 
-            for name in &folder.below {
-                if !below.contains_key(name) {
-                    let shown = joined(&shown, name);
-                    if let Some(folder) = self.folders.remove(&shown) {
-                        self.leaves(shown, folder, found);
-                    }
-                }
-            }
-            folder.below.clear();
             for (name, (id, at)) in below {
                 let shown = joined(&shown, &name);
                 let is_as_it_was = self.folders.get(&shown).is_some_and(|folder| {
@@ -674,27 +784,35 @@ impl Changes {
         self.notices.folder(folder_of(shown), files)
     }
 
-    /// Notes in which folder to look when the system tells of what is held.
-    fn holds(&mut self, shown: &str, name: Option<&str>, hold: Option<&Hold>) {
-        if let Some(hold) = hold {
-            let of = self.by.entry(hold.number()).or_default();
-            of.push((shown.to_owned(), name.map(str::to_owned)));
+    /// What was held for a folder or a file is another now, and is let go. Notes in which
+    /// folder to look when the system tells of the new one.
+    fn holds(
+        &mut self,
+        shown: &str,
+        name: Option<&str>,
+        held: &mut Option<Hold>,
+        now: Option<Hold>,
+    ) {
+        let number = |hold: &Option<Hold>| hold.as_ref().map(Hold::number);
+        let before = std::mem::replace(held, now);
+        // The system gives what it watches already the number that it had.
+        if number(&before) == number(held) {
+            return;
         }
+        if let Some(number) = number(held) {
+            let name = name.map(str::to_owned);
+            self.by.insert((number, shown.to_owned(), name));
+        }
+        self.let_go(shown, name, before);
     }
 
     /// Lets something go that was held for a folder, where nothing else holds the same.
     fn let_go(&mut self, shown: &str, name: Option<&str>, hold: Option<Hold>) {
         let Some(hold) = hold else { return };
-        if let Some(of) = self.by.get_mut(&hold.number()) {
-            let is_it =
-                |(of, one): &(String, Option<String>)| of == shown && one.as_deref() == name;
-            if let Some(at) = of.iter().position(is_it) {
-                of.swap_remove(at);
-            }
-            if of.is_empty() {
-                self.by.remove(&hold.number());
-                self.notices.let_go(hold);
-            }
+        let number = hold.number();
+        let of = (number, shown.to_owned(), name.map(str::to_owned));
+        if self.by.remove(&of) && self.by.range(all_of(number)).next().is_none() {
+            self.notices.let_go(hold);
         }
     }
 
@@ -723,14 +841,15 @@ impl Changes {
     /// Why nothing more is watched.
     fn why_no_more(&self, full: &Full) -> String {
         match &full.why {
+            None if self.is_less => format!(
+                "the system lets the host watch no more than {} folders and files",
+                self.most
+            ),
             None => format!(
                 "there are more than {} folders and files, which is the most that a host watches",
                 self.most
             ),
-            Some(why) => format!(
-                "the system lets the host watch no more than {} folders and files: {why}",
-                self.count
-            ),
+            Some(why) => why_full(why),
         }
     }
 }
@@ -819,6 +938,17 @@ mod tests {
         }
     }
 
+    /// Whether the system tells anything of what is watched itself. Of a folder it says a name,
+    /// and other tests make names beside those of this one. macOS says no names, and there each
+    /// path is held for itself.
+    fn is_told_of_one(changes: &mut Changes) -> bool {
+        let mut is_told = false;
+        changes.notices.hear(|notice| {
+            is_told |= matches!(notice, Notice::Gone(_) | Notice::Of { name: None, .. });
+        });
+        is_told && cfg!(target_os = "linux")
+    }
+
     fn nothing() -> (Vec<String>, Vec<String>) {
         (Vec::new(), Vec::new())
     }
@@ -856,6 +986,15 @@ mod tests {
             .permissions();
         fs::set_permissions(folder.0.join("b"), rights).expect("its rights");
         assert_eq!(changes.now(), (vec!["a".to_owned()], Vec::new()));
+        // What a link leads to is watched itself, and the notice has no name.
+        std::os::unix::fs::symlink("a", folder.path("link")).expect("a link");
+        assert_eq!(changes.now().0, ["link"]);
+        was_fresh(&mut changes, true);
+        folder.write("a", "ten");
+        is_at("a");
+        assert_eq!(changes.now().0, ["a", "link"]);
+        fs::remove_file(folder.path("link")).expect("it is removed");
+        assert_eq!(changes.now().0, ["link"]);
         // One that was seen long after it was written has another time with each write, but
         // where a program puts the time back. That is not looked for.
         was_fresh(&mut changes, false);
@@ -907,6 +1046,312 @@ mod tests {
         assert_eq!(changes.count, there);
         folder.write("src/c.rs", "cc");
         assert_eq!(changes.now().0, ["c.rs"]);
+    }
+
+    /// What a folder has beside the files of the pattern counts for nothing, however much it is.
+    #[test]
+    fn folders_that_no_pattern_goes_into_take_no_room() {
+        let folder = Folder::new("beside");
+        for number in 0..9 {
+            fs::create_dir(folder.path(&format!("below-{number}"))).expect("a folder");
+        }
+        folder.write("z", "");
+        let count = folder.watched("*", MOST).expect("few").count;
+        let mut changes = folder.watched("*", count).expect("as many");
+        folder.write("z", "z");
+        assert_eq!(changes.now().0, ["z"]);
+        assert!(folder.watched("*", count - 1).is_err());
+    }
+
+    /// On macOS each file that is watched is open, and the runs of the rules need some too.
+    #[test]
+    fn where_the_system_allows_less_the_host_watches_less() {
+        for (files, may) in [
+            (u64::MAX, 20_000),
+            (20_256, 20_000),
+            (20_255, 19_999),
+            (10_240, 9_984),
+            (512, 256),
+            (256, 128),
+            (1, 1),
+            (0, 0),
+        ] {
+            assert_eq!(most_open(MOST, files), may, "{files}");
+        }
+        let folder = Folder::new("less");
+        folder.write("a", "");
+        let mut changes = folder.watched("*", 100).expect("it is watched");
+        changes.is_less = true;
+        let why = |changes: &Changes, number: Option<i32>| {
+            let why = number.map(io::Error::from_raw_os_error);
+            changes.why_no_more(&Full { of: 0, why })
+        };
+        assert_eq!(
+            why(&changes, None),
+            "the system lets the host watch no more than 100 folders and files"
+        );
+        if cfg!(target_os = "linux") {
+            // The words of the system for it are "No space left on device".
+            assert_eq!(
+                why(&changes, Some(libc::ENOSPC)),
+                "the system watches nothing more for this user: `fs.inotify.max_user_watches` is reached"
+            );
+            assert_eq!(
+                why_no_queue(&io::Error::from_raw_os_error(libc::EMFILE)),
+                "the system lets no more programs of this user watch files: `fs.inotify.max_user_instances` is reached"
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_is_named_in_one_line() {
+        assert_eq!(named(""), "`.`");
+        assert_eq!(named("a b/ü"), "`a b/ü`");
+        assert_eq!(named("a\nb\""), "`a\\nb\\\"`");
+    }
+
+    /// Where a look takes long, the host does other things before the next.
+    #[test]
+    fn a_host_does_not_look_all_the_time() {
+        let folder = Folder::new("rests");
+        folder.write("a", "");
+        let mut changes = folder.watched("*", 100).expect("it is watched");
+        let now = Instant::now();
+        let rests = now + Duration::from_secs(7);
+        changes.rests = Some(rests);
+        folder.write("a", "a");
+        changes.is_told(now);
+        assert!(changes.come(now, |_| {}).is_empty());
+        for _ in 0..200 {
+            let at = changes.due().expect("it is to look");
+            if at == rests {
+                break;
+            }
+            assert!(at < rests && changes.come(at, |_| {}).is_empty());
+        }
+        assert_eq!(changes.due(), Some(rests));
+        assert_eq!(changes.come(rests, |_| {}).len(), 1);
+        assert!(changes.rests.is_some_and(|next| next > rests));
+        // It looks for a fifth of the time, and a host that was stopped goes on soon.
+        let rest = |took| rest_after(Duration::from_millis(took)).as_millis();
+        assert_eq!(
+            [0, 1, 300, 2_500, 600_000].map(rest),
+            [0, 4, 1_200, 10_000, 10_000]
+        );
+    }
+
+    /// The host at its bound: a folder leaves with more than one place, and all of it is free
+    /// for what came in the same look.
+    #[test]
+    fn what_leaves_makes_room_for_what_came_with_it() {
+        let folder = Folder::new("room");
+        for number in 0..10 {
+            folder.write(&format!("src/old/{number}.rs"), "");
+        }
+        let count = folder.watched("src/**/*.rs", MOST).expect("few").count;
+        let mut changes = folder.watched("src/**/*.rs", count).expect("as many");
+        fs::remove_dir_all(folder.path("src/old")).expect("it is removed");
+        for name in ["a", "b", "c", "d"] {
+            folder.write(&format!("src/{name}/{name}.rs"), "");
+        }
+        let (paths, said) = changes.now();
+        assert_eq!((paths.len(), said), (14, Vec::new()));
+        folder.write("src/d/d.rs", "d");
+        assert_eq!(changes.now().0, ["d.rs"]);
+        // What is one too many now is said.
+        for number in 0..count {
+            fs::create_dir(folder.path(&format!("src/more-{number}"))).expect("a folder");
+        }
+        assert_eq!(changes.now().1.len(), 1);
+        assert_eq!(changes.count, count);
+    }
+
+    /// A program may put any number of names into a folder.
+    #[test]
+    fn no_more_names_are_asked_about_than_there_is_room_for() {
+        let folder = Folder::new("asked");
+        folder.write("logs/a", "");
+        folder.write("logs/below/x", "");
+        let asked = |changes: &mut Changes| {
+            ASKED_ABOUT.set(0);
+            let (paths, said) = changes.now();
+            (paths.len(), said.len(), ASKED_ABOUT.get())
+        };
+        let with_room = |pattern: &str| {
+            let count = folder.watched(pattern, MOST).expect("few").count;
+            let changes = folder.watched(pattern, count + 5);
+            changes.expect("it is watched")
+        };
+        let (mut ends, mut goes_on) = (with_room("logs/*"), with_room("logs/*/x"));
+        for number in 0..300 {
+            fs::create_dir(folder.path(&format!("logs/folder-{number}"))).expect("a folder");
+        }
+        // A folder is nothing to a pattern that ends there.
+        let (paths, said, count) = asked(&mut ends);
+        assert!((paths, said) == (0, 0) && count < 40, "{count}");
+        let (paths, said, count) = asked(&mut goes_on);
+        assert!((paths, said) == (0, 1) && count < 40, "{count}");
+        for number in 0..300 {
+            folder.write(&format!("logs/file-{number}"), "");
+        }
+        // A file is nothing to a pattern that goes on.
+        let (paths, said, count) = asked(&mut goes_on);
+        assert!((paths, said) == (0, 0) && count < 40, "{count}");
+        let (paths, said, count) = asked(&mut ends);
+        assert!(paths > 0 && said == 1 && count < 40, "{count}");
+    }
+
+    /// Of a file to which many links lead the system tells once for each writing, and the host
+    /// goes through the links once.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn many_links_to_one_file_are_gone_through_in_time() {
+        let shortest = |links: usize| {
+            let folder = Folder::new(&format!("links-{links}"));
+            folder.write("elsewhere", "");
+            fs::create_dir(folder.path("src")).expect("a folder");
+            for number in 0..links {
+                let link = folder.path(&format!("src/{number}"));
+                std::os::unix::fs::symlink("../elsewhere", link).expect("a link");
+            }
+            let mut changes = folder.watched("src/*", MOST).expect("it is watched");
+            let mode = |mode: u32| {
+                let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+                fs::set_permissions(folder.path("elsewhere"), mode).expect("a mode");
+            };
+            let turns = (0..3).map(|_| {
+                // The system joins two that are alike, so these are not.
+                for turn in 0..500 {
+                    folder.write("elsewhere", &turn.to_string());
+                    mode(0o600 | (turn % 2) << 2);
+                }
+                let began = Instant::now();
+                assert!(changes.hear().1);
+                let heard = began.elapsed();
+                (changes.lost, changes.first) = (true, Some(Instant::now()));
+                let began = Instant::now();
+                assert_eq!(changes.now().0.len(), links);
+                (heard, began.elapsed())
+            });
+            let turns: Vec<_> = turns.collect();
+            let heard = turns.iter().map(|turn| turn.0).min();
+            let looked = turns.iter().map(|turn| turn.1).min();
+            (heard.expect("a turn"), looked.expect("a turn"))
+        };
+        let (few, many) = (shortest(1_000), shortest(8_000));
+        // Eight times the links take eight times as long, and not sixty-four.
+        assert!(many.1 < few.1 * 24, "{few:?}, {many:?}");
+        // To hear a thousand notices is to go through the links twice, and not a thousand times.
+        assert!(many.0 < many.1 * 2, "{many:?}");
+    }
+
+    /// While the folder of one pattern cannot be seen, the rules of another are told as ever.
+    /// macOS says no names, so there what other tests make in the same place is heard as well.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_that_is_not_seen_delays_no_other() {
+        let folder = Folder::new("unseen");
+        folder.write("a", "");
+        let mut changes = folder.watched("*", 100).expect("it is watched");
+        let now = Instant::now();
+        changes.tries_at = Some(now + LONGEST);
+        assert!(changes.waits_for().is_some());
+        folder.write("a", "a");
+        changes.is_told(now);
+        assert!(changes.come(now, |_| {}).is_empty());
+        assert_eq!(changes.due(), Some(now + QUIET));
+        assert_eq!(changes.come(now + QUIET, |_| {}).len(), 1);
+        // A try in the middle of a saving leaves that whole.
+        changes.tries_at = Some(now + LONGEST);
+        folder.write("a", "aa");
+        let at = now + LONGEST;
+        changes.is_told(at - QUIET / 2);
+        assert!(changes.come(at - QUIET / 2, |_| {}).is_empty());
+        assert!(changes.come(at, |_| {}).is_empty());
+        assert_eq!(changes.tries_at, None);
+        assert_eq!(changes.come(at + QUIET / 2, |_| {}).len(), 1);
+    }
+
+    /// One watch of the system may be for many names, and each goes on without the others.
+    #[test]
+    fn several_links_to_one_file_are_held_each_for_itself() {
+        let folder = Folder::new("alike");
+        folder.write("elsewhere", "");
+        folder.write("src/other", "");
+        for name in ["src/a", "src/b", "src/c"] {
+            std::os::unix::fs::symlink("../elsewhere", folder.path(name)).expect("a link");
+        }
+        let mut changes = folder.watched("src/?", 100).expect("it is watched");
+        let held = changes.by.len();
+        folder.write("elsewhere", "1");
+        assert_eq!(changes.now().0, ["a", "b", "c"]);
+        fs::remove_file(folder.path("src/b")).expect("it is removed");
+        assert_eq!(changes.now().0, ["b"]);
+        assert_eq!(changes.by.len(), held - 1);
+        // The watch goes on for the others.
+        assert!(!is_told_of_one(&mut changes));
+        folder.write("elsewhere", "22");
+        assert_eq!(changes.now().0, ["a", "c"]);
+        // Each is watched anew after notices were lost, by the number that it had on Linux.
+        (changes.lost, changes.first) = (true, Some(Instant::now()));
+        assert_eq!(changes.now(), nothing());
+        assert_eq!(changes.by.len(), held - 1);
+        folder.write("elsewhere", "333");
+        assert_eq!(changes.now().0, ["a", "c"]);
+        for name in ["src/a", "src/c"] {
+            fs::remove_file(folder.path(name)).expect("it is removed");
+        }
+        assert_eq!(changes.now().0, ["a", "c"]);
+        assert_eq!(changes.by.len(), held - 3);
+        // The system says once that it has let go of the last.
+        assert_eq!(is_told_of_one(&mut changes), cfg!(target_os = "linux"));
+        folder.write("elsewhere", "4444");
+        assert!(!is_told_of_one(&mut changes));
+    }
+
+    /// A program may go on writing to a file that was removed. That is of no name any more.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_written_to_a_removed_file_is_not_told() {
+        use std::io::Write;
+        let folder = Folder::new("removed");
+        folder.write("a", "");
+        let mut changes = folder.watched("*", 100).expect("it is watched");
+        let mut file = fs::File::options()
+            .append(true)
+            .open(folder.path("a"))
+            .expect("the file");
+        fs::remove_file(folder.path("a")).expect("it is removed");
+        folder.write("a", "another");
+        assert_eq!(changes.now().0, ["a"]);
+        file.write_all(b"more").expect("it is written");
+        assert!(!changes.hear().1);
+    }
+
+    /// To open a pipe for reading is to be its reader, which who writes to it would see.
+    #[test]
+    fn a_pipe_with_a_name_is_not_opened() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _alone = crate::sys::alone();
+        let folder = Folder::new("pipe");
+        folder.write("a", "");
+        let pipe = folder.path("b");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.expect("mkfifo starts").success());
+        let mut changes = folder.watched("*", 100).expect("it is watched");
+        assert_eq!(
+            changes.count,
+            folder.watched("*", 100).expect("again").count
+        );
+        let writes = || {
+            let mut to = fs::File::options();
+            to.write(true).custom_flags(libc::O_NONBLOCK).open(&pipe)
+        };
+        let refused = writes().expect_err("nobody reads it");
+        assert_eq!(refused.raw_os_error(), Some(libc::ENXIO));
+        // It is a name of the pattern all the same.
+        fs::remove_file(&pipe).expect("it is removed");
+        assert_eq!(changes.now().0, ["b"]);
     }
 
     #[test]
