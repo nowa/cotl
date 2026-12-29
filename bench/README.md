@@ -15,7 +15,7 @@ This folder measures what the language costs, and holds each change against a re
 
 Each measure has two figures:
 
-- **`instructions`** is the number of instructions in user space for one unit, counted by Cachegrind. A measure runs once with its rounds and once with none, and the difference is divided by the units. So the preparation is not in the figure. For the start it is the whole process.
+- **`instructions`** is the number of instructions in user space for one unit, counted by Cachegrind. A measure runs once with its rounds and once with none, and the difference is divided by the units. So the preparation is not in the figure. For the start it is the whole process, counted by Callgrind, but for one function of the C library, as told below.
 - **`heap`** is the largest number of bytes that the heap of the process holds with one round, counted by DHAT, with the data that the measure works on.
 
 Both are the same on an idle machine and on a busy one. That is why the check uses them, and not times.
@@ -24,11 +24,12 @@ Both are the same on an idle machine and on a busy one. That is why the check us
 
 `cotl run tasks.cotl bench` builds the binaries into `target/bench`, counts every measure and holds it against [baseline.json](baseline.json). It needs Valgrind and `getconf`. With the folder of another such build, it also holds each count against that one. GitHub gives it the version that a change begins at: for a pull request the branch that it goes into, and for a push the commit that the branch was at.
 
-The file has a **floor** for each count: the least that it was in any version. Three things fail the check:
+The file has a **floor** for each count: the least that it was in any version. Four things fail the check:
 
 - **A count more than 2% over its floor.** However many versions a loss is spread over, 2% is all there is.
 - **A count that one change raises by more than 0.5%,** where the change does not say so. Two builds of one source differ by less than half of that, and by no more than 0.05% where their checkouts have paths of one length. The change says so in `said`: `{"version": "0.1.0-alpha.95", "count": "format instructions", "why": "…"}`. A change of several commits is held as one, and each of its versions may say it. The floor stays where it was.
 - **The mean of the instructions, or of the heap, more than 0.5% over the floors.** That finds a loss that is small everywhere.
+- **A count more than 10% under its floor.** Either a change made something faster and has not run `keep`, or part of the program is counted no longer. So this check cannot pass because it counts less than it did.
 
 The job prints its counts at the end. Four actions of [bench.cotl](bench.cotl) write them into the file, each from a file with such a line:
 
@@ -41,6 +42,7 @@ What does not belong to the source is held still:
 
 - **The keys of the hash tables** are fixed in this build (`--cfg fuzzing`). A program for people draws them anew at each start, and `cond` then takes 0.3% more or less from one run to the next.
 - **The functions of the C library** are the plain ones, whatever the processor has. Those for AVX2 take more instructions where a text lies near the end of a page, and each build lays its texts out anew.
+- **The list of the mappings of the process** is left out of a start. Rust asks the C library where the stack lies, and `pthread_getattr_np` reads that list: a fifth of what an empty script takes, with some 4,300 instructions for each line. Whether the data of a program makes one line more depends on where its last page begins, so a change that has nothing to do with the start could raise its count by 1%.
 - **The folder, the names and the environment** are the same: the programs are copied into one folder under names of one length and started from there.
 
 On another machine, compare two builds instead. Build each with `RUSTFLAGS="--cfg fuzzing"`. Each argument is a folder with the binaries `cotl` and `cotl-bench`:

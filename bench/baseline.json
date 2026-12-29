@@ -2,15 +2,15 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 456330,
+      "instructions": 355581,
       "heap": 9266
     },
     "start_ten": {
-      "instructions": 886366,
+      "instructions": 784960,
       "heap": 33940
     },
     "start_lines": {
-      "instructions": 32896862,
+      "instructions": 32795666,
       "heap": 146520
     },
     "cond": {
@@ -190,6 +190,11 @@
       "from": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
       "to": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
       "why": "Counted without random keys, without the functions for AVX2, and from a build of its own: the source is that of alpha.94, and each floor keeps its distance to what it takes."
+    },
+    {
+      "from": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
+      "to": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
+      "why": "A start is counted without the C library's reading of the list of the mappings: the source is that of 0.1.2-alpha.2, and only the floors of the three starts move."
     }
   ]
 }
