@@ -113,6 +113,15 @@ release.cotl:6: not_recorded: the script calls proc.read ["git", "status", "--po
 
 So a repair is seen to go another way, and it is not seen whether that way holds: this takes a run. The recording holds all that the script read, passwords as well, and only you can open the file. [A recording and its replay](../reference/run.md#a-recording-and-its-replay) has the rules.
 
+Rules that did something wrong while nobody watched are looked at in the same way. The host writes down all that they go by, and `cotl try --events` plays it:
+
+```sh
+cotl serve --record night.jsonl hall.cotl -- ./motion
+cotl try --events night.jsonl hall.cotl
+```
+
+With the same rules each run and each call comes as it did, with its time and why an event did not set off a rule. With rules that you have changed the play shows what they do in the same situation, and marks each call that the recording does not have. A play goes on after a difference, since the other rules still tell something. The file is a row of events like the one above: cut it down to the lines that matter, take `files` out of the first line, and keep it beside the rules as a test. [Recording](../reference/serve.md#recording) has the rules.
+
 ## In continuous integration
 
 ```sh

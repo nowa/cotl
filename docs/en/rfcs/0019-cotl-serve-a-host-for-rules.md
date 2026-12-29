@@ -197,7 +197,7 @@ Invariants, beside those of RFC 0017:
 
 #### The command line
 
-`cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE …]] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]`
+`cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE …]] [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE … [-- PROGRAM [ARGUMENT …]]`
 
 | Option | Does |
 |---|---|
@@ -207,6 +207,7 @@ Invariants, beside those of RFC 0017:
 | `--place FILE` | Takes the place from a file, with the packs of this host. It may have less than the place `serve` and nothing more, but that its level may be 3 and that it may leave out `units` and `calls`. |
 | `--trace` | Prints each call on the standard error before it is done, as `cotl run --trace` does, and each rule when a run of it begins: `FILE:LINE:` and its head. |
 | `--json` | Writes what the host says on the standard error as lines of JSON, each with `kind`. |
+| `--record FILE` | Runs as without it, and writes all that the rules go by into `FILE`, for `cotl try --events` to play ([Recording](#recording)). Not with `--dry-run`. |
 | `--dry-run` | Works every run out and uses no action, as `cotl run --dry-run` does. Each call and each answer is printed on the standard output. An `--assume NAME=VALUE` says what an action or a fact of the place or of the source gives, as with `cotl run`. |
 
 - A program after `--` needs `--lines` or `--pack`, and each of the two needs a program. Otherwise nothing is done, and the status is 2. The first line of a file may say either in place of the option, and the file of a place in place of `--place`, as [The files](#the-files) have it.
@@ -370,7 +371,7 @@ From the host:
 - **A state stands before what builds on it.** Where a run set a kept value or began to wait, the state comes before the next call of any run, before the next answer, and before the scheduler has nothing more to say. So a host that does things in their order keeps the promises of [State](#state) without knowing them. Where nothing that is kept has changed there is no state. A state that could not be kept is said once more, as it is by then, after the next thing that the host tells.
 - **Two times.** With everything that it tells, the host gives the time that has passed since a moment of its choice, and the time of the wall. The first counts the time that the machine slept and does not go back; every wait, `held`, `every` and `within` is reckoned by it. The second is what `clock.at` goes by, what an event of the clock carries, and what stands with a run that is written down. So what is left of a wait that another host began is reckoned anew by the wall each time that the host tells something, and such a wait ends at the time that was written also where that clock is set meanwhile. The clocks of a day are those of the zone that the host gives.
 - **When to come back.** After each thing that it was told the scheduler says the next moment at which it is to be told the time, or that there is none. A host that comes later has lost nothing but the time: a wait that is over ends then, and the steps of an `every` and an event of the clock whose time passed several times come once.
-- **`wait until`** and `held` look at what they wait for when the host says that facts have changed, and when a run has set a kept value to something else. Of a kept value the host says nothing: they look as soon as the run that set it asks for something, waits or has ended, and before anything else goes on. So a rule that the same event sets off next finds a `held` ended whose condition holds no longer. Two runs may set what the other waits for, over and over: once a run has looked 100 times so, it looks again when the host tells something next, and `wake_at` asks the host to come at once. A host that cannot tell of its facts gives an interval, after which they look again; that of `cotl serve` is its own.
+- **`wait until`** and `held` look at what they wait for when the host says that facts have changed, and when a run has set a kept value to something else. Of a kept value the host says nothing: they look as soon as the run that set it asks for something, waits or has ended, and before anything else goes on. So a rule that the same event sets off next finds a `held` ended whose condition holds no longer. Two runs may set what the other waits for, over and over: once a run has looked 100 times so, it looks again when the host tells something next, and `wake_at` asks the host to come at once. A host that cannot tell of its facts gives an interval, and the scheduler looks again at all of them at once, each time that long after the last; that of `cotl serve` is its own.
 - **What is kept** is what [State](#state) says: the kept values, and the runs that wait for a time and for nothing else, with those that wait for a call that has a ticket. A run that waits for any other call, and an event that waits its turn in a `queue`, are of this host alone, and are not there when it starts again. A file has its state by its name. So two files that are given under one name are refused, and so is a file with a `keep` that is there under one name with two texts, as one that is given and one that another file uses.
 - **A call that outlasts the host,** as [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-rules) has it. Before each call the scheduler asks the host whether this one does, with the action and its arguments. A host that does not take the question has said no.
   - **The ticket** is the name of the call. It is made of the name of the file, the time at which the state of that file gave its first ticket, and a number that the state counts up. So no two calls have one ticket, also after a restart and after a state was taken away.
@@ -464,13 +465,87 @@ on motion mode restart {
   | `facts`, an object | Each fact in it has this value. A fact is named as `cotl try` names one that a condition read, `env("HOME")`, or by its name alone, which is for all arguments that no other name fits |
   | `action`, with `takes`, `gives` and `fails` | A call of this action takes so long, and then gives this value, or fails with the `code` and the `message` of `fails`. Without `takes` it takes no time, and without `gives` it gives `none`. For a call that goes on already nothing changes |
 
-- **The clock** goes from one thing that is due to the next and waits for none. The first line may say in `start`, as a time with its zone, when the play begins, and else it begins on 2026-01-01 at 00:00. The zone is UTC, as for all that `cotl try` works out. The events of the clock come by it, and `clock.now` is its time. The play ends with the last line, once what is due by then is done.
+  These lines are mostly those of a [recording](#recording), and may be written by hand as well:
+
+  | The line has | Meaning |
+  |---|---|
+  | `call`, a number, with `action` and `with` | The rules made this call at this moment, with these arguments. The line does nothing by itself: later lines name the call by its number, and a play is held against it |
+  | `ended`, with `gives` or `fails` | A call ends now. A number is that of a line with `call`. The name of an action is the call of it that began first and has not ended, and `with` may say its arguments, or some of them. A call for which such a line is to come does not go by the lines with `action` |
+  | `given_up`, a number | The run waits for this call no longer, as when `mode restart` ends it. What the call would have given, the recording does not know |
+  | `stream`, a number, with `fact` and `with` | The rules opened this stream at this moment, with this list of arguments |
+  | `element`, with `of` | The next element of a stream comes now. `of` is the number of the stream, or the name of the fact for the stream of it that was opened first and has not ended. |
+  | `no_more`, with `fails` | A stream has no more elements. It is the number of the stream or the name of the fact, as in `of`. With `fails` the stream ends with that failure |
+  | `clock`, or `zone`, with `from` | From now on the clock of the wall shows the time in `clock`; from now on the zone is `zone` seconds ahead of UTC, or, with `from`, from that time up to the next one of which a line says so. The first line may have a `zone` too, and without one it is 0 |
+  | `end` | The host ends now. With `"as_they_wait"`, as when its source has ended, no more events come, and each run goes on to its end or to a wait. With `"with_defer"` it takes no more events and ends the runs with their deferred steps, and a wait that was kept stays as it is. With `"at_once"` it waits for no deferred step any longer. Waits are kept where a file has a `keep`, as a host has a folder for it then |
+
+  - **`late`** may stand in any line: the host is so late. A wait, a step of an `every` and an event of the clock that came due in that time before the line are done with it and not at their own times, and one that came due several times is done once. `{"at": "9h", "late": "8h"}` is a machine that slept for eight hours.
+  - **A line with `event`** may have two fields more. `asks` stands in the place of `asked`, with a list of values: the event is for the rules that ask for one of them, and `null` in it stands for the rules that ask for nothing. `"awaited": false` says that no one waits for an answer.
+  - **A line with `facts`** may say `{"$fails": {"code": …, "message": …}}` as a value: reading the fact fails. With `"told": false` the values are others from now on and the rules are not told: a `wait until` and a `held` find it when they look next.
+  - A time, a duration and a record with a name that begins with `$` may be written as [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay) writes them, so that they keep their type.
+  - A line that names a call or a stream of which nothing goes on, and an event after the `end`, are passed over, and the output says so.
+
+- **The clock** goes from one thing that is due to the next and waits for none. The first line may say in `start`, as a time with its zone, when the play begins, and else it begins on 2026-01-01 at 00:00. The zone is UTC, as for all that `cotl try` works out, unless a line says another. The events of the clock come by it, and `clock.now` is its time. The play ends with the last line, once what is due by then is done.
 - **What nothing says** is as in `cotl try`: `--assume` gives a fact, or what an action gives, from the beginning, and any other fact is the empty value of its type. Nothing of the machine is read but the files, and no state: each kept value begins as its `keep` says. So the same files give the same output, wherever and whenever they are played.
 - **What is held against the place.** An event, a fact or an action that the place lacks, a field that the pack does not have for the event, and a value that is not of the type that the pack says are errors, with their line of `EVENTS`, before anything is played. What a real host hands over is not looked at so, and a row of events that a person or an agent writes has mistakes of its own.
 - **The output** has a line for each thing, in its order, with its time first, where the time that is over since the beginning stands as cotl writes a duration: an event with its fields; what a line of `facts` says; each rule of an event that began no run, and why, which is its condition with what that read, a run that goes on with `mode single`, or a `queue` that is full or in which the event now waits; a run that begins, a call as `cotl try` prints it, a call that its run waits for no longer, a kept value that was set, an answer, and a run that has ended, with its failure where it failed. Last come the runs that go on, each with what it waits for. They are left as they are, and their deferred steps are not done.
 - **`--json`** gives a line of JSON for each, with `at` in seconds and the fields that the line of `cotl try --json` has for the same, and a line of the kind `summary` at the end.
-- **The status** is 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file or with the command line. Each run is held to the units and the calls that `cotl try` allows one.
+- **The status** is 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file or with the command line, or where a recording that is played with the same rules differs. Each run is held to the units and the calls that `cotl try` allows one.
 - **A program** that has `cotl-rules` built in can do the same: it says the times of its own. It asks the scheduler to tell also which rules an event did not set off, and why ([The rules in a program of one's own](#the-rules-in-a-program-of-ones-own)); a host that does not ask is told of none.
+
+#### Recording
+
+`cotl serve --record FILE …` runs as without it, and writes all that the rules go by into `FILE`, in the order in which it happened: the events, the facts that were read, what calls and streams gave, and the time. `FILE` is a file of `EVENTS`, which `cotl try --events FILE …` plays ([Events played by their times](#events-played-by-their-times)). With the same rules the play has each run and each call as it was. With rules that were changed it shows what they do in the same situation. A recording can also be cut down to a small example that is kept beside the rules, as a test of them.
+
+```json
+{"at": 0, "recording": 1, "cotl": "0.1.1", "start": "2026-12-29T19:04:10.25Z", "zone": 28800, "files": [{"role": "named", "path": "hall.cotl", "sha256": "…", "absolute": "…"}]}
+{"at": 10.004102, "event": "motion", "fields": {"room": "hall"}}
+{"at": 10.004102, "call": 1, "action": "proc.run", "with": {"command": ["light", "on"]}}
+{"at": 20.118205, "event": "motion", "fields": {"room": "hall"}}
+{"at": 20.118205, "given_up": 1}
+{"at": 20.118205, "call": 2, "action": "proc.run", "with": {"command": ["light", "on"]}}
+{"at": 35.204411, "ended": 2, "gives": {"exit_status": 0}}
+{"at": 215.204639, "late": 0.000228}
+{"at": 215.204639, "call": 3, "action": "proc.run", "with": {"command": ["light", "off"]}}
+{"at": 230.31705, "ended": 3, "gives": {"exit_status": 0}}
+{"at": 3600.5, "end": "with_defer"}
+{"at": 3600.5, "over": "host"}
+```
+
+- **The first line** has `recording`, the number of the form, 1 for now; `cotl`, the version of the tool; `start` and `zone`, the time and the zone at the beginning; `files`, each file of rules, the files that they use, and those of the place and the packs, with the fields that [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay) has, and in `absolute` its whole name, which `script.path` and `script.dir` give in a play; and with `--state` also `kept`, which has for each file of rules the kept values at the beginning, `values`, and the runs that waited, `waiting`, in a form of the host's own.
+- **The order.** A fact that is read anew while the host works something through, which is an event, the end of a call, an element of a stream or a time that has come, stands before the line of it. One that is read after a call was made stands behind the line of that `call`, and counts in a play as soon as the rules have made it. So the rules read in each place what they read then. Lines of one moment count in this order as well. Two things that come to the rules never have the same moment, but for one: what a call or a stream gives less than 1 ms after the rules asked for it stands directly behind it, with its moment, and a play gives it at once as well.
+- **A fact** is written only where its value is another than the last time. One that the condition for an event or a step of a run read has `"told": false`, and one that a `wait until` or a `held` read when it looked again has not. A look that changed nothing is not written.
+- **All calls** are in it, those that only print among them. `holds` beside `ended` says that the host held something for the run by then, so that a wait of it was not kept. `after` in a line says that the host told the rules of it when they had said only so many things since the line before, as where a print took 1 ms or more, or where a signal came while a run computed.
+- **The time** is exact to the microsecond. Where the host came later than something was due, `late` says how much. A clock of the wall that was set is a line with `clock`. Where the rules need the zone of some time, and it is not what the lines so far say, a line has `zone` with `from`, so a change to summer time comes again too.
+- **What recording changes in a run** is two things. Between two things that come to the rules, the same fact, with the same arguments, is read once, `clock.now` as well. And the clock of the wall goes on with the steady one, and is set anew once the two are more than 1 ms apart.
+- **The file is written** as `cotl run --record` writes one: with the mode 0600; beside `FILE` first, and then renamed to it; the line of a call is with the system before the call begins, and all lines are before the host waits. Where the system takes no more, the recording ends there, the host says so on its standard error, and the rules go on.
+- **It has at most 256 MiB.** The recording ends there, and the rules go on. The host does not drop the oldest lines instead: without the state at the beginning, the rest cannot be played as it was. For a long recording, start the host again from time to time with another `FILE`.
+- **The last line** says why the recording ends:
+
+  | The last line | Meaning |
+  |---|---|
+  | `"over": "host"` | The host has ended, and a line with `end` stands before. Where it did not wait for the deferred steps, there is one more, `"end": "at_once"` |
+  | `"over": "limit"` | The recording has reached its bound, and the host went on |
+  | Neither | The host was killed, the system took no more, or the host still runs |
+
+  A play says at its end which it was. A call that was still waited for by then has a line with `call`, and none with `ended` or `given_up`.
+
+**Playing a recording:**
+
+- The rules, the place and the packs are given again as they were then. The kept values and the runs that waited come from the first line. Each value is taken as the host had it and is not held against the pack, since a real host does not do so either.
+- **With the same rules,** which is the same version of the tool and the same hashes in `files`, each call has to be that of the next line with `call`, at the same moment. Where it is not, the play stops with `replay_differs` and the status 2: cotl has a defect, or someone changed the recording. Who cuts a recording down takes `files` out of the first line, and it is then played as below.
+- **With rules that were changed,** with another version of the tool, or without `files`:
+
+  | The rules | The play |
+  |---|---|
+  | make a call that the recording has, with the same action and arguments | It takes as long as it did, and gives what it gave. The one of the same moment is taken, or else the last one before it, or else the first one after it. One that was given up is waited for as long as it was, and gives `none`, with `(given up in the recording)` at the end of its line. One that had not ended is waited for until the play ends |
+  | make a call that the recording has not | It goes by the lines with `action`, and without one it gives `none` at once. Its line ends with `(not in the recording)`, and the play goes on |
+  | use `out.print`, `out.error` or `script.fail` | They are done as in any play, and not held against the recording |
+  | read a fact that the recording has not | It is the empty value of its type, and a line says so the first time |
+  | read a fact at a moment at which it was not read | It has the value that was read last before |
+  | do not make a call that the recording has | The end says how many these are, and which was the first |
+
+  Unlike [`cotl run --replay`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay), a play does not stop at the first difference. In a script each step stands on what came before it. Rules and their runs are apart from one another, and after a difference in one the rest still tells something.
+- With `--json` the line of a call has `recorded`: the moment of the call in the recording that was taken, or `null`.
 
 ### Detection and fallback
 
@@ -554,6 +629,7 @@ The crate `cotl-run` of this repository has the host, with all five steps of [Im
 - **Errors fall shut,** by [No answer is no](#no-answer-is-no).
 - **A flood of events** costs one `when` for each event and each rule. The runs of a rule are held to its `mode`, and each to the limits of the place.
 - **What is written down.** With `--state`, kept values and waiting runs hold fields of events. The folder is the user's alone. What the host says on the standard error holds the messages of failures, which may hold such fields, and `--trace` prints every argument of every call.
+- **What a recording holds.** It has the fields of the events, the facts that were read, the values of environment variables among them, and the arguments and results of the calls. Its mode is 0600, which a copy or a commit does not keep, so look through a recording before you pass it on.
 - **Nothing leaves the machine** by the host itself: it opens no socket.
 
 ## Drawbacks and risks
@@ -628,3 +704,4 @@ In this order, each step with its tests:
 - 2026-12-29: the place `serve` mounts the fact `env.names` as well, which the pack `env` has since that day ([RFC 0017](0017-a-language-for-rules-and-steps.md#the-standard-packs)). The maintainer confirmed this revision on 2026-12-29.
 - 2026-12-29: a host starts an action of a file with `cotl-rules`, and stops one run ([The rules in a program of one's own](#the-rules-in-a-program-of-ones-own)). Until now only an event could set something off there. A host that ran the program of an agent, or waited for something in its place, had to write anew what the scheduler does for rules: waits, the state, calls that outlast it, and the end. `end` was for all runs at once, so that a host could not end one alone. What a run is called by its host stands in the state with it, since the numbers of runs begin anew with each host. The maintainer confirmed this revision on 2026-12-29.
 - 2026-12-29: `cotl try --events` plays a row of events to rules by a clock of its own ([Events played by their times](#events-played-by-their-times)). Until now one event at a time could be tried, and `cotl serve --dry-run` took a row of them without their times, with every wait over at once: what a rule does while a run of it still goes on showed only at a real source. A call can take a time there, so that `mode` can be seen at work. `cotl-rules` tells a host that asks which rules an event did not set off, and why. The maintainer confirmed this revision on 2026-12-29.
+- 2026-12-29: `cotl serve --record` records all that the rules go by, and `cotl try --events` plays it ([Recording](#recording)). When rules did something wrong while nobody watched, a few lines on the standard error were all that was left: which event had come and what was read, nobody could tell, and rules that were changed could not be tried in the same situation. A recording has the form of `EVENTS`, which people write by hand, so it can be cut down and kept as a test. `EVENTS` gains what calls and streams give, a host that comes late, a clock and a zone that change, and the end of the host. Each `wait until` and each `held` now look again at the same time. The maintainer confirmed this revision on 2026-12-29.

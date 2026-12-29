@@ -177,6 +177,11 @@
       "version": "0.1.1-alpha.1",
       "count": "host heap",
       "why": "`env.json` has one more fact, `env.names`, with its type and its text. The packs are made anew at every start, so each fact costs this much."
+    },
+    {
+      "version": "0.1.1-alpha.11",
+      "count": "start_empty instructions",
+      "why": "The recording of `cotl serve` and its play add about a hundred pointers to the constant data of the program, and the loader of the system sets each of them at every start. `cotl run` itself takes what it took."
     }
   ],
   "raised": [],

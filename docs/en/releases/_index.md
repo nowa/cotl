@@ -7,6 +7,23 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.11
+
+29 December 2026.
+
+### New in the tool
+
+- **`cotl serve --record FILE` writes down all that rules go by,** and `cotl try --events FILE` plays it ([Recording](../reference/serve.md#recording)). With the same rules each run and each call comes as it did. With rules that were changed the play shows what they do in the same situation, and marks each call that the recording does not have. When rules did something wrong while nobody watched, a few lines on the standard error were all that was left.
+- **A line of `EVENTS` may say more** ([Events played by their times](../reference/cli.md#events-played-by-their-times)): when a call ends, the next element of a stream, a host that comes late, a clock and a zone that change, and the end of the host.
+
+### New in the hosts
+
+- **`cotl-rules` gives a state as a record, and takes one,** with `State::to_record`, `State::from_record` and `State::from_bytes`. `State::renamed` gives the files in it other names, and `Rules::awaits` says of every run what it waits for.
+
+### Changed
+
+- **Every `wait until` and every `held` look again at one moment.** Each had a time of its own, 100 ms after its last look, so two rules that waited for the same file saw it one after the other. The first look may now come sooner than 100 ms after the wait began.
+
 ## 0.1.1-alpha.10
 
 29 December 2026.

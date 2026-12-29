@@ -5,419 +5,55 @@
 //! due to the next, and gives each call what the row says of it. Nothing is done, and nothing
 //! of the machine is read but the files.
 
-use std::collections::VecDeque;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use cotl_core::tools::{self, nearest_line};
 use cotl_core::{
-    Ahead, Duration, Entry, Facts, Failure, Fallible, Finding, Host, Limits, Nearest, Origin,
-    Record, Taker, Time, Value,
+    Duration, Fallible, Files, Finding, Host, Origin, Record, Taker, Time, UseError, Used, Value,
 };
-use cotl_rules::{Awaited, Ended, NotRead, Now, Occurrence, Output, Rules, Setup, Source, WhyNot};
-use cotl_run::{Disk, Told, shown};
+use cotl_rules::{
+    Asker, Awaited, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup, Source,
+    State, WhyNot,
+};
+use cotl_run::{Disk, NotRead as Unread, READ, Told, Zones, shown, use_of as said_use};
+
+mod again;
+mod row;
+
+use again::{Again, Made};
+use row::{
+    Asked, Bad, Became, Outcome, Over, Row, Stated, Step, What, Wrong, as_written, first_moment,
+    fits, moment, row_of, same, stated,
+};
 
 use crate::args::{Failed, Words};
 use crate::texts::OfHost;
 use crate::{
-    Printed, Reading, USE, as_json, failure_fields, host_said, json_most, sources_of, text_of,
-    too_long,
+    Printed, Reading, USE, as_json, failure_fields, host_said, json_most, sources_of, too_long,
 };
 
 /// The microseconds after which a `wait until` that read the time looks again, as one of
 /// `cotl serve` does. Of any other fact the play knows when it changes.
 const LOOK: i64 = Duration::SECOND / 10;
 
-/// The fields that a line of the row may have, and beside which one each of them stands.
-const FIELDS: [(&str, Option<&str>); 10] = [
-    ("at", None),
-    ("start", None),
-    ("event", None),
-    ("fields", Some("event")),
-    ("asked", Some("event")),
-    ("facts", None),
-    ("action", None),
-    ("takes", Some("action")),
-    ("gives", Some("action")),
-    ("fails", Some("action")),
-];
-
-/// A line of the row.
-struct Step {
-    /// Its number in the file.
-    line: u32,
-    /// The microseconds from the beginning at which it counts.
-    at: i64,
-    what: What,
-}
-
-/// What a line says.
-enum What {
-    /// How long the play goes on.
-    Nothing,
-    Event {
-        name: String,
-        fields: Record,
-        asked: Option<Value>,
-    },
-    Facts(Vec<Stated>),
-    Action(String, Outcome),
-}
-
-/// The value that a fact has from a line on.
-#[derive(Clone)]
-struct Stated {
-    name: String,
-    /// The arguments for which it has the value, or `None` where it has it for all of which
-    /// nothing else is said.
-    args: Option<Vec<Value>>,
-    value: Value,
-}
-
-impl Stated {
-    /// Whether it is said of a use with these arguments. An argument that was left out is
-    /// `none` to the host.
-    fn is_of(&self, name: &str, args: &[Value]) -> bool {
-        self.name == name && self.args.as_deref().is_none_or(|own| same(own, args))
-    }
-}
-
-fn same(some: &[Value], others: &[Value]) -> bool {
-    let is_none = |value: Option<&Value>| matches!(value, None | Some(Value::None));
-    (0..some.len().max(others.len())).all(|at| match (some.get(at), others.get(at)) {
-        (Some(one), Some(other)) => one.equals(other),
-        (one, other) => is_none(one) && is_none(other),
-    })
-}
-
-/// How a call of an action ends, and the microseconds after which it does.
-#[derive(Clone)]
-struct Outcome {
-    takes: i64,
-    how: Fallible<Value>,
-}
-
-/// What is wrong with a line of the row.
-struct Wrong {
-    line: u32,
-    message: String,
-    nearest: Vec<String>,
-}
-
-/// The row as it was read: when it begins, and its lines.
-#[derive(Default)]
-struct Row {
-    start: Option<Time>,
-    steps: Vec<Step>,
-    wrong: Vec<Wrong>,
-}
-
-/// Why a line is none, with the names that are nearest to one that is wrong.
-struct Bad(String, Vec<String>);
-
-impl From<String> for Bad {
-    fn from(message: String) -> Self {
-        Self(message, Vec::new())
-    }
-}
-
-impl From<&str> for Bad {
-    fn from(message: &str) -> Self {
-        Self(message.to_owned(), Vec::new())
-    }
-}
-
-/// Reads the row, and holds each line to what the place has.
-fn row_of(text: &str, host: &Host) -> Row {
-    let mut row = Row::default();
-    let (mut before, mut is_first) = (0, true);
-    for (number, line) in (1..).zip(text.lines()) {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let read = step_of(line, &mut row.start, is_first, before, host);
-        is_first = false;
-        match read {
-            Ok((at, what)) => {
-                before = at;
-                row.steps.push(Step {
-                    line: number,
-                    at,
-                    what,
-                });
-            }
-            Err(Bad(message, nearest)) => row.wrong.push(Wrong {
-                line: number,
-                message,
-                nearest,
-            }),
-        }
-    }
-    row
-}
-
-/// 2026-01-01 at 00:00 in UTC, when a play begins of which nothing else is said.
-fn first_moment() -> Time {
-    Time::parse("2026-01-01T00:00:00Z").unwrap_or(Time::FIRST)
-}
-
-fn moment(start: Time, at: i64) -> Option<Time> {
-    start.micros().checked_add(at).and_then(Time::at)
-}
-
-/// Reads one line. The first may say in `start` when the play begins.
-fn step_of(
-    line: &str,
-    start: &mut Option<Time>,
-    is_first: bool,
-    before: i64,
-    host: &Host,
-) -> Result<(i64, What), Bad> {
-    let of = match Value::from_json(line, Limits::default()) {
-        Ok(Value::Record(of)) => of,
-        Ok(_) => return Err("a line is an object of JSON".into()),
-        Err(failure) => return Err(failure.message.clone().into()),
-    };
-    for (name, _) in of.iter() {
-        match FIELDS.iter().find(|(known, _)| *known == name.as_str()) {
-            None => {
-                let near = Nearest::new().to(name.as_str(), FIELDS.map(|(known, _)| known));
-                return Err(Bad(format!("a line has no field `{name}`"), near));
-            }
-            Some((name, Some(beside))) if of.get_str(beside).is_none() => {
-                return Err(format!("`{name}` stands beside `{beside}`").into());
-            }
-            Some(_) => {}
-        }
-    }
-    let Some(at) = of.get_str("at") else {
-        return Err("a line says in `at` when it counts".into());
-    };
-    let at = micros_of("at", at)?;
-    if at < before {
-        let before = as_written(&Value::Duration(Duration(before)));
-        return Err(
-            format!("a line before this one counts at {before}, and this one earlier").into(),
-        );
-    }
-    if let Some(said) = of.get_str("start") {
-        if !is_first {
-            return Err("`start` stands in the first line".into());
-        }
-        let moment = match said {
-            Value::Text(text) => Time::parse(text.as_str()).ok(),
-            _ => None,
-        };
-        let Some(moment) = moment else {
-            return Err("`start` is a time with its zone, as \"2026-03-01T08:00:00+01:00\"".into());
-        };
-        *start = Some(moment);
-    }
-    // The language holds no moment after that, and no clock of a play goes past it.
-    if moment(start.unwrap_or(first_moment()), at).is_none() {
-        return Err("`at` is past the end of the year 9999".into());
-    }
-    let whats = [
-        of.get_str("event"),
-        of.get_str("facts"),
-        of.get_str("action"),
-    ];
-    if whats.iter().flatten().count() > 1 {
-        return Err("a line has one of `event`, `facts` and `action`".into());
-    }
-    let what = match whats {
-        [Some(event), ..] => event_of(event, &of, host)?,
-        [_, Some(Value::Record(facts)), _] => {
-            let facts = facts.iter();
-            let stated = facts.map(|(name, value)| stated(name.as_str(), value.clone(), host));
-            What::Facts(stated.collect::<Result<_, _>>()?)
-        }
-        [_, Some(_), _] => return Err("`facts` is an object: each fact, and its value".into()),
-        [.., Some(action)] => action_of(action, &of, host)?,
-        _ => What::Nothing,
-    };
-    Ok((at, what))
-}
-
-/// A length of time as a line says it, in microseconds: a duration as a file writes one, in a
-/// text, or a number of seconds.
-fn micros_of(field: &str, said: &Value) -> Result<i64, Bad> {
-    let micros = match said {
-        Value::Text(text) => match cotl_core::read_literal(text.as_str()) {
-            Some(Value::Duration(time)) => Some(time.0),
-            _ => None,
-        },
-        Value::Int(seconds) => seconds.checked_mul(Duration::SECOND),
-        Value::Num(seconds) => {
-            let micros = (seconds.get() * Duration::SECOND as f64).round();
-            (micros.abs() < 9e18).then_some(micros as i64)
-        }
-        _ => None,
-    };
-    micros.filter(|micros| *micros >= 0).ok_or_else(|| {
-        format!(
-            "`{field}` is a duration, as \"90s\", or a number of seconds, and not less than nothing"
-        )
-        .into()
-    })
-}
-
-fn as_written(value: &Value) -> String {
-    let mut out = String::new();
-    tools::ops::write(value, &mut out);
-    out
-}
-
-fn event_of(name: &Value, of: &Record, host: &Host) -> Result<What, Bad> {
-    let Value::Text(name) = name else {
-        return Err("`event` is the name of an event".into());
-    };
-    let name = name.as_str();
-    if matches!(name, "clock.at" | "clock.tick") {
-        return Err(
-            format!("`{name}` comes by the clock of the play, as the rules ask for it").into(),
-        );
-    }
-    let Some(event) = host.event_named(name) else {
-        let near = Nearest::new().to(name, tools::mounted(host, Entry::Event));
-        let place = host.place().name();
-        return Err(Bad(
-            format!("the place `{place}` has no event `{name}`"),
-            near,
-        ));
-    };
-    let fields = match of.get_str("fields") {
-        None => Record::default(),
-        Some(Value::Record(fields)) => event.with_times(fields.clone()),
-        Some(_) => return Err("`fields` is an object".into()),
-    };
-    let (schema, asks) = tools::heard(event);
-    fits(schema, &Value::Record(fields.clone()), Taker::Named(name))?;
-    let asked = of.get_str("asked").cloned();
-    if let Some(asked) = &asked {
-        match asks {
-            None => return Err(format!("no rule asks `{name}` for anything").into()),
-            Some(schema) => fits(schema, asked, Taker::Named("asked"))?,
-        }
-    }
-    Ok(What::Event {
-        name: name.to_owned(),
-        fields,
-        asked,
-    })
-}
-
-fn fits(schema: &cotl_core::Schema, value: &Value, taker: Taker<'_>) -> Result<(), Bad> {
-    match schema.refuses(value, taker) {
-        Some(misfit) => Err(misfit.message.into()),
-        None => Ok(()),
-    }
-}
-
-/// What is said of a fact: its name alone, or a use as a file writes one, `env("HOME")`.
-fn stated(said: &str, value: Value, host: &Host) -> Result<Stated, Bad> {
-    let (name, args) = match said.split_once('(') {
-        None => (said, None),
-        Some((name, args)) => {
-            let args = args.strip_suffix(')');
-            let args = args.and_then(|args| cotl_core::read_literal(&format!("[{args}]")));
-            let Some(Value::List(args)) = args else {
-                return Err(format!("`{said}` is no use of a fact, as `env(\"HOME\")` is").into());
-            };
-            (name, Some(args.iter().cloned().collect()))
-        }
-    };
-    let Some(schema) = host.fact_type(name) else {
-        let near = Nearest::new().to(name, tools::mounted(host, Entry::Fact));
-        let place = host.place().name();
-        return Err(Bad(
-            format!("the place `{place}` has no fact `{name}`"),
-            near,
-        ));
-    };
-    if name == "clock.now" {
-        return Err(
-            "`clock.now` is the time of the play, which begins at the `start` of the first line"
-                .into(),
-        );
-    }
-    // The type of a stream is that of its elements.
-    let value = if tools::is_stream(host, name) {
-        let Value::List(elements) = value else {
-            return Err(format!("`{name}` is a stream, and what it gives is a list").into());
-        };
-        let elements = elements.iter().map(|element| {
-            let element = schema.with_times(element.clone());
-            fits(schema, &element, Taker::Fact(name)).map(|()| element)
-        });
-        Value::list(elements.collect::<Result<_, _>>()?)
-    } else {
-        let value = schema.with_times(value);
-        fits(schema, &value, Taker::Fact(name))?;
-        value
-    };
-    Ok(Stated {
-        name: name.to_owned(),
-        args,
-        value,
-    })
-}
-
-fn action_of(name: &Value, of: &Record, host: &Host) -> Result<What, Bad> {
-    let Value::Text(name) = name else {
-        return Err("`action` is the name of an action".into());
-    };
-    let name = name.as_str();
-    let Some(schema) = host.gives(name) else {
-        let near = Nearest::new().to(name, tools::mounted(host, Entry::Action));
-        let place = host.place().name();
-        return Err(Bad(
-            format!("the place `{place}` has no action `{name}`"),
-            near,
-        ));
-    };
-    let takes = match of.get_str("takes") {
-        Some(takes) => micros_of("takes", takes)?,
-        None => 0,
-    };
-    let how = match (of.get_str("gives"), of.get_str("fails")) {
-        (Some(_), Some(_)) => return Err("a call has one of `gives` and `fails`".into()),
-        (Some(gives), None) => {
-            let gives = schema.with_times(gives.clone());
-            fits(schema, &gives, Taker::Named("gives"))?;
-            Ok(gives)
-        }
-        (None, Some(fails)) => Err(failure_of(fails)?),
-        (None, None) => Ok(Value::None),
-    };
-    Ok(What::Action(name.to_owned(), Outcome { takes, how }))
-}
-
-/// The failure of a call: an object with a `code` and a `message`, both texts.
-fn failure_of(fails: &Value) -> Result<Box<Failure>, Bad> {
-    let shape = "`fails` is an object with a `code`, a word in small letters, and a `message`";
-    let Value::Record(of) = fails else {
-        return Err(shape.into());
-    };
-    let (Some(Value::Text(code)), Some(Value::Text(_)), 2) =
-        (of.get_str("code"), of.get_str("message"), of.len())
-    else {
-        return Err(shape.into());
-    };
-    let made = tools::failure_of(fails);
-    if made.code.as_str() != code.as_str() {
-        return Err(made.message.clone().into());
-    }
-    // It is the host that says how a call ended, and by the code whether it ends so again.
-    Ok(Failure::new(made.code.clone(), made.message.clone()))
-}
-
 /// The facts as the row says them, with the time of the play.
 struct World<'a> {
     host: &'a Host,
     stated: Vec<Stated>,
+    /// The values of a recording, by the text of each use, where the row is one.
+    recorded: Option<BTreeMap<String, Fallible<Value>>>,
+    /// The uses that a recording does not have, as they were read, each once.
+    missed: BTreeSet<String>,
+    /// Those of them that are not told yet, with the value that they have.
+    untold: Vec<(String, Value)>,
+    /// The whole name of the file of each rule, where the row is a recording.
+    names: Vec<String>,
     now: Time,
     /// Whether the time was read since this was last put back.
     read_the_time: bool,
@@ -425,13 +61,22 @@ struct World<'a> {
 
 impl World<'_> {
     /// What is said of a use: of its arguments before what is said of any.
-    fn of(&self, name: &str, args: &[Value]) -> Option<&Value> {
+    fn of(&self, name: &str, args: &[Value]) -> Option<&Fallible<Value>> {
+        if let Some(recorded) = &self.recorded
+            && let Some(value) = recorded.get(&said_use(name, args)).or(recorded.get(name))
+        {
+            return Some(value);
+        }
         let of = self.stated.iter().filter(|stated| stated.is_of(name, args));
         let first = of.max_by_key(|stated| stated.args.is_some());
         first.map(|stated| &stated.value)
     }
 
     fn states(&mut self, stated: Stated) {
+        if let Some(recorded) = &mut self.recorded {
+            recorded.insert(stated.name, stated.value);
+            return;
+        }
         self.stated.retain(|of| {
             let same = match (&of.args, &stated.args) {
                 (None, None) => true,
@@ -444,19 +89,35 @@ impl World<'_> {
     }
 }
 
-impl Facts for World<'_> {
-    fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
+impl RuleFacts for World<'_> {
+    fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
         if name == "clock.now" {
             self.read_the_time = true;
             return Ok(Value::Time(self.now));
         }
-        Ok(match self.of(name, args) {
-            Some(value) => value.clone(),
-            None => self
-                .host
-                .fact_type(name)
-                .map_or(Value::None, cotl_core::Schema::empty),
-        })
+        if let Some(value) = self.of(name, args) {
+            return value.clone();
+        }
+        // The two are another for each file, so a recording says them with the files.
+        if let Some(file) = self.names.get(by.rule) {
+            match name {
+                "script.path" => return Ok(Value::text(file)),
+                "script.dir" => {
+                    let folder = Path::new(file).parent().unwrap_or(Path::new("/"));
+                    return Ok(Value::text(folder.to_string_lossy()));
+                }
+                _ => {}
+            }
+        }
+        let schema = self.host.fact_type(name);
+        let empty = schema.map_or(Value::None, cotl_core::Schema::empty);
+        if self.recorded.is_some() {
+            let of = said_use(name, args);
+            if self.missed.insert(of.clone()) {
+                self.untold.push((of, empty.clone()));
+            }
+        }
+        Ok(empty)
     }
 }
 
@@ -473,19 +134,51 @@ struct Calling {
     number: u64,
     run: u64,
     action: String,
+    args: Record,
     at: Origin,
-    ends: i64,
+    /// When it ends. `None` where only a line of the row ends it, or nothing does.
+    ends: Option<i64>,
     how: Fallible<Value>,
+    /// Whether a line of the row is to end it, by the name of its action.
+    waits_for_a_line: bool,
+    /// The call of the recording that it is, where the recording is played as it was.
+    of: Option<usize>,
+}
+
+/// What comes next of a stream: an element, or its end.
+type Next = Fallible<Option<Value>>;
+
+/// A stream that a run goes through.
+struct Streaming {
+    number: u64,
+    fact: String,
+    args: Vec<Value>,
+    /// What is there, and was not asked for yet.
+    ready: VecDeque<Next>,
+    /// What is still to come by the time, and when.
+    later: VecDeque<(i64, Next)>,
+    /// The number under which the next element is awaited.
+    awaited: Option<u64>,
+    /// Whether lines of the row speak of it, by the name of its fact.
+    by_lines: bool,
+    /// The stream of the recording that it is, where the recording is played as it was.
+    of: Option<usize>,
 }
 
 /// The play of a row.
 struct Play<'a> {
     host: &'a Host,
     files: &'a [File<'a>],
-    steps: &'a [Step],
+    row: &'a Row,
+    /// The place of the first line of the row that does not count yet.
+    next: usize,
     rules: Rules,
     world: World<'a>,
-    start: Time,
+    zones: Rc<Zones>,
+    /// What the clock of the wall shows, and from which moment of the play on.
+    clock: (i64, Time),
+    /// Whether the clock or the zone is another, and the rules were not told the time since.
+    is_set: bool,
     /// The microseconds that are over since the beginning.
     now: i64,
     /// What is said of the calls of each action.
@@ -493,11 +186,17 @@ struct Play<'a> {
     calls: Vec<Calling>,
     /// The runs that go on, each with its rule.
     runs: Vec<(u64, usize)>,
-    streams: Vec<(u64, VecDeque<Value>)>,
+    streams: Vec<Streaming>,
+    /// The calls and the streams of the row that were some of the play already.
+    taken: (BTreeSet<usize>, BTreeSet<usize>),
     /// The kept values that were told, by the file.
     kept: Vec<(Arc<str>, Record)>,
     /// When the waits that read the time look again.
     looks: Option<i64>,
+    /// Whether a line ended the host: it takes no more events.
+    has_ended: bool,
+    /// Where the row is a recording that is played as it was: how it goes.
+    again: Option<Again>,
     json: bool,
     out: &'a mut Printed,
     /// How many runs began, how many calls were made, and how many runs and conditions
@@ -546,121 +245,319 @@ fn object<'v>(of: impl Iterator<Item = (&'v str, &'v Value)>) -> Written<String>
     ))
 }
 
-impl Play<'_> {
+impl<'a> Play<'a> {
     /// Plays the row to its end.
     fn plays(&mut self) -> Written {
         self.works()?;
-        for step in self.steps {
-            self.goes_to(step.at)?;
+        let row = self.row;
+        for (at, step) in row.steps.iter().enumerate() {
+            if step.at > self.now {
+                self.tells_of_the_clock()?;
+            }
+            match step.late {
+                // What came due in that time is done with this line, and not before it.
+                Some(late) => self.goes_to(step.at - late, false)?,
+                None => self.goes_to(step.at, true)?,
+            }
+            self.is_at(step.at);
+            self.next = at + 1;
+            if let What::Over(_) = step.what {
+                break;
+            }
             self.counts(step)?;
             self.works()?;
+            if step.late.is_some() {
+                self.goes_to(step.at, true)?;
+            }
         }
+        self.tells_of_the_clock()?;
         self.closes()
     }
 
     fn time(&self) -> Now {
+        let (since, shows) = self.clock;
         Now {
             passed: Duration(self.now),
             // Every moment up to the last line is one that the language holds.
-            wall: moment(self.start, self.now).unwrap_or(Time::LAST),
+            wall: moment(shows, self.now - since).unwrap_or(Time::LAST),
         }
     }
 
-    /// Lets the time go on to a moment, and does all that is due up to it, in its order.
-    fn goes_to(&mut self, until: i64) -> Written {
+    /// Tells the rules that the clock or the zone was set, where no line of the same moment
+    /// told them the time.
+    fn tells_of_the_clock(&mut self) -> Written {
+        if std::mem::take(&mut self.is_set) {
+            self.rules.time_passed(self.time());
+            self.works()?;
+        }
+        Ok(())
+    }
+
+    /// Lets the time go on to a moment, and does all that is due up to it, in its order: also
+    /// what is due at that moment, or only what is due before it.
+    fn goes_to(&mut self, until: i64, with_it: bool) -> Written {
         loop {
-            let call = self.calls.iter().map(|call| (call.ends, call.number)).min();
+            let calls = self.calls.iter();
+            let call = calls.filter_map(|call| Some((call.ends?, call.number)));
+            let call = call.min();
+            let streams = self.streams.iter().enumerate();
+            let next = streams.filter_map(|(at, stream)| Some((stream.later.front()?.0, at)));
+            let next = next.min();
             let wakes = self.rules.wake_at().map(|at| at.0);
-            let due = [call.map(|(ends, _)| ends), wakes, self.looks];
-            let next = due.into_iter().flatten().min();
-            let Some(at) = next.filter(|at| *at <= until) else {
+            let due = [
+                call.map(|(ends, _)| ends),
+                next.map(|(comes, _)| comes),
+                wakes,
+                self.looks,
+            ];
+            let first = due.into_iter().flatten().min();
+            let Some(at) = first.filter(|at| *at < until || (with_it && *at == until)) else {
                 break;
             };
-            self.is_at(at.max(self.now));
-            let ends = call.filter(|(ends, _)| *ends <= self.now);
-            if let Some((_, number)) = ends {
+            self.is_at(at);
+            let now = self.now;
+            let is_due = |at: &i64| *at <= now;
+            if let Some((_, number)) = call.filter(|(ends, _)| is_due(ends)) {
                 let at = self.calls.iter().position(|call| call.number == number);
                 if let Some(call) = at.map(|at| self.calls.remove(at)) {
                     self.rules.call_ended(call.number, call.how, self.time());
                 }
-            } else if self.looks.is_some_and(|looks| looks <= self.now) {
+            } else if let Some((_, at)) = next.filter(|(comes, _)| is_due(comes)) {
+                if let Some((_, next)) = self.streams[at].later.pop_front() {
+                    self.comes(at, next);
+                }
+            } else if self.looks.is_some_and(|looks| is_due(&looks)) {
                 self.looks = None;
                 self.rules.facts_changed(self.time());
             } else {
                 self.rules.time_passed(self.time());
             }
+            self.is_set = false;
             self.works()?;
         }
         self.is_at(until);
         Ok(())
     }
 
+    /// The time goes on to a moment, and never back.
     fn is_at(&mut self, at: i64) {
-        self.now = at;
+        self.now = self.now.max(at);
         self.world.now = self.time().wall;
+    }
+
+    /// The next of a stream came, by its place: the run that asked for it has it, and
+    /// otherwise it is there for when it is asked for.
+    fn comes(&mut self, at: usize, next: Next) {
+        let stream = &mut self.streams[at];
+        match stream.awaited.take() {
+            Some(number) => self.rules.next_element(number, next, self.time()),
+            None => stream.ready.push_back(next),
+        }
+    }
+
+    /// A line that counts for nothing, since what it names is not there.
+    fn passed_over(&mut self, step: &Step, why: &str) {
+        if self.json {
+            let said = [("events_line", step.line.to_string()), ("why", text(why))];
+            self.object("passed_over", &said);
+        } else {
+            let line = step.line;
+            self.line(&format!("line {line} is passed over: {why}"));
+        }
     }
 
     /// Does what a line says.
     fn counts(&mut self, step: &Step) -> Written {
         match &step.what {
-            What::Nothing => {}
+            What::Nothing | What::Numbered(_) | What::Over(_) => {
+                self.is_set = false;
+                self.rules.time_passed(self.time());
+            }
             What::Action(name, outcome) => {
                 self.outcomes.retain(|(of, _)| of != name);
                 self.outcomes.push((name.clone(), outcome.clone()));
             }
-            What::Facts(facts) => {
-                let said: Vec<(String, &Value)> = facts
-                    .iter()
-                    .map(|stated| (use_of(stated), &stated.value))
-                    .collect();
-                let said = said.iter().map(|(name, value)| (name.as_str(), *value));
-                if self.json {
-                    self.object("facts", &[("facts", object(said)?)]);
-                } else {
-                    self.line(&pairs(said)?);
-                }
+            What::Facts { facts, told } => {
+                self.says_facts(facts, *told)?;
                 for stated in facts {
                     self.world.states(stated.clone());
                 }
-                self.rules.facts_changed(self.time());
-            }
-            What::Event {
-                name,
-                fields,
-                asked,
-            } => {
-                let all = Value::Record(fields.clone());
-                if self.json {
-                    let mut said = vec![("event", text(name))];
-                    if let Some(asked) = asked {
-                        said.push(("asked", json(asked)?));
-                    }
-                    said.push(("fields", json(&all)?));
-                    said.push(("events_line", step.line.to_string()));
-                    self.object("event", &said);
-                } else {
-                    let mut line = name.clone();
-                    if let Some(asked) = asked {
-                        let _ = write!(line, " {}", written(asked)?);
-                    }
-                    if !fields.is_empty() {
-                        let _ = write!(line, " {}", written(&all)?);
-                    }
-                    self.line(&line);
+                if *told {
+                    self.is_set = false;
+                    self.rules.facts_changed(self.time());
                 }
-                let takes_answers = self
-                    .host
-                    .event_named(name)
-                    .is_some_and(cotl_core::Event::takes_answers);
-                let rules = asked_by(&self.rules, name, asked.as_ref()).0;
-                let came = Occurrence::new(name.clone(), fields.clone())
-                    .id(Value::Int(i64::from(step.line)))
-                    .awaited(takes_answers)
-                    .for_rules(rules);
-                // The place has the event, since the line was held to it.
-                let _ = self.rules.event(came, self.time());
+            }
+            What::Event { .. } => self.happens(step)?,
+            What::Ended(named) => {
+                let mut calls = self.calls.iter();
+                match calls.position(|call| named.is_of(&call.action, &call.args)) {
+                    Some(at) => {
+                        let call = self.calls.remove(at);
+                        self.is_set = false;
+                        let how = named.how.clone();
+                        self.rules.call_ended(call.number, how, self.time());
+                    }
+                    None => {
+                        let why = format!("no such call of `{}` goes on", named.action);
+                        self.passed_over(step, &why);
+                    }
+                }
+            }
+            What::Comes { fact, next } => {
+                let mut streams = self.streams.iter();
+                match streams.position(|of| of.by_lines && of.fact == *fact) {
+                    Some(at) => {
+                        self.is_set = false;
+                        if !matches!(next, Ok(Some(_))) {
+                            // The next one of this name is meant from here on.
+                            self.streams[at].by_lines = false;
+                        }
+                        self.comes(at, next.clone());
+                    }
+                    None => {
+                        let why = format!("no stream of `{fact}` is open");
+                        self.passed_over(step, &why);
+                    }
+                }
+            }
+            What::Clock(shows) => {
+                self.clock = (self.now, *shows);
+                self.is_at(self.now);
+                self.is_set = true;
+                if self.json {
+                    self.object("clock", &[("clock", json(&Value::Time(*shows))?)]);
+                } else {
+                    let shows = as_written(&Value::Time(*shows));
+                    self.line(&format!("the clock shows {shows}"));
+                }
+            }
+            What::Zone { ahead, from } => {
+                match from {
+                    Some(from) => self.zones.is(*from, *ahead),
+                    None => self.zones.is_from_here(self.time().wall, *ahead),
+                }
+                self.is_set = true;
+                let from = from.map(Value::Time);
+                if self.json {
+                    let mut said = vec![("zone", ahead.to_string())];
+                    if let Some(from) = &from {
+                        said.push(("from", json(from)?));
+                    }
+                    self.object("zone", &said);
+                } else {
+                    let ahead = as_written(&Value::Duration(Duration(
+                        i64::from(*ahead) * Duration::SECOND,
+                    )));
+                    let from = from.map_or(String::new(), |from| {
+                        format!(" from {} on", as_written(&from))
+                    });
+                    self.line(&format!("the zone is {ahead} ahead of UTC{from}"));
+                }
+            }
+            What::End(how) => {
+                let (word, line) = match how {
+                    End::AsTheyWait => (
+                        "as_they_wait",
+                        "no more events come, and each run goes on to its end or to a wait",
+                    ),
+                    End::AtOnce => (
+                        "at_once",
+                        "the host ends, and waits for no deferred step any longer",
+                    ),
+                    _ => (
+                        "with_defer",
+                        "the host ends, with the deferred steps of the runs",
+                    ),
+                };
+                if self.json {
+                    self.object("end", &[("end", text(word))]);
+                } else {
+                    self.line(line);
+                }
+                self.is_set = false;
+                self.has_ended = true;
+                self.rules.end(*how, self.time());
             }
         }
+        Ok(())
+    }
+
+    /// Prints what a line says of facts.
+    fn says_facts(&mut self, facts: &[Stated], told: bool) -> Written {
+        let mut said = Vec::new();
+        for stated in facts {
+            let name = use_of(stated);
+            said.push(match (&stated.value, self.json) {
+                (Ok(value), true) => format!("{}: {}", text(&name), json(value)?),
+                (Ok(value), false) => format!("{name} = {}", written(value)?),
+                (Err(failure), true) => format!(
+                    "{}: {{\"$fails\": {{{}}}}}",
+                    text(&name),
+                    failure_fields(failure)
+                ),
+                (Err(failure), false) => format!("{name} fails: {failure}"),
+            });
+        }
+        let said = said.join(", ");
+        if self.json {
+            let mut said = vec![("facts", format!("{{{said}}}"))];
+            if !told {
+                said.push(("told", "false".to_owned()));
+            }
+            self.object("facts", &said);
+        } else {
+            self.line(&said);
+        }
+        Ok(())
+    }
+
+    /// An event comes.
+    fn happens(&mut self, step: &Step) -> Written {
+        let What::Event {
+            name,
+            fields,
+            asked,
+            awaited,
+        } = &step.what
+        else {
+            return Ok(());
+        };
+        let all = Value::Record(fields.clone());
+        let asked_for = match asked {
+            Asked::Nothing => None,
+            Asked::For(value) => Some(("asked", value.clone())),
+            Asked::One(all) => Some(("asks", Value::list(all.clone()))),
+        };
+        if self.json {
+            let mut said = vec![("event", text(name))];
+            if let Some((field, asked)) = &asked_for {
+                said.push((field, json(asked)?));
+            }
+            said.push(("fields", json(&all)?));
+            said.push(("events_line", step.line.to_string()));
+            self.object("event", &said);
+        } else {
+            let mut line = name.clone();
+            if let Some((_, asked)) = &asked_for {
+                let _ = write!(line, " {}", written(asked)?);
+            }
+            if !fields.is_empty() {
+                let _ = write!(line, " {}", written(&all)?);
+            }
+            self.line(&line);
+        }
+        if self.has_ended {
+            self.passed_over(step, "the host takes no more events");
+            return Ok(());
+        }
+        let rules = asked_by(&self.rules, name, asked).0;
+        let came = Occurrence::new(name.clone(), fields.clone())
+            .id(Value::Int(i64::from(step.line)))
+            .awaited(*awaited)
+            .for_rules(rules);
+        self.is_set = false;
+        // The place has the event, since the line was held to it.
+        let _ = self.rules.event(came, self.time());
         Ok(())
     }
 
@@ -668,7 +565,9 @@ impl Play<'_> {
     fn works(&mut self) -> Written {
         while let Some(output) = self.rules.next_output(&mut self.world) {
             self.does(output)?;
+            self.tells_what_was_missed()?;
         }
+        self.tells_what_was_missed()?;
         let waits = |(run, _): &(u64, usize)| {
             let awaited = self.rules.awaited(*run);
             awaited.iter().any(|of| matches!(of, Awaited::Until(_)))
@@ -679,8 +578,52 @@ impl Play<'_> {
         Ok(())
     }
 
+    /// Tells of each fact that a recording does not have, once.
+    fn tells_what_was_missed(&mut self) -> Written {
+        for (of, value) in std::mem::take(&mut self.world.untold) {
+            if self.json {
+                let said = [("fact", text(&of)), ("value", json(&value)?)];
+                self.object("not_recorded", &said);
+            } else {
+                let value = written(&value)?;
+                self.line(&format!(
+                    "{of} is not in the recording, and is {value} here"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn does(&mut self, output: Output) -> Written {
         match output {
+            Output::Began {
+                run,
+                rule,
+                goes_on: true,
+                ..
+            } => {
+                self.runs.push((run, rule));
+                if self.json {
+                    let said = vec![("run", run.to_string()), ("goes_on", "true".to_owned())];
+                    self.of_rule("begins", rule, said);
+                } else {
+                    self.at_rule(rule, &format!("run {run} goes on from where it waited"));
+                }
+            }
+            Output::LetGo {
+                file, line, why, ..
+            } => {
+                let of = self.told(&file);
+                if self.json {
+                    let mut said = vec![("file", text(&of))];
+                    said.extend(line.map(|line| ("line", line.to_string())));
+                    said.push(("why", text(&why)));
+                    self.object("let_go", &said);
+                } else {
+                    let line = line.map_or(String::new(), |line| format!(":{line}"));
+                    self.line(&format!("{of}{line}: a run that waited is let go: {why}"));
+                }
+            }
             Output::Began {
                 run, rule, event, ..
             } => {
@@ -731,10 +674,27 @@ impl Play<'_> {
                 at,
                 deferred,
                 ..
-            } => self.calls(number, run, action, &args, at, deferred)?,
+            } => {
+                let made = Made {
+                    number,
+                    run,
+                    action,
+                    args,
+                    at,
+                    deferred,
+                };
+                if self.again.is_some() {
+                    self.calls_again(made)?;
+                } else {
+                    self.calls(made)?;
+                }
+            }
             Output::GiveUp { number, .. } => {
                 if let Some(at) = self.calls.iter().position(|call| call.number == number) {
                     let call = self.calls.remove(at);
+                    if let Some(of) = call.of {
+                        self.is_given_up_again(of);
+                    }
                     if self.json {
                         let mut said = vec![("run", call.run.to_string())];
                         said.push(("do", text(&call.action)));
@@ -752,19 +712,31 @@ impl Play<'_> {
             Output::Open {
                 stream, fact, args, ..
             } => {
-                let elements = match self.world.of(&fact, &args) {
-                    Some(Value::List(list)) => list.iter().cloned().collect(),
-                    _ => VecDeque::new(),
+                let opened = if self.again.is_some() {
+                    self.opens_again(stream, fact, args)?
+                } else {
+                    self.opens(stream, fact, args)
                 };
-                self.streams.push((stream, elements));
+                self.streams.push(opened);
+            }
+            Output::Next { number, stream, .. } if self.again.is_some() => {
+                self.asks_again(number, stream)?;
             }
             Output::Next { number, stream, .. } => {
                 let mut streams = self.streams.iter_mut();
-                let of = streams.find(|(of, _)| *of == stream);
-                let element = of.and_then(|(_, elements)| elements.pop_front());
-                self.rules.next_element(number, Ok(element), self.time());
+                let of = streams.find(|of| of.number == stream);
+                let next = of.and_then(|of| {
+                    let next = of.ready.pop_front();
+                    if next.is_none() {
+                        of.awaited = Some(number);
+                    }
+                    next
+                });
+                if let Some(next) = next {
+                    self.rules.next_element(number, next, self.time());
+                }
             }
-            Output::Close { stream, .. } => self.streams.retain(|(of, _)| *of != stream),
+            Output::Close { stream, .. } => self.streams.retain(|of| of.number != stream),
             Output::Keep { file, state, .. } => self.keeps(&file, state.values())?,
             Output::Answer { event, answer, .. } => {
                 let name = self.step_of(&event).map(|step| &step.what);
@@ -793,57 +765,187 @@ impl Play<'_> {
         Ok(())
     }
 
-    /// A use of an action: told, and answered at once where it takes no time.
-    fn calls(
-        &mut self,
-        number: u64,
-        run: u64,
-        action: String,
-        args: &Record,
-        at: Origin,
-        deferred: bool,
-    ) -> Written {
+    /// Tells of a use of an action. `from` is the moment of the call of a recording that it
+    /// is, and `is_given_up` says that its run waited for that one no longer.
+    fn tells_of_a_call(&mut self, made: &Made, from: Option<i64>, is_given_up: bool) -> Written {
         self.called += 1;
+        let Made {
+            run,
+            action,
+            args,
+            at,
+            deferred,
+            ..
+        } = made;
+        // What prints or fails by what it was given is not held to a recording.
+        let is_held = self.row.recording.is_some() && !cotl_run::is_free(action);
         if self.json {
-            let mut said = vec![("run", run.to_string()), ("do", text(&action))];
+            let mut said = vec![("run", run.to_string()), ("do", text(action))];
             said.push(("with", json(&Value::Record(args.clone()))?));
-            said.extend(self.place(&at));
-            if deferred {
+            said.extend(self.place(at));
+            if *deferred {
                 said.push(("deferred", "true".to_owned()));
+            }
+            if is_held {
+                said.push(("recorded", from.map_or("null".to_owned(), seconds)));
             }
             self.object("call", &said);
         } else {
-            let call = self.host.written_most(&action, args, cotl_run::WRITTEN);
+            let call = self.host.written_most(action, args, cotl_run::WRITTEN);
             let call = call.ok_or_else(too_long)?;
-            self.line(&format!("{}:{}: {call}", self.told(&at.file), at.line));
+            let mark = match from {
+                _ if !is_held => "",
+                Some(_) if is_given_up => " (given up in the recording)",
+                Some(_) => "",
+                None => " (not in the recording)",
+            };
+            self.line(&format!(
+                "{}:{}: {call}{mark}",
+                self.told(&at.file),
+                at.line
+            ));
         }
-        // An action that never gives fails here as a host has it.
-        let never = tools::never_gives(self.host, &action, args);
-        let said = self.outcomes.iter().find(|(of, _)| *of == action);
-        let Outcome { takes, how } = match (never, said) {
-            (Some(failure), _) => Outcome {
-                takes: 0,
-                how: Err(failure),
-            },
-            (None, Some((_, outcome))) => outcome.clone(),
-            (None, None) => Outcome {
-                takes: 0,
-                how: Ok(Value::None),
-            },
+        Ok(())
+    }
+
+    /// A use of an action: told, and answered at once where it takes no time.
+    fn calls(&mut self, made: Made) -> Written {
+        let (action, args) = (&*made.action, &made.args);
+        let never = tools::never_gives(self.host, action, args);
+        let waits_for_a_line = never.is_none() && self.is_ended_by_a_line(action, args);
+        let mut of = None;
+        let (ends, how) = match never {
+            // An action that never gives fails here as a host has it.
+            Some(failure) => (Some(self.now), Err(failure)),
+            None if waits_for_a_line => (None, Ok(Value::None)),
+            None => {
+                let (found, ends, how) = self.becomes(action, args);
+                of = found;
+                (ends, how)
+            }
         };
-        if takes == 0 {
+        let of = of.map(|of| &self.row.calls[of]);
+        let is_given_up = of.is_some_and(|of| matches!(of.became, Became::GivenUp(_)));
+        self.tells_of_a_call(&made, of.map(|of| of.at), is_given_up)?;
+        let Made {
+            number,
+            run,
+            action,
+            args,
+            at,
+            ..
+        } = made;
+        if ends == Some(self.now) {
             self.rules.call_ended(number, how, self.time());
         } else {
             self.calls.push(Calling {
                 number,
                 run,
                 action,
+                args,
                 at,
-                ends: self.now.saturating_add(takes),
+                ends,
                 how,
+                waits_for_a_line,
+                of: None,
             });
         }
         Ok(())
+    }
+
+    /// When a call that is made now ends, and with what: `None` where the row does not say
+    /// that it did. Before them the call of the row that it is, where it is one.
+    fn becomes(
+        &mut self,
+        action: &str,
+        args: &Record,
+    ) -> (Option<usize>, Option<i64>, Fallible<Value>) {
+        // What only prints is done as in any play.
+        let is_free = self.row.recording.is_some() && cotl_run::is_free(action);
+        let at = self.row.call(action, args, self.now, &self.taken.0);
+        if let Some(at) = at.filter(|_| !is_free) {
+            self.taken.0.insert(at);
+            let (after, how) = match &self.row.calls[at].became {
+                Became::Ended(Outcome { takes, how }) => (Some(*takes), how.clone()),
+                Became::GivenUp(after) => (Some(*after), Ok(Value::None)),
+                Became::Open => (None, Ok(Value::None)),
+            };
+            let ends = after.map(|after| self.now.saturating_add(after));
+            return (Some(at), ends, how);
+        }
+        let said = self.outcomes.iter().find(|(of, _)| of == action);
+        match said {
+            Some((_, Outcome { takes, how })) => {
+                (None, Some(self.now.saturating_add(*takes)), how.clone())
+            }
+            None => (None, Some(self.now), Ok(Value::None)),
+        }
+    }
+
+    /// Whether a line behind this one ends a call that is made now, by the name of its
+    /// action: each line ends the first of the calls that goes on by then, and those that
+    /// wait for such a line already come before this one.
+    fn is_ended_by_a_line(&self, action: &str, args: &Record) -> bool {
+        let row = self.row;
+        let mut waiting: Vec<&Record> = self
+            .calls
+            .iter()
+            .filter(|call| call.waits_for_a_line && call.action == action)
+            .map(|call| &call.args)
+            .collect();
+        for named in row.ends_named(action, self.next) {
+            match waiting.iter().position(|args| named.is_of(action, args)) {
+                Some(at) => {
+                    waiting.remove(at);
+                }
+                None if named.is_of(action, args) => return true,
+                None => {}
+            }
+        }
+        false
+    }
+
+    /// A stream that is opened now, with what the row says of it.
+    fn opens(&mut self, number: u64, fact: String, args: Vec<Value>) -> Streaming {
+        let mut stream = Streaming {
+            number,
+            fact,
+            args,
+            ready: VecDeque::new(),
+            later: VecDeque::new(),
+            awaited: None,
+            by_lines: false,
+            of: None,
+        };
+        let (fact, args) = (stream.fact.as_str(), &*stream.args);
+        if let Some(at) = self.row.stream(fact, args, self.now, &self.taken.1) {
+            self.taken.1.insert(at);
+            let came = self.row.streams[at].came.iter();
+            let later = came.map(|(after, next)| (self.now.saturating_add(*after), next.clone()));
+            stream.later = later.collect();
+            return stream;
+        }
+        let is_over = match self.world.of(fact, args) {
+            Some(Ok(Value::List(list))) => {
+                let elements = list.iter().map(|element| Ok(Some(element.clone())));
+                stream.ready = elements.collect();
+                false
+            }
+            Some(Err(failure)) => {
+                stream.ready.push_back(Err(failure.clone()));
+                true
+            }
+            _ => false,
+        };
+        // What the lines behind this one say by the name of the fact is of the streams of it
+        // in their order.
+        let open = self.streams.iter();
+        let open = open.filter(|of| of.by_lines && of.fact == fact).count();
+        stream.by_lines = !is_over && open < self.row.streams_named(fact, self.next);
+        if !is_over && !stream.by_lines {
+            stream.ready.push_back(Ok(None));
+        }
+        stream
     }
 
     /// Why an event did not set off a rule.
@@ -971,6 +1073,7 @@ impl Play<'_> {
         let word = match how {
             Ended::Failed(_) => "failed",
             Ended::Stopped => "stopped",
+            Ended::Stands => "kept",
             _ => "done",
         };
         if self.json {
@@ -993,7 +1096,13 @@ impl Play<'_> {
                 });
                 format!("{word}{at}: {failure}")
             });
-            self.at_rule(rule, &format!("run {run} has ended: {how}"));
+            self.at_rule(
+                rule,
+                &match how.as_str() {
+                    "kept" => format!("run {run} is kept as it waits, for the next host"),
+                    how => format!("run {run} has ended: {how}"),
+                },
+            );
         }
     }
 
@@ -1026,15 +1135,27 @@ impl Play<'_> {
                         let Some(call) = calls.find(|call| call.number == *number) else {
                             continue;
                         };
-                        let (until, action) = (time(call.ends), &call.action);
+                        let (until, action) = (call.ends.map(time), &call.action);
                         if self.json {
-                            let action = text(action);
-                            format!("{{\"for\": \"call\", \"do\": {action}, \"until\": {until}}}")
+                            let until = until.map(|until| format!(", \"until\": {until}"));
+                            let (action, until) = (text(action), until.unwrap_or_default());
+                            format!("{{\"for\": \"call\", \"do\": {action}{until}}}")
                         } else {
-                            format!("for {action}, until {until}")
+                            let until = until.map(|until| format!(", until {until}"));
+                            format!("for {action}{}", until.unwrap_or_default())
                         }
                     }
-                    // An element is there at once.
+                    Awaited::Element(number) => {
+                        let mut streams = self.streams.iter();
+                        let Some(stream) = streams.find(|of| of.number == *number) else {
+                            continue;
+                        };
+                        if self.json {
+                            format!("{{\"for\": \"element\", \"of\": {}}}", text(&stream.fact))
+                        } else {
+                            format!("for the next element of {}", stream.fact)
+                        }
+                    }
                     _ => continue,
                 };
                 said.push(one);
@@ -1044,10 +1165,15 @@ impl Play<'_> {
                 let said = vec![("run", run.to_string()), ("waits", waits)];
                 self.of_rule("goes_on", rule, said);
             } else {
-                let waits = said.join(", and ");
-                self.at_rule(rule, &format!("run {run} goes on, and waits {waits}"));
+                // A recording may end while its run did something.
+                let waits = match &*said.join(", and ") {
+                    "" => String::new(),
+                    waits => format!(", and waits {waits}"),
+                };
+                self.at_rule(rule, &format!("run {run} goes on{waits}"));
             }
         }
+        self.tells_of_the_end();
         if self.json {
             let said = [
                 ("runs", self.began.to_string()),
@@ -1059,15 +1185,65 @@ impl Play<'_> {
         Ok(())
     }
 
+    /// Why the recording has no more lines, and which of its calls the rules did not make.
+    fn tells_of_the_end(&mut self) {
+        if self.row.recording.is_none() {
+            return;
+        }
+        if self.again.is_none() {
+            let calls = self.row.calls.iter().enumerate();
+            let mut left = calls.filter(|(at, call)| {
+                !self.taken.0.contains(at) && !cotl_run::is_free(&call.action)
+            });
+            if let Some((_, first)) = left.next() {
+                let (count, at, action) = (1 + left.count(), first.at, first.action.clone());
+                if self.json {
+                    let first = format!("{{\"at\": {}, \"do\": {}}}", seconds(at), text(&action));
+                    let said = [("calls", count.to_string()), ("first", first)];
+                    self.object("not_made", &said);
+                } else {
+                    let at = as_written(&Value::Duration(Duration(at)));
+                    let calls = if count == 1 {
+                        "1 call of the recording was".to_owned()
+                    } else {
+                        format!("{count} calls of the recording were")
+                    };
+                    self.line(&format!("{calls} not made, the first {action} at {at}"));
+                }
+            }
+        }
+        let steps = &self.row.steps;
+        let over = steps.last().map_or(Over::Unsaid, |step| match step.what {
+            What::Over(over) => over,
+            _ => Over::Unsaid,
+        });
+        let (word, line) = match over {
+            Over::Host => ("host", "the recording ends with its host"),
+            Over::Limit => (
+                "limit",
+                "the recording ends here at the most that it may have, and its host went on",
+            ),
+            Over::Unsaid => (
+                "unsaid",
+                "the recording ends here without a word: its host was killed or goes on, or the system took no more of it",
+            ),
+        };
+        if self.json {
+            self.object("recording_ends", &[("over", text(word))]);
+        } else {
+            self.line(line);
+        }
+    }
+
     /// The line that an event of the row came from, by what the rules call the event: none
     /// for one of the clock.
-    fn step_of(&self, event: &Value) -> Option<&Step> {
+    fn step_of(&self, event: &Value) -> Option<&'a Step> {
         let Value::Int(line) = event else {
             return None;
         };
         let line = u32::try_from(*line).ok()?;
-        let at = self.steps.binary_search_by_key(&line, |step| step.line);
-        self.steps.get(at.ok()?)
+        let steps = &self.row.steps;
+        steps.get(steps.binary_search_by_key(&line, |step| step.line).ok()?)
     }
 
     fn line_of(&self, event: &Value) -> Option<(&'static str, String)> {
@@ -1138,20 +1314,15 @@ fn use_of(stated: &Stated) -> String {
     said
 }
 
-/// The rules that an event with this is for: those that ask it for the same, and those that
-/// ask it for nothing. Beside them, whether a rule names the event at all.
-fn asked_by(rules: &Rules, event: &str, asked: Option<&Value>) -> (Vec<usize>, bool) {
+/// The rules that an event is for by what its line says of that. Beside them, whether a rule
+/// names the event at all.
+fn asked_by(rules: &Rules, event: &str, asked: &Asked) -> (Vec<usize>, bool) {
     let mut is_named = false;
     let mut of = Vec::new();
     for (at, rule) in rules.rules().iter().enumerate() {
         for watched in rule.head.events.iter().filter(|of| of.event == event) {
             is_named = true;
-            let fits = match (&watched.asked, asked) {
-                (None, _) => true,
-                (Some(one), Some(other)) => one.equals(other),
-                (Some(_), None) => false,
-            };
-            if fits && of.last() != Some(&at) {
+            if asked.takes(watched.asked.as_ref()) && of.last() != Some(&at) {
                 of.push(at);
             }
         }
@@ -1172,21 +1343,27 @@ pub(crate) fn played(
     }
     let json = reading.json.get();
     let sources = sources_of(files)?;
-    let row = text_of(events)?;
+    let row = events_of(events)?;
     let of_told = reading.host_for(&sources)?;
     let told = reading.told();
     let mut out = Printed::new("try");
-    let host = match host_of(files, &sources, &told, of_told)? {
-        Ok(host) => host.worked_out(),
+    let of_host = &reading.read;
+    let whole = match host_of(files, &sources, &told, of_told, of_host)? {
+        Ok(host) => host,
         Err((file, finding)) => {
             return Ok(wrong_files(&mut out, json, &[(file, vec![*finding])]));
         }
     };
+    let host = whole.clone().worked_out();
     let row = row_of(&row, &host);
     let mut outcomes = Vec::new();
     let mut world = World {
         host: &host,
         stated: Vec::new(),
+        recorded: row.recording.is_some().then(BTreeMap::new),
+        missed: BTreeSet::new(),
+        untold: Vec::new(),
+        names: Vec::new(),
         now: row.start.unwrap_or(first_moment()),
         read_the_time: false,
     };
@@ -1220,15 +1397,22 @@ pub(crate) fn played(
             text: file.text,
         })
         .collect();
-    let mut disk = Disk;
-    let mut nothing_kept = |_: &str| Ok(None);
-    let setup = Setup::new(host.clone(), Ahead(0), &mut disk, &mut nothing_kept).says_why_not(true);
-    let start = world.now;
+    let used = Rc::default();
+    let mut disk = Kept(Rc::clone(&used));
+    let zones = Rc::new(Zones::new(row.zone));
     let begins = Now {
         passed: Duration(0),
-        wall: start,
+        wall: world.now,
     };
-    let rules = match Rules::new(&read, setup, begins) {
+    let mut rules_at = |host: Host, kept: &[(String, State)]| {
+        let mut states = |file: &str| {
+            let of = kept.iter().find(|(name, _)| name == file);
+            Ok(of.map(|(_, state)| state.bytes()))
+        };
+        let setup = Setup::new(host, zones.clone(), &mut disk, &mut states);
+        Rules::new(&read, setup.says_why_not(true), begins)
+    };
+    let mut rules = match rules_at(host.clone(), &[]) {
         Ok(rules) => rules,
         Err(NotRead::Files(wrong)) => {
             let of = |known: &str| files.iter().find(|file| file.known == known);
@@ -1260,8 +1444,9 @@ pub(crate) fn played(
         }
         Err(why) => return Err(Failed::Other(format!("cotl try: {why}"))),
     };
-    let mut wrong = row.wrong;
-    if wrong.is_empty() {
+    let mut row = row;
+    let mut wrong = std::mem::take(&mut row.wrong);
+    if wrong.is_empty() && row.recording.is_none() {
         wrong.extend(
             row.steps
                 .iter()
@@ -1271,29 +1456,117 @@ pub(crate) fn played(
     if !wrong.is_empty() {
         return Ok(wrong_lines(&mut out, json, events, &wrong));
     }
+    // A real host keeps what waits where it has a folder for it, which it needs for a `keep`.
+    // Where no file has one, the runs that wait end with the host.
+    let ends = |step: &Step| matches!(step.what, What::End(_));
+    let mut loaded = files.iter().filter_map(|file| rules.loaded(&file.known));
+    let mut keeps = loaded.any(|loaded| loaded.keeps().next().is_some());
+    let mut kept = Vec::new();
+    let mut again = None;
+    // The host as the rules have it, bounded where its place bounds nothing.
+    let mut own = &host;
+    if let Some(recording) = &row.recording {
+        let known: Vec<(&str, &str)> = files
+            .iter()
+            .map(|file| (file.known.as_str(), file.text))
+            .collect();
+        let had = again::Had::of(&known, &used.borrow(), &of_host.all());
+        if had.is_as_it_was(recording) {
+            // Nothing is bounded that the host did not bound.
+            own = &whole;
+            again = Some(Again::default());
+        }
+        world.names = rules
+            .rules()
+            .iter()
+            .map(|rule| had.name_then(recording, &rule.file))
+            .collect();
+        keeps = recording.kept.is_some();
+        kept = had.kept(recording);
+        // What the host asked of the zone when it read the files stands before all else.
+        for step in &row.steps {
+            match step.what {
+                What::Zone {
+                    ahead,
+                    from: Some(from),
+                } if step.at == 0 => zones.is(from, ahead),
+                What::Nothing => {}
+                _ => break,
+            }
+        }
+    }
+    let is_another = !kept.is_empty() || again.is_some();
+    if is_another || (!keeps && (row.recording.is_some() || row.steps.iter().any(ends))) {
+        let own = if keeps {
+            own.clone()
+        } else {
+            tools::keeping_nothing(own.clone())
+        };
+        rules = rules_at(own, &kept).map_err(|why| Failed::Other(format!("cotl try: {why}")))?;
+    }
     let mut play = Play {
-        host: &host,
+        host: own,
         files: &files,
-        steps: &row.steps,
+        row: &row,
+        next: 0,
         rules,
         world,
-        start,
+        zones,
+        clock: (0, begins.wall),
+        is_set: false,
         now: 0,
         outcomes,
         calls: Vec::new(),
         runs: Vec::new(),
         streams: Vec::new(),
+        taken: Default::default(),
         kept: Vec::new(),
         looks: None,
+        has_ended: false,
+        again,
         json,
         out: &mut out,
         began: 0,
         called: 0,
         failed: 0,
     };
-    play.plays()?;
+    if play.again.is_some() {
+        if !play.plays_again()? {
+            return Ok(ExitCode::from(out.status(USE)));
+        }
+    } else {
+        play.plays()?;
+    }
     let failed = play.failed > 0;
     Ok(ExitCode::from(out.status(u8::from(failed))))
+}
+
+/// The text of the row. A recording may be longer than a file that a person writes.
+fn events_of(path: &str) -> Result<String, String> {
+    let read = || {
+        let text = cotl_run::text_within(std::fs::File::open(path)?, cotl_run::RECORDING)?;
+        let first = text.lines().next().and_then(cotl_run::recorded);
+        let is_recorded = first.is_some_and(|first| first.get_str("recording").is_some());
+        if text.len() as u64 > READ && !is_recorded {
+            return Err(Unread::Over(READ));
+        }
+        Ok(text)
+    };
+    read().map_err(|error: Unread| format!("cotl: {path}: {error}"))
+}
+
+/// The files of the disk, with the name and the text of each as it was read.
+struct Kept(Rc<RefCell<Vec<(String, String)>>>);
+
+impl Files for Kept {
+    fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
+        let used = Disk.used(from, path)?;
+        let mut read = self.0.borrow_mut();
+        if !read.iter().any(|(name, _)| *name == used.name) {
+            read.push((used.name.clone(), used.text.clone()));
+        }
+        Ok(used)
+    }
 }
 
 /// The one host at which every file is read. Where a file names its place otherwise than the
@@ -1303,6 +1576,7 @@ fn host_of<'f>(
     sources: &[String],
     told: &Told,
     of_told: Host,
+    read: &OfHost,
 ) -> Result<Result<Host, (&'f str, Box<Finding>)>, Failed> {
     let mut first: Option<(&str, Told)> = None;
     for (file, source) in files.iter().zip(sources) {
@@ -1327,7 +1601,7 @@ fn host_of<'f>(
     let Some((file, source)) = said else {
         return Ok(Ok(of_told));
     };
-    Ok(match host_said(file, source, told, &OfHost::default()) {
+    Ok(match host_said(file, source, told, read) {
         Ok(own) => Ok(own.unwrap_or(of_told)),
         Err(finding) => Err((file, finding)),
     })
@@ -1337,12 +1611,14 @@ fn host_of<'f>(
 /// none of them would hear it.
 fn for_no_rule(step: &Step, rules: &Rules) -> Option<Wrong> {
     let What::Event {
-        name, asked: None, ..
+        name,
+        asked: asked @ Asked::Nothing,
+        ..
     } = &step.what
     else {
         return None;
     };
-    let (of, is_named) = asked_by(rules, name, None);
+    let (of, is_named) = asked_by(rules, name, asked);
     (is_named && of.is_empty()).then(|| Wrong {
         line: step.line,
         message: format!(

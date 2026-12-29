@@ -248,6 +248,15 @@ pub fn saying_why_a_source(mut host: Host, why: String) -> Host {
     host
 }
 
+/// The host whose place keeps nothing: what waits when it ends is ended with it. A tool reads
+/// a file at a place that keeps, and says so here where the host of the file has no folder to
+/// keep in.
+#[must_use]
+pub fn keeping_nothing(mut host: Host) -> Host {
+    host.keeps_nothing();
+    host
+}
+
 /// The place with a pack whose program the host starts for a run, beside its own packs: the
 /// actions of that pack are mounted, and none of its facts and its events (RFC 0018, "Packs
 /// from a program").

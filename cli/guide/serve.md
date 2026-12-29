@@ -33,7 +33,7 @@ alike, with no option.
 ## The command line
 
 ```text
-cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE]...] [--place FILE] [--state FOLDER]
+cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]...] [--place FILE] [--state FOLDER]
            [--lines NAME | --pack FILE] FILE ... [-- PROGRAM [ARGUMENT ...]]
 
 --lines NAME     the program is a plain source: each line that it writes is an event of this name
@@ -42,6 +42,7 @@ cotl serve [--trace] [--json] [--dry-run [--assume NAME=VALUE]...] [--place FILE
 --place FILE     the place of a file, which may have less than `serve`, and the level 3
 --trace          prints each rule when a run of it begins, and each call before it is done
 --json           what the host says on the standard error, as lines of JSON
+--record FILE    writes all that the rules go by into FILE, for `cotl try --events` to play
 --dry-run        works every run out and does nothing: prints each call and each answer
 --assume NAME=VALUE   what an action or a fact gives in a dry run, as with `cotl run`
 ```
@@ -239,6 +240,7 @@ cotl serve --dry-run --lines job --assume proc.read='"v1"' hooks.cotl -- cat sce
                                                           # plays a scene: each line of the file is an event
 cotl try --events row.jsonl hooks.cotl                    # plays events that have a time each, by a clock of its
                                                           # own: see below
+cotl serve --record night.jsonl ...                       # does all as without it, and writes such a row down
 ```
 
 ```text
@@ -270,6 +272,12 @@ Each line has `at`, the time from the beginning, and an `event`, `facts`, or wha
 
 It prints each thing with its time, also why an event did not set off a rule: the condition
 with what it read, or the runs that go on. `cotl help try` has it in short.
+
+**What a host did, once more.** `cotl serve --record night.jsonl FILE ... -- PROGRAM` writes
+such a row: the events, the facts that were read, what each call gave, and the time. With the
+same rules `cotl try --events night.jsonl FILE ...` has each run and each call as it was. With
+rules that were changed it shows what they do in the same situation, and marks a call that the
+recording does not have. To keep a part of it as a test, take `files` out of the first line.
 
 ## The end and the status
 

@@ -113,6 +113,15 @@ release.cotl:6: not_recorded: the script calls proc.read ["git", "status", "--po
 
 因此，重放能确认修复后的脚本走了另一条路，但不能确认这条路走得通，后者仍要实际运行一次。录制文件包含脚本读到的全部内容，包括密码，只有你本人可以打开。完整规则见[录制与重放](../reference/run.md#录制与重放)。
 
+规则在无人值守时出错，也可以这样查。宿主录下规则所依据的一切，再由 `cotl try --events` 播放：
+
+```sh
+cotl serve --record night.jsonl hall.cotl -- ./motion
+cotl try --events night.jsonl hall.cotl
+```
+
+规则没有改动时，每次运行、每次调用都照原样重现，并带有时刻，以及事件没有触发某条规则的原因。改过规则之后再播放，看到的是新规则在同样情形下的做法，录制中没有的调用会逐一标出。遇到不同之处播放不会停下，因为其余规则的表现仍然有参考价值。录制文件与上文手写的事件文件是同一种格式：只留下有关的几行，再删去首行的 `files`，就可以与规则一起保存，用作测试。完整规则见[录制](../reference/serve.md#录制)。
+
 ## 在持续集成中使用
 
 ```sh

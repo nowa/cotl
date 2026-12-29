@@ -75,8 +75,8 @@ can open it.",
     ),
     (
         "serve",
-        "cotl serve [--dry-run [--assume NAME=VALUE]…] [--trace] [--json] [--place FILE]
-           [--state FOLDER] [--lines NAME | --pack FILE] FILE …
+        "cotl serve [--record FILE | --dry-run [--assume NAME=VALUE]…] [--trace] [--json]
+           [--place FILE] [--state FOLDER] [--lines NAME | --pack FILE] FILE …
            [-- PROGRAM [ARGUMENT …]]",
         "serve stays and sets off the rules of the files: by the events of the clock, and by
 the lines that the program after -- writes, each an event of the name of --lines, with
@@ -100,7 +100,10 @@ worked out and nothing is done: each call is printed on the standard output and 
 none or the value of an --assume for its action, as with cotl run, no time is waited,
 the answer to an event is printed as the line that the program would be told, and the
 program is told that nothing was answered. A folder of --state is read then, and not
-written. With --json, what the host says on the standard
+written. With --record, a file is written what the rules go by: the events, the facts
+that were read, what each call gave, and the time. `cotl try --events` plays it. The
+file holds the values of environment variables that were read too, and only the person
+can open it. With --json, what the host says on the standard
 error is lines of JSON, each an object with kind: finding, host, rule, call or run.",
     ),
     (
@@ -1007,6 +1010,10 @@ fn serve(arguments: &[String]) -> Result<ExitCode, Failed> {
                 words.alone("--dry-run", behind)?;
                 options.dry = true;
             }
+            Word::Option("--record", behind) => {
+                let takes = "the file that is to have the recording";
+                options.record = Some(words.once("--record", behind, takes)?.to_owned());
+            }
             Word::Option("--assume", behind) => {
                 assumes(&mut words, behind, &mut options.assume)?;
             }
@@ -1043,6 +1050,11 @@ fn serve(arguments: &[String]) -> Result<ExitCode, Failed> {
     }
     if !options.dry && !options.assume.is_empty() {
         return Err(words.wrong("--assume says what a host with --dry-run assumes"));
+    }
+    if options.dry && options.record.is_some() {
+        return Err(words.wrong(
+            "one of --record and --dry-run is given: a host with --dry-run does nothing that could be recorded",
+        ));
     }
     Ok(ExitCode::from(cotl_run::serve(&options, &files, source)))
 }

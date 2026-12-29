@@ -18,6 +18,7 @@ cotl_core::tools: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
 cotl_core::tools: fn heard(event: &Event) -> (&Schema, Option<&Schema>)
 cotl_core::tools: fn is_stream(host: &Host, name: &str) -> bool
+cotl_core::tools: fn keeping_nothing(mut host: Host) -> Host
 cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
 cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
 cotl_core::tools: fn marks(source: &str, host: &Host) -> Marks

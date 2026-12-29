@@ -740,6 +740,11 @@ impl Host {
         self.place.taken_for_source = Some(why);
     }
 
+    /// The place keeps nothing from here on.
+    pub(crate) fn keeps_nothing(&mut self) {
+        self.place.keeps = false;
+    }
+
     /// An event that the place mounts, by its name: what a host of rules reads of it
     /// when it joins the answers of the rules and holds them to their time.
     pub fn event_named(&self, name: &str) -> Option<&Event> {

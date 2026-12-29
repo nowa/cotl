@@ -86,8 +86,8 @@ impl<'a> Setup<'a> {
         }
     }
 
-    /// For a host that cannot tell when its facts change: the time after which each
-    /// `wait until` and each `held` looks at them again.
+    /// For a host that cannot tell when its facts change: the time after which every
+    /// `wait until` and every `held` looks at them again. All of them look at one moment.
     #[must_use]
     pub fn look_every(mut self, every: Duration) -> Self {
         self.look_every = Some(every);
@@ -777,6 +777,9 @@ pub struct Rules {
     host: Host,
     zone: Rc<dyn Zone>,
     look_every: Option<i64>,
+    /// When every wait for a value looks again, at a host that has them do so by the time.
+    /// It may be over where nothing waited.
+    next_look: i64,
     files: Vec<Read>,
     told_of: Vec<Rule>,
     rules: Vec<Ruled>,
@@ -844,6 +847,7 @@ impl Rules {
             host: setup.host,
             zone: setup.zone,
             look_every: setup.look_every.map(|every| every.0.max(1)),
+            next_look: 0,
             files: Vec::new(),
             told_of: Vec::new(),
             rules: Vec::new(),
@@ -1303,15 +1307,26 @@ impl Rules {
     /// nothing more.
     #[must_use]
     pub fn awaited(&self, run: u64) -> Vec<Awaited> {
-        let going = self.going.iter().filter(|going| going.id == run);
-        let asks = going.flat_map(|going| &going.asks);
-        let awaited = |ask: &Ask| match ask.waits {
-            Waits::Time { at } => Awaited::Time(Duration(at)),
-            Waits::Until { limit, .. } => Awaited::Until(Duration(limit)),
-            Waits::Call { number, .. } => Awaited::Call(number),
-            Waits::Element { stream, .. } => Awaited::Element(stream),
-        };
-        asks.map(awaited).collect()
+        let of_run = self.awaits().filter(|(of, _)| *of == run);
+        of_run.map(|(_, awaited)| awaited).collect()
+    }
+
+    /// What each run that goes on waits for, with the number of the run, in the order in
+    /// which the runs began: [`Rules::awaited`] of all of them. A host that looks at the time
+    /// itself whether facts have changed finds here whether a run waits for a value. Known
+    /// once [`Rules::next_output`] has nothing more.
+    pub fn awaits(&self) -> impl Iterator<Item = (u64, Awaited)> {
+        self.going.iter().flat_map(|going| {
+            going.asks.iter().map(|ask| {
+                let awaited = match ask.waits {
+                    Waits::Time { at } => Awaited::Time(Duration(at)),
+                    Waits::Until { limit, .. } => Awaited::Until(Duration(limit)),
+                    Waits::Call { number, .. } => Awaited::Call(number),
+                    Waits::Element { stream, .. } => Awaited::Element(stream),
+                };
+                (going.id, awaited)
+            })
+        })
     }
 
     /// Whether the rules were ended, and every run that goes on is being ended: what the
@@ -1477,9 +1492,20 @@ impl Rules {
         self.host_answers(is_it, reply, now);
     }
 
+    /// When a wait for a value looks again by the time alone: with every other one.
+    fn looks_next(&mut self) -> Option<i64> {
+        let (every, now) = (self.look_every?, self.now.passed.0);
+        if self.next_look <= now {
+            self.next_look = now.saturating_add(every);
+        }
+        Some(self.next_look)
+    }
+
     /// Facts have changed: each `wait until` and each `held` looks at what it waits for.
     pub fn facts_changed(&mut self, now: Now) {
         self.tells(now);
+        // The time to the next look begins with this one.
+        self.next_look = self.now.passed.0;
         for ask in self.going.iter_mut().flat_map(|going| &mut going.asks) {
             if let Waits::Until { look, .. } = &mut ask.waits {
                 *look = Some(self.now.passed.0);
@@ -2210,7 +2236,7 @@ impl Rules {
                 if limit <= now {
                     Next::Goes(Some((id, Reply::AtLimit)))
                 } else {
-                    let look = self.look_every.map(|every| now.saturating_add(every));
+                    let look = self.looks_next();
                     going.asks.push(Ask {
                         id,
                         waits: Waits::Until { limit, look },
