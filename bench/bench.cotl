@@ -11,15 +11,20 @@ let baseline = path.join([script.dir, "baseline.json"])
 
 # By how much a count may be over its floor, a change may raise a count, and the mean of a kind of
 # counts may be over the mean of its floors. Two builds of one source differ by less than half of the
-# second; the third sees a loss that is spread over all of them.
+# second; the last sees a loss that is spread over all of them. A count that is far under its floor
+# is a gain that nobody kept, or something that is counted no longer.
 let most_over_floor = 0.02
+let most_under_floor = 0.1
 let most_at_once = 0.005
 let most_on_average = 0.005
 
 fn is_over(was, now, by) = now > was * (1 + by)
+fn is_under(was, now, by) = now < was * (1 - by)
 
 example is_over(1000, 1020, 0.02) gives false
 example is_over(1000, 1021, 0.02) gives true
+example is_under(1000, 900, 0.1) gives false
+example is_under(1000, 899, 0.1) gives true
 
 fn change(was, now) = f"{text(num(round((now / was - 1) * 10000)) / 100, digits=2)}%"
 
@@ -105,6 +110,7 @@ action check(bin = "target/bench/release", before = "") {
     set begins = split(printed)[1]
   }
   let wrong = [f"{c.name} is {change(c.was, c.now)} over its floor, and may be {percent(most_over_floor)}" for c in over where is_over(c.was, c.now, most_over_floor)]
+    + [f"{c.name} is far under its floor, by {change(c.was, c.now)}: `keep` it, or see what is counted no longer" for c in over where is_under(c.was, c.now, most_under_floor)]
     + [f"{c.name} takes {change(c.was, c.now)} more than {begins} did, and `said` in baseline.json does not say why" for c in unsaid(raised, kept.said, begins)]
     + [f"the {kind} are {change(1, 1 + mean_over(over, kind))} over their floors in the mean, and may be {percent(most_on_average)}" for kind in ["instructions", "heap"] where mean_over(over, kind) > most_on_average]
   if is_other {
@@ -244,7 +250,7 @@ action _count(folder, build, name, rounds: int, things: int) {
 
 action _count_start(folder, build, name) {
   let program = [f"{build}/cotl", "run", f"start/{name}.cotl"] + _given(name)
-  _valgrind program tool="cachegrind" folder=folder as counted
+  _valgrind program tool="callgrind" folder=folder as counted
   _valgrind program tool="dhat" folder=folder as held
   return {name: f"start_{name}", instructions: instructions(counted), heap: heap(held)}
 }
@@ -262,11 +268,21 @@ let tunables = join(
   ":"
 )
 
+# What each tool of Valgrind is told. Rust asks the C library at each start where the stack lies, and
+# that reads the list of the mappings of the process, some 4,300 instructions for each line. Whether
+# the data of a program ends in one line or in two is a matter of where its last page begins, and so
+# a start is counted without that function, with Callgrind, which can leave one out. To name one turns
+# the counting off until the program comes to it, so `--collect-atstart=yes` has to stand after it.
+let options = {
+  cachegrind: ["--cache-sim=no", "--cachegrind-out-file=/dev/null"],
+  callgrind: ["--callgrind-out-file=/dev/null", "--toggle-collect=pthread_getattr_np*", "--collect-atstart=yes"],
+  dhat: ["--dhat-out-file=/dev/null"]
+}
+
 # What a tool of Valgrind says of a program. The program sees the same environment each time.
 action _valgrind(program: list, tool, folder) {
-  let options = if tool == "cachegrind" then ["--cache-sim=no", "--cachegrind-out-file=/dev/null"] else ["--dhat-out-file=/dev/null"]
   let beside = env("VALGRIND_LIB")
-  proc.run ["valgrind", f"--tool={tool}"] + options + program
+  proc.run ["valgrind", f"--tool={tool}"] + options[tool] + program
     folder=folder inherit_env=false output="drop" errors="keep"
     env=merge({PATH: env("PATH"), GLIBC_TUNABLES: tunables}, if beside == none then {} else {VALGRIND_LIB: beside}) as ran
   return ran.errors
