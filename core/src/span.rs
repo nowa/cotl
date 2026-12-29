@@ -83,14 +83,25 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(source: &'a str) -> Self {
+        const ONES: u64 = u64::MAX / 0xff;
+        const LOW: u64 = 0x7f * ONES;
         let mut starts = vec![0];
-        starts.extend(
-            source
-                .bytes()
-                .enumerate()
-                .filter(|&(_, b)| b == b'\n')
-                .map(|(at, _)| at as u32 + 1),
-        );
+        let (eights, rest) = source.as_bytes().as_chunks::<8>();
+        for (eight, bytes) in eights.iter().enumerate() {
+            // The high bit of each byte that is a line feed, and of no other.
+            let others = u64::from_le_bytes(*bytes) ^ (u64::from(b'\n') * ONES);
+            let mut feeds = !(((others & LOW) + LOW) | others | LOW);
+            while feeds != 0 {
+                starts.push((eight * 8) as u32 + feeds.trailing_zeros() / 8 + 1);
+                feeds &= feeds - 1;
+            }
+        }
+        let before = source.len() - rest.len();
+        for (at, byte) in rest.iter().enumerate() {
+            if *byte == b'\n' {
+                starts.push((before + at) as u32 + 1);
+            }
+        }
         Self { source, starts }
     }
 
@@ -153,6 +164,34 @@ mod tests {
         assert_eq!(lines.position(99), Position { line: 4, column: 2 });
         assert_eq!(lines.line(2), "名字 = 1");
         assert_eq!(lines.line(3), "");
+    }
+
+    /// The lines begin behind the line feeds, wherever these stand among the eight bytes
+    /// that are looked at together, and behind no byte that is like one.
+    #[test]
+    fn a_line_begins_behind_each_line_feed() {
+        let near = [
+            "\u{0b}",
+            "\u{09}",
+            "\u{00}",
+            "\u{8a}",
+            "\u{7f}",
+            "x",
+            "\u{10ffff}",
+        ];
+        for (at, other) in near.iter().cycle().take(200).enumerate() {
+            let mut source = "\n".repeat(at % 3) + &other.repeat(at);
+            source.push('\n');
+            source.push_str(&"\n\u{0b}".repeat(at % 11));
+            source.push_str(other);
+            let feeds = source
+                .bytes()
+                .enumerate()
+                .filter(|(_, byte)| *byte == b'\n');
+            let mut wanted = vec![0];
+            wanted.extend(feeds.map(|(at, _)| at as u32 + 1));
+            assert_eq!(Lines::new(&source).starts, wanted, "{source:?}");
+        }
     }
 
     #[test]

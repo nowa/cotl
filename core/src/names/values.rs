@@ -307,7 +307,7 @@ impl<'a> Finder<'a> {
             }
             _ => return,
         };
-        if let [word] = name.words.as_slice()
+        if let [word] = &*name.words
             && let Some(Local::Param { always }) = self.local(&word.text)
         {
             if always {
@@ -882,7 +882,7 @@ impl<'a> Finder<'a> {
         if let Some(heads) = exports.functions.get(&given) {
             self.takes(file, Of::Function, &given, name.span());
             if let Some(what) = exports.of_run.values.get(&given) {
-                self.binds_by(what, name.text());
+                self.binds_by(what, name.text().into_owned());
             }
             let callee = self.callee(kind::OF_USED, heads, || {
                 heads.iter().map(Slot::of_head).collect()

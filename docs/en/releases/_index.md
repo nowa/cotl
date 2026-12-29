@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.8
+
+30 December 2026.
+
+### Changed
+
+- **A file is read and checked with fewer instructions:** about a tenth fewer to load one and for each change in an editor, about half for a file of examples, and a little less memory.
+
 ## 0.1.2-alpha.7
 
 30 December 2026.

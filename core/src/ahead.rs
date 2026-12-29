@@ -998,15 +998,22 @@ impl<'h> Look<'_, 'h, '_> {
         }
     }
 
-    /// The elements of a list, where they are held to `takes`. `what` says that they are,
-    /// and `of` names the list.
-    fn elements(&mut self, at: At, takes: KindSet, what: &str, of: &Spot<'_>, all: Option<&str>) {
+    /// The elements of a list, where they are held to `takes`. `what` gives the
+    /// words that say so, where one is not, and `of` names the list.
+    fn elements(
+        &mut self,
+        at: At,
+        takes: KindSet,
+        what: &dyn Fn() -> String,
+        of: &Spot<'_>,
+        all: Option<&str>,
+    ) {
         let element = Spot::Element(of);
         // A list of which every element that it may have is of a kind that is not
         // taken. An empty one has none.
         let kinds = self.of[at as usize].element().kinds.without(NONE);
         if kinds != KindSet::EMPTY && !kinds.meets(takes) {
-            let message = format!("{what}, and one of this list is {kinds}");
+            let message = format!("{}, and one of this list is {kinds}", what());
             return self.tell_of(
                 Found::error(Code::BadArguments, self.span(at), message),
                 all.map(str::to_owned),
@@ -1027,7 +1034,7 @@ impl<'h> Look<'_, 'h, '_> {
         } else {
             (kinds == LIST).then_some("`xs + ys` gives the elements of two lists as one list")
         };
-        let message = format!("{what}, and one of this list is {kinds}{from}");
+        let message = format!("{}, and one of this list is {kinds}{from}", what());
         self.tell_of(
             Found::error(Code::BadArguments, self.span(at), message),
             hint.map(str::to_owned),
@@ -1165,7 +1172,7 @@ impl<'h> Look<'_, 'h, '_> {
     fn elements_of(&mut self, at: At, items: Option<Kinds>, of: &Spot<'_>) {
         let Some(items) = items else { return };
         let takes = kinds_of(items);
-        let what = format!("{} takes {}", Spot::Element(of), taken(items));
+        let what = || format!("{} takes {}", Spot::Element(of), taken(items));
         let all = "`[text(x) for x in xs]` gives the elements as texts";
         let all = takes.has(Kind::Text).then_some(all);
         self.elements(at, takes, &what, of, all);
@@ -1265,7 +1272,8 @@ impl<'h> Look<'_, 'h, '_> {
                     && let (Some(list), Some(param)) = (args.get(place), function.params.get(place))
                 {
                     let of = Spot::Named(function.name);
-                    self.elements(*list, takes, what, &Spot::Of(param.name, &of), None);
+                    let what = || what.to_owned();
+                    self.elements(*list, takes, &what, &Spot::Of(param.name, &of), None);
                 }
                 for (param, at) in function.params.iter().zip(args) {
                     self.of_language(*at, function.name, param);

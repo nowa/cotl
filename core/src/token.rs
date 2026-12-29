@@ -561,7 +561,7 @@ impl Lexer<'_> {
             match self.peek(0) {
                 b'"' => break,
                 b'\\' => self.escape(&mut text),
-                _ => self.character(&mut text),
+                _ => self.characters(&mut text, |byte| matches!(byte, b'"' | b'\\')),
             }
         }
         self.at += 1;
@@ -597,6 +597,20 @@ impl Lexer<'_> {
         if self.open_left == 0 {
             self.at = self.bytes.len();
         }
+    }
+
+    /// The characters of a text up to a byte that `ends` them, with the first of them
+    /// whatever it is.
+    fn characters(&mut self, text: &mut String, ends: impl Fn(u8) -> bool) {
+        let left = &self.bytes[self.at..];
+        // Each byte that ends them is a character of its own, as a line feed is.
+        let plain = left.iter().position(|byte| *byte == b'\n' || ends(*byte));
+        let plain = plain.unwrap_or(left.len());
+        if plain == 0 {
+            return self.character(text);
+        }
+        text.push_str(&self.source[self.at..self.at + plain]);
+        self.at += plain;
     }
 
     /// One character of a text that is no escape, a line end among them.
@@ -801,7 +815,9 @@ impl Lexer<'_> {
                     self.push(Kind::ValueClose, self.at - 1);
                     from = self.at;
                 }
-                _ => self.character(&mut piece),
+                _ => self.characters(&mut piece, |byte| {
+                    matches!(byte, 0 | b'"' | b'\\' | b'{' | b'}')
+                }),
             }
         }
         self.piece(&mut piece, from);

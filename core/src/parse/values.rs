@@ -8,7 +8,7 @@ use crate::span::Span;
 use crate::token::{Kind, Mark, UNITS, plain, whole};
 use crate::tree::{
     Argument, Body, Build, Compare, Field, Given, Key, Name, Operator, Place, Quantity, Search,
-    TextPart, Value, ValueKind, Word,
+    TextPart, Value, ValueKind, Word, Words,
 };
 use crate::value::{Duration, Num};
 
@@ -890,10 +890,7 @@ impl Parser<'_> {
             Key::Computed(key) => (key, None),
             Key::Word(word) => {
                 let name = ValueKind::Name(Name {
-                    words: vec![Word {
-                        text: word.text.clone(),
-                        span: word.span,
-                    }],
+                    words: Words::One(word.clone()),
                 });
                 let key = Value {
                     kind: name,
