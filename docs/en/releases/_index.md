@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.2
+
+30 December 2026.
+
+### Changed
+
+- **A script pays for what it uses of the standard packs, and not for what they hold.** `cotl run` makes a fact or an action when a script names it, and an empty script starts with a quarter fewer instructions. Until now each start made all of them, so each addition to a pack made every script start a little later.
+
 ## 0.1.2-alpha.1
 
 30 December 2026.

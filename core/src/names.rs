@@ -893,7 +893,7 @@ impl<'a> Finder<'a> {
             .triggers
             .last()
             .map_or(item.span, |trigger| trigger.name.span()));
-        let hears = host.events().next().is_some();
+        let hears = host.hears();
         if !hears {
             let message = format!(
                 "the place `{}` mounts no event, and takes no rule",

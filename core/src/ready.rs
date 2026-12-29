@@ -11,6 +11,11 @@
 //! 46 KB larger and a start ran 14,000 instructions more (experiment "Packs made at
 //! build time").
 //!
+//! [`write()`] makes the packs whole, for a host that takes them so. [`write_host`] is for one
+//! that has its place in the program as well, as `cotl run` has: what is written there makes a
+//! fact, an action or an event when a file names it, so that a start does not pay for what the
+//! packs hold beside.
+//!
 //! [`write()`] is the part for a host. The functions after it are called by the written
 //! code alone: they check nothing, since what a pack and a place hold is checked where
 //! they are read, and they may change with any version, as the code that calls them is
@@ -20,12 +25,17 @@
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::host::Host;
+use crate::host::names::{Entries, Entry, by_length};
 
 #[doc(hidden)]
 pub use crate::json::Json;
 #[doc(hidden)]
-pub use crate::pack::{Action, Answer, Combine, Fact};
-use crate::pack::{Effects, Event, Kinds, Limits, Pack, Place, Range, Schema, Words, Written};
+pub use crate::pack::{Action, Answer, Combine, Event, Fact};
+use crate::pack::{Effects, Kinds, Limits, Pack, Place, Range, Schema, Words, Written};
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
 /// file `ready.rs` of the folder that cargo gives a build script the functions
@@ -64,8 +74,336 @@ pub fn write(packs: &[(&str, &str)], place: Option<&str>) {
         )
         .expect("a text takes a line");
     }
+    written(&code);
+}
+
+/// Writes the file `ready.rs` of the folder that cargo gives a build script.
+fn written(code: &str) {
     let out = std::env::var("OUT_DIR").expect("cargo names the folder of what a build makes");
     std::fs::write(format!("{out}/ready.rs"), code).expect("the file is written");
+}
+
+/// Reads the JSON of packs and of a place, each pack with the constant that holds its JSON,
+/// and writes into the file `ready.rs` what a host of all of them is built from: `BUILT`, for
+/// [`host`], and the function `place_ready`.
+///
+/// What [`Host::new`] looks at is looked at here, so a start does not. The names stand in one
+/// text and the tables hold numbers alone: a table of texts would hold a pointer for each, and
+/// the system writes every pointer of a program anew at each start. For the same reason a fact,
+/// an action or an event is made by a function, and only where it is asked for.
+///
+/// # Panics
+///
+/// Where a text is not read as what it is, or the packs do not go with the place.
+#[doc(hidden)]
+pub fn write_host(packs: &[(&str, &str)], place: &str) {
+    let place = Place::from_json(place).unwrap_or_else(|error| panic!("the place: {error}"));
+    let read = |(text, constant): &(&str, &str)| {
+        Pack::from_json(text).unwrap_or_else(|error| panic!("{constant}: {error}"))
+    };
+    let read: Vec<Pack> = packs.iter().map(read).collect();
+    let host = Host::new(place.clone(), read.clone()).unwrap_or_else(|error| panic!("{error}"));
+    let mut code = String::new();
+    let mut whole = String::new();
+    let mut numbers = [0; 3];
+    for (pack, (_, constant)) in read.iter().zip(packs) {
+        let kinds: [(&str, Vec<String>); 3] = [
+            ("Fact", pack.facts.iter().map(fact_code).collect()),
+            ("Action", pack.actions.iter().map(action_code).collect()),
+            ("Event", pack.events.iter().map(event_code).collect()),
+        ];
+        let mut lists = Vec::new();
+        for ((kind, made), number) in kinds.into_iter().zip(&mut numbers) {
+            let small = kind.to_lowercase();
+            let mut calls = Vec::new();
+            for one in made {
+                calls.push(format!("{small}_{number}()"));
+                writeln!(
+                    code,
+                    "fn {small}_{number}() -> {HERE}::{kind} {{\n    {one}\n}}\n"
+                )
+                .expect("a text takes a line");
+                *number += 1;
+            }
+            lists.push(list_code(&calls, String::clone));
+        }
+        let pack = format!(
+            "{HERE}::pack({}, {}i64, {}, {}, {constant})",
+            text_code(&pack.name),
+            pack.version,
+            lists.join(", "),
+            texts_code(&pack.program),
+        );
+        writeln!(whole, "            {pack},").expect("a text takes a line");
+    }
+    for (kind, many) in ["Fact", "Action", "Event"].into_iter().zip(numbers) {
+        let small = kind.to_lowercase();
+        let arms: String = (0..many)
+            .map(|number| format!("        {number} => {small}_{number}(),\n"))
+            .collect();
+        writeln!(
+            code,
+            "fn {small}_ready(at: usize) -> &'static {HERE}::{kind} {{\n    \
+             static MADE: [{HERE}::Slot<{HERE}::{kind}>; {many}] = [const {{ {HERE}::Slot::new() }}; {many}];\n    \
+             {HERE}::once(&MADE, at, |at| match at {{\n{arms}        \
+             _ => unreachable!(\"the tables have no such number\"),\n    }})\n}}\n"
+        )
+        .expect("a text takes a line");
+    }
+    write!(
+        code,
+        "/// The packs of this crate, as its build script made them from their JSON.\n\
+         fn packs_ready() -> Vec<cotl_core::Pack> {{\n    vec![\n{whole}    ]\n}}\n\n\
+         /// The same, held for what goes through all of them.\n\
+         fn packs_held() -> &'static [cotl_core::Pack] {{\n    \
+         static MADE: std::sync::OnceLock<Vec<cotl_core::Pack>> = std::sync::OnceLock::new();\n    \
+         {HERE}::whole(&MADE, packs_ready)\n}}\n\n\
+         /// The place of this crate, as its build script made it from its JSON.\n\
+         fn place_ready() -> cotl_core::Place {{\n    {}\n}}\n\n{}",
+        place_code(&place),
+        tables_code(&Tables::of(&host, &read)),
+    )
+    .expect("a text takes a line");
+    written(&code);
+}
+
+/// The tables of the names of a host, before they are written down.
+struct Tables {
+    names: String,
+    facts: Vec<Named>,
+    families: Vec<Named>,
+    actions: Vec<Named>,
+    events: Vec<Named>,
+    heads: Vec<Named>,
+    pack_names: Vec<Named>,
+    longest_fact: usize,
+}
+
+impl Tables {
+    /// Those of a host that was given these packs.
+    fn of(host: &Host, packs: &[Pack]) -> Self {
+        let mut names = String::new();
+        let mut add = |name: &str, number: usize, pack: usize, mounted: bool| {
+            // A name that stands in another is there already.
+            let from = names.find(name).unwrap_or_else(|| {
+                names.push_str(name);
+                names.len() - name.len()
+            });
+            let small = |of: usize| u16::try_from(of).expect("a table holds small numbers");
+            let of_pack = u8::try_from(pack).expect("a host is built with few packs");
+            named(
+                small(from),
+                small(name.len()),
+                small(number),
+                of_pack,
+                mounted,
+            )
+        };
+        let entries = host.entries();
+        // The number that the first of a pack has among those of all.
+        let firsts = |count: &dyn Fn(&Pack) -> usize| -> Vec<usize> {
+            let before = |at: usize| packs[..at].iter().map(count).sum();
+            (0..packs.len()).map(before).collect()
+        };
+        let mut table = |mut of: Vec<(String, Entry)>, firsts: &[usize]| -> Vec<Named> {
+            of.sort_by(|(one, _), (other, _)| by_length(one, other));
+            let row = |(name, entry): &(String, Entry)| {
+                let number = firsts[entry.pack] + entry.at;
+                add(name, number, entry.pack, entry.mounted)
+            };
+            of.iter().map(row).collect()
+        };
+        let facts = firsts(&|pack| pack.facts.len());
+        let families = table(entries.families, &facts);
+        let facts = table(entries.facts, &facts);
+        let actions = table(entries.actions, &firsts(&|pack| pack.actions.len()));
+        let events = table(entries.events, &firsts(&|pack| pack.events.len()));
+        let mut heads = entries.heads;
+        heads.sort_by(|one, other| by_length(one, other));
+        let heads = heads.iter().map(|name| add(name, 0, 0, true)).collect();
+        let pack_names = packs.iter().enumerate();
+        let pack_names = pack_names
+            .map(|(at, pack)| add(&pack.name, 0, at, true))
+            .collect();
+        Self {
+            facts,
+            families,
+            actions,
+            events,
+            heads,
+            pack_names,
+            longest_fact: host.longest_fact(),
+            names,
+        }
+    }
+}
+
+/// The tables as Rust, beside the functions that make what they name.
+fn tables_code(tables: &Tables) -> String {
+    let rows = |rows: &[Named]| {
+        let row = |of: &Named| {
+            format!(
+                "{HERE}::named({}, {}, {}, {}, {})",
+                of.from, of.bytes, of.number, of.pack, of.mounted
+            )
+        };
+        let rows: Vec<String> = rows.iter().map(row).collect();
+        format!("&[{}]", rows.join(", "))
+    };
+    format!(
+        "/// The packs of this crate and its place, as its build script found them.\n\
+         static BUILT: {HERE}::Built = {HERE}::Built {{\n    names: {:?},\n    \
+         facts: {},\n    families: {},\n    actions: {},\n    events: {},\n    \
+         heads: {},\n    pack_names: {},\n    longest_fact: {},\n    \
+         fact: fact_ready,\n    action: action_ready,\n    event: event_ready,\n    \
+         packs: packs_held,\n    place: place_ready,\n}};\n",
+        tables.names,
+        rows(&tables.facts),
+        rows(&tables.families),
+        rows(&tables.actions),
+        rows(&tables.events),
+        rows(&tables.heads),
+        rows(&tables.pack_names),
+        tables.longest_fact,
+    )
+}
+
+/// What a host is built from: the names of its packs in tables, and the functions that make
+/// what they name.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct Built {
+    /// All the names, one behind the other.
+    pub names: &'static str,
+    /// The tables that a name is looked for in are in the order of [`by_length`].
+    pub facts: &'static [Named],
+    /// Each by the words before its `*`.
+    pub families: &'static [Named],
+    pub actions: &'static [Named],
+    pub events: &'static [Named],
+    /// The first words of the names that the place mounts.
+    pub heads: &'static [Named],
+    /// In the order of the packs.
+    pub pack_names: &'static [Named],
+    pub longest_fact: usize,
+    pub fact: fn(usize) -> &'static Fact,
+    pub action: fn(usize) -> &'static Action,
+    pub event: fn(usize) -> &'static Event,
+    pub packs: fn() -> &'static [Pack],
+    pub place: fn() -> Place,
+}
+
+/// A name of a table: where it stands among all the names, its number among the facts, the
+/// actions or the events of all the packs, its pack, and whether the place mounts it.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Named {
+    from: u16,
+    bytes: u16,
+    number: u16,
+    pack: u8,
+    pub(crate) mounted: bool,
+}
+
+#[doc(hidden)]
+pub const fn named(from: u16, bytes: u16, number: u16, pack: u8, mounted: bool) -> Named {
+    Named {
+        from,
+        bytes,
+        number,
+        pack,
+        mounted,
+    }
+}
+
+impl Built {
+    pub(crate) fn name(&self, named: Named) -> &'static str {
+        let from = usize::from(named.from);
+        &self.names[from..from + usize::from(named.bytes)]
+    }
+
+    pub(crate) fn pack_name(&self, pack: usize) -> &'static str {
+        self.name(self.pack_names[pack])
+    }
+
+    /// Where a name is, by a table that has it.
+    pub(crate) fn entry(&self, table: &[Named], name: &str) -> Option<Entry> {
+        let at = table.binary_search_by(|named| by_length(self.name(*named), name));
+        let named = table[at.ok()?];
+        Some(named.entry())
+    }
+
+    /// The entries of all names.
+    pub(crate) fn entries(&self) -> Entries {
+        let name = |named: &Named| self.name(*named).to_owned();
+        let of = |table: &[Named]| {
+            let table = table.iter();
+            table.map(|named| (name(named), named.entry())).collect()
+        };
+        Entries {
+            facts: of(self.facts),
+            families: of(self.families),
+            actions: of(self.actions),
+            events: of(self.events),
+            heads: self.heads.iter().map(name).collect(),
+        }
+    }
+}
+
+impl Named {
+    fn entry(self) -> Entry {
+        Entry {
+            pack: self.pack.into(),
+            at: self.number.into(),
+            mounted: self.mounted,
+        }
+    }
+}
+
+/// Where a fact, an action or an event stands once it was asked for.
+#[doc(hidden)]
+pub type Slot<T> = OnceLock<Box<T>>;
+
+/// How many facts, actions and events this process made for hosts that it was built with. A
+/// test holds a start to it.
+static MADE: AtomicUsize = AtomicUsize::new(0);
+
+#[doc(hidden)]
+pub fn made() -> usize {
+    MADE.load(Ordering::Relaxed)
+}
+
+/// What has a number, which is made at the first use of it in a program.
+#[doc(hidden)]
+pub fn once<T>(slots: &'static [Slot<T>], at: usize, make: fn(usize) -> T) -> &'static T {
+    slots[at].get_or_init(|| {
+        MADE.fetch_add(1, Ordering::Relaxed);
+        Box::new(make(at))
+    })
+}
+
+/// All the packs, which are made at the first use that goes through them.
+#[doc(hidden)]
+pub fn whole(held: &'static OnceLock<Vec<Pack>>, make: fn() -> Vec<Pack>) -> &'static [Pack] {
+    held.get_or_init(|| {
+        let packs = make();
+        let of = |pack: &Pack| pack.facts.len() + pack.actions.len() + pack.events.len();
+        MADE.fetch_add(packs.iter().map(of).sum(), Ordering::Relaxed);
+        packs
+    })
+}
+
+/// The host that a program was built with.
+#[doc(hidden)]
+pub fn host(of: &'static Built) -> Host {
+    Host::built(of)
+}
+
+/// What a host that a program was built with has otherwise than one that was given the same
+/// packs and the same place, for the tests of a host: a name, or nothing.
+#[doc(hidden)]
+pub fn differs(built: &Host, given: &Host) -> Option<String> {
+    built.differs(given)
 }
 
 /// The path of this module, as the written code names it.
@@ -462,5 +800,120 @@ pub fn place(
         sources,
         taken_for_source: None,
         programs: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLACE: &str = r#"{"place": "p", "level": 3, "packs": ["a", "b", "timer"], "only": ["env.*", "pane.*", "a.b.c", "left", "came", "both"]}"#;
+    const PACKS: [&str; 4] = [
+        // Nobody mounts this one, and it has a name of the next.
+        r#"{"pack": "other", "facts": [{"name": "both"}, {"name": "pane"}], "actions": [{"name": "pane.zoom", "description": "of the other"}]}"#,
+        r#"{"pack": "a", "facts": [{"name": "env.*", "type": {"type": "string"}}, {"name": "both", "type": {"type": "number"}}, {"name": "a.b.c"}], "actions": [{"name": "pane.zoom"}, {"name": "zoom"}]}"#,
+        r#"{"pack": "b", "facts": [{"name": "job.*"}], "actions": [{"name": "pane.wide"}], "program": ["b"]}"#,
+        r#"{"pack": "timer", "events": [{"name": "left"}, {"name": "came"}, {"name": "gone"}, {"name": "at"}]}"#,
+    ];
+
+    fn read() -> Vec<Pack> {
+        let read = |text| Pack::from_json(text).expect("a pack");
+        PACKS.into_iter().map(read).collect()
+    }
+
+    fn given(place: &str) -> Host {
+        Host::new(Place::from_json(place).expect("a place"), read()).expect("they go together")
+    }
+
+    fn held() -> &'static [Pack] {
+        static HELD: OnceLock<Vec<Pack>> = OnceLock::new();
+        whole(&HELD, read)
+    }
+
+    /// The host of the tables, as a program has it that was built with them.
+    fn built() -> Host {
+        let tables = Tables::of(&given(PLACE), &read());
+        fn kept(rows: Vec<Named>) -> &'static [Named] {
+            Vec::leak(rows)
+        }
+        host(Box::leak(Box::new(Built {
+            names: String::leak(tables.names),
+            facts: kept(tables.facts),
+            families: kept(tables.families),
+            actions: kept(tables.actions),
+            events: kept(tables.events),
+            heads: kept(tables.heads),
+            pack_names: kept(tables.pack_names),
+            longest_fact: tables.longest_fact,
+            fact: |at| held().iter().flat_map(|pack| &pack.facts).nth(at).unwrap(),
+            action: |at| {
+                held()
+                    .iter()
+                    .flat_map(|pack| &pack.actions)
+                    .nth(at)
+                    .unwrap()
+            },
+            event: |at| held().iter().flat_map(|pack| &pack.events).nth(at).unwrap(),
+            packs: held,
+            place: || Place::from_json(PLACE).expect("a place"),
+        })))
+    }
+
+    #[test]
+    fn a_host_that_was_built_is_the_one_that_was_given_the_same() {
+        let (built, given) = (built(), given(PLACE));
+        assert_eq!(differs(&built, &given), None);
+        assert_eq!(differs(&given, &built), None);
+        assert_eq!(built.described_json(), given.described_json());
+        assert_eq!(built.names(), given.names());
+        // Neither mounts what the other does not.
+        assert_eq!(built.more_than(&given), Vec::<String>::new());
+        assert_eq!(given.more_than(&built), Vec::<String>::new());
+        // What each is asked for a file: of a family, of a name that two packs have, and
+        // of names that are not there.
+        for name in [
+            "env.HOME",
+            "env",
+            "both",
+            "pane",
+            "pane.zoom",
+            "pane.wide",
+            "a.b.c",
+            "a.b",
+            "job.x",
+            "left",
+            "gone",
+            "went",
+            "at",
+            "",
+            "é",
+        ] {
+            assert_eq!(built.has(name), given.has(name), "{name}");
+            assert_eq!(built.fact_type(name), given.fact_type(name), "{name}");
+            assert_eq!(built.params(name), given.params(name), "{name}");
+            assert_eq!(built.event_named(name), given.event_named(name), "{name}");
+            assert_eq!(
+                built.begins_a_name(name),
+                given.begins_a_name(name),
+                "{name}"
+            );
+        }
+        for source in [
+            "on left => 1",
+            "on gone => 1",
+            "on lefd => 1",
+            "action main() {\n  pane.zoom\n  pane.zoon\n}\n",
+            "let x = env.HOME ++ both ++ jobs.x ++ job.x\n",
+        ] {
+            let told = |host| format!("{:?}", crate::check(source, host));
+            assert_eq!(told(&built), told(&given), "{source}");
+        }
+    }
+
+    /// The comparison itself sees another place, and a name that is mounted otherwise.
+    #[test]
+    fn a_host_of_another_place_differs() {
+        let other = PLACE.replace(r#", "both""#, "");
+        assert!(differs(&built(), &given(&other)).is_some());
     }
 }
