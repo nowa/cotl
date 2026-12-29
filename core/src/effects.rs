@@ -25,7 +25,7 @@ use crate::finding::{Code, Finding, Level};
 use crate::form::{At, BlockAt, Body, Callee, Else, FieldKey, Form, Node, Param, Part, Step};
 use crate::functions::FUNCTIONS;
 use crate::host::{Host, Mounted};
-use crate::pack::{Limits, Schema};
+use crate::pack::{Limits, Schema, Words};
 use crate::shape::{Names, Shape};
 use crate::span::Position;
 use crate::time::Ahead;
@@ -293,7 +293,7 @@ fn given_to_fact(
     names: &Names<'_>,
     form: &Form,
     form_at: u32,
-    params: Option<&Vec<(String, Schema)>>,
+    params: Option<&Vec<(Words, Schema)>>,
     args: &[At],
 ) -> (Record, Vec<String>, Shapes) {
     let mut with = Record::default();
@@ -305,7 +305,7 @@ fn given_to_fact(
         }
         let name = params
             .and_then(|params| params.get(number))
-            .map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
+            .map_or_else(|| (number + 1).to_string(), |(name, _)| name.to_string());
         match written(form, *at) {
             Some(value) => with.set(name.as_str().into(), value),
             None => {
@@ -587,7 +587,7 @@ impl Walk<'_, '_> {
         let names = of.params.as_ref().map(|params| &params.properties);
         let given = names.into_iter().flatten().zip(args);
         let given = given.filter(|(_, at)| !form.leaves_out(**at));
-        let given = given.map(|((name, _), _)| name.as_str());
+        let given = given.map(|((name, _), _)| &**name);
         let effect = of.effect.of_use(of.params.as_ref(), given);
         if effect.is_empty() {
             return;

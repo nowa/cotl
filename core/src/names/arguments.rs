@@ -20,7 +20,7 @@ use crate::functions::{self, Function, KindSet, Takes};
 use crate::host::{Mounted, nearest};
 use crate::json::Json;
 use crate::ops::negative;
-use crate::pack::{Kinds, Limits, Schema};
+use crate::pack::{Kinds, Limits, Schema, Words};
 use crate::span::Span;
 use crate::tree::{Argument, Given, Key, Param, Quantity, Type, Value, ValueKind, Word};
 use crate::value::{Kind, Value as Data};
@@ -105,9 +105,9 @@ impl<'s> Slot<'s> {
 
     /// The parameters that a pack gives as the schema of an object, in its order.
     pub(super) fn of_schema(schema: &'s Schema) -> Vec<Self> {
-        let slot = |(name, property): &'s (String, Schema)| Self {
+        let slot = |(name, property): &'s (Words, Schema)| Self {
             name,
-            needed: schema.required.contains(name),
+            needed: schema.required.iter().any(|of| *of == **name),
             takes: Takes::Value,
             schema: Some(Cow::Borrowed(property)),
             untyped: false,
@@ -854,7 +854,7 @@ impl<'a> Finder<'a> {
                             self.fits(&field.value, property, &Spot::Of(&name.text, at));
                         }
                         None if schema.closed => {
-                            let known = schema.properties.iter().map(|(name, _)| name.as_str());
+                            let known = schema.properties.iter().map(|(name, _)| &**name);
                             let near = nearest(&name.text, known);
                             let message = format!("{at} has no field `{}`", name.text);
                             let about = Spot::Of(&name.text, at).is(Why::Unknown);

@@ -515,7 +515,8 @@ impl Host {
             let mut first = true;
             let mut left_out = false;
             for (argument, _) in &params.properties {
-                if with.get_str(argument).is_none() && !computed.contains(argument) {
+                if with.get_str(argument).is_none() && !computed.iter().any(|of| *of == **argument)
+                {
                     left_out = true;
                     continue;
                 }
