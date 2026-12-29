@@ -588,7 +588,7 @@ impl<'a> Finder<'a> {
     /// of the language from the file.
     fn called(&self, name: &Name) -> Called<'a> {
         let first = &*name.words[0].text;
-        if let [_] = name.words.as_slice() {
+        if let [_] = &*name.words {
             if let Some(function) = self.functions.get(first).copied() {
                 return Called::OfFile(function);
             }

@@ -1005,17 +1005,17 @@ impl<'a> Lower<'a> {
         for (name, value) in &call.arguments {
             args.push((Text::new(&*name.text), self.value(value)));
         }
-        let at = match self.pack_action_at.get(&text) {
+        let at = match self.pack_action_at.get(&*text) {
             Some(at) => *at,
             None => {
                 let at = self.form.pack_actions.len() as u32;
                 self.form.pack_actions.push(PackAction {
-                    name: text.as_str().into(),
+                    name: (&*text).into(),
                     pack: host.pack_of_action(&text).unwrap_or_default().into(),
                     params: action.params.clone(),
                     gives: (action.gives != Schema::any()).then(|| action.gives.clone().into()),
                 });
-                self.pack_action_at.insert(text, at);
+                self.pack_action_at.insert(text.into_owned(), at);
                 self.pack_names.push(Rc::default());
                 at
             }

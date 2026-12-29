@@ -424,7 +424,7 @@ impl<'a> Finder<'a> {
             // An action of a used file that uses something of the run makes the
             // action that uses it one that does, and no call with `parallel` uses it.
             if let Some(what) = exports.of_run.actions.get(&given) {
-                self.binds_by(what, text.clone());
+                self.binds_by(what, text.to_string());
                 if let Some(word) = call.each.as_ref().and_then(|each| each.apart) {
                     let message = format!(
                         "the action `{text}` uses or reaches {what}, which is {}",

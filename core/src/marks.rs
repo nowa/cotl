@@ -1235,7 +1235,7 @@ impl<'a> Marker<'a> {
         let fact = self.host.fact(&text);
         if matches!(fact, Mounted::Here(fact) if fact.params.is_some()) {
             self.mark(name.span(), What::Fact);
-        } else if self.answers.contains(&text.as_str()) {
+        } else if self.answers.contains(&&*text) {
             self.mark(name.span(), What::Function);
         } else if function_named(&text).is_some() {
             self.mark(name.span(), What::FunctionOfLanguage);

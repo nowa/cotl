@@ -17,7 +17,7 @@ mod values;
 use crate::finding::{Found, Kept};
 use crate::span::Span;
 use crate::token::{self, Comment, Kind, Mark, Token};
-use crate::tree::{File, Name, Word};
+use crate::tree::{File, Name, Word, Words};
 
 use reserved::Met;
 
@@ -323,11 +323,18 @@ impl<'a> Parser<'a> {
 
     /// A name with its dots.
     fn name(&mut self, what: &str) -> Read<Name> {
-        let mut words = vec![self.word(what)?];
+        let word = self.word(what)?;
+        if !(self.is_mark(0, Mark::Dot) && self.here()) {
+            let words = Words::One(word);
+            return Ok(Name { words });
+        }
+        let mut words = Vec::with_capacity(2);
+        words.push(word);
         while self.is_mark(0, Mark::Dot) && self.here() {
             self.bump();
             words.push(self.word_after_dot()?);
         }
+        let words = Words::Many(words.into_boxed_slice());
         Ok(Name { words })
     }
 

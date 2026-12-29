@@ -5,6 +5,10 @@
 //! operator lie flat, so the tree is never deeper than values, steps and brackets stand
 //! inside one another in the text, which the language holds to 64.
 
+use std::borrow::Cow;
+use std::ops::Deref;
+use std::slice;
+
 use crate::span::Span;
 use crate::value::{Duration, Num};
 
@@ -19,7 +23,25 @@ pub(crate) struct Word {
 /// which are fields of its value is found later.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Name {
-    pub(crate) words: Vec<Word>,
+    pub(crate) words: Words,
+}
+
+/// The words of a name, one or more. Most names have one, which takes no room of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Words {
+    One(Word),
+    Many(Box<[Word]>),
+}
+
+impl Deref for Words {
+    type Target = [Word];
+
+    fn deref(&self) -> &[Word] {
+        match self {
+            Self::One(word) => slice::from_ref(word),
+            Self::Many(words) => words,
+        }
+    }
 }
 
 impl Name {
@@ -31,12 +53,19 @@ impl Name {
     }
 
     /// The name as it is written, with its dots.
-    pub(crate) fn text(&self) -> String {
-        self.words
-            .iter()
-            .map(|word| &*word.text)
-            .collect::<Vec<_>>()
-            .join(".")
+    pub(crate) fn text(&self) -> Cow<'_, str> {
+        let words = match &self.words {
+            Words::One(word) => return Cow::Borrowed(&word.text),
+            Words::Many(words) => words,
+        };
+        let bytes = words.iter().map(|word| word.text.len() + 1).sum();
+        let mut whole = String::with_capacity(bytes);
+        for word in words {
+            whole.push_str(&word.text);
+            whole.push('.');
+        }
+        whole.pop();
+        Cow::Owned(whole)
     }
 }
 
