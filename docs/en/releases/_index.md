@@ -5,7 +5,21 @@ weight: 50
 description: "What changed in cotl, version by version."
 ---
 
-cotl is before its first stable release. Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What may change until version 1 is on the page [Compatibility](compatibility.md).
+Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
+
+## 0.1.0
+
+29 December 2026.
+
+The first stable release of cotl, a language for scripts, for rules that keep running, and for programs that run what others wrote. What a cotl program may do stands in its text, so it can be read, listed and judged before anything runs.
+
+- **Programs to download,** for Linux and macOS, on x86-64 and on ARM: [Learn](../learn/_index.md) says how to install one. `cargo install cotl` builds the same tool from [crates.io](https://crates.io/crates/cotl).
+- **An interface that stays.** A program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. The formats that other programs read and write stay too: packs, the protocol of `cotl serve`, kept state, recordings and the lines of `--json` ([Compatibility](compatibility.md)).
+- **A language that may still change.** It is at version 0. A later release may change what a file means, and this page then says so.
+
+The version before this one on crates.io was [0.1.0-alpha.86](#010-alpha86). Since then the language gained functions for square roots, logarithms and addresses, a comma after the last element of a list over several lines, and examples that say what an action is given. `proc.stop_pid` ends a program by its number, `invalid="replace"` reads bytes that are no UTF-8, and `cotl check` warns of a `held` whose condition nothing can end, and of a `stop` that ends more than its own action. A stop now ends what the program was just starting, on macOS as well. `cotl fmt` sets the lines of an element over several lines further in, so a file may be written once more. The entries below have each change.
+
+What comes next is on the [Roadmap](roadmap.md).
 
 ## 0.1.0-alpha.106
 

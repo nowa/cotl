@@ -5,22 +5,35 @@ weight: 10
 description: "安装 cotl 单二进制工具，编写第一个日常工程脚本与常驻事件守护，体验运行前静态副作用审计与零副作用空跑。"
 ---
 
-`cotl` 在 Linux 与 macOS 上通过 Rust stable 工具链直接编译为单个自包含二进制文件（外部依赖仅有系统声明包 `libc`）。
+`cotl` 只有一个二进制文件，支持 Linux 与 macOS，不需要另装其他组件。
 
 ## 1. 安装
 
+每个[正式版本](https://github.com/nowa/cotl/releases)都提供四种系统的程序。把 `target` 改成你的系统对应的值：
+
 ```sh
-cargo install --git https://github.com/nowa/cotl cotl
+version=0.1.0
+target=x86_64-unknown-linux-gnu
+from=https://github.com/nowa/cotl/releases/download/v$version
+curl -fLO "$from/cotl-$version-$target.tar.gz"
+tar -xzf "cotl-$version-$target.tar.gz"
+sudo install -m 755 "cotl-$version-$target/cotl" /usr/local/bin/cotl
 cotl version
 ```
 
-也可以克隆源码在本地编译：
+| 系统 | `target` |
+|---|---|
+| x86-64 上的 Linux，glibc 2.35 或更新 | `x86_64-unknown-linux-gnu` |
+| ARM 上的 Linux，glibc 2.35 或更新 | `aarch64-unknown-linux-gnu` |
+| Apple 芯片上的 macOS | `aarch64-apple-darwin` |
+| Intel 芯片上的 macOS | `x86_64-apple-darwin` |
+
+各压缩包的校验和写在同一处的 `SHA256SUMS` 文件中。macOS 版的程序在 macOS 15 上试运行过，但没有注册开发者的签名：用 `curl` 下载的可以直接运行，用浏览器下载的会先被系统拦下，需要手动允许。
+
+如果装有 Rust 1.100 或更新版本，也可以用 Cargo 从 [crates.io](https://crates.io/crates/cotl) 编译安装，不使用 glibc 的 Linux 也适用：
 
 ```sh
-git clone https://github.com/nowa/cotl
-cd cotl
-cargo build --release -p cotl
-# 编译产物位于 target/release/cotl
+cargo install cotl
 ```
 
 在完全离线的环境中，随时可通过 `cotl guide` 阅读随二进制内置的四篇指南（`language`、`run`、`serve`、`moving`），或通过 `cotl describe place run` 查看某个挂载点开放的全部事实与动作。

@@ -26,7 +26,7 @@ For a script that `cotl run` starts, three more rules hold:
 
 ## The Rust interface
 
-**From version 0.1.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. Its manifest says `cotl-core = "0.1"`. A version of `0.1.0-alpha` promises none of this: ask for it exactly.
+**From version 0.1.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. Its manifest says `cotl-core = "0.1"`.
 
 - **A public name stays.** While versions begin with `0.1`, a function, a type, a field or a trait is added, and none is taken away or changed. What has to change waits for 0.2.0, and [Releases](_index.md) then says what to write in its place.
 - **What may grow says so.** The structs that a host reads, such as `Finding`, `Failure` and `Effect`, and the enums that may gain a case, such as `FailureCode`, are marked `#[non_exhaustive]`. A `match` on such an enum has an arm for the rest. So are `Level`, `By` and `Step`, which say how much a finding weighs, who gave a failure, and the way to the value that an error is about. The requests of a run may gain fields, so match them with `..`, as in `Needs::Call { id, action, args, .. }`.

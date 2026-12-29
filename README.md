@@ -126,15 +126,15 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 
 `cotl help` prints the usage, and `cotl help COMMAND` or `cotl COMMAND --help` that of one command; `cotl version` prints the version of the tool. An option takes its value as the next word or behind `=`, as `--place=FILE`, and a word that a command does not take ends it before a file is read or written. How an editor takes the server, and the two grammars that colour a file where no server runs, are in [editors](editors/README.md).
 
-## Building
+## Installing and building
 
-With the stable toolchain of Rust, from the root of the repository:
+Each [release](https://github.com/nowa/cotl/releases) has the tool for Linux and macOS, and `cargo install cotl` builds it from crates.io: [Learn](docs/en/learn/_index.md) begins with that. From the root of the repository, with the stable toolchain of Rust:
 
 ```sh
 cargo build --release -p cotl
 ```
 
-The tool is `target/release/cotl`. It is built for Linux, and its tests pass on macOS as well. One crate comes from outside, `libc`, for the groups of processes and their signals. Once built, the repository's own tasks and site verifier run in cotl itself (`cotl run tasks.cotl` and `cotl run tasks.cotl verify`).
+The tool is `target/release/cotl`. Its tests run on Linux and on macOS. One crate comes from outside, `libc`, for the groups of processes and their signals. Once built, the repository's own tasks and site verifier run in cotl itself (`cotl run tasks.cotl` and `cotl run tasks.cotl verify`).
 
 ## The crates
 

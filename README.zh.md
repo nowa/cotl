@@ -126,15 +126,15 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 
 `cotl help` 打印用法说明，`cotl help COMMAND` 或 `cotl COMMAND --help` 打印单个子命令的用法；`cotl version` 打印工具的版本号。选项的值取下一个词，也可以写在 `=` 之后，例如 `--place=FILE`；遇到子命令不接受的词时，命令在读取或写入任何文件之前即结束。编辑器如何接入语言服务器，以及在没有语言服务器时为文件着色的两套语法定义，见 [editors](editors/README.zh.md)。
 
-## 构建
+## 安装与构建
 
-使用 Rust 的 stable toolchain，在仓库根目录执行：
+每个[正式版本](https://github.com/nowa/cotl/releases)都附带 Linux 与 macOS 的程序，也可以用 `cargo install cotl` 从 crates.io 编译安装，步骤见[入门](docs/zh/learn/_index.md)。要从源码构建，请使用 Rust 的 stable toolchain，在仓库根目录执行：
 
 ```sh
 cargo build --release -p cotl
 ```
 
-构建产物是 `target/release/cotl`。它面向 Linux 构建，测试在 macOS 上也能通过。外部 crate 只有 `libc` 一个，用于进程组及向进程组发送信号。编译出工具后，本仓库自身的工程任务与全站校验套件均直接由 cotl 驱动（`cotl run tasks.cotl` 与 `cotl run tasks.cotl verify`）。
+构建产物是 `target/release/cotl`。测试在 Linux 与 macOS 上运行。外部 crate 只有 `libc` 一个，用于进程组及向进程组发送信号。编译出工具后，本仓库自身的工程任务与全站校验套件均直接由 cotl 驱动（`cotl run tasks.cotl` 与 `cotl run tasks.cotl verify`）。
 
 ## crate 一览
 

@@ -222,20 +222,24 @@ action main() {
   let root = path.parent(script.dir)
   let errors = []
 
-  # The version of crates.io that a reader is told to ask for, one on every page
-  let told = flat(
-    [
-      [f"{page} {version}" for version in asked_versions(file.read(path.join(root, page)))]
-      for page in [
-        "cli/README.md",
-        "core/README.md",
-        "docs/en/design/embedding.md",
-        "docs/zh/design/embedding.md"
-      ]
-    ]
-  )
-  if len(told) < 4 or len(unique([split(of, " ")[1] for of in told])) != 1 {
-    set errors += [f"The pages do not ask for one published version: {join(told, ", ")}"]
+  # The versions that the manifests and the pages name
+  let own = toml.parse(file.read(path.join(root, "Cargo.toml"))).workspace.package.version
+  for name in ["rules/Cargo.toml", "std/Cargo.toml"] {
+    for asked in core_versions(toml.parse(file.read(path.join(root, name)))) where asked != own {
+      set errors += [f"{name} asks for cotl-core {asked}, and the workspace is {own}"]
+    }
+  }
+  let series = join(slice(split(own, "."), 0, 2), ".")
+  for page in ["core/README.md", "docs/en/design/embedding.md", "docs/zh/design/embedding.md"] {
+    if f"`cotl-core = \"{series}\"`" not in file.read(path.join(root, page)) {
+      set errors += [f"{page} does not say to ask for cotl-core as \"{series}\""]
+    }
+  }
+  for tongue in ["en", "zh"] {
+    let last = last_release(file.read(path.join([root, "docs", tongue, "releases", "_index.md"])))
+    if f"\nversion={last}\n" not in file.read(path.join([root, "docs", tongue, "learn", "_index.md"])) {
+      set errors += [f"docs/{tongue}/learn/_index.md does not install {last}, the last release"]
+    }
   }
 
   # 1. Bilingual parity & Chinese prose checks
@@ -638,9 +642,19 @@ fn check_banned_prose(rel_label, prose_rows) {
   return errs
 }
 
-# The versions that a page asks for exactly, as `"=1.2.3"` and `--version 1.2.3`.
-fn asked_versions(text) =
-  [m.groups[0] for m in re.all(text, re"(?:\"=|--version )([0-9]+\.[0-9]+\.[0-9a-z.-]*[0-9a-z])")]
+# The versions of cotl-core that a manifest asks for by itself, and not as the workspace does.
+fn core_versions(manifest) = [
+  at["cotl-core"].version
+  for at in [manifest.dependencies ?? {}, manifest["build-dependencies"] ?? {}]
+  where (at["cotl-core"] ?? none) != none
+]
+
+example core_versions({dependencies: {"cotl-core": {version: "0.1.0"}}, "build-dependencies": {}}) gives ["0.1.0"]
+
+# The newest version on the page of the releases that is no alpha.
+fn last_release(page) = re.find(page, re"(?m)^## ([0-9]+\.[0-9]+\.[0-9]+)$").groups[0]
+
+example last_release("# Releases\n\n## 0.1.1-alpha.2\n\n## 0.1.0\n\n## 0.1.0-alpha.9\n") gives "0.1.0"
 
 fn first_code_line(code) {
   for ln in lines(code) {
