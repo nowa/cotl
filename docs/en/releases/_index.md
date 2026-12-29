@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.7
+
+30 December 2026.
+
+### New in the language
+
+- **`without(r, names)`** gives a record without the fields of these names ([Functions](../reference/functions.md)): `set sessions = without(sessions, id)`. `names` is one name or a list of names, and one that the record does not have is no error. `cotl check` tells who writes `r.delete(k)`, `remove(r, k)` or `d.pop(k)` of it.
+
 ## 0.1.2-alpha.6
 
 30 December 2026.

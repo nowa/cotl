@@ -406,6 +406,35 @@ pub(super) fn merge(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     Ok(Value::Record(merged))
 }
 
+/// The record itself where it has none of the names.
+pub(super) fn without(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let record = given.record(0)?;
+    let names = match given.value(1) {
+        Value::List(names) => names.as_slice(),
+        name => std::slice::from_ref(name),
+    };
+    work.count(record.len() as u64 + names.len() as u64)?;
+    let mut left_out = vec![false; record.len()];
+    for name in names {
+        let Value::Text(name) = name else {
+            return Err(given.wrong(1, "a name, or a list of names"));
+        };
+        if let Some(at) = record.place(name) {
+            left_out[at] = true;
+        }
+    }
+    if !left_out.contains(&true) {
+        return Ok(Value::Record(record.clone()));
+    }
+    let mut left = Record::default();
+    for ((name, value), is_left_out) in record.iter().zip(left_out) {
+        if !is_left_out {
+            left.add(name.clone(), value.clone());
+        }
+    }
+    Ok(Value::Record(left))
+}
+
 /// The failure of a function that takes `by` and was given keys though it takes none.
 pub(super) fn no_keys(given: &Given<'_>) -> Box<Failure> {
     given.fail(FailureCode::WrongKind, "it takes no function")

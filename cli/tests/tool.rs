@@ -185,10 +185,10 @@ fn describe_prints_the_language_and_its_functions() {
         "{all}"
     );
     // The line of the tool, one for each function, and the summary.
-    assert_eq!(all.lines().count(), 1 + 75 + 1);
+    assert_eq!(all.lines().count(), 1 + 76 + 1);
     assert_eq!(
         all.lines().last(),
-        Some(r#"{"kind": "summary", "functions": 75}"#)
+        Some(r#"{"kind": "summary", "functions": 76}"#)
     );
     // The version of the tool, by a word and by an option.
     for word in ["version", "--version", "-V"] {

@@ -110,6 +110,7 @@ fn run_of(name: &str) -> Option<Run> {
         "values" => Plain(lists::values),
         "entries" => Plain(lists::entries),
         "merge" => Plain(lists::merge),
+        "without" => Plain(lists::without),
         "group" => Keyed(lists::group),
         "path.name" => Plain(paths::name),
         "path.stem" => Plain(paths::stem),
@@ -669,6 +670,12 @@ pub static FUNCTIONS: &[Function] = &[
         "A record with the fields of both, where a field of `with` wins over the one of the same name.",
     ),
     function(
+        "without",
+        &[needs("r", RECORD), needs("names", TEXT_OR_LIST)],
+        "record",
+        "A record without the fields of these names: one name, or a list of names. A name that the record does not have is no error.",
+    ),
+    function(
         "group",
         &[needs("list", LIST), by("by", false)],
         "list",
@@ -1051,7 +1058,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 75);
+        assert_eq!(FUNCTIONS.len(), 76);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

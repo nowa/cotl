@@ -2351,6 +2351,12 @@ fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
         ("filter(xs, y => y > 1)", "[y for y in xs where y > 1]"),
         ("push(xs, x)", "xs + [x]"),
         ("xs.append([x, 2])", "xs + [[x, 2]]"),
+        ("delete(x, t)", "without(x, t)"),
+        ("remove(x, \"a\")", "without(x, \"a\")"),
+        ("omit(x, [t, \"a\"])", "without(x, [t, \"a\"])"),
+        ("x.delete(t)", "without(x, t)"),
+        ("x.b.remove(a ?? b)", "without(x.b, (a ?? b))"),
+        ("x.pop(t)", "without(x, t)"),
         ("t.strip()", "trim(t)"),
         ("x.toString(16)", "text(x, 16)"),
         ("t.toLowerCase()", "lower(t)"),
@@ -2375,6 +2381,14 @@ fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
         (
             "push(xs)",
             "`LIST + [VALUE]` is the list with one more; among the steps, `set LIST += [VALUE]` puts it into a name",
+        ),
+        (
+            "xs.pop()",
+            "`without(xs, …)` is a record without a field, and `[x for x in xs where x != …]` a list without an element",
+        ),
+        (
+            "omit(x)",
+            "`without(RECORD, NAME)` is a record without a field, and `[x for x in LIST where x != VALUE]` a list without an element",
         ),
         // After a value that is no name.
         ("xs[0].startsWith(a)", "`xs[0] starts …`"),
@@ -2403,6 +2417,17 @@ fn a_step_that_adds_to_a_list_and_names_of_the_file() {
             Some("`set xs += [VALUE]` puts one more element into the list of a name")
         );
     }
+    let finding = one(
+        "rules",
+        "action a() {\n  let r = {}\n  r.b.delete \"c\"\n}\n",
+    );
+    assert_eq!(finding.code, crate::Code::NoAction);
+    assert_eq!(
+        finding.hint.as_deref(),
+        Some(
+            "`set r.b = without(r.b, NAME)` takes a field out of the record of a name, and `set r.b = [x for x in r.b where x != VALUE]` an element out of a list"
+        )
+    );
     fine(
         "rules",
         "fn contains(a, b) = b in a\nfn length(x) = 1\nfn f(xs) = contains(xs, length(xs))\n",

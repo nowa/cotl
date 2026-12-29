@@ -172,6 +172,7 @@ action serve(port: int = 8000) {
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
 | `d[k] = v`, `xs.append(x)`, `n += 1` | `set d[k] = v`, `set xs += [a]`, `set n += 1` |
 | `d.get(k, 0)`, `d.items()` | `d[k] ?? 0`, `entries(d)` |
+| `del d[k]` | `set d = without(d, k)` |
 | `for line in f:`, `for line in sys.stdin:` | `for line in file.lines(log) { }`, `for line in script.lines { }` |
 | `pool.map(work, xs)` | `_work x each x in xs parallel 4 as results` |
 | `ThreadPoolExecutor(8).map(fetch, urls)`, `asyncio.gather(…)` | `_fetch u each u in urls concurrent 8 as pages` |

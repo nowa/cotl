@@ -27,6 +27,8 @@ pub(crate) enum Here {
     Made { of_values: bool },
     /// A list with one element more.
     More,
+    /// A record without a field, or a list without an element.
+    Less,
 }
 
 const fn function(name: &'static str) -> Here {
@@ -38,7 +40,7 @@ const fn function(name: &'static str) -> Here {
 }
 
 /// The names, and what each of them is here.
-const NAMES: [(&[&str], Here); 15] = [
+const NAMES: [(&[&str], Here); 16] = [
     (
         &[
             "starts_with",
@@ -63,6 +65,7 @@ const NAMES: [(&[&str], Here); 15] = [
     (&["map"], Here::Made { of_values: true }),
     (&["filter"], Here::Made { of_values: false }),
     (&["push", "append"], Here::More),
+    (&["delete", "remove", "omit", "pop"], Here::Less),
     (&["length", "size"], function("len")),
     (
         &["strip"],
@@ -105,12 +108,19 @@ pub(crate) fn here(name: &str) -> Option<Here> {
         .map(|(_, here)| *here)
 }
 
-/// What a step `xs.push x` of another language is here: it changes the name before the
-/// dot, and a step of this language uses an action.
-pub(crate) fn step_that_adds(name: &str) -> Option<String> {
-    let (list, word) = name.rsplit_once('.')?;
-    matches!(here(word), Some(Here::More))
-        .then(|| format!("`set {list} += [VALUE]` puts one more element into the list of a name"))
+/// What a step `xs.push x` or `r.delete k` of another language is here: it changes the
+/// name before the dot, and a step of this language uses an action.
+pub(crate) fn step_that_changes(name: &str) -> Option<String> {
+    let (of, word) = name.rsplit_once('.')?;
+    match here(word)? {
+        Here::More => Some(format!(
+            "`set {of} += [VALUE]` puts one more element into the list of a name"
+        )),
+        Here::Less => Some(format!(
+            "`set {of} = without({of}, NAME)` takes a field out of the record of a name, and `set {of} = [x for x in {of} where x != VALUE]` an element out of a list"
+        )),
+        _ => None,
+    }
 }
 
 impl Here {
@@ -217,6 +227,19 @@ impl Here {
                     }
                     (false, None) => format!("`[x for x in {list} where CONDITION]`"),
                 }
+            }
+            Self::Less => {
+                let (of, value) = match (values.next(), values.next()) {
+                    (Some(of), Some(value)) if count == 2 => (Some(of), value),
+                    (Some(of), _) if before.is_some() => (Some(of), "…".to_owned()),
+                    _ => (None, "VALUE".to_owned()),
+                };
+                let name = if of.is_some() { &*value } else { "NAME" };
+                let record = of.as_deref().unwrap_or("RECORD");
+                let list = of.as_deref().unwrap_or("LIST");
+                format!(
+                    "`without({record}, {name})` is a record without a field, and `[x for x in {list} where x != {value}]` a list without an element"
+                )
             }
             Self::More => {
                 let (list, value) = match (values.next(), values.next()) {
