@@ -99,7 +99,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
 - `mode` says what an event does that comes while a run of its rule goes on: nothing without
   it, `restart`, `queue N`, `parallel N`. A rule that waits and answers needs one of the last
   two: without a mode, a request that comes meanwhile is answered with nothing, so a rule
-  that denies something lets it through.
+  that denies something lets it through. `cotl check` warns of it, `no_mode`; write
+  `mode single` where that is what you mean.
 - A run that computes long holds the others up, and `parallel` in a rule takes turns. Let the
   rule start a script for it: `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
   Where the rules fill one core, start several hosts, each with a `--state` of its own, and

@@ -554,7 +554,8 @@ on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of 
   run waits its turn, and N may wait), `parallel N` (N go on beside one another). Past N, the
   new event is dropped, and those that wait stay. So `queue 1` does the work once more for many
   events where the run reads anew how things stand; where the newest event itself is wanted,
-  write `restart`.
+  write `restart`. A rule that answers and may wait names its `mode`: `no_mode` warns of one
+  that does not, since each event that comes while it waits goes without its answer.
 - An event that takes an answer names its answers on the host's page. In a rule each is
   written as a function is, `deny("why")`. A rule answers with `=>` or with `return`; a run
   that ends without `return` has answered nothing.

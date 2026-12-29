@@ -486,13 +486,13 @@ impl<'a> Lower<'a> {
         let by: Box<str> = triggers
             .first()
             .map_or("".into(), |first| first.event.clone());
-        let mut mode = tree::Mode::Single;
+        let mut mode = None;
         let (mut held, mut every) = (None, None);
         for modifier in &rule.modifiers {
             match &modifier.kind {
                 ModifierKind::Held(time) => held = Some((time, modifier.span)),
                 ModifierKind::Every(time) => every = Some((time, modifier.span)),
-                ModifierKind::Mode(said) => mode = *said,
+                ModifierKind::Mode(said) => mode = Some(*said),
             }
         }
         self.finder.rule = Some(rule);
@@ -590,7 +590,8 @@ impl<'a> Lower<'a> {
             said,
             triggers,
             answers,
-            mode,
+            mode: mode.unwrap_or(tree::Mode::Single),
+            without_mode: mode.is_none().then_some(head),
             held: held.is_some(),
             every: every.is_some(),
             when,

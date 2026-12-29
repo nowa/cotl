@@ -635,7 +635,7 @@ fn a_step_that_is_given_a_wrong_kind_is_told() {
         );
     }
     // The condition is computed in several places, and is told of once.
-    let twice = found("on came held 5s every 1m when cwd > 1 { say \"x\" }\n");
+    let twice = found("on came held 5s every 1m mode single when cwd > 1 { say \"x\" }\n");
     assert_eq!(twice.len(), 1, "{twice:?}");
 }
 

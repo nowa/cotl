@@ -177,6 +177,9 @@ pub struct Action {
     /// Whether it works on something that the run holds, as a program that the run
     /// started: no action of the file that a call with `parallel` uses reaches it.
     pub(crate) of_run: bool,
+    /// Whether a run may wait for its host at a use. With `false` in the pack the host
+    /// does the action at once.
+    pub(crate) waits: bool,
 }
 
 impl Action {
@@ -700,6 +703,7 @@ impl Action {
             of_run: node
                 .get("of_run")
                 .map_or(Ok(false), |of_run| of_run.bool())?,
+            waits: node.get("waits").map_or(Ok(true), |waits| waits.bool())?,
         })
     }
 }
@@ -1043,6 +1047,12 @@ impl Place {
     /// Whether the actions of a pack are done by a program that the host starts.
     pub(crate) fn has_program(&self, pack: &str) -> bool {
         self.programs.iter().any(|of| of == pack)
+    }
+
+    /// Whether the host does not do the actions of a pack itself: it asks a program or the
+    /// source of its events for them.
+    pub(crate) fn asks_for(&self, pack: &str) -> bool {
+        self.has_program(pack) || self.sources.iter().any(|source| source == pack)
     }
 
     /// Whether a fact of one of its packs is mounted here: by its name, and none

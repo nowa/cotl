@@ -59,6 +59,7 @@ const ACTION: Reads = Reads {
         "gives",
         "effect",
         "of_run",
+        "waits",
     ],
     taken_for: &[
         ("type", "gives"),

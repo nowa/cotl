@@ -169,6 +169,12 @@ impl Host {
                 action.effect.is_said = true;
             }
         }
+        // What a program or a source does is asked for over a pipe, whatever its pack says.
+        for pack in packs.iter_mut().filter(|pack| place.asks_for(&pack.name)) {
+            for action in &mut pack.actions {
+                action.waits = true;
+            }
+        }
         // Each name that is mounted, with the pack that has it.
         let mut mounted: HashMap<&str, &str> = HashMap::default();
         let names = |pack: &Pack| pack.facts.len() + pack.actions.len() + pack.events.len();
