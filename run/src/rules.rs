@@ -1979,12 +1979,13 @@ impl<'l> Serving<'l> {
             }
             Output::Answer {
                 event,
+                number,
                 answer,
                 missed,
                 ..
             } => {
                 if let Some(book) = &mut self.desk.book {
-                    book.answers(&event);
+                    book.answers(&event, number);
                 }
                 self.answer(&event, answer.as_ref(), Judged::ByRules(missed), now);
             }

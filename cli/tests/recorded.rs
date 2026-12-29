@@ -2,6 +2,7 @@
 //! recorded, and the same rules then do in the play what they did in the host.
 
 use std::fs;
+use std::io::{BufRead as _, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -602,4 +603,105 @@ echo '{"kind": "cancel", "event": "one"}'; read answer
     assert_eq!(count(": tool.use needs no answer any more"), 3);
     assert_eq!(count(": tool.use is answered by no rule"), 3);
     assert_eq!(count(r#": tool.use is answered with {answer: "allow"}"#), 1);
+}
+
+/// A source that calls events alike and cancels them one after another, where a rule answers
+/// each and where it passes the later one over: every cancel is played for its own event.
+#[test]
+fn cancels_of_events_that_are_called_alike_are_played_each_for_its_own() {
+    for (mode, cancels) in [("parallel 8", vec![1, 2]), ("single", vec![1])] {
+        let folder = Folder::new(&format!("alike-{}", cancels.len()));
+        folder.file("guard.json", GUARD);
+        folder.file(
+            "rules.cotl",
+            &format!(
+                r#"place serve pack "guard.json"
+
+on tool.use mode {mode} {{
+  defer {{ out.print f"over {{event.since}}" }}
+  note.add f"{{event.since}}"
+  return allow()
+}}
+"#
+            ),
+        );
+        // Each event has a call or an answer, and each cancel an answer.
+        let source = r#"echo '{"kind": "hello", "protocol": 0, "pack": "guard", "version": 3}'
+read watches
+event() { echo "{\"kind\": \"event\", \"event\": \"s1\", \"name\": \"tool.use\", \"fields\": {\"since\": \"2026-12-29T00:00:0$1+01:00\"}}"; read said; }
+event 1
+event 2
+for of in $1; do echo '{"kind": "cancel", "event": "s1"}'; read answer; done
+"#;
+        folder.file("source.sh", source);
+        let each = cancels.iter().map(ToString::to_string);
+        let each = each.collect::<Vec<_>>().join(" ");
+        let ended = folder.serves(&["rules.cotl", "--", "sh", "source.sh", &each]);
+        assert_eq!(text(&ended.stderr), "", "{mode}");
+        let said = text(&ended.stdout);
+        assert_eq!(said.lines().count(), cancels.len(), "{mode}: {said}");
+        let made = records(&folder.read("made.jsonl"));
+        let numbers = made.iter().filter_map(|line| match line.get_str("cancel") {
+            Some(Value::Int(number)) => Some(*number),
+            _ => None,
+        });
+        assert_eq!(numbers.collect::<Vec<_>>(), cancels, "{mode}");
+        let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
+        assert_eq!(status, Some(0), "{mode}: {play}");
+        assert_eq!(printed(&play), said, "{mode}: {play}");
+        let count = |of: &str| play.lines().filter(|line| line.ends_with(of)).count();
+        assert_eq!(
+            count(": tool.use needs no answer any more"),
+            cancels.len(),
+            "{mode}: {play}"
+        );
+    }
+}
+
+/// The recording of a host with one event, of which the line is repeated, and with that a row
+/// of events of one moment.
+fn records_many_at_once(folder: &Folder, rules: &str, events: usize) {
+    folder.file("rules.cotl", rules);
+    let ended = folder.serves(&["rules.cotl", "--", "echo", "a"]);
+    assert_eq!(ended.status.code(), Some(0));
+    let made = folder.read("made.jsonl");
+    let event = made.lines().find(|line| line.contains(r#""event": "go""#));
+    let event = format!("{}\n", event.expect("the event"));
+    folder.file("made.jsonl", &made.replace(&event, &event.repeat(events)));
+}
+
+/// A recording of many events of one moment is played in time in proportion to its lines.
+#[test]
+fn a_recording_of_one_long_moment_is_played_in_time() {
+    const EVENTS: usize = 150_000;
+    let folder = Folder::new("one-moment");
+    let rules = "place serve lines go\non go when event.line == \"b\" { out.print \"b\" }\n";
+    records_many_at_once(&folder, rules, EVENTS);
+    let began = Instant::now();
+    let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
+    let whole = began.elapsed();
+    let end = &play[play.len().saturating_sub(400)..];
+    assert_eq!(status, Some(0), "{end}");
+    let events = play.lines().filter(|line| line.contains(": go ")).count();
+    assert_eq!(events, EVENTS, "{end}");
+    // Each line looked through all that follow it before: ten thousand million steps.
+    assert!(whole < Duration::from_secs(25), "{whole:?}");
+}
+
+/// The play of a recording to the rules that made it ends once nobody reads what it says:
+/// these would compute for minutes.
+#[test]
+fn a_play_of_a_recording_ends_once_nobody_reads_it() {
+    let folder = Folder::new("unread");
+    let rules =
+        "place serve lines go\non go { let n = 0\n for i in range(100000) { set n += i } }\n";
+    records_many_at_once(&folder, rules, 20_000);
+    let words = ["try", "--events", "made.jsonl", "rules.cotl"];
+    let mut play = folder.tool(&words).stdout(Stdio::piped()).started();
+    let mut first = String::new();
+    let mut said = BufReader::new(play.stdout.take().expect("its output"));
+    said.read_line(&mut first).expect("a line");
+    assert!(first.contains("go"), "{first}");
+    drop(said);
+    assert_eq!(play.status().code(), Some(0));
 }

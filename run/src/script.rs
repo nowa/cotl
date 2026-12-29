@@ -2876,7 +2876,8 @@ impl<'a> Script<'a> {
                 return Woke::Answer(id, reply);
             }
             let busy = self.workers.as_ref().is_some_and(Workers::is_busy);
-            if self.awaits_nothing() && !busy {
+            // In the turn in which it looks, an answer that is made already is passed over.
+            if !looks && self.awaits_nothing() && !busy {
                 // The run waits, and nothing that this host knows of can answer it.
                 return Woke::GiveUp;
             }

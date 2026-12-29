@@ -89,6 +89,46 @@ fn a_long_stream_leaves_the_uses_beside_it_their_turns() {
     }
 }
 
+/// A run that waits first after a stream whose elements were all at hand has the answers that
+/// are made already, however many elements there were.
+#[test]
+fn a_run_has_its_answers_after_a_stream_of_any_length() {
+    let scratch = Scratch::new("answers-after-stream");
+    let script = scratch.file(
+        "main.cotl",
+        r#"action _two(n: int) { return n * 2 }
+action _apart() {
+  _two n each n in [1, 2, 3] parallel 3 as made
+  out.print f"made {text(sum(made))}"
+}
+action _reads(path: text) {
+  let n = 0
+  for line in file.lines(path) {
+    for i in range(300) { set n += 1 }
+  }
+  out.print f"read {n}"
+}
+action _use(k: int, path: text) {
+  if k == 0 { _apart } else { _reads path }
+}
+action main(path: text) {
+  _use k path=path each k in [0, 1] concurrent 2
+  out.print "done"
+}
+"#,
+    );
+    // The host looks at all that the run waits for after a thousand elements.
+    for count in [998, 999, 1000] {
+        let lines = scratch.file(&format!("{count}.txt"), &"a line\n".repeat(count));
+        let output = run(&script, &[&lines]);
+        let mut said: Vec<String> = out(&output).lines().map(str::to_owned).collect();
+        said.sort();
+        let read = format!("read {}", count * 300);
+        assert_eq!(said, ["done", "made 12", &read], "{count} lines");
+        assert_eq!(output.status.code(), Some(0), "{count} lines");
+    }
+}
+
 /// Runs the steps of a row of the table as the body of `main`, and gives how the run
 /// ended. The row stands in the specification with these steps and this status.
 fn row(name: &str, steps: &str, says: &str) -> (Output, Scratch) {
