@@ -204,6 +204,40 @@ struct Streaming {
     take: Option<i64>,
 }
 
+impl Streaming {
+    /// The next element, or how the stream ended, where the host has it at hand and the
+    /// `for` takes one more: it is taken without the way to the host and back.
+    fn at_hand(&self, cx: &mut Reference<'_>) -> Option<Reply> {
+        if self.take.is_some_and(|take| self.done >= take) {
+            return None;
+        }
+        cx.facts.next_element(self.stream?)
+    }
+
+    /// Takes an element, for which the steps are done unless the filter leaves it out.
+    fn takes(
+        &mut self,
+        cx: &mut Reference<'_>,
+        element: Value,
+        slots: &mut [Value],
+    ) -> Fallible<bool> {
+        let Step::ForStream { slot, filter, .. } = step_of(cx.form, self.at) else {
+            return Ok(false);
+        };
+        cx.work.count(1)?;
+        element.count_made(cx.work)?;
+        element.hand_over();
+        slots[*slot as usize] = element;
+        if let Some(filter) = filter
+            && !cx.value(*filter, slots)?.holds()
+        {
+            return Ok(false);
+        }
+        self.done += 1;
+        Ok(true)
+    }
+}
+
 /// What is open in a use of an action or of a function, the innermost last.
 #[derive(Debug)]
 enum Doing {
@@ -766,14 +800,54 @@ impl Machine {
     fn block(&mut self, cx: &mut Reference<'_>, counts: &mut Counts) -> Option<Needs> {
         let form = cx.form;
         let frame = self.frames.last_mut()?;
-        let Some(Doing::Block(open)) = frame.doing.last_mut() else {
+        let (Doing::Block(open), under) = frame.doing.split_last_mut()? else {
             return None;
         };
         let steps = &form.blocks[open.block as usize].steps;
-        if open.leaving.is_none() && open.next < steps.len() {
+        // Where the run is done with the rows of the engine, a step that does not wait is
+        // done by its row, with every step inside it, and the next one after it at once.
+        while open.leaving.is_none() {
+            if open.next == steps.len() {
+                // The block of a `for` over a stream begins anew at once with an element
+                // that the host has at hand.
+                let Some(Doing::Stream(streaming)) = under.last_mut() else {
+                    break;
+                };
+                if !open.deferred.is_empty() {
+                    break;
+                }
+                match streaming.at_hand(cx) {
+                    None => break,
+                    Some(Reply::Gave(element)) => {
+                        match streaming.takes(cx, element, &mut frame.slots) {
+                            Ok(true) => open.next = 0,
+                            Ok(false) => {}
+                            Err(failure) => {
+                                frame.doing.pop();
+                                return self.failed(cx, counts, failure);
+                            }
+                        }
+                        continue;
+                    }
+                    Some(reply) => {
+                        frame.doing.pop();
+                        return self.stream_ends(cx, counts, reply);
+                    }
+                }
+            }
             let at = (open.block, open.next as u32);
             open.next += 1;
-            return self.step(cx, counts, at);
+            let exit = match cx.whole_step(at.0, at.1, &mut frame.slots) {
+                None => return self.step(cx, counts, at),
+                Some(Ok((Flow::Next, _))) => continue,
+                Some(Ok((Flow::Break, _))) => Exit::Break,
+                Some(Ok((Flow::Continue, _))) => Exit::Continue,
+                Some(Ok((Flow::Return, value))) => Exit::Return(value),
+                Some(Ok((Flow::Stop, _))) => Exit::Stop,
+                Some(Err(failure)) => return self.failed(cx, counts, failure),
+            };
+            self.leave(exit);
+            return None;
         }
         // The block ends, or is left. What it put off is done first, the last first.
         if counts.dropped {
@@ -899,33 +973,6 @@ impl Machine {
                     Err(failure) => return self.failed(cx, counts, failure),
                 }
             };
-        }
-        // Where the run is done with the rows of the engine, a step that does not wait
-        // is done by its row, with every step inside it.
-        let whole = match self.frames.last_mut() {
-            Some(frame) => cx.whole_step(at.0, at.1, &mut frame.slots),
-            None => None,
-        };
-        match whole {
-            None => {}
-            Some(Ok((Flow::Next, _))) => return None,
-            Some(Ok((Flow::Break, _))) => {
-                self.leave(Exit::Break);
-                return None;
-            }
-            Some(Ok((Flow::Continue, _))) => {
-                self.leave(Exit::Continue);
-                return None;
-            }
-            Some(Ok((Flow::Return, value))) => {
-                self.leave(Exit::Return(value));
-                return None;
-            }
-            Some(Ok((Flow::Stop, _))) => {
-                self.leave(Exit::Stop);
-                return None;
-            }
-            Some(Err(failure)) => return self.failed(cx, counts, failure),
         }
         if let Err(failure) = cx.work.count(1) {
             return self.failed(cx, counts, failure);
@@ -1229,60 +1276,36 @@ impl Machine {
         let Some(Doing::Stream(streaming)) = frame.doing.last_mut() else {
             return None;
         };
-        let Step::ForStream {
-            slot,
-            fact,
-            filter,
-            block,
-            ..
-        } = step_of(form, streaming.at)
-        else {
+        let Step::ForStream { fact, block, .. } = step_of(form, streaming.at) else {
             return None;
         };
-        match (streaming.asked.take(), answer) {
-            (None, None) => {}
-            (Some(asked), Some((id, Reply::Gave(element)))) if asked == id => {
-                let counted = cx.work.count(1);
-                let held = counted
-                    .and_then(|()| element.count_made(cx.work))
-                    .and_then(|()| {
-                        element.hand_over();
-                        frame.slots[*slot as usize] = element;
-                        match filter {
-                            Some(filter) => Ok(cx.value(*filter, &mut frame.slots)?.holds()),
-                            None => Ok(true),
-                        }
-                    });
-                return match held {
-                    Ok(true) => {
-                        streaming.done += 1;
-                        frame.doing.push(Doing::Block(Open::new(*block)));
-                        None
-                    }
-                    Ok(false) => None,
-                    Err(failure) => self.failed(cx, counts, failure),
-                };
-            }
-            // The source has ended, and the `for` with it.
-            (Some(asked), Some((id, Reply::Ended))) if asked == id => {
-                frame.doing.pop();
-                return None;
-            }
-            // The stream is over, and the step has failed with it.
-            (Some(asked), Some((id, Reply::Failed(failure)))) if asked == id => {
-                frame.doing.pop();
-                let failure = handed(failure, cx.work);
-                return self.failed(cx, counts, failure);
-            }
+        let mut reply = match (streaming.asked.take(), answer) {
+            (None, None) => None,
+            (Some(asked), Some((id, reply))) if asked == id => Some(reply),
             _ => {
                 self.pop();
                 return self.failed(cx, counts, not_asked());
             }
+        };
+        if reply.is_none() {
+            // The steps were done for as many elements as the `for` takes.
+            if streaming.take.is_some_and(|take| streaming.done >= take) {
+                self.pop();
+                return None;
+            }
+            reply = streaming.at_hand(cx);
         }
-        // The steps were done for as many elements as the `for` takes.
-        if streaming.take.is_some_and(|take| streaming.done >= take) {
-            self.pop();
-            return None;
+        match reply {
+            None => {}
+            Some(Reply::Gave(element)) => {
+                match streaming.takes(cx, element, &mut frame.slots) {
+                    Ok(true) => frame.doing.push(Doing::Block(Open::new(*block))),
+                    Ok(false) => {}
+                    Err(failure) => return self.failed(cx, counts, failure),
+                }
+                return None;
+            }
+            Some(reply) => return self.stream_ends(cx, counts, reply),
         }
         let id = counts.ask();
         streaming.asked = Some(id);
@@ -1296,6 +1319,30 @@ impl Machine {
             }
         };
         Some(Needs::Next { id, stream, opens })
+    }
+
+    /// A `for` over a stream is over: by the end of its source, or with the failure of it.
+    fn stream_ends(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        reply: Reply,
+    ) -> Option<Needs> {
+        // The host has no stream any more that it would be asked to let go.
+        if matches!(reply, Reply::Ended | Reply::Failed(_)) {
+            self.frames.last_mut()?.doing.pop();
+        } else {
+            self.pop();
+        }
+        match reply {
+            Reply::Ended => None,
+            // The step has failed with the stream.
+            Reply::Failed(failure) => {
+                let failure = handed(failure, cx.work);
+                self.failed(cx, counts, failure)
+            }
+            _ => self.failed(cx, counts, not_asked()),
+        }
     }
 
     /// The test of a `while`, before each turn.

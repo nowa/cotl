@@ -18,7 +18,7 @@
 //! wait, so a source that does not read holds no run back.
 
 use crate::tables::HashMap;
-use std::cell::OnceCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
@@ -1304,7 +1304,7 @@ impl<'l> Serving<'l> {
 
     /// The loop of the host, to its end, and the status that the tool ends with.
     fn serve(&mut self, mut source: Option<Source>) -> u8 {
-        let stdin = io::stdin();
+        let stdin = LazyCell::new(io::stdin as fn() -> io::Stdin);
         // The runs that waited go on from where they were before anything comes.
         self.does_what_the_rules_say(Instant::now());
         loop {

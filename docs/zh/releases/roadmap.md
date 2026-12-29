@@ -16,7 +16,6 @@ description: "cotl 接下来按什么顺序做什么，以及哪些内容不在�
 
 然后是脚本需要的能力：
 
-- **更快地逐行读取文件。** 每行的耗时加入[性能基准](https://github.com/nowa/cotl/blob/main/bench/README.zh.md)，并降到 Python 与 Lua 之下。
 - **示例可以写明规则保存了什么值**（[#82](https://github.com/nowa/cotl/issues/82)）。
 - **等待一行输入或一段时间。** `script.lines` 可以在一段时间没有新行时结束等待，与 `proc.lines` 一致。
 - **向用户提问。** 为 `cotl run` 的脚本提供 `ask.confirm` 和 `ask.text`。

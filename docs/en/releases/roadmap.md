@@ -16,7 +16,6 @@ First, what a host needs that judges or runs programs which others wrote:
 
 Then, what a script needs:
 
-- **A file is read line by line faster.** The time for a line joins the [performance baseline](https://github.com/nowa/cotl/blob/main/bench/README.md), and is brought below that of Python and Lua.
 - **An example says what a rule keeps** ([#82](https://github.com/nowa/cotl/issues/82)).
 - **A line or a time.** `script.lines` may end its wait after a time without a line, as `proc.lines` does.
 - **Questions to the person.** `ask.confirm` and `ask.text` for a script of `cotl run`.

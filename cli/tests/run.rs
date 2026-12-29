@@ -65,6 +65,30 @@ fn err(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// A use that goes through a stream which has always one more line leaves the uses beside it
+/// their turns: a time that has come and a program that has ended are seen to meanwhile.
+#[test]
+fn a_long_stream_leaves_the_uses_beside_it_their_turns() {
+    let scratch = Scratch::new("long-stream");
+    let lines = scratch.file("lines.txt", &"a line of the file\n".repeat(400_000));
+    for (name, step) in [("time", "wait 1ms"), ("program", "proc.run [\"true\"]")] {
+        for print in ["", "  out.print \"\"\n"] {
+            let text = format!(
+                "action _reads() {{\n  let n = 0\n  for line in file.lines(\"{lines}\") {{\n    \
+                   set n += 1\n    if n % 200000 == 0 {{ out.print f\"read {{n}}\" }}\n  }}\n}}\n\
+                 action _waits() {{\n  {step}\n  out.print \"waited\"\n}}\n\
+                 action _one(k: int) {{\n  if k == 0 {{ _reads }} else {{ _waits }}\n}}\n\
+                 action main() {{\n{print}  _one k each k in [0, 1] concurrent 2\n}}\n"
+            );
+            let script = scratch.file(&format!("{name}.cotl"), &text);
+            let output = run(&script, &[]);
+            let said = out(&output);
+            let at = |word: &str| said.find(word).unwrap_or_else(|| panic!("{said}"));
+            assert!(at("waited") < at("read 400000"), "{name}: {said}");
+        }
+    }
+}
+
 /// Runs the steps of a row of the table as the body of `main`, and gives how the run
 /// ended. The row stands in the specification with these steps and this status.
 fn row(name: &str, steps: &str, says: &str) -> (Output, Scratch) {
@@ -3196,7 +3220,11 @@ fn a_number_that_is_no_process_of_another_is_bad_arguments() {
   proc.read ["sh", "-c", "echo $PPID"] as host
   let zero = len("")
   for pid in [zero - 5, zero, zero + 1, zero + 2147483648, int(host)] {
-    proc.stop_pid pid else { out.print f"{failed.code}: {replace(failed.message, trim(host), "HOST")}" }
+    proc.stop_pid pid else {
+      # The number of the host may stand inside another one, as 14748 does in 2147483647.
+      let said = if pid == int(host) then replace(failed.message, trim(host), "HOST") else failed.message
+      out.print f"{failed.code}: {said}"
+    }
   }
   proc.stop_pid int(host) signal="NONE" else { out.print failed.code }
 }

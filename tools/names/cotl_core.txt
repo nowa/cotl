@@ -161,6 +161,7 @@ cotl_core::Facts: fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Val
 cotl_core::Facts: fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()>
 cotl_core::Facts: fn kept(&mut self, file: &str, name: &str) -> Option<Value>
 cotl_core::Facts: fn kept_past(&mut self, file: &str, name: &str) -> Option<u64>
+cotl_core::Facts: fn next_element(&mut self, stream: u32) -> Option<Reply>
 cotl_core::Facts: trait
 cotl_core::Failure: about: Option<Box<About>>
 cotl_core::Failure: at: Option<Origin>

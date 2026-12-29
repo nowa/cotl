@@ -9,6 +9,7 @@
 //! without a wait, the host asks whether a signal has come, which costs the read of
 //! one number.
 
+use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -119,6 +120,10 @@ const TIDY: Duration = Duration::from_secs(15);
 /// How often a `wait until` computes its value again: this host is not told when a
 /// file or a variable changes.
 const LOOK: Duration = Duration::from_millis(100);
+/// How many elements of streams a run takes before the host looks at what else it waits for:
+/// where a use goes through a stream that has always one more, the uses beside it wait for
+/// their programs and their times.
+const IN_A_ROW: u32 = 1000;
 
 /// The files of the disk, for a file that uses another: the path is taken from the
 /// folder of the file that writes it, and a file is known by its whole path, by
@@ -977,6 +982,9 @@ pub(crate) struct Script<'a> {
     /// Signals that end a run, taken where the run could not be ended: the loop of
     /// the host has them next.
     early: Vec<sys::Taken>,
+    /// How many elements of streams the run took since the host looked at all that it
+    /// waits for.
+    in_a_row: u32,
     jobs: Vec<Job>,
     timers: Vec<Timer>,
     /// The programs that `proc.start` began, in the order in which they were. None is
@@ -1254,6 +1262,7 @@ impl<'a> Script<'a> {
             stdin: Lines::new(limits.text, false),
             signals,
             early: Vec::new(),
+            in_a_row: 0,
             jobs: Vec::new(),
             timers: Vec::new(),
             started: Vec::new(),
@@ -1797,8 +1806,11 @@ impl<'a> Script<'a> {
                         None => Ok(()),
                     };
                     // A line that is there is given at once, and one that is still
-                    // to come is waited for with everything else.
-                    match opened.map(|()| self.line(stream)) {
+                    // to come is waited for with everything else. So is one that is there
+                    // where the host is to look at what else the run waits for.
+                    let looks = self.in_a_row >= IN_A_ROW;
+                    self.in_a_row += u32::from(!looks);
+                    match opened.map(|()| if looks { None } else { self.line(stream) }) {
                         Err(failure) => self.answers_run(run, id, Reply::Failed(failure), false),
                         Ok(Some(reply)) => self.answers_run(run, id, reply, false),
                         Ok(None) => {
@@ -2752,7 +2764,8 @@ impl<'a> Script<'a> {
         if let Some(recorder) = &mut self.recorder {
             recorder.flush();
         }
-        let stdin = io::stdin();
+        // Its handle takes room of its own once it is asked for.
+        let stdin = LazyCell::new(io::stdin as fn() -> io::Stdin);
         loop {
             // What the threads tell comes before a signal is looked for: a use that
             // ended because what read the output had gone ends the run as well.
@@ -2762,7 +2775,11 @@ impl<'a> Script<'a> {
                 return woke;
             }
             let now = Instant::now();
-            if let Some((id, reply)) = self.ready(now) {
+            let looks = self.in_a_row >= IN_A_ROW;
+            if looks {
+                self.in_a_row = 0;
+            }
+            if !looks && let Some((id, reply)) = self.ready(now) {
                 return Woke::Answer(id, reply);
             }
             let busy = self.workers.as_ref().is_some_and(Workers::is_busy);
@@ -2770,7 +2787,7 @@ impl<'a> Script<'a> {
                 // The run waits, and nothing that this host knows of can answer it.
                 return Woke::GiveUp;
             }
-            let due = self.due(now);
+            let due = if looks { Some(now) } else { self.due(now) };
             let millis = due.map(|due| {
                 let left = due.saturating_duration_since(now);
                 // A part of a millisecond is waited as a whole one, so that the time
@@ -2846,18 +2863,21 @@ impl<'a> Script<'a> {
             started.look();
         }
         self.hold_few();
+        // A time that has come is before a stream, which may have always one more element.
+        if let Some(at) = self.timers.iter().position(|timer| timer.at <= now) {
+            let timer = self.timers.remove(at);
+            if matches!(timer.reply, Reply::Go) {
+                self.looking_until = timer.at_limit;
+            }
+            return Some((timer.id, timer.reply));
+        }
         for at in 0..self.asks.len() {
             if let Some(reply) = self.answer(at, now) {
                 let ask = self.asks.remove(at);
                 return Some((ask.id, reply));
             }
         }
-        let at = self.timers.iter().position(|timer| timer.at <= now)?;
-        let timer = self.timers.remove(at);
-        if matches!(timer.reply, Reply::Go) {
-            self.looking_until = timer.at_limit;
-        }
-        Some((timer.id, timer.reply))
+        None
     }
 
     /// Starts the programs of each step whose files are open by now, and gives up those
@@ -3000,7 +3020,7 @@ impl<'a> Script<'a> {
     pub(crate) fn file_of<'s>(
         &'s self,
         from: Reads,
-        stdin: &'s io::Stdin,
+        stdin: &'s LazyCell<io::Stdin>,
     ) -> Option<BorrowedFd<'s>> {
         match from {
             Reads::Job(at, which) => self.jobs[at].reads(which),
@@ -3049,7 +3069,7 @@ impl<'a> Script<'a> {
     }
 
     /// Takes what one of those gives, once its file can be read.
-    pub(crate) fn take(&mut self, from: Reads, stdin: &io::Stdin) {
+    pub(crate) fn take(&mut self, from: Reads, stdin: &LazyCell<io::Stdin>) {
         match from {
             Reads::Job(at, which) => self.jobs[at].read(which),
             Reads::Input => self.read_input(stdin),
@@ -3764,6 +3784,22 @@ impl Facts for Script<'_> {
             recorder.fact(name, args, &given);
         }
         given
+    }
+
+    /// A line that is there. A run that is written down asks for each line, and so does one
+    /// that a signal ends: the loop of the host sees to both. It has its turn after some
+    /// elements in any case, to look at what else the run waits for.
+    fn next_element(&mut self, stream: u32) -> Option<Reply> {
+        if self.in_a_row >= IN_A_ROW
+            || self.recorder.is_some()
+            || self.ending.is_some()
+            || !self.early.is_empty()
+            || sys::pending()
+        {
+            return None;
+        }
+        self.in_a_row += 1;
+        self.line(stream)
     }
 }
 
