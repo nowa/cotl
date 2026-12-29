@@ -356,7 +356,7 @@ fn an_event_that_takes_an_answer_has_it_in_time() {
 6s: tools.cotl:13: run 7 begins
 6s: tools.cotl:13: out.print "done at 2026-12-01T00:00:06Z"
 6s: tools.cotl:13: run 7 has ended: done
-10s: ask.tool is answered by no rule
+10s: ask.tool is answered by no rule (1 late)
 15s: tools.cotl:3: run 5 goes on, and waits for ask.person, until 25s
 "#;
     assert_eq!(said, expected);
@@ -364,7 +364,7 @@ fn an_event_that_takes_an_answer_has_it_in_time() {
     let json = folder.plays(0, &words);
     for line in [
         r#"{"kind": "answer", "at": 2, "event": "ask.tool", "answer": {"answer": "deny", "reason": "never"}, "events_line": 3}"#,
-        r#"{"kind": "answer", "at": 10, "event": "ask.tool", "answer": null, "events_line": 6}"#,
+        r#"{"kind": "answer", "at": 10, "event": "ask.tool", "answer": null, "late": 1, "events_line": 6}"#,
         r#"{"kind": "goes_on", "at": 15, "file": "tools.cotl", "line": 3, "run": 5, "waits": [{"for": "call", "do": "ask.person", "until": 25}]}"#,
         r#"{"kind": "summary", "at": 15, "runs": 7, "calls": 3, "failed": 0}"#,
     ] {
@@ -611,6 +611,35 @@ fn what_is_wrong_with_a_line_is_told_before_anything_is_played() {
             "`cotl` stands beside `recording`",
         ),
         (
+            r#"{"at": 5, "event": "ask.plain", "number": 0}"#,
+            "`number` is a number from 1",
+        ),
+        (
+            r#"{"at": 5, "event": "ask.tool", "fields": {"tool": "ls"}, "number": 7}"#,
+            "",
+        ),
+        (
+            r#"{"at": 5, "event": "ask.plain", "number": 7}"#,
+            "the event 7 stands in line 64 already",
+        ),
+        (r#"{"at": 5, "event": "ask.plain", "number": 8}"#, ""),
+        (
+            r#"{"at": 5, "number": 9}"#,
+            "`number` stands beside `event`",
+        ),
+        (
+            r#"{"at": 5, "cancel": "ask.tool"}"#,
+            "`cancel` is a number from 1",
+        ),
+        (
+            r#"{"at": 5, "cancel": 9}"#,
+            "no line above this one has the event 9",
+        ),
+        (
+            r#"{"at": 5, "cancel": 8}"#,
+            "the event 8, in line 66, awaits no answer",
+        ),
+        (
             r#"{"at": 5"#,
             "the text is no JSON: `,` or `}` was expected (at byte 8)",
         ),
@@ -664,6 +693,64 @@ fn the_runs_that_go_on_at_the_end_are_told_with_what_they_wait_for() {
     ] {
         assert!(json.contains(waits), "{waits}\nis not in\n{json}");
     }
+}
+
+/// Whoever asked goes away, while a rule asks a person for them; and the rules that gave no
+/// judgement are told beside the answer.
+#[test]
+fn an_event_may_be_cancelled() {
+    let folder = tools("cancelled");
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "action": "ask.person", "takes": "3s", "gives": "yes"}
+{"at": 1, "event": "ask.tool", "number": 1, "asked": "sh", "fields": {"tool": "sh"}}
+{"at": 2, "event": "ask.tool", "number": 2, "asked": "sh", "fields": {"tool": "sh"}}
+{"at": 2, "cancel": 1}
+{"at": 3, "cancel": 2}
+{"at": 4, "event": "ask.tool", "number": 3, "asked": "sh", "fields": {"tool": "sh"}}
+{"at": 9}
+"#,
+    );
+    let mut words = AT_ASK.to_vec();
+    words.extend(["--events", "row.jsonl", "tools.cotl"]);
+    let expected = r#"1s: ask.tool "sh" {tool: "sh"}
+1s: tools.cotl:3: run 1 begins
+1s: tools.cotl:4: ask.person "May sh run?"
+1s: tools.cotl:9: run 2 begins
+1s: tools.cotl:9: run 2 has ended: done
+2s: ask.tool "sh" {tool: "sh"}
+2s: tools.cotl:3: not set off: run 1 goes on
+2s: tools.cotl:9: run 3 begins
+2s: tools.cotl:9: run 3 has ended: done
+2s: ask.tool is answered by no rule (1 busy)
+2s: ask.tool needs no answer any more
+2s: ask.tool is answered by no rule
+2s: tools.cotl:4: run 1 waits no longer for ask.person
+2s: tools.cotl:3: run 1 has ended: stopped
+3s: line 5 is passed over: the event waits for no answer any more
+4s: ask.tool "sh" {tool: "sh"}
+4s: tools.cotl:3: run 4 begins
+4s: tools.cotl:4: ask.person "May sh run?"
+4s: tools.cotl:9: run 5 begins
+4s: tools.cotl:9: run 5 has ended: done
+7s: tools.cotl:3: run 4 has ended: done
+7s: ask.tool is answered with {answer: "allow"}
+"#;
+    assert_eq!(folder.plays(0, &words), expected);
+    words.push("--json");
+    let json = folder.plays(0, &words);
+    let of = json.lines().filter(|line| {
+        line.contains(r#""kind": "cancel""#) || line.contains(r#""kind": "answer""#)
+    });
+    assert_eq!(
+        of.collect::<Vec<_>>(),
+        [
+            r#"{"kind": "answer", "at": 2, "event": "ask.tool", "answer": null, "busy": 1, "events_line": 3}"#,
+            r#"{"kind": "cancel", "at": 2, "event": "ask.tool", "events_line": 2}"#,
+            r#"{"kind": "answer", "at": 2, "event": "ask.tool", "answer": null, "events_line": 2}"#,
+            r#"{"kind": "answer", "at": 7, "event": "ask.tool", "answer": {"answer": "allow"}, "events_line": 6}"#,
+        ]
+    );
 }
 
 /// What the row says of a fact goes before `--assume`, what is said of a use before what is

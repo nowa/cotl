@@ -22,7 +22,7 @@ use std::time::Instant;
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Pack, Record, Reply, Value};
 
 use crate::programs::{Errors, GRACE, How, Input, To};
-use crate::protocol::{self, About, HELLO, Said, Says};
+use crate::protocol::{self, About, HELLO, Judged, Said, Says};
 use crate::script::tell;
 use crate::started::Started;
 use crate::step_files::{Opened, StepFiles};
@@ -349,6 +349,8 @@ impl PackProgram {
                 self.passes_over("event", "a script takes no events", now);
                 self.answer_nothing(event.id.as_ref(), limits);
             }
+            // Each event had its answer at once.
+            Ok(Said::Cancel { .. }) => {}
             Ok(Said::Hello { .. }) => {
                 self.passes_over("hello", "a `hello` is its first line alone", now);
             }
@@ -395,7 +397,7 @@ impl PackProgram {
         };
         let waits = self.says.as_ref().map_or(0, Says::waits);
         if waits < ANSWERS
-            && let Ok(line) = protocol::answer(id, None, limits)
+            && let Ok(line) = protocol::answer(id, None, Judged::Refused, limits)
         {
             self.tell(&line);
         }

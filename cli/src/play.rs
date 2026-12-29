@@ -400,6 +400,23 @@ impl<'a> Play<'a> {
                 }
             }
             What::Event { .. } => self.happens(step)?,
+            What::Cancel(line) => {
+                let event = Value::Int(i64::from(*line));
+                if !self.rules.awaits_answer(&event) {
+                    self.passed_over(step, "the event waits for no answer any more");
+                    return Ok(());
+                }
+                let name = self.name_of(&event);
+                if self.json {
+                    let mut said = vec![("event", text(&name))];
+                    said.extend(self.line_of(&event));
+                    self.object("cancel", &said);
+                } else {
+                    self.line(&format!("{name} needs no answer any more"));
+                }
+                self.is_set = false;
+                self.rules.cancel(&event, self.time());
+            }
             What::Ended(named) => {
                 let mut calls = self.calls.iter();
                 match calls.position(|call| named.is_of(&call.action, &call.args)) {
@@ -752,16 +769,24 @@ impl<'a> Play<'a> {
             }
             Output::Close { stream, .. } => self.streams.retain(|of| of.number != stream),
             Output::Keep { file, state, .. } => self.keeps(&file, state.values())?,
-            Output::Answer { event, answer, .. } => {
-                let name = self.step_of(&event).map(|step| &step.what);
-                let name = match name {
-                    Some(What::Event { name, .. }) => name.clone(),
-                    _ => String::new(),
-                };
+            Output::Answer {
+                event,
+                answer,
+                missed,
+                ..
+            } => {
+                let name = self.name_of(&event);
                 let answer = answer.map(Value::Record);
+                let missed = [
+                    ("busy", missed.busy),
+                    ("failed", missed.failed),
+                    ("late", missed.late),
+                ];
+                let missed = missed.into_iter().filter(|(_, count)| *count > 0);
                 if self.json {
                     let gave = answer.as_ref().map_or(Ok("null".to_owned()), json)?;
                     let mut said = vec![("event", text(&name)), ("answer", gave)];
+                    said.extend(missed.map(|(name, count)| (name, count.to_string())));
                     said.extend(self.line_of(&event));
                     self.object("answer", &said);
                 } else {
@@ -769,7 +794,14 @@ impl<'a> Play<'a> {
                         Some(answer) => format!("is answered with {}", written(answer)?),
                         None => "is answered by no rule".to_owned(),
                     };
-                    self.line(&format!("{name} {how}"));
+                    let missed: Vec<String> = missed
+                        .map(|(name, count)| format!("{count} {name}"))
+                        .collect();
+                    let without = match missed.as_slice() {
+                        [] => String::new(),
+                        missed => format!(" ({})", missed.join(", ")),
+                    };
+                    self.line(&format!("{name} {how}{without}"));
                 }
             }
             Output::Ended { run, rule, how, .. } => self.ended(run, rule, &how),
@@ -1258,6 +1290,13 @@ impl<'a> Play<'a> {
         let line = u32::try_from(*line).ok()?;
         let steps = &self.row.steps;
         steps.get(steps.binary_search_by_key(&line, |step| step.line).ok()?)
+    }
+
+    fn name_of(&self, event: &Value) -> String {
+        match self.step_of(event).map(|step| &step.what) {
+            Some(What::Event { name, .. }) => name.clone(),
+            _ => String::new(),
+        }
     }
 
     fn line_of(&self, event: &Value) -> Option<(&'static str, String)> {

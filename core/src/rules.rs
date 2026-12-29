@@ -66,6 +66,10 @@ pub struct RuleHead {
     pub held: bool,
     /// Whether it has `every`: its run does its steps again while its `when` holds.
     pub every: bool,
+    /// Whether a run of it may give an answer: its events take one, and it has `=>`, or a
+    /// `return` in its own steps whose value is not a written `none`. Another rule works for
+    /// itself, and nobody waits for it.
+    pub may_answer: bool,
 }
 
 /// The heads of the rules of a file, in the order of the text.
@@ -93,6 +97,7 @@ pub(crate) fn heads(form: &Form) -> Vec<RuleHead> {
             conditional: rule.when.is_some(),
             held: rule.held,
             every: rule.every,
+            may_answer: rule.may_answer,
         })
         .collect()
 }
@@ -112,6 +117,7 @@ pub(crate) fn head_of_action(form: &Form, name: &str) -> Option<RuleHead> {
         conditional: false,
         held: false,
         every: false,
+        may_answer: false,
     })
 }
 

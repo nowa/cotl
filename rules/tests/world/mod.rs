@@ -325,6 +325,13 @@ impl World {
         self.says()
     }
 
+    /// Whoever asked an event needs its answer no more: the event is called by its number.
+    pub(crate) fn cancels(&mut self, event: i64) -> Vec<String> {
+        let now = self.made.now();
+        self.rules.cancel(&Value::Int(event), now);
+        self.says()
+    }
+
     /// A call ends.
     pub(crate) fn ended(&mut self, number: u64, how: Fallible<Value>) -> Vec<String> {
         let now = self.made.now();
@@ -443,10 +450,27 @@ impl World {
             Output::Next { number, stream, .. } => format!("{number}: next of {stream}"),
             Output::Close { stream, .. } => format!("close {stream}"),
             Output::GiveUp { number, .. } => format!("give up {number}"),
-            Output::Answer { event, answer, .. } => match answer {
-                Some(answer) => format!("answer {}: {}", said(&event), said_fields(&answer)),
-                None => format!("answer {}: nothing", said(&event)),
-            },
+            Output::Answer {
+                event,
+                answer,
+                missed,
+                ..
+            } => {
+                let answer = answer.map_or("nothing".to_owned(), |answer| said_fields(&answer));
+                let missed = [
+                    (missed.busy, "busy"),
+                    (missed.failed, "failed"),
+                    (missed.late, "late"),
+                ];
+                let missed = missed.iter().filter(|(many, _)| *many > 0);
+                let missed: Vec<String> =
+                    missed.map(|(many, why)| format!("{many} {why}")).collect();
+                let missed = match missed.as_slice() {
+                    [] => String::new(),
+                    missed => format!(" ({})", missed.join(", ")),
+                };
+                format!("answer {}: {answer}{missed}", said(&event))
+            }
             Output::Began {
                 run,
                 rule,

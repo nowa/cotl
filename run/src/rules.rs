@@ -33,13 +33,13 @@ use cotl_core::{
     Pack, Place, Record, Reply, Time, UseError, Used, Value, Zone as _, load,
 };
 use cotl_rules::{
-    Asker, Awaited, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
+    Asker, Awaited, End, Ended, Missed, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
     Source as RuleFile, Unread,
 };
 
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
-use crate::protocol::{self, About, HELLO, Said, Says};
+use crate::protocol::{self, About, HELLO, Judged, Said, Says};
 use crate::recording::SourceFile;
 use crate::rules_recording::{Book, Came, Noted};
 use crate::script::{
@@ -1594,6 +1594,15 @@ impl<'l> Serving<'l> {
     fn said_by_the_source(&mut self, watches: &[Sourced], line: &str, now: Instant) {
         match protocol::read(line, self.limits) {
             Ok(Said::Event(event)) => self.event(watches, event, now),
+            // An event that is answered by now is no matter: a cancel and an answer may
+            // cross.
+            Ok(Said::Cancel { event }) => {
+                if self.rules.awaits_answer(&event) {
+                    let time = self.time(&Came::Cancel(&event));
+                    self.rules.cancel(&event, time);
+                    self.does_what_the_rules_say(now);
+                }
+            }
             Ok(Said::Done { call, gives }) => {
                 // A time comes as its text, and is one by what the pack says.
                 let called = self.calls.get(&call);
@@ -1632,7 +1641,7 @@ impl<'l> Serving<'l> {
                 if let Some((id, name)) = passed.event {
                     let event = name.as_deref().and_then(|name| self.host.event_named(name));
                     if event.is_none_or(Event::takes_answers) {
-                        self.answer(&id, None, now);
+                        self.answer(&id, None, Judged::Refused, now);
                     }
                 }
             }
@@ -1650,7 +1659,7 @@ impl<'l> Serving<'l> {
             if let Some(id) = &event.id
                 && named.is_none_or(Event::takes_answers)
             {
-                self.answer(id, None, now);
+                self.answer(id, None, Judged::Refused, now);
             }
             return;
         }
@@ -1661,7 +1670,7 @@ impl<'l> Serving<'l> {
             );
             self.say_once("event name".to_owned(), &line, now);
             if let Some(id) = &event.id {
-                self.answer(id, None, now);
+                self.answer(id, None, Judged::Refused, now);
             }
             return;
         };
@@ -1718,12 +1727,14 @@ impl<'l> Serving<'l> {
         (rules, asks): (Vec<usize>, Option<Vec<Value>>),
         now: Instant,
     ) {
-        let takes_answers = |event: &Event| event.takes_answers();
+        let event = self.host.event_named(&name);
+        let takes_answers = event.is_some_and(Event::takes_answers);
         let time = self.time(&Came::Event {
             name: &name,
             fields: &fields,
             asks,
-            unawaited: id.is_none() && self.host.event_named(&name).is_some_and(takes_answers),
+            unawaited: id.is_none() && takes_answers,
+            id: id.as_ref().filter(|_| takes_answers),
         });
         let came = Occurrence::new(name, fields)
             .awaited(id.is_some())
@@ -1898,7 +1909,17 @@ impl<'l> Serving<'l> {
                     }
                 }
             }
-            Output::Answer { event, answer, .. } => self.answer(&event, answer.as_ref(), now),
+            Output::Answer {
+                event,
+                answer,
+                missed,
+                ..
+            } => {
+                if let Some(book) = &mut self.desk.book {
+                    book.answers(&event);
+                }
+                self.answer(&event, answer.as_ref(), Judged::ByRules(missed), now);
+            }
             Output::Ended { run, rule, how, .. } => self.ended(run, rule, how),
             Output::ConditionFailed {
                 rule,
@@ -2101,9 +2122,9 @@ impl<'l> Serving<'l> {
     /// its runs out prints that line on its standard output, and says to the source
     /// that nothing was answered: so the source waits for nothing, and does what it
     /// does where no rule answers.
-    fn answer(&mut self, id: &Value, answer: Option<&Record>, now: Instant) {
+    fn answer(&mut self, id: &Value, answer: Option<&Record>, judged: Judged, now: Instant) {
         if self.dry {
-            if let Ok(line) = protocol::answer(id, answer, self.limits) {
+            if let Ok(line) = protocol::answer(id, answer, judged, self.limits) {
                 let mut out = io::stdout().lock();
                 let printed = out
                     .write_all(format!("{line}\n").as_bytes())
@@ -2111,19 +2132,28 @@ impl<'l> Serving<'l> {
                 // What read the output has gone: the host ends as PIPE would end it.
                 self.broken |= printed.is_err();
             }
-            if let Ok(line) = protocol::answer(id, None, self.limits) {
+            let nothing = Judged::ByRules(Missed::default());
+            if let Ok(line) = protocol::answer(id, None, nothing, self.limits) {
                 self.say(&line, now);
             }
             return;
         }
-        let line = protocol::answer(id, answer, self.limits).or_else(|failure| {
+        let line = protocol::answer(id, answer, judged, self.limits).or_else(|failure| {
             let line = format!(
                 "an answer cannot be written, and nothing is answered: {}: {}",
                 failure.code.as_str(),
                 one_line(&failure.message)
             );
             self.say_once(format!("answer {}", failure.code.as_str()), &line, now);
-            protocol::answer(id, None, self.limits)
+            // The rule that gave it said something, and nobody hears it.
+            let judged = match judged {
+                Judged::ByRules(mut missed) => {
+                    missed.failed += 1;
+                    Judged::ByRules(missed)
+                }
+                Judged::Refused => judged,
+            };
+            protocol::answer(id, None, judged, self.limits)
         });
         if let Ok(line) = line {
             self.say(&line, now);

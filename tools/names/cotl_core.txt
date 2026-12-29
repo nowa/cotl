@@ -491,6 +491,7 @@ cotl_core::RuleHead: every: bool
 cotl_core::RuleHead: held: bool
 cotl_core::RuleHead: is Clone, Debug
 cotl_core::RuleHead: line: u32
+cotl_core::RuleHead: may_answer: bool
 cotl_core::RuleHead: mode: Mode
 cotl_core::RuleHead: said: String
 cotl_core::RuleHead: struct, may grow

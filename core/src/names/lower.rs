@@ -519,6 +519,7 @@ impl<'a> Lower<'a> {
                 self.steps(vec![(Step::Return(at), value.span)])
             }
         };
+        let gives = matches!(rule.then, Then::Value(_)) || self.form.returns_a_value(block);
         let mut wrapped = false;
         if let (Some((time, at)), Some(when)) = (every, &rule.when) {
             let time = self.value(time);
@@ -583,12 +584,13 @@ impl<'a> Lower<'a> {
         self.finder.close();
         let then = self.of_rule(format!("_rule {number}"), &by, span, block);
         self.finder.rule = None;
-        let answers = self.finder.answers.drain(..).cloned().collect();
+        let answers: Vec<_> = self.finder.answers.drain(..).cloned().collect();
         self.finder.no_answers();
         self.form.rules.push(Rule {
             span,
             said,
             triggers,
+            may_answer: gives && !answers.is_empty(),
             answers,
             mode: mode.unwrap_or(tree::Mode::Single),
             without_mode: mode.is_none().then_some(head),

@@ -112,7 +112,7 @@ host    {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked"
 source  {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health", "headers": {}}}
 host    {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
 source  {"kind": "event", "event": 8, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {}, "json": {"ref": "refs/heads/main"}}}
-host    {"kind": "answer", "event": 8}
+host    {"kind": "answer", "event": 8, "failed": 1}
 ```
 
 - The second request carries no token. Its rule is not set off, nothing is answered, and the line says so. What the source does then is its own: this one would answer 404.
@@ -134,6 +134,8 @@ Two rules of RFC 0017 decide how a service is written that lets something throug
 - **A condition that fails does not hold.** A rule that refuses when a header is wrong is not set off when the header is missing, since reading it fails.
 
 So a rule that refuses can let through, and a rule that lets through cannot: when its condition fails, nothing is done and nothing is answered. A service is written with rules of the second kind, each with what it needs in its own `when`, as `signed(event)` above. A pack for such a source says that no answer is a refusal, and its program holds to it.
+
+Some sources go ahead where nothing is answered, as the hook of an agent does whose rules only deny. Such a source should look at `busy`, `failed`, `late` and `refused`. An empty answer that has one of them does not say that no rule was against it.
 
 ### State that stays
 
@@ -279,6 +281,7 @@ From the source:
 |---|---|---|
 | `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. |
 | `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
+| `cancel` | `event` | The answer to this event is not needed any more, as where the client that asked has gone. `event` is what the source called it. |
 | `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed, as a failure of RFC 0017: a code, a message, and whether the same call would fail again. |
 
@@ -287,14 +290,14 @@ From the host:
 | `kind` | Fields | Meaning |
 |---|---|---|
 | `watches` | `watches` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. |
-| `answer` | `event`, `answer`, `with` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. |
+| `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
 | `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
 
 - The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text. JSON has no times, so where the pack says that something is one, with the `format` `date-time`, a text of RFC 3339 is read as that time: in the fields of an event and in what an action gives, and there in each member and each element that the pack describes. Any other text stays a text, also one there that says no time.
 - An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
-- A source that ends an event before its answer came need say nothing. The host's answer is then passed over by the source.
+- A source that needs an answer no more may write `cancel`, or say nothing and pass the answer over when it comes. After a `cancel`, what is done for this answer alone is ended ([Events and rules](#events-and-rules)). Where the event is answered already, never came or was cancelled before, the host passes the line over and says nothing of it, since a cancel and an answer may cross. A host from before this revision does not know the line, says so and passes it over.
 - The watches are numbered from 1, in the order in which the rules name them: that of the files and of the lines. Two rules ask an event for the same where the two values are equal.
 - An event that names a watch which the host did not write, or a watch of another event, counts for its other watches, and the host says so. An event that takes an answer and says no `event` sets its rules off and cannot be answered, and the host says so. A line `event` whose `event` is neither a text nor a whole number is passed over.
 - A time in a line of the host is written in UTC, whatever the zone of the system: a line is the same on every machine.
@@ -317,6 +320,14 @@ From the host:
 - A run has answered when it has ended, with its deferred steps, as RFC 0017 has it.
 - A rule that is not set off because of its `mode`, and one that waits in a `queue` past the time of the event, has answered nothing. With `restart`, a run that is ended for the next event has answered nothing, and so has an event whose turn another event took.
 - A run that an event set off goes on after the answer was written. Its steps are not ended by the event's time.
+- **Rules that gave no judgement.** Where nothing was answered, it may be that no rule had anything against it, and it may be that a rule did not get to look. So that whoever asks can tell the two apart, the line of the answer has these fields as well, each left out where it is 0. They count only the rules that may answer: those with `=>` in the head, or with a `return` in their own steps whose value is not a written `none`. A `return` inside an action that the rule uses does not count. Each rule is in one of them at the most.
+  - `busy`: the rules that began no run because of their `mode`. Among them are those in whose `queue` the event still waited, or for whose turn with `restart` it still waited, at its time or when the host ended, those where a later event took its turn with `restart`, and those whose run was ended by `restart`.
+  - `failed`: the rules whose `when` failed, or whose run ended as failed. A rule whose answer is larger than a line may be counts here as well.
+  - `late`: the rules whose run had begun and had not ended at the event's `within`, or when the host ended.
+  - `refused`: `true` where the host handed the event to no rule at all, as where it is larger than it may be, or where the host is ending.
+
+  They come with an answer too, as they stand when it is written. Where `combine` makes the answer known early, a rule whose run still goes on is not `late`, since what it gives would not change the answer. They are numbers alone, without a file or a line: a source may hand them to somebody else.
+- **`cancel` ends what is done for the answer alone.** The host answers the event with nothing at once, without the fields above, so each event that takes an answer still has one line. Of the runs that the event set off, those of rules that may answer are ended as `mode restart` ends one: they wait for no call any more, do their deferred steps, and have ended as stopped. Where the event still waits in the `queue` of such a rule, or for its turn with `restart`, it is taken out. Every other rule goes on: a deployment or a message is not left half done because whoever asked has gone. A rule that is to do both is written as two on the same event. A run that was taken up from the state is not touched, since its event was that of a host before this one.
 
 #### The run
 
@@ -355,7 +366,7 @@ From the host:
 
 `cotl-rules` is a crate of Rust that holds what this page says of events, of `held`, `every`, `wait`, `wait until` and `mode`, of answers, and of what is kept. A program that has the language built in, with `cotl-core`, sets off rules with it as `cotl serve` does, and `cotl serve` is made with it, so that neither can come to mean something else. The crate reads no clock, opens no file, and starts no thread and no program. Its host tells it what came, and it says what is to be done.
 
-- **What the host tells it,** each with the time: that an event came, with what the host calls it, its name, its fields, and whether an answer is awaited; that it starts an action, and that it stops a run; how a call ended; the next element of a stream; that facts have changed; that nothing came and only the time has gone on; that a state could not be kept; and that the host ends. The facts of a condition or a value are asked of the host while it is computed, with the rule and the run that ask.
+- **What the host tells it,** each with the time: that an event came, with what the host calls it, its name, its fields, and whether an answer is awaited; that it starts an action, that it stops a run, and that an event is cancelled; how a call ended; the next element of a stream; that facts have changed; that nothing came and only the time has gone on; that a state could not be kept; and that the host ends. The facts of a condition or a value are asked of the host while it is computed, with the rule and the run that ask.
 - **What it says in return** comes in an order, and the host does each before the next. Each thing is worked out only once the host comes for it: what the host told of a call by then counts, and the condition of a rule is looked at once the calls before it that end at once are done, as the text of the rules has them.
 
   | It says | The host |
@@ -365,7 +376,7 @@ From the host:
   | A call that a host before this one was asked for, with a number, its ticket, the action, its arguments, and the file and the line | Looks it up by its ticket, begins it where it was not begun, and says under that number how it ended |
   | A stream that is opened, asked for its next element, or closed | Does so |
   | A number that is given up | Ends that call or lets it go on, as it chooses. What it says of it later is passed over |
-  | An answer to an event | Hands it to who waits |
+  | An answer to an event, with how many rules gave no judgement | Hands it to who waits |
   | That a run began, or goes on from a state; that it has ended, as done with what it gave, as stopped, or as failed with the failure; that a run of a state was let go, and why; and that a condition failed: each with its rule. Where the host asked for it, also that an event did not set a rule off, and why | Tells whom it tells |
 
 - **A state stands before what builds on it.** Where a run set a kept value or began to wait, the state comes before the next call of any run, before the next answer, and before the scheduler has nothing more to say. So a host that does things in their order keeps the promises of [State](#state) without knowing them. Where nothing that is kept has changed there is no state. A state that could not be kept is said once more, as it is by then, after the next thing that the host tells.
@@ -472,6 +483,7 @@ on motion mode restart {
   | `call`, a number, with `action` and `with` | The rules made this call at this moment, with these arguments. The line does nothing by itself: later lines name the call by its number, and a play is held against it |
   | `ended`, with `gives` or `fails` | A call ends now. A number is that of a line with `call`. The name of an action is the call of it that began first and has not ended, and `with` may say its arguments, or some of them. A call for which such a line is to come does not go by the lines with `action` |
   | `given_up`, a number | The run waits for this call no longer, as when `mode restart` ends it. What the call would have given, the recording does not know |
+  | `cancel`, a number | The answer to this event is not needed any more. The number is that of the line of the event, in `number` |
   | `stream`, a number, with `fact` and `with` | The rules opened this stream at this moment, with this list of arguments |
   | `element`, with `of` | The next element of a stream comes now. `of` is the number of the stream, or the name of the fact for the stream of it that was opened first and has not ended. |
   | `no_more`, with `fails` | A stream has no more elements. It is the number of the stream or the name of the fact, as in `of`. With `fails` the stream ends with that failure |
@@ -479,15 +491,15 @@ on motion mode restart {
   | `end` | The host ends now. With `"as_they_wait"`, as when its source has ended, no more events come, and each run goes on to its end or to a wait. With `"with_defer"` it takes no more events and ends the runs with their deferred steps, and a wait that was kept stays as it is. With `"at_once"` it waits for no deferred step any longer. Waits are kept where a file has a `keep`, as a host has a folder for it then |
 
   - **`late`** may stand in any line: the host is so late. A wait, a step of an `every` and an event of the clock that came due in that time before the line are done with it and not at their own times, and one that came due several times is done once. `{"at": "9h", "late": "8h"}` is a machine that slept for eight hours.
-  - **A line with `event`** may have two fields more. `asks` stands in the place of `asked`, with a list of values: the event is for the rules that ask for one of them, and `null` in it stands for the rules that ask for nothing. `"awaited": false` says that no one waits for an answer.
+  - **A line with `event`** may have three fields more. `asks` stands in the place of `asked`, with a list of values: the event is for the rules that ask for one of them, and `null` in it stands for the rules that ask for nothing. `"awaited": false` says that no one waits for an answer. `number` is the number of the event, for a line with `cancel`. In a recording each event that awaits an answer has one.
   - **A line with `facts`** may say `{"$fails": {"code": …, "message": …}}` as a value: reading the fact fails. With `"told": false` the values are others from now on and the rules are not told: a `wait until` and a `held` find it when they look next.
   - A time, a duration and a record with a name that begins with `$` may be written as [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay) writes them, so that they keep their type.
-  - A line that names a call or a stream of which nothing goes on, and an event after the `end`, are passed over, and the output says so.
+  - A line that names a call or a stream of which nothing goes on, a `cancel` of an event that waits for no answer any more, and an event after the `end` are passed over, and the output says so.
 
 - **The clock** goes from one thing that is due to the next and waits for none. The first line may say in `start`, as a time with its zone, when the play begins, and else it begins on 2026-01-01 at 00:00. The zone is UTC, as for all that `cotl try` works out, unless a line says another. The events of the clock come by it, and `clock.now` is its time. The play ends with the last line, once what is due by then is done.
 - **What nothing says** is as in `cotl try`: `--assume` gives a fact, or what an action gives, from the beginning, and any other fact is the empty value of its type. Nothing of the machine is read but the files, and no state: each kept value begins as its `keep` says. So the same files give the same output, wherever and whenever they are played.
 - **What is held against the place.** An event, a fact or an action that the place lacks, a field that the pack does not have for the event, and a value that is not of the type that the pack says are errors, with their line of `EVENTS`, before anything is played. What a real host hands over is not looked at so, and a row of events that a person or an agent writes has mistakes of its own.
-- **The output** has a line for each thing, in its order, with its time first, where the time that is over since the beginning stands as cotl writes a duration: an event with its fields; what a line of `facts` says; each rule of an event that began no run, and why, which is its condition with what that read, a run that goes on with `mode single`, or a `queue` that is full or in which the event now waits; a run that begins, a call as `cotl try` prints it, a call that its run waits for no longer, a kept value that was set, an answer, and a run that has ended, with its failure where it failed. Last come the runs that go on, each with what it waits for. They are left as they are, and their deferred steps are not done.
+- **The output** has a line for each thing, in its order, with its time first, where the time that is over since the beginning stands as cotl writes a duration: an event with its fields; what a line of `facts` says; each rule of an event that began no run, and why, which is its condition with what that read, a run that goes on with `mode single`, or a `queue` that is full or in which the event now waits; a run that begins, a call as `cotl try` prints it, a call that its run waits for no longer, a kept value that was set, an event that needs no answer any more, an answer, with how many rules gave no judgement, and a run that has ended, with its failure where it failed. Last come the runs that go on, each with what it waits for. They are left as they are, and their deferred steps are not done.
 - **`--json`** gives a line of JSON for each, with `at` in seconds and the fields that the line of `cotl try --json` has for the same, and a line of the kind `summary` at the end.
 - **The status** is 0 where the row was played to its end, 1 where a run or a condition failed in it, and 2 where something is wrong with a file or with the command line, or where a recording that is played with the same rules differs. Each run is held to the units and the calls that `cotl try` allows one.
 - **A program** that has `cotl-rules` built in can do the same: it says the times of its own. It asks the scheduler to tell also which rules an event did not set off, and why ([The rules in a program of one's own](#the-rules-in-a-program-of-ones-own)); a host that does not ask is told of none.
@@ -589,7 +601,7 @@ An event past its time, where the pack says `"within": 10` and the one rule of t
 ```text
 source  {"kind": "event", "event": 9, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy"}}
         ten seconds pass
-host    {"kind": "answer", "event": 9}
+host    {"kind": "answer", "event": 9, "late": 1}
 ```
 
 A call of an action of the source:
@@ -705,3 +717,4 @@ In this order, each step with its tests:
 - 2026-12-29: a host starts an action of a file with `cotl-rules`, and stops one run ([The rules in a program of one's own](#the-rules-in-a-program-of-ones-own)). Until now only an event could set something off there. A host that ran the program of an agent, or waited for something in its place, had to write anew what the scheduler does for rules: waits, the state, calls that outlast it, and the end. `end` was for all runs at once, so that a host could not end one alone. What a run is called by its host stands in the state with it, since the numbers of runs begin anew with each host. The maintainer confirmed this revision on 2026-12-29.
 - 2026-12-29: `cotl try --events` plays a row of events to rules by a clock of its own ([Events played by their times](#events-played-by-their-times)). Until now one event at a time could be tried, and `cotl serve --dry-run` took a row of them without their times, with every wait over at once: what a rule does while a run of it still goes on showed only at a real source. A call can take a time there, so that `mode` can be seen at work. `cotl-rules` tells a host that asks which rules an event did not set off, and why. The maintainer confirmed this revision on 2026-12-29.
 - 2026-12-29: `cotl serve --record` records all that the rules go by, and `cotl try --events` plays it ([Recording](#recording)). When rules did something wrong while nobody watched, a few lines on the standard error were all that was left: which event had come and what was read, nobody could tell, and rules that were changed could not be tried in the same situation. A recording has the form of `EVENTS`, which people write by hand, so it can be cut down and kept as a test. `EVENTS` gains what calls and streams give, a host that comes late, a clock and a zone that change, and the end of the host. Each `wait until` and each `held` now look again at the same time. The maintainer confirmed this revision on 2026-12-29.
+- 2026-12-29: a source says with `cancel` that it needs an answer no more, and the line of an answer says how many rules gave no judgement ([Events and rules](#events-and-rules)). Until now a program that a rule had started for an asker who had gone went on to its end, and took a place of the rule's `mode`. And where a rule was busy, failed or late, or the event was refused, the line was the same as where no rule had anything against it. The version of the protocol stays. The maintainer confirmed this revision on 2026-12-29.

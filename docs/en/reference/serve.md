@@ -89,6 +89,7 @@ From the source:
 |---|---|---|
 | `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol that the source speaks, which is 0, and the name and the version of the pack that it gives. |
 | `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
+| `cancel` | `event` | The answer to this event is not needed any more, as where the client that asked has gone. `event` is what the source called it. |
 | `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed: a code, a message, and whether the same call would fail again. |
 
@@ -97,14 +98,14 @@ From the host:
 | `kind` | Fields | Meaning |
 |---|---|---|
 | `watches` | `watches` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. |
-| `answer` | `event`, `answer`, `with` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. |
+| `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
 | `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
 
 - The source must write `hello` first. The host waits 5 s for it. Where it does not come, where its protocol is not the host's own, 0, or where its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text. JSON has no times, so where the pack says that something is one, with the `format` `date-time`, a text of RFC 3339 is read as that time: in the fields of an event and in what an action gives, and there in each member and each element that the pack describes. Any other text stays a text, also one there that says no time.
 - An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
-- A source that ends an event before its answer came need say nothing. The host's answer is then passed over by the source.
+- A source that needs an answer no more may write `cancel`, or say nothing and pass the answer over when it comes. After a `cancel`, what is done for this answer alone is ended ([Events and rules](#events-and-rules)). Where the event is answered already, never came or was cancelled before, the host passes the line over and says nothing of it, since a cancel and an answer may cross. A host of cotl 0.1.1 or before does not know the line, says so and passes it over.
 - The watches are numbered from 1, in the order in which the rules name them: that of the files and of the lines. Two rules ask an event for the same where the two values are equal.
 - An event that names a watch which the host did not write, or a watch of another event, counts for its other watches, and the host says so. An event that takes an answer and says no `event` sets its rules off and cannot be answered, and the host says so. A line `event` whose `event` is neither a text nor a whole number is passed over.
 - A time in a line of the host is written in UTC, whatever the zone of the system: a line is the same on every machine.
@@ -127,6 +128,14 @@ From the host:
 - A run has answered when it has ended, with its deferred steps.
 - A rule that is not set off because of its `mode`, and one that waits in a `queue` past the time of the event, has answered nothing. With `restart`, a run that is ended for the next event has answered nothing, and so has an event whose turn another event took.
 - A run that an event set off goes on after the answer was written. Its steps are not ended by the event's time.
+- **Rules that gave no judgement.** Where nothing was answered, it may be that no rule had anything against it, and it may be that a rule did not get to look. So that whoever asks can tell the two apart, the line of the answer has these fields as well, each left out where it is 0. They count only the rules that may answer: those with `=>` in the head, or with a `return` in their own steps whose value is not a written `none`. A `return` inside an action that the rule uses does not count. Each rule is in one of them at the most.
+  - `busy`: the rules that began no run because of their `mode`. Among them are those in whose `queue` the event still waited, or for whose turn with `restart` it still waited, at its time or when the host ended, those where a later event took its turn with `restart`, and those whose run was ended by `restart`.
+  - `failed`: the rules whose `when` failed, or whose run ended as failed. A rule whose answer is larger than a line may be counts here as well.
+  - `late`: the rules whose run had begun and had not ended at the event's `within`, or when the host ended.
+  - `refused`: `true` where the host handed the event to no rule at all, as where it is larger than it may be, or where the host is ending.
+
+  They come with an answer too, as they stand when it is written. Where `combine` makes the answer known early, a rule whose run still goes on is not `late`, since what it gives would not change the answer. They are numbers alone, without a file or a line: a source may hand them to somebody else. A source that goes ahead where nothing is answered, as the hook of an agent whose rules only deny, should look at them: an empty answer that has one of them does not say that no rule was against it.
+- **`cancel` ends what is done for the answer alone.** The host answers the event with nothing at once, without the fields above, so each event that takes an answer still has one line. Of the runs that the event set off, those of rules that may answer are ended as `mode restart` ends one: they wait for no call any more, do their deferred steps, and have ended as stopped. Where the event still waits in the `queue` of such a rule, or for its turn with `restart`, it is taken out. Every other rule goes on: a deployment or a message is not left half done because whoever asked has gone. A rule that is to do both is written as two on the same event. A run that was taken up from the state is not touched, since its event was that of a host before this one.
 
 ## The run
 

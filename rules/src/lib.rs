@@ -10,6 +10,7 @@ mod state;
 
 use cotl_core::Pack;
 
+pub use asked::Missed;
 pub use files::{NotRead, Source};
 pub use rules::{
     Asker, Awaited, End, Ended, NoEvent, NotStarted, Now, Occurrence, Output, Rule, RuleFacts,

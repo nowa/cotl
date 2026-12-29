@@ -7,6 +7,24 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.1
+
+30 December 2026.
+
+### New in the hosts
+
+- **A source of `cotl serve` may cancel an event,** `{"kind": "cancel", "event": 9}`, where nobody waits for the answer any more, as where the client that asked has gone ([Events and rules](../reference/serve.md#events-and-rules)). The host answers with nothing at once, and ends the runs of the rules that may answer. Until now the program that such a rule had started went on to its end and took a place of the rule's `mode`. A rule that works for itself, as one that deploys, goes on.
+- **The line of an answer says who gave no judgement** ([The protocol](../reference/serve.md#the-protocol)): `busy`, `failed` and `late` are how many rules did not get to say anything, and `"refused": true` stands where no rule had the event. A source that goes ahead without an answer can now tell "no rule was against it" from "no rule looked".
+- **`cotl-rules` has `Rules::cancel`, `Rules::awaits_answer` and `Missed`** ([The rules in your program](../design/embedding.md#rules)).
+
+### New in the tool
+
+- **A recording has the cancels as well,** and `cotl try --events` plays them, also in files that are written by hand. Beside each answer it says the counts ([Events played by their times](../reference/cli.md#events-played-by-their-times)).
+
+### Mended
+
+- **An answer that is larger than a line may be** was let go without a word, and looked as if no rule had said anything. Its rule now counts as `failed`.
+
 ## 0.1.1
 
 30 December 2026.

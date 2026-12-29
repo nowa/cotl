@@ -20,6 +20,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
 use cotl_core::{Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Value};
+use cotl_rules::Missed;
 
 use crate::sys;
 
@@ -40,6 +41,10 @@ pub(crate) enum Said {
         version: Value,
     },
     Event(Event),
+    /// The answer to the event that the source calls this is not needed any more.
+    Cancel {
+        event: Value,
+    },
     /// A call was done, and gives this.
     Done {
         call: i64,
@@ -204,6 +209,15 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 fields,
             }))
         }
+        "cancel" => match object.get_str("event") {
+            Some(event @ (Value::Text(_) | Value::Int(_))) => Ok(Said::Cancel {
+                event: event.clone(),
+            }),
+            _ => Err(passed(
+                "cancel",
+                "the `event` of a `cancel` is a text or a whole number",
+            )),
+        },
         "done" => Ok(Said::Done {
             call: call("done")?,
             gives: field("gives"),
@@ -542,9 +556,24 @@ pub(crate) fn watches<'a>(
     line(said, limits)
 }
 
+/// What the line of an answer says beside it, by which whoever asked tells no answer from
+/// no judgement.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Judged {
+    /// The rules had the event, and so many of them gave no judgement.
+    ByRules(Missed),
+    /// No rule had it.
+    Refused,
+}
+
 /// The line that says what the rules answered to an event: the name of the answer
 /// and its arguments, or neither where nothing was answered.
-pub(crate) fn answer(event: &Value, answer: Option<&Record>, limits: Limits) -> Fallible<String> {
+pub(crate) fn answer(
+    event: &Value,
+    answer: Option<&Record>,
+    judged: Judged,
+    limits: Limits,
+) -> Fallible<String> {
     let mut said = object("answer");
     said.set("event".into(), event.clone());
     if let Some(answer) = answer {
@@ -556,6 +585,20 @@ pub(crate) fn answer(event: &Value, answer: Option<&Record>, limits: Limits) -> 
             }
         }
         said.set("with".into(), Value::Record(with));
+    }
+    match judged {
+        Judged::ByRules(missed) => {
+            for (name, count) in [
+                ("busy", missed.busy),
+                ("failed", missed.failed),
+                ("late", missed.late),
+            ] {
+                if count > 0 {
+                    said.set(name.into(), Value::Int(i64::from(count)));
+                }
+            }
+        }
+        Judged::Refused => said.set("refused".into(), Value::bool(true)),
     }
     line(said, limits)
 }
@@ -969,6 +1012,34 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_says_what_the_source_calls_the_event() {
+        for (line, event) in [
+            (r#"{"kind": "cancel", "event": 7}"#, Value::Int(7)),
+            (
+                r#"{"kind": "cancel", "event": "7", "why": "gone"}"#,
+                Value::text("7"),
+            ),
+        ] {
+            let Ok(Said::Cancel { event: of }) = read(line, limits()) else {
+                panic!("{line}")
+            };
+            assert!(of.equals(&event), "{line}");
+        }
+        for line in [
+            r#"{"kind": "cancel"}"#,
+            r#"{"kind": "cancel", "event": null}"#,
+            r#"{"kind": "cancel", "event": 1.5}"#,
+            r#"{"kind": "cancel", "event": [7]}"#,
+        ] {
+            let Err(passed) = read(line, limits()) else {
+                panic!("{line}")
+            };
+            assert_eq!(passed.of, "cancel", "{line}");
+            assert!(passed.event.is_none(), "{line}");
+        }
+    }
+
+    #[test]
     fn the_lines_of_the_host_are_written_as_the_rfc_has_them() {
         let asked = Value::text("/health");
         let both = [("http.get", Some(&asked)), ("job", None)];
@@ -980,13 +1051,39 @@ mod tests {
         respond.set("answer".into(), Value::text("respond"));
         respond.set("status".into(), Value::Int(200));
         respond.set("text".into(), Value::text("ok"));
+        let all = Judged::ByRules(Missed::default());
         assert_eq!(
-            answer(&Value::Int(7), Some(&respond), limits()).unwrap(),
+            answer(&Value::Int(7), Some(&respond), all, limits()).unwrap(),
             r#"{"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}"#
         );
         assert_eq!(
-            answer(&Value::text("r-8"), None, limits()).unwrap(),
+            answer(&Value::text("r-8"), None, all, limits()).unwrap(),
             r#"{"kind": "answer", "event": "r-8"}"#
+        );
+        // Beside it stands how many rules gave no judgement, without those that are 0.
+        let mut missed = Missed::default();
+        missed.busy = 2;
+        missed.late = 1;
+        assert_eq!(
+            answer(&Value::Int(9), None, Judged::ByRules(missed), limits()).unwrap(),
+            r#"{"kind": "answer", "event": 9, "busy": 2, "late": 1}"#
+        );
+        missed = Missed::default();
+        missed.failed = 1;
+        let some = Record::default();
+        assert_eq!(
+            answer(
+                &Value::Int(9),
+                Some(&some),
+                Judged::ByRules(missed),
+                limits()
+            )
+            .unwrap(),
+            r#"{"kind": "answer", "event": 9, "with": {}, "failed": 1}"#
+        );
+        assert_eq!(
+            answer(&Value::Int(9), None, Judged::Refused, limits()).unwrap(),
+            r#"{"kind": "answer", "event": 9, "refused": true}"#
         );
         let mut with = Record::default();
         with.set("text".into(), Value::text("a\nb"));

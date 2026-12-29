@@ -60,9 +60,9 @@ fn a_host_that_is_fed_says_the_watches_the_calls_and_the_answers() {
             r#"{"kind": "watches", "watches": [{"watch": 1, "name": "tool.use"}, {"watch": 2, "name": "tick"}]}"#,
             r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "seen"}, "event": "a1"}"#,
             r#"{"kind": "call", "call": 2, "do": "note.add", "with": {"text": "after"}, "event": "a1"}"#,
-            r#"{"kind": "answer", "event": "a1", "answer": "deny", "with": {"text": "not on main"}}"#,
+            r#"{"kind": "answer", "event": "a1", "answer": "deny", "with": {"text": "not on main"}, "failed": 1}"#,
             r#"{"kind": "call", "call": 3, "do": "note.add", "with": {"text": "tick"}}"#,
-            r#"{"kind": "answer", "event": 7, "answer": "allow", "with": {}}"#,
+            r#"{"kind": "answer", "event": 7, "answer": "allow", "with": {}, "failed": 1}"#,
         ],
         "{:#?}",
         fed.said

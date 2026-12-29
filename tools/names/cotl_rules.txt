@@ -23,6 +23,11 @@ cotl_rules::Ended: Stands
 cotl_rules::Ended: Stopped
 cotl_rules::Ended: enum, may grow
 cotl_rules::Ended: is Clone, Debug
+cotl_rules::Missed: busy: u32
+cotl_rules::Missed: failed: u32
+cotl_rules::Missed: is Clone, Copy, Debug, Default, Eq, PartialEq, Send, Sync
+cotl_rules::Missed: late: u32
+cotl_rules::Missed: struct, may grow
 cotl_rules::NoEvent: impl fmt::Display for NoEvent
 cotl_rules::NoEvent: impl std::error::Error for NoEvent
 cotl_rules::NoEvent: is Clone, Debug, Eq, PartialEq, Send, Sync
@@ -52,7 +57,7 @@ cotl_rules::Occurrence: fn id(mut self, id: Value) -> Self
 cotl_rules::Occurrence: fn new(name: impl Into<String>, fields: Record) -> Self
 cotl_rules::Occurrence: is Clone, Debug
 cotl_rules::Occurrence: struct
-cotl_rules::Output: Answer { event: Value, answer: Option<Record> }
+cotl_rules::Output: Answer { event: Value, answer: Option<Record>, missed: Missed }
 cotl_rules::Output: Awaits { number: u64, run: u64, action: String, args: Record, at: Origin, ticket: String }
 cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool, id: Value }
 cotl_rules::Output: Call { number: u64, run: u64, action: String, args: Record, at: Origin, deferred: bool, ticket: Option<String> }
@@ -77,7 +82,9 @@ cotl_rules::RuleFacts: fn outlasts(&mut self, by: Asker, action: &str, args: &Re
 cotl_rules::RuleFacts: trait
 cotl_rules::Rules: fn awaited(&self, run: u64) -> Vec<Awaited>
 cotl_rules::Rules: fn awaits(&self) -> impl Iterator<Item = (u64, Awaited)>
+cotl_rules::Rules: fn awaits_answer(&self, event: &Value) -> bool
 cotl_rules::Rules: fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now)
+cotl_rules::Rules: fn cancel(&mut self, event: &Value, now: Now) -> bool
 cotl_rules::Rules: fn end(&mut self, how: End, now: Now)
 cotl_rules::Rules: fn event(&mut self, came: Occurrence, now: Now) -> Result<bool, NoEvent>
 cotl_rules::Rules: fn facts_changed(&mut self, now: Now)

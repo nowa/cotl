@@ -1,6 +1,7 @@
 //! What a program is told that sets rules off with this crate (RFC 0019, "The rules in
 //! a program of one's own"), on a clock that a test moves.
 
+mod judged;
 mod outlasts;
 mod started;
 mod why_not;
@@ -384,7 +385,7 @@ fn an_answer_is_said_at_its_time_whatever_the_runs_do() {
     let mut w = world("on may => allow()\non may { ask.name; return deny() }");
     w.event("may", "");
     assert_eq!(w.rules.wake_at().expect("the answer").0, 5_000_000);
-    assert_eq!(w.after(5.0), ["answer 1: allow"]);
+    assert_eq!(w.after(5.0), ["answer 1: allow (1 late)"]);
     // The run goes on, and what it answers comes too late.
     assert_eq!(w.ended(1, Ok(Value::text("Eve"))), ["run 2 done"]);
     // An event that no rule answers has an answer as well.

@@ -13,7 +13,7 @@
 
 use crate::tables::HashMap;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::ops::Bound;
 use std::rc::Rc;
@@ -148,7 +148,11 @@ pub(crate) enum Came<'a> {
         asks: Option<Vec<Value>>,
         /// Whether it takes an answer, and none is awaited.
         unawaited: bool,
+        /// What the source calls it, where it awaits an answer.
+        id: Option<&'a Value>,
     },
+    /// The answer to the event that the source calls this is not needed any more.
+    Cancel(&'a Value),
     /// A call ended. `holds` says that the host holds something for its run.
     Ended {
         number: u64,
@@ -208,8 +212,11 @@ pub(crate) struct Book {
     /// are open, by those of the rules.
     calls: HashMap<u64, i64>,
     streams: HashMap<u64, i64>,
-    /// How many calls and streams there were.
-    named: (i64, i64),
+    /// The numbers of the events that await an answer, by what the source calls them, as JSON
+    /// has it: a source may call more than one alike, and means the one that waits longest.
+    awaited: HashMap<String, VecDeque<i64>>,
+    /// How many calls, streams and events that awaited an answer there were.
+    named: (i64, i64, i64),
 }
 
 /// A zone that says what a play is to be told of it.
@@ -332,7 +339,8 @@ impl Book {
             held: None,
             calls: HashMap::default(),
             streams: HashMap::default(),
-            named: (0, 0),
+            awaited: HashMap::default(),
+            named: (0, 0, 0),
         })
     }
 
@@ -444,6 +452,23 @@ impl Book {
         self.add(line);
     }
 
+    /// An event has its answer, and no line names it any more.
+    pub(crate) fn answers(&mut self, event: &Value) {
+        self.waits_no_longer(event);
+    }
+
+    /// The number of the event that the source calls this and that waited for its answer
+    /// longest, which waits no longer.
+    fn waits_no_longer(&mut self, event: &Value) -> Option<i64> {
+        let of = written(event);
+        let numbers = self.awaited.get_mut(&of)?;
+        let number = numbers.pop_front();
+        if numbers.is_empty() {
+            self.awaited.remove(&of);
+        }
+        number
+    }
+
     pub(crate) fn closes(&mut self, stream: u64) {
         self.streams.remove(&stream);
     }
@@ -550,6 +575,7 @@ impl Book {
                 fields,
                 asks,
                 unawaited,
+                id,
             } => {
                 let mut line = line
                     .with("event", &Value::text(*name))
@@ -560,7 +586,17 @@ impl Book {
                 if *unawaited {
                     line = line.with("awaited", &Value::bool(false));
                 }
+                if let Some(id) = id {
+                    self.named.2 += 1;
+                    let of = self.awaited.entry(written(id)).or_default();
+                    of.push_back(self.named.2);
+                    line = line.with("number", &Value::Int(self.named.2));
+                }
                 line
+            }
+            Came::Cancel(event) => {
+                let number = self.waits_no_longer(event).unwrap_or(0);
+                line.with("cancel", &Value::Int(number))
             }
             Came::Ended { number, how, holds } => {
                 let call = self.calls.remove(number).unwrap_or(0);

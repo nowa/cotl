@@ -309,7 +309,7 @@ host    {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked"
 source  {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health", "headers": {}}}
 host    {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
 source  {"kind": "event", "event": 8, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {}, "json": {"ref": "refs/heads/main"}}}
-host    {"kind": "answer", "event": 8}
+host    {"kind": "answer", "event": 8, "failed": 1}
 source  {"kind": "event", "event": 9, "name": "http.post", "watches": [2], "fields": {"path": "/hooks/deploy", "headers": {"x-hook-token": "t"}, "json": {"ref": "refs/heads/main"}}}
 host    {"kind": "call", "call": 1, "do": "http.send", "with": {"text": "building"}, "event": 9}
 source  {"kind": "done", "call": 1}
@@ -325,7 +325,7 @@ step takes the failure, so the run ends, and nothing is answered:
 ```text
 host    {"kind": "call", "call": 1, "do": "http.send", "with": {"text": "building"}, "event": 9}
 source  {"kind": "failed", "call": 1, "code": "not_there", "message": "the client has gone", "final": true}
-host    {"kind": "answer", "event": 9}
+host    {"kind": "answer", "event": 9, "failed": 1}
 ```
 
 - `hello` is the first line, within 5 s, with the name and the version of the pack's file.
@@ -334,6 +334,14 @@ host    {"kind": "answer", "event": 9}
 - `event` of an event is a text or a whole number of the source's choosing, which the answer
   carries. For each such event that takes an answer the host writes one `answer`, also when
   nothing was answered: the line then has no `answer`.
+- An `answer` also says how many rules gave no judgement, where there are any: `busy`, whose
+  `mode` began no run; `failed`; and `late`, which were not done by the event's `within`.
+  `"refused": true` says that no rule had the event, as one that is too large. A source that
+  goes ahead where nothing is answered looks at them, since such a line does not say that no
+  rule was against it.
+- `{"kind": "cancel", "event": 9}` says that the answer is not needed any more, as where the
+  client has gone. The host answers with nothing, and ends the runs of the rules that may
+  answer: those with `=>` or with a `return` of something. A rule that works for itself goes on.
 - A `call` is a use of an action of the pack. The source says `done`, with `gives` where the
   action gives something, or `failed`, with `code`, `message` and `final`.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, a time as its text.
