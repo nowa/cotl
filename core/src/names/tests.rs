@@ -755,6 +755,34 @@ fn a_fact_with_arguments_is_written_as_a_function_is() {
 }
 
 #[test]
+fn a_longer_name_that_is_not_mounted_is_told_before_a_fact_that_takes_arguments() {
+    let pack = crate::Pack::from_json(
+        r#"{"pack": "env", "facts": [
+             {"name": "env", "params": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+             {"name": "env.names", "type": {"type": "array"}},
+             {"name": "row", "type": {"type": "object"}},
+             {"name": "row.size"}]}"#,
+    )
+    .unwrap();
+    let place = crate::Place::from_json(
+        r#"{"place": "p", "level": 3, "packs": ["env"], "only": ["env", "row"]}"#,
+    )
+    .unwrap();
+    let host = Host::new(place, vec![pack]).unwrap();
+    let found = |text: &str| -> Vec<String> {
+        let found = crate::check(text, &host);
+        found.iter().map(|one| one.message.to_string()).collect()
+    };
+    assert_eq!(
+        found("let a = env.names\n"),
+        ["the place `p` does not mount `env.names`"]
+    );
+    // A fact without arguments has fields, of which this is one.
+    assert!(found("let a = row.size\n").is_empty());
+    assert_eq!(found("let a = env.other\n").len(), 1);
+}
+
+#[test]
 fn an_action_that_is_not_there() {
     let finding = one("rules", "action a() {\n  notfy \"x\"\n}\n");
     assert_eq!(

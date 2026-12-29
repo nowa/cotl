@@ -204,7 +204,7 @@ mod tests {
         let lines = host.described_json();
         assert_eq!(
             lines[0],
-            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0}, "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
+            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0}, "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
         );
         let names = |kind: &str| -> Vec<String> {
             lines
@@ -220,6 +220,7 @@ mod tests {
             [
                 "clock.now",
                 "env",
+                "env.names",
                 "file.exists",
                 "file.read",
                 "file.list",

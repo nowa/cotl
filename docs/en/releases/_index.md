@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.1
+
+29 December 2026.
+
+### New in the language
+
+- **`env.names` gives the names of the environment variables, without their values.** Until now a script that wanted only the names had to run `env`. Every value then came into the script, a secret among them, and a value of several lines looked like several variables. A value is still read by its name, `env("HOME")`, so `cotl effects` lists which variables a file reads.
+
+### Mended
+
+- **A name that the place does not mount is told as that,** also where the first part of it is a fact that takes an argument. `env.names` at a place that mounts `env` alone was told as a fact without its argument.
+
 ## 0.1.0
 
 29 December 2026.

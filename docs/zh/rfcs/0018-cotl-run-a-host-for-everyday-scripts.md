@@ -314,7 +314,7 @@ $ ./deploy.cotl web1
 
 ```json
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"],
+ "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 
@@ -1019,3 +1019,4 @@ action main() {
 - 2026-12-28：`proc.run`、`proc.read`、`proc.start` 与 `file.lines` 新增参数 `invalid="replace"`，用 U+FFFD 代替不是 UTF-8 的字节（见[proc 能力包](#proc-能力包)与[files 能力包](#files-能力包)）。此前，程序输出或日志中只要有一个这样的字节，脚本就会丢失整段文本或后面所有的行。`errors="keep"` 也按同一条规则替换：开了头却不完整的字符换成一个 U+FFFD，此前是它的每个字节各换成一个。维护者已于 2026-12-28 确认本次修订。
 - 2026-12-28：新增 `cotl describe pack NAME`，把工具自带的能力包输出为文件；挂载点被当作 `cotl serve` 的挂载点时，提示会说明（见[`cotl` 工具](#命令行工具扩展)）。自定义宿主按 `cotl-rules` 的说明，在自己的能力包之外还挂载时钟。只给出前者时，`cotl check` 报告挂载点没有其中的事实，却没有说明是因为缺少时钟的能力包，也没有说明从哪里获得它。维护者已于 2026-12-28 确认本次修订。
 - 2026-12-28：新增 `proc.stop_pid`，按进程号停止程序（见[`proc` 能力包](#proc-能力包)）。`proc.stop` 只接受 `proc.start` 给出的程序，因此对于由其他程序启动的进程（例如在 macOS 上用 `open` 打开的应用），脚本只能调用 `kill`。`defer` 中不允许等待，所以也无法先发 `TERM`、等待一会儿、再发 `KILL`。它是一个单独的动作，因为挂载点按动作名放行：允许一个文件停止它自己启动的程序，不等于允许它停止其他程序。维护者已于 2026-12-28 确认本次修订。
+- 2026-12-29：挂载点 `run` 同时挂载事实 `env.names`（见[宿主环境](#宿主环境place)），该事实于当日加入 `env` 能力包（[RFC 0017](0017-a-language-for-rules-and-steps.md#标准能力包)）。维护者已于 2026-12-29 确认本次修订。

@@ -161,6 +161,7 @@ fact script.terminal gives a bool        # whether the standard output is a term
 fact script.input gives a text           # the text of the standard input, to its end
 fact script.lines gives a stream of texts            # the lines of the standard input, each without its line end
 fact env(name) gives a text or none      # a variable of the environment
+fact env.names gives a list of texts     # the names of the variables, sorted, without their values
 fact clock.now gives a time
 fact file.exists(path) gives a bool
 fact file.is_dir(path) gives a bool

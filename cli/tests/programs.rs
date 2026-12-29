@@ -706,6 +706,23 @@ fn a_signal_ends_a_run_that_waits_for_a_named_pipe() {
 }
 
 #[test]
+fn a_script_asks_for_the_names_of_the_variables_alone() {
+    let scratch = Scratch::new("env-names");
+    let inner = "action main() {\n  out.print json.text([n for n in env.names where n starts \"APP_\"])\n}\n";
+    scratch.write("inner.cotl", inner);
+    // A value of two lines is no other variable, and a name that is not UTF-8 is left out.
+    let ended = scratch.run(
+        r#"let two = "2\nAPP_NOT=3"
+proc.run [script.tool, "run", f"{script.cwd}/inner.cotl"] env={APP_TWO: two, APP_ONE: "1", OTHER: "4"}
+out.print f"{"PATH" in env.names} {env.names == sort(env.names)}""#,
+    );
+    assert_eq!(
+        ended,
+        told(0, "[\"APP_ONE\", \"APP_TWO\"]\ntrue true\n", "")
+    );
+}
+
+#[test]
 fn a_program_gets_no_variable_but_those_of_the_step() {
     let scratch = Scratch::new("env");
     std::fs::create_dir(scratch.0.join("bin")).expect("a folder");

@@ -12,11 +12,13 @@ description: "The packs clock, env, file, files, proc, out and script: every fac
 | | `clock.at` | An event, asked for a time of day as `"08:30"` | Set off at that time of each day, with the field `time`. |
 | | `clock.tick` | An event, asked for a duration | Set off each time that duration has passed, with the field `time`. |
 | `env` | `env(name)` | A fact, with the effect `reads` | A variable of the host's environment, or `none`. |
+| | `env.names` | A fact, with the effect `reads` | The names of the variables of the host's environment, in the order that `sort` gives, and none of their values. |
 | `file` | `file.exists(path)` | A fact, with the effect `reads` | Whether a file or a folder is there. |
 | | `file.read(path, invalid?)` | A fact, with the effect `reads` | The text of a file, up to the limit of a text. |
 | | `file.list(path)` | A fact, with the effect `reads` | The names in a folder, in the order that `sort` gives. |
 
-- A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`.
+- A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`. `env.names` then gives the names of that list alone.
+- `env.names` leaves out a name that is not UTF-8. A value is read by its name, `env("HOME")`, so `cotl effects` still lists which variables a file reads.
 - `file.read` fails with `not_there` where no file is there, with `bad_input` where the file is not UTF-8, and with `limit` past the limit of a text. `file.list` fails with `not_there` where no folder is there. What the system does not let a fact read fails with `refused`.
 - With `invalid="replace"`, `file.read` gives U+FFFD where the file is no UTF-8: one for a character that was begun and not completed, and one for each other byte. The limit of a text is of the text with what was put in. `invalid="fail"` is as without it.
 - An event of the clock whose time passed while the host did not run is not made up for.

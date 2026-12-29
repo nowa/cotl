@@ -111,7 +111,7 @@ No `else` and no `retry` of the script takes that, and no `defer` is done. The e
 
 ```json
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.now", "env", "file.*", "proc.*", "out.*", "script.*"],
+ "only": ["clock.now", "env", "env.names", "file.*", "proc.*", "out.*", "script.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 

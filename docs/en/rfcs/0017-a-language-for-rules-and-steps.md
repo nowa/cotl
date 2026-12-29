@@ -754,11 +754,13 @@ A place is a JSON object:
 | | `clock.at` | An event, asked for a time of day as `"08:30"` | Set off at that time of each day, with the field `time`. |
 | | `clock.tick` | An event, asked for a duration | Set off each time that duration has passed, with the field `time`. |
 | `env` | `env(name)` | A fact, with the effect `reads` | A variable of the host's environment, or `none`. |
+| | `env.names` | A fact, with the effect `reads` | The names of the variables of the host's environment, in the order that `sort` gives, and none of their values. |
 | `file` | `file.exists(path)` | A fact, with the effect `reads` | Whether a file or a folder is there. |
 | | `file.read(path, invalid?)` | A fact, with the effect `reads` | The text of a file, up to the limit of a text. |
 | | `file.list(path)` | A fact, with the effect `reads` | The names in a folder, in the order that `sort` gives. |
 
-- A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`.
+- A host mounts each of them or not. A host may give `file` a folder to stay within, or `env` a list of names; a use outside them fails with `refused`. `env.names` then gives the names of that list alone.
+- `env.names` leaves out a name that is not UTF-8. A value is read by its name, `env("HOME")`, so `cotl effects` still lists which variables a file reads.
 - `file.read` fails with `not_there` where no file is there, with `bad_input` where the file is not UTF-8, and with `limit` past the limit of a text. `file.list` fails with `not_there` where no folder is there. What the system does not let a fact read fails with `refused`.
 - With `invalid="replace"`, `file.read` gives U+FFFD where the file is no UTF-8: one for a character that was begun and not completed, and one for each other byte. The limit of a text is of the text with what was put in. `invalid="fail"` is as without it.
 - An event of the clock whose time passed while the host did not run is not made up for.
@@ -1604,3 +1606,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-28: a `held` that nothing can end is the warning `held_fixed` ([The language: rules](#the-language-rules)). One of those programs held a rule on what its event said, so its steps were done although the switch was off again, and neither the check nor its examples showed it. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-28: a `held` and a `wait until` work their value out again when a kept value changes, as when a fact does ([The language: steps](#the-language-steps), [The language: rules](#the-language-rules)). The text had named the facts alone. The maintainer confirmed this revision on 2026-12-29.
 - 2026-12-29: the three measurements that were owed have their results in [Verification](#verification), and `defer`, `retry` and `take` stay as they are. Nothing in the specification changes. The maintainer confirmed this revision on 2026-12-29.
+- 2026-12-29: the pack `env` has the fact `env.names`, the names of the variables without their values ([The standard packs](#the-standard-packs)). A script that wanted the names alone had to start `env`, so every value came into the run, and a value of several lines looked like several variables. The maintainer confirmed this revision on 2026-12-29.
