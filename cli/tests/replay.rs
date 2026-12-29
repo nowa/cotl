@@ -386,6 +386,11 @@ fn a_changed_script_is_held_to_the_order_of_its_calls() {
             said(0, "Ada\ntrue\n", ""),
         ),
         (
+            "  proc.run [\"true\"]\n  out.print \"WHO\" in env.names",
+            "  out.print \"WHO\" in env.names\n  proc.run [\"true\"]\n  out.print len(env.names) > 0",
+            said(0, "true\ntrue\n", ""),
+        ),
+        (
             "  let a = file.read(\"a\")\n  proc.run [\"true\"]",
             "  proc.run [\"true\"]\n  let a = file.read(\"a\")",
             said(

@@ -240,6 +240,12 @@ impl Started {
     /// The first signal of a `proc.stop`. Where the system refuses it, the step fails
     /// with this, at once: no later signal would be taken either.
     pub(crate) fn stop(&mut self, signal: i32) -> Option<Reply> {
+        // macOS refuses a signal to a group whose processes have all ended and are not awaited
+        // yet, and may not tell whether they have: one that has ended is awaited before.
+        self.look();
+        if self.has_ended() {
+            self.let_go();
+        }
         (self.signal(signal) == Sent::Refused).then(|| self.refused())
     }
 

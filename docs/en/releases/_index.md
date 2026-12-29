@@ -7,6 +7,17 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.16
+
+29 December 2026.
+
+### Mended
+
+- **`cotl try --events` ends once nobody reads what it prints.** With `| head -1` behind it, the play of a long recording was worked out to its end, unseen.
+- **A script that was changed finds `env.names` in its recording, wherever it reads it,** as it finds `env`. `cotl run --replay` stopped there with `not_recorded`.
+- **A program that has been running for a while is not sent `TERM` twice where the system does not tell the last number of a process,** as where `/proc` is cut down.
+- **On macOS a program that may not see the processes of the system stops others as before.** In such a sandbox `proc.stop` of a program that had ended already failed with `refused`, and each `KILL` took a tenth of a second longer.
+
 ## 0.1.1-alpha.15
 
 29 December 2026.
@@ -82,7 +93,7 @@ Every version is a commit of the [repository](https://github.com/nowa/cotl), and
 
 ### Mended
 
-- **On Linux a program that is stopped gets `TERM` once.** cotl sends the signal by itself to a process that was being started as the group was told, since the signal may pass over it. It took processes that had the signal for such ones, so workers that had just begun got it twice. A program that ends at once at a second `TERM` left its work undone.
+- **On Linux a program that is stopped is not sent `TERM` a second time when it has it already.** cotl sends the signal by itself to a process that was being started as the group was told, since the signal may pass over it. It took processes that had the signal for such ones, so workers that had just begun got it twice. A program that ends at once at a second `TERM` left its work undone. One that was being started in just that moment, and takes more than a tenth of a second to end, may still get it twice.
 - **On macOS a list of processes that the system refuses is no empty list.** Under a sandbox that lets a program list none, what cotl could not see counted as ended.
 
 ## 0.1.1-alpha.4
@@ -111,7 +122,7 @@ Every version is a commit of the [repository](https://github.com/nowa/cotl), and
 
 ### New in the language
 
-- **`env.names` gives the names of the environment variables, without their values.** Until now a script that wanted only the names had to run `env`. Every value then came into the script, a secret among them, and a value of several lines looked like several variables. A value is still read by its name, `env("HOME")`, so `cotl effects` lists which variables a file reads.
+- **`env.names` gives the names of the environment variables, without their values.** Until now a script that wanted only the names had to run `env`. Every value then came into the script, a secret among them, and a value of several lines looked like several variables. A value is still read by its name, `env("HOME")`, so `cotl effects` lists which variables a file reads. A program that has cotl inside it and gives a file only some of the variables has to leave the others out of `env.names` as well.
 
 ### Mended
 

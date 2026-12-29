@@ -246,7 +246,7 @@ fn object<'v>(of: impl Iterator<Item = (&'v str, &'v Value)>) -> Written<String>
 }
 
 impl<'a> Play<'a> {
-    /// Plays the row to its end.
+    /// Plays the row to its end, or for as long as somebody reads what is said.
     fn plays(&mut self) -> Written {
         self.works()?;
         let row = self.row;
@@ -258,6 +258,9 @@ impl<'a> Play<'a> {
                 // What came due in that time is done with this line, and not before it.
                 Some(late) => self.goes_to(step.at - late, false)?,
                 None => self.goes_to(step.at, true)?,
+            }
+            if self.is_unread() {
+                return Ok(());
             }
             self.is_at(step.at);
             self.next = at + 1;
@@ -272,6 +275,12 @@ impl<'a> Play<'a> {
         }
         self.tells_of_the_clock()?;
         self.closes()
+    }
+
+    /// Whether nobody reads what is said any more. A play does nothing else, so it goes on for
+    /// nobody then: `| head -1` of a recording of a week ends with that line.
+    fn is_unread(&self) -> bool {
+        self.out.ended.is_some()
     }
 
     fn time(&self) -> Now {
@@ -314,6 +323,9 @@ impl<'a> Play<'a> {
             let Some(at) = first.filter(|at| *at < until || (with_it && *at == until)) else {
                 break;
             };
+            if self.is_unread() {
+                return Ok(());
+            }
             self.is_at(at);
             let now = self.now;
             let is_due = |at: &i64| *at <= now;
@@ -563,7 +575,9 @@ impl<'a> Play<'a> {
 
     /// Does what the rules say until they say nothing more.
     fn works(&mut self) -> Written {
-        while let Some(output) = self.rules.next_output(&mut self.world) {
+        while !self.is_unread()
+            && let Some(output) = self.rules.next_output(&mut self.world)
+        {
             self.does(output)?;
             self.tells_what_was_missed()?;
         }

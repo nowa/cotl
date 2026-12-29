@@ -56,7 +56,9 @@ pub struct RuleHead {
     pub said: String,
     /// The events that set it off, in the order of the text.
     pub events: Vec<Watched>,
-    /// What happens when it is set off while a run of it goes on or waits.
+    /// What happens when it is set off while a run of it goes on or waits. An action, which the
+    /// host starts, has no such bound, and has `Mode::Parallel(u32::MAX)` here: how many of its
+    /// runs go on beside one another is for the host to bound.
     pub mode: Mode,
     /// Whether it has a `when`.
     pub conditional: bool,

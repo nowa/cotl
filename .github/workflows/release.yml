@@ -51,13 +51,20 @@ jobs:
           fetch-depth: 0 # `main`, to see that it has the commit
           persist-credentials: false
 
+      # What a build runs of the tree has no token.
+      - name: Build cotl for the next step
+        if: github.ref_type == 'tag'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+
+      # The tree of the tag holds itself to this. It finds a mistake, and does not keep out
+      # somebody who may push a tag.
       - name: Hold the tag to its version, the page of the releases, and the checks
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rustup toolchain install "$RUST" --profile minimal
-          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tools/dist.cotl begins "$GITHUB_REF_NAME" --at "$GITHUB_REPOSITORY"
 
   program:
@@ -163,7 +170,7 @@ jobs:
           # A version with a `-`, as 0.2.0-rc.1, comes before the one that it is named after.
           early=false
           case "$TAG" in *-*) early=true ;; esac
-          if is_draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+          if is_draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2> why); then
             if [ "$is_draft" != true ]; then
               echo "::error::$TAG is published, and what it holds stays as it is"
               exit 1
@@ -172,6 +179,10 @@ jobs:
               archives/*.tar.gz archives/SHA256SUMS
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease="$early" \
               --title "cotl ${TAG#v}" --notes-file archives/notes.md
+          elif ! grep -qx "release not found" why; then
+            # Whether there is one is not known, and a second draft helps nobody.
+            echo "::error::gh release view: $(cat why)"
+            exit 1
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --prerelease="$early" --title "cotl ${TAG#v}" \

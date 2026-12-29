@@ -2,8 +2,9 @@
 //! its own (RFC 0019, "Events played by their times").
 
 use std::fs;
+use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output, Stdio};
 
 mod common;
 
@@ -23,13 +24,18 @@ impl Folder {
         fs::write(self.0.join(name), text).expect("a file");
     }
 
-    fn tries(&self, words: &[&str]) -> Output {
-        common::command(env!("CARGO_BIN_EXE_cotl"))
+    fn command(&self, words: &[&str]) -> Command {
+        let mut command = common::command(env!("CARGO_BIN_EXE_cotl"));
+        command
             .arg("try")
             .args(words)
             .current_dir(&self.0)
-            .env("SECRET", "of this machine")
-            .ended()
+            .env("SECRET", "of this machine");
+        command
+    }
+
+    fn tries(&self, words: &[&str]) -> Output {
+        self.command(words).ended()
     }
 
     /// The lines of a play that comes to its end with this status.
@@ -800,6 +806,38 @@ fn a_play_waits_for_nothing_and_comes_to_its_end() {
     );
     assert!(said.contains(" long.cotl: keeps n = 100000\n"));
     assert!(said.contains(" has ended: failed at long.cotl:8: limit: "));
+}
+
+/// A play that nobody reads any more ends, and does not go on through all of its time.
+#[test]
+fn a_play_ends_once_nobody_reads_it() {
+    let folder = Folder::new("unread");
+    folder.file(
+        "ticks.cotl",
+        "place serve lines go\nkeep n = 0\non clock.tick 1s { set n += 1 }\non go { for i in range(100000) { proc.run [\"x\"] } }\n",
+    );
+    for (row, text) in [
+        (
+            "time.jsonl",
+            "{\"at\": 0, \"event\": \"go\"}\n{\"at\": \"100000h\"}\n".to_owned(),
+        ),
+        (
+            "lines.jsonl",
+            "{\"at\": 0, \"event\": \"go\"}\n".repeat(50_000),
+        ),
+    ] {
+        folder.file(row, &text);
+        let mut play = folder
+            .command(&["--events", row, "ticks.cotl"])
+            .stdout(Stdio::piped())
+            .started();
+        let mut first = String::new();
+        let mut said = BufReader::new(play.stdout.take().expect("its output"));
+        said.read_line(&mut first).expect("a line");
+        assert!(first.contains("go"), "{first}");
+        drop(said);
+        assert_eq!(play.status().code(), Some(0), "{row}");
+    }
 }
 
 /// A stream gives the elements that the row says of it, each time anew, and then ends.
