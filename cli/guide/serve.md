@@ -237,6 +237,8 @@ cotl try hooks.cotl:10 --assume env='"t"' \
 cotl serve --dry-run ...                                  # takes the events of the source and does nothing
 cotl serve --dry-run --lines job --assume proc.read='"v1"' hooks.cotl -- cat scene.jsonl
                                                           # plays a scene: each line of the file is an event
+cotl try --events row.jsonl hooks.cotl                    # plays events that have a time each, by a clock of its
+                                                          # own: see below
 ```
 
 ```text
@@ -253,6 +255,21 @@ The lines after the head are the condition and what it read: each fact, as a fil
 use, and each kept value of the file, with what it was. The first 1,000 are listed. Without
 `--assume env=...` the line is `read env("HOOK_TOKEN") = none`, and the rule is not set off:
 a fact that is not assumed is the empty value of its type.
+
+**Events by their times.** What goes wrong in rules is mostly a matter of time and order.
+`cotl try --events` plays a row of events by a clock of its own, and an hour takes no time.
+Each line has `at`, the time from the beginning, and an `event`, `facts`, or what a call of an
+`action` takes and gives. The last may have `at` alone, and says how long the play goes on:
+
+```text
+{"at": "0s", "action": "proc.run", "takes": "15s"}
+{"at": "10s", "event": "job", "fields": {"name": "build", "ok": false}}
+{"at": "12s", "facts": {"env(\"CI\")": "yes"}}
+{"at": "5m"}
+```
+
+It prints each thing with its time, also why an event did not set off a rule: the condition
+with what it read, or the runs that go on. `cotl help try` has it in short.
 
 ## The end and the status
 

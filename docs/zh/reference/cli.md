@@ -80,6 +80,8 @@ cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME
 ```text
 cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
          [--event JSON] [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION
+cotl try --events EVENTS [--json] [--place FILE] [--pack FILE]… [--lines NAME]
+         [--assume NAME=VALUE]… FILE …
 ```
 
 用给定的事件、事实和动作返回值，推演指定行上的规则或动作，或者指定名称的动作，不执行任何外部动作。依次打印：规则是否触发、条件的求值结果及读取了哪些事实、将发出的每次调用、将更新的 `keep` 持久值，以及最终返回值或失败原因。
@@ -87,6 +89,8 @@ cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME]
 `--assume` 中的 `VALUE` 按 cotl 源码字面量语法书写（文本要带引号），同一个 `NAME` 只能给一次：若 `NAME` 匹配目标动作的形参名则作为调用入参；`NAME` 为 `event_name` 时，指定由哪个事件触发规则，省略时取规则头中的第一个事件名，指定规则没有监听的事件名则按用法错误处理；其他情况视为某个宿主事实或外部动作的模拟返回值（对带参事实设定的模拟值对任意调用入参均生效）。`--event` 的 `JSON` 即记录 `event`；能力包声明触发事件的某个字段是时间时，其中的文本会还原为时间。
 
 退出码：推演规则时：触发返回 `0`，未触发返回 `1`（无论触发后步骤最终成败）；推演动作时：正常完成返回 `0`，运行失败返回 `1`；文件含静态错误、指定行既无规则也无动作或没有该名称的动作时返回 `2`。
+
+传入 `--events` 时，向文件中的全部规则播放一组事件，见[按时间播放一组事件](#按时间播放一组事件)。
 
 ### `cotl describe`
 
@@ -135,6 +139,81 @@ lib/version.cotl:5: action publish(tag: text, remote: text = "origin")
 
 - `cotl guide [language | run | serve | moving]`：在终端直接输出内置 Markdown 指南。
 - `cotl lsp [--stdio]`：通过标准输入输出启动 Language Server Protocol 服务。
+
+## 按时间播放一组事件
+
+`cotl try --events EVENTS FILE …` 用自己的时钟向文件中的规则依次播放一组事件，不执行任何外部动作。逐个推演事件时看不到的问题，在这里可以看到：两个事件接连到来、`held` 差一秒没有满足、`queue` 已满，或者下一个事件到来时上一次调用还没有结束。
+
+例如，文件 `hall.cotl` 的内容为：
+
+```cotl file=hall.cotl
+place serve lines motion
+
+# Lights the hall, and puts the light out three minutes after the last motion.
+on motion mode restart {
+  proc.run ["light", "on"]
+  wait 3m
+  proc.run ["light", "off"]
+}
+```
+
+文件 `hall.jsonl` 的内容为：
+
+```json
+{"at": "0s", "action": "proc.run", "takes": "15s"}
+{"at": "10s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "20s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "5m"}
+```
+
+`cotl try --events hall.jsonl hall.cotl` 会打印：
+
+```text
+10s: motion {room: "hall"}
+10s: hall.cotl:4: run 1 begins
+10s: hall.cotl:5: proc.run ["light", "on"]
+20s: motion {room: "hall"}
+20s: hall.cotl:5: run 1 waits no longer for proc.run
+20s: hall.cotl:4: run 1 has ended: stopped
+20s: hall.cotl:4: run 2 begins
+20s: hall.cotl:5: proc.run ["light", "on"]
+215s: hall.cotl:7: proc.run ["light", "off"]
+230s: hall.cotl:4: run 2 has ended: done
+```
+
+**`EVENTS` 的每一行**是一个 JSON 对象。`at` 是这一行生效的时刻，从播放开始算起：可以是按 cotl 源码写法的时长文本，也可以是秒数。各行的时刻不能早于上一行，空行会跳过。除 `at` 之外，一行最多包含下列内容中的一种；什么都不写时，只表示播放要持续到这一刻：
+
+| 该行包含 | 从这一刻起 |
+|---|---|
+| `event`，可带 `fields` 和 `asked` | 事件到来一次，字段如 `fields` 所写。带 `asked` 时，送给订阅参数等于该值的规则（例如 `on file.changed "notes"`）以及没有订阅参数的规则；不带 `asked` 时，只送给没有订阅参数的规则 |
+| `facts`，一个对象 | 其中每个事实取所写的值。键可以是源码中的完整写法，例如 `env("HOME")`；也可以只写事实的名称，对没有单独说明的所有参数生效。数据流的值写成由各元素组成的列表 |
+| `action`，可带 `takes`、`gives` 和 `fails` | 此后对该动作的调用耗时 `takes`，然后返回 `gives`，或以 `fails` 中的 `code` 和 `message` 失败。省略 `takes` 时不耗时，省略 `gives` 时返回 `none`。已经发出的调用不受影响 |
+
+- **未说明的内容。** 事实取其类型的空值，动作立即返回 `none`。`--assume` 从播放开始就给出某个事实的值或某个动作的返回值。除了命令行上的文件，不读取机器上的任何内容，也不读取已保存的状态：每个 `keep` 持久值都取声明中的初始值。因此同一组文件在任何机器上的输出都相同。
+- **时间。** `clock.now` 与时钟事件都遵循播放的时钟。它从 2026-01-01 00:00 开始，也可以在第一行用 `start` 指定，例如 `"2026-03-01T08:00:00+01:00"`。时区为 UTC。读取 `clock.now` 的 `wait until` 每 100 毫秒重新求值一次，与 `cotl serve` 相同。
+- **同一时刻的先后。** 到某一行的时刻为止应当发生的事，会先于这一行处理：调用结束、等待到期、时钟事件触发。
+- **结束。** 播放到最后一行为止。此时仍在进行的运行会连同它们等待的内容一起打印，它们的延迟步骤不会执行。每次运行的步数单位与调用次数上限和 `cotl try` 相同。
+- **行内的错误。** 开始播放之前，先按挂载点检查每一行。写了挂载点没有的事件、事实或动作，值的类型与能力包的声明不符，或者写了能力包不允许的字段，都会报错。监听该事件的每条规则都带有订阅参数，而这一行没有写 `asked` 时，同样报错。
+
+**输出**的每一行都以播放开始后经过的时间开头。事件没有触发某条规则时会说明原因：条件及其读取的值；`mode` 不允许再启动时，列出仍在进行的运行；或者事件正在 `queue` 中等待，以及 `queue` 已满。传入 `--json` 时，每行是一个对象，含有以秒计的 `at` 和类别 `kind`：
+
+| `kind` | 含义 | 字段 |
+|---|---|---|
+| `event` | 事件到来 | `event`、`asked`、`fields` |
+| `facts` | 事实的值改变 | `facts` |
+| `not_set_off` | 事件没有触发某条规则 | `file`、`line` 和原因 `why`：`condition`，附 `when`、`read` 和 `more`；`failed`，附条件的失败信息；`goes_on`、`parallel`、`waits` 和 `full`，附仍在进行的运行 `runs`；或 `overtaken` |
+| `begins` | 一次运行开始 | `file`、`line`、`run` |
+| `call` | 运行调用一个动作 | `run`、`do`、`with`、`file`、`line`、`deferred` |
+| `given_up` | 运行不再等待某次调用 | `run`、`do`、`file`、`line` |
+| `keeps` | `keep` 持久值改变 | `file`、`name`、`value` |
+| `answer` | 需要应答的事件得到应答 | `event`、`answer`；没有规则应答时，`answer` 为 `null` |
+| `ended` | 一次运行结束 | `file`、`line`、`run` 和结果 `ended`：`done`、`stopped`，或 `failed`，附失败信息和 `failed_at` |
+| `goes_on` | 播放结束时运行仍在进行 | `file`、`line`、`run`、`waits` |
+| `summary` | 最后一行 | `runs`、`calls`、`failed` |
+
+若某一行与 `EVENTS` 中的事件有关，`events_line` 是该事件在文件中的行号。
+
+退出码：播放到最后返回 `0`；其中有运行或条件失败时返回 `1`；文件、`EVENTS` 或命令行有误时返回 `2`。
 
 ## 命令行参数的解析
 

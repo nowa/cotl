@@ -178,6 +178,6 @@ description: "规则宿主怎样从程序读取事件、作出应答并保存状
 - `cotl describe place serve` 打印该挂载点及其挂载的全部内容，与对 `run` 挂载点的做法一致。
 - `cotl guide serve` 打印本宿主的内置指南页：它与 `language`、`run`、`moving` 并列，同为指南主题；不带主题参数运行 `cotl guide` 时，该页排在 `run` 页之后。该指南页中的每个 cotl 代码块在配合块内指明的事件源时均能通过本挂载点的 `cotl check` 校验，并由测试逐块检查；页面中展示的 `cotl try` 输出即为工具实际打印的内容，同样由测试守护。
 - 同时传入 `--lines NAME` 与自定义挂载点文件时，这三个命令按 `cotl serve --place FILE --lines NAME` 的方式在该挂载点上读取文件；同时传入 `--pack FILE` 与挂载点文件时，该挂载点属于哪个宿主，见[命令行工具](cli.md#同时给出能力包)。
-- 规则示例、规则副作用清单以及带 `--event JSON` 的 `cotl try` 均与[命令行工具](cli.md)一页所述一致：传入的 JSON 即作为记录 `event`。
+- 规则示例、规则副作用清单以及带 `--event JSON` 的 `cotl try` 均与[命令行工具](cli.md)一页所述一致：传入的 JSON 即作为记录 `event`。`cotl try --events` 用自己的时钟播放一组事件（见[按时间播放一组事件](cli.md#按时间播放一组事件)）。
 - 这三个命令始终按启用了 `--state`（即带 `keeps`）的挂载点读取文件——宿主是否拿到状态目录属于启动时的运行参数，而非文件本身的属性。
 - 规则示例与 `cotl try` 可以像接收事实（fact）那样按名称接收持久化变量的给定值；未显式给定的持久化变量取其 `keep` 声明中的初始值。`cotl try` 会打印该次运行设定的每个持久化变量的最终值，格式为 `keeps NAME = VALUE`（启用 `--json` 时输出 `kind` 为 `keeps`、带 `name` 与 `value` 的 JSON 行）。规则条件读取过的持久化变量会列在条件已读项中，格式为 `read NAME = VALUE`（与事实的展示格式一致）。

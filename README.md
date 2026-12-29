@@ -120,6 +120,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 | `cotl fmt FILE …` | Writes files in the one layout of the language: how far each line stands in, and the spaces within it. The lines stay the author's. With `--check` it writes nothing and names the files that are not in the layout. |
 | `cotl effects FILE …` | Lists each use that has an effect: what a file may start, write, remove and read, and what each use comes from. |
 | `cotl try FILE:LINE` | Works out the action or the rule on a line, and does nothing. |
+| `cotl try --events EVENTS FILE` | Plays events to rules by their times, on a clock of its own. |
 | `cotl describe` | Prints the version of the language and its functions; `cotl describe place run` prints a place and every name that it mounts. |
 | `cotl guide` | Prints the guide: the language on one page, a page for each host, and a page on moving a shell script, a justfile or a small Python script. |
 | `cotl lsp` | Speaks the Language Server Protocol with an editor: the findings of `cotl check` while a file is written, their fixes, what each name is, where a name of a file is given and used, another name for it in every file that names it, and the layout of `cotl fmt`. |

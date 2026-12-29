@@ -18,6 +18,7 @@
 
 mod args;
 mod lsp;
+mod play;
 mod since;
 mod texts;
 
@@ -146,7 +147,9 @@ them is another, and 2 where they could not be compared.",
     (
         "try",
         "cotl try [--json] [--place FILE] [--pack FILE]… [--lines NAME] [--event JSON]
-         [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION",
+         [--assume NAME=VALUE]… FILE:LINE | FILE:ACTION
+         cotl try --events EVENTS [--json] [--place FILE] [--pack FILE]… [--lines NAME]
+         [--assume NAME=VALUE]… FILE …",
         "try works out the rule or the action that stands on a line of a file, or the action
 of that name, and does nothing:
 it prints each call that would be made, and what the run would give. An
@@ -156,7 +159,16 @@ Of a rule it says first whether the rule would be set off, with the event of --e
 an object of JSON, and then the condition of the rule and each fact and kept value
 that the condition read. A rule on several events is worked out with the first of
 them, or with the one that --assume event_name='\"NAME\"' says. Its status is 0
-where the action would end as done, and where the rule would be set off.",
+where the action would end as done, and where the rule would be set off.
+With --events, a row of events is played to the rules of the files by a clock of its
+own, and nothing is done. Each line of EVENTS is an object of JSON with the time at which
+it counts, and an event, facts, what a call of an action takes and gives, or nothing:
+{\"at\": \"10s\", \"event\": \"motion\", \"fields\": {\"room\": \"hall\"}}
+{\"at\": 20, \"facts\": {\"env(\\\"HOME\\\")\": \"/home/ada\", \"file.exists\": true}}
+{\"at\": \"1m\", \"action\": \"proc.run\", \"takes\": \"15s\", \"gives\": null}
+What happens is printed with its time: the runs that begin and end, their calls, the
+kept values that they set, and why an event did not set off a rule. The play ends with
+the last line. Its status is 0, and 1 where a run or a condition failed.",
     ),
     (
         "describe",
@@ -1963,7 +1975,8 @@ enum Which {
 /// line, or the action of that name, out with what is assumed, and uses nothing.
 fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
-    let mut target = None;
+    let mut targets = Vec::new();
+    let mut events = None;
     let mut given = Record::default();
     // Whether the event came as JSON, which has no times.
     let mut as_json_given = false;
@@ -1990,18 +2003,28 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 given.set("event".into(), Value::Record(event_of(written)?));
                 as_json_given = true;
             }
+            Word::Option("--events", behind) => {
+                events = Some(words.once("--events", behind, "a file of events, one on a line")?);
+            }
             Word::Option(name, behind) => {
                 if !reading.takes(&mut words, name, behind)? {
                     return Err(words.no_option(name));
                 }
             }
             Word::Input => return Err(words.no_input()),
-            Word::Plain(word) if target.is_none() => target = Some(word),
-            Word::Plain(_) => {
-                return Err(words.wrong("one FILE:LINE or FILE:ACTION at a time"));
-            }
+            Word::Plain(word) => targets.push(word),
         }
     }
+    if let Some(events) = events {
+        if as_json_given {
+            return Err(words.wrong("--event is one event, and --events a file of them"));
+        }
+        return play::played(&reading, &words, events, &targets, &given);
+    }
+    if targets.len() > 1 {
+        return Err(words.wrong("one FILE:LINE or FILE:ACTION at a time"));
+    }
+    let target = targets.first().copied();
     // No name of an action begins with a digit, so a line and a name are apart.
     let which_of = |target: &str| {
         let (file, which) = target.rsplit_once(':')?;

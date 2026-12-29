@@ -94,15 +94,15 @@
       "heap": 4947718
     },
     "rules_1": {
-      "instructions": 14784.4,
+      "instructions": 14527.0,
       "heap": 39780
     },
     "rules_100": {
-      "instructions": 195770.1,
+      "instructions": 169137.6,
       "heap": 904696
     },
     "rules_1000": {
-      "instructions": 1803407.0,
+      "instructions": 1542468.4,
       "heap": 8367997
     },
     "rules_load": {

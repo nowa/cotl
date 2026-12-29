@@ -83,3 +83,7 @@ host   -> {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "aske
 source -> {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health"}}
 host   -> {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
 ```
+
+## 4. 在运行之前试一试规则
+
+`cotl try FILE:LINE --event JSON` 会说明一个事件是否触发该行的规则，以及规则将执行什么。`cotl try --events EVENTS FILE` 按时间播放一组事件，不需要接上事件源，也不需要等待，见[规则与时间](testing.md#规则与时间)。

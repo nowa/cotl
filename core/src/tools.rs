@@ -10,13 +10,16 @@
 //! a compatible version of this crate and not for the same one, so what these two take from
 //! here stays as it is while the version begins with `0.1`.
 
+use crate::host::Mounted;
 use crate::{
-    Effect, Entry, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, RuleHead, Run,
-    Shape, Source, SourcePlace, Tried, Value, Zone, loaded, rules, token, uses,
+    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, RuleHead,
+    Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules, token,
+    uses,
 };
 
 pub use crate::changes::compared;
 pub use crate::effects::LIST_WRITTEN;
+pub use crate::examples::Noting;
 pub use crate::failure::{NOT_ASKED, Work};
 pub use crate::finding::Fixed;
 pub use crate::functions::{FUNCTIONS, Function, Param, Takes, function_named, functions_near};
@@ -165,6 +168,12 @@ pub fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l
     loaded.event_on(line, given)
 }
 
+/// The value after the `when` of a rule on one line, as the file writes it, or `None` where
+/// the rule has none. `source` is the text that was loaded.
+pub fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String> {
+    examples::condition_text(loaded, rule, source)
+}
+
 /// The entries of one kind that the place mounts, or the one of a name, as
 /// [`Host::described_json`] writes them.
 pub fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String> {
@@ -181,6 +190,28 @@ pub fn more_than(host: &Host, other: &Host) -> Vec<String> {
 /// no action of the file reaches which a call with `parallel` uses.
 pub fn of_run(host: &Host, name: &str) -> bool {
     host.of_run(name)
+}
+
+/// The names of the entries of one kind that the place mounts. One that ends with `.*` stands
+/// for a family of facts.
+pub fn mounted(host: &Host, entry: Entry) -> Vec<&str> {
+    match entry {
+        Entry::Fact => host.facts().map(|fact| &*fact.name).collect(),
+        Entry::Action => host.actions().map(|action| &*action.name).collect(),
+        Entry::Event => host.events().map(|event| &*event.name).collect(),
+    }
+}
+
+/// What the pack says of the fields of an event, and of what a rule may ask it for, where a
+/// rule may.
+pub fn heard(event: &Event) -> (&Schema, Option<&Schema>) {
+    (&event.fields, event.asked_for.as_ref())
+}
+
+/// Whether the place mounts a fact of this name that is a stream: its type is that of each
+/// element.
+pub fn is_stream(host: &Host, name: &str) -> bool {
+    matches!(host.fact(name), Mounted::Here(fact) if fact.stream)
 }
 
 /// The failure of a use of an action that never gives, as `run.end`: one whose `gives` is

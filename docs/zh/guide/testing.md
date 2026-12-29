@@ -79,6 +79,24 @@ release.cotl:7: failed: there are changes that are not committed
 
 退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
 
+## 规则与时间
+
+两个事件接连到来，`held` 差一秒没有满足，或者下一个事件到来时上一次调用还没有结束：规则的问题大多出在时间和先后上。`cotl try --events` 用自己的时钟向文件中的规则播放一组事件，三分钟的等待不需要真的等：
+
+```sh
+cotl try --events hall.jsonl hall.cotl
+```
+
+`hall.jsonl` 的每一行写明何时生效，以及一个事件、某个事实的值，或者一次调用的耗时和返回值：
+
+```json
+{"at": "0s", "action": "proc.run", "takes": "15s"}
+{"at": "10s", "event": "motion", "fields": {"room": "hall"}}
+{"at": "5m"}
+```
+
+输出按时间列出每次运行的开始和结束、每次调用、每个改变的持久值，并说明事件为什么没有触发某条规则。完整说明见[按时间播放一组事件](../reference/cli.md#按时间播放一组事件)。
+
 ## 事后重现同一次运行
 
 有的失败只出现在另一台机器上，或者一个月才在夜里出现一次；等到第二天早上去查，磁盘空间可能已经恢复了。这类脚本可以在运行时录下它得到的应答：

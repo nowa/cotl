@@ -83,3 +83,7 @@ host   -> {"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "aske
 source -> {"kind": "event", "event": 7, "name": "http.get", "watches": [1], "fields": {"path": "/health"}}
 host   -> {"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}
 ```
+
+## 4. Trying rules before they run
+
+`cotl try FILE:LINE --event JSON` says whether an event sets off the rule on that line, and what the rule would do. `cotl try --events EVENTS FILE` plays a row of events by their times and needs no source and no waiting: see [Rules and time](testing.md#rules-and-time).

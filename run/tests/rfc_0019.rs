@@ -37,7 +37,9 @@ impl Files for NoFiles {
 
 #[test]
 fn the_place_of_the_specification_is_the_place_of_the_host() {
-    let written = blocks(RFC_0019, "json");
+    // The other block of JSON is of lines, each an event or a fact that `cotl try` plays.
+    let mut written = blocks(RFC_0019, "json");
+    written.retain(|(_, block)| block.starts_with("{\"place\""));
     let [(_, place)] = written.as_slice() else {
         panic!("the specification writes one place: {}", written.len());
     };

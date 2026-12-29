@@ -113,6 +113,13 @@ impl State {
         self.tickets.is_none() && self.values.is_empty() && self.runs.is_empty()
     }
 
+    /// The kept values of the file that were set, by their names. One that no run has set is
+    /// not among them: it is what its `keep` says.
+    #[must_use]
+    pub const fn values(&self) -> &Record {
+        &self.values
+    }
+
     /// The state written out, which the `states` of [`crate::Setup::new`] give again.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {

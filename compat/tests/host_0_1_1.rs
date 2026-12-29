@@ -9,11 +9,15 @@ use cotl_core::{
     Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, Time,
     UseError, Used, Value,
 };
-use cotl_rules::{Ended, NotStarted, Now, Output, Rules, Setup, Source, Start};
+use cotl_rules::{
+    Awaited, Ended, NotStarted, Now, Occurrence, Output, Rules, Setup, Source, Start, WhyNot,
+};
 
 const PACK: &str = r#"{"pack": "desk", "version": 1, "actions": [
   {"name": "desk.note", "main": "text", "effect": ["writes"], "params": {
-    "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}]}"#;
+    "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}],
+  "events": [{"name": "desk.bell", "fields": {"type": "object",
+    "properties": {"loud": {"type": "boolean"}}, "required": ["loud"]}}]}"#;
 const PLACE: &str = r#"{"place": "desk", "level": 2, "packs": ["desk"], "keeps": true, "units": 100000, "calls": 100}"#;
 const TEXT: &str = "# Waits for someone.
 action tell_when(who, after: duration) {
@@ -56,7 +60,8 @@ fn rules(text: &str, kept: Option<&[u8]>) -> Rules {
         Ahead(0),
         &mut files,
         &mut states,
-    );
+    )
+    .says_why_not(true);
     Rules::new(&[Source { name, text }], setup, now(0)).expect("a file without an error")
 }
 
@@ -170,4 +175,72 @@ fn what_is_not_started_is_told() {
     );
     rules.end(cotl_rules::End::All, now(0));
     assert_eq!(rules.start(start("Ada", 1), now(0)), Err(NotStarted::Ends));
+}
+
+/// A host that shows a person what their rules make of an event.
+#[test]
+fn a_host_is_told_why_nothing_began_and_what_a_run_waits_for() {
+    let text = "keep rung = 0
+on desk.bell when event.loud {
+  set rung += 1
+  wait 1m
+}
+on desk.bell mode queue 1 { wait 1h }
+on desk.bell mode parallel 1 { wait until rung > 5 up to 2h }
+";
+    let mut rules = rules(text, None);
+    let mut kept = None;
+    let mut said = Vec::new();
+    for (at, loud) in [(1, true), (2, true), (3, false)] {
+        let mut fields = Record::default();
+        fields.set("loud".into(), Value::bool(loud));
+        let event = Occurrence::new("desk.bell", fields).id(Value::Int(at));
+        assert_eq!(rules.event(event, now(at)), Ok(false));
+        while let Some(output) = rules.next_output(&mut Nothing) {
+            match output {
+                Output::Keep { state, .. } => kept = Some(state),
+                Output::NotSetOff {
+                    rule, event, why, ..
+                } => said.push(format!(
+                    "{} not by {}: {}",
+                    rules.rules()[rule].head.line,
+                    shown(&event),
+                    match why {
+                        WhyNot::Condition { read, more, .. } => format!("read {read:?} and {more}"),
+                        WhyNot::GoesOn => "one goes on".to_owned(),
+                        WhyNot::Parallel(most) => format!("{most} go on"),
+                        WhyNot::Waits => "waits".to_owned(),
+                        WhyNot::Full(most) => format!("{most} waits"),
+                        _ => "another reason".to_owned(),
+                    }
+                )),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(
+        said,
+        [
+            "2 not by 2: one goes on",
+            "6 not by 2: waits",
+            "7 not by 2: 1 go on",
+            "2 not by 3: read [] and 0",
+            "6 not by 3: 1 waits",
+            "7 not by 3: 1 go on"
+        ]
+    );
+    let state = kept.expect("a state");
+    let values: Vec<(&str, String)> = state
+        .values()
+        .iter()
+        .map(|(name, value)| (name.as_str(), shown(value)))
+        .collect();
+    assert_eq!(values, [("rung", "1".to_owned())]);
+    let waits = |run| match &rules.awaited(run)[..] {
+        [Awaited::Time(at)] => format!("time {}", at.0 / Duration::SECOND),
+        [Awaited::Until(at)] => format!("value {}", at.0 / Duration::SECOND),
+        other => format!("{other:?}"),
+    };
+    let all = [waits(1), waits(2), waits(3), waits(9)];
+    assert_eq!(all, ["time 61", "time 3601", "value 7201", "[]"]);
 }
