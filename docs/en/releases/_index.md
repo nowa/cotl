@@ -7,6 +7,43 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1
+
+30 December 2026.
+
+Scripts, rules and hosts that were written for 0.1.0 need no change.
+
+### New in the language
+
+- **An example may say what must fail, and what is kept** ([Examples](../reference/files.md#examples)): `example half(3) fails "odd"`, and `keeps {washing: true}` behind what a rule gives.
+- **`random.numbers` and `random.order`** draw numbers and an order from a seed ([Functions](../reference/functions.md)). The same seed gives the same everywhere, so a test that failed can be run again as it was.
+- **`env.names`** gives the names of the environment variables without their values.
+
+### New in the tool
+
+- **Rules can be tried over time.** `cotl try --events` plays a row of events by a clock of its own: ten hours of events take a moment, and each run and call has its time ([Events played by their times](../reference/cli.md#events-played-by-their-times)).
+- **What rules did can be written down and looked at.** `cotl serve --record` writes all that they went by, and `cotl try --events` plays it, also with rules that were changed since ([Recording](../reference/serve.md#recording)).
+- **`cotl check` has two new warnings.** `never_equal`: a comparison never holds, as `kind == "folder"` where the value is `"dir"`. `no_mode`: a rule that answers may wait, and leaves another event without its answer meanwhile. A file with a warning runs as before, and the status of the check stays 0.
+- **`cotl check --pack`** lists the fields of a pack that are not read, as one whose name is written wrongly.
+
+### New in the hosts
+
+- **`cotl-rules` starts an action of a file and stops one run,** says why an event did not set off a rule, and gives its state as a record ([The language in your own program](../design/embedding.md#rules)).
+- **`Facts::next_element`** hands over the elements of a stream that are at hand, and a pack may say `"waits": false` of an action that no run waits for.
+
+### Changed
+
+- **`cotl run` goes through the lines of a file or a program faster.**
+- **Every `wait until` and every `held` look again at one moment,** so rules that wait for the same thing see it together.
+
+### Mended
+
+- **A program that had just started is not sent `TERM` twice when it is stopped,** but for the rare case that the entry of [0.1.1-alpha.5](#011-alpha5) names. One that ends at once at the second signal left its work undone.
+- **On macOS stopping works in a sandbox that hides the list of processes.**
+- **A long stream leaves the other uses of a `concurrent` call their turns.**
+
+The entries below have each change.
+
 ## 0.1.1-alpha.18
 
 29 December 2026.
