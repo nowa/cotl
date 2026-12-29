@@ -7,6 +7,24 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.2-alpha.4
+
+2026 年 12 月 30 日。
+
+### 语言新增
+
+- **参数全部可以省略的事实，也可以只写名字**（见[值与数据类型](../reference/values.md)）：`script.lines` 就是 `script.lines()`。能力包因此可以给已有的事实增加可选参数，而不影响只写名字的文件。
+
+### 工具新增
+
+- **按行读取可以保留行尾。** 指定 `raw=true` 时，`file.lines`、`script.lines` 与 `proc.lines` 原样给出每一行，包括 `\n` 或 `\r\n`（见[标准能力包](../reference/standard-packs.md)）。逐行转存输出的脚本写出的内容与原文一致，不再丢掉 `\r`，也不会在最后一行多写一个换行。
+- **`script.lines(idle=1s)`** 在这段时间内没有新行时产出 `none`，与 `proc.lines` 一致。
+- **`proc.stop` 与 `proc.wait` 可以返回余下的输出。** 指定 `output="keep"` 时，返回程序已经写出而没有被 `for` 取走的全部文本，要么完整，要么失败。脚本被中断时，可以在 `defer` 中这样取得程序收到信号后写出的内容。
+
+### 变更
+
+- **`cotl effects` 的清单**只写名字来表示没有传入参数的事实。此前，如果能力包中的这类事实带有可选参数，清单会在名字后面写一对空括号。
+
 ## 0.1.2-alpha.2
 
 2026 年 12 月 30 日。

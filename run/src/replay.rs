@@ -86,16 +86,38 @@ fn fact_said(name: &str, args: &[Value]) -> String {
 }
 
 /// What a fact or a stream is known by: its name with its arguments. Arguments that no
-/// line of a recording holds are known by what no others are.
+/// line of a recording holds are known by what no others are. One that was left out at the
+/// end counts for nothing: a fact may take an argument now that it did not take when the
+/// recording was made.
 fn key(name: &str, args: &[Value]) -> String {
     let mut key = format!("{name} ");
-    for value in args {
+    let given = args.iter().rposition(|value| !matches!(value, Value::None));
+    for value in &args[..given.map_or(0, |last| last + 1)] {
         if !recording::put(value, &mut key, LINE) {
             return format!("{name} …");
         }
         key.push(' ');
     }
     key
+}
+
+/// What the source of a stream is known by, where a `for` may go on with the lines that
+/// another left: so it is for a program and for the standard input, however each `for`
+/// takes the lines. For a file it is the stream itself.
+fn source(name: &str, args: &[Value]) -> String {
+    let of = match name {
+        "script.lines" => 0,
+        "proc.lines" => args.len().min(1),
+        _ => args.len(),
+    };
+    key(name, &args[..of])
+}
+
+/// The program of which a call gives what no `for` took, where it is such a call.
+fn gives_the_rest<'a>(action: &str, args: &'a Record) -> Option<&'a Value> {
+    let is_one = matches!(action, "proc.wait" | "proc.stop")
+        && matches!(args.get_str("output"), Some(Value::Text(_)));
+    is_one.then(|| args.get_str("program")).flatten()
 }
 
 /// What a `wait until` is known by, and a `wait` of a time. No fact has such a name.
@@ -111,6 +133,12 @@ fn same(recorded: &Record, args: &Record) -> bool {
         && recorded
             .iter()
             .all(|(name, value)| args.get(name).is_some_and(|given| alike(value, given)))
+}
+
+/// The message of a replay that would give the script lines which it left, and which the
+/// run had taken.
+fn left_before(does: &str) -> String {
+    format!("the script {does}, and it left lines of it before that the run had taken")
 }
 
 /// Why a replay goes no further.
@@ -963,7 +991,7 @@ impl Replay<'_> {
                     }
                 }
                 Row::Stream { id, fact, args } => {
-                    self.opened.insert(id, key(&fact, &args));
+                    self.opened.insert(id, source(&fact, &args));
                 }
                 _ => {}
             }
@@ -1175,6 +1203,11 @@ impl Replay<'_> {
             } if then == action && same(given, args) => {
                 self.passes(number);
                 let said = self.of.call(action, args);
+                let program = gives_the_rest(action, args).cloned();
+                if program.is_some_and(|of| self.lost.contains(&source("proc.lines", &[of]))) {
+                    self.stops(left_before(&format!("calls {said}")), &row, Some(at));
+                    return Took::Later;
+                }
                 self.waits_for(id, *of, Kind::Call, deferred, said);
                 self.at_once(run, *of).map_or(Took::Later, Took::Now)
             }
@@ -1250,12 +1283,8 @@ impl Replay<'_> {
                     // Of a file each `for` has every line. The lines of a program and of
                     // the standard input are given once.
                     let once = matches!(fact.as_str(), "proc.lines" | "script.lines");
-                    if once && self.lost.contains(&wanted) {
-                        let message = format!(
-                            "the script {does}, and it left lines of it before that the \
-                             run had taken"
-                        );
-                        self.stops(message, &row, None);
+                    if once && self.lost.contains(&source(fact, args)) {
+                        self.stops(left_before(&does), &row, None);
                         return Took::Later;
                     }
                     self.streams.push((stream, *of));

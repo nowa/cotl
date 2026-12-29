@@ -16,7 +16,6 @@ First, what a host needs that judges or runs programs which others wrote:
 
 Then, what a script needs:
 
-- **A line or a time.** `script.lines` may end its wait after a time without a line, as `proc.lines` does.
 - **Questions to the person.** `ask.confirm` and `ask.text` for a script of `cotl run`.
 - **`cotl run --stay`.** A script stays and acts when a file changes or a time comes.
 - **The extensions for editors** can be installed from the stores of the editors.

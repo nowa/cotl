@@ -901,6 +901,103 @@ fn the_lines_of_a_program_are_given_once() {
     );
 }
 
+/// The same where the lines are taken in another way the second time, and where a step gives
+/// what no `for` took.
+#[test]
+fn lines_that_a_changed_script_left_are_missed_however_they_are_taken() {
+    let folder = Folder::new("once-more");
+    let begins = "  proc.start [\"printf\", \"1\\n2\\n3\\n\"] output=\"read\" as p\n";
+    let then = |first: &str, second: &str| {
+        format!("{begins}  for line in proc.lines(p) {{ {first} }}\n  {second}")
+    };
+    for (second, does) in [
+        (
+            "for line in proc.lines(p, idle=10s, raw=true) { out.print line ?? \"\" }",
+            "goes through proc.lines({pid: ",
+        ),
+        (
+            "proc.wait p output=\"keep\" as ended\n  out.print ended.output",
+            "calls proc.wait {pid: ",
+        ),
+        (
+            "proc.stop p output=\"keep\" as ended\n  out.print ended.output",
+            "calls proc.stop {pid: ",
+        ),
+    ] {
+        let whole = then("if line == \"2\" { break }", second);
+        assert!(folder.same(&whole).1.starts_with('3'), "{second}");
+        let ended = folder.changed(&whole, &then("break", second));
+        assert_eq!((ended.0, ended.1.as_str()), (2, ""), "{ended:?}");
+        for part in [
+            does,
+            "and it left lines of it before that the run had taken",
+        ] {
+            assert!(ended.2.contains(part), "{part}: {ended:?}");
+        }
+    }
+    // One that leaves nothing to miss goes on.
+    let step = "proc.wait p output=\"keep\" as ended\n  out.print ended.output";
+    let whole = then("out.print line", step);
+    let ended = folder.changed(&whole, &then("out.print f\"{line}!\"", step));
+    assert_eq!(
+        (ended.0, ended.1.as_str()),
+        (0, "1!\n2!\n3!\n\n"),
+        "{ended:?}"
+    );
+    // And one that waits alone misses nothing of what a `for` left.
+    for (step, says) in [
+        (
+            "proc.wait p as ended\n  out.print json.text(ended)",
+            "{\"exit_status\": 0}\n",
+        ),
+        ("proc.stop p as ended\n  out.print len(ended)", "1\n"),
+    ] {
+        let whole = then("if line == \"2\" { break }", step);
+        assert_eq!(folder.same(&whole).0, 0, "{step}");
+        let ended = folder.changed(&whole, &then("break", step));
+        assert_eq!((ended.0, ended.1.as_str()), (0, says), "{step}: {ended:?}");
+    }
+}
+
+/// A recording that was made when a stream took fewer arguments names fewer of them, and is
+/// replayed all the same.
+#[test]
+fn a_recording_from_before_an_argument_was_added_goes_again() {
+    let folder = Folder::new("fewer");
+    folder.file("text", "a\nb\n");
+    let steps = "  for line in file.lines(\"text\") { out.print line }\n  for line in script.lines { out.print line }\n  proc.start [\"echo\", \"c\"] output=\"read\" as p\n  for line in proc.lines(p) { out.print line }\n  proc.wait p";
+    folder.steps("a.cotl", steps);
+    let then = folder.records("a.cotl");
+    assert_eq!(then.1, "a\nb\nc\n");
+    let now = folder.read("rec");
+    let mut before = now.clone();
+    for (with, without) in [
+        (
+            "\"file.lines\", \"arguments\": [\"text\", null, null]",
+            "\"file.lines\", \"arguments\": [\"text\", null]",
+        ),
+        (
+            "\"script.lines\", \"arguments\": [null, null]",
+            "\"script.lines\", \"arguments\": []",
+        ),
+    ] {
+        assert_eq!(before.matches(with).count(), 1, "{with}: {before}");
+        before = before.replace(with, without);
+    }
+    let of_program = "}, null, null]";
+    assert_eq!(before.matches(of_program).count(), 1, "{before}");
+    folder.file("rec", &before.replace(of_program, "}, null]"));
+    assert_eq!(folder.replays("a.cotl"), then);
+    // And by a script that was changed since.
+    folder.steps("b.cotl", &format!("{steps}\n  out.print \"d\""));
+    let ended = folder.replays("b.cotl");
+    assert_eq!(
+        (ended.0, ended.1.as_str()),
+        (0, "a\nb\nc\nd\n"),
+        "{ended:?}"
+    );
+}
+
 #[test]
 fn a_run_whose_output_nobody_read_any_more_ends_so_again() {
     let folder = Folder::new("pipe");

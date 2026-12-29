@@ -515,6 +515,11 @@ impl Host {
                 }
                 one(&mut out, argument);
             }
+            // One that is given nothing is read by its name alone.
+            if first && !fact.needs_arguments() {
+                out.truncate(name.len());
+                return out;
+            }
             out.push(')');
             return out;
         }

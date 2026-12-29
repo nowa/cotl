@@ -15,7 +15,11 @@ const DESK: &str = r#"{
      "params": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
     {"name": "file.lines", "stream": true,
      "params": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
-    {"name": "input.lines", "stream": true}
+    {"name": "input.lines", "stream": true},
+    {"name": "branch", "type": {"type": "string"}, "of_run": true,
+     "params": {"type": "object", "properties": {"folder": {"type": "string"}, "short": {"type": "boolean"}}}},
+    {"name": "typed.lines", "stream": true, "of_run": true, "type": {"type": ["string", "null"]},
+     "params": {"type": "object", "properties": {"idle": {"type": "number"}, "raw": {"type": "boolean"}}}}
   ],
   "actions": [
     {"name": "notify", "main": "text",
@@ -761,11 +765,13 @@ fn a_longer_name_that_is_not_mounted_is_told_before_a_fact_that_takes_arguments(
              {"name": "env", "params": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
              {"name": "env.names", "type": {"type": "array"}},
              {"name": "row", "type": {"type": "object"}},
-             {"name": "row.size"}]}"#,
+             {"name": "row.size"},
+             {"name": "rows", "type": {"type": "object"}, "params": {"type": "object", "properties": {"of": {"type": "string"}}}},
+             {"name": "rows.size"}]}"#,
     )
     .unwrap();
     let place = crate::Place::from_json(
-        r#"{"place": "p", "level": 3, "packs": ["env"], "only": ["env", "row"]}"#,
+        r#"{"place": "p", "level": 3, "packs": ["env"], "only": ["env", "row", "rows"]}"#,
     )
     .unwrap();
     let host = Host::new(place, vec![pack]).unwrap();
@@ -777,8 +783,11 @@ fn a_longer_name_that_is_not_mounted_is_told_before_a_fact_that_takes_arguments(
         found("let a = env.names\n"),
         ["the place `p` does not mount `env.names`"]
     );
-    // A fact without arguments has fields, of which this is one.
+    // A fact without arguments has fields, of which this is one, and so has a fact that is
+    // read without those that it takes.
     assert!(found("let a = row.size\n").is_empty());
+    assert_eq!(found("let a = rows.size\n"), [""; 0]);
+    assert_eq!(found("let a = rows().size\n"), [""; 0]);
     assert_eq!(found("let a = env.other\n").len(), 1);
 }
 
@@ -2488,4 +2497,72 @@ fn a_stop_that_is_meant_for_the_run_is_not_told() {
             "{steps}: {told:?}"
         );
     }
+}
+
+/// A fact of which every argument may be left out is read by its name alone as well, and
+/// is then all that it is with brackets behind it.
+#[test]
+fn a_fact_that_needs_no_argument_is_read_by_its_name_alone() {
+    for value in [
+        "branch",
+        "branch()",
+        "branch(\"/a\")",
+        "branch(short=true)",
+        "upper(branch)",
+        "f\"{branch} {branch()}\"",
+    ] {
+        fine("run", &format!("action a() {{\n  notify {value}\n}}\n"));
+    }
+    fine(
+        "run",
+        "action a() {\n  for line in typed.lines { notify line ?? \"\" }\n  for line in typed.lines() { notify line ?? \"\" }\n  for line in typed.lines(raw=true) { notify line ?? \"\" }\n}\n",
+    );
+    // It is of the run, a stream, and of one type, whichever way it is written.
+    for written in ["branch", "branch()"] {
+        let beside = |written: &str| {
+            let of_run = "action a() {\n  b n each n in [1] parallel 2\n}\naction b(n) {\n  notify WRITTEN\n}\n";
+            one("run", &of_run.replace("WRITTEN", written))
+        };
+        assert_eq!(
+            beside(written).message,
+            beside("branch(short=true)").message
+        );
+        assert!(beside(written).message.contains("`branch`"), "{written}");
+        assert_eq!(
+            one(
+                "run",
+                &format!("action a() {{\n  let n = {written} + 1\n}}\n")
+            )
+            .code
+            .as_str(),
+            "bad_kind",
+            "{written}"
+        );
+    }
+    for written in ["typed.lines", "typed.lines()"] {
+        for (place, text) in [
+            ("run", format!("action a() {{\n  let all = {written}\n}}\n")),
+            (
+                "run",
+                format!("fn f() {{\n  for line in {written} {{ return line }}\n}}\n"),
+            ),
+            (
+                "rules",
+                format!("action a() {{\n  for line in {written} {{ }}\n}}\n"),
+            ),
+        ] {
+            let bracket = text.replace(written, "typed.lines(raw=true)");
+            let codes = |text: &str| -> Vec<String> {
+                let all = findings(place, text);
+                all.iter().map(|one| one.code.as_str().to_owned()).collect()
+            };
+            assert_eq!(codes(&text), codes(&bracket), "{text}");
+            assert!(!codes(&text).is_empty(), "{text}");
+        }
+    }
+    // One that needs an argument is asked with it, as it was.
+    assert_eq!(
+        one("run", "let a = env\n").message,
+        "the fact `env` is asked with its arguments: `env(name)`"
+    );
 }

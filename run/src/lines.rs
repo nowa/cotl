@@ -3,10 +3,11 @@
 //!
 //! A line ends with a line feed, and a carriage return before that is no part of it,
 //! as the function `lines` of the language has it. What stands after the last line
-//! feed is a line where it is not empty. Only what was read and not yet given is
-//! held, so a source of any length is gone through in the room of its longest line.
+//! feed is a line where it is not empty. Who takes a line may have it with its end, as
+//! it came. Only what was read and not yet given is held, so a source of any length is
+//! gone through in the room of its longest line.
 
-use cotl_core::{Failure, FailureCode, Reply, Value};
+use cotl_core::{Failure, FailureCode, Fallible, Reply, Value};
 use cotl_std::replaced;
 
 use crate::sys::line_feed;
@@ -212,10 +213,11 @@ impl Lines {
 
     /// The next line; that there is none any more; or a failure, for a line that is
     /// no text or is longer than a text may be. Nothing where more must be read
-    /// before any of these is known. `what` names the source in a message.
-    pub(crate) fn next(&mut self, what: &str) -> Option<Reply> {
+    /// before any of these is known. `what` names the source in a message, and with
+    /// `ends` the line has its line end, which counts for the limit then.
+    pub(crate) fn next(&mut self, what: &str, ends: bool) -> Option<Reply> {
         if self.given < self.ready.len() || self.looks_ahead() {
-            return Some(self.ready_line(what));
+            return Some(self.ready_line(what, ends));
         }
         loop {
             let Some(found) = line_feed(&self.bytes[self.looked..]) else {
@@ -251,17 +253,21 @@ impl Lines {
             if passing {
                 continue;
             }
-            if (end - from) as u64 > self.limit {
+            let whole = end + usize::from(ends);
+            if (whole - from) as u64 > self.limit {
                 self.keep_head(from, end);
                 return Some(Reply::Failed(self.too_long(what)));
             }
-            let is_return = self.bytes[from..end].last() == Some(&b'\r');
-            return Some(self.as_text(from, end - usize::from(is_return), what));
+            let is_return = !ends && self.bytes[from..end].last() == Some(&b'\r');
+            return Some(self.as_text(from, whole - usize::from(is_return), what));
         }
     }
 
     /// The next of the lines that were found to be a text.
-    fn ready_line(&mut self, what: &str) -> Reply {
+    fn ready_line(&mut self, what: &str, ends: bool) -> Reply {
+        if ends {
+            return self.ready_whole(what);
+        }
         let rest = &self.ready[self.given..];
         let end = line_feed(rest.as_bytes()).unwrap_or(rest.len());
         let line = &rest[..end];
@@ -271,6 +277,40 @@ impl Lines {
             return Reply::Failed(self.too_long(what));
         }
         Reply::Gave(Value::text(line.strip_suffix('\r').unwrap_or(line)))
+    }
+
+    /// The same with its line end.
+    fn ready_whole(&mut self, what: &str) -> Reply {
+        let rest = &self.ready[self.given..];
+        let line = rest.split_inclusive('\n').next().unwrap_or(rest);
+        self.given += line.len();
+        if line.len() as u64 > self.limit {
+            let end = line.strip_suffix('\n').unwrap_or(line);
+            self.head = end.as_bytes()[..end.len().min(HEAD)].to_vec();
+            return Reply::Failed(self.too_long(what));
+        }
+        Reply::Gave(Value::text(line))
+    }
+
+    /// All that was read and not given, as one text with its line ends. It fails where a
+    /// part of it was let go, where it is longer than a text may be, and where it is no
+    /// text. After it nothing is held, and no line is given any more.
+    pub(crate) fn whole(&mut self, what: &str) -> Fallible<String> {
+        let let_go = self.lost || self.passing;
+        let rest = self.rest();
+        self.drop_all();
+        if let_go || rest.len() as u64 > self.limit {
+            return Err(self.were_let_go(what));
+        }
+        if self.replaces {
+            return replaced(&rest, self.limit).ok_or_else(|| self.were_let_go(what));
+        }
+        String::from_utf8(rest).map_err(|_| {
+            let message = format!("{what} is not UTF-8");
+            let mut failure = Failure::new(FailureCode::Other("not_text".into()), message);
+            failure.is_final = true;
+            failure
+        })
     }
 
     /// How the line begins that was last given as a failure, as far as it is a text:
@@ -334,7 +374,11 @@ mod tests {
     /// What the lines give, each as a word: the line, `<end>`, a failure's code, or
     /// `<more>` where more must be read.
     fn told(lines: &mut Lines) -> String {
-        match lines.next("the test") {
+        shown(lines.next("the test", false))
+    }
+
+    fn shown(next: Option<Reply>) -> String {
+        match next {
             Some(Reply::Gave(Value::Text(line))) => line.as_str().to_owned(),
             Some(Reply::Ended) => "<end>".to_owned(),
             Some(Reply::Failed(failure)) => format!("<{}>", failure.code.as_str()),
@@ -458,6 +502,112 @@ mod tests {
                     assert_eq!(given, told, "the line {at}, in pieces of {most}");
                 }
             }
+        }
+    }
+
+    /// With their ends the lines are the text, however its bytes come, and a `for` that
+    /// takes them so goes on where one without them left.
+    #[test]
+    fn the_lines_with_their_ends_are_the_text() {
+        let text = "a\nb\r\n\nc\r\rd\n\r\n中\r";
+        let apart = ["a\n", "b\r\n", "\n", "c\r\rd\n", "\r\n", "中\r"];
+        for size in 1..=text.len() {
+            for without in 0..=2 {
+                let mut lines = Lines::new(100, false);
+                let mut given = Vec::new();
+                let mut take = |lines: &mut Lines| {
+                    loop {
+                        let ends = given.len() >= without;
+                        match shown(lines.next("the test", ends)).as_str() {
+                            "<more>" | "<end>" => return,
+                            line => given.push(line.to_owned()),
+                        }
+                    }
+                };
+                for piece in text.as_bytes().chunks(size) {
+                    lines.feed(piece);
+                    take(&mut lines);
+                }
+                lines.end();
+                take(&mut lines);
+                let mut wanted = apart.map(str::to_owned);
+                for line in &mut wanted[..without] {
+                    *line = line.trim_end_matches(['\r', '\n']).to_owned();
+                }
+                assert_eq!(given, wanted, "in pieces of {size}, {without} without");
+            }
+        }
+        // The limit is of the line with its end, and the next line is whole.
+        for (ends, wanted) in [
+            (false, ["1234", "123", "<limit>", "ok", "<end>"]),
+            (true, ["<limit>", "<limit>", "<limit>", "ok\n", "<end>"]),
+        ] {
+            let mut lines = Lines::new(4, false);
+            lines.feed(b"1234\n123\r\n1234\r\nok\n");
+            lines.end();
+            let given = wanted.map(|_| shown(lines.next("the test", ends)));
+            assert_eq!(given, wanted, "{ends}");
+        }
+        // And so of a line that is looked at alone, since it is no text.
+        for (ends, wanted) in [(false, "<bad_input>"), (true, "<limit>")] {
+            let mut lines = Lines::new(4, false);
+            lines.feed(b"123\xff\n");
+            assert_eq!(shown(lines.next("the test", ends)), wanted, "{ends}");
+        }
+        // U+FFFD stands for each byte that is no text, and the end is as it came.
+        let mut lines = Lines::new(100, true);
+        lines.feed(b"a\xff\r\n\xe4\xb8\n\xff");
+        lines.end();
+        for wanted in ["a\u{fffd}\r\n", "\u{fffd}\n", "\u{fffd}", "<end>"] {
+            assert_eq!(shown(lines.next("the test", true)), wanted);
+        }
+    }
+
+    /// What `whole` gives: the text, or the code of the failure.
+    fn whole(lines: &mut Lines) -> String {
+        match lines.whole("the test") {
+            Ok(text) => text,
+            Err(failure) => format!("<{}>", failure.code.as_str()),
+        }
+    }
+
+    #[test]
+    fn what_was_not_given_is_one_text_or_a_failure_and_never_a_part() {
+        let mut lines = Lines::new(8, false);
+        lines.feed(b"a\nb\r\nc");
+        assert_eq!(told(&mut lines), "a");
+        // A line of which a part came is in it, and after it there is none.
+        assert_eq!(whole(&mut lines), "b\r\nc");
+        assert_eq!(told(&mut lines), "<end>");
+        assert_eq!(whole(&mut lines), "");
+        // As much as a text may hold, and more.
+        for (bytes, wanted) in [
+            (&b"12345678"[..], "12345678"),
+            (b"123456789", "<limit>"),
+            (b"1\n2\n3\n4\n5", "<limit>"),
+            (b"ab\xff", "<not_text>"),
+        ] {
+            let mut lines = Lines::new(8, false);
+            lines.feed(bytes);
+            assert_eq!(whole(&mut lines), wanted, "{bytes:?}");
+        }
+        // Lines were let go while nobody took them: what is kept is a part.
+        let mut lines = Lines::new(8, false);
+        lines.feed(b"1\n2\n3\n4\n5\n");
+        assert!(!lines.keep());
+        assert_eq!(told(&mut lines), "1");
+        assert_eq!(whole(&mut lines), "<limit>");
+        // And so of a line that was too long and is not at its end.
+        let mut lines = Lines::new(4, false);
+        lines.feed(b"123456");
+        assert_eq!(told(&mut lines), "<limit>");
+        lines.feed(b"78");
+        assert_eq!(whole(&mut lines), "<limit>");
+        // What is put in for bytes that are no text is counted.
+        for (bytes, wanted) in [(&b"a\xffbc"[..], "a\u{fffd}bc"), (b"a\xffbcde", "<limit>")] {
+            let mut lines = Lines::new(6, true);
+            lines.feed(bytes);
+            assert_eq!(whole(&mut lines), wanted);
         }
     }
 

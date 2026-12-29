@@ -439,7 +439,9 @@ impl<'a> Finder<'a> {
                     self.binds(|| format!("the fact `{fact_name}`"));
                 }
                 self.touches(&fact_name, false, name.span());
-                if let Some(params) = &fact.params {
+                if let Some(params) = &fact.params
+                    && fact.needs_arguments()
+                {
                     let slots = Slot::of_schema(params);
                     let written = signature(&fact_name, &slots);
                     let message =

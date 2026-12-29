@@ -373,7 +373,7 @@ impl Taken {
 }
 
 /// A text without the line ends at its end, unless it is taken raw.
-fn cut(mut text: String, raw: bool) -> String {
+pub(crate) fn cut(mut text: String, raw: bool) -> String {
     if !raw {
         let kept = text.trim_end_matches(['\n', '\r']).len();
         text.truncate(kept);

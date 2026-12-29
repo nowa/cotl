@@ -36,19 +36,19 @@ script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # true when stdout is a tty
 script.input      -> text          # full stdin text read to EOF
-script.lines      -> stream<text>  # streaming lines from stdin (in `for line in script.lines`)
+script.lines(idle?, raw?) -> stream<text | none>  # streaming lines from stdin (in `for line in script.lines`)
 env(name)         -> text | none
 clock.now         -> time
 file.exists(path) -> bool
 file.is_dir(path) -> bool
 file.read(path)   -> text
-file.lines(path)  -> stream<text>
+file.lines(path, raw?) -> stream<text>  # `raw=true` keeps the line ends
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.sha256(path) -> text          # 64 lowercase hex digits
 proc.which(name)  -> text | none
-proc.lines(program, idle?) -> stream<text | none>  # streaming stdout lines from `proc.start … output="read"`
+proc.lines(program, idle?, raw?) -> stream<text | none>  # streaming stdout lines from `proc.start … output="read"`
 ```
 
 ## Mounted actions
@@ -61,8 +61,8 @@ proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe
 proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
                    [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
 proc.write program [text=] [close=] [within=]
-proc.wait program [ok=] [within=]
-proc.stop program [within=] [signal=]
+proc.wait program [ok=] [within=] [output=] [raw=]
+proc.stop program [within=] [signal=] [output=] [raw=]
 proc.stop_pid pid [within=] [signal=]
 file.write path text= [append=] [mode=]
 file.copy from to=

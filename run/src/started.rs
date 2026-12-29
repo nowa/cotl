@@ -367,6 +367,58 @@ impl Started {
         }
     }
 
+    /// What a `proc.wait` or a `proc.stop` with `output="keep"` gives: what it gives
+    /// without that, and as `output` what the program wrote and no `for` took. Where that
+    /// cannot be given whole, the step fails, and the failure's `result` says how the
+    /// program ended. A step that failed already has the text in its `result` too, where
+    /// there is one.
+    pub(crate) fn with_the_rest(&mut self, reply: Reply, raw: bool) -> Reply {
+        // What the program wrote lies in the pipe now. Something that it started may hold
+        // that open for long, so what is not there yet is not waited for.
+        while self.has_more_to_keep() {
+            self.read_ahead();
+        }
+        let what = format!("what {} wrote", self.name());
+        let Some(written) = &mut self.written else {
+            return reply;
+        };
+        let rest = written
+            .lines
+            .whole(&what)
+            .map(|text| programs::cut(text, raw));
+        written.dropped = true;
+        let with = |ended: Value, text: String| {
+            let mut result = match ended {
+                Value::Record(ended) => ended,
+                _ => Record::default(),
+            };
+            result.set("output".into(), Value::text(text));
+            Value::Record(result)
+        };
+        match (reply, rest) {
+            (Reply::Gave(ended), Ok(text)) => Reply::Gave(with(ended, text)),
+            (Reply::Gave(ended), Err(mut failure)) => {
+                failure.result = ended;
+                Reply::Failed(failure)
+            }
+            (Reply::Failed(mut failure), Ok(text)) => {
+                failure.result = with(std::mem::replace(&mut failure.result, Value::None), text);
+                Reply::Failed(failure)
+            }
+            (reply, _) => reply,
+        }
+    }
+
+    /// Whether there is something in the pipe that would be kept.
+    fn has_more_to_keep(&self) -> bool {
+        let is_kept = self
+            .written
+            .as_ref()
+            .is_some_and(|written| !written.dropped);
+        let there = |from| sys::wait(&[from], Some(0))[0];
+        is_kept && self.reads().is_some_and(there)
+    }
+
     /// Lets go of what the program wrote and was not taken, and of whatever it
     /// writes from here on.
     pub(crate) fn drop_written(&mut self) {
@@ -438,8 +490,13 @@ impl Started {
     /// The next line of what the program wrote; that there is none any more; or
     /// nothing, where more must be read first.
     pub(crate) fn line(&mut self) -> Option<Reply> {
+        self.line_of(false)
+    }
+
+    /// The same, and with `ends` the line has its line end.
+    pub(crate) fn line_of(&mut self, ends: bool) -> Option<Reply> {
         match &mut self.written {
-            Some(written) => written.lines.next("what the program wrote"),
+            Some(written) => written.lines.next("what the program wrote", ends),
             None => Some(Reply::Ended),
         }
     }
