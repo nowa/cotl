@@ -184,6 +184,42 @@ let db_pack_json = json.text({
   ]
 })
 
+# The pack of the source that the guides on rules answer, as `docs/en/guide/rules.md` has it.
+let hooks_pack_json = json.text({
+  pack: "hooks",
+  version: 1,
+  actions: [
+    {
+      name: "http.send",
+      description: "Streams a status line.",
+      main: "text",
+      effect: ["sends"],
+      params: {type: "object", properties: {text: {type: "string"}}, required: ["text"]}
+    }
+  ],
+  events: [
+    {
+      name: "http.get",
+      description: "HTTP GET request.",
+      asked_for: {type: "string"},
+      fields: {type: "object"},
+      within: 10,
+      answers: [
+        {
+          name: "respond",
+          main: "status",
+          params: {
+            type: "object",
+            properties: {status: {type: "integer"}, text: {type: "string"}},
+            required: ["status"]
+          }
+        }
+      ],
+      combine: "first"
+    }
+  ]
+})
+
 let place_key_json = json.text({
   place: "key",
   level: 1,
@@ -359,6 +395,7 @@ action _check_all_snippets(root, cotl_bin, snippets: list) {
   file.write path.join([tmp, "lib", "ver.cotl"]) text="fn clean(tag) = if tag starts \"v\" then slice(tag, 1, len(tag)) else tag\nexample clean(\"v1.4.0\") gives \"1.4.0\"\n"
   file.write path.join(tmp, "cotty.pack.json") text=cotty_pack_json
   file.write path.join(tmp, "db.json") text=db_pack_json
+  file.write path.join(tmp, "hooks.json") text=hooks_pack_json
   file.write path.join(tmp, "key.place.json") text=place_key_json
   file.write path.join(tmp, "cotty.place.json") text=place_cotty_json
 

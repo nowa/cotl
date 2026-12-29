@@ -87,3 +87,7 @@ host   -> {"kind": "answer", "event": 7, "answer": "respond", "with": {"status":
 ## 4. Trying rules before they run
 
 `cotl try FILE:LINE --event JSON` says whether an event sets off the rule on that line, and what the rule would do. `cotl try --events EVENTS FILE` plays a row of events by their times and needs no source and no waiting: see [Rules and time](testing.md#rules-and-time).
+
+## 5. Several requests at once, and several cores
+
+A rule that waits and answers needs a `mode`, and a service whose rules fill one core is split into several hosts. [Concurrency and several cores](concurrency.md) has both, with what to look out for.
