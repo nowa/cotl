@@ -95,6 +95,24 @@ pub(crate) fn heads(form: &Form) -> Vec<RuleHead> {
         .collect()
 }
 
+/// The head of an action as that of a rule which no event sets off.
+pub(crate) fn head_of_action(form: &Form, name: &str) -> Option<RuleHead> {
+    let gives = |of: &&crate::form::Action| *of.name == *name && !of.head.name.starts_with('_');
+    let action = form.actions.iter().find(gives)?;
+    let line = form
+        .line_starts
+        .partition_point(|&begins| begins <= action.span.start);
+    Some(RuleHead {
+        line: line.max(1) as u32,
+        said: format!("action {name}"),
+        events: Vec::new(),
+        mode: Mode::Parallel(u32::MAX),
+        conditional: false,
+        held: false,
+        every: false,
+    })
+}
+
 /// The arguments of an action of a rule: the event, and its name where the host says it.
 pub(crate) fn given(by: Option<&str>, event: Record) -> Record {
     let mut args = Record::default();

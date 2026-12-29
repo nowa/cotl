@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.3
+
+29 December 2026.
+
+### New in the hosts
+
+- **`cotl-rules` starts an action of a file, and stops one run** ([The language in your own program](../design/embedding.md#rules)). `Rules::start` begins a run of an action, with its arguments and a name that the host gives the run. The run waits, is kept and goes on after a start as that of a rule does. `Output::Ended` has what it gave, and `Output::Began` has the name of the run, by which the host knows it again after a start. `Rules::stop` ends one run with its deferred steps, also that of a rule. Until now only an event could begin a run, and only all runs could be ended, together.
+
 ## 0.1.1-alpha.1
 
 29 December 2026.

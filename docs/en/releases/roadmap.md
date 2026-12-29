@@ -13,7 +13,6 @@ First, what a host needs that judges or runs programs which others wrote:
 
 - **`cotl effects` says which values an argument may have,** as `["git", "status" | "diff"]` where it says `["git", …]` today. A rule can then judge what a program may do, and not only a person. Whether rules and readers judge better with it is measured first.
 - **The list of `cotl effects` is easier to read.** What only counts elements is told apart from what copies them, a path that is joined of written parts shows them, and the answer that a rule gives has a line of its own.
-- **`cotl-rules` runs an action by its name,** and not only the rules of a file, with the same waits and the same state that outlasts the host.
 - **Recording and replaying for `cotl serve`,** with a way to play a row of events to a file of rules.
 
 Then, what a script needs:

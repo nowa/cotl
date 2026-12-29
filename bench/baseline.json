@@ -2,11 +2,11 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 650853,
+      "instructions": 650820,
       "heap": 60167
     },
     "start_ten": {
-      "instructions": 1069698,
+      "instructions": 1069665,
       "heap": 84802
     },
     "cond": {
@@ -38,7 +38,7 @@
       "heap": 1441000
     },
     "records": {
-      "instructions": 3395.7,
+      "instructions": 3395.6,
       "heap": 1590553
     },
     "order": {
@@ -94,11 +94,11 @@
       "heap": 4947718
     },
     "rules_1": {
-      "instructions": 15633.3,
-      "heap": 41756
+      "instructions": 14784.4,
+      "heap": 39780
     },
     "rules_100": {
-      "instructions": 196087.5,
+      "instructions": 195770.1,
       "heap": 904696
     },
     "rules_1000": {

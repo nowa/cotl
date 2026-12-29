@@ -29,6 +29,13 @@ cotl_rules::NotRead: enum, may grow
 cotl_rules::NotRead: impl fmt::Display for NotRead
 cotl_rules::NotRead: impl std::error::Error for NotRead
 cotl_rules::NotRead: is Debug, Send, Sync
+cotl_rules::NotStarted: Ends
+cotl_rules::NotStarted: NoAction { file: String, action: String }
+cotl_rules::NotStarted: NoFile(String)
+cotl_rules::NotStarted: enum, may grow
+cotl_rules::NotStarted: impl fmt::Display for NotStarted
+cotl_rules::NotStarted: impl std::error::Error for NotStarted
+cotl_rules::NotStarted: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_rules::Now: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
 cotl_rules::Now: passed: Duration
 cotl_rules::Now: struct
@@ -41,18 +48,19 @@ cotl_rules::Occurrence: is Clone, Debug
 cotl_rules::Occurrence: struct
 cotl_rules::Output: Answer { event: Value, answer: Option<Record> }
 cotl_rules::Output: Awaits { number: u64, run: u64, action: String, args: Record, at: Origin, ticket: String }
-cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool }
+cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool, id: Value }
 cotl_rules::Output: Call { number: u64, run: u64, action: String, args: Record, at: Origin, deferred: bool, ticket: Option<String> }
 cotl_rules::Output: Close { stream: u64 }
 cotl_rules::Output: ConditionFailed { rule: usize, event: Value, failure: Box<Failure> }
-cotl_rules::Output: Ended { run: u64, rule: usize, how: Ended }
+cotl_rules::Output: Ended { run: u64, rule: usize, how: Ended, gave: Value }
 cotl_rules::Output: GiveUp { number: u64 }
 cotl_rules::Output: Keep { file: Arc<str>, state: State }
-cotl_rules::Output: LetGo { file: Arc<str>, line: Option<i64>, why: String }
+cotl_rules::Output: LetGo { file: Arc<str>, line: Option<i64>, why: String, id: Value }
 cotl_rules::Output: Next { number: u64, stream: u64 }
 cotl_rules::Output: Open { stream: u64, run: u64, fact: String, args: Vec<Value> }
 cotl_rules::Output: enum, may grow
 cotl_rules::Output: is Debug
+cotl_rules::Rule: action: Option<Arc<str>>
 cotl_rules::Rule: file: Arc<str>
 cotl_rules::Rule: head: RuleHead
 cotl_rules::Rule: is Clone, Debug
@@ -73,6 +81,8 @@ cotl_rules::Rules: fn next_element(&mut self, number: u64, element: Fallible<Opt
 cotl_rules::Rules: fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output>
 cotl_rules::Rules: fn not_kept(&mut self, file: &str)
 cotl_rules::Rules: fn rules(&self) -> &[Rule]
+cotl_rules::Rules: fn start(&mut self, start: Start, now: Now) -> Result<u64, NotStarted>
+cotl_rules::Rules: fn stop(&mut self, run: u64, now: Now)
 cotl_rules::Rules: fn time_passed(&mut self, now: Now)
 cotl_rules::Rules: fn wake_at(&self) -> Option<Duration>
 cotl_rules::Rules: impl fmt::Debug for Rules
@@ -87,6 +97,10 @@ cotl_rules::Source: is Clone, Copy, Debug, Send, Sync
 cotl_rules::Source: name: &'a str
 cotl_rules::Source: struct
 cotl_rules::Source: text: &'a str
+cotl_rules::Start: fn id(mut self, id: Value) -> Self
+cotl_rules::Start: fn new(file: impl Into<String>, action: impl Into<String>, args: Record) -> Self
+cotl_rules::Start: is Clone, Debug
+cotl_rules::Start: struct
 cotl_rules::State: fn bytes(&self) -> Vec<u8>
 cotl_rules::State: fn is_empty(&self) -> bool
 cotl_rules::State: is Clone, Debug
