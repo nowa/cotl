@@ -149,6 +149,7 @@ action serve(port: int = 8000) {
 | `try: … except: …` and `finally:` | `else { … }` (with `failed`) and `defer { … }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
 | `d.get(k, 0)`, `d.items()` | `d[k] ?? 0`, `entries(d)` |
+| `del d[k]` | `set d = without(d, k)` |
 | `for line in open(p):` | `for line in file.lines(p) { … }` |
 | `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(p))`, `csv.rows(file.read(p))`; every field is a text. Between tabs: `csv.parse(file.read(p), sep="\t")` |
 | `csv.DictWriter(f, names)` with its rows | `file.write p text=csv.text(xs, columns=["a", "b"])` |

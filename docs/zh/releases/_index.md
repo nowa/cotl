@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.2-alpha.7
+
+2026 年 12 月 30 日。
+
+### 语言新增
+
+- **`without(r, names)`** 去掉记录中指定名称的字段（见[内置函数](../reference/functions.md)）：`set sessions = without(sessions, id)`。`names` 是一个名称或名称的列表，记录里没有的名称不算错误。写成 `r.delete(k)`、`remove(r, k)` 或 `d.pop(k)` 时，`cotl check` 会提示改用它。
+
 ## 0.1.2-alpha.6
 
 2026 年 12 月 30 日。

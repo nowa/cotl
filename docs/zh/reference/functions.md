@@ -24,7 +24,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `sort(list, by?, down?)`、`reverse(list)`、`unique(list, by?)`、`flat(list)` | 列表变换：`sort` 按元素自身、`by` 指定的字段路径（如 `"user.id"`）或 `by=x => VALUE` 计算的键值排序（`down=true` 为降序），键值相等的元素保持原有先后顺序，降序时也一样；`reverse` 反转列表；`unique` 去重并保留首次出现顺序（指定 `by` 时按对应字段或映射值去重）；`flat` 将嵌套子列表展开一层。 |
 | `range(to)`、`range(from, to, step?)` | 生成半开区间 `[0, to)` 或 `[from, to)` 内的整数序列（不含终点 `to`）。没有给出 `to` 时，给出的那个数就是终点，序列从 0 开始，指定步长时也一样：`range(6, step=2)` 得 `[0, 2, 4]`。 |
 | `random.numbers(count, bound, seed)`、`random.order(list, seed)` | 由种子决定的随机抽取：`count` 个 `int`，每个都不小于 0 且小于 `bound`；以及同一批元素换一个次序后的列表。种子是 `int`，必须写明。实参相同，结果就相同，与宿主、系统和版本无关。规则见下文。 |
-| `keys(r)`、`values(r)`、`entries(r)`、`merge(r, with)` | 记录操作：按字段声明顺序返回键名列表、字段值列表或 `{key, value}` 列表；`merge` 合并两个记录，同名字段以 `with` 中的为准，例如 `merge(defaults, with=given)`。 |
+| `keys(r)`、`values(r)`、`entries(r)`、`merge(r, with)`、`without(r, names)` | 记录操作：按字段声明顺序返回键名列表、字段值列表或 `{key, value}` 列表；`merge` 合并两个记录，同名字段以 `with` 中的为准，例如 `merge(defaults, with=given)`。`without(r, names)` 去掉指定名称的字段，其余字段的顺序不变。`names` 是一个名称或名称的列表；记录里没有的名称不算错误。 |
 | `group(list, by)` | 按 `by`（字段名或 `x => VALUE`）对列表分组，按各键首次出现的顺序返回 `{key, items}` 列表。 |
 | `path.name(p)`、`path.stem(p)`、`path.ext(p)`、`path.parent(p)` | 路径解析：提取末级文件名、去除扩展名的主文件名、不含点号的扩展名，以及父目录路径（单段相对路径返回 `"."`，根目录 `"/"` 返回 `"/"`）。 |
 | `path.join(p, after?)`、`path.normal(p)` | `path.join` 用 `/` 拼接路径（支持拼接两段 `p` 与 `after`，或拼接路径列表 `p` 并在给出 `after` 时追加于末尾；途中若遇到以 `/` 开头的绝对路径则覆盖此前累积的部分）；`path.normal` 仅基于字面文本消去 `.` 与 `..` 完成路径规范化。 |

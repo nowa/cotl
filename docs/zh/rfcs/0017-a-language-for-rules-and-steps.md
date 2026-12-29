@@ -485,7 +485,7 @@ pattern   = "re" text
 | `sort(list, by?, down?)`、`reverse(list)`、`unique(list, by?)`、`flat(list)` | 列表变换：`sort` 按元素自身、`by` 指定的字段路径（如 `"user.id"`）或 `by=x => VALUE` 计算的键值排序（`down=true` 为降序），键值相等的元素保持原有先后顺序，降序时也一样；`reverse` 反转列表；`unique` 去重并保留首次出现顺序（指定 `by` 时按对应字段或映射值去重）；`flat` 将嵌套子列表展开一层。 |
 | `range(to)`、`range(from, to, step?)` | 生成半开区间 `[0, to)` 或 `[from, to)` 内的整数序列（不含终点 `to`）。没有给出 `to` 时，给出的那个数就是终点，序列从 0 开始，指定步长时也一样：`range(6, step=2)` 得 `[0, 2, 4]`。 |
 | `random.numbers(count, bound, seed)`、`random.order(list, seed)` | 由种子决定的随机抽取：`count` 个 `int`，每个都不小于 0 且小于 `bound`；以及同一批元素换一个次序后的列表。种子是 `int`，必须写明。实参相同，结果就相同，与宿主、系统和版本无关。规则见下文。 |
-| `keys(r)`、`values(r)`、`entries(r)`、`merge(r, with)` | 记录操作：按字段声明顺序返回键名列表、字段值列表或 `{key, value}` 列表；`merge` 合并两个记录，同名字段以 `with` 中的为准，例如 `merge(defaults, with=given)`。 |
+| `keys(r)`、`values(r)`、`entries(r)`、`merge(r, with)`、`without(r, names)` | 记录操作：按字段声明顺序返回键名列表、字段值列表或 `{key, value}` 列表；`merge` 合并两个记录，同名字段以 `with` 中的为准，例如 `merge(defaults, with=given)`。`without(r, names)` 去掉指定名称的字段，其余字段的顺序不变。`names` 是一个名称或名称的列表；记录里没有的名称不算错误。 |
 | `group(list, by)` | 按 `by`（字段名或 `x => VALUE`）对列表分组，按各键首次出现的顺序返回 `{key, items}` 列表。 |
 | `path.name(p)`、`path.stem(p)`、`path.ext(p)`、`path.parent(p)` | 路径解析：提取末级文件名、去除扩展名的主文件名、不含点号的扩展名，以及父目录路径（单段相对路径返回 `"."`，根目录 `"/"` 返回 `"/"`）。 |
 | `path.join(p, after?)`、`path.normal(p)` | `path.join` 用 `/` 拼接路径（支持拼接两段 `p` 与 `after`，或拼接路径列表 `p` 并在给出 `after` 时追加于末尾；途中若遇到以 `/` 开头的绝对路径则覆盖此前累积的部分）；`path.normal` 仅基于字面文本消去 `.` 与 `..` 完成路径规范化。 |
@@ -1175,6 +1175,7 @@ example {event: {command: "cargo test > out"}} gives none
 | `range(6, step=2)` | `[0, 2, 4]` |
 | `range(from=5)` | 报 `bad_arguments` 错误，附带改为 `range(5)` 的 `fix` |
 | `merge({a: 1, b: 1}, with={b: 2})` | `{a: 1, b: 2}` |
+| `without({a: 1, b: 2, c: 3}, ["c", "z"])` | `{a: 1, b: 2}` |
 | `split("abc", "")` | `["a", "b", "c"]` |
 | `join([1, 2.5, true], "-")` | `"1-2.5-true"` |
 | `split("a=b=c", "=", max=2)` | `["a", "b=c"]` |
@@ -1665,3 +1666,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-29：监听需要应答的事件、可能等待而又没有写 `mode` 的规则，会得到警告 `no_mode`（见[规则语义](#规则语义)）。为测量而写的程序中，有八份共十条规则漏写了 `mode`：两个工具调用同时到来时，第二个得不到应答，拦截规则等于放行。检查没有提示，例子也没有发现，因为例子每次只送一个事件。维护者已于 2026-12-29 确认本次修订。
 - 2026-12-29：能力包可以声明运行不会等待某个动作，`"waits": false`（见[能力包](#能力包pack规范)），`out.print` 和 `out.error` 都已标明。警告 `no_mode` 不计入这样的动作。维护者已于 2026-12-29 确认本次修订。
 - 2026-12-29：参数全部可以省略的事实可以只写名字（见[值与数据类型](#值与数据类型)）。此前带参数的事实必须写括号，因此给已有的事实增加可选参数，会让只写名字的文件报错。维护者已于 2026-12-29 确认本次修订。
+- 2026-12-30：新增函数 `without(r, names)`（见[内置函数](#内置函数)）。此前去掉一个字段要用推导式重新构造整个记录。维护者已于 2026-12-30 确认本次修订。

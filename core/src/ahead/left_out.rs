@@ -355,11 +355,11 @@ impl<'l> Look<'l, '_, '_> {
                 for (at, (param, arg)) in function.params.iter().zip(args).enumerate() {
                     // One that may be left out is, with `none`.
                     let refuses = !param.optional && !param.kinds.has(Kind::None);
-                    let elements = elements_of(function).filter(|_| at == 0);
+                    let elements = elements_of(function).filter(|(place, ..)| at == *place);
                     let refused = Refuses::Function(function.name, param.name, param.kinds);
                     let place = Place {
                         refuses: refuses.then_some(refused),
-                        inside: elements.map_or(Inside::Nothing, |(_, says)| Inside::Says(says)),
+                        inside: elements.map_or(Inside::Nothing, |(.., says)| Inside::Says(says)),
                     };
                     then(*arg, place);
                 }

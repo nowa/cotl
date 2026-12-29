@@ -149,6 +149,7 @@ action serve(port: int = 8000) {
 | `try: … except: …` 与 `finally:` | 步骤后的 `else { … }`（读取 `failed`）与 `defer { … }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
 | `d.get(k, 0)`、`d.items()` | `d[k] ?? 0`、`entries(d)` |
+| `del d[k]` | `set d = without(d, k)` |
 | `for line in open(p):` | `for line in file.lines(p) { … }` |
 | `csv.DictReader(f)`、`csv.reader(f)` | `csv.parse(file.read(p))`、`csv.rows(file.read(p))`，每个字段都是文本；以制表符分隔时写 `csv.parse(file.read(p), sep="\t")` |
 | `csv.DictWriter(f, names)` 及其写入的各行 | `file.write p text=csv.text(xs, columns=["a", "b"])` |

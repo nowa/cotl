@@ -768,6 +768,10 @@ fn a_list_for_words_has_texts_alone() {
             "4:15 bad_arguments an element of `p` of `path.join` takes a text, and one of this list is an int",
         ),
         (
+            "let bad = [\"a\", 1]; say json.text(without({a: 1}, bad))",
+            "4:51 bad_arguments an element of `names` of `without` takes a text, and one of this list is an int",
+        ),
+        (
             "say text(sum([1, \"2\", 3.5]))",
             "4:14 bad_arguments `sum` adds numbers, and one of this list is a text",
         ),

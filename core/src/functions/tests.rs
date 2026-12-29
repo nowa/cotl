@@ -934,6 +934,24 @@ fn lists_without_repeats_opened_and_grouped() {
         r#"{"a": 1, "b": 3, "c": 4}"#
     );
     assert_eq!(gives("merge", &[r#"{"a": 1}"#, "[]"]), "wrong_kind");
+    let three = r#"{"b": 1, "a": 2, "c": 3}"#;
+    for (names, left) in [
+        (r#""a""#, r#"{"b": 1, "c": 3}"#),
+        (r#"["c", "b"]"#, r#"{"a": 2}"#),
+        (r#"["a", "a", "z"]"#, r#"{"b": 1, "c": 3}"#),
+        (r#"["a", "b", "c"]"#, "{}"),
+        (r#""z""#, three),
+        (r#""""#, three),
+        ("[]", three),
+    ] {
+        assert_eq!(gives("without", &[three, names]), left, "{names}");
+    }
+    assert_eq!(gives("without", &["{}", r#""a""#]), "{}");
+    for wrong in ["1", r#"["a", 1]"#, r#"[["a"]]"#, "{}"] {
+        assert_eq!(gives("without", &[three, wrong]), "wrong_kind", "{wrong}");
+    }
+    assert_eq!(gives("without", &[three, "null"]), "not_there");
+    assert_eq!(gives("without", &[r#"["a"]"#, r#""a""#]), "wrong_kind");
     // A function that takes no `by` is not given keys.
     assert_eq!(gives_by("reverse", &["[1]"], "[1]"), "wrong_kind");
 }

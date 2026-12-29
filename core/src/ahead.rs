@@ -229,17 +229,20 @@ enum Elements {
     Unknown,
 }
 
-/// The kinds that a function takes of the elements of the list that it is given first,
-/// where the table of the functions says in words alone what it does with them.
-fn elements_of(function: &Function) -> Option<(KindSet, &'static str)> {
+/// Which argument of a function is a list whose elements it takes only of some kinds, with
+/// those kinds, where the table of the functions says in words alone what it does with
+/// them.
+fn elements_of(function: &Function) -> Option<(usize, KindSet, &'static str)> {
     match function.name {
-        "join" => Some((SHOWN, "`join` writes each element of its list as text")),
-        "path.join" => Some((TEXT, "an element of `p` of `path.join` takes a text")),
-        "sum" => Some((NUMBER, "`sum` adds numbers")),
+        "join" => Some((0, SHOWN, "`join` writes each element of its list as text")),
+        "path.join" => Some((0, TEXT, "an element of `p` of `path.join` takes a text")),
+        "sum" => Some((0, NUMBER, "`sum` adds numbers")),
         "csv.text" => Some((
+            0,
             RECORD.with(LIST),
             "`csv.text` writes a list of records or a list of lists",
         )),
+        "without" => Some((1, TEXT, "an element of `names` of `without` takes a text")),
         _ => None,
     }
 }
@@ -1258,10 +1261,11 @@ impl<'h> Look<'_, 'h, '_> {
                     return;
                 }
                 self.with_more(function, args);
-                if let (Some(list), Some((takes, what))) = (args.first(), elements_of(function)) {
+                if let Some((place, takes, what)) = elements_of(function)
+                    && let (Some(list), Some(param)) = (args.get(place), function.params.get(place))
+                {
                     let of = Spot::Named(function.name);
-                    let first = function.params.first().map_or("", |param| param.name);
-                    self.elements(*list, takes, what, &Spot::Of(first, &of), None);
+                    self.elements(*list, takes, what, &Spot::Of(param.name, &of), None);
                 }
                 for (param, at) in function.params.iter().zip(args) {
                     self.of_language(*at, function.name, param);

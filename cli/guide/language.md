@@ -200,6 +200,7 @@ unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
 random.numbers(count, bound, seed)  # ints from 0 up to bound; the same seed gives the same
 random.order(list, seed)            # slice(random.order(xs, seed), 0, 3) picks three
 keys(r)  values(r)  merge(r, with)     # in merge, a field of `with` wins
+without(r, names)        # r without a field, or without each of a list of names
 entries(r)               # a list of {key, value}, to go through a record
 group(list, by)          # a list of {key, items}
                          # `by` is the name of a field, as "user.id", or x => VALUE
