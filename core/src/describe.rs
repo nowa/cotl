@@ -402,11 +402,7 @@ fn takes(schema: &Schema) -> String {
     // a comma.
     let mut with_fields = false;
     if kinds.has(Kinds::OBJECT) {
-        let names: Vec<String> = schema
-            .properties
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect();
+        let names: Vec<String> = schema.properties().map(str::to_owned).collect();
         with_fields = names.len() > 1;
         words.push(if names.is_empty() {
             "a record".to_owned()
@@ -498,7 +494,7 @@ fn several(schema: &Schema) -> String {
 /// after the name marks one that may be left out.
 fn members<'e>(schema: &Schema, effect: impl Fn(usize) -> &'e [String], lines: &mut Vec<String>) {
     for (at, (name, member)) in schema.properties.iter().enumerate() {
-        let optional = if schema.required.contains(name) {
+        let optional = if schema.required.iter().any(|of| *of == **name) {
             ""
         } else {
             "?"
@@ -523,11 +519,7 @@ fn effect(words: &[String], lines: &mut Vec<String>) {
 fn fact_told(fact: &Fact) -> Vec<String> {
     let params = fact.params.as_ref();
     let names: Vec<&str> = params.map_or(Vec::new(), |params| {
-        params
-            .properties
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect()
+        params.properties.iter().map(|(name, _)| &**name).collect()
     });
     let used = if params.is_some() {
         format!("{}({})", fact.name, names.join(", "))
@@ -575,7 +567,7 @@ fn used(name: &str, params: &Schema, main: Option<&str>) -> String {
         });
     }
     for (name, _) in &params.properties {
-        if Some(name.as_str()) == main {
+        if Some(&**name) == main {
             continue;
         }
         words.push(if needed(name) {

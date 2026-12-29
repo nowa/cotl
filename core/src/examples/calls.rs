@@ -76,7 +76,7 @@ pub(super) fn wanted(
                         message: format!("`{name}` has no parameter `{param}`"),
                         nearest: nearest_within(
                             param.as_str(),
-                            known.map(|(name, _)| name.as_str()),
+                            known.map(|(name, _)| &**name),
                             near,
                         ),
                         ..Bad::default()

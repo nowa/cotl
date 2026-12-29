@@ -18,6 +18,7 @@
 //! be of one version in `[dependencies]` and in `[build-dependencies]`, and a host has a
 //! test that holds what was made against what is read.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 #[doc(hidden)]
@@ -75,8 +76,8 @@ fn text_code(text: &str) -> String {
     format!("{text:?}.to_owned()")
 }
 
-/// A description, as an expression that gives a `&'static str`: it stays where the
-/// program has it.
+/// A description or the name of a member, as an expression that gives a `&'static str`: it
+/// stays where the program has it.
 fn words_code(text: &str) -> String {
     format!("{text:?}")
 }
@@ -132,8 +133,8 @@ fn schema_code(of: &Schema) -> String {
         "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {}, {}, {})",
         of.kinds.bits(),
         list_code(&of.properties, |(name, of)| format!(
-            "({}, {})",
-            text_code(name),
+            "{HERE}::member({}, {})",
+            words_code(name),
             schema_code(of)
         )),
         texts_code(&of.required),
@@ -359,6 +360,13 @@ pub fn answer(name: String, params: Schema, main: Option<String>) -> Answer {
     Answer { name, params, main }
 }
 
+/// A member that a schema names. The name stays where the program has it.
+#[doc(hidden)]
+#[inline(always)]
+pub fn member(name: &'static str, of: Schema) -> (Cow<'static, str>, Schema) {
+    (Cow::Borrowed(name), of)
+}
+
 /// A schema. `kinds` is the set of its types as the reader holds it.
 #[doc(hidden)]
 #[expect(
@@ -368,7 +376,7 @@ pub fn answer(name: String, params: Schema, main: Option<String>) -> Answer {
 #[inline(always)]
 pub fn schema(
     kinds: u16,
-    properties: Vec<(String, Schema)>,
+    properties: Vec<(Cow<'static, str>, Schema)>,
     required: Vec<String>,
     closed: bool,
     items: Option<Schema>,

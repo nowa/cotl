@@ -2,12 +2,12 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 669775,
+      "instructions": 650853,
       "heap": 60167
     },
     "start_ten": {
-      "instructions": 1092631,
-      "heap": 84847
+      "instructions": 1069698,
+      "heap": 84802
     },
     "cond": {
       "instructions": 1747.1,
@@ -74,24 +74,24 @@
       "heap": 138748
     },
     "host": {
-      "instructions": 314714.5,
+      "instructions": 281331.7,
       "heap": 54357
     },
     "load": {
       "instructions": 39465.9,
-      "heap": 7184875
+      "heap": 7184716
     },
     "format": {
       "instructions": 30805.4,
-      "heap": 5691569
+      "heap": 5691524
     },
     "effects": {
       "instructions": 40404.3,
-      "heap": 5325750
+      "heap": 5325705
     },
     "examples": {
       "instructions": 6513.4,
-      "heap": 4947763
+      "heap": 4947718
     },
     "rules_1": {
       "instructions": 15633.3,
@@ -111,11 +111,11 @@
     },
     "edit": {
       "instructions": 57098456.0,
-      "heap": 5184419
+      "heap": 5184374
     },
     "complete": {
       "instructions": 106685975.6,
-      "heap": 5184423
+      "heap": 5184378
     }
   },
   "said": [

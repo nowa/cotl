@@ -71,8 +71,8 @@ impl PartialEq for Written {
     }
 }
 
-/// The words of a description. Those of a pack that a program holds ready stay where the
-/// program has them, so a start copies none of them.
+/// The words of a description, or the name of a member. Those of a pack that a program holds
+/// ready stay where the program has them, so a start copies none of them.
 pub(crate) type Words = Cow<'static, str>;
 
 /// Something that a file may read.
@@ -142,7 +142,7 @@ impl Effects {
         };
         let given: HashSet<&str> = given.collect();
         for (at, more) in &self.with {
-            if given.contains(params.properties[*at as usize].0.as_str()) {
+            if given.contains(&*params.properties[*at as usize].0) {
                 for word in more {
                     if !words.contains(word) {
                         words.push(word.clone());
@@ -375,7 +375,7 @@ impl Kinds {
 pub struct Schema {
     pub(crate) kinds: Kinds,
     /// The members that an object may have, in the order of the schema.
-    pub(crate) properties: Vec<(String, Schema)>,
+    pub(crate) properties: Vec<(Words, Schema)>,
     /// The places of those members in the order of their names, once there are more than
     /// a few: an action of a host may take thousands of arguments, and a use that gives
     /// many asks for each by its name. It is a list and no table of names, since a host
@@ -460,7 +460,7 @@ impl Schema {
     }
 
     /// A schema with these members: they are found by their names from here on.
-    pub(crate) fn with_properties(mut self, properties: Vec<(String, Self)>) -> Self {
+    pub(crate) fn with_properties(mut self, properties: Vec<(Words, Self)>) -> Self {
         self.by_name = (properties.len() > FEW).then(|| {
             let mut by_name: Vec<u32> = (0u32..).take(properties.len()).collect();
             by_name.sort_unstable_by_key(|&at| &*properties[at as usize].0);
@@ -480,7 +480,7 @@ impl Schema {
     /// The members that it names, in its order: of the arguments of an action, their
     /// names.
     pub fn properties(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.properties.iter().map(|(name, _)| name.as_str())
+        self.properties.iter().map(|(name, _)| &**name)
     }
 
     /// The members that an object must have.
@@ -837,7 +837,7 @@ impl Schema {
             // Each member as it comes: it is not looked for by its name again.
             let mut read = Vec::new();
             for (name, property) in properties.members() {
-                read.push((name.to_owned(), Self::read(&property)?));
+                read.push((name.to_owned().into(), Self::read(&property)?));
             }
             schema = schema.with_properties(read);
             if node.get("type").is_none() {

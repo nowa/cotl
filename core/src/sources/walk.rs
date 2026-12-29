@@ -579,7 +579,7 @@ impl<'t, 'a> Walk<'t, 'a> {
             if !self.always_fits(*at, param.map(|(_, schema)| schema)) {
                 now.risk(&value.all(), by);
             }
-            let name = param.map_or_else(|| (number + 1).to_string(), |(name, _)| name.clone());
+            let name = param.map_or_else(|| (number + 1).to_string(), |(name, _)| name.to_string());
             given.push((Rc::from(name), value.all_from(), value.all_by()));
         }
         let names = given.iter().map(|(name, ..)| &**name);

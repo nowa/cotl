@@ -1436,7 +1436,7 @@ impl<'a> Lower<'a> {
                 let names: Vec<&str> = fact
                     .params
                     .iter()
-                    .flat_map(|params| params.properties.iter().map(|(name, _)| name.as_str()))
+                    .flat_map(|params| params.properties.iter().map(|(name, _)| &**name))
                     .collect();
                 let args = placed(&names, arguments)
                     .into_iter()
