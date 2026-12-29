@@ -720,6 +720,18 @@ out.print f"{"PATH" in env.names} {env.names == sort(env.names)}""#,
         ended,
         told(0, "[\"APP_ONE\", \"APP_TWO\"]\ntrue true\n", "")
     );
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        let ended = common::command(env!("CARGO_BIN_EXE_cotl"))
+            .args(["run", "inner.cotl"])
+            .current_dir(&scratch.0)
+            .env("APP_ONE", "1")
+            .env(std::ffi::OsString::from_vec(b"APP_\xff".to_vec()), "2")
+            .ended();
+        assert_eq!(String::from_utf8_lossy(&ended.stderr), "");
+        assert_eq!(ended.stdout, b"[\"APP_ONE\"]\n");
+    }
 }
 
 #[test]

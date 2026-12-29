@@ -855,7 +855,7 @@ impl Replay<'_> {
 
     /// Reads the whole recording for the facts that no step can change.
     fn finds_constants(&mut self) {
-        let reads = |fact: &str| matches!(fact, "env" | "script.input");
+        let reads = |fact: &str| matches!(fact, "env" | "env.names" | "script.input");
         if !self.of.loaded.facts().any(reads) {
             return;
         }

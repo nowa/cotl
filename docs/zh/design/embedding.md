@@ -62,6 +62,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 时钟事件 `clock.at` 与 `clock.tick` 由该 crate 自己触发，挂载能力包 `cotl_rules::clock()` 即可使用。`cotl_std::clock()` 还带有事实 `clock.now`，它的值要由你的 `Facts` 提供，可以借助 [`cotl-std`](https://crates.io/crates/cotl-std) 的 `Standard::fact`。
 
+`Standard` 会给出全部环境变量，以及当前进程有权读取的全部文件。如果宿主只允许文件读取部分变量，名单要由宿主自己把关，而且要管住两个事实：`env` 遇到名单外的名称时拒绝，`env.names` 的结果中也要去掉这些名称。
+
 状态总是先于依赖它的调用和应答给出，因此只要按次序执行，程序即使被强制终止，也不会丢失已经承诺的内容。经过的时间包含机器休眠的时间：Linux 上用 `CLOCK_BOOTTIME`，macOS 上用 `mach_continuous_time`。
 
 ### 值与 JSON

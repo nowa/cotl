@@ -388,6 +388,28 @@ fn a_stop_has_its_place_among_the_answers() {
     assert_eq!(w.says(), ["run 5 stopped", "8: note gave 6"]);
 }
 
+/// Where a deferred step of a run that is stopped fails, the run ends with that failure: the
+/// host is to know that something was not tidied up.
+#[test]
+fn a_run_that_is_stopped_ends_with_the_failure_of_its_deferred_step() {
+    let mut w = world(
+        "action a() {\n  defer { ask.name \"1\" as gave }\n  ask.name \"2\" as gave\n}\naction b() {\n  defer { fail \"left as it was\" }\n  wait 1h\n}",
+    );
+    w.starts("a", "", "");
+    let now = w.made.now();
+    w.rules.stop(1, now);
+    assert_eq!(w.says(), ["give up 1", "2: ask.name 1 (deferred)"]);
+    let gone = cotl_core::Failure::new(cotl_core::FailureCode::Failed, "gone");
+    assert_eq!(w.ended(2, Err(gone)), ["run 1 failed: failed: gone"]);
+
+    w.starts("b", "", "");
+    w.rules.stop(2, now);
+    assert_eq!(
+        w.says(),
+        ["run 2 failed: failed: left as it was", "keep house.cotl"]
+    );
+}
+
 /// A run that was stopped is told so before it has the answer to its deferred call, also
 /// where the host has begun to work through what it told and tells more.
 #[test]

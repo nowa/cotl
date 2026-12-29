@@ -1084,6 +1084,10 @@ impl Rules {
         };
         let id = self.runs + 1;
         let most = self.most;
+        let rule = match rule {
+            Ok(rule) => rule,
+            Err(action) => self.place_of(file, &action).ok_or_else(of_no_rule)?,
+        };
         let store = store(&mut self.stores, name).ok_or_else(of_no_rule)?;
         let ticket_of = |ticket: &String| store.kept.refuses_ticket(name, ticket);
         if let Some(why) = ticket.as_ref().and_then(ticket_of) {
@@ -1095,10 +1099,6 @@ impl Rules {
         }
         self.runs = id;
         self.asked_host += u64::from(ticket.is_some());
-        let rule = match rule {
-            Ok(rule) => rule,
-            Err(action) => self.place_of(file, &action).ok_or_else(of_no_rule)?,
-        };
         self.rules[rule].going.push(id);
         self.going.push(Box::new(Going {
             id,
@@ -1443,7 +1443,8 @@ impl Rules {
 
     /// Ends one run, of an action or of a rule, as `restart` ends one: what it waits for is
     /// given up, and it leaves its blocks with their deferred steps, whose calls the host
-    /// still does. It has ended then as [`Ended::Stopped`]. A host that does not wait for
+    /// still does. It has ended then as [`Ended::Stopped`], or as [`Ended::Failed`] where a
+    /// deferred step failed: what was to be tidied up may be left, and the host is told. A host that does not wait for
     /// such a call says of it that it failed. A number of no run is passed over, and so is
     /// that of a run which is being ended already.
     ///

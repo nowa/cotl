@@ -62,6 +62,8 @@ Facts are asked of you while a condition or a value is computed. Give your `Fact
 
 For the events of the clock, `clock.at` and `clock.tick`, mount the pack `cotl_rules::clock()`: the crate sets them off itself. The pack `cotl_std::clock()` has the fact `clock.now` beside them, which your `Facts` has to give, as [`cotl-std`](https://crates.io/crates/cotl-std) does with `Standard::fact`.
 
+`Standard` gives every variable of the environment and every file that the process may read. A host that lets a file read only some variables holds to its list itself, for two facts: it refuses the other names of `env`, and leaves them out of what `env.names` gives.
+
 A state is given before the call and the answer that build on it. So a program that does things in their order loses nothing that it had promised when it is killed. The time that has passed counts the time that the machine slept: `CLOCK_BOOTTIME` on Linux, and `mach_continuous_time` on macOS.
 
 ### Values and JSON

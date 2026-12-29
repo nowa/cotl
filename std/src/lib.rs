@@ -65,6 +65,10 @@ pub struct Standard {
 impl Standard {
     /// The facts for a host whose paths are taken from `folder`, at a place with
     /// these limits: what a fact gives is no larger than they let a value be.
+    ///
+    /// They bound neither the folder nor the variables. A host that gives a file only some of
+    /// the variables looks at the name itself before it asks for `env`, and leaves the other
+    /// names out of what `env.names` gives.
     pub fn new(folder: impl Into<PathBuf>, limits: Limits) -> Self {
         Self {
             folder: folder.into(),
@@ -521,6 +525,14 @@ mod tests {
         assert!(fact(&standard, "file.list", ".").is_ok());
         std::fs::write(scratch.0.join("ten"), "").unwrap();
         assert_eq!(code(fact(&standard, "file.list", ".")), "limit");
+        // Every environment in which the tests are run has more variables than one.
+        let mut names = |list| {
+            limits.list = list;
+            let standard = Standard::new(&scratch.0, limits);
+            standard.fact("env.names", &[]).expect("a fact of a pack")
+        };
+        assert_eq!(code(names(1)), "limit");
+        assert!(names(100_000).is_ok());
     }
 
     /// U+FFFD is three bytes, and the limit is of the text that has it.
