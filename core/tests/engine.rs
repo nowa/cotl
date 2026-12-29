@@ -898,6 +898,21 @@ fn a_match_counts_the_size_of_its_pattern_once_at_least() {
     );
 }
 
+/// What a seed draws counts its elements, and a draw that is passed over counts nothing.
+#[test]
+fn a_seed_counts_its_elements() {
+    let units = |used: &str| computed(&format!("let x = {used}"), "x", None, None).units;
+    for (used, like) in [
+        ("random.numbers(4, 6148914691236517206, 42)", "range(4)"),
+        ("random.numbers(4, 1, 42)", "range(4)"),
+        ("random.numbers(0, 1, 42)", "range(0)"),
+        ("random.order([1, 2, 3], 42)", "reverse([1, 2, 3])"),
+    ] {
+        assert_eq!(units(used), units(like), "{used}");
+        at_every_limit(&format!("let x = {used}"), &["x"], None);
+    }
+}
+
 /// The text says what a logarithm counts, whatever it is of. A root counts as one use.
 #[test]
 fn a_logarithm_counts_100_units() {

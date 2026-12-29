@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.1-alpha.10
+
+29 December 2026.
+
+### New in the language
+
+- **`random.numbers(count, bound, seed)` and `random.order(list, seed)`** give numbers and an order that a seed draws ([Functions](../reference/functions.md)). The same seed gives the same on every machine and in every version, so a test that failed can be run again as it was. `slice(random.order(xs, seed), 0, 3)` picks three. For another result each time, work the seed out from `clock.now` and print it. Neither function is for a password or a key.
+
 ## 0.1.1-alpha.8
 
 29 December 2026.

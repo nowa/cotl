@@ -13,6 +13,7 @@ mod lists;
 mod numbers;
 mod paths;
 pub mod patterns;
+mod random;
 mod roots;
 mod shell;
 #[cfg(test)]
@@ -103,6 +104,8 @@ fn run_of(name: &str) -> Option<Run> {
         "unique" => Keyed(lists::unique),
         "flat" => Plain(lists::flat),
         "range" => Plain(lists::range),
+        "random.numbers" => Plain(random::numbers),
+        "random.order" => Plain(random::order),
         "keys" => Plain(lists::keys),
         "values" => Plain(lists::values),
         "entries" => Plain(lists::entries),
@@ -630,6 +633,18 @@ pub static FUNCTIONS: &[Function] = &[
         "The whole numbers from one up to another, the last left out. With one argument, from 0 up to it; with a `step` below 0, down.",
     ),
     function(
+        "random.numbers",
+        &[needs("count", INT), needs("bound", INT), needs("seed", INT)],
+        "list",
+        "So many ints that a seed draws, each from 0 up to `bound`, which is left out. The same seed draws the same everywhere. Not for a password or a key.",
+    ),
+    function(
+        "random.order",
+        &[needs("list", LIST), needs("seed", INT)],
+        "list",
+        "The elements of a list in an order that a seed draws. The same seed draws the same everywhere. slice(random.order(xs, seed), 0, 3) picks three.",
+    ),
+    function(
         "keys",
         &[needs("r", RECORD)],
         "list",
@@ -1036,7 +1051,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 73);
+        assert_eq!(FUNCTIONS.len(), 75);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

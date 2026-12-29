@@ -250,7 +250,7 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
     GIVEN.get_or_init(|| {
         let given = FUNCTIONS.iter().map(|function| {
             let elements = match function.name {
-                "range" => Elements::Of(INT),
+                "range" | "random.numbers" => Elements::Of(INT),
                 "split" | "lines" | "keys" | "path.ancestors" | "shell.words" | "shell.options" => {
                     Elements::Of(TEXT)
                 }
@@ -258,7 +258,7 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
                     Elements::Of(RECORD)
                 }
                 "csv.rows" => Elements::Of(LIST),
-                "sort" | "reverse" | "unique" | "slice" => Elements::Same,
+                "sort" | "reverse" | "unique" | "slice" | "random.order" => Elements::Same,
                 _ => Elements::Unknown,
             };
             (kinds_named(function.gives), elements)
@@ -944,7 +944,10 @@ impl<'h> Look<'_, 'h, '_> {
                     right,
                 } => open.extend([*right, *left]),
                 Node::Call { function, args, .. }
-                    if matches!(FUNCTIONS[*function as usize].name, "sort" | "reverse") =>
+                    if matches!(
+                        FUNCTIONS[*function as usize].name,
+                        "sort" | "reverse" | "random.order"
+                    ) =>
                 {
                     open.extend(args.first());
                 }

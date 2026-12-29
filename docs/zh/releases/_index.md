@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.1-alpha.10
+
+2026 年 12 月 29 日。
+
+### 语言新增
+
+- **`random.numbers(count, bound, seed)` 与 `random.order(list, seed)`** 按种子抽取随机数、打乱列表的次序（见[函数](../reference/functions.md)）。种子相同，在任何机器、任何版本上结果都相同，因此失败的测试可以原样重跑。`slice(random.order(xs, seed), 0, 3)` 就是随机选三个。想要每次不同，可以由 `clock.now` 算出种子并打印出来。这两个函数不能用来生成密码或密钥。
+
 ## 0.1.1-alpha.8
 
 2026 年 12 月 29 日。
