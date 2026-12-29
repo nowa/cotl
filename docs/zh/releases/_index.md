@@ -7,6 +7,43 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.1
+
+2026 年 12 月 30 日。
+
+按 0.1.0 编写的脚本、规则和宿主都无需修改。
+
+### 语言新增
+
+- **示例可以写明应当出现的失败，也可以写明保留值**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example half(3) fails "odd"`；规则的示例还可以在末尾写 `keeps {washing: true}`。
+- **`random.numbers` 与 `random.order`** 按种子抽取随机数、打乱列表的次序（见[函数](../reference/functions.md)）。种子相同，结果在任何地方都相同，因此失败的测试可以原样重跑。
+- **`env.names`** 给出所有环境变量的名字，不包含它们的值。
+
+### 工具新增
+
+- **可以按时间试验规则。** `cotl try --events` 用虚拟时钟播放一组事件，十小时的事件瞬间播完，每次运行和调用都标出时间（见[按时间播放一组事件](../reference/cli.md#按时间播放一组事件)）。
+- **规则做过什么，可以录下来再看。** `cotl serve --record` 录下规则所依据的一切，`cotl try --events` 播放录制；规则改动之后，也可以用同一份录制查看新规则会怎样做（见[录制](../reference/serve.md#录制)）。
+- **`cotl check` 新增两种警告。** `never_equal`：比较永远不成立，例如值写作 `"dir"`，却与 `"folder"` 比较。`no_mode`：需要应答的规则可能等待，其间到来的事件得不到它的应答。有警告的文件照常运行，检查的状态码仍为 0。
+- **`cotl check --pack`** 列出能力包中没有被读取的字段，例如名称写错的字段。
+
+### 宿主新增
+
+- **`cotl-rules` 可以启动文件中的一个动作，也可以停止某一次运行，** 还能说明事件为什么没有触发规则，并把状态写成记录（见[嵌入到自己的程序](../design/embedding.md#运行规则)）。
+- **`Facts::next_element`** 直接给出流中已经在手的元素；能力包可以用 `"waits": false` 声明运行不会等待某个动作。
+
+### 变更
+
+- **`cotl run` 逐行读取文件和程序输出更快。**
+- **所有 `wait until` 与 `held` 在同一时刻重新求值，** 因此等待同一件事的规则会同时发现它。
+
+### 修复
+
+- **停止刚启动的程序时，不会向它发送两次 `TERM`，** 只有 [0.1.1-alpha.5](#011-alpha5) 条目中写明的极少数情况除外。有的程序收到第二次就立即退出，留下没有做完的工作。
+- **在 macOS 上，沙箱隐藏进程列表时也能正常停止程序。**
+- **读取很长的流时，`concurrent` 的其他调用也能轮到。**
+
+每项变化的细节见以下各版本的条目。
+
 ## 0.1.1-alpha.18
 
 2026 年 12 月 29 日。
@@ -25,7 +62,7 @@ description: "cotl 各版本的变化。"
 
 ### 语言新增
 
-- **例子可以写明运行后的保留值**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example {event: {to: "on"}} gives ["light.set"] keeps {washing: true}`。写出的每个保留值都必须与运行留下的值完全相等，运行失败或者规则没有触发时也是如此。此前，例子可以给定保留值，却看不出规则是否把它设置错了。
+- **示例可以写明运行后的保留值**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example {event: {to: "on"}} gives ["light.set"] keeps {washing: true}`。写出的每个保留值都必须与运行留下的值完全相等，运行失败或者规则没有触发时也是如此。此前，示例可以给定保留值，却看不出规则是否把它设置错了。
 
 ## 0.1.1-alpha.16
 
@@ -44,7 +81,7 @@ description: "cotl 各版本的变化。"
 
 ### 语言新增
 
-- **例子可以写明应当出现的失败**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example half(3) fails "odd"`、`example port("x") fails {code: "bad_input"}`。`fails` 之后写的内容与 `fail` 相同；写成记录时，只比较写出的字段。此前，例子只能检验函数接受什么，不能检验它拒绝什么。
+- **示例可以写明应当出现的失败**（见[内联示例断言](../reference/files.md#内联示例断言example)）：`example half(3) fails "odd"`、`example port("x") fails {code: "bad_input"}`。`fails` 之后写的内容与 `fail` 相同；写成记录时，只比较写出的字段。此前，示例只能检验函数接受什么，不能检验它拒绝什么。
 
 ## 0.1.1-alpha.14
 
