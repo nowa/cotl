@@ -1076,8 +1076,54 @@ impl<'a> Finder<'a> {
         if let Some(given) = &example.given {
             self.given(given, &[]);
         }
-        self.value(&example.wanted);
+        if let Some(wanted) = &example.wanted {
+            self.value(wanted);
+        }
         self.no_answers();
+        if let Some(keeps) = &example.keeps {
+            self.kept(keeps, of_steps(file, after, example));
+        }
+    }
+
+    /// What an example says to be kept after the run: a written record of kept values of
+    /// the file.
+    fn kept(&mut self, value: &'a Value, of_steps: bool) {
+        const HINT: &str =
+            "`keeps {NAME: VALUE}` names kept values of the file, each as it is after the run";
+        let bad = |span, message: &str| Found::error(Code::BadExample, span, message);
+        if !of_steps {
+            self.value(value);
+            let message = "an example of a value sets no kept value";
+            self.report(bad(value.span, message).hint(
+                "`keeps` stands in an example of a rule or of an action, directly after it: `example {NAME: VALUE} keeps {NAME: VALUE}`",
+            ));
+            return;
+        }
+        let ValueKind::Record(fields) = &value.kind else {
+            self.value(value);
+            self.report(bad(value.span, "what is kept is a written record").hint(HINT));
+            return;
+        };
+        if fields.is_empty() {
+            self.report(bad(value.span, "an empty record says nothing of what is kept").hint(HINT));
+        }
+        for field in fields {
+            match &field.key {
+                Key::Word(name) | Key::Text(name) if self.keeps.contains(&*name.text) => {}
+                Key::Word(name) | Key::Text(name) => {
+                    let message = format!("the file has no kept value `{}`", name.text);
+                    let mut names: Vec<&str> = self.keeps.iter().copied().collect();
+                    names.sort_unstable();
+                    let near = nearest_within(&name.text, names.into_iter(), &mut self.near);
+                    self.report(bad(name.span, &message).hint(HINT).nearest(near));
+                }
+                Key::Computed(key) => {
+                    self.value(key);
+                    self.report(bad(key.span, "the name of a kept value is written").hint(HINT));
+                }
+            }
+            self.value(&field.value);
+        }
     }
 
     /// What an example is given: a written record. The values in it are read, and its

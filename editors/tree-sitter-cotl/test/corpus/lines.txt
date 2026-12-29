@@ -560,3 +560,26 @@ let b = 2
   (let
     name: (word)
     value: (number)))
+
+==================
+A line that begins with keeps goes on with the example above it
+==================
+
+example {n: 1}
+  gives ["say"]
+  keeps {count: 3}
+
+---
+
+(file
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    gives: (list
+      (text))
+    keeps: (record
+      (field
+        key: (word)
+        value: (number)))))

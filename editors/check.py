@@ -432,6 +432,10 @@ APART = {
     # action of that name. Both read a line at a time, and take the first.
     TEST
     + "lines.txt: A line that begins with take is a step where no each is above it",
+    # `given`, `fails` and `keeps` are words from the `example` at the beginning of a
+    # line to the end of that line, and names on every other line: at the beginning of
+    # one they may as well be the name of an action.
+    TEST + "lines.txt: A line that begins with keeps goes on with the example above it",
 }
 
 # How many times over a text is read once more with ends of lines taken out of it.

@@ -1,7 +1,8 @@
 //! The examples of a file, computed: `example VALUE gives VALUE`, with `given RECORD`
 //! where the value reads facts, and `example RECORD gives VALUE` directly after an
 //! action, whose run is worked out with what the record gives and uses nothing. With
-//! `fails` in the place of `gives`, a failure must come.
+//! `fails` in the place of `gives`, a failure must come, and with `keeps RECORD` a run must
+//! leave kept values of the file as the record says.
 //!
 //! An example is computed with nothing but what it is given. A fact that the record
 //! names is that value, for any arguments, and one that it does not name is the
@@ -28,9 +29,11 @@ use crate::{Loaded, ops};
 
 mod calls;
 mod failing;
+mod keeping;
 
 use calls::{Bad, Wanted, as_written, held, wanted as wanted_calls};
 use failing::Failing;
+use keeping::Kept;
 
 /// The units of what is worked out and not done, at a place that sets none.
 pub(crate) const UNITS: u64 = 10_000_000;
@@ -717,12 +720,14 @@ fn written(value: &Value) -> String {
 
 /// What must come of the run of an example.
 enum Must<'w> {
-    /// The value that the example writes.
-    Give,
+    /// This value.
+    Give(&'w Value),
     /// These calls, however the run ends.
-    Use(Vec<Wanted>),
+    Use(Vec<Wanted>, &'w Value),
     /// This failure.
     Fail(Failing<'w>),
+    /// Nothing: the example says only what is kept, however the run ends.
+    Any,
 }
 
 /// The finding of a value after `gives` or `fails` that cannot be computed.
@@ -926,12 +931,35 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
-        let wanted = loaded.compute_number(example.wanted as usize, units, &mut nothing, zone);
-        let wanted = match wanted.value {
-            Ok(wanted) => wanted,
-            Err(failure) => {
-                bad(not_said(example.fails, &failure));
-                continue;
+        let wanted = match example.wanted {
+            None => None,
+            Some(number) => {
+                let wanted = loaded.compute_number(number as usize, units, &mut nothing, zone);
+                match wanted.value {
+                    Ok(wanted) => Some(wanted),
+                    Err(failure) => {
+                        bad(not_said(example.fails, &failure));
+                        continue;
+                    }
+                }
+            }
+        };
+        let keeps = match example.keeps {
+            None => None,
+            Some(number) => {
+                let keeps = loaded.compute_number(number as usize, units, &mut nothing, zone);
+                match keeps.value {
+                    Ok(Value::Record(keeps)) => Some(keeps),
+                    // The names of the file were held to a written record.
+                    Ok(_) => None,
+                    Err(failure) => {
+                        bad(format!(
+                            "what the example is to keep fails with {}",
+                            failed(&failure)
+                        ));
+                        continue;
+                    }
+                }
             }
         };
         let is_of_file = |name: &str| {
@@ -939,10 +967,12 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             own.any(|action| *action.name == *name)
         };
         let must = match &wanted {
-            wanted if example.fails => Failing::of(wanted, &mut near).map(Must::Fail),
+            None => Ok(Must::Any),
+            Some(wanted) if example.fails => Failing::of(wanted, &mut near).map(Must::Fail),
             // A list is the actions that are used, in order, however the run ends.
-            Value::List(list) => wanted_calls(list, host, is_of_file, &mut near).map(Must::Use),
-            _ => Ok(Must::Give),
+            Some(wanted @ Value::List(list)) => wanted_calls(list, host, is_of_file, &mut near)
+                .map(|calls| Must::Use(calls, wanted)),
+            Some(wanted) => Ok(Must::Give(wanted)),
         };
         let must = match must {
             Ok(must) => must,
@@ -968,7 +998,33 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             work_out(loaded, example.action, &given, host, zone)
         };
         let mut work = Work::new(units, loaded.limits);
+        let of_kept = keeps.and_then(|keeps| {
+            let kept = Kept {
+                loaded,
+                given: &given,
+                set: &outcome.kept,
+            };
+            match kept.held(&keeps, &mut nothing, zone, &mut work) {
+                Ok(otherwise) if otherwise.is_empty() => None,
+                Ok(otherwise) => {
+                    let mut message = otherwise.join("; ");
+                    if not_set_off {
+                        message.insert_str(0, "the rule is not set off: ");
+                    }
+                    // Where the example says no failure, one that came is what kept it so.
+                    if let (false, Err(failure)) = (example.fails, &outcome.ended) {
+                        message.push_str(&format!("; the run fails with {}", failed(failure)));
+                    }
+                    Some(Bad::from(message))
+                }
+                Err(bad) => Some(bad),
+            }
+        });
+        let mut bad = |message: String| {
+            findings.push((example.span, example.at, Bad::from(message)));
+        };
         match (must, outcome.ended) {
+            (Must::Any, _) => {}
             // A rule that is not set off has not failed.
             (Must::Fail(failure), _) if not_set_off => bad(format!(
                 "the rule is not set off, and the example was to fail with {failure}"
@@ -979,34 +1035,43 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                     findings.push((example.span, example.at, otherwise));
                 }
             }
-            (Must::Use(calls), _) => match held(&outcome.used, &calls, &wanted, &mut work) {
+            (Must::Use(calls, wanted), _) => match held(&outcome.used, &calls, wanted, &mut work) {
                 Ok(None) => {}
                 Ok(Some(_)) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to use {}",
-                    written(&wanted)
+                    written(wanted)
                 )),
                 Ok(Some(message)) => bad(message),
                 Err(failure) => bad(not_compared(&failure)),
             },
-            (Must::Give, Ok(gave)) => match as_written(&gave, &wanted, false, &mut work) {
+            (Must::Give(wanted), Ok(gave)) => match as_written(&gave, wanted, false, &mut work) {
                 Ok(true) => {}
                 Ok(false) if not_set_off => bad(format!(
                     "the rule is not set off, and the example was to give {}",
-                    written(&wanted)
+                    written(wanted)
                 )),
-                Ok(false) => bad(format!(
-                    "the example gives {}, and not {}",
-                    written(&gave),
-                    written(&wanted)
-                )),
+                Ok(false) => {
+                    let message = format!(
+                        "the example gives {}, and not {}",
+                        written(&gave),
+                        written(wanted)
+                    );
+                    let hint = keeping::meant(loaded, &gave, wanted);
+                    let bad = Bad {
+                        hint,
+                        ..Bad::from(message)
+                    };
+                    findings.push((example.span, example.at, bad));
+                }
                 Err(failure) => bad(not_compared(&failure)),
             },
-            (Must::Give, Err(failure)) => bad(format!(
+            (Must::Give(wanted), Err(failure)) => bad(format!(
                 "the example fails with {}, and was to give {}",
                 failed(&failure),
-                written(&wanted)
+                written(wanted)
             )),
         }
+        findings.extend(of_kept.map(|bad| (example.span, example.at, bad)));
     }
     // In the order of the text: the examples of values were computed first.
     findings.sort_by_key(|(span, _, _)| span.start);

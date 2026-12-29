@@ -64,12 +64,12 @@ syn match cotlComment /#[^\r]*/ contains=@Spell
 syn cluster cotlValues contains=cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlComment
 
 " Words that are read by their place in a step.
-" `given` and `fails` are words of an example from `example` at the beginning of a
-" line to the end of the line, before a value: on no other line are they. After each
+" `given`, `fails` and `keeps` are words of an example from `example` at the beginning
+" of a line to the end of the line, before a value: on no other line are they. After each
 " stands none of the words that are never names and begin no value, no `not in`, no
 " `take` with a value, and no name with `=`; a minus takes away from a name. One that
 " stands before another of them is a name.
-syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!%(given|fails)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=%([ \t]+%(given|fails)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!/ contained
+syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=%([ \t]+%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!/ contained
 syn match cotlModeWord /\v%(single|restart|queue|parallel)%([A-Za-z0-9_])@!/ contained
 syn match cotlMode /\v%([A-Za-z0-9_.])@1<!mode%([A-Za-z0-9_])@!%([ \t]+%(single|restart|queue|parallel)%([A-Za-z0-9_])@!)@=/ nextgroup=cotlModeWord skipwhite
 syn match cotlTime /\v%([A-Za-z0-9_.])@1<!%(held|every)%([A-Za-z0-9_])@!%([ \t]+[0-9])@=/

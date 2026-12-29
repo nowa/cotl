@@ -226,7 +226,7 @@ on build mode restart {
   }
   set failures = 0
 }
-example {event: {branch: "main"}, failures: 2} gives ["proc.run"]
+example {event: {branch: "main"}, failures: 2} gives ["proc.run"] keeps {failures: 0}
 ```
 
 ## Known before it starts

@@ -43,12 +43,13 @@ module.exports = grammar({
     $._dot,
     $._dot_of_line,
     $._dot_joined,
-    // The scanner never gives these three. They stand here so that it is told where
+    // The scanner never gives these four. They stand here so that it is told where
     // the grammar can take them: there, a line that begins with one goes on the
-    // step above it, and elsewhere it is a step of its own.
+    // step or the example above it, and elsewhere it is a step of its own.
     'take',
     'concurrent',
     'parallel',
+    'keeps',
   ],
 
   extras: $ => [/[ \t\r\n\uFEFF]/, $.comment],
@@ -171,8 +172,14 @@ module.exports = grammar({
       field('value', $._value),
       optional(seq('given', field('given', $._value))),
       choice(
-        seq('gives', field('gives', $._value)),
-        seq('fails', field('fails', $._value)),
+        seq(
+          choice(
+            seq('gives', field('gives', $._value)),
+            seq('fails', field('fails', $._value)),
+          ),
+          optional(seq('keeps', field('keeps', $._value))),
+        ),
+        seq('keeps', field('keeps', $._value)),
       ),
     ),
 

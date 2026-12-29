@@ -1133,3 +1133,81 @@ action run(fails) {
           (word))
         value: (name
           (word))))))
+
+==================
+keeps is a word of the language where it may stand in an example, and a name elsewhere
+==================
+
+let keeps = {keeps: 1}
+example keeps gives {keeps: 1}
+example keeps.keeps gives keeps.keeps
+action go(keeps: int) { return keeps }
+example {keeps: 1} gives keeps.keeps keeps {count: 2}
+example {keeps: 1} fails count keeps {count: 2}
+example {keeps: 1} keeps {count: 2}
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (name
+      (word))
+    gives: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (name
+      (word)
+      (word))
+    gives: (name
+      (word)
+      (word)))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type)))
+    steps: (block
+      (return
+        (name
+          (word)))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    gives: (name
+      (word)
+      (word))
+    keeps: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    fails: (name
+      (word))
+    keeps: (record
+      (field
+        key: (word)
+        value: (number))))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (number)))
+    keeps: (record
+      (field
+        key: (word)
+        value: (number)))))

@@ -36,6 +36,7 @@ enum Token {
   TAKE,
   CONCURRENT,
   PARALLEL,
+  KEEPS,
 };
 
 // The longest word that the scanner knows, `concurrent`, and its end.
@@ -168,8 +169,9 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
       return true;
     }
   }
-  // These three may be the names of actions: they go on only where the grammar can
-  // take them, after the list of an `each`. Past an error tree-sitter says of every
+  // These four may be the names of actions: they go on only where the grammar can
+  // take them, after the list of an `each`, and `keeps` after what an example gives.
+  // Past an error tree-sitter says of every
   // token that it can be taken, so there they go on, whatever is above them.
   if (is(word, "take")) {
     return valid[TAKE];
@@ -179,6 +181,9 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
   }
   if (is(word, "parallel")) {
     return valid[PARALLEL];
+  }
+  if (is(word, "keeps")) {
+    return valid[KEEPS];
   }
   // An argument with its name: a name and `=` on the line of the name, with or
   // without space between them.

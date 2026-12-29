@@ -32,7 +32,7 @@ example tag("1.4.0") gives "v1.4.0"
 An `example` is a test that stands beside what it tests. There are two forms:
 
 - **Of a function:** `example VALUE gives VALUE`. Both are computed, and must be equal.
-- **Of an action or a rule:** `example RECORD gives …`, directly below it. The record gives the arguments, the event, and what facts and actions give: `proc: {read: ""}` is what `proc.read` gives. A list after `gives` is the actions that are used, in order: each by its name, or with the arguments that must be as written, as `{"proc.run": {folder: "/srv/app"}}`. Any other value is what the action returns.
+- **Of an action or a rule:** `example RECORD gives …`, directly below it. The record gives the arguments, the event, and what facts and actions give: `proc: {read: ""}` is what `proc.read` gives. A list after `gives` is the actions that are used, in order: each by its name, or with the arguments that must be as written, as `{"proc.run": {folder: "/srv/app"}}`. Any other value is what the action returns. After it, `keeps {failures: 0}` says what the run leaves in the [kept values](../reference/files.md#examples) of the file.
 
 No action is used in an example, and no time passes. A file with an example that does not hold is not run, so an example cannot fall behind the code. `cotl check release.cotl` names both values:
 

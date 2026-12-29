@@ -580,7 +580,8 @@ pub(crate) struct Example {
 }
 
 /// An example of an action, which stands directly after it: `example RECORD gives
-/// VALUE`, or with `fails`. The record is what is given, and both values stand among the `let`s.
+/// VALUE`, or with `fails`, and with `keeps RECORD`. The record is what is given, and the
+/// values stand among the `let`s.
 #[derive(Debug)]
 pub(crate) struct ActionExample {
     pub(crate) span: Span,
@@ -592,9 +593,11 @@ pub(crate) struct ActionExample {
     /// The rule, by its number in the file, where the example is one of a rule.
     pub(crate) rule: Option<u32>,
     pub(crate) given: u32,
-    /// What stands after `gives`, or after `fails`.
-    pub(crate) wanted: u32,
+    /// What stands after `gives`, or after `fails`. Without it only what is kept is said.
+    pub(crate) wanted: Option<u32>,
     pub(crate) fails: bool,
+    /// The record after `keeps`: kept values of the file, each as it must be after the run.
+    pub(crate) keeps: Option<u32>,
 }
 
 /// A `use` of a file: where its path stands, the path as it is written, and the file
