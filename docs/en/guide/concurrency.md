@@ -44,7 +44,7 @@ action main(folder: text, cores: int = 4) {
 
 `cotl serve` takes the events and does the steps of all rules on one thread. While a run waits for a program, for an action of the source or for a time, the others go on, so one host can wait for hundreds of things at once. Three habits keep a service right and quick. The examples use the pack `hooks.json` of [Write rules](rules.md).
 
-**A rule that answers takes 64 requests side by side.** That is so where its head names no `mode`, so that a request which comes while a run of the rule still waits has an answer too. `mode parallel N` says another number. With `mode single` such a request sets off nothing, and is answered with nothing. For a rule that refuses something, that is a way past it: of two edits at once, a rule that first asks `git` for the branch would refuse one and let the other through.
+**A rule that answers takes 64 requests side by side.** That is so where its head names no `mode`, so that a request which comes while a run of the rule still waits has an answer too. `mode parallel N` says another number. With `mode single` such a request sets off nothing, and is answered with nothing. For a rule that refuses something, that is a way past it: of two edits at once, a rule that first asks `git` for the branch would refuse one and let the other through. A request beyond the 64 is passed over in the same way. The answer counts the rules that passed it over as `busy`, and a program that asks before it acts takes any count but 0 as undecided, not as leave.
 
 ```cotl
 place serve pack "hooks.json"

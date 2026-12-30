@@ -464,6 +464,39 @@ mod tests {
         assert_eq!(nearest(true, Some((above, -1075))), Some(two_to(-1074)));
     }
 
+    /// A power of 2 comes out as a little more than it is, or as a little less, whose highest
+    /// bit then is of half its size. Both say the same number.
+    #[test]
+    fn a_power_of_2_is_told_from_either_side() {
+        for h in -1074..=1024 {
+            let two = if h == 1024 { f64::INFINITY } else { two_to(h) };
+            for off in [0, 1, (1 << OFF_OF_A_POWER) - 1] {
+                assert_eq!(nearest(true, Some((1 << 127 | off, h))), Some(two), "{h}");
+                let less = Some((u128::MAX - off, h - 1));
+                assert_eq!(nearest(true, less), Some(two), "{h}");
+            }
+        }
+        let mut sides = [0, 0];
+        for (at, by) in (-1074..1024)
+            .step_by(3)
+            .flat_map(|at| [(at, 2), (at, 3), (at, -5)])
+        {
+            let (x, h) = (two_to(at), at * by);
+            if at == 0 || !(-1074..1024).contains(&h) {
+                continue;
+            }
+            assert_eq!(
+                nearest_power(x, f64::from(by)),
+                Some(two_to(h)),
+                "{at} {by}"
+            );
+            let (below, size) = power_of_e(x, f64::from(by));
+            let said = raised(below, &size).expect("in the range").1;
+            sides[usize::from(said == h)] += 1;
+        }
+        assert!(sides.iter().all(|side| *side > 100), "{sides:?}");
+    }
+
     /// Numbers of every part of the table, from its first to its last, and of every kind of
     /// size, with those next to 1, to a power of 2 and to the ends.
     fn numbers() -> Vec<f64> {

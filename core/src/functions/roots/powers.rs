@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn a_power_is_the_num_that_is_nearest() {
         let cases = cases();
-        assert_eq!(cases.len(), 2472);
+        assert_eq!(cases.len(), 2664);
         for (x, by, nearest) in cases {
             let is = x.map_or_else(|| exp(by), |x| power(x, by));
             assert_eq!(is.to_bits(), nearest.to_bits(), "{x:?} {by:e}: {is:e}");
@@ -343,7 +343,7 @@ mod tests {
                 assert_eq!(is.to_bits(), nearest.to_bits(), "{x:e} {by:e} {limbs}");
             }
         }
-        assert_eq!((quick, between), (1283, 305));
+        assert_eq!((quick, between), (1413, 305));
     }
 
     #[test]

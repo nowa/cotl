@@ -211,7 +211,7 @@ fn describe_prints_the_language_and_its_functions() {
     assert_eq!(cotl(&[]).status.code(), Some(2));
 }
 
-/// Who looks for `any` or `startswith` as a function is shown the form, which runs as it stands.
+/// Who looks for `any` or `starts` as a function is shown the form, which runs as it stands.
 #[test]
 fn describe_names_the_form_of_what_is_no_function() {
     for word in ["first", "any", "all", "count", "starts", "ends", "matches"] {
