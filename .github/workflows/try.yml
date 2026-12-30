@@ -5,10 +5,12 @@ on:
 permissions:
   contents: read
 jobs:
-  shells:
-    runs-on: macos-15
-    timeout-minutes: 14
+  lines:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: chmod +x try/p; python3 -I try/hold.py "zsh -f" try/lines.json try/calls.jsonl 6
-      - run: chmod +x try/p; for s in /bin/dash /bin/ksh "zsh --emulate sh -f"; do python3 -I try/hold.py "$s" try/plain.json try/plain.jsonl 6; done
+      - run: python3 -I try/line.py
