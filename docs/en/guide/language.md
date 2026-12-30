@@ -97,7 +97,7 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 
 ### Bytes
 
-What is no UTF-8 is a value of the kind `bytes`, and neither it nor a `text` becomes the other by itself: `utf8.decode`, `hex.encode` and `base64.encode` lead from one to the other.
+What is no UTF-8 is a value of the kind `bytes`, and neither it nor a `text` becomes the other by itself: `utf8.decode`, `hex.encode` and `base64.encode` lead from one to the other. [Work with bytes](bytes.md) has signatures, pictures and binary formats.
 
 ## Built-in functions
 

@@ -82,6 +82,8 @@ ask.confirm title                  # y or yes at the terminal; a no fails with `
 ask.text title [initial=]          # a line that the person types at the terminal
 ```
 
+What is no text, as a picture or a signature, is read and written with the names that give and take `bytes`: [Work with bytes](bytes.md).
+
 ## Actions from a program of your own
 
 Some work needs one open connection for the whole script, as a database does. Put it into a program, and the script uses its actions as it uses those of `cotl run`.

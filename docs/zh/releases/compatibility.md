@@ -45,7 +45,7 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 |---|---|---|
 | 能力包与挂载点的 JSON | 没有。能力包中的 `version` 是该能力包自身的版本 | 已有字段的语义不变，新增字段可以省略 |
 | `cotl serve` 与事件源之间、`cotl run` 与[能力包的外部程序](../reference/run.md#由外部程序提供的能力包)之间的[交互协议](../reference/serve.md#交互协议) | 0，写在 `hello` 中 | 编号不变。报文可以增加字段，接收方忽略自己不认识的字段 |
-| [`--state` 的状态目录](../reference/serve.md#状态目录与落盘规则) | 1，写在其中的 `cotl-state` 文件里 | 新版本可以读取此前任何版本写入的内容。遇到更新的编号时，宿主会给出提示并退出 |
+| [`--state` 的状态目录](../reference/serve.md#状态目录与落盘规则) | 2，写在其中的 `cotl-state` 文件里 | 新版本可以读取此前任何版本写入的内容。遇到更新的编号时，宿主会给出提示并退出 |
 | `cotl run` 的[录制文件](../reference/run.md#录制与重放) | 1，写在首行 | 新版本可以重放此前任何版本的录制。工具版本与录制时不同时，按“脚本已改动”的规则与录制比对 |
 | `--json` 的输出 | 没有 | 字段与 `code` 的语义不变。每行可以增加字段，输出中也可以出现新的 `kind`；程序应跳过不认识的内容 |
 
@@ -54,6 +54,21 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 - **`cotl fmt` 的排版。** 规则调整后，原先符合规范格式的文件可能需要再重写一次（见[排版规则](../reference/formatting.md)）。
 - **tree-sitter 语法的节点名称。** 查询文件的 capture 名称与 TextMate 语法的 scope 名称采用通行命名，保持不变。
 - **宿主为挂载点设定的配额数值，** 以及 `cotl serve` 的各项等待时间（见 [`cotl run`](../reference/run.md#宿主环境place)、[`cotl serve`](../reference/serve.md#挂载点place)）。这些都是暂定值。
+
+## 从 0.1 升级到 0.2
+
+0.2 新增值类型 [`bytes`](../guide/bytes.md)。在 0.1 中能运行的文件不需要为此修改：文件自己的名称（例如 `bytes` 或 `hash`）仍归文件所有；你提供的能力包如果有与新名称相同的动作，也照旧使用你的动作。
+
+- **能力包在字符串上写了 `"contentEncoding": "base64"` 时，** 0.2 在该处给出 `bytes`，而 0.1 给出的是 base64 文本。如果文件仍要使用原来的文本，请从能力包中去掉这个关键字。
+- **`--state` 目录**以格式 2 写入。更早的 `cotl serve` 不能读取它，会给出说明并退出。
+- **用 Rust 编写的宿主**需要修改以下几处，编译器会逐一指出：
+
+| 0.1 | 0.2 |
+|---|---|
+| 穷举 `Value` 或 `Kind` 所有分支的 `match` | 多一个分支 `Bytes` |
+| `schema.with_times(value)`、`event.with_times(fields)` | `schema.read_wire(value)?`、`event.read_wire(fields)?`：能力包声明为字节的位置不是合法 base64 时返回错误 |
+| 用 `to_json` 写出值或应答 | 能力包声明了字节时，先用 `schema.to_wire(&value)` 或 `event.answer_to_wire(&answer)` 转换，因为 `to_json` 遇到字节会失败 |
+| 不带 `..` 的 `Output::Answer { … }` | 多一个字段 `name` |
 
 ## 不在保证范围内的内容
 

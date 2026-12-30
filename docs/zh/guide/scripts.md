@@ -82,6 +82,8 @@ ask.confirm title                  # y or yes at the terminal; a no fails with `
 ask.text title [initial=]          # a line that the person types at the terminal
 ```
 
+图片、签名等不是文本的内容，用读写 `bytes` 的名称处理，见[处理二进制数据](bytes.md)。
+
 ## 使用自己程序提供的动作
 
 有些工作需要整个脚本共用一个连接，例如访问数据库。把它写成一个程序，脚本就能像使用 `cotl run` 自带的动作一样使用它提供的动作。

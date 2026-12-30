@@ -13,14 +13,14 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 ## In 0.2.0
 
-- **`bytes`, a kind of value,** with data read by the fields that a layout declares. A new kind of value changes what a host has to handle, so it begins a new version.
+- **`bytes`, a kind of value,** also for a part of a large file, with data read by the fields that a layout declares. A new kind of value changes what a host has to handle, so it begins a new version.
 - **A bound that is known before a run.** At levels 1 and 2, where every run ends, `cotl check` says how many units and calls a rule may take at most, as far as the file tells it.
 - **A rule that answers and names no `mode`** has `parallel`, so that no event stays without an answer. From 0.1.1 on `cotl check` tells of the rules that this changes, with `no_mode`.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later
 
-- **The network and large data.** A pack that opens connections, streams of records, a file that is read from a place in it, and a part of the list of a large folder.
+- **The network and large data.** A pack that opens connections, streams of records, and a part of the list of a large folder.
 - **Packs that are written in cotl,** with a tool that fetches them and a file that says which versions are meant.
 - **Links, modes of files and a walk through a folder** for scripts, as use shows the need.
 
