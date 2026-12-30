@@ -109,7 +109,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   (nothing), `restart`, `queue N`, `parallel N`. A rule for an event that takes an answer is
   `parallel 64` without one, and every other rule is `single`. With `mode single` a request
   that comes meanwhile is answered with nothing, so a rule that denies something lets it
-  through.
+  through. So is one beyond the 64. `busy` in the answer counts the rules that passed it over:
+  who asks before it acts takes any count but 0 as undecided, not as leave.
 - A run that computes long holds the others up, and `parallel` in a rule takes turns. Let the
   rule start a script for it: `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
   Where the rules fill one core, start several hosts, each with a `--state` of its own, and

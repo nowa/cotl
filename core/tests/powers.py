@@ -157,13 +157,29 @@ def between():
         yield 0.25, power / 2
 
 
+def next_to_1():
+    """Give powers with a half or a quarter of numbers next to 1, as near to a middle as any.
+
+    `(1 + d) ** (1/2)` is `1 + d/2 - d*d/8` and so on. Where `d` is an odd number of the last
+    bit, `d/2` lies just in the middle between two numbers, and only the square of `d`, which
+    is some 2^-105, says to which side the result lies.
+    """
+    for root in [2, 4]:
+        for over in [1, 3, 5, 7, 9, 33]:
+            for most in [1, 2, 8, 500]:
+                odd = root // 2 * (2 * RANDOM.randrange(most) + 1)
+                for x in [1 + odd * 2.0**-52, 1 - odd * 2.0**-53]:
+                    yield x * 2.0 ** (root * RANDOM.randrange(-9, 10)), over / root
+                    yield x, -over / root
+
+
 def main():
     """Write one line for each case."""
     decimal.setcontext(decimal.Context(prec=DIGITS, Emax=10**6, Emin=-(10**6)))
     cases = [(None, power) for power in of_e()]
     cases += [(208065 / 131072, 3.0), (43291044225 / 17179869184, 1.5)]
     cases += [(1.05, 20.0), (2.0, 0.5), (10.0, 308.0), (10.0, 309.0), (10.0, -323.0)]
-    cases += [*between(), *drawn_powers()]
+    cases += [*between(), *drawn_powers(), *next_to_1()]
     for x, power in cases:
         case = {"power": bits(power)}
         if x is not None:
