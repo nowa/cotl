@@ -352,11 +352,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("cotl-step-files-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let pipe = folder.join("pipe");
-        {
-            let _alone = crate::sys::alone();
-            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-            assert!(made.unwrap().success());
-        }
+        // To the end: a program that another test starts has the ends of the pipes a moment
+        // longer, and the thread is not over for as long.
+        let _alone = crate::sys::alone();
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
         let one = |from: bool, to: bool, errors_to: bool| StepFiles {
             from: from.then(|| pipe.clone()),
             to: to.then(|| pipe.clone()),
