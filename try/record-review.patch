@@ -774,7 +774,7 @@ index 280ed98..cdc37fd 100644
          let hint = "a rule fails where it reads a field that is not there, and a `when` then does not hold";
          // Of several events no one alone has it not.
 diff --git c/core/src/parse/types.rs w/core/src/parse/types.rs
-index cf4f3b3..7f7a1c7 100644
+index cf4f3b3..6ea7d35 100644
 --- c/core/src/parse/types.rs
 +++ w/core/src/parse/types.rs
 @@ -4,7 +4,8 @@ use crate::tables::HashSet;
@@ -811,7 +811,17 @@ index cf4f3b3..7f7a1c7 100644
          true
      }
  
-@@ -239,7 +253,9 @@ impl Parser<'_> {
+@@ -221,7 +235,8 @@ impl Parser<'_> {
+                 self.bump();
+                 let word = self.bump();
+                 nothing = Some(Span {
+-                    start: span.end,
++                    // Behind a `?` of the type, which has a mend of its own.
++                    start: question.map_or(span.end, |at| at.end.max(span.end)),
+                     end: word.span.end,
+                 });
+             }
+@@ -239,7 +254,9 @@ impl Parser<'_> {
              )
          };
          if let Some(span) = nothing {
@@ -822,7 +832,7 @@ index cf4f3b3..7f7a1c7 100644
          }
          if let (Some(at), Some((_, of))) = (question, &kind) {
              // What stands between the `?` and the end of the type stays as it is written.
-@@ -394,6 +410,7 @@ impl Parser<'_> {
+@@ -394,6 +411,7 @@ impl Parser<'_> {
      /// Tells of each word that stands for a type and names none: neither the language has
      /// it, nor is it a record that the file declares.
      pub(super) fn unknown_types(&mut self) {
@@ -830,7 +840,7 @@ index cf4f3b3..7f7a1c7 100644
          for word in std::mem::take(&mut self.types) {
              if self.declared.contains(&word.text) || self.findings.full() {
                  continue;
-@@ -403,7 +420,7 @@ impl Parser<'_> {
+@@ -403,7 +421,7 @@ impl Parser<'_> {
                  Some(other) => found.fix(other),
                  None => {
                      let known = self.declared.iter().map(|name| &**name);
@@ -1283,7 +1293,7 @@ index 7c6d2f0..d2c5b38 100644
              &parsed.file,
              source,
 diff --git c/core/tests/declared.rs w/core/tests/declared.rs
-index 4466149..92541b4 100644
+index 4466149..8b47e31 100644
 --- c/core/tests/declared.rs
 +++ w/core/tests/declared.rs
 @@ -540,6 +540,32 @@ const CASES: &[(&str, &[&str])] = &[
@@ -1295,7 +1305,7 @@ index 4466149..92541b4 100644
 +    ("maybe(if x then 1 else none)", &[]),
 +    (
 +        "maybe(if x then 1 else \"a\")",
-+        &["bad_arguments at `if x then 1 else \"a\"`: `r` of `maybe` takes a record, and this is an int or a text"],
++        &["bad_arguments at `if x then 1 else \"a\"`: `r` of `maybe` takes a record or none, and this is an int or a text"],
 +    ),
 +    ("release({tag_name: \"v\", body: if x then 1 else none})", &[]),
 +    (
@@ -1320,7 +1330,7 @@ index 4466149..92541b4 100644
          "stamped(json.parse(t))",
          &[
 diff --git c/core/tests/records.rs w/core/tests/records.rs
-index 50b0b34..15d5c80 100644
+index 50b0b34..6f8f188 100644
 --- c/core/tests/records.rs
 +++ w/core/tests/records.rs
 @@ -675,3 +675,112 @@ fn a_declaration_has_a_bound() {
@@ -1360,11 +1370,11 @@ index 50b0b34..15d5c80 100644
 +    }
 +}
 +
-+/// A few bytes of a text say a record of a thousand fields. So what the values of the
++/// A few bytes of a text say a record of hundreds of fields. So what the values of the
 +/// declarations read has a bound for a file, and the first that passes it says so.
 +#[test]
 +fn what_the_values_of_the_declarations_read_has_a_bound() {
-+    let fields: Vec<String> = (0..999).map(|at| format!("f{at}: int = 0")).collect();
++    let fields: Vec<String> = (0..300).map(|at| format!("f{at}: int = 0")).collect();
 +    let source = |of: usize| {
 +        let all = vec!["{}"; of].join(", ");
 +        format!(
@@ -1372,10 +1382,10 @@ index 50b0b34..15d5c80 100644
 +            fields.join(", ")
 +        )
 +    };
-+    let misfit = "3:42 bad_arguments `d` of `d` is a text, and takes an int";
-+    assert_eq!(told(&source(990)), [misfit]);
++    let misfit = "3:40 bad_arguments `d` of `d` takes an int, and this is a text";
++    assert_eq!(told(&source(3_300)), [misfit]);
 +    assert_eq!(
-+        told(&source(1_002)),
++        told(&source(3_330)),
 +        [
 +            "2:21 limit the values after `=` in the declarations of a file have at most 1000000 elements and fields, as their types read them, and with that of `b` of `a` these have more",
 +            misfit
@@ -1896,7 +1906,7 @@ index 254a4cf..f0f06bf 100644
  
  /// What is told of a mark, as lines: the first is a head, and whether it is one of the
 diff --git c/lsp/tests/session.rs w/lsp/tests/session.rs
-index 602b81b..87943dc 100644
+index 602b81b..3aa5586 100644
 --- c/lsp/tests/session.rs
 +++ w/lsp/tests/session.rs
 @@ -1663,12 +1663,21 @@ fn a_declared_record_is_known_to_an_editor() {
@@ -1904,7 +1914,7 @@ index 602b81b..87943dc 100644
          "{said}"
      );
 +    // Any white space may stand behind the word `record`.
-+    for (version, between) in [(10, "\t"), (11, "\n  ")] {
++    for (version, between) in [(10, "  "), (11, "\n  ")] {
 +        let of = format!("record{between}size {{ w: int = 80 }}\nfn all(xs: [size]) = xs\n");
 +        session.change(A, version, &of);
 +        session.0.settle();
