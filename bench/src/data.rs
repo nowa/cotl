@@ -133,6 +133,22 @@ pub(crate) fn grown(blocks: u32) -> String {
     text
 }
 
+/// Rules that keep a table of so many records, and change one of them.
+pub(crate) fn table(records: u32) -> String {
+    format!(
+        r#"keep table = {{}}
+
+on came when event.kind == "fill" {{
+  set table = {{(f"session-{{n}}"): {{state: "waits", since: n * 1000, turns: n % 97, title: f"the title of session {{n}}"}} for n in range({records})}}
+}}
+
+on came when event.kind == "turn" {{
+  set table[event.name].turns += 1
+}}
+"#
+    )
+}
+
 /// So many rules on one event, of which one holds for each `kind`.
 pub(crate) fn rules(count: u32) -> String {
     let rule = |n| {

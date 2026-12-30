@@ -850,6 +850,11 @@ pub struct Rules {
     files: Vec<Read>,
     told_of: Vec<Rule>,
     rules: Vec<Ruled>,
+    /// Each event that a rule names: the rule, and which of its events it is. They stand in the
+    /// order of the names, and those of one name in the order of the rules, each rule once. An
+    /// event is not held against every rule then, of which a host may have many that ask for
+    /// others.
+    named: Vec<(usize, usize)>,
     clocks: Vec<(String, Clock, Vec<usize>)>,
     stores: Vec<Store>,
     /// The runs that go on, in the order in which they began, which is that of their
@@ -918,6 +923,7 @@ impl Rules {
             files: Vec::new(),
             told_of: Vec::new(),
             rules: Vec::new(),
+            named: Vec::new(),
             clocks: Vec::new(),
             stores: Vec::new(),
             going: Vec::new(),
@@ -942,6 +948,9 @@ impl Rules {
             let name: Arc<str> = file.name.as_str().into();
             for (number, head) in file.loaded.rules().into_iter().enumerate() {
                 made.watches(&name, &head, now)?;
+                let rule = made.rules.len();
+                let events = 0..head.events.len();
+                made.named.extend(events.map(|event| (rule, event)));
                 made.rules.push(Ruled {
                     file: at,
                     of: Of::Rule(number),
@@ -959,10 +968,26 @@ impl Rules {
             }
         }
         made.files = read;
+        let name = |at: &(usize, usize)| &*made.told_of[at.0].head.events[at.1].event;
+        made.named.sort_by_key(|at| (name(at), at.0));
+        made.named.dedup_by_key(|at| (name(at), at.0));
         if made.host.place().keeps() {
             made.takes_states(setup.states, now)?;
         }
         Ok(made)
+    }
+
+    /// The rules that name an event, as `named` has them.
+    fn naming(&self, name: &str) -> &[(usize, usize)] {
+        let of = |at: &(usize, usize)| &*self.told_of[at.0].head.events[at.1].event;
+        // One of them first, and then how far they go to each side of it: where a host has
+        // one rule for an event, the name is compared once.
+        let Ok(one) = self.named.binary_search_by(|at| of(at).cmp(name)) else {
+            return &[];
+        };
+        let from = self.named[..one].partition_point(|at| of(at) < name);
+        let behind = &self.named[one + 1..];
+        &self.named[from..=one + behind.partition_point(|at| of(at) == name)]
     }
 
     /// Notes the events of the clock that a rule names, which is the next in the row.
@@ -1443,18 +1468,16 @@ impl Rules {
             self.asks
         });
         // An action has no events, so none is for it.
-        let names = |rule: usize| {
-            let rule = self.told_of.get(rule);
-            rule.is_some_and(|rule| rule.head.events.iter().any(|of| of.event == came.name))
-        };
+        let named = self.naming(&came.name);
         let mut rules: Vec<usize> = match came.rules {
-            Some(rules) => rules.into_iter().filter(|rule| names(*rule)).collect(),
-            None => (0..self.told_of.len())
-                .filter(|rule| names(*rule))
-                .collect(),
+            Some(mut rules) => {
+                rules.retain(|rule| named.binary_search_by_key(rule, |at| at.0).is_ok());
+                rules.sort_unstable();
+                rules.dedup();
+                rules
+            }
+            None => named.iter().map(|at| at.0).collect(),
         };
-        rules.sort_unstable();
-        rules.dedup();
         if self.ending.is_some() {
             for rule in rules.drain(..) {
                 self.misses(number, rule, Why::Late);

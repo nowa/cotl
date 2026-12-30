@@ -121,6 +121,44 @@ fn an_event_is_for_the_rules_that_the_host_says() {
 }
 
 #[test]
+fn an_event_that_a_rule_names_twice_sets_it_off_once() {
+    let mut w = world("on came, went, came mode parallel 3 { note \"a\" }");
+    let once = |run: u32| {
+        [
+            format!("run {run} of rule 0 begins"),
+            format!("{run}: note a"),
+        ]
+    };
+    assert_eq!(w.event("came", ""), once(1));
+    assert_eq!(w.event("went", ""), once(2));
+}
+
+/// However many rules name an event, and however many name one before or behind it.
+#[test]
+fn each_rule_that_names_an_event_is_set_off_by_it() {
+    for (before, named, behind) in (0..100).map(|n| (n / 25, n / 5 % 5, n % 5)) {
+        // Those of the event stand apart in the file, and are set off in its order.
+        let mut rules = vec!["on went { note \"b\" }"; behind];
+        rules.extend(vec!["on came { note \"a\" }"; before]);
+        for at in 0..named {
+            rules.insert(at * 2 % (rules.len() + 1), "on left { note \"n\" }");
+        }
+        let wanted: Vec<_> = (0..rules.len())
+            .filter(|&rule| rules[rule].starts_with("on left"))
+            .zip(1..)
+            .flat_map(|(rule, run)| {
+                [
+                    format!("run {run} of rule {rule} begins"),
+                    format!("{run}: note n"),
+                ]
+            })
+            .collect();
+        let said = world(&rules.join("\n")).event("left", "");
+        assert_eq!(said, wanted, "{before} {named} {behind}");
+    }
+}
+
+#[test]
 fn the_mode_of_a_rule_says_what_becomes_of_an_event_while_it_runs() {
     let steps = "{ note f\"in {event.n}\" }";
     let mut single = world(&format!("on came mode single {steps}"));

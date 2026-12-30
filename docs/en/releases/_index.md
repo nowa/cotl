@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.5
+
+30 December 2026.
+
+### Changed
+
+- **What a host keeps is written sooner** ([State](../reference/serve.md#state)). When a run had set a kept value, the host copied all the kept values of the file before it wrote them, and it copies none of them now. The files of the state are the same.
+
 ## 0.2.0-alpha.4
 
 30 December 2026.

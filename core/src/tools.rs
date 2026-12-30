@@ -65,6 +65,20 @@ pub fn closing_brace(text: &str) -> Option<usize> {
     token::closes(text)
 }
 
+/// Whether two values are the same: of one kind, and equal, with the fields of each record in
+/// one order. An `int` and a `num` of the same size are equal to `==`, and are not the same
+/// here. What the two hold in one place is not looked at, so a value that was changed in one
+/// field is compared in the time that goes through that part.
+pub fn same(one: &Value, other: &Value) -> bool {
+    crate::check::same(one, other)
+}
+
+/// Writes a value after what `out` holds, to the bytes that [`crate::Sent::write`] writes of
+/// what [`crate::Sent::of`] makes of it. No text of the value is copied between.
+pub fn write_sent(value: &Value, out: &mut Vec<u8>) {
+    crate::Sent::write_of(value, out);
+}
+
 /// What a value counts as where a place keeps it (RFC 0017, "The language: limits"):
 /// the bytes of its JSON on one line, as `json.text` writes it, with a time in UTC.
 /// `None` where that is more than `most`: the count ends there, so that a value which

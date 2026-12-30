@@ -35,6 +35,7 @@ const PACK: &str = r#"{
   ],
   "events": [
     {"name": "came", "fields": {"type": "object"}},
+    {"name": "left", "fields": {"type": "object"}},
     {"name": "went", "fields": {"type": "object"}},
     {"name": "saw", "gathers": "at", "fields": {"type": "object", "properties": {"at": {"type": "array"}}}},
     {"name": "heard", "gathers": "at", "fields": {"type": "object", "properties": {"at": {"type": "array"}}}},

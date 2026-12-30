@@ -30,22 +30,22 @@ use crate::failure::{Failure, FailureCode};
 use crate::span::Origin;
 use crate::value::{Duration, Num, Record, Text, Time, Truth, Value};
 
-/// One piece of a value that is written out.
+/// One piece of a value that is written out, with its text, or with that of the value.
 #[derive(Clone, Debug, PartialEq)]
-enum Piece {
+enum Piece<T = Box<str>> {
     None,
     Bool(Truth),
     Int(i64),
     Num(Num),
     Duration(Duration),
     Time(Time),
-    Text(Box<str>),
+    Text(T),
     /// A list of so many elements, which follow.
     List(usize),
     /// A record of so many fields, which follow: each as its name, and then its value.
     Record(usize),
     /// The name of a field.
-    Name(Box<str>),
+    Name(T),
     /// The value that follows has more holders than one: it is kept, under the next
     /// number, for where it comes again.
     Kept,
@@ -104,53 +104,127 @@ fn take_text(bytes: &mut &[u8]) -> Option<Box<str>> {
     std::str::from_utf8(text).ok().map(Into::into)
 }
 
+impl<T: AsRef<str>> Piece<T> {
+    /// Writes the piece as bytes, after what `out` holds.
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::None => out.push(0),
+            Self::Bool(truth) => out.extend([1, *truth as u8]),
+            Self::Int(int) => {
+                out.push(2);
+                put(out, *int as u64);
+            }
+            Self::Num(num) => {
+                out.push(3);
+                put(out, num.get().to_bits());
+            }
+            Self::Duration(duration) => {
+                out.push(4);
+                put(out, duration.0 as u64);
+            }
+            Self::Time(time) => {
+                out.push(5);
+                put(out, time.0 as u64);
+            }
+            Self::Text(text) => {
+                out.push(6);
+                put_text(out, text.as_ref());
+            }
+            Self::List(count) => {
+                out.push(7);
+                put(out, *count as u64);
+            }
+            Self::Record(count) => {
+                out.push(8);
+                put(out, *count as u64);
+            }
+            Self::Name(name) => {
+                out.push(9);
+                put_text(out, name.as_ref());
+            }
+            Self::Kept => out.push(10),
+            Self::Again(number) => {
+                out.push(11);
+                put(out, u64::from(*number));
+            }
+        }
+    }
+}
+
+/// Goes through a value, and gives its pieces in their order.
+fn pieces_of<'a>(value: &'a Value, mut to: impl FnMut(Piece<&'a str>)) {
+    // The numbers of the values that are kept, by where each lies. Only what has more
+    // holders than one is looked up: nothing else can come twice.
+    let mut kept: HashMap<usize, u32> = HashMap::default();
+    let mut left = vec![Left::Value(value)];
+    while let Some(next) = left.pop() {
+        let value = match next {
+            Left::Name(name) => {
+                to(Piece::Name(name.as_str()));
+                continue;
+            }
+            Left::Value(value) => value,
+        };
+        if let Some(place) = value.shared_place() {
+            let next = kept.len() as u32;
+            match kept.entry(place) {
+                Entry::Occupied(number) => {
+                    to(Piece::Again(*number.get()));
+                    continue;
+                }
+                Entry::Vacant(free) => {
+                    free.insert(next);
+                    to(Piece::Kept);
+                }
+            }
+        }
+        to(match value {
+            Value::None => Piece::None,
+            Value::Bool(truth) => Piece::Bool(*truth),
+            Value::Int(int) => Piece::Int(*int),
+            Value::Num(num) => Piece::Num(*num),
+            Value::Duration(duration) => Piece::Duration(*duration),
+            Value::Time(time) => Piece::Time(*time),
+            Value::Text(text) => Piece::Text(text.as_str()),
+            Value::List(list) => {
+                // The last is put down first, so that the first is taken next.
+                left.extend(list.iter().rev().map(Left::Value));
+                Piece::List(list.len())
+            }
+            Value::Record(record) => {
+                let from = left.len();
+                for (name, value) in record.iter() {
+                    left.push(Left::Name(name));
+                    left.push(Left::Value(value));
+                }
+                left[from..].reverse();
+                Piece::Record(record.len())
+            }
+        });
+    }
+}
+
 impl Sent {
     /// Writes the row as bytes, after what `out` holds.
     pub fn write(&self, out: &mut Vec<u8>) {
         put(out, self.0.len() as u64);
         for piece in &self.0 {
-            match piece {
-                Piece::None => out.push(0),
-                Piece::Bool(truth) => out.extend([1, *truth as u8]),
-                Piece::Int(int) => {
-                    out.push(2);
-                    put(out, *int as u64);
-                }
-                Piece::Num(num) => {
-                    out.push(3);
-                    put(out, num.get().to_bits());
-                }
-                Piece::Duration(duration) => {
-                    out.push(4);
-                    put(out, duration.0 as u64);
-                }
-                Piece::Time(time) => {
-                    out.push(5);
-                    put(out, time.0 as u64);
-                }
-                Piece::Text(text) => {
-                    out.push(6);
-                    put_text(out, text);
-                }
-                Piece::List(count) => {
-                    out.push(7);
-                    put(out, *count as u64);
-                }
-                Piece::Record(count) => {
-                    out.push(8);
-                    put(out, *count as u64);
-                }
-                Piece::Name(name) => {
-                    out.push(9);
-                    put_text(out, name);
-                }
-                Piece::Kept => out.push(10),
-                Piece::Again(number) => {
-                    out.push(11);
-                    put(out, u64::from(*number));
-                }
-            }
+            piece.write(out);
         }
+    }
+
+    /// Writes a value as [`Sent::write`] writes what [`Sent::of`] makes of it, to the same
+    /// bytes, but without a copy of each text and each name between.
+    pub(crate) fn write_of(value: &Value, out: &mut Vec<u8>) {
+        let start = out.len();
+        // How many pieces there are is known behind the last.
+        put(out, 0);
+        let mut count = 0u64;
+        pieces_of(value, |piece| {
+            piece.write(out);
+            count += 1;
+        });
+        out[start..start + 8].copy_from_slice(&count.to_le_bytes());
     }
 
     /// Reads a row from the front of the bytes, and leaves what follows it. `None`
@@ -200,54 +274,22 @@ impl Sent {
     /// Writes a value out.
     pub fn of(value: &Value) -> Self {
         let mut pieces = Vec::new();
-        // The numbers of the values that are kept, by where each lies. Only what has
-        // more holders than one is looked up: nothing else can come twice.
-        let mut kept: HashMap<usize, u32> = HashMap::default();
-        let mut left = vec![Left::Value(value)];
-        while let Some(next) = left.pop() {
-            let value = match next {
-                Left::Name(name) => {
-                    pieces.push(Piece::Name(name.as_str().into()));
-                    continue;
-                }
-                Left::Value(value) => value,
-            };
-            if let Some(place) = value.shared_place() {
-                let next = kept.len() as u32;
-                match kept.entry(place) {
-                    Entry::Occupied(number) => {
-                        pieces.push(Piece::Again(*number.get()));
-                        continue;
-                    }
-                    Entry::Vacant(free) => {
-                        free.insert(next);
-                        pieces.push(Piece::Kept);
-                    }
-                }
-            }
-            pieces.push(match value {
-                Value::None => Piece::None,
-                Value::Bool(truth) => Piece::Bool(*truth),
-                Value::Int(int) => Piece::Int(*int),
-                Value::Num(num) => Piece::Num(*num),
-                Value::Duration(duration) => Piece::Duration(*duration),
-                Value::Time(time) => Piece::Time(*time),
-                Value::Text(text) => Piece::Text(text.as_str().into()),
-                Value::List(list) => {
-                    // The last is put down first, so that the first is taken next.
-                    left.extend(list.iter().rev().map(Left::Value));
-                    Piece::List(list.len())
-                }
-                Value::Record(record) => {
-                    let fields: Vec<(&Text, &Value)> = record.iter().collect();
-                    for (name, value) in fields.into_iter().rev() {
-                        left.push(Left::Value(value));
-                        left.push(Left::Name(name));
-                    }
-                    Piece::Record(record.len())
-                }
+        pieces_of(value, |piece| {
+            pieces.push(match piece {
+                Piece::Text(text) => Piece::Text(text.into()),
+                Piece::Name(name) => Piece::Name(name.into()),
+                Piece::None => Piece::None,
+                Piece::Bool(truth) => Piece::Bool(truth),
+                Piece::Int(int) => Piece::Int(int),
+                Piece::Num(num) => Piece::Num(num),
+                Piece::Duration(duration) => Piece::Duration(duration),
+                Piece::Time(time) => Piece::Time(time),
+                Piece::List(count) => Piece::List(count),
+                Piece::Record(count) => Piece::Record(count),
+                Piece::Kept => Piece::Kept,
+                Piece::Again(number) => Piece::Again(number),
             });
-        }
+        });
         Self(pieces)
     }
 
@@ -517,6 +559,16 @@ mod tests {
         Value::Record(record)
     }
 
+    /// The bytes of a value. They are the same whether its pieces are copied between or not,
+    /// and stand behind what was there.
+    fn bytes_of(value: &Value) -> Vec<u8> {
+        let (mut copied, mut straight) = (b"before".to_vec(), b"before".to_vec());
+        Sent::of(value).write(&mut copied);
+        Sent::write_of(value, &mut straight);
+        assert!(straight == copied, "{value:?}");
+        straight.split_off(b"before".len())
+    }
+
     #[test]
     fn a_value_that_is_written_out_is_made_again() {
         let values = vec![
@@ -546,8 +598,7 @@ mod tests {
                 "{value:?} by {sent:?}"
             );
             // As bytes as well, alone and one after another.
-            let mut bytes = Vec::new();
-            sent.write(&mut bytes);
+            let bytes = bytes_of(value);
             let mut left = bytes.as_slice();
             assert_eq!(Sent::read(&mut left), Some(sent.clone()));
             assert!(left.is_empty());
@@ -649,8 +700,8 @@ mod tests {
         for _ in 0..1_000_000 {
             value = Value::list(vec![value, Value::None]);
         }
-        let again = Sent::of(&value).into_value();
-        assert!(same(&again, &value));
+        let again = Sent::read(&mut bytes_of(&value).as_slice()).expect("a row");
+        assert!(same(&again.into_value(), &value));
     }
 
     /// A list that holds the list before it twice, so many times over.
@@ -669,8 +720,7 @@ mod tests {
         let value = doubled(60);
         let sent = Sent::of(&value);
         assert!(sent.0.len() < 400, "{} pieces", sent.0.len());
-        let mut bytes = Vec::new();
-        sent.write(&mut bytes);
+        let bytes = bytes_of(&value);
         assert!(bytes.len() < 4000, "{} bytes", bytes.len());
         assert_eq!(Sent::read(&mut bytes.as_slice()), Some(sent.clone()));
         // What is made again shares as the value did: it is written out the same.
@@ -689,9 +739,7 @@ mod tests {
         let shared = Value::text("x".repeat(1000));
         let list = Value::list(vec![shared.clone(); 1000]);
         let both = record(vec![("a", list.clone()), ("b", list), ("c", shared)]);
-        let sent = Sent::of(&both);
-        let mut bytes = Vec::new();
-        sent.write(&mut bytes);
+        let bytes = bytes_of(&both);
         assert!(bytes.len() < 20_000, "{} bytes", bytes.len());
         let read = Sent::read(&mut bytes.as_slice()).expect("a row");
         assert!(same(&read.into_value(), &both));

@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use cotl_core::tools::kept_size;
+use cotl_core::tools::{kept_size, same, write_sent};
 use cotl_core::{Failure, FailureCode, Fallible, Record, Sent, Value};
 
 /// The form in which the kept values are written. A version that writes another still
@@ -126,10 +126,10 @@ impl State {
         let form = self.tickets.map_or(KEPT, |_| KEPT_WITH_TICKETS);
         let mut bytes = format!("{MARK}{form} {RUNS}\n").into_bytes();
         if let Some(tickets) = self.tickets {
-            Sent::of(&Value::Record(tickets.written())).write(&mut bytes);
+            write_sent(&Value::Record(tickets.written()), &mut bytes);
         }
-        Sent::of(&Value::Record(self.values.clone())).write(&mut bytes);
-        Sent::of(&Value::list(self.runs.clone())).write(&mut bytes);
+        write_sent(&Value::Record(self.values.clone()), &mut bytes);
+        write_sent(&Value::list(self.runs.clone()), &mut bytes);
         bytes
     }
 
@@ -399,10 +399,7 @@ impl Kept {
         }
         match at {
             // What is set to what it was has not changed.
-            Some(at)
-                if self.values[at].2 == size
-                    && Sent::of(&self.values[at].1) == Sent::of(&value) =>
-            {
+            Some(at) if self.values[at].2 == size && same(&self.values[at].1, &value) => {
                 return Ok(());
             }
             Some(at) => (self.values[at].1, self.values[at].2) = (value, size),
@@ -523,6 +520,55 @@ mod tests {
         // Once it is within what the place keeps, it is past nothing.
         assert!(set(&mut kept, "log", Value::text("z"), 40).is_ok());
         assert_eq!(kept.past("log", 40), None);
+    }
+
+    /// What is set to what it was does not make the host write the state once more, whatever
+    /// the two values share with themselves or with each other.
+    #[test]
+    fn what_is_set_to_what_it_was_has_not_changed() {
+        let row = |turns: Value| {
+            let mut row = Record::default();
+            row.set("state".into(), Value::text("waits"));
+            row.set("turns".into(), turns);
+            Value::Record(row)
+        };
+        let table = |rows: [(&str, Value); 2]| {
+            let mut table = Record::default();
+            for (name, row) in rows {
+                table.set(name.into(), row);
+            }
+            Value::Record(table)
+        };
+        let one = row(Value::Int(1));
+        let was = table([("a", one.clone()), ("b", one.clone())]);
+        let mut kept = Kept::default();
+        set(&mut kept, "table", was.clone(), 1 << 20).expect("kept");
+        let mut changes = |value: Value| {
+            kept.changed = false;
+            set(&mut kept, "table", value, 1 << 20).expect("kept");
+            kept.changed
+        };
+        assert!(!changes(was.clone()));
+        assert!(!changes(table([
+            ("a", one.clone()),
+            ("b", row(Value::Int(1)))
+        ])));
+        assert!(!changes(table([
+            ("a", row(Value::Int(1))),
+            ("b", row(Value::Int(1)))
+        ])));
+        // Of the same size in JSON, each time.
+        assert!(changes(table([
+            ("a", one.clone()),
+            ("b", row(Value::Int(2)))
+        ])));
+        assert!(changes(was.clone()));
+        assert!(changes(table([("b", one.clone()), ("a", one)])));
+        assert!(changes(was));
+        let of = |value: Value| table([("a", row(value)), ("b", Value::None)]);
+        assert!(changes(of(Value::None)));
+        assert!(changes(of(Value::bool(true))));
+        assert!(!changes(of(Value::bool(true))));
     }
 
     #[test]

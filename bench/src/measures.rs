@@ -118,13 +118,17 @@ pub(crate) fn measures() -> Vec<Measure> {
         1_000,
         Box::new(|| {
             let text = data::rules(1_000);
-            Box::new(move || drop(black_box(rules_of(&text))))
+            Box::new(move || drop(black_box(rules_of(&text, RULES))))
         }),
     );
+    add("kept", 10, 1, Box::new(|| a_change_of_a_table(1_000)));
     add("edit", 4, 1, Box::new(|| an_edit(false)));
     add("complete", 4, 1, Box::new(|| an_edit(true)));
     all
 }
+
+/// The place of the rules that keep nothing.
+const RULES: &str = include_str!("rules.place.json");
 
 /// The host of a place, with the pack of what the programs and the rules read and do.
 fn desk(place: &str) -> Host {
@@ -216,8 +220,8 @@ fn now() -> Now {
     }
 }
 
-fn rules_of(text: &str) -> Rules {
-    let host = desk(include_str!("rules.place.json"));
+fn rules_of(text: &str, place: &str) -> Rules {
+    let host = desk(place);
     let (files, states) = (&mut NoFiles, &mut |_: &str| Ok(None));
     let setup = Setup::new(host, Ahead(0), files, states);
     let source = Source {
@@ -227,16 +231,23 @@ fn rules_of(text: &str) -> Rules {
     Rules::new(&[source], setup, now()).unwrap_or_else(|why| panic!("{why:?}"))
 }
 
+/// Gives an event to the rules, as a host does: its name is no constant here, as it would be
+/// where the compiler put this into the one measure that calls it.
+#[inline(never)]
+fn comes(rules: &mut Rules, came: Occurrence) {
+    rules.event(came, now()).expect("an event of the place");
+}
+
 /// An event that sets one of so many rules off, up to the end of its run.
 fn an_event(rules: u32) -> Round {
-    let mut of = rules_of(&data::rules(rules));
+    let mut of = rules_of(&data::rules(rules), RULES);
     let mut fields = Record::default();
     fields.set("kind".into(), Value::text(format!("k{}", rules / 2)));
     fields.set("name".into(), Value::text("someone"));
     let mut desk = Desk(Vec::new());
     Box::new(move || {
         let came = Occurrence::new("came", fields.clone());
-        of.event(came, now()).expect("an event of the place");
+        comes(&mut of, came);
         let mut calls = 0;
         while let Some(output) = of.next_output(&mut desk) {
             if let Output::Call { number, .. } = output {
@@ -245,6 +256,34 @@ fn an_event(rules: u32) -> Round {
             }
         }
         assert_eq!(calls, 1, "one rule is set off");
+    })
+}
+
+/// An event that changes one of so many records that are kept, up to the bytes that a host
+/// writes for it.
+fn a_change_of_a_table(records: u32) -> Round {
+    let mut of = rules_of(&data::table(records), include_str!("kept.place.json"));
+    let mut event = move |kind: &str, name: String| {
+        let mut fields = Record::default();
+        fields.set("kind".into(), Value::text(kind));
+        fields.set("name".into(), Value::text(name));
+        let came = Occurrence::new("came", fields);
+        comes(&mut of, came);
+        let mut written = 0;
+        while let Some(output) = of.next_output(&mut Desk(Vec::new())) {
+            if let Output::Keep { state, .. } = output {
+                written += black_box(state.bytes()).len();
+            }
+        }
+        written
+    };
+    let filled = event("fill", String::new());
+    Box::new(move || {
+        let written = event("turn", format!("session-{}", records / 2));
+        assert_eq!(
+            written, filled,
+            "the table is written, with a number of one size"
+        );
     })
 }
 
