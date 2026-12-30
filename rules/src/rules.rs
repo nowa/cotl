@@ -440,8 +440,8 @@ pub enum Output {
         /// Why.
         why: WhyNot,
     },
-    /// Five runs of a rule in a row were set off by events that `gather`, each of which came
-    /// while the run before went on, and list the same. So the rule may set itself off. It is
+    /// Five runs of a rule were set off by events that `gather` and list the same, each of which
+    /// came while the run of the one before it went on. So the rule may set itself off. It is
     /// said once for a rule.
     #[non_exhaustive]
     Circles {

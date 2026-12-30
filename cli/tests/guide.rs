@@ -213,6 +213,7 @@ const BEFORE: &str = r#"action _row(a = "", b = "", t = "", n0: int = 0, k = "",
   let n = n0
   let d = d0
   let xs = xs0
+  let rest = cmd
 "#;
 const AFTER: &str = "
 }
@@ -232,6 +233,10 @@ fn shapes(piece: &str) -> Vec<(&'static str, String)> {
         (
             "an action, which is a file of its own",
             format!("{piece}\n"),
+        ),
+        (
+            "a parameter of an action",
+            format!("action main({piece}) {{ }}\n"),
         ),
         ("steps", inside(piece.to_owned())),
         ("a value", inside(format!("let _v = {piece}"))),

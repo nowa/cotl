@@ -2032,7 +2032,7 @@ impl<'l> Serving<'l> {
                     shown.push_str(&format!(" and {} more", list.len() - 5));
                 }
                 let text = format!(
-                    "five runs in a row were set off by {shown}, each time while the run before went on: the rule may set itself off"
+                    "five runs were set off by {shown}, each by a change that came while the one before it went on: the rule may set itself off"
                 );
                 self.says_of_a_rule(rule, &text, vec![("elements", elements)]);
             }

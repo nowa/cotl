@@ -41,7 +41,7 @@ description: "Every function of the language, with what it takes, what it gives 
 | `csv.parse(t, sep?)`, `csv.rows(t, sep?)` | The rows of a text of CSV: as records, with the names that the first row has, or as lists, the first row as every other. Every field is a text. |
 | `csv.text(list, columns?, sep?)` | CSV from a list of records or from a list of lists. |
 | `toml.parse(t)`, `toml.text(record)` | A record from a text of TOML 1.1.0, and TOML from a record. |
-| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
+| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new)` | `{text, groups}` of the first match, failing without one, where `re.find(t, pattern) ?? none` gives `none`; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
 | `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
 
 - A function reaches nothing: it reads no file, no clock and nothing of the host.

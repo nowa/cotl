@@ -50,6 +50,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `while [ … ]`, `until` | `while VALUE { }`; `retry` and `wait until` where the loop only tries again or waits |
 | `source lib.sh`, `. lib.sh` | `use "lib.cotl" as lib` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
+| `exec cmd "$@"` as the last line | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`, with `rest: words` as the last parameter. The script stays until the program has ended, and ends with its status, or with 1 where a signal ended it |
 
 Example rewrite:
 
