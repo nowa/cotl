@@ -104,7 +104,6 @@ cotl_core::Code: NoAction
 cotl_core::Code: NoEvent
 cotl_core::Code: NoFact
 cotl_core::Code: NoFunction
-cotl_core::Code: NoMode
 cotl_core::Code: NotHere
 cotl_core::Code: PlainBraces
 cotl_core::Code: Polling

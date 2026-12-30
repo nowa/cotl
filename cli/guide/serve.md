@@ -105,11 +105,11 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   a kept value is whole before another run goes on. Read and change the value in that one
   `set`, after the step that waits, as `set sent += 1`: what a `let` read before the wait is
   old by then, and to write it back undoes what other runs set.
-- `mode` says what an event does that comes while a run of its rule goes on: nothing without
-  it, `restart`, `queue N`, `parallel N`. A rule that waits and answers needs one of the last
-  two: without a mode, a request that comes meanwhile is answered with nothing, so a rule
-  that denies something lets it through. `cotl check` warns of it, `no_mode`; write
-  `mode single` where that is what you mean.
+- `mode` says what an event does that comes while a run of its rule goes on: `single`
+  (nothing), `restart`, `queue N`, `parallel N`. A rule for an event that takes an answer is
+  `parallel 64` without one, and every other rule is `single`. With `mode single` a request
+  that comes meanwhile is answered with nothing, so a rule that denies something lets it
+  through.
 - A run that computes long holds the others up, and `parallel` in a rule takes turns. Let the
   rule start a script for it: `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
   Where the rules fill one core, start several hosts, each with a `--state` of its own, and

@@ -648,11 +648,10 @@ rest
     );
 }
 
-/// The packs of `cotl serve` say of these actions that no run waits for them, so the check
-/// asks for no `mode` where a rule uses them before it answers: each of three events that
-/// come at once has its answer. A rule that waits for the source answers the first alone.
+/// Each of three events that come at once has a run of its own, also where the rule waits for
+/// the source before it answers. A rule that says `mode single` answers the first alone.
 #[test]
-fn a_rule_that_only_prints_before_it_answers_answers_each_event() {
+fn a_rule_that_answers_answers_each_event() {
     let scratch = Scratch::new("prints");
     let events = r#"printf '%s\n' '{"kind": "event", "event": "a", "name": "tool.use", "fields": {"n": "1"}}' '{"kind": "event", "event": "b", "name": "tool.use", "fields": {"n": "2"}}' '{"kind": "event", "event": "c", "name": "tool.use", "fields": {"n": "3"}}'"#;
     let checked = |rules: &str| {
@@ -682,11 +681,26 @@ fn a_rule_that_only_prints_before_it_answers_answers_each_event() {
     assert_eq!(heard[1..], [denied("a", 1), denied("b", 2), denied("c", 3)]);
 
     let waits = "on tool.use {\n  note.add event.n\n  return deny(event.n)\n}\n";
-    assert!(checked(waits).contains("warning no_mode"));
+    assert_eq!(checked(waits), "ok: 1 file\n");
+    let say = |call: u8| format!(r#"say '{{"kind": "done", "call": {call}}}'"#);
+    let done = [say(1), say(2), say(3)].join("\n");
+    let hears = "hear\nhear\nhear";
+    let steps = format!("{HELLO}hear\n{events}\n{hears}\n{done}\n{hears}\nrest\n");
+    let beside = Scratch::new("prints-beside");
+    let (ended, heard) = spoken(&beside, &[], waits, GUARD, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert!(
+        heard[1..4]
+            .iter()
+            .all(|line| line.contains(r#""kind": "call""#))
+    );
+    assert_eq!(heard[4..], [denied("a", 1), denied("b", 2), denied("c", 3)]);
+
+    let waits = waits.replace("on tool.use {", "on tool.use mode single {");
     let done = r#"say '{"kind": "done", "call": 1}'"#;
     let steps = format!("{HELLO}hear\n{events}\nhear\nhear\nhear\n{done}\nhear\nrest\n");
     let second = Scratch::new("prints-not");
-    let (ended, heard) = spoken(&second, &[], waits, GUARD, &steps);
+    let (ended, heard) = spoken(&second, &[], &waits, GUARD, &steps);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     assert_eq!(
         heard[2..],
@@ -702,7 +716,7 @@ fn a_rule_that_only_prints_before_it_answers_answers_each_event() {
 fn a_rule_that_is_not_set_off_by_its_mode_has_answered_nothing() {
     let scratch = Scratch::new("mode");
     // Each run waits for the source, so that the source says when it ends.
-    let rules = r#"on tool.use when event.mode == "single" {
+    let rules = r#"on tool.use mode single when event.mode == "single" {
   note.add "single"
   return allow()
 }
@@ -754,7 +768,7 @@ rest
     assert_eq!(
         heard[1..],
         [
-            // Without a mode, the second event sets nothing off while the run of
+            // With `single`, the second event sets nothing off while the run of
             // the first goes on: nothing is answered to it, at once.
             r#"{"kind": "call", "call": 1, "do": "note.add", "with": {"text": "single"}, "event": "s1"}"#,
             r#"{"kind": "answer", "event": "s2", "busy": 1}"#,

@@ -526,7 +526,8 @@ pub enum WhyNot {
         /// most.
         more: u64,
     },
-    /// A run of the rule goes on, and it has `mode single`, as a rule without a `mode` has.
+    /// A run of the rule goes on, and it has `mode single`, as a rule for events without
+    /// answers has where it names no `mode`.
     GoesOn,
     /// As many runs of the rule go on as its `mode parallel` allows, which is this number.
     Parallel(u32),

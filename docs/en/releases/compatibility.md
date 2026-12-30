@@ -63,6 +63,7 @@ Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that r
 - **The folder of `--state`** is written in the form 2. An older `cotl serve` does not read it, and says so.
 - **`shell.calls` takes a here-document and `<<<`** whose whole text is written, and 0.1 failed on every one. A rule that lets a call through by its program and its words alone now lets such a call through too. Have it look at `input` as well, or refuse where that is not `none`. A carriage return outside quotes is now a part of its word, and 0.1 read it as a blank.
 - **`pow` of a `num`** gives the nearest `num`. The last digits may be others than those of 0.1.
+- **A rule for an event with answers that names no `mode`** has `parallel 64`, and had `single`. `cotl check` of 0.1.1 and later names these rules, with `no_mode`. Write `mode single` where events are meant to be passed over.
 - **A host in Rust** has these to change, and the compiler points at each:
 
 | In 0.1 | In 0.2 |
@@ -71,6 +72,7 @@ Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that r
 | `schema.with_times(value)`, `event.with_times(fields)` | `schema.read_wire(value)?`, `event.read_wire(fields)?`: a text that is no base64 is an error where the pack says bytes |
 | A value or an answer that is written with `to_json` | `schema.to_wire(&value)` or `event.answer_to_wire(&answer)` first, where a pack says that something is bytes: `to_json` fails on them |
 | `Output::Answer { … }` without `..` | The field `name` beside the others |
+| `Code::NoMode` | Gone, with the warning |
 
 ## What is not covered
 

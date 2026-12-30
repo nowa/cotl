@@ -63,6 +63,7 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 - **`--state` 目录**以格式 2 写入。更早的 `cotl serve` 不能读取它，会给出说明并退出。
 - **`shell.calls` 接受内容完全写明的 here-document 与 `<<<`，** 而 0.1 遇到它们一律失败。只凭程序名和参数词放行的规则，现在也会放行这样的调用。请让规则同时检查 `input`，或在 `input` 不是 `none` 时拒绝。引号之外的回车符现在是词的一部分，而 0.1 把它当作空白。
 - **`num` 的 `pow`** 取最接近精确值的 `num`，末几位可能与 0.1 不同。
+- **监听需要应答的事件、没有写 `mode` 的规则** 由 `single` 改为 `parallel 64`。0.1.1 及以后的 `cotl check` 会用 `no_mode` 列出这些规则。确实要忽略运行期间到来的事件时，写 `mode single`。
 - **用 Rust 编写的宿主**需要修改以下几处，编译器会逐一指出：
 
 | 0.1 | 0.2 |
@@ -71,6 +72,7 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 | `schema.with_times(value)`、`event.with_times(fields)` | `schema.read_wire(value)?`、`event.read_wire(fields)?`：能力包声明为字节的位置不是合法 base64 时返回错误 |
 | 用 `to_json` 写出值或应答 | 能力包声明了字节时，先用 `schema.to_wire(&value)` 或 `event.answer_to_wire(&answer)` 转换，因为 `to_json` 遇到字节会失败 |
 | 不带 `..` 的 `Output::Answer { … }` | 多一个字段 `name` |
+| `Code::NoMode` | 已随该警告去掉 |
 
 ## 不在保证范围内的内容
 

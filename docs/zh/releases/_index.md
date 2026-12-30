@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.15
+
+2026 年 12 月 30 日。
+
+### 变更
+
+- **监听需要应答的事件、没有写 `mode` 的规则默认为 `parallel 64`。** 原来是 `single`：两个请求同时到来时，第二个得不到这条规则的应答，拦截规则等于放行。用来提醒这种情况的警告 `no_mode` 随之去掉。确实要忽略运行期间到来的事件时，写 `mode single`。见[规则](../reference/rules.md)。
+
 ## 0.2.0-alpha.14
 
 2026 年 12 月 30 日。

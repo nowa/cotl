@@ -517,7 +517,7 @@ fn each_field_of_a_pack_that_is_not_read_is_listed_with_the_one_that_was_meant()
           {"name": "a", "type": {"type": "string", "gives": 1}, "gives": {}, "streams": true},
           {"name": "b", "$comment": "c", "doc": "d", "main": "x"}],
         "actions": [
-          {"name": "c", "type": {}, "of_runs": true, "stream": true, "effect": []}],
+          {"name": "c", "type": {}, "of_runs": true, "stream": true, "effect": [], "waits": false}],
         "events": [
           {"name": "e", "answer": [], "params": {}, "witin": 1,
            "answers": [{"name": "yes", "x-b": 1, "param": {}, "description": "d"}]}]}"#;

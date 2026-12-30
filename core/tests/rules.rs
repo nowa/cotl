@@ -179,6 +179,30 @@ on tick mode restart { log.add "d" }
     assert!(loaded.start("_rule 0", Record::default()).is_none());
 }
 
+/// Whoever sets off an event with answers waits for them. So each has a run of its own where the
+/// head names no `mode`, whatever else the rule watches and whether it answers or not.
+#[test]
+fn a_rule_for_a_question_goes_on_64_times_beside_itself() {
+    for (head, mode) in [
+        ("on tool.use", Mode::Parallel(64)),
+        ("on tick, tool.use", Mode::Parallel(64)),
+        ("on tool.use, tick", Mode::Parallel(64)),
+        // Both take answers, and none that the other takes.
+        ("on tool.use, http.get", Mode::Parallel(64)),
+        ("on http.get \"/health\"", Mode::Parallel(64)),
+        ("on tool.use held 2m", Mode::Parallel(64)),
+        ("on tick", Mode::Single),
+        ("on tool.use mode single", Mode::Single),
+        ("on tool.use mode restart", Mode::Restart),
+        ("on tool.use mode queue 2", Mode::Queue(2)),
+        ("on tool.use mode parallel", Mode::Parallel(10)),
+        ("on tool.use mode parallel 3", Mode::Parallel(3)),
+    ] {
+        let loaded = loaded(&format!("{head} when ticks > 1 {{ log.add \"a\" }}\n"), "");
+        assert_eq!(loaded.rules()[0].mode, mode, "{head}");
+    }
+}
+
 #[test]
 fn the_head_of_a_rule_is_said_on_one_line() {
     // A head may stand on several lines, with comments between its events.

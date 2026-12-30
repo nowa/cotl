@@ -579,13 +579,13 @@ on EVENT [when VALUE] => VALUE      # a rule that answers its event with one of 
   fact or a kept value that it reads changes. The event stays what it was: `held 5m when
   event.state == "open"` goes on after the door is closed. Read a fact, or keep the newest
   state in a rule of its own, as below.
-- `mode` says what happens when the rule is set off while a run of it goes on: `single` (the
-  default: nothing), `restart` (that run is ended and a new one begins), `queue N` (the new
+- `mode` says what happens when the rule is set off while a run of it goes on: `single`
+  (nothing), `restart` (that run is ended and a new one begins), `queue N` (the new
   run waits its turn, and N may wait), `parallel N` (N go on beside one another). Past N, the
   new event is dropped, and those that wait stay. So `queue 1` does the work once more for many
   events where the run reads anew how things stand; where the newest event itself is wanted,
-  write `restart`. A rule that answers and may wait names its `mode`: `no_mode` warns of one
-  that does not, since each event that comes while it waits goes without its answer.
+  write `restart`. Without a `mode` a rule is `single`, and one for an event that takes an
+  answer is `parallel 64`, so that each has its own.
 - An event that takes an answer names its answers on the host's page. In a rule each is
   written as a function is, `deny("why")`. A rule answers with `=>` or with `return`; a run
   that ends without `return` has answered nothing.

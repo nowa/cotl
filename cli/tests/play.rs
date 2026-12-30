@@ -700,6 +700,13 @@ fn the_runs_that_go_on_at_the_end_are_told_with_what_they_wait_for() {
 #[test]
 fn an_event_may_be_cancelled() {
     let folder = tools("cancelled");
+    // One question at a time: a second one that comes while a person is asked is passed over.
+    let one = TOOLS.replacen(
+        "on ask.tool \"sh\" {",
+        "on ask.tool \"sh\" mode single {",
+        1,
+    );
+    folder.file("tools.cotl", &one);
     folder.file(
         "row.jsonl",
         r#"{"at": 0, "action": "ask.person", "takes": "3s", "gives": "yes"}
