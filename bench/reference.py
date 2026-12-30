@@ -9,6 +9,7 @@ shorter way that the cotl does not take, the longer one stands here on purpose.
 # ruff: noqa: D103, FURB192, PERF402
 
 import json
+import math
 import re
 import sys
 import time
@@ -111,6 +112,10 @@ def times(dates):
     return len([t for t in dates if datetime.fromisoformat(t) - first > late])
 
 
+def axis(files):
+    return sum([math.log(f["size"] + 1, 10) for f in files])
+
+
 def least(done, things, rounds, *given):
     best = float("inf")
     for _ in range(TIMINGS):
@@ -137,5 +142,6 @@ for of, things, rounds, *given in [
     (json_read, len(files), 10, GIVEN["written"]),
     (json_write, len(files), 10, files),
     (times, len(GIVEN["dates"]), 10, GIVEN["dates"]),
+    (axis, len(files), 10, files),
 ]:
     print(of.__name__, f"{least(of, things, rounds, *given):.3f}")

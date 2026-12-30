@@ -9,12 +9,17 @@
 //! the places. That ends always: no logarithm lies just between two numbers next to each
 //! other, where no number of places would tell.
 //!
+//! Nearly always 128 bits are enough. [`quick`] tries with those first, in a small part of
+//! the time, and what follows here is for the few that it leaves open.
+//!
 //! - The natural one of a `num` other than 1 is no fraction at all.
 //! - With a base, say that `log(x, base)` is m / 2^k with an odd m of 2^53 or more, as each
 //!   number between two is. Then x^(2^k) is base^m. Of both sides take the part without
 //!   the factor 2: since m is odd, the one of x is the m-th power of a whole number. If
 //!   that is 1, x and the base are powers of 2, with exponents below 1,100, and m is no
 //!   more than those. If it is 3 or more, x is past any `num`.
+
+mod quick;
 
 use std::iter;
 
@@ -44,7 +49,7 @@ pub(super) fn log(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
         return Err(given.fail(FailureCode::OutOfRange, message));
     }
     work.count(LOG_UNITS)?;
-    let nearest = nearest_log(x, base, LIMBS);
+    let nearest = nearest_log(x, base);
     Ok(Value::num(nearest).expect("the logarithm of a `num` is in the range of one"))
 }
 
@@ -79,9 +84,13 @@ fn off_by(limbs: usize) -> usize {
     24 + limbs.div_ceil(32).ilog2() as usize * 2
 }
 
-/// The `num` nearest to the logarithm of `x` to the base, or to the natural one, tried
-/// with so many limbs first: 2 or more.
-fn nearest_log(x: f64, base: Option<f64>, mut limbs: usize) -> f64 {
+/// The `num` nearest to the logarithm of `x` to the base, or to the natural one.
+fn nearest_log(x: f64, base: Option<f64>) -> f64 {
+    quick::nearest_log(x, base).unwrap_or_else(|| nearest_log_with(x, base, LIMBS))
+}
+
+/// The same without the quick way, tried with so many limbs first: 2 or more.
+fn nearest_log_with(x: f64, base: Option<f64>, mut limbs: usize) -> f64 {
     if x == 1.0 {
         return 0.0;
     }
@@ -340,8 +349,10 @@ mod tests {
                 _ => None,
             };
             let x = f64::from_bits(of("x").expect(line));
-            let nearest = nearest_log(x, of("base").map(f64::from_bits), LIMBS);
-            assert_eq!(Some(nearest.to_bits()), of("log"), "{line}");
+            let base = of("base").map(f64::from_bits);
+            for nearest in [nearest_log(x, base), nearest_log_with(x, base, LIMBS)] {
+                assert_eq!(Some(nearest.to_bits()), of("log"), "{line}");
+            }
             compared += 1;
         }
         assert_eq!(compared, 1598);
@@ -351,9 +362,9 @@ mod tests {
     #[test]
     fn the_places_that_are_tried_first_do_not_change_a_logarithm() {
         for (x, base) in inputs() {
-            let nearest = nearest_log(x, base, LIMBS);
+            let nearest = nearest_log(x, base);
             for limbs in [2, 3, 4, 7, 12] {
-                let other = nearest_log(x, base, limbs);
+                let other = nearest_log_with(x, base, limbs);
                 assert_eq!(other.to_bits(), nearest.to_bits(), "{x} {base:?} {limbs}");
             }
         }

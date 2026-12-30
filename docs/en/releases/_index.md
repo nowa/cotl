@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.4
+
+30 December 2026.
+
+### Changed
+
+- **`math.log` is some forty times as fast,** and gives the same bits ([Functions](../reference/functions.md)). A logarithm still counts 100 units.
+
 ## 0.1.2
 
 30 December 2026.

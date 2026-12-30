@@ -10,6 +10,7 @@ let repo_scripts = [
   "editors/queries.cotl",
   "editors/zed/dev.cotl",
   "bench/bench.cotl",
+  "bench/src/numbers.cotl",
   "bench/src/programs.cotl",
   "bench/start/empty.cotl",
   "bench/start/ten.cotl",
