@@ -345,6 +345,85 @@ mod tests {
 
     use super::*;
 
+    /// The same looks beside a thread that starts programs as other tests do.
+    fn beside_programs(to_the_end: bool) -> usize {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let others: Vec<_> = (0..4)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    let mut children = std::collections::VecDeque::new();
+                    while !stop.load(Ordering::Relaxed) {
+                        let alone = crate::sys::alone();
+                        children.push_back(std::process::Command::new("sleep").arg("0.3").spawn().unwrap());
+                        drop(alone);
+                        if children.len() > 30 { children.pop_front().unwrap().wait().unwrap(); }
+                    }
+                    for mut child in children { child.wait().unwrap(); }
+                })
+            })
+            .collect();
+        let folder = std::env::temp_dir().join(format!("cotl-planted-{}-{to_the_end}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let pipe = folder.join("pipe");
+        let alone = crate::sys::alone();
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        let alone = to_the_end.then_some(alone);
+        let step = StepFiles { from: Some(pipe.clone()), ..StepFiles::default() };
+        let mut late = 0;
+        for at in 0..20_000_u64 {
+            let mut opening = Opening::begin(step.clone()).unwrap();
+            let begun = Instant::now();
+            while begun.elapsed() < Duration::from_micros(at % 500) {
+                std::hint::spin_loop();
+            }
+            assert!(opening.taken().is_none());
+            let ended = opening.ended.try_clone().unwrap();
+            drop(opening);
+            if wait_for(&[ended.as_fd()], &[], Some(0)) != [true] {
+                late += 1;
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        drop(alone);
+        for other in others { other.join().unwrap(); }
+        std::fs::remove_dir_all(&folder).unwrap();
+        late
+    }
+
+    #[test]
+    fn planted_the_cause() {
+        let without = beside_programs(false);
+        let with = beside_programs(true);
+        // A pipe that is made while programs are started: is its end let go when it is dropped?
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = AtomicBool::new(false);
+        let (mut at_once, mut after_100ms) = (0, 0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    let mut children = std::collections::VecDeque::new();
+                    while !stop.load(Ordering::Relaxed) {
+                        children.push_back(std::process::Command::new("sleep").arg("0.3").spawn().unwrap());
+                        if children.len() > 30 { children.pop_front().unwrap().wait().unwrap(); }
+                    }
+                    for mut child in children { child.wait().unwrap(); }
+                });
+            }
+            for _ in 0..100_000 {
+                let (reader, writer) = io::pipe().unwrap();
+                drop(writer);
+                if wait_for(&[reader.as_fd()], &[], Some(0)) != [true] {
+                    at_once += 1;
+                    if wait_for(&[reader.as_fd()], &[], Some(100)) != [true] { after_100ms += 1; }
+                }
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
+        panic!("late of 20000: {without} without the lock, {with} with it; of 100000 pipes {at_once} were held by a program, {after_100ms} for 100 ms and more");
+    }
+
     /// The thread that waits at a pipe with a name is let go with its step, whichever
     /// of the files the pipe is: nothing else ever opens it.
     #[test]
@@ -352,11 +431,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("cotl-step-files-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let pipe = folder.join("pipe");
-        {
-            let _alone = crate::sys::alone();
-            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-            assert!(made.unwrap().success());
-        }
+        // To the end: a program that another test starts has the ends of the pipes a moment
+        // longer, and the thread is not over for as long.
+        let _alone = crate::sys::alone();
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
         let one = |from: bool, to: bool, errors_to: bool| StepFiles {
             from: from.then(|| pipe.clone()),
             to: to.then(|| pipe.clone()),
