@@ -98,7 +98,7 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 
 ```text
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
-round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)
+round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.log(x, base?)
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
@@ -106,11 +106,13 @@ pad(t, width, left?)
 slice(x, from, to?)
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+random.numbers(count, bound, seed)  random.order(list, seed)
 keys(r)  values(r)  merge(r, with)  without(r, names)  entries(r)  group(list, by)
 path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  path.normal(p)
 path.ancestors(p)  path.within(p, root)  path.relative(p, root)
 shell.words(t)  shell.calls(t)  shell.seen(t)  shell.flag(c, long, short?)  shell.option(c, long, short?)  shell.options(c, long, short?)
 shell.quote(t)
+url.encode(t)  url.decode(t)
 json.parse(t)  json.text(x, indent?)
 csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
 toml.parse(t)  toml.text(record)
@@ -133,6 +135,8 @@ example text(255, 16) gives "ff"
 example pad("ab", 4) + "|" gives "ab  |"
 example floor(-2.5) gives -3
 example pow(2, 10) gives 1024
+example math.log(1000, 10) gives 3
+example url.encode("a b/c") gives "a%20b%2Fc"
 example bit.and(0o755, 0o111) != 0 gives true
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example re.find("v12", re"v(\d+)").groups gives ["12"]
