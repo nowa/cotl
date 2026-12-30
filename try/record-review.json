@@ -1,0 +1,200 @@
+[
+ [
+  "a full table numbers a record",
+  "core/src/ahead/declared.rs",
+  "            Part::MAX => Within::Any,\n            part => Within::Parts(Parts::one(part)),",
+  "            part => Within::Parts(Parts::one(part)),"
+ ],
+ [
+  "what has no number is declared",
+  "core/src/ahead/declared.rs",
+  "                None | Some(Shape::Json) => return None,",
+  "                None => {}\n                Some(Shape::Json) => return None,"
+ ],
+ [
+  "an element of what has no number is nothing",
+  "core/src/ahead/declared.rs",
+  "                None => Said::ANY,",
+  "                None => Said::NOTHING,"
+ ],
+ [
+  "a field of what has no number is nothing",
+  "core/src/ahead/declared.rs",
+  "                None => return all.or(Said::ANY),",
+  "                None => return all,"
+ ],
+ [
+  "what may be none is told of",
+  "core/src/ahead/declared.rs",
+  "        if or_none && self.kinds(value).has(Kind::None) {\n            return;\n        }\n",
+  "        let _ = or_none;\n"
+ ],
+ [
+  "an element may be none",
+  "core/src/ahead/declared.rs",
+  "self.reads(*element, of, false, at, way);",
+  "self.reads(*element, of, true, at, way);"
+ ],
+ [
+  "a field that needs a value may be none",
+  "core/src/ahead/declared.rs",
+  "let or_none = field.default.is_some();",
+  "let or_none = true;"
+ ],
+ [
+  "a parameter with a value takes no none",
+  "core/src/ahead.rs",
+  "let or_none = schema.kinds.has(Kinds::NULL);",
+  "let or_none = false && schema.kinds.has(Kinds::NULL);"
+ ],
+ [
+  "a parameter that needs a value takes none",
+  "core/src/ahead.rs",
+  "let or_none = schema.kinds.has(Kinds::NULL);",
+  "let or_none = true || schema.kinds.has(Kinds::NULL);"
+ ],
+ [
+  "the first of two of a name is held to the type",
+  "core/src/ahead/declared.rs",
+  "let is_replaced = last.get(name.as_str()) != Some(&place)\n                || computed",
+  "let is_replaced = computed"
+ ],
+ [
+  "one before a computed name is held to it",
+  "core/src/ahead/declared.rs",
+  "                || computed.is_some_and(|computed| computed > place);",
+  ";"
+ ],
+ [
+  "one behind a computed name is not",
+  "core/src/ahead/declared.rs",
+  "computed.is_some_and(|computed| computed > place)",
+  "computed.is_some_and(|computed| computed != place)"
+ ],
+ [
+  "the first computed name is the last",
+  "core/src/ahead/declared.rs",
+  "fields.iter().rposition(is_computed)",
+  "fields.iter().position(is_computed)"
+ ],
+ [
+  "nearest names of the check have no bound",
+  "core/src/ahead/declared.rs",
+  "let near = nearest_within(name, known().map(Text::as_str), &mut self.near);",
+  "let near = nearest_within(name, known().map(Text::as_str), &mut u64::MAX.clone());"
+ ],
+ [
+  "a list behind a = may have more",
+  "core/src/names/records.rs",
+  "            work.list_fits(list.len())?;\n            list.iter()",
+  "            list.iter()"
+ ],
+ [
+  "a record behind a = may have more",
+  "core/src/names/records.rs",
+  "            work.list_fits(record.len())?;\n            record.iter()",
+  "            record.iter()"
+ ],
+ [
+  "what is in a list behind a = is not looked at",
+  "core/src/names/records.rs",
+  "            list.iter().try_for_each(|element| fits(element, work))",
+  "            Ok(())"
+ ],
+ [
+  "the limits of the place do not reach the values",
+  "core/src/names/records.rs",
+  "Work::new(Some(MOST_READ), limits)",
+  "Work::new(Some(MOST_READ), { let _ = limits; Limits::default() })"
+ ],
+ [
+  "the values have no bound together",
+  "core/src/names/records.rs",
+  "Work::new(Some(MOST_READ), limits)",
+  "Work::new(None, limits)"
+ ],
+ [
+  "each behind the bound tells it",
+  "core/src/names/records.rs",
+  "            Refused::Failed(_) if was_over => return Some(written),\n",
+  "            Refused::Failed(_) if was_over && false => return Some(written),\n"
+ ],
+ [
+  "the field has no value then",
+  "core/src/names/records.rs",
+  "        self.found.keep(found);\n        // The field has a value, though",
+  "        self.found.keep(found);\n        if true { return None; }\n        // The field has a value, though"
+ ],
+ [
+  "nearest names of a written record have no bound",
+  "core/src/names/records.rs",
+  "let near = nearest_within(name, known, left);",
+  "let near = nearest_within(name, known, { let _ = &left; &mut u64::MAX.clone() });"
+ ],
+ [
+  "a comma knows of no other mend",
+  "core/src/parse/types.rs",
+  "found.fix.as_mut().filter(|_| is_here)",
+  "found.fix.as_mut().filter(|_| is_here && false)"
+ ],
+ [
+  "a mend behind the token is not here",
+  "core/src/parse/types.rs",
+  "start <= last.end && last.end <= end",
+  "start < last.end && last.end <= end"
+ ],
+ [
+  "a mend of another field is here",
+  "core/src/parse/types.rs",
+  "start <= last.end && last.end <= end",
+  "start <= last.end"
+ ],
+ [
+  "both say = none",
+  "core/src/parse/types.rs",
+  "let fix = if question.is_some() { \"\" } else { behind };",
+  "let fix = behind;"
+ ],
+ [
+  "neither says = none",
+  "core/src/parse/types.rs",
+  "let fix = if question.is_some() { \"\" } else { behind };",
+  "let fix = { let _ = behind; \"\" };"
+ ],
+ [
+  "schemas have no bound together",
+  "core/src/public.rs",
+  "let mut left = MOST_OF_SCHEMAS;",
+  "let mut left = u64::MAX;"
+ ],
+ [
+  "the bound is of each schema alone",
+  "core/src/public.rs",
+  "schemas::of_record(made, &mut left)",
+  "schemas::of_record(made, &mut left.clone())"
+ ],
+ [
+  "a schema one deeper is written",
+  "core/src/schemas.rs",
+  "const DEEPEST: u32 = 63;",
+  "const DEEPEST: u32 = 64;"
+ ],
+ [
+  "a schema one less deep is none",
+  "core/src/schemas.rs",
+  "const DEEPEST: u32 = 63;",
+  "const DEEPEST: u32 = 62;"
+ ],
+ [
+  "a name that is no word stands bare",
+  "core/src/public.rs",
+  "if token::is_word(&self.name) {",
+  "if true || token::is_word(&self.name) {"
+ ],
+ [
+  "the last of two of a name is described",
+  "core/src/public.rs",
+  "form.records.iter().rev().map",
+  "form.records.iter().map"
+ ]
+]

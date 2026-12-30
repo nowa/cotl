@@ -6,9 +6,9 @@ permissions:
   contents: read
 env:
   RUST: 1.100.1
-  MAIN: 943b72235c8c8f6d9c72fea218c0f526dcad8d1a
+  MAIN: 64a4dc63247a9b828f8bfa770814f91bf1a86d6c
 jobs:
-  module:
+  whole:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -17,72 +17,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp try/shell-input.patch "$RUNNER_TEMP/piece.patch"
+          cp try/record-review.patch "$RUNNER_TEMP/piece.patch"
           git checkout -q --detach "$MAIN"
           git apply "$RUNNER_TEMP/piece.patch"
           rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
-          rustup target add --toolchain "$RUST" wasm32-unknown-unknown
-          rustup run "$RUST" cargo build --locked -p cotl
-          target/debug/cotl run tasks.cotl wasm
-          sha256sum site/static/wasm/cotl_wasm.wasm
-          base64 -w 0 site/static/wasm/cotl_wasm.wasm | wc -c
-      - uses: actions/upload-artifact@v4
-        with:
-          name: module
-          path: site/static/wasm/cotl_wasm.wasm
-  held:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: |
-          cp try/held-bytes.patch "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$MAIN"
-          git apply "$RUNNER_TEMP/piece.patch"
-          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
-          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings
+          rustup run "$RUST" cargo fmt --all
+          git diff --stat | tail -1
+          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || true
           rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
-  plant:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {piece: shell-input, part: 0, parts: 5}
-          - {piece: shell-input, part: 1, parts: 5}
-          - {piece: shell-input, part: 2, parts: 5}
-          - {piece: shell-input, part: 3, parts: 5}
-          - {piece: shell-input, part: 4, parts: 5}
-          - {piece: exactly, part: 0, parts: 4}
-          - {piece: exactly, part: 1, parts: 4}
-          - {piece: exactly, part: 2, parts: 4}
-          - {piece: exactly, part: 3, parts: 4}
-          - {piece: held-bytes, part: 0, parts: 3}
-          - {piece: held-bytes, part: 1, parts: 3}
-          - {piece: held-bytes, part: 2, parts: 3}
-    env:
-      PIECE: ${{ matrix.piece }}
-      PART: ${{ matrix.part }}
-      PARTS: ${{ matrix.parts }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: |
-          cp "try/$PIECE.patch" "$RUNNER_TEMP/piece.patch"
-          cp "try/$PIECE.json" "$RUNNER_TEMP/list.json"
-          cp try/plant.py "$RUNNER_TEMP/plant.py"
-          git checkout -q --detach "$MAIN"
-          git apply "$RUNNER_TEMP/piece.patch"
-          rustup toolchain install "$RUST" --profile minimal
-          case "$PIECE" in
-            shell-input) set -- -p cotl-core --lib -- shell call input here_doc ;;
-            exactly) set -- --no-fail-fast -p cotl-core -p cotl --lib --test values --test steps --test effects --test engine --test sources --test shapes --test held --test named --test rfcs -- --skip what_nothing_ends --skip read_in_time --skip compared_soon --skip a_million_deep ;;
-            held-bytes) set -- -p cotl-core --test bytes ;;
-          esac
-          python3 -I "$RUNNER_TEMP/plant.py" "$RUNNER_TEMP/list.json" "$PART" "$PARTS" -- rustup run "$RUST" cargo test -q "$@"
