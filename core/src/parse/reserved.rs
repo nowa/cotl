@@ -118,6 +118,7 @@ fn ends_a_value(token: &Token, source: &str) -> bool {
         | Kind::Num
         | Kind::Duration
         | Kind::Text(_)
+        | Kind::Bytes(_)
         | Kind::Pattern(_)
         | Kind::TextClose => true,
         Kind::Mark(mark) => matches!(

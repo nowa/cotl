@@ -320,7 +320,7 @@ fn a_record_that_is_built_is_looked_through() {
             "1:11 bad_kind a key in round brackets is a text, and this is an int",
             "2:26 bad_kind a record that is built goes through a list, and this is a text",
             "3:36 bad_kind `take` takes an int, and this is a text",
-            "4:15 bad_kind a record has fields by their names, and a list and a text have places by whole numbers: a text was asked for a text",
+            "4:15 bad_kind a record has fields by their names, and a list, a text and bytes have places by whole numbers: a text was asked for a text",
         ]
     );
     // What stands inside the key is looked at as well.
@@ -482,7 +482,7 @@ fn an_operation_of_two_kinds_that_do_not_go_together_is_told() {
     assert_eq!(
         of_value("1 + \"x\""),
         [
-            "1:9 bad_kind `+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are an int and a text"
+            "1:9 bad_kind `+` takes two numbers, two texts, two lists or bytes on both sides, or a time or a duration and a duration: these are an int and a text"
         ]
     );
     assert_eq!(
@@ -762,6 +762,14 @@ fn a_list_for_words_has_texts_alone() {
         (
             "say join([[1], \"a\"], \",\")",
             "4:10 bad_arguments `join` writes each element of its list as text, and one of this list is a list",
+        ),
+        (
+            "say join([x\"61\", x\"62\"], \",\")",
+            "4:10 bad_arguments `join` writes each element of its list as text, and one of this list is bytes",
+        ),
+        (
+            "say hex.encode(join([x\"61\", \"b\"], x\"\"))",
+            "4:21 bad_arguments `join` with bytes as its `sep` takes bytes in its list, and one of this list is a text",
         ),
         (
             "say path.join([\"a\", 1])",

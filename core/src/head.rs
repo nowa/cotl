@@ -21,6 +21,8 @@ pub enum ParamType {
     Duration,
     /// `time`
     Time,
+    /// `bytes`
+    Bytes,
     /// `bool`
     Bool,
     /// `list`
@@ -43,6 +45,7 @@ impl ParamType {
             Self::Num => "num".to_owned(),
             Self::Duration => "duration".to_owned(),
             Self::Time => "time".to_owned(),
+            Self::Bytes => "bytes".to_owned(),
             Self::Bool => "bool".to_owned(),
             Self::List => "list".to_owned(),
             Self::Words => "words".to_owned(),

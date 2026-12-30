@@ -7,6 +7,20 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.6
+
+2026 年 12 月 30 日。
+
+### 语言新增
+
+- **新的值类型 `bytes`（字节序列），与 `text` 并列**（[值与运算符](../reference/values.md)）。`x"89 50 4e 47"` 写出四个字节，`b[0]` 得到一个 `int`；`slice`、`split`、`join`、`in`、`starts`、`ends` 与 `+` 对它的用法与对文本相同。字节与文本永不相等，也不会自动互相转换：用 `utf8.encode` 与 `utf8.decode` 在两者之间转换。形参可以声明为 `bytes` 类型。
+- **十三个处理字节的内置函数**（[内置函数](../reference/functions.md)）：`utf8.encode` 与 `utf8.decode`，`hex.encode` 与 `hex.decode`，`base64.encode` 与 `base64.decode`，`hash.sha256`、`hash.hmac_sha256` 与 `hash.same`，`bytes.list` 与 `bytes.of`，`bytes.int` 与 `bytes.of_int`。规则由此可以自行核对 webhook 的签名与正文是否相符，无需借助其他程序。
+- **用 `==` 比较签名时，检查器会告警** `compared_signature`（[运行前的类型检查](../reference/types.md)）：`hash.same` 的耗时与两者从哪里开始不同无关，`==` 则不然。字节与文本相比较时同样告警，代码为 `never_equal`。
+
+### 宿主新增
+
+- **`cotl-core` 为内嵌本语言的程序提供 `bytes` 类型**（[嵌入到自己的程序](../design/embedding.md)）：`Value::Bytes`、`Kind::Bytes`、`ParamType::Bytes` 与 `Kinds::BYTES`。程序若逐一匹配 `Value` 或 `Kind` 的全部分支，需要补上一个。
+
 ## 0.2.0-alpha.5
 
 2026 年 12 月 30 日。

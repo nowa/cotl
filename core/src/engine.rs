@@ -25,7 +25,7 @@ use code::{Place, RowAt};
 
 use crate::failure::Fallible;
 use crate::kinds::Known;
-use crate::value::{Truth, Value};
+use crate::value::{self, Truth, Value};
 
 impl Engine<'_> {
     /// Computes a unit that takes nothing, a `let` of a file or the value after `=` of
@@ -64,7 +64,7 @@ impl Engine<'_> {
         files.room(of.ints, of.vals);
         for (slot, place) in slots.iter_mut().zip(&of.places) {
             match *place {
-                Place::Val(at) => files.vals[at as usize] = std::mem::take(slot),
+                Place::Val(at) => value::put(&mut files.vals[at as usize], std::mem::take(slot)),
                 // A name that has no value yet has a place that nothing reads.
                 Place::Int(at) => {
                     files.ints[at as usize] = match slot {
@@ -78,14 +78,15 @@ impl Engine<'_> {
         let gave = self.run(files, row.entry, row.unit, depth, true);
         for ((slot, place), known) in slots.iter_mut().zip(&of.places).zip(&of.kinds) {
             match *place {
-                Place::Val(at) => *slot = std::mem::take(&mut files.vals[at as usize]),
+                Place::Val(at) => value::put(slot, std::mem::take(&mut files.vals[at as usize])),
                 Place::Int(at) => {
                     // A name that has no value yet gets one that nothing reads.
                     let plain = files.ints[at as usize];
-                    *slot = match known {
+                    let known = match known {
                         Known::Bool => Value::bool(plain != 0),
                         _ => Value::Int(plain),
                     };
+                    value::put(slot, known);
                 }
             }
         }

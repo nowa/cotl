@@ -19,7 +19,7 @@ fn value(json: &str) -> Value {
 /// A value as JSON, on one line.
 fn written(value: &Value) -> String {
     let mut out = String::new();
-    data::write_json(value, None, &Ahead(0), &mut out, &mut free()).unwrap();
+    data::write_json(value, None, false, &Ahead(0), &mut out, &mut free()).unwrap();
     out
 }
 
@@ -1975,6 +1975,7 @@ fn sample(kind: Kind) -> Value {
         Kind::Duration => Value::Duration(Duration(Duration::SECOND)),
         Kind::Time => Value::Time(Time(0)),
         Kind::Text => Value::text("a"),
+        Kind::Bytes => Value::bytes([1]),
         Kind::List => Value::list(Vec::new()),
         Kind::Record => value(r#"{"words": []}"#),
     }
@@ -1983,7 +1984,7 @@ fn sample(kind: Kind) -> Value {
 #[test]
 fn each_function_takes_the_kinds_that_the_table_says() {
     for function in FUNCTIONS {
-        if matches!(function.run(), Run::Pattern) {
+        if matches!(function.run, Run::Pattern) {
             continue;
         }
         // Arguments that the function takes: of the first kind of each parameter, and
@@ -2024,6 +2025,10 @@ fn each_function_takes_the_kinds_that_the_table_says() {
             for kind in Kind::ALL {
                 let mut args = fine.clone();
                 args[at] = sample(kind);
+                // Bytes are split at bytes, and a text at a text: one says what the other is.
+                if function.name == "split" && at < 2 && kind == Kind::Bytes {
+                    args[1 - at] = sample(kind);
+                }
                 let taken = param.kinds.has(kind) || (param.optional && kind == Kind::None);
                 let refused = code(&args).as_deref() == Some("wrong_kind");
                 assert_eq!(

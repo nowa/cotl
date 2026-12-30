@@ -304,6 +304,7 @@ pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
         tree::Type::Num => ParamType::Num,
         tree::Type::Duration => ParamType::Duration,
         tree::Type::Time => ParamType::Time,
+        tree::Type::Bytes => ParamType::Bytes,
         tree::Type::Bool => ParamType::Bool,
         tree::Type::List => ParamType::List,
         tree::Type::Words => ParamType::Words,
@@ -1101,6 +1102,7 @@ impl<'a> Lower<'a> {
             ValueKind::Num(num) => Node::Constant(Value::Num(*num)),
             ValueKind::Duration(duration) => Node::Constant(Value::Duration(*duration)),
             ValueKind::Text { text, .. } => Node::Constant(Value::text(&**text)),
+            ValueKind::Bytes(bytes) => Node::Constant(Value::bytes(&**bytes)),
             ValueKind::TextWith(parts) => {
                 let parts = parts.iter().map(|part| match part {
                     TextPart::Text(text) => Part::Text(Text::new(&**text)),
@@ -1565,7 +1567,7 @@ impl<'a> Lower<'a> {
             };
             args.push(at);
         }
-        let node = match function.run() {
+        let node = match function.run {
             Run::Pattern => {
                 let which = match function.name {
                     "re.find" => PatternUse::Find,

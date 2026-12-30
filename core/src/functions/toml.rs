@@ -974,6 +974,10 @@ impl Writer<'_> {
         match value {
             Value::None => return Err(self.holds_none(name)),
             Value::Text(text) => write_text(&mut self.out, text.as_str()),
+            Value::Bytes(_) => {
+                let message = "TOML has no bytes: `base64.encode` or `hex.encode` gives a text of them, which `base64.decode` or `hex.decode` reads";
+                return Err(crate::failure::wrong_kind(&[value], message.to_owned()));
+            }
             Value::Num(num) => ops::write_num(num.get(), &mut self.out),
             Value::Time(moment) => time::write(*moment, self.zone, &mut self.out),
             Value::List(list) => {

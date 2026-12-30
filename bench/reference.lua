@@ -1,5 +1,5 @@
 -- The programs of src/programs.cotl in Lua, each written as its cotl is. Lua has no
--- patterns with a choice, no JSON and no times of its own, so those are left out.
+-- patterns with a choice, no JSON, no hashes and no times of its own, so those are left out.
 --
 --     reference.lua DATA TIMINGS      the least of so many timings, in nanoseconds a thing
 --
@@ -103,6 +103,29 @@ function of.axis(files)
   return s
 end
 
+function of.frames(stream)
+  local at, count = 1, 0
+  while at <= #stream do
+    local size = string.unpack(">I4", stream, at)
+    if stream:byte(at + 4) == 1 then count = count + 1 end
+    at = at + 4 + size
+  end
+  return count
+end
+
+-- The bytes of a text in base64.
+local function decoded(text)
+  local places = {}
+  local letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  for at = 1, 64 do places[letters:sub(at, at)] = at - 1 end
+  local _, missing = text:gsub("=", "=")
+  local bytes = text:gsub("(.)(.)(.)(.)", function(a, b, c, d)
+    local three = places[a] << 18 | places[b] << 12 | (places[c] or 0) << 6 | (places[d] or 0)
+    return string.pack(">I3", three)
+  end)
+  return bytes:sub(1, #bytes - missing)
+end
+
 local function least(name, things, rounds, ...)
   local best = math.huge
   for _ = 1, timings do
@@ -124,3 +147,4 @@ least("records", #given.files, 10, given.files)
 least("order", #given.files, 10, given.files)
 least("texts", #given.files, 10, given.files)
 least("axis", #given.files, 10, given.files)
+least("frames", 2048, 10, decoded(given.stream))

@@ -38,6 +38,7 @@ const fn is_literal(value: &Value) -> bool {
         | ValueKind::Int(_)
         | ValueKind::Num(_)
         | ValueKind::Duration(..)
+        | ValueKind::Bytes(_)
         | ValueKind::Text { .. } => true,
         _ => false,
     }
@@ -94,6 +95,7 @@ impl<'a> Finder<'a> {
             | ValueKind::Int(_)
             | ValueKind::Num(_)
             | ValueKind::Duration(..)
+            | ValueKind::Bytes(_)
             | ValueKind::Text { double: false, .. } => {}
             ValueKind::Text { text, double: true } => self.plain_braces(text, value.span),
             ValueKind::TextWith(parts) => {
@@ -1140,6 +1142,9 @@ pub(crate) fn taken(kinds: Kinds) -> String {
     }
     if kinds.has(Kinds::TIME) && !kinds.has(Kinds::TEXT) {
         add("a time");
+    }
+    if kinds.has(Kinds::BYTES) {
+        add("bytes");
     }
     if kinds.has(Kinds::BOOLEAN) {
         add("a bool");

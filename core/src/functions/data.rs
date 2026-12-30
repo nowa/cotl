@@ -3,6 +3,7 @@
 
 use crate::tables::HashMap;
 
+use super::bytes::{base64_length, write_base64};
 use super::given::Given;
 use crate::CHECKS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -53,8 +54,8 @@ fn same_by_tree(text: &str, value: &Value, units: u64) {
     }
 }
 
-/// Writes as JSON a value that holds no other: a text, `none`, a `bool`, a number, a
-/// duration or a time.
+/// Writes as JSON a value that holds no other and is no bytes: a text, `none`, a `bool`, a
+/// number, a duration or a time.
 pub(super) fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
     match value {
         Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
@@ -73,8 +74,8 @@ pub(super) fn write_plain(value: &Value, zone: &dyn Zone, out: &mut String) {
         }
         Value::None => out.push_str("null"),
         Value::Text(text) => write_text(out, text.as_str()),
-        Value::List(_) | Value::Record(_) => {
-            unreachable!("a list and a record are written by what they hold")
+        Value::Bytes(_) | Value::List(_) | Value::Record(_) => {
+            unreachable!("bytes are no JSON, and a list and a record are written by what they hold")
         }
     }
 }
@@ -109,6 +110,8 @@ pub(crate) fn json_bytes(value: &Value, most: u64) -> Option<u64> {
                     }
                     size
                 }
+                // As they stand in JSON: the text of base64 in its quotes.
+                (None, Value::Bytes(bytes)) => base64_length(bytes.len()) as u64 + 2,
                 (None, Value::List(list)) if !list.is_empty() => {
                     open.push(Counted {
                         inside: Open::List(list.iter()),
@@ -189,11 +192,16 @@ enum Open<'a> {
 /// line, with a space after each comma and colon, or with `indent`, each element and
 /// each field on a line of its own, so many spaces further in for each level.
 ///
+/// JSON has no bytes, and the same bytes have several writings as a text. So they fail
+/// here, unless `marks` says to write them as `{"$bytes": "…"}`, in base64: what a tool of
+/// cotl writes for one that reads it.
+///
 /// What is open is kept in a list, and not in calls inside one another, so a value may
 /// be as deep as a file can make it.
 pub(crate) fn write_json(
     value: &Value,
     indent: Option<usize>,
+    marks: bool,
     zone: &dyn Zone,
     out: &mut String,
     work: &mut Work,
@@ -210,6 +218,15 @@ pub(crate) fn write_json(
         if let Some(value) = next.take() {
             match value {
                 Value::Text(text) => write_text(out, text.as_str()),
+                Value::Bytes(bytes) if marks => {
+                    out.push_str("{\"$bytes\": \"");
+                    write_base64(&bytes.reading(), false, out);
+                    out.push_str("\"}");
+                }
+                Value::Bytes(_) => {
+                    let message = "JSON has no bytes: `base64.encode` or `hex.encode` gives a text of them, which `base64.decode` or `hex.decode` reads";
+                    return Err(crate::failure::wrong_kind(&[value], message.to_owned()));
+                }
                 Value::List(list) if list.is_empty() => out.push_str("[]"),
                 Value::Record(record) if record.is_empty() => out.push_str("{}"),
                 Value::List(list) => {
@@ -255,7 +272,8 @@ pub(crate) fn write_json(
     Ok(())
 }
 
-/// The same on one line, of a value that a file writes, whose length the file bounds.
+/// The same on one line, of a value that a file writes, whose length the file bounds. Bytes
+/// are marked as such.
 pub(crate) fn json_line(value: &Value) -> String {
     let limits = Limits {
         text: u64::MAX,
@@ -265,6 +283,7 @@ pub(crate) fn json_line(value: &Value) -> String {
     let written = write_json(
         value,
         None,
+        true,
         &Ahead(0),
         &mut out,
         &mut Work::new(None, limits),
@@ -282,7 +301,7 @@ pub(super) fn text(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Falli
         }
     };
     let mut written = String::new();
-    write_json(given.value(0), indent, zone, &mut written, work)?;
+    write_json(given.value(0), indent, false, zone, &mut written, work)?;
     work.make_text(written.len())?;
     Ok(Value::text(written))
 }

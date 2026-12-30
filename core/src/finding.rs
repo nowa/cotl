@@ -71,8 +71,12 @@ pub enum Code {
     PlainBraces,
     /// `??` after a fact that always has a value.
     NeverNone,
-    /// A comparison with a written value that the other side never has.
+    /// A comparison with a written value that the other side never has, or of bytes with
+    /// something else.
     NeverEqual,
+    /// A signature of `hash.hmac_sha256` in a plain comparison, which tells by its time how
+    /// much of a guess is right.
+    ComparedSignature,
     /// A parameter that is `none` where a use leaves it out, read first where `none`
     /// fails.
     MayBeNone,
@@ -128,6 +132,7 @@ impl Code {
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",
             Self::NeverEqual => "never_equal",
+            Self::ComparedSignature => "compared_signature",
             Self::MayBeNone => "may_be_none",
             Self::RawEscape => "raw_escape",
             Self::LeadingZero => "leading_zero",

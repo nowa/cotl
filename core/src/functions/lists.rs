@@ -108,8 +108,13 @@ fn all_ordered(given: &Given<'_>, keys: &[Value], times: u64, work: &mut Work) -
         work.count(times.saturating_mul(1 + (bytes as u64).div_ceil(64)))?;
         let message = match (ordered(key), first) {
             (None, _) => format!(
-                "{} has no order: numbers, texts, durations and times have one among their own",
-                key.kind().with_article()
+                "{} {} no order: numbers, texts, durations and times have one among their own",
+                key.kind().with_article(),
+                if matches!(key, Value::Bytes(_)) {
+                    "have"
+                } else {
+                    "has"
+                }
             ),
             (class, Some(first)) if class != ordered(first) => format!(
                 "the list holds {} and {}, which have no order with one another",

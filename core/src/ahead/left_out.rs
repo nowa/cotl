@@ -10,7 +10,7 @@
 //! A chain of operations is as long as a file is, so what is still to come lies in a
 //! list, and nothing here calls itself for a value inside another.
 
-use super::{Look, NONE, Pairs, elements_of};
+use super::{BYTES, Look, NONE, Pairs, TEXT, elements_of};
 use crate::about::{Spot, Why};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found};
@@ -231,10 +231,12 @@ impl<'l> Look<'l, '_, '_> {
                 then(*right, Place::says(Pairs::Order.says()));
             }
             Node::In { left, right, .. } => {
-                // A list and a record are asked for any value, and a text for a text.
-                let text = self.kinds(*right).without(NONE) == KindSet::one(Kind::Text);
+                // A list and a record are asked for any value, a text for a text and bytes for
+                // bytes.
+                let (among, whole) = (self.kinds(*right).without(NONE), TEXT.with(BYTES));
+                let parts = among.meets(whole) && among.without(whole) == KindSet::EMPTY;
                 let place = Place::says(Pairs::In.says());
-                then(*left, if text { place } else { takes });
+                then(*left, if parts { place } else { takes });
                 then(*right, place);
             }
             Node::Starts {
@@ -352,10 +354,12 @@ impl<'l> Look<'l, '_, '_> {
             }
             Node::Call { function, args, by } => {
                 let function = &FUNCTIONS[*function as usize];
+                let kinds_at = |at: usize| args.get(at).map_or(NONE, |arg| self.kinds(*arg));
                 for (at, (param, arg)) in function.params.iter().zip(args).enumerate() {
                     // One that may be left out is, with `none`.
                     let refuses = !param.optional && !param.kinds.has(Kind::None);
-                    let elements = elements_of(function).filter(|(place, ..)| at == *place);
+                    let elements =
+                        elements_of(function, kinds_at).filter(|(place, ..)| at == *place);
                     let refused = Refuses::Function(function.name, param.name, param.kinds);
                     let place = Place {
                         refuses: refuses.then_some(refused),

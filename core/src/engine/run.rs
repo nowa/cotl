@@ -30,7 +30,7 @@ use crate::functions::{FUNCTIONS, patterns};
 use crate::ops::{self, Stars};
 use crate::reference::Facts;
 use crate::time::Zone;
-use crate::value::{Record, Text, Truth, Value, same};
+use crate::value::{self, Record, Text, Truth, Value, same};
 
 /// A use of a unit that waits for a unit that it uses: where it goes on, and where its
 /// places begin and end.
@@ -70,6 +70,9 @@ pub(crate) struct Files {
     frames: Vec<Frame>,
     catches: Vec<Catch>,
     held: Vec<patterns::Matches>,
+    /// The names of the condition of a rule, which is asked for each event. It is empty while
+    /// none is computed.
+    pub(crate) names: Vec<Value>,
 }
 
 impl Files {
@@ -150,7 +153,7 @@ impl Vals<'_> {
 
     #[inline(always)]
     fn put(&mut self, place: u32, value: Value) {
-        self.file[self.base + place as usize] = value;
+        value::put(&mut self.file[self.base + place as usize], value);
     }
 
     /// So many places from one on.
@@ -167,7 +170,7 @@ impl Vals<'_> {
     /// Empties so many places from one on.
     fn empty(&mut self, from: u32, count: usize) {
         for value in &mut self.file[self.base + from as usize..self.base + from as usize + count] {
-            *value = Value::None;
+            value::put(value, Value::None);
         }
     }
 
@@ -177,7 +180,7 @@ impl Vals<'_> {
     fn empty_in_file(&mut self, from: usize, to: usize) {
         for value in &mut self.file[from..to] {
             if !matches!(value, Value::None) {
-                *value = Value::None;
+                value::empty(value);
             }
         }
     }
@@ -247,8 +250,8 @@ fn said(result: Fallible<Value>) -> Box<Failure> {
     }
 }
 
-/// The failure of an instruction on plain numbers whose int is past the range: the
-/// operation on values is done for it, which says it.
+/// The failure of an instruction on plain numbers whose int is past the range, or that
+/// divides by 0: the operation on values is done for it, which says it.
 #[cold]
 #[inline(never)]
 fn past(op: Op, x: i64, y: i64, work: &mut Work) -> Box<Failure> {
@@ -257,6 +260,7 @@ fn past(op: Op, x: i64, y: i64, work: &mut Work) -> Box<Failure> {
         Op::IntAdd | Op::IntAddI | Op::StepLess | Op::StepLessI => ops::add(&x, &y, work),
         Op::IntSub | Op::IntSubI => ops::subtract(&x, &y),
         Op::IntMul => ops::multiply(&x, &y),
+        Op::IntRem => ops::remainder(&x, &y),
         _ => ops::negative(&x),
     })
 }
@@ -332,7 +336,7 @@ fn bumped(
         return false;
     }
     match at {
-        Some(at) => *record.value_mut(at) = Value::Int(sum),
+        Some(at) => value::put(record.value_mut(at), Value::Int(sum)),
         None => record.add(name.clone(), Value::Int(sum)),
     }
     true
@@ -382,12 +386,13 @@ impl Engine<'_> {
             frames,
             catches,
             held,
+            names: _,
         } = files;
         if ints_file.len() < of.ints as usize {
             ints_file.resize(of.ints as usize, 0);
         }
         if vals.len() < of.vals as usize {
-            vals.resize(of.vals as usize, Value::None);
+            vals.resize_with(of.vals as usize, || Value::None);
         }
         let deepest = self.work.limits().depth;
         let mut doing = Doing {
@@ -486,13 +491,10 @@ impl Engine<'_> {
                     Op::IntSubI => int!(ints[ins.b as usize], i64::from(ins.c as i32), checked_sub),
                     Op::IntMul => int!(ints[ins.b as usize], ints[ins.c as usize], checked_mul),
                     Op::IntRem => {
-                        let (x, y) = (
-                            Value::Int(ints[ins.b as usize]),
-                            Value::Int(ints[ins.c as usize]),
-                        );
-                        match ops::remainder(&x, &y) {
-                            Ok(Value::Int(rest)) => ints[ins.a as usize] = rest,
-                            other => break 'step said(other),
+                        let (x, y) = (ints[ins.b as usize], ints[ins.c as usize]);
+                        match ops::rest_of_ints(x, y) {
+                            Some(rest) => ints[ins.a as usize] = rest,
+                            None => break 'step past(ins.op, x, y, doing.work),
                         }
                     }
                     Op::StepLess => step!(ints[ins.b as usize]),
@@ -667,15 +669,16 @@ impl Doing<'_> {
         self.v.base += vals;
         self.v.end = self.v.base + of.vals as usize;
         if self.v.file.len() < self.v.end {
-            self.v.file.resize(self.v.end, Value::None);
+            self.v.file.resize_with(self.v.end, || Value::None);
         }
         Ok(())
     }
 
     /// A use of a unit ends: its places of values are emptied, from the one that is given
     /// on, and the use that waited for it goes on at the instruction that is given. `None`
-    /// where no use waited, and the row ends.
-    #[inline]
+    /// where no use waited, and the row ends. It is a call: laid into the loop of the
+    /// engine it takes a register from what every instruction there reads.
+    #[inline(never)]
     fn leave(&mut self, from: usize) -> Option<usize> {
         if from < self.v.end {
             self.v.empty_in_file(from, self.v.end);
@@ -696,7 +699,7 @@ impl Doing<'_> {
         // Where the value goes there is nothing to empty.
         match self.leave(first + usize::from(!self.frames.is_empty())) {
             Some(back) => {
-                self.v.file[first] = given;
+                value::put(&mut self.v.file[first], given);
                 Ok(back)
             }
             None => Err(given),
@@ -1210,8 +1213,7 @@ impl Doing<'_> {
     fn call_fn(&mut self, ins: &Ins) -> Fallible<()> {
         self.work.count_entered(u64::from(ins.units))?;
         let (number, count) = ((ins.d & 0xffff) as usize, (ins.d >> 16) as usize);
-        let (Some(function), Some(run)) = (FUNCTIONS.get(number), self.program.runs.get(number))
-        else {
+        let Some(function) = FUNCTIONS.get(number) else {
             return Err(broken("a function that the language does not have"));
         };
         let args = self.v.some(ins.b, count);
@@ -1219,7 +1221,7 @@ impl Doing<'_> {
             Some(Value::List(keys)) if ins.c != NOTHING => Some(keys),
             _ => None,
         };
-        let given = function.call_as(*run, args, keys, self.zone, self.work);
+        let given = function.call(args, keys, self.zone, self.work);
         // What the function was given is let go as it ends.
         self.v.empty(ins.b, count);
         if ins.c != NOTHING {
@@ -1235,8 +1237,7 @@ impl Doing<'_> {
     fn call_few(&mut self, ins: &Ins) -> Fallible<()> {
         self.work.count_entered(u64::from(ins.units))?;
         let number = ins.d as usize;
-        let (Some(function), Some(run)) = (FUNCTIONS.get(number), self.program.runs.get(number))
-        else {
+        let Some(function) = FUNCTIONS.get(number) else {
             return Err(broken("a function that the language does not have"));
         };
         let two = ins.op == Op::CallFn2;
@@ -1248,15 +1249,9 @@ impl Doing<'_> {
                 Value::None
             },
         ];
-        let given = function.call_as(
-            *run,
-            &args[..1 + usize::from(two)],
-            None,
-            self.zone,
-            self.work,
-        );
+        let given = function.call(&args[..1 + usize::from(two)], None, self.zone, self.work);
         // What the function was given is let go as it ends.
-        drop(args);
+        args.into_iter().for_each(value::let_go);
         self.v.put(ins.a, given?);
         Ok(())
     }
@@ -1322,7 +1317,7 @@ impl Doing<'_> {
             self.facts.fact(name, &[])?
         } else {
             let args = self.v.some(ins.b, ins.c as usize);
-            args.iter().for_each(Value::hand_over);
+            value::hand_out(args.iter(), self.work)?;
             let given = self.facts.fact(name, args);
             self.v.empty(ins.b, ins.c as usize);
             given?
@@ -1450,7 +1445,7 @@ impl Doing<'_> {
             && self.work.count_within(u64::from(ins.units) + 1)
         {
             *place += 1;
-            *to = element.clone();
+            value::put(to, element.clone());
             return Ok(ins.d as usize);
         }
         self.next(ints, ins, next)
@@ -1648,7 +1643,7 @@ impl Files {
             self.ints.resize(ints as usize, 0);
         }
         if self.vals.len() < vals as usize {
-            self.vals.resize(vals as usize, Value::None);
+            self.vals.resize_with(vals as usize, || Value::None);
         }
     }
 }

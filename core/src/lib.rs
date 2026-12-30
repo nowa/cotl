@@ -6,6 +6,7 @@ mod about;
 mod ahead;
 mod apart;
 mod as_json;
+mod bytes;
 mod changes;
 mod check;
 mod describe;
@@ -61,6 +62,7 @@ use failure::Work;
 pub use about::{About, By, Step, Why};
 pub use apart::{Sent, SentFailure, UseApart};
 pub use as_json::TimeFields;
+pub use bytes::Bytes;
 pub use changes::{ChangedFails, ChangedUse, Changes, OtherSources, Since, changes};
 pub use describe::Entry;
 pub use effects::{Effect, Piece};
@@ -735,6 +737,7 @@ impl Loaded {
             Ok(mut places) => engine.unit(&mut places, unit, 0),
             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
         };
+        let value = value::out_of_a_run(value, &mut work);
         Computed {
             value,
             units: work.units(),
@@ -762,6 +765,7 @@ impl Loaded {
             depth: 0,
         };
         let value = reference.row(row);
+        let value = value::out_of_a_run(value, &mut work);
         Computed {
             value,
             units: work.units(),
@@ -947,7 +951,6 @@ impl Loaded {
         let main = self.main();
         let action = &main.actions[when as usize];
         let mut work = Work::new(self.units, self.limits);
-        let mut slots = vec![Value::None; action.slots as usize];
         // The event and its name, as every action of a rule has them. What a host hands
         // over is held to the sizes of values, and counts as what made it: for the first
         // rule that is asked it is gone through, and for the others it is known. The host
@@ -959,18 +962,26 @@ impl Loaded {
                 return (Err(failure), work.units());
             }
         }
-        slots[0] = event;
-        slots[1] = by;
         let mut places = self.places.try_borrow_mut();
-        let mut own = engine::Files::default();
-        let files = places.as_deref_mut().unwrap_or(&mut own);
+        let mut own;
+        let files = match &mut places {
+            Ok(places) => &mut **places,
+            Err(_) => {
+                own = engine::Files::default();
+                &mut own
+            }
+        };
+        // The names of the last condition are empty, and their places are taken again.
+        let mut slots = std::mem::take(&mut files.names);
+        slots.extend([event, by]);
+        slots.resize_with(action.slots as usize, || Value::None);
         let mut reference = reference::Reference {
             forms: self.files(),
             form: main,
             form_at: self.main as u32,
             rows: Some(reference::Rows {
                 program: &self.program,
-                files,
+                files: &mut *files,
             }),
             facts,
             zone,
@@ -993,6 +1004,8 @@ impl Loaded {
                 "the condition of a rule is no step that gives a value",
             )),
         };
+        value::let_all_go(&mut slots);
+        files.names = slots;
         (holds, work.units())
     }
 

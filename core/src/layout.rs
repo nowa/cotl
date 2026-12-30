@@ -517,6 +517,8 @@ impl Walk<'_> {
             | ValueKind::Num(_)
             | ValueKind::Duration(_)
             | ValueKind::Text { .. }
+            // The spaces between its bytes are its author's.
+            | ValueKind::Bytes(_)
             | ValueKind::Pattern(_)
             | ValueKind::Name(_)
             // A text with values is written as it is, with the values in it.

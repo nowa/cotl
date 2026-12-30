@@ -77,6 +77,9 @@ pub(crate) enum Kind {
     Duration,
     /// A text in quotes, read: the number of its text in [`Lexed::texts`].
     Text(u32),
+    /// Bytes, `x` with a text directly after it: the number of the text of their digits, two
+    /// for each and nothing else.
+    Bytes(u32),
     /// A pattern, `re` with a text directly after it, as it is written.
     Pattern(u32),
     /// `f"`, the start of a text with values.
@@ -134,6 +137,9 @@ pub(crate) const UNITS: [(&str, i64); 5] = [
     ("h", 3_600_000),
     ("d", 86_400_000),
 ];
+
+/// How bytes are written, as a hint says it.
+const OF_BYTES: &str = "x\"89 50 4e 47\" has two hexadecimal digits for each byte; utf8.encode(\"…\") gives the bytes of a text";
 
 /// How deep a text with values may stand inside the value of another.
 const DEPTH: u32 = 64;
@@ -366,12 +372,13 @@ impl Lexer<'_> {
         match (&self.source[start..self.at], self.peek(0)) {
             ("f", b'"') => self.with_values(start),
             ("re", b'"' | b'\'') => self.pattern(start),
+            ("x", b'"') => self.hexadecimal(start),
             (_, b'"' | b'\'') => self.touches(start),
             _ => self.push(Kind::Word, start),
         }
     }
 
-    /// A word that touches a quote, as `f` and `re` alone may: a later version can
+    /// A word that touches a quote, as `f`, `x` and `re` alone may: a later version can
     /// then read another word there, and no file changes. After a word of the grammar
     /// nothing but a space is missing. Any other may be the action of a step, or what
     /// another language writes before a text, so nothing is put right by itself.
@@ -391,11 +398,20 @@ impl Lexer<'_> {
             let quote = Span::new(self.at, self.at + 1);
             Found::syntax(quote, "a text with values is written in double quotes")
                 .hint("f\"…\" reads {VALUE}; a text in single quotes is taken as it is")
+        } else if word == "x" {
+            let quote = Span::new(self.at, self.at + 1);
+            Found::syntax(quote, "bytes are written in double quotes").hint(OF_BYTES)
         } else {
             let message =
                 format!("`{word}` directly before a quote begins no text of this language");
+            let meant = match word {
+                "b" => {
+                    "utf8.encode(\"…\") gives the bytes of a text, and x\"89 50\" is bytes in hexadecimal digits"
+                }
+                _ => "a text in single quotes is taken as it is, and a pattern is re\"…\"",
+            };
             Found::syntax(span, message).hint(format!(
-                "with a space after it, `{word}` is a word of its own, as the action of a step is; a text in single quotes is taken as it is, and a pattern is re\"…\""
+                "with a space after it, `{word}` is a word of its own, as the action of a step is; {meant}"
             ))
         };
         self.found(found);
@@ -738,6 +754,62 @@ impl Lexer<'_> {
         let pattern = self.text(self.source[from..self.at].to_owned());
         self.at += 1;
         self.push(Kind::Pattern(pattern), start);
+    }
+
+    /// Bytes: `x` with hexadecimal digits in double quotes directly after it, two for each
+    /// byte, and white space between the bytes.
+    fn hexadecimal(&mut self, start: usize) {
+        self.at += 1;
+        let mut digits = String::new();
+        let is_digit = |byte: u8| byte.is_ascii_hexdigit();
+        loop {
+            match (self.peek(0), self.peek(1)) {
+                (b'"', _) => break,
+                (b' ' | b'\t', _) => self.at += 1,
+                (b'\r', b'\n') => self.at += 1,
+                (b'\n', _) => {
+                    self.at += 1;
+                    self.line += 1;
+                }
+                (one, other) if is_digit(one) && is_digit(other) => {
+                    digits.push_str(&self.source[self.at..self.at + 2]);
+                    self.at += 2;
+                }
+                _ if self.at >= self.bytes.len() => {
+                    self.line = self.begun;
+                    return self.open_text(start, 2, "the quotes of bytes are not closed");
+                }
+                (one, _) => {
+                    self.no_byte(is_digit(one));
+                    break;
+                }
+            }
+        }
+        self.at += 1;
+        let digits = self.text(digits);
+        self.push(Kind::Bytes(digits), start);
+    }
+
+    /// What stands here among bytes is none: a digit without another, or no digit. The reader
+    /// goes on at the quote behind it, or at the end of the line where there is none.
+    fn no_byte(&mut self, is_digit: bool) {
+        let left = &self.source[self.at..];
+        let one = left.chars().next().map_or(0, char::len_utf8);
+        let message = if is_digit {
+            "a byte is two hexadecimal digits, and this is one".to_owned()
+        } else {
+            format!("`{}` is no hexadecimal digit", left[..one].escape_debug())
+        };
+        let span = Span::new(self.at, self.at + one);
+        self.found(Found::syntax(span, message).hint(OF_BYTES));
+        // One place before the line ends, since the quote is passed over.
+        let ends = left.find(['"', '\n']).unwrap_or(left.len());
+        let is_closed = left[ends..].starts_with('"');
+        self.at += if is_closed {
+            ends
+        } else {
+            ends.saturating_sub(1)
+        };
     }
 
     /// A text with values: `f` with a text in double quotes directly after it. Its plain

@@ -270,7 +270,11 @@ pub fn marks(source: &str, host: &Host) -> Marks {
                 What::Word
             }
             Kind::Int | Kind::Num | Kind::Duration => What::Number,
-            Kind::Text(_) | Kind::TextOpen | Kind::TextPiece(_) | Kind::TextClose => What::Text,
+            Kind::Text(_)
+            | Kind::Bytes(_)
+            | Kind::TextOpen
+            | Kind::TextPiece(_)
+            | Kind::TextClose => What::Text,
             Kind::Pattern(_) => What::Pattern,
             Kind::Mark(sign) if is_operator(sign) => What::Operator,
             Kind::Mark(_) | Kind::ValueOpen | Kind::ValueClose | Kind::End => continue,
@@ -1058,6 +1062,7 @@ impl<'a> Marker<'a> {
             | ValueKind::Int(_)
             | ValueKind::Num(_)
             | ValueKind::Duration(..)
+            | ValueKind::Bytes(_)
             | ValueKind::Text { .. }
             | ValueKind::Pattern(_) => {}
             ValueKind::TextWith(parts) => {

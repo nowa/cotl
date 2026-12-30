@@ -590,6 +590,10 @@
         },
         {
           "type": "STRING",
+          "value": "bytes"
+        },
+        {
+          "type": "STRING",
           "value": "bool"
         },
         {
@@ -780,6 +784,10 @@
                   {
                     "type": "SYMBOL",
                     "name": "duration"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "bytes"
                   }
                 ]
               }
@@ -2527,6 +2535,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bytes"
+        },
+        {
+          "type": "SYMBOL",
           "name": "number"
         },
         {
@@ -3506,6 +3518,42 @@
         "content": {
           "type": "PATTERN",
           "value": "([^'\\\\\\n]|\\\\[^\\n])+"
+        }
+      }
+    },
+    "bytes": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "x\""
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_bytes_inside"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "\""
+        }
+      ]
+    },
+    "_bytes_inside": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[0-9A-Fa-f \\t\\r\\n]+"
         }
       }
     },

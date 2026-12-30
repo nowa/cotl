@@ -6,13 +6,13 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 
 | 函数签名 | 返回结果与语义 |
 |---|---|
-| `len(x)` | 返回字符串的字符数、列表的元素个数或记录的字段个数。 |
+| `len(x)` | 返回字符串的字符数、字节序列的字节数、列表的元素个数或记录的字段个数。 |
 | `kind(x)` | 以字符串形式返回值的类型名称，如 `"text"`、`"list"` 等。 |
 | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
 | `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
-| `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。 |
+| `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见下文。 |
 | `replace(t, old, new)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。 |
-| `slice(x, from, to?)` | 截取字符串或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
+| `slice(x, from, to?)` | 截取字符串、字节序列或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串、空的字节序列或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
 | `pad(t, width, left?)` | 在文本后面补空格，直到共有 `width` 个字符；`left` 为 `true` 时补在前面。文本已达到或超过该长度时原样返回。`pad(name, 20)` 用于排名称列，`pad(text(n), 6, left=true)` 用于排数字列。字符数的算法与 `len` 相同，因此终端中占两格的字符只算一个。`left` 只接受 `bool`：`pad(t, 3, "0")` 会被拒绝，并在 `hint` 中指出应写 `text(n, whole=3)`。 |
 | `text(x, base?, digits?, whole?)`、`int(x, base?)`、`num(x)`、`bool(x)` | 类型转换：`text` 转为字符串；`int` / `num` 将数值或数字文本转为对应数值类型（`int` 对浮点数直接向零截断小数部分，遇到非数字文本报错失败）；`bool` 返回值是否成立。指定 `base`（2 到 36）时按该进制读写整数：`text` 把 `int` 写成该进制的数字串，10 到 35 用小写字母 `a` 到 `z` 表示；`int` 按该进制解析文本，字母不区分大小写，前面可带正负号，首尾空白与不指定 `base` 时一样会被忽略。例如 `text(255, 16)` 得 `"ff"`，`int("ff", 16)` 得 `255`。其他写法一律不识别：`int("0xff", 16)` 与非数字文本一样报错失败。`base` 不在 2 到 36 之间时以 `out_of_range` 失败。`text` 如何控制数字的位数，见表后的说明。 |
 | `round(x, digits?)`、`floor(x)`、`ceil(x)` | 取整，结果为 `int`：`round` 四舍五入到最近的整数，`floor` 向下取整（不大于 `x` 的最大整数），`ceil` 向上取整（不小于 `x` 的最小整数）。`round` 指定 `digits` 时保留小数点后对应位数且保持原数值类型；中点半值向远离 `0` 的方向舍入，且对 `num` 基于其底层精确浮点值计算，故 `round(2.675, 2)` 得 `2.67`。 |
@@ -37,6 +37,13 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `shell.flag(call, long, short?)` | 判断调用中是否出现了某个选项，带值与否都算：`--force`、`--force=now`、`-f`，以及与其他字母合并书写的短选项（如 `-rf` 中的 `f`）。`--` 之后的词不再视为选项。长选项名须完整匹配：程序自身接受的缩写（如 `--forc`）不会被识别。短选项名只能是一个字母，多于一个字母时以 `bad_input` 失败：否则它会在其他名字内部被匹配到，例如 `-iname` 中的 `name`。 |
 | `shell.option(call, long, short?)`、`shell.options(call, long, short?)` | 取调用中某个选项的值，取不到时返回 `none`：`--base=` 之后的文本；`--base` 或 `-b` 的下一个词（无论它以什么开头）；或同一个词里紧跟在短选项字母之后的部分（如 `-bmain` 中的 `main`）。哪些选项带值只有程序自身知道，因此被查询的选项一律按带值选项解析，它后面的那个词不再视为选项。同一选项重复出现时，`shell.option` 返回最后一次的值（多数程序以最后一次为准），`shell.options` 按出现顺序返回全部值。 |
 | `url.encode(t)`、`url.decode(t)` | 前者把文本编码为地址中的一个部分：除 A–Z、a–z、0–9、`-`、`.`、`_`、`~` 外，UTF-8 的每个字节都写成 `%XX`，十六进制数字用大写。后者把它还原。`url.decode` 不改动 `+`；`%` 后面不是两位十六进制数字，或解码出的字节不是合法 UTF-8 时，以 `bad_input` 失败。 |
+| `utf8.encode(t)`、`utf8.decode(b, invalid?)` | 文本的 UTF-8 字节，以及由字节还原的文本。不是合法 UTF-8 时以 `bad_input` 失败；`invalid="replace"` 时按 `file.read` 的规则换成 U+FFFD。开头的 BOM 保持不变。 |
+| `hex.encode(b)`、`hex.decode(t)` | 小写十六进制文本，以及还原。`hex.decode` 接受大小写，不接受空格；位数为奇数或有其他字符时以 `bad_input` 失败。 |
+| `base64.encode(b, url?)`、`base64.decode(t, url?)` | RFC 4648 的 base64。`url=true` 时使用 `-` 与 `_`，编码时不补 `=`。解码时，没有写 `url=true` 的文本必须把 `=` 补齐；写了 `url=true` 的文本要么补齐，要么一个都不写。`=` 不符合这条规则时以 `bad_input` 失败；有字母表以外的任何字符（包括空格、换行，以及两种字母表混用）、长度凑不成整字节，或末尾多余的位不为零时也是。 |
+| `hash.sha256(b)`、`hash.hmac_sha256(b, key)` | SHA-256 与 HMAC-SHA-256，结果是 32 个字节。两个参数都是字节序列；对文本使用时写 `utf8.encode(t)`。 |
+| `hash.same(a, b)` | 两个字节序列是否相同。所用时间只取决于长度，与从哪一位开始不同无关，用于比较签名。 |
+| `bytes.list(b)`、`bytes.of(list)` | 转成 0 到 255 的 `int` 列表，以及转回来；超出范围的数以 `out_of_range` 失败，`65.0` 以 `wrong_kind` 失败。 |
+| `bytes.int(b, order, signed?)`、`bytes.of_int(n, size, order, signed?)` | 1 到 8 个字节与 `int` 互转。`order` 为 `"big"` 或 `"little"`，必须写明。`signed` 省略时为 `false`；为 `true` 时按二进制补码。 |
 | `json.parse(t)`、`json.text(x, indent?)` | 将 JSON 文本反序列化为 cotl 值，或将 cotl 值序列化为 JSON 文本。 |
 | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
@@ -58,6 +65,13 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
   - **步数。** 除函数调用本身外，结果中每个元素计 1 个步数单位；丢弃的抽取不计。
   - 种子相同的两次调用从同样的抽取开始。需要互不相关时，各用各的种子，例如 `seed` 与 `seed + 1`。
   - 知道种子就能算出结果，因此这两个函数不能用来生成密码、密钥或 token。
+- **处理文本的函数用于字节。** 传入字节序列时，结果也是字节序列，与它配合的参数同样要写成字节序列。
+  - `split(b, sep, max?)` 的 `sep` 是字节序列，而且不能省略：字节没有空白字符，省略时以 `wrong_kind` 失败。`split(b, x"")` 拆成单个字节的序列。
+  - `join` 的 `sep` 是字节序列时，元素也必须都是字节序列，结果是字节序列：直接相连写 `join(parts, x"")`，`join([], x"")` 得 `x""`。没有写 `sep` 或 `sep` 是文本时，遇到字节以 `wrong_kind` 失败，消息会指出 `x""`。
+  - `kind(b)` 得 `"bytes"`。`unique`、`group` 等依靠相等的函数可以使用。`sort`、`min`、`max`、`replace`、`lines`、`pad`、`strip_prefix`、`re.*`、`int`、`num` 不接受字节，以 `wrong_kind` 失败。`10 in b` 同样失败，`hint` 指出 `x"0a" in b`。`<`、`matches` 与 `for … in` 也不接受字节序列。遍历时用 `bytes.list(b)`，由 `hint` 指出。
+  - 放不下的数一律以 `out_of_range` 失败，不截断：`bytes.of_int` 的 `n` 超出 `size` 个字节能表示的范围（`signed` 为 `false` 时包括一切负数），`bytes.int` 读到 8 个字节、`signed` 为 `false` 而最高位为 1（`int` 最大为 2^63 − 1），以及字节数不在 1 到 8 之间，都是如此。
+  - `order` 或 `invalid` 为其他文本时，直接写出的报 `bad_arguments`，算出的以 `bad_input` 失败。
+  - 文件大于单个值的上限时，用 `file.sha256(path)`：它不把内容读入内存，给出小写十六进制文本，可以直接与发布页上的文本比较。
 - 调用不存在的函数名在加载文件时直接报 `no_function` 错误并附带相似候选 `nearest`。若误写成面向对象风格的方法调用（如 `cwd.split("/")`），同样报 `no_function`，并附带改为 `split(cwd, "/")` 的 `hint`。如果用了其他语言中的函数名，而本语言另有写法，诊断会给出这里的写法。本语言有对应的函数，能接受所给的实参，而且含义相同时，附带直接改名的 `fix`，例如 `json.stringify(x)`、`parseInt(t, 16)`、`length(xs)` 与 `strip(t)`；否则只用 `hint` 列出该函数的参数，例如 `JSON.stringify(x, 2)`，它的第二个参数并不是 `indent`。对于 `starts_with`、`ends_with`、`contains`、`map`、`filter`、`push` 这一类，`hint` 给出对应的写法，实参较短时直接代入：`t.startsWith("a")` 写作 `t starts "a"`，`contains(xs, x)` 写作 `x in xs`，`xs.map(x => x + 1)` 写作 `[x + 1 for x in xs]`，`xs.push(x)` 写作 `xs + [x]`，在步骤中则写作 `set xs += [x]`。如果文件中的函数或挂载点提供的事实正好叫这个名称，则按该函数或事实处理。
 - 实参个数不符，或加载时即可判定实参类型不符（见[加载时的类型推导](types.md)），加载文件时直接报 `bad_arguments` 错误。
 - **读取 CSV。** 每行以 `\n` 或 `\r\n` 结束。`sep` 是字段之间的分隔符，只能是一个字符，省略时为逗号。以 `"` 开头的字段到与它配对的 `"` 为止，中间可以换行，连写的两个引号表示一个引号；出现在其他位置的引号只是普通字符。空行和文本开头的 BOM 会被忽略。字段不会自动识别为数字或日期，需要时自行转换，例如 `int(row.size)`。凡是会悄悄丢失字段的情况，都以 `bad_input` 失败并指出所在的行：对 `csv.parse` 而言，是某行的字段数与第一行不同，或第一行有重复的字段名；对两个函数而言，是引号没有闭合，或闭合引号之后紧跟着其他字符。

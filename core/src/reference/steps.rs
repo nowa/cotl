@@ -24,7 +24,7 @@ use crate::fits;
 use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
 use crate::ops;
 use crate::run::{Counts, Needs, Reply};
-use crate::value::{Duration, List, Record, Value};
+use crate::value::{self, Duration, Leaving, List, Record, Value};
 use beside::Beside;
 
 /// A step, by its block and its number in it.
@@ -567,10 +567,11 @@ impl Machine {
                 came = self.failed(cx, counts, not_asked());
             }
         }
-        if let Some(needs) = came
-            && let Some(needs) = self.given(needs)
-        {
-            return needs;
+        if let Some(needs) = came {
+            if !self.is_said_later(&needs) {
+                return needs;
+            }
+            self.ended = Some(needs);
         }
         loop {
             if answer.is_none()
@@ -612,10 +613,11 @@ impl Machine {
                     _ => {}
                 }
                 self.reached = limit.is_none();
-                if let Some(needs) = self.failed(cx, counts, limit.unwrap_or_else(reached))
-                    && let Some(needs) = self.given(needs)
-                {
-                    return needs;
+                if let Some(needs) = self.failed(cx, counts, limit.unwrap_or_else(reached)) {
+                    if !self.is_said_later(&needs) {
+                        return needs;
+                    }
+                    self.ended = Some(needs);
                 }
                 continue;
             }
@@ -658,53 +660,63 @@ impl Machine {
             };
             // In nearly every turn the steps go on and came to nothing, and then
             // nothing is moved: what a turn came to is looked at where it is.
-            if let Some(needs) = came
-                && let Some(needs) = self.given(needs)
-            {
-                return needs;
+            if let Some(needs) = came {
+                if !self.is_said_later(&needs) {
+                    return needs;
+                }
+                self.ended = Some(needs);
             }
         }
     }
 
     /// What the steps came to is for the host as it is, but for the end of a run that
     /// left streams: how the run ended is kept, and said once the host has let them go.
-    fn given(&mut self, needs: Needs) -> Option<Needs> {
-        if matches!(needs, Needs::Until { .. })
-            || matches!(needs, Needs::Wait { time, .. } if time.0 > 0)
-        {
-            self.hand_over();
-        }
+    fn is_said_later(&self, needs: &Needs) -> bool {
         let over = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
-        if !over || self.closing.is_empty() {
-            return Some(needs);
-        }
-        self.ended = Some(needs);
-        None
+        over && !self.closing.is_empty()
     }
 
     /// Where the run waits for a time, its host may write it down, and make it again from
     /// that: all that it holds is handed over, whether the host does so or not. A run
     /// that was made again so counts what one counts that went on.
-    fn hand_over(&self) {
+    ///
+    /// This comes before the wait. Where it passes the limit of the run, the step fails and
+    /// the run does not wait: its units begin anew after a wait, and nothing would find that
+    /// they were passed before it.
+    fn hand_out(&self, work: &mut Work) -> Fallible<()> {
+        if work.has_parts() {
+            let mut leaving = Leaving::default();
+            self.each_held(|value| leaving.count(value, work))?;
+        }
+        self.each_held(|value| {
+            value.hand_over();
+            Ok(())
+        })
+    }
+
+    /// What the steps hold, a value at a time.
+    fn each_held(&self, mut each: impl FnMut(&Value) -> Fallible<()>) -> Fallible<()> {
+        let mut out = |values: &[Value]| values.iter().try_for_each(&mut each);
         for frame in &self.frames {
-            frame.slots.iter().for_each(Value::hand_over);
+            out(&frame.slots)?;
             for doing in &frame.doing {
                 match doing {
-                    Doing::For(looping) => looping.list.hand_over(),
+                    Doing::For(looping) => out(&[Value::List(looping.list.clone())])?,
                     Doing::Call(calling) => {
                         if let Some((looping, gave)) = &calling.each {
-                            looping.list.hand_over();
-                            gave.iter().for_each(Value::hand_over);
+                            out(&[Value::List(looping.list.clone())])?;
+                            out(gave)?;
                         }
                         // What an action of a pack is used with was handed over then.
                         if let Some(Given::OfFile(args)) = &calling.given {
-                            args.iter().for_each(Value::hand_over);
+                            out(args)?;
                         }
                     }
                     _ => {}
                 }
             }
         }
+        Ok(())
     }
 
     /// The stream that awaited the answer with this number is over.
@@ -722,6 +734,11 @@ impl Machine {
         if let Some(frame) = self.frames.last_mut() {
             let_go(frame.doing.pop(), &mut self.closing);
         }
+    }
+
+    /// What is open last in the use that goes on.
+    fn last(&mut self) -> Option<&mut Doing> {
+        self.frames.last_mut()?.doing.last_mut()
     }
 
     fn push(&mut self, doing: Doing) {
@@ -1047,7 +1064,7 @@ impl Machine {
                         Failure::of_limit("kept", most, message)
                     })?;
                     cx.work.count(size.div_ceil(64))?;
-                    target.hand_over();
+                    value::hand_out(std::iter::once(&target), cx.work)?;
                     cx.facts.keep(&form.name, &kept.name, target, size)
                 });
                 if let Err(failure) = set {
@@ -1099,6 +1116,10 @@ impl Machine {
                     },
                     None => None,
                 };
+                // They go to the host when it is asked for the first element.
+                if let Err(failure) = value::hand_out(given.iter(), cx.work) {
+                    return self.failed(cx, counts, failure);
+                }
                 self.push(Doing::Stream(Streaming {
                     at,
                     args: given,
@@ -1123,6 +1144,11 @@ impl Machine {
                         return self.failed(cx, counts, failure);
                     }
                 };
+                if time.0 > 0
+                    && let Err(failure) = self.hand_out(cx.work)
+                {
+                    return self.failed(cx, counts, failure);
+                }
                 let id = counts.ask();
                 let again = matches!(step_of(form, at), Step::Every(_));
                 self.push(Doing::Wait {
@@ -1319,7 +1345,6 @@ impl Machine {
             None => {
                 streaming.stream = Some(id);
                 let args = std::mem::take(&mut streaming.args);
-                args.iter().for_each(Value::hand_over);
                 (id, Some((form.facts[*fact as usize].to_string(), args)))
             }
         };
@@ -1455,14 +1480,15 @@ impl Machine {
                 self.step_failed(cx, counts, *otherwise, failure)
             }
             Ok(_) => {
-                let again = awaiting.asked.is_some();
+                let (limit, again) = (awaiting.limit, awaiting.asked.is_some());
+                if let Err(failure) = self.hand_out(cx.work) {
+                    return self.step_failed(cx, counts, *otherwise, failure);
+                }
                 let id = counts.ask();
-                awaiting.asked = Some(id);
-                Some(Needs::Until {
-                    id,
-                    limit: awaiting.limit,
-                    again,
-                })
+                if let Some(Doing::Until(awaiting)) = self.last() {
+                    awaiting.asked = Some(id);
+                }
+                Some(Needs::Until { id, limit, again })
             }
             Err(failure) => self.step_failed(cx, counts, *otherwise, failure),
         }
@@ -1587,10 +1613,12 @@ impl Machine {
                 if let Err(failure) = counts.call() {
                     return self.use_failed(cx, counts, failure);
                 }
+                if let Err(failure) = args.hand_out(cx.work) {
+                    return self.use_failed(cx, counts, failure);
+                }
                 let id = counts.ask();
                 calling.waits = Waits::Answer(id);
                 let action = form.pack_actions[*action as usize].name.to_string();
-                args.hand_over();
                 let (args, at) = (args.clone(), form.origin(calling.at));
                 Some(Needs::Call {
                     id,
@@ -1618,7 +1646,7 @@ impl Machine {
                     );
                     return self.use_failed(cx, counts, failure);
                 }
-                let mut slots = vec![Value::None; action.slots as usize];
+                let mut slots = value::places(action.slots as usize);
                 slots[..given.len()].clone_from_slice(given);
                 calling.waits = Waits::Action;
                 self.frames.push(Frame {
@@ -1679,11 +1707,14 @@ impl Machine {
                 let wait = wait?;
                 match cx.value(wait, &mut frame.slots) {
                     Ok(Value::Duration(time)) => {
+                        let rests = time.0 > 0;
+                        if rests && let Err(failure) = self.hand_out(cx.work) {
+                            return self.use_failed(cx, counts, failure);
+                        }
                         let id = counts.ask();
-                        calling.waits = Waits::Pause {
-                            id,
-                            rests: time.0 > 0,
-                        };
+                        if let Some(Doing::Call(calling)) = self.last() {
+                            calling.waits = Waits::Pause { id, rests };
+                        }
                         Some(Needs::Wait {
                             id,
                             time,

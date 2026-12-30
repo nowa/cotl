@@ -302,6 +302,8 @@ pub struct Work {
     stop: Option<StopWord>,
     /// The units with which the work ends as at that word, where a host said so.
     ends_at: u64,
+    /// Whether it made bytes that are a part of others, and are not their own.
+    parts: bool,
 }
 
 /// The word by which a host ends a run that computes and asks it for nothing, set from
@@ -356,7 +358,27 @@ impl Work {
             limits,
             stop: None,
             ends_at: u64::MAX,
+            parts: false,
         }
+    }
+
+    /// Whether bytes were made that may still be a part of others: these are looked for in
+    /// what leaves the run, and in a run without them nothing is.
+    #[inline]
+    pub(crate) fn has_parts(&self) -> bool {
+        self.parts
+    }
+
+    /// Says that such bytes were made. That holds for all of the run from then on.
+    pub(crate) fn made_a_part(&mut self) {
+        self.parts = true;
+    }
+
+    /// This work in the place of another one of the same run, whose units are counted anew:
+    /// what the run holds is the same.
+    pub(crate) fn in_place_of(mut self, before: &Self) -> Self {
+        self.parts = before.parts;
+        self
     }
 
     /// The same work, which looks at a word of the host from here on where there is

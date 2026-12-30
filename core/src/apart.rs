@@ -24,6 +24,7 @@
 
 use crate::tables::HashMap;
 use std::collections::hash_map::Entry;
+use std::ops::Deref;
 
 use crate::about::{About, By};
 use crate::failure::{Failure, FailureCode};
@@ -32,7 +33,7 @@ use crate::value::{Duration, Num, Record, Text, Time, Truth, Value};
 
 /// One piece of a value that is written out, with its text, or with that of the value.
 #[derive(Clone, Debug, PartialEq)]
-enum Piece<T = Box<str>> {
+enum Piece<T = Box<str>, B = Box<[u8]>> {
     None,
     Bool(Truth),
     Int(i64),
@@ -40,6 +41,7 @@ enum Piece<T = Box<str>> {
     Duration(Duration),
     Time(Time),
     Text(T),
+    Bytes(B),
     /// A list of so many elements, which follow.
     List(usize),
     /// A record of so many fields, which follow: each as its name, and then its value.
@@ -104,7 +106,7 @@ fn take_text(bytes: &mut &[u8]) -> Option<Box<str>> {
     std::str::from_utf8(text).ok().map(Into::into)
 }
 
-impl<T: AsRef<str>> Piece<T> {
+impl<T: AsRef<str>, B: Deref<Target = [u8]>> Piece<T, B> {
     /// Writes the piece as bytes, after what `out` holds.
     fn write(&self, out: &mut Vec<u8>) {
         match self {
@@ -142,6 +144,11 @@ impl<T: AsRef<str>> Piece<T> {
                 out.push(9);
                 put_text(out, name.as_ref());
             }
+            Self::Bytes(bytes) => {
+                out.push(12);
+                put(out, bytes.len() as u64);
+                out.extend_from_slice(bytes);
+            }
             Self::Kept => out.push(10),
             Self::Again(number) => {
                 out.push(11);
@@ -151,8 +158,9 @@ impl<T: AsRef<str>> Piece<T> {
     }
 }
 
-/// Goes through a value, and gives its pieces in their order.
-fn pieces_of<'a>(value: &'a Value, mut to: impl FnMut(Piece<&'a str>)) {
+/// Goes through a value, and gives its pieces in their order. Bytes are lent for the
+/// one call, so that no piece holds what has to be let go.
+fn pieces_of<'a>(value: &'a Value, mut to: impl FnMut(Piece<&'a str, &[u8]>)) {
     // The numbers of the values that are kept, by where each lies. Only what has more
     // holders than one is looked up: nothing else can come twice.
     let mut kept: HashMap<usize, u32> = HashMap::default();
@@ -186,6 +194,10 @@ fn pieces_of<'a>(value: &'a Value, mut to: impl FnMut(Piece<&'a str>)) {
             Value::Duration(duration) => Piece::Duration(*duration),
             Value::Time(time) => Piece::Time(*time),
             Value::Text(text) => Piece::Text(text.as_str()),
+            Value::Bytes(bytes) => {
+                to(Piece::Bytes(&*bytes.reading()));
+                continue;
+            }
             Value::List(list) => {
                 // The last is put down first, so that the first is taken next.
                 left.extend(list.iter().rev().map(Left::Value));
@@ -265,6 +277,12 @@ impl Sent {
                     }
                     Piece::Again(u32::try_from(number).ok()?)
                 }
+                12 => {
+                    let length = usize::try_from(take(bytes)?).ok()?;
+                    let (own, rest) = bytes.split_at_checked(length)?;
+                    *bytes = rest;
+                    Piece::Bytes(own.into())
+                }
                 _ => return None,
             });
         }
@@ -277,6 +295,7 @@ impl Sent {
         pieces_of(value, |piece| {
             pieces.push(match piece {
                 Piece::Text(text) => Piece::Text(text.into()),
+                Piece::Bytes(bytes) => Piece::Bytes(bytes.into()),
                 Piece::Name(name) => Piece::Name(name.into()),
                 Piece::None => Piece::None,
                 Piece::Bool(truth) => Piece::Bool(truth),
@@ -317,6 +336,7 @@ impl Sent {
                 Piece::Duration(duration) => Value::Duration(duration),
                 Piece::Time(time) => Value::Time(time),
                 Piece::Text(text) => Value::text(String::from(text)),
+                Piece::Bytes(bytes) => Value::bytes(bytes),
                 Piece::List(0) => Value::list(Vec::new()),
                 Piece::Record(0) => Value::Record(Record::default()),
                 Piece::List(count) => {

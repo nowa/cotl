@@ -6,6 +6,7 @@
 //! function reaches nothing: it is given its arguments, the time zone of the host for a
 //! time that it writes, and the work that it counts.
 
+mod bytes;
 mod csv;
 mod data;
 mod given;
@@ -27,6 +28,8 @@ use crate::finding::{Code, Found};
 use crate::span::Span;
 use crate::time::Zone;
 use crate::value::{Kind, List, Value};
+use Run::{Keyed, Plain};
+pub(crate) use bytes::{bits, read_base64, write_base64, write_hex};
 pub(crate) use data::{json_bytes, json_line, read_json, write_json};
 use given::Given;
 pub(crate) use numbers::BASE_AND_DIGITS;
@@ -60,88 +63,6 @@ fn max(
     work: &mut Work,
 ) -> Fallible<Value> {
     lists::least(given, keys, true, zone, work)
-}
-
-/// How the function of a name is run.
-fn run_of(name: &str) -> Option<Run> {
-    use Run::{Keyed, Plain};
-    Some(match name {
-        "len" => Plain(texts::len),
-        "kind" => Plain(texts::kind),
-        "lower" => Plain(texts::lower),
-        "upper" => Plain(texts::upper),
-        "trim" => Plain(texts::trim),
-        "strip_prefix" => Plain(texts::strip_prefix),
-        "strip_suffix" => Plain(texts::strip_suffix),
-        "split" => Plain(texts::split),
-        "join" => Plain(texts::join),
-        "lines" => Plain(texts::lines),
-        "replace" => Plain(texts::replace),
-        "slice" => Plain(texts::slice),
-        "pad" => Plain(texts::pad),
-        "text" => Plain(texts::text),
-        "int" => Plain(numbers::int),
-        "num" => Plain(numbers::num),
-        "bool" => Plain(numbers::bool),
-        "round" => Plain(numbers::round),
-        "floor" => Plain(numbers::floor),
-        "ceil" => Plain(numbers::ceil),
-        "abs" => Plain(numbers::abs),
-        "pow" => Plain(numbers::pow),
-        "math.sqrt" => Plain(roots::sqrt),
-        "math.log" => Plain(roots::log),
-        "bit.and" => Plain(numbers::bit_and),
-        "bit.or" => Plain(numbers::bit_or),
-        "bit.xor" => Plain(numbers::bit_xor),
-        "bit.not" => Plain(numbers::bit_not),
-        "bit.left" => Plain(numbers::bit_left),
-        "bit.right" => Plain(numbers::bit_right),
-        "min" => Keyed(min),
-        "max" => Keyed(max),
-        "sum" => Plain(lists::sum),
-        "sort" => Keyed(lists::sort),
-        "reverse" => Plain(lists::reverse),
-        "unique" => Keyed(lists::unique),
-        "flat" => Plain(lists::flat),
-        "range" => Plain(lists::range),
-        "random.numbers" => Plain(random::numbers),
-        "random.order" => Plain(random::order),
-        "keys" => Plain(lists::keys),
-        "values" => Plain(lists::values),
-        "entries" => Plain(lists::entries),
-        "merge" => Plain(lists::merge),
-        "without" => Plain(lists::without),
-        "group" => Keyed(lists::group),
-        "path.name" => Plain(paths::name),
-        "path.stem" => Plain(paths::stem),
-        "path.ext" => Plain(paths::ext),
-        "path.parent" => Plain(paths::parent),
-        "path.join" => Plain(paths::join),
-        "path.normal" => Plain(paths::normal),
-        "path.ancestors" => Plain(paths::ancestors),
-        "path.within" => Plain(paths::within),
-        "path.relative" => Plain(paths::relative),
-        "shell.words" => Plain(shell::words),
-        "shell.calls" => Plain(shell::calls),
-        "shell.seen" => Plain(shell::seen),
-        "shell.flag" => Plain(shell::flag),
-        "shell.option" => Plain(shell::option),
-        "shell.options" => Plain(shell::options),
-        "shell.quote" => Plain(shell::quote),
-        "url.encode" => Plain(urls::encode),
-        "url.decode" => Plain(urls::decode),
-        "json.parse" => Plain(data::parse),
-        "json.text" => Plain(data::text),
-        "csv.parse" => Plain(csv::parse),
-        "csv.rows" => Plain(csv::rows),
-        "csv.text" => Plain(csv::text),
-        "toml.parse" => Plain(toml::parse),
-        "toml.text" => Plain(toml::text),
-        "time.parse" => Plain(data::time_parse),
-        "time.text" => Plain(data::time_text),
-        "re.find" | "re.all" | "re.replace" => Run::Pattern,
-        _ => return None,
-    })
 }
 
 /// What an argument of a function may be.
@@ -180,8 +101,12 @@ impl KindSet {
     pub(crate) const NUMBER: Self = Self::of(&[Kind::Int, Kind::Num]);
 
     /// What is written as text in the braces of a text.
-    pub(crate) const SHOWN: Self =
-        Self::ANY.without(Self::of(&[Kind::None, Kind::List, Kind::Record]));
+    pub(crate) const SHOWN: Self = Self::ANY.without(Self::of(&[
+        Kind::None,
+        Kind::Bytes,
+        Kind::List,
+        Kind::Record,
+    ]));
 
     pub(crate) const fn one(kind: Kind) -> Self {
         Self(1 << kind as u16)
@@ -258,13 +183,22 @@ const NUMBER: KindSet = KindSet::of(&[Kind::Int, Kind::Num]);
 const LIST: KindSet = KindSet::of(&[Kind::List]);
 const RECORD: KindSet = KindSet::of(&[Kind::Record]);
 const TIME: KindSet = KindSet::of(&[Kind::Time]);
+const BYTES: KindSet = KindSet::of(&[Kind::Bytes]);
 const ANY: KindSet = KindSet::ANY;
-/// What has a number of characters, of elements or of fields.
-const SIZED: KindSet = KindSet::of(&[Kind::Text, Kind::List, Kind::Record]);
+/// What JSON has, though inside a list or a record there may be bytes.
+const IN_JSON: KindSet = KindSet::ANY.without(BYTES);
+/// Where bytes stand in the place of a text.
+pub(crate) const TEXTS_OF_BYTES: &str =
+    "`utf8.decode(b)`, `hex.encode(b)` or `base64.encode(b)` gives a text of bytes";
+/// What has a number of characters, of bytes, of elements or of fields.
+const SIZED: KindSet = KindSet::of(&[Kind::Text, Kind::Bytes, Kind::List, Kind::Record]);
+const TEXT_OR_BYTES: KindSet = KindSet::of(&[Kind::Text, Kind::Bytes]);
+/// What has parts one after the other.
+const SLICED: KindSet = KindSet::of(&[Kind::Text, Kind::Bytes, Kind::List]);
 const TEXT_OR_LIST: KindSet = KindSet::of(&[Kind::Text, Kind::List]);
 const NUMBER_OR_TEXT: KindSet = KindSet::of(&[Kind::Int, Kind::Num, Kind::Text]);
 const NUMBER_OR_DURATION: KindSet = KindSet::of(&[Kind::Int, Kind::Num, Kind::Duration]);
-/// What is written as text: every kind but `none`, a list and a record.
+/// What is written as text: every kind but `none`, bytes, a list and a record.
 const SHOWN: KindSet = KindSet::of(&[
     Kind::Bool,
     Kind::Int,
@@ -291,6 +225,8 @@ pub struct Param {
     pub kinds: KindSet,
     /// The least whole number that it takes, where there is one.
     pub(crate) least: Option<Least>,
+    /// The two texts that it takes, where it takes no other.
+    pub(crate) words: Option<[&'static str; 2]>,
 }
 
 /// The least whole number that a parameter takes, with what is said of one below it.
@@ -304,7 +240,7 @@ pub(crate) struct Least {
 }
 
 /// A function of the language.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Function {
     /// Its name, with its dots.
     pub name: &'static str,
@@ -314,11 +250,22 @@ pub struct Function {
     pub gives: &'static str,
     /// What it does, in a line.
     pub description: &'static str,
+    /// How it is run.
+    pub(crate) run: Run,
     /// What it gives of the values of the one list that it takes, in a word, where other
     /// languages write those values one after the other: the second argument here is
     /// another thing.
     pub(crate) of_one_list: Option<&'static str>,
 }
+
+/// Each function has a name of its own.
+impl PartialEq for Function {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Function {}
 
 const fn needs(name: &'static str, kinds: KindSet) -> Param {
     Param {
@@ -327,6 +274,7 @@ const fn needs(name: &'static str, kinds: KindSet) -> Param {
         takes: Takes::Value,
         kinds,
         least: None,
+        words: None,
     }
 }
 
@@ -337,6 +285,7 @@ const fn may(name: &'static str, kinds: KindSet) -> Param {
         takes: Takes::Value,
         kinds,
         least: None,
+        words: None,
     }
 }
 
@@ -347,6 +296,7 @@ const fn pattern(name: &'static str) -> Param {
         takes: Takes::Pattern,
         kinds: KindSet::of(&[]),
         least: None,
+        words: None,
     }
 }
 
@@ -359,6 +309,15 @@ const fn by(name: &'static str, optional: bool) -> Param {
         takes: Takes::ValueOrFunction,
         kinds: TEXT,
         least: None,
+        words: None,
+    }
+}
+
+/// A parameter that takes one of two texts.
+const fn either(words: [&'static str; 2], param: Param) -> Param {
+    Param {
+        words: Some(words),
+        ..param
     }
 }
 
@@ -372,6 +331,7 @@ const fn from(least: Least, param: Param) -> Param {
 
 const fn function(
     name: &'static str,
+    run: Run,
     params: &'static [Param],
     gives: &'static str,
     description: &'static str,
@@ -381,6 +341,7 @@ const fn function(
         params,
         gives,
         description,
+        run,
         of_one_list: None,
     }
 }
@@ -397,88 +358,102 @@ const fn of_one_list(which: &'static str, function: Function) -> Function {
 pub static FUNCTIONS: &[Function] = &[
     function(
         "len",
+        Plain(texts::len),
         &[needs("x", SIZED)],
         "int",
-        "The number of characters of a text, of elements of a list, or of fields of a record.",
+        "The number of characters of a text, of bytes, of elements of a list, or of fields of a record.",
     ),
     function(
         "kind",
+        Plain(texts::kind),
         &[needs("x", ANY)],
         "text",
         "The kind of a value, as a text: \"text\", \"list\" and so on.",
     ),
     function(
         "lower",
+        Plain(texts::lower),
         &[needs("t", TEXT)],
         "text",
         "A text in lower case.",
     ),
     function(
         "upper",
+        Plain(texts::upper),
         &[needs("t", TEXT)],
         "text",
         "A text in upper case.",
     ),
     function(
         "trim",
+        Plain(texts::trim),
         &[needs("t", TEXT)],
         "text",
         "A text without the white space at its ends.",
     ),
     function(
         "strip_prefix",
+        Plain(texts::strip_prefix),
         &[needs("t", TEXT), needs("prefix", TEXT)],
         "text",
         "A text without `prefix` at its start, once. A text that does not start with it is given as it is.",
     ),
     function(
         "strip_suffix",
+        Plain(texts::strip_suffix),
         &[needs("t", TEXT), needs("suffix", TEXT)],
         "text",
         "A text without `suffix` at its end, once. A text that does not end with it is given as it is.",
     ),
     function(
         "split",
+        Plain(texts::split),
         &[
-            needs("t", TEXT),
-            may("sep", TEXT),
+            needs("t", TEXT_OR_BYTES),
+            may("sep", TEXT_OR_BYTES),
             from(PARTS, may("max", INT)),
         ],
         "list",
-        "The parts of a text between `sep`, or between runs of white space. With an empty `sep`, its characters. With `max`, from 2, no more than so many parts: the last one is the rest of the text.",
+        "The parts of a text between `sep`, or between runs of white space. With an empty `sep`, its characters. With `max`, from 2, no more than so many parts: the last one is the rest of the text. Of bytes, `sep` is bytes too, and is needed: `split(b, x\"0d0a\")`.",
     ),
     function(
         "join",
-        &[needs("list", LIST), may("sep", TEXT)],
-        "text",
-        "The elements of a list joined, each written as `text` writes it, with `sep` between them.",
+        Plain(texts::join),
+        &[needs("list", LIST), may("sep", TEXT_OR_BYTES)],
+        "text or bytes",
+        "The elements of a list joined, each written as `text` writes it, with `sep` between them. With bytes as `sep` the elements are bytes, and so is what it gives: `join(parts, x\"\")` puts them one after another.",
     ),
     function(
         "lines",
+        Plain(texts::lines),
         &[needs("t", TEXT)],
         "list",
         "The lines of a text. An empty text has none.",
     ),
     function(
         "replace",
+        Plain(texts::replace),
         &[needs("t", TEXT), needs("old", TEXT), needs("new", TEXT)],
         "text",
         "A text with every `old` replaced by `new`.",
     ),
     function(
         "slice",
-        &[needs("x", TEXT_OR_LIST), needs("from", INT), may("to", INT)],
-        "text or list",
-        "The part of a text or of a list from the place `from` up to the place `to`, or to the end. A place past either end is that end.",
+        Plain(texts::slice),
+        &[needs("x", SLICED), needs("from", INT), may("to", INT)],
+        "text, bytes or list",
+        "The part of a text, of bytes or of a list from the place `from` up to the place `to`, or to the end. A place past either end is that end.",
     ),
     function(
         "pad",
+        Plain(texts::pad),
         &[needs("t", TEXT), needs("width", INT), may("left", BOOL)],
         "text",
         "A text with spaces behind it until it has `width` characters, or before it where `left` is true. A text of so many characters or more is given as it is.",
     ),
     function(
         "text",
+        Plain(texts::text),
         &[
             needs("x", SHOWN),
             may("base", INT),
@@ -490,91 +465,112 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "int",
+        Plain(numbers::int),
         &[needs("x", NUMBER_OR_TEXT), may("base", INT)],
         "int",
         "A value as an int. A num is cut at its point; a text is read as a number, and one that is no number fails. With `base`, from 2 to 36, a text is read as the digits of that base, the letters in either case, with a sign before them or not.",
     ),
     function(
         "num",
+        Plain(numbers::num),
         &[needs("x", NUMBER_OR_TEXT)],
         "num",
         "A value as a num. A text is read as a number, and one that is no number fails.",
     ),
-    function("bool", &[needs("x", ANY)], "bool", "Whether a value holds."),
+    function(
+        "bool",
+        Plain(numbers::bool),
+        &[needs("x", ANY)],
+        "bool",
+        "Whether a value holds.",
+    ),
     function(
         "round",
+        Plain(numbers::round),
         &[needs("x", NUMBER), may("digits", INT)],
         "int or num",
         "A number rounded to the nearest whole number, as an int; with `digits`, to so many digits after its point, as what it was. A half goes away from 0.",
     ),
     function(
         "floor",
+        Plain(numbers::floor),
         &[needs("x", NUMBER)],
         "int",
         "The greatest whole number that is not above a number, as an int.",
     ),
     function(
         "ceil",
+        Plain(numbers::ceil),
         &[needs("x", NUMBER)],
         "int",
         "The least whole number that is not below a number, as an int.",
     ),
     function(
         "abs",
+        Plain(numbers::abs),
         &[needs("x", NUMBER_OR_DURATION)],
         "int, num or duration",
         "A number or a duration without its sign.",
     ),
     function(
         "pow",
+        Plain(numbers::pow),
         &[needs("x", NUMBER), needs("power", INT)],
         "int or num",
         "A number at a whole power. An int at a power that is not below 0 gives an int. A num gives a num, multiplied out by squares, and at a power below 0 a number gives 1 divided by its power without the sign, as a num.",
     ),
     function(
         "math.sqrt",
+        Plain(roots::sqrt),
         &[needs("x", NUMBER)],
         "num",
         "The square root of a number that is not below 0: the num that is nearest to it.",
     ),
     function(
         "math.log",
+        Plain(roots::log),
         &[needs("x", NUMBER), may("base", NUMBER)],
         "num",
         "The logarithm of a number above 0 to a base, or the natural one without a base: the num that is nearest to it. math.log(1000, 10) is 3.0.",
     ),
     function(
         "bit.and",
+        Plain(numbers::bit_and),
         &[needs("x", INT), needs("with", INT)],
         "int",
         "The bits that both numbers have. An int is its 64 bits, the highest of which is set where it is below 0.",
     ),
     function(
         "bit.or",
+        Plain(numbers::bit_or),
         &[needs("x", INT), needs("with", INT)],
         "int",
         "The bits that one of the two numbers has, or both.",
     ),
     function(
         "bit.xor",
+        Plain(numbers::bit_xor),
         &[needs("x", INT), needs("with", INT)],
         "int",
         "The bits that one of the two numbers has and the other has not.",
     ),
     function(
         "bit.not",
+        Plain(numbers::bit_not),
         &[needs("x", INT)],
         "int",
         "The bits that a number has not: `bit.not(0)` has all 64 of them, and is -1.",
     ),
     function(
         "bit.left",
+        Plain(numbers::bit_left),
         &[needs("x", INT), needs("places", INT)],
         "int",
         "A number with its bits so many places higher, from 0 to 63, and zeros behind them: `bit.left(1, 4)` is 16. The 64 bits are moved as they are, and those that go past the highest are gone: `bit.left(1, 63)` is the highest bit alone, which is the least int.",
     ),
     function(
         "bit.right",
+        Plain(numbers::bit_right),
         &[needs("x", INT), needs("places", INT)],
         "int",
         "A number with its bits so many places lower, from 0 to 63. Those that fall off are gone, and the sign stays: `bit.right(-8, 1)` is -4, and `bit.and(bit.right(x, 56), 0xff)` has the highest 8 bits as a number of 0 or more.",
@@ -583,6 +579,7 @@ pub static FUNCTIONS: &[Function] = &[
         "least",
         function(
             "min",
+            Keyed(min),
             &[needs("list", LIST), by("by", true)],
             "any",
             "The least element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the least. Of several, the first. It fails on an empty list.",
@@ -592,6 +589,7 @@ pub static FUNCTIONS: &[Function] = &[
         "greatest",
         function(
             "max",
+            Keyed(max),
             &[needs("list", LIST), by("by", true)],
             "any",
             "The greatest element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the greatest. Of several, the first. It fails on an empty list.",
@@ -599,264 +597,411 @@ pub static FUNCTIONS: &[Function] = &[
     ),
     function(
         "sum",
+        Plain(lists::sum),
         &[needs("list", LIST)],
         "int or num",
         "The sum of the numbers of a list, 0 for an empty one.",
     ),
     function(
         "sort",
+        Keyed(lists::sort),
         &[needs("list", LIST), by("by", true), may("down", ANY)],
         "list",
         "A list in order: by a field named in `by`, as \"user.id\", or by the value that `by=x => VALUE` gives; with `down`, the greatest first. Elements that are equal there keep their order.",
     ),
     function(
         "reverse",
+        Plain(lists::reverse),
         &[needs("list", LIST)],
         "list",
         "A list turned round.",
     ),
     function(
         "unique",
+        Keyed(lists::unique),
         &[needs("list", LIST), by("by", true)],
         "list",
         "A list without repeats; with `by`, without the elements whose field of that name, or whose value of `by=x => VALUE`, an earlier one had.",
     ),
     function(
         "flat",
+        Plain(lists::flat),
         &[needs("list", LIST)],
         "list",
         "A list with the lists inside it opened by one level.",
     ),
     function(
         "range",
+        Plain(lists::range),
         &[needs("from", INT), may("to", INT), may("step", INT)],
         "list",
         "The whole numbers from one up to another, the last left out. With one argument, from 0 up to it; with a `step` below 0, down.",
     ),
     function(
         "random.numbers",
+        Plain(random::numbers),
         &[needs("count", INT), needs("bound", INT), needs("seed", INT)],
         "list",
         "So many ints that a seed draws, each from 0 up to `bound`, which is left out. The same seed draws the same everywhere. Not for a password or a key.",
     ),
     function(
         "random.order",
+        Plain(random::order),
         &[needs("list", LIST), needs("seed", INT)],
         "list",
         "The elements of a list in an order that a seed draws. The same seed draws the same everywhere. slice(random.order(xs, seed), 0, 3) picks three.",
     ),
     function(
         "keys",
+        Plain(lists::keys),
         &[needs("r", RECORD)],
         "list",
         "The names of the fields of a record.",
     ),
     function(
         "values",
+        Plain(lists::values),
         &[needs("r", RECORD)],
         "list",
         "The values of the fields of a record.",
     ),
     function(
         "entries",
+        Plain(lists::entries),
         &[needs("r", RECORD)],
         "list",
         "The fields of a record, each as `{key, value}`, in their order.",
     ),
     function(
         "merge",
+        Plain(lists::merge),
         &[needs("r", RECORD), needs("with", RECORD)],
         "record",
         "A record with the fields of both, where a field of `with` wins over the one of the same name.",
     ),
     function(
         "without",
+        Plain(lists::without),
         &[needs("r", RECORD), needs("names", TEXT_OR_LIST)],
         "record",
         "A record without the fields of these names: one name, or a list of names. A name that the record does not have is no error.",
     ),
     function(
         "group",
+        Keyed(lists::group),
         &[needs("list", LIST), by("by", false)],
         "list",
         "A list of `{key, items}`, in the order in which each key first came. `by` is the name of a field, or `x => VALUE`.",
     ),
     function(
         "path.name",
+        Plain(paths::name),
         &[needs("p", TEXT)],
         "text",
         "The last part of a path.",
     ),
     function(
         "path.stem",
+        Plain(paths::stem),
         &[needs("p", TEXT)],
         "text",
         "The last part of a path, without its ending.",
     ),
     function(
         "path.ext",
+        Plain(paths::ext),
         &[needs("p", TEXT)],
         "text",
         "The ending of a path, without its dot.",
     ),
     function(
         "path.parent",
+        Plain(paths::parent),
         &[needs("p", TEXT)],
         "text",
         "A path without its last part: `.` for a path of one part, and `/` for `/`.",
     ),
     function(
         "path.join",
+        Plain(paths::join),
         &[needs("p", TEXT_OR_LIST), may("after", TEXT)],
         "text",
         "Paths as one, with `/` between them: `p` and `after`, or the paths of a list `p`, and `after` behind them where it is given. A path that begins at `/` stands in place of those before it.",
     ),
     function(
         "path.normal",
+        Plain(paths::normal),
         &[needs("p", TEXT)],
         "text",
         "A path without `.` and `..`, by its text alone.",
     ),
     function(
         "path.ancestors",
+        Plain(paths::ancestors),
         &[needs("p", TEXT)],
         "list",
         "The folders above a path, the nearest first, up to `/` or to `.`.",
     ),
     function(
         "path.within",
+        Plain(paths::within),
         &[needs("p", TEXT), needs("root", TEXT)],
         "bool",
         "Whether a path lies under another, by their texts made normal.",
     ),
     function(
         "path.relative",
+        Plain(paths::relative),
         &[needs("p", TEXT), needs("root", TEXT)],
         "text",
         "The path from `root` to a path, by their texts made normal, with `..` for each part of `root` that the path does not lie under.",
     ),
     function(
         "shell.words",
+        Plain(shell::words),
         &[needs("t", TEXT)],
         "list",
         "One call of a command line as its words, with the quotes read. It fails on an open quote.",
     ),
     function(
         "shell.calls",
+        Plain(shell::calls),
         &[needs("t", TEXT)],
         "list",
         "A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `||`, `;` and `|`.",
     ),
     function(
         "shell.seen",
+        Plain(shell::seen),
         &[needs("t", TEXT)],
         "list",
         "Every call whose words are written in a text, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
     ),
     function(
         "shell.flag",
+        Plain(shell::flag),
         &[needs("call", CALL), needs("long", TEXT), may("short", TEXT)],
         "bool",
         "Whether an option of a call is given, with a value or without one: as `--force`, `--force=now` or `-f`, and where its letter stands among others, as `f` in `-rf`. The words after `--` are no options. A long name counts only whole: a shortened one that a program takes, as `--forc`, is not seen. The short name is one letter.",
     ),
     function(
         "shell.option",
+        Plain(shell::option),
         &[needs("call", CALL), needs("long", TEXT), may("short", TEXT)],
         "text or none",
         "The value of an option of a call, or `none`: the text after `--base=`, the word after `--base` or `-b`, whatever it begins with, or what stands behind the letter in its word, as `main` in `-bmain`. Of an option that is given several times, the last value, as most programs read it.",
     ),
     function(
         "shell.options",
+        Plain(shell::options),
         &[needs("call", CALL), needs("long", TEXT), may("short", TEXT)],
         "list",
         "Every value of an option of a call, in their order: for an option that is given several times.",
     ),
     function(
         "shell.quote",
+        Plain(shell::quote),
         &[needs("t", TEXT)],
         "text",
         "A text as one word of a command line, in single quotes, so that a shell of POSIX reads exactly that text and computes nothing in it. It fails on U+0000.",
     ),
     function(
         "url.encode",
+        Plain(urls::encode),
         &[needs("t", TEXT)],
         "text",
         "A text as one part of an address: each byte of its UTF-8 as `%XX`, but for letters, digits, `-`, `.`, `_` and `~`.",
     ),
     function(
         "url.decode",
+        Plain(urls::decode),
         &[needs("t", TEXT)],
         "text",
         "The text that a part of an address stands for. A `+` stays as it is.",
     ),
     function(
         "json.parse",
+        Plain(data::parse),
         &[needs("t", TEXT)],
         "any",
         "A value from JSON: an object is a record, an array a list, and `null` is `none`.",
     ),
     function(
         "json.text",
-        &[needs("x", ANY), may("indent", INT)],
+        Plain(data::text),
+        &[needs("x", IN_JSON), may("indent", INT)],
         "text",
         "JSON from a value, on one line; with `indent`, on lines, so many spaces further in for each level.",
     ),
     function(
+        "utf8.encode",
+        Plain(bytes::from_text),
+        &[needs("t", TEXT)],
+        "bytes",
+        "The bytes of a text in UTF-8.",
+    ),
+    function(
+        "utf8.decode",
+        Plain(bytes::to_text),
+        &[
+            needs("b", BYTES),
+            either(bytes::INVALID, may("invalid", TEXT)),
+        ],
+        "text",
+        "The text of bytes in UTF-8. What is no UTF-8 fails with bad_input, or with invalid=\"replace\" has U+FFFD in its place.",
+    ),
+    function(
+        "hex.encode",
+        Plain(bytes::to_hex),
+        &[needs("b", BYTES)],
+        "text",
+        "Bytes as hexadecimal digits in lower case, two for each byte.",
+    ),
+    function(
+        "hex.decode",
+        Plain(bytes::from_hex),
+        &[needs("t", TEXT)],
+        "bytes",
+        "The bytes that hexadecimal digits say, in either case and without spaces. Anything else fails with bad_input.",
+    ),
+    function(
+        "base64.encode",
+        Plain(bytes::to_base64),
+        &[needs("b", BYTES), may("url", BOOL)],
+        "text",
+        "Bytes in base64; with url=true, with `-` and `_` and without `=`.",
+    ),
+    function(
+        "base64.decode",
+        Plain(bytes::from_base64),
+        &[needs("t", TEXT), may("url", BOOL)],
+        "bytes",
+        "The bytes that a text in base64 says; with url=true, one with `-` and `_`, whose `=` may be left out. A text with anything else in it fails with bad_input, a line end among that.",
+    ),
+    function(
+        "hash.sha256",
+        Plain(bytes::sha256),
+        &[needs("b", BYTES)],
+        "bytes",
+        "The SHA-256 of bytes, as 32 bytes. `hex.encode` gives its digits.",
+    ),
+    function(
+        "hash.hmac_sha256",
+        Plain(bytes::hmac_sha256),
+        &[needs("b", BYTES), needs("key", BYTES)],
+        "bytes",
+        "The HMAC-SHA-256 of bytes with a key, as 32 bytes. `hash.same` compares it with one that was sent.",
+    ),
+    function(
+        "hash.same",
+        Plain(bytes::same),
+        &[needs("a", BYTES), needs("b", BYTES)],
+        "bool",
+        "Whether two sequences of bytes are the same, in a time that says nothing of where they differ: for signatures.",
+    ),
+    function(
+        "bytes.list",
+        Plain(bytes::to_list),
+        &[needs("b", BYTES)],
+        "list",
+        "Bytes as a list of ints from 0 to 255.",
+    ),
+    function(
+        "bytes.of",
+        Plain(bytes::from_list),
+        &[needs("list", LIST)],
+        "bytes",
+        "The bytes of a list of ints from 0 to 255.",
+    ),
+    function(
+        "bytes.int",
+        Plain(bytes::to_int),
+        &[
+            needs("b", BYTES),
+            either(bytes::ORDERS, needs("order", TEXT)),
+            may("signed", BOOL),
+        ],
+        "int",
+        "The int that 1 to 8 bytes are. `order` says which byte comes first, the highest with \"big\" and the lowest with \"little\". With signed=true they are a two's complement.",
+    ),
+    function(
+        "bytes.of_int",
+        Plain(bytes::from_int),
+        &[
+            needs("n", INT),
+            needs("size", INT),
+            either(bytes::ORDERS, needs("order", TEXT)),
+            may("signed", BOOL),
+        ],
+        "bytes",
+        "An int as so many bytes, 1 to 8, in the order that `order` says, \"big\" or \"little\". One that they do not hold fails with out_of_range.",
+    ),
+    function(
         "csv.parse",
+        Plain(csv::parse),
         &[needs("t", TEXT), may("sep", TEXT)],
         "list",
         "The rows of a text of CSV as records, with the names that its first line has. Every field is a text. A row with more fields or fewer than the first line fails, and so does a name that stands there twice. `sep` is the character between two fields, a comma where it is left out.",
     ),
     function(
         "csv.rows",
+        Plain(csv::rows),
         &[needs("t", TEXT), may("sep", TEXT)],
         "list",
         "The rows of a text of CSV as lists of texts, the first line as every other: for a text without a line of names. Empty lines are passed over.",
     ),
     function(
         "csv.text",
+        Plain(csv::text),
         &[needs("list", LIST), may("columns", LIST), may("sep", TEXT)],
         "text",
         "CSV from a list of records or a list of lists. `columns` says which fields of the records are written, in what order, and is the first line; without it, records are written with the fields of the first. A value is written as `text(x)` writes it, and `none` as an empty field.",
     ),
     function(
         "toml.parse",
+        Plain(toml::parse),
         &[needs("t", TEXT)],
         "record",
         "A record from a text of TOML 1.1.0. A date and time with its distance from UTC is a time; a date or a time without one is a text, as `2026-12-25T07:32:00`.",
     ),
     function(
         "toml.text",
+        Plain(toml::text),
         &[needs("record", RECORD)],
         "text",
         "TOML from a record: the plain fields of each table first, and the tables that it holds below them. A duration is its seconds as a number. `none` has no form in TOML, and fails.",
     ),
     function(
         "re.find",
+        Run::Pattern,
         &[needs("t", TEXT), pattern("pattern")],
         "record",
         "`{text, groups}` of the first match of a pattern, with `none` for a group that took no part. It fails without one.",
     ),
     function(
         "re.all",
+        Run::Pattern,
         &[needs("t", TEXT), pattern("pattern")],
         "list",
         "`{text, groups}` of every match of a pattern.",
     ),
     function(
         "re.replace",
+        Run::Pattern,
         &[needs("t", TEXT), pattern("pattern"), by("new", false)],
         "text",
         "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`.",
     ),
     function(
         "time.parse",
+        Plain(data::time_parse),
         &[needs("t", TEXT)],
         "time",
         "A time from a text of RFC 3339.",
     ),
     function(
         "time.text",
+        Plain(data::time_text),
         &[needs("time", TIME)],
         "text",
         "A time as a text of RFC 3339.",
@@ -872,9 +1017,15 @@ pub fn function_named(name: &str) -> Option<&'static Function> {
 }
 
 /// What a finding says beside the kinds that an argument takes, where another function
-/// is most likely meant.
-pub(crate) fn hint_of(function: &str, param: &str) -> Option<&'static str> {
+/// is most likely meant. `given` are the kinds of what is not taken.
+pub(crate) fn hint_of(
+    function: &str,
+    param: &str,
+    takes: KindSet,
+    given: KindSet,
+) -> Option<&'static str> {
     match (function, param) {
+        _ if given == BYTES && takes.has(Kind::Text) => Some(TEXTS_OF_BYTES),
         ("pad", "left") => Some(
             "`pad(t, width, left=true)` puts spaces before the text, and spaces alone. Zeros before a number are `text(n, whole=3)`",
         ),
@@ -930,11 +1081,6 @@ impl Takes {
 }
 
 impl Function {
-    /// How the function is run. What runs a file asks once, when it reads the file.
-    pub(crate) fn run(&self) -> Run {
-        run_of(self.name).expect("every function of the table is run")
-    }
-
     /// Uses the function: with its arguments in the order of its parameters, `none`
     /// for one that is left out, and with the keys that a function written for `by`
     /// gave, where one was. A function that takes a pattern is not used so.
@@ -945,24 +1091,11 @@ impl Function {
         zone: &dyn Zone,
         work: &mut Work,
     ) -> Fallible<Value> {
-        self.call_as(self.run(), args, keys, zone, work)
-    }
-
-    /// Uses the function as [`Function::call`] does, where how it is run was asked
-    /// before: what runs a file asks once, and not at each use.
-    pub(crate) fn call_as(
-        &'static self,
-        run: Run,
-        args: &[Value],
-        keys: Option<&List>,
-        zone: &dyn Zone,
-        work: &mut Work,
-    ) -> Fallible<Value> {
         let given = Given {
             function: self,
             args,
         };
-        match (run, keys) {
+        match (self.run, keys) {
             (Run::Plain(run), None) => run(&given, zone, work),
             (Run::Keyed(run), keys) => run(&given, keys, zone, work),
             (Run::Plain(_), Some(_)) => Err(lists::no_keys(&given)),
@@ -1058,7 +1191,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 76);
+        assert_eq!(FUNCTIONS.len(), 89);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]
@@ -1080,11 +1213,6 @@ mod table {
             assert!(
                 function.name.split('.').count() <= LONGEST_NAME,
                 "{}",
-                function.name
-            );
-            assert!(
-                run_of(function.name).is_some(),
-                "{} is not run",
                 function.name
             );
         }

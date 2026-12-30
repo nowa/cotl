@@ -1,8 +1,8 @@
 //! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `strip_prefix`,
 //! `strip_suffix`, `split`, `join`, `lines`, `replace`, `slice`, `pad` and `text`.
 
-use super::PARTS;
 use super::given::Given;
+use super::{PARTS, bytes};
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
@@ -14,9 +14,10 @@ pub(super) fn len(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
             work.through_text(text.len())?;
             text.as_str().chars().count()
         }
+        Value::Bytes(bytes) => bytes.len(),
         Value::List(list) => list.len(),
         Value::Record(record) => record.len(),
-        _ => return Err(given.wrong(0, "a text, a list or a record")),
+        _ => return Err(given.wrong(0, "a text, bytes, a list or a record")),
     };
     Ok(Value::Int(count as i64))
 }
@@ -107,7 +108,11 @@ fn count_of(byte: u8, text: &str) -> usize {
 /// The parts of a text between `sep`, or between runs of white space. With an empty
 /// `sep`, its characters. With `max`, the last of so many parts is the rest of the text.
 pub(super) fn split(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
-    let text = given.text(0)?;
+    let text = match given.value(0) {
+        Value::Text(text) => text,
+        Value::Bytes(whole) => return bytes::split(given, whole, work),
+        _ => return Err(given.wrong(0, "a text or bytes")),
+    };
     work.through_text(text.len())?;
     let whole = text.as_str();
     let piece = |piece: &str| Part::of(piece, whole);
@@ -199,12 +204,19 @@ fn first_parts<'t>(
 /// The elements of a list joined, each written as `text` writes it.
 pub(super) fn join(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let list = given.list(0)?;
+    if let Value::Bytes(sep) = given.value(1) {
+        return bytes::join(given, list, sep, work);
+    }
     let sep = given.may_text(1)?.map_or("", |sep| sep.as_str());
     let mut joined = String::new();
     for (at, element) in list.iter().enumerate() {
         work.count(1)?;
         if at > 0 {
             joined.push_str(sep);
+        }
+        if matches!(element, Value::Bytes(_)) {
+            let message = "bytes are joined with bytes between them: `join(parts, x\"\")` puts them one after another";
+            return Err(given.fail(FailureCode::WrongKind, message));
         }
         ops::show(element, zone, &mut joined)?;
         work.text_fits(joined.len())?;
@@ -296,7 +308,14 @@ pub(super) fn slice(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
             };
             Ok(Value::text(&characters[byte(from)..byte(to)]))
         }
-        _ => Err(given.wrong(0, "a text or a list")),
+        Value::Bytes(whole) => {
+            let from = clamped(from, whole.len());
+            let to = to
+                .map_or(whole.len(), |to| clamped(to, whole.len()))
+                .max(from);
+            bytes::slice(whole, from, to, work)
+        }
+        _ => Err(given.wrong(0, "a text, bytes or a list")),
     }
 }
 

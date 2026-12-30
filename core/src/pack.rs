@@ -304,14 +304,15 @@ impl Kinds {
     pub const INTEGER: Self = Self(1 << 2);
     /// `number`, which an integer also is, and a duration as its seconds.
     pub const NUMBER: Self = Self(1 << 8 | 1 << 3 | 1 << 2);
-    /// `string`, which a time also is as it is written.
+    /// `string`, which a time also is as it is written. Bytes are none: a schema says of a
+    /// text that it stands for some.
     pub const STRING: Self = Self(1 << 7 | 1 << 4);
     /// `array`
     pub const ARRAY: Self = Self(1 << 5);
     /// `object`
     pub const OBJECT: Self = Self(1 << 6);
     /// Every type.
-    pub const ANY: Self = Self(0x1ff);
+    pub const ANY: Self = Self(0x3ff);
     /// No type.
     pub const NONE: Self = Self(0);
 
@@ -330,6 +331,8 @@ impl Kinds {
     pub(crate) const TIME: Self = Self(1 << 7);
     /// A duration.
     pub(crate) const DURATION: Self = Self(1 << 8);
+    /// Bytes: a `string` whose `contentEncoding` is `base64`.
+    pub const BYTES: Self = Self(1 << 9);
 
     /// Whether the two sets share a type.
     pub(crate) const fn meets(self, other: Self) -> bool {

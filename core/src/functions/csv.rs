@@ -261,6 +261,11 @@ impl Written<'_> {
                     self.out.push_str(text);
                 }
             }
+            // As many ways to write them as there are functions for it: the author says.
+            Value::Bytes(_) => {
+                let message = "`csv.text` writes a field as text, and these are bytes: `utf8.decode`, `hex.encode` or `base64.encode` gives a text of them";
+                return Err(crate::failure::wrong_kind(&[field], message.to_owned()));
+            }
             Value::List(_) | Value::Record(_) => {
                 return Err(crate::failure::wrong_kind(
                     &[field],

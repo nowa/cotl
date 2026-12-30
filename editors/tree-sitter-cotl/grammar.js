@@ -132,6 +132,7 @@ module.exports = grammar({
       'num',
       'duration',
       'time',
+      'bytes',
       'bool',
       'list',
       'words',
@@ -150,7 +151,7 @@ module.exports = grammar({
 
     trigger: $ => seq(
       field('event', alias($._name_of_line, $.name)),
-      optional(field('asked', choice($.text, $.number, $.duration))),
+      optional(field('asked', choice($.text, $.number, $.duration, $.bytes))),
     ),
 
     held: $ => seq('held', $.duration),
@@ -415,6 +416,7 @@ module.exports = grammar({
       $.text,
       $.text_with_values,
       $.pattern,
+      $.bytes,
       $.number,
       $.duration,
       $.true,
@@ -550,6 +552,12 @@ module.exports = grammar({
     _pattern_in_double: _ => token.immediate(prec(1, /([^"\\\n]|\\[^\n])+/)),
 
     _pattern_in_single: _ => token.immediate(prec(1, /([^'\\\n]|\\[^\n])+/)),
+
+    // Two hexadecimal digits for each byte, with white space between two bytes. Digits
+    // that are no pair are not told here: the reader of the tool does that.
+    bytes: $ => seq('x"', optional($._bytes_inside), '"'),
+
+    _bytes_inside: _ => token.immediate(prec(1, /[0-9A-Fa-f \t\r\n]+/)),
 
     // A comment ends before the end of its line, of which a carriage return is a part.
     comment: _ => token(/#[^\n\r]*/),

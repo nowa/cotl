@@ -1,0 +1,23 @@
+# The programs that work on bytes. reference.py writes each of them in the same way, and
+# reference.lua the first.
+
+place "programs.place.json" pack "bytes.json"
+
+# How many of the frames of a stream begin with the byte 1. Four bytes before each frame say
+# how long it is.
+fn marked(stream: bytes) {
+  let left = stream
+  let count = 0
+  while left {
+    let size = bytes.int(slice(left, 0, 4), "big")
+    if slice(left, 4, 4 + size) starts x"01" { set count += 1 }
+    set left = slice(left, 4 + size)
+  }
+  return count
+}
+
+example marked(x"00000002 01ff 00000001 02 00000001 01") gives 2
+
+let frames = marked(stream)
+let digest = hash.sha256(stream)
+let base64_both = len(base64.decode(base64.encode(stream)))

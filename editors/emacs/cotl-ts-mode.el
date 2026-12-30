@@ -98,9 +98,10 @@ a backslash does go with the character after it."
 (field_access field: (word) @font-lock-property-use-face)")
     (constant . "(trigger event: (name) @font-lock-constant-face)
 (lines events: (name) @font-lock-constant-face)")
-    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)")
+    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bytes\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)")
     (string . "(text) @font-lock-string-face
-(text_with_values) @cotl-ts-mode--text-with-values")
+(text_with_values) @cotl-ts-mode--text-with-values
+(bytes) @font-lock-string-face")
     (string-interpolation . "(value_in_text \"{\" @font-lock-misc-punctuation-face \"}\" @font-lock-misc-punctuation-face)")
     (escape-sequence . "(escape) @font-lock-escape-face")
     (string . "(pattern) @font-lock-regexp-face")

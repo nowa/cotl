@@ -24,7 +24,7 @@ use crate::about::Spot;
 use crate::fits;
 use crate::form::{Action, BlockAt, Callee, Else, Form, PackAction, Step};
 use crate::span::Origin;
-use crate::value::{Duration, List, Record, Value};
+use crate::value::{self, Duration, List, Record, Value};
 
 /// What steps that were made again wait for: the host answers it as it answers what a
 /// run asks, with the number.
@@ -742,7 +742,7 @@ fn use_of(
     }
 
     // The names, each in the slot that the text gives it.
-    let mut slots = vec![Value::None; action.slots as usize];
+    let mut slots = value::places(action.slots as usize);
     let names = list(of, "names")?;
     for at in 0..names.len() {
         let Some(Value::Record(named)) = names.as_slice().get(at) else {

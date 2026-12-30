@@ -91,10 +91,10 @@ static void read_word(TSLexer *lexer, char word[WORD]) {
 
 static bool is(const char *word, const char *other) { return strcmp(word, other) == 0; }
 
-// Whether the word that was read is the head of a text and no word: `f"`, `re"` and
-// `re'` begin a text with values and a pattern.
+// Whether the word that was read is the head of a text and no word: `f"`, `x"`, `re"`
+// and `re'` begin a text with values, bytes and a pattern.
 static bool begins_text(TSLexer *lexer, const char *word) {
-  return (is(word, "f") && lexer->lookahead == '"') ||
+  return ((is(word, "f") || is(word, "x")) && lexer->lookahead == '"') ||
          (is(word, "re") && (lexer->lookahead == '"' || lexer->lookahead == '\''));
 }
 

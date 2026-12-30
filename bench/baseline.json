@@ -3,30 +3,30 @@
   "floors": {
     "start_empty": {
       "instructions": 352987,
-      "heap": 8854
+      "heap": 7630
     },
     "start_ten": {
       "instructions": 737916,
       "heap": 32992
     },
     "start_lines": {
-      "instructions": 32795666,
-      "heap": 146309
+      "instructions": 32130114,
+      "heap": 145201
     },
     "cond": {
       "instructions": 1747.1,
       "heap": 1440998
     },
     "sum_of": {
-      "instructions": 68.0,
+      "instructions": 66.0,
       "heap": 1441000
     },
     "fib": {
-      "instructions": 242.1,
+      "instructions": 232.6,
       "heap": 1440997
     },
     "words": {
-      "instructions": 393.2,
+      "instructions": 388.5,
       "heap": 1440999
     },
     "append": {
@@ -34,16 +34,16 @@
       "heap": 1629736
     },
     "join_of": {
-      "instructions": 354.6,
+      "instructions": 353.7,
       "heap": 1441001
     },
     "fields": {
-      "instructions": 2084.7,
+      "instructions": 2065.6,
       "heap": 1441000
     },
     "records": {
       "instructions": 3395.2,
-      "heap": 1590553
+      "heap": 1589509
     },
     "order": {
       "instructions": 755.1,
@@ -54,12 +54,12 @@
       "heap": 1441001
     },
     "texts": {
-      "instructions": 3441.0,
+      "instructions": 3369.0,
       "heap": 1440999
     },
     "json_read": {
       "instructions": 3699.0,
-      "heap": 1697213
+      "heap": 1696169
     },
     "json_write": {
       "instructions": 2126.4,
@@ -70,12 +70,24 @@
       "heap": 1441004
     },
     "times": {
-      "instructions": 1263.8,
+      "instructions": 1237.2,
       "heap": 1440999
     },
     "axis": {
-      "instructions": 1939.0,
-      "heap": 1419541
+      "instructions": 1916.5,
+      "heap": 1418379
+    },
+    "frames": {
+      "instructions": 3113.5,
+      "heap": 541790
+    },
+    "digest": {
+      "instructions": 68236.4,
+      "heap": 541790
+    },
+    "base64_both": {
+      "instructions": 48062.0,
+      "heap": 1762239
     },
     "action": {
       "instructions": 3413.8,
@@ -83,34 +95,34 @@
     },
     "host": {
       "instructions": 495.4,
-      "heap": 2213
+      "heap": 1736
     },
     "load": {
       "instructions": 35334.5,
-      "heap": 7005546
+      "heap": 7004408
     },
     "format": {
       "instructions": 29664.1,
-      "heap": 5511742
+      "heap": 5510604
     },
     "effects": {
       "instructions": 40404.3,
-      "heap": 5280373
+      "heap": 5279281
     },
     "examples": {
       "instructions": 3041.5,
       "heap": 4767968
     },
     "rules_1": {
-      "instructions": 14394.8,
-      "heap": 39780
+      "instructions": 14216.2,
+      "heap": 39188
     },
     "rules_100": {
-      "instructions": 168873.6,
+      "instructions": 145297.2,
       "heap": 891508
     },
     "rules_1000": {
-      "instructions": 1542333.1,
+      "instructions": 1325717.8,
       "heap": 8232377
     },
     "rules_load": {
@@ -118,8 +130,8 @@
       "heap": 8232397
     },
     "kept": {
-      "instructions": 4937675.1,
-      "heap": 660674
+      "instructions": 4928150.4,
+      "heap": 659600
     },
     "edit": {
       "instructions": 51615491.8,
@@ -200,6 +212,26 @@
       "version": "0.2.0-alpha.5",
       "count": "rules_1 instructions",
       "why": "The measure gives the name of its event as a host does. The compiler knew that name before and had built it into the rules, for the measure was the only one that gave an event."
+    },
+    {
+      "version": "0.2.0-alpha.6",
+      "count": "cond instructions",
+      "why": "A value may be bytes as well, a fourth kind that has several holders. Letting a value go asks for one case more, and each condition lets the names that it read go."
+    },
+    {
+      "version": "0.2.0-alpha.6",
+      "count": "order instructions",
+      "why": "A value may be bytes as well, a fourth kind that has several holders. Letting go of what a sort compared, and counting what it gives, asks for one case more in each element."
+    },
+    {
+      "version": "0.2.0-alpha.6",
+      "count": "action instructions",
+      "why": "A value may be bytes as well, a fourth kind that has several holders. Each argument that goes to a host is handed out and let go, and either asks for one case more."
+    },
+    {
+      "version": "0.2.0-alpha.6",
+      "count": "examples instructions",
+      "why": "A value may be bytes as well, a fourth kind that has several holders. What an example compared is let go behind it, and that asks for one case more in each value."
     }
   ],
   "raised": [],

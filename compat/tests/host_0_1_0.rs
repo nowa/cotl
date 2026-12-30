@@ -6,6 +6,9 @@
 //! with 0.1.0: the version is to be mended, or it is 0.2.0. What a later version adds has a
 //! host of its own beside this one.
 //!
+//! Versions that begin with 0.2 build it as well, with what 0.2.0 asks of a host changed in
+//! it and marked there: no more than that is asked.
+//!
 //! It takes only what the documentation shows and nothing of `cotl_core::tools`. An enum that
 //! may grow has an arm for the rest, and one that may not is matched without: were it to grow,
 //! this file would build no more, which is what the promise says of it.
@@ -168,6 +171,8 @@ fn as_int(value: &Value) -> Option<i64> {
         | Value::Duration(_)
         | Value::Time(_)
         | Value::Text(_)
+        // Of 0.2.0: what a host that looks at every kind of value has to add for it.
+        | Value::Bytes(_)
         | Value::List(_)
         | Value::Record(_) => None,
     }

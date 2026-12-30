@@ -34,6 +34,7 @@ cotl_core::tools: fn of_run(host: &Host, name: &str) -> bool
 cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
 cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
+cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
 cotl_core::tools: fn same(one: &Value, other: &Value) -> bool
 cotl_core::tools: fn saying_why_a_source(mut host: Host, why: String) -> Host
@@ -51,6 +52,7 @@ cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn without_name(pack: &mut Pack, name: &str)
 cotl_core::tools: fn without_pack(place: Place, pack: &Pack, why: &str) -> Place
+cotl_core::tools: fn write_base64(bytes: &[u8], out: &mut String)
 cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>)
 cotl_core::tools: static FUNCTIONS: &[Function]
 cotl_core::tools::Fixed: found: Vec<Finding>
@@ -64,7 +66,9 @@ cotl_core::tools::Function: fn described(&self) -> String
 cotl_core::tools::Function: fn signature(&self) -> String
 cotl_core::tools::Function: fn to_json(&self) -> String
 cotl_core::tools::Function: gives: &'static str
-cotl_core::tools::Function: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::Function: impl Eq for Function
+cotl_core::tools::Function: impl PartialEq for Function
+cotl_core::tools::Function: is Clone, Copy, Debug, Send, Sync
 cotl_core::tools::Function: name: &'static str
 cotl_core::tools::Function: params: &'static [Param]
 cotl_core::tools::Function: struct
@@ -267,7 +271,9 @@ cotl_core::tools::functions::Function: fn described(&self) -> String
 cotl_core::tools::functions::Function: fn signature(&self) -> String
 cotl_core::tools::functions::Function: fn to_json(&self) -> String
 cotl_core::tools::functions::Function: gives: &'static str
-cotl_core::tools::functions::Function: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::functions::Function: impl Eq for Function
+cotl_core::tools::functions::Function: impl PartialEq for Function
+cotl_core::tools::functions::Function: is Clone, Copy, Debug, Send, Sync
 cotl_core::tools::functions::Function: name: &'static str
 cotl_core::tools::functions::Function: params: &'static [Param]
 cotl_core::tools::functions::Function: struct

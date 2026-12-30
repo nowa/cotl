@@ -466,8 +466,6 @@ pub(crate) struct Program {
     pub(crate) fields: Vec<FieldAt>,
     /// What is not built yet, by its name.
     pub(crate) unbuilt: Vec<&'static str>,
-    /// How each function of the language is run, which is asked once.
-    pub(crate) runs: Vec<crate::functions::Run>,
     /// The steps that stand inside a row, each with its instructions, in the order
     /// of where they begin, and of two that begin together the outer first.
     pub(crate) marks: Vec<Mark>,

@@ -27,10 +27,11 @@ description: "浓缩于单页的 cotl 完整语法、数据类型、内置函数
 "支持转义 \n \t \" \\ \u{1F600}"          '原始字符串：不解析反斜杠'
 f"内插值 {name} 与 {len(xs) + 1}"        # {{ 与 }} 表示字面花括号
 re"^git\s+push"                          # RE2 正则字面量，用于 matches 与 re.*
+x"89 50 4e 47"                           # 字节，每个字节两位十六进制数字
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
 1_000_000   0xff   0o755   0b1010        # 整数；0755 的值是 755，会有警告
 [1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
-a + b   a - b   a * b   a / b   a % b    # + 亦可拼接字符串或列表；/ 总是返回浮点数 num
+a + b   a - b   a * b   a / b   a % b    # + 亦可拼接字符串、列表或字节；/ 总是返回浮点数 num
 a == b   a != b   a < b   a <= b   a > b   a >= b
 a and b   a or b   not a                 # a 为真值时 `a or b` 返回 a，否则返回 b
 x in xs   x not in xs                    # 列表成员、记录键名或子串判断
@@ -94,6 +95,10 @@ example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
 example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ```
 
+### 字节
+
+不是 UTF-8 的内容属于 `bytes` 类型，它与 `text` 不会自动互相转换，要用 `utf8.decode`、`hex.encode` 或 `base64.encode` 等函数转换。
+
 ## 标准内置函数全集
 
 ```text
@@ -117,6 +122,9 @@ json.parse(t)  json.text(x, indent?)
 csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
 toml.parse(t)  toml.text(record)
 re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
+utf8.encode(t)  utf8.decode(b, invalid?)  hex.encode(b)  hex.decode(t)  base64.encode(b, url?)  base64.decode(t, url?)
+hash.sha256(b)  hash.hmac_sha256(b, key)  hash.same(a, b)
+bytes.list(b)  bytes.of(list)  bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
 time.parse(t)  time.text(time)
 ```
 
@@ -140,6 +148,9 @@ example url.encode("a b/c") gives "a%20b%2Fc"
 example bit.and(0o755, 0o111) != 0 gives true
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example re.find("v12", re"v(\d+)").groups gives ["12"]
+example split(x"61 00 62", x"00") gives [x"61", x"62"]
+example bytes.int(x"0102", order="big") gives 258
+example hex.encode(utf8.encode("é")) gives "c3a9"
 ```
 
 ## 步骤、失败重试、延迟清理与并发批处理
@@ -201,7 +212,7 @@ on EVENT [when VALUE] => VALUE
 
 `use` 之后的 `only` 限定经由被引用文件可以用到哪些事实与动作。取用的内容一旦触及列表之外的名称，`cotl check` 就会指出是哪一个、写在哪里，见[文件](../reference/files.md#only)。
 
-参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。函数和名称以 `_` 开头的私有动作还可以写 `any`，表示接受任意值。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
+参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bytes`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。函数和名称以 `_` 开头的私有动作还可以写 `any`，表示接受任意值。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
 
 ```cotl
 # 纯计算函数内部可使用局部变量与循环，对外无任何副作用。

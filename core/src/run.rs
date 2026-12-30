@@ -20,7 +20,26 @@ use crate::reference::{Facts, Reference, Rows, steps::Machine};
 use crate::rules;
 use crate::span::Origin;
 use crate::time::Zone;
-use crate::value::{Duration, Record, Value};
+use crate::value::{self, Duration, Record, Value};
+
+/// What a run came to leaves it, where the run made parts of bytes. It is looked at where it
+/// lies: most runs made none, and what a run needs is moved no more than it has to be.
+#[cold]
+#[inline(never)]
+fn leaves(needs: &mut Needs, work: &mut Work) {
+    let came = match std::mem::replace(needs, Needs::Stopped) {
+        Needs::Done(value) => Ok(value),
+        Needs::Failed(failure) => Err(failure),
+        other => {
+            *needs = other;
+            return;
+        }
+    };
+    *needs = match value::out_of_a_run(came, work) {
+        Ok(value) => Needs::Done(value),
+        Err(failure) => Needs::Failed(failure),
+    };
+}
 
 /// What a run needs of its host before it goes on, or how it ended. Each thing that is
 /// asked has a number, and the host gives that number back with its answer.
@@ -264,7 +283,7 @@ impl Counts {
         if !self.over {
             self.units += work.units();
             let fresh = Work::new(self.most_units, self.limits).watching(self.stop.clone());
-            *work = self.ending(fresh);
+            *work = self.ending(fresh).in_place_of(work);
         }
     }
 
@@ -312,7 +331,7 @@ impl Counts {
         // lets a run make any call lets its deferred steps make one.
         let tenth = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
             .watching(self.stop.clone());
-        *work = self.ending(tenth);
+        *work = self.ending(tenth).in_place_of(work);
         self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
         true
     }
@@ -355,7 +374,7 @@ impl Going {
     /// The steps of a use that another run handed to its host.
     fn of_use(forms: &[Form], of: &UseApart, counts: Counts) -> Self {
         let action = &forms[of.form as usize].actions[of.action as usize];
-        let mut slots = vec![Value::None; action.slots as usize];
+        let mut slots = value::places(action.slots as usize);
         for (slot, given) in slots.iter_mut().zip(&of.given) {
             *slot = given.clone().into_value();
         }
@@ -372,7 +391,7 @@ impl Going {
     fn new(forms: &[Form], action: u32, args: Record, counts: Counts) -> Self {
         let main = forms.len() - 1;
         let of = &forms[main].actions[action as usize];
-        let slots = vec![Value::None; of.slots as usize];
+        let slots = value::places(of.slots as usize);
         Self {
             begins: Some(args),
             // The action that a host begins stands at the first level.
@@ -419,7 +438,10 @@ impl Going {
                 }
             }
         }
-        let needs = self.machine.go(&mut reference, &mut self.counts, answer);
+        let mut needs = self.machine.go(&mut reference, &mut self.counts, answer);
+        if self.work.has_parts() {
+            leaves(&mut needs, &mut self.work);
+        }
         self.ended = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
         needs
     }
@@ -472,7 +494,7 @@ impl Going {
         let work = Work::new(most, counts.limits)
             .counted(counted.units)
             .watching(counts.stop.clone());
-        self.work = counts.ending(work);
+        self.work = counts.ending(work).in_place_of(&self.work);
         // Steps that begin after a limit are deferred ones. Steps that go on are told
         // of the limit as they are of one that they reached: they fail with it now.
         if counts.over && self.begins.is_some() {
