@@ -10,7 +10,7 @@
 | 程序 | `cond`、`sum_of`、`fib`、`words`、`append`、`join_of`、`fields`、`records`、`order`、`pattern`、`texts`、`json_read`、`json_write`、`shell_seen`、`times`：[programs.cotl](src/programs.cotl) 中的各个 `let`；`axis`：[numbers.cotl](src/numbers.cotl) 中的 `let` | 一次循环、一次调用或一个元素 |
 | 动作 | `action`：循环体中调用一次宿主动作 | 一次循环 |
 | 读取 | 对 1,800 行的文件执行 `load`、`format`、`effects`、`examples`，以及构建 `cotl run` 所用 place 的 `host` | 一行；`examples` 为一个示例，`host` 为一次构建 |
-| 规则 | `rules_1`、`rules_100`、`rules_1000`：一个事件在相应数量的规则中触发其中一条；`rules_load`：读取 1,000 条规则 | 一个事件；`rules_load` 为一条规则 |
+| 规则 | `rules_1`、`rules_100`、`rules_1000`：一个事件在相应数量的规则中触发其中一条；`rules_load`：读取 1,000 条规则；`kept`：一个事件修改持久表 1,000 条记录中的一条，直到生成宿主要写入的字节 | 一个事件；`rules_load` 为一条规则 |
 | 编辑器 | `edit`：在 1,800 行文件的中部修改一处，直到得到诊断；`complete`：再加一次补全 | 一次修改 |
 
 每个测量项记录两个数值：

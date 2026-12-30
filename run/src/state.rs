@@ -17,6 +17,7 @@ use std::io::{Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use cotl_core::tools::write_sent;
 use cotl_core::{Sent, Value};
 use cotl_rules::State as Kept;
 
@@ -289,8 +290,8 @@ fn of_form_0(bytes: &[u8], known: &str) -> Option<Vec<u8>> {
     let runs = record.get_str("runs").cloned();
     let runs = runs.unwrap_or_else(|| Value::list(Vec::new()));
     let mut now = b"cotl state 0 0\n".to_vec();
-    Sent::of(&Value::Record(kept.clone())).write(&mut now);
-    Sent::of(&runs).write(&mut now);
+    write_sent(&Value::Record(kept.clone()), &mut now);
+    write_sent(&runs, &mut now);
     Some(now)
 }
 

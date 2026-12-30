@@ -35,6 +35,7 @@ cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
 cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
+cotl_core::tools: fn same(one: &Value, other: &Value) -> bool
 cotl_core::tools: fn saying_why_a_source(mut host: Host, why: String) -> Host
 cotl_core::tools: fn sha256(bytes: &[u8]) -> String
 cotl_core::tools: fn shape_as_value(shape: &Shape) -> Value
@@ -50,6 +51,7 @@ cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn without_name(pack: &mut Pack, name: &str)
 cotl_core::tools: fn without_pack(place: Place, pack: &Pack, why: &str) -> Place
+cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>)
 cotl_core::tools: static FUNCTIONS: &[Function]
 cotl_core::tools::Fixed: found: Vec<Finding>
 cotl_core::tools::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync

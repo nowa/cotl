@@ -117,6 +117,10 @@
       "instructions": 86590.0,
       "heap": 8232397
     },
+    "kept": {
+      "instructions": 4937675.1,
+      "heap": 660674
+    },
     "edit": {
       "instructions": 51615491.8,
       "heap": 5004520
@@ -191,6 +195,11 @@
       "version": "0.1.2-alpha.6",
       "count": "start_empty instructions",
       "why": "`cotl serve` watches files with three functions of the C library, and the loader of the system looks for each of them at every start, with about 750 instructions. `cotl run` itself takes what it took."
+    },
+    {
+      "version": "0.2.0-alpha.5",
+      "count": "rules_1 instructions",
+      "why": "The measure gives the name of its event as a host does. The compiler knew that name before and had built it into the rules, for the measure was the only one that gave an event."
     }
   ],
   "raised": [],
