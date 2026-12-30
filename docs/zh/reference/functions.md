@@ -41,7 +41,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
 | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
-| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。 |
+| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（没有匹配时失败；写成 `re.find(t, pattern) ?? none` 则得到 `none`）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。 |
 | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
 
 - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。

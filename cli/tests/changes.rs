@@ -481,7 +481,7 @@ fn a_rule_that_writes_what_it_watches_is_named() {
     let mut host = folder.starts(&[], rules);
     folder.write("src/a.rs", "a");
     let said = host.errors.line();
-    let expected = "rules.cotl:1: five runs in a row were set off by \"src/a.rs\", each time while the run before went on: the rule may set itself off\n";
+    let expected = "rules.cotl:1: five runs were set off by \"src/a.rs\", each by a change that came while the one before it went on: the rule may set itself off\n";
     assert_eq!(said, expected);
     assert_eq!(host.ends(), Some(0));
 }

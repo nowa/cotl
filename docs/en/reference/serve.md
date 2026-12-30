@@ -159,7 +159,7 @@ on file.changed "src/**/*.rs" mode restart {
 - **Nothing is made up for.** A change while the host did not run sets nothing off, and a file that is there when the host begins is no change.
 - **How many.** A host watches 20,000 folders and files at the most, for all its patterns together. Where there are more at the start, or the system lets the host watch fewer, the status is 2, with the pattern. Where there come to be more later, the host says so once on its standard error, and goes on with those that it has.
 - **Where a watched folder goes,** its files count as removed. The host says so on its standard error where it is the folder that the pattern names, and watches the folder again once it is back.
-- **What a rule writes itself** sets the rule off again where it fits the pattern. A pattern leaves out what its rule makes: `src`, and not `target`. Where five runs of a rule in a row were set off by the same paths, each of which changed while the run before went on, the host says so on its standard error, with the paths, once for each rule.
+- **What a rule writes itself** sets the rule off again where it fits the pattern. A pattern leaves out what its rule makes: `src`, and not `target`. Where five runs of a rule were set off by the same paths, each by a change that came while the one before it went on, the host says so on its standard error, with the paths, once for each rule. A run that another event set off may stand between two of them.
 - **A source that has an event of this name** keeps it, and the host watches no files then.
 - In a recording and in a play it is as every event: the recording has the paths, and a play looks at no file.
 

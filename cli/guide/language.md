@@ -224,7 +224,8 @@ csv.parse(t, sep?)       # the rows as records, with the names of the first row;
 csv.rows(t, sep?)        # the rows as lists, the first row as every other
 csv.text(list, columns?, sep?)     # from records or lists; `columns` picks and orders the fields
 toml.parse(t)  toml.text(record)   # a record from TOML, and back, without its comments
-re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none
+re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none,
+                         # and `re.find(t, pattern) ?? none` gives `none`
 re.all(t, pattern)       # a list of those
 re.replace(t, pattern, new)        # new is a text, or m => VALUE, with m as {text, groups}
 time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back

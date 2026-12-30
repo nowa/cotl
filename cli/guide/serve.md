@@ -71,6 +71,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   one event. The folder before the first `*` has to be there when the host begins. What changes
   while the rule's run goes on is gathered, and sets the rule off once when it has ended, in no
   order to count on. `mode restart` ends that run instead, and the next has its paths as well.
+  A file that the rule writes sets it off again where it fits the pattern, so watch `src`, and
+  not the folder that the rule writes to.
 - **A plain source,** with `lines NAME`. A line that is a JSON object is the fields of the
   event, and any other line is the event `{line: TEXT}`. The name is words of small letters,
   digits and `_`, each beginning with a letter, with dots between them. Such an event takes no

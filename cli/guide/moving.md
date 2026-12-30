@@ -77,6 +77,7 @@ by side.
 | `source lib.sh`, `. lib.sh` | `use "lib.cotl" as lib` |
 | `sha256sum file` | `file.sha256(log)` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
+| `exec cmd "$@"` as the last line | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`, with `rest: words` as the last parameter. The script stays until the program has ended, and ends with its status, or with 1 where a signal ended it |
 | `echo text`, `echo text >&2` | `out.print t`, `out.error t` |
 | `[ -e x ]`, `[ -d x ]`, `[ -f x ]` | `file.exists(a)`, which holds for a folder too; `file.is_dir(a)`; `file.exists(a) and not file.is_dir(a)` |
 | `command -v x` | `proc.which(a) != none`, for a program on the path: it knows no word that only a shell has, as cd is |

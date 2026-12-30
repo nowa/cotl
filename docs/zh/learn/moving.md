@@ -50,6 +50,7 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `while [ … ]`、`until` | `while VALUE { }`；若循环仅用于失败重试或等待条件成立，优先用 `retry` 与 `wait until` |
 | `source lib.sh`、`. lib.sh` | `use "lib.cotl" as lib` |
 | `exit 2` | `script.fail "why" status=2`（语言内置的 `fail "msg"` 固定以状态码 `1` 退出） |
+| 最后一行的 `exec cmd "$@"` | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`，其中 `rest: words` 是最后一个参数。脚本会等到程序结束，并以程序的状态码退出；程序被信号终止时退出码为 1 |
 
 完整改写对照：
 
