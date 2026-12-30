@@ -157,6 +157,7 @@ action serve(port: int = 8000) {
 | `for line in open(p):` | `for line in file.lines(p) { … }` |
 | `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(p))`, `csv.rows(file.read(p))`; every field is a text. Between tabs: `csv.parse(file.read(p), sep="\t")` |
 | `csv.DictWriter(f, names)` with its rows | `file.write p text=csv.text(xs, columns=["a", "b"])` |
+| `s.find(x)`, `s.index(x)`, `xs.index(x)`, and `s.indexOf(x)` of JavaScript | `find(t, a) ?? none`, which is `none` and not -1 where there is none, or `find(t, a)`, which fails there |
 | `tomllib.load(f)` | `toml.parse(file.read(p))` |
 | `ThreadPoolExecutor(4).map(fn, xs)` | `_work x each x in xs parallel 4 as results` |
 | `[f(x) for x in xs if cond]` | `[f(x) for x in xs where cond]` |

@@ -170,6 +170,35 @@ fn a_value_of_a_kind_that_the_type_has_not_is_told() {
     ]);
 }
 
+/// `find` looks for an element as `in` does, and is told of in the same way.
+#[test]
+fn an_element_that_is_never_found_is_told() {
+    let start = "`find` finds nothing here: an element of the list is";
+    tells(
+        "find(tags, \"c\")",
+        &[&format!("1:20 {start} \"a\" or \"b\"")],
+    );
+    tells(
+        "find([len(x) for x in tags], x\"41\")",
+        &[
+            "1:14 `find` finds nothing here: one side is bytes, and an element of the list is an int",
+        ],
+    );
+    quiet(&[
+        "find(tags, \"b\")",
+        "find(tags, cwd)",
+        "find(cwd, \"c\")",
+        // Its elements have their places whether they are met or not.
+        "find([\"a\", \"b\"], kind(cwd))",
+        "find([1, 2], \"a\")",
+        "find([], x\"41\")",
+        "find(unsaid, 3)",
+        // No type says this of the elements, and `in` tells nothing of it either.
+        "find(split(cwd, \"/\"), 3)",
+        "3 in split(cwd, \"/\")",
+    ]);
+}
+
 /// A `none` is told where the value is there for certain, and nowhere else.
 #[test]
 fn none_is_told_of_a_value_that_is_there_for_certain() {

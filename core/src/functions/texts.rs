@@ -1,5 +1,5 @@
 //! The functions of texts: `len`, `kind`, `lower`, `upper`, `trim`, `strip_prefix`,
-//! `strip_suffix`, `split`, `join`, `lines`, `replace`, `slice`, `pad` and `text`.
+//! `strip_suffix`, `split`, `join`, `lines`, `replace`, `find`, `slice`, `pad` and `text`.
 
 use super::given::Given;
 use super::{PARTS, bytes};
@@ -292,7 +292,79 @@ pub(super) fn just_so_many(found: usize, exactly: Option<u64>, what: &str) -> Fa
     }
 }
 
-/// A place of `slice`: from the end when negative, and an end where it is past one.
+/// The first place of a part or of an element, from the start of the whole. It counts what it
+/// goes through: from `from` up to the end of what it finds, or up to the end.
+pub(super) fn find(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (x, what) = (given.value(0), given.value(1));
+    match (x, what) {
+        (Value::Text(_), Value::Text(_)) | (Value::Bytes(_), Value::Bytes(_)) => {}
+        (Value::List(_), _) => {}
+        (Value::Text(_), _) => return Err(given.wrong(1, "a text")),
+        (Value::Bytes(_), _) => return Err(given.wrong(1, "bytes")),
+        _ => {
+            let mut failure = given.wrong(0, "a text, bytes or a list");
+            if matches!(x, Value::Record(_)) {
+                failure.message.push_str(": ");
+                failure.message.push_str(super::FIELDS_HAVE_NO_PLACE);
+            }
+            return Err(failure);
+        }
+    }
+    let from = given.may_int(2)?.unwrap_or(0);
+    let nothing = |of: &str| given.fail(FailureCode::BadInput, of);
+    let found = match (x, what) {
+        (Value::Text(text), Value::Text(part)) => {
+            if part.is_empty() {
+                return Err(nothing(
+                    "`what` is empty, and an empty text stands everywhere",
+                ));
+            }
+            // The place in bytes: the characters before it are counted only from the end.
+            let from = match usize::try_from(from) {
+                Ok(from) => text.byte_of(from),
+                Err(_) => text.byte_of(clamped(from, text.characters())),
+            };
+            let all = text.as_str().as_bytes();
+            // A character begins where the first byte of one stands, so that a text is found
+            // among the bytes of another only where its characters are.
+            place_from(part.as_str().as_bytes(), all, from, work)?.map(|byte| text.number_of(byte))
+        }
+        (Value::Bytes(bytes), Value::Bytes(part)) => {
+            if part.is_empty() {
+                return Err(nothing("`what` is empty, and no bytes stand everywhere"));
+            }
+            let from = clamped(from, bytes.len());
+            place_from(&part.reading(), &bytes.reading(), from, work)?
+        }
+        (Value::List(list), _) => {
+            let from = clamped(from, list.len());
+            ops::first_of(what, &list.as_slice()[from..], work)?.map(|at| from + at)
+        }
+        _ => None,
+    };
+    match found {
+        Some(at) => Ok(Value::Int(at as i64)),
+        None => Err(given.fail(
+            FailureCode::NotThere,
+            match x {
+                Value::List(_) => "no element from there on is equal to `what`",
+                _ => "`what` does not stand there",
+            },
+        )),
+    }
+}
+
+/// The first place from `from` on at which a part stands among bytes, which counts the bytes
+/// from `from` up to the end of the part, or up to the end of all without one.
+fn place_from(part: &[u8], among: &[u8], from: usize, work: &mut Work) -> Fallible<Option<usize>> {
+    let rest = &among[from..];
+    let found = ops::place_of_part(part, rest);
+    work.through_text(found.map_or(rest.len(), |at| at + part.len()))?;
+    Ok(found.map(|at| from + at))
+}
+
+/// A place of `slice` or of `find`: from the end when negative, and an end where it is past
+/// one.
 fn clamped(at: i64, length: usize) -> usize {
     let length = i64::try_from(length).unwrap_or(i64::MAX);
     let from_start = if at < 0 {

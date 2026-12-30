@@ -51,6 +51,8 @@ const LIST: KindSet = KindSet::one(Kind::List);
 const RECORD: KindSet = KindSet::one(Kind::Record);
 /// The kinds that have no parts, but for `none`.
 const SCALAR: KindSet = KindSet::ANY.without(LIST).without(RECORD).without(NONE);
+/// What a part of its own kind is sought in.
+const PARTED: KindSet = TEXT.with(BYTES);
 /// What is written as text inside another.
 const SHOWN: KindSet = KindSet::SHOWN;
 
@@ -1579,6 +1581,7 @@ impl<'h> Look<'_, 'h, '_> {
                 }
                 return;
             }
+            ("find", &[x, what, _]) => return self.found_in(x, what),
             _ => return,
         };
         // A value that the function never takes is told as it always is.
@@ -1592,6 +1595,52 @@ impl<'h> Look<'_, 'h, '_> {
         let about = Spot::Of("x", &Spot::Named(name)).takes(takes, self.said(value));
         let found = Found::error(Code::BadArguments, self.span(value), message);
         self.tell_of(found, None, about);
+    }
+
+    /// Whether a value is known to be a text or bytes, in which a part of its own kind is
+    /// sought. A list and a record are asked for any value, and a time, which the `string` of
+    /// a pack may hold, for none.
+    fn has_parts(&self, at: At) -> bool {
+        let kinds = self.said(at);
+        kinds.meets(PARTED) && kinds.without(PARTED) == KindSet::EMPTY
+    }
+
+    /// `find`, whose `what` goes with its `x`: a text is a part of a text and bytes are one of
+    /// bytes, while a list has any value.
+    fn found_in(&mut self, x: At, what: At) {
+        let of = self.said(x);
+        if of == LIST {
+            return self.sought_in_list(what, x);
+        }
+        // Of anything else than these two it is told as it always is.
+        if !self.has_parts(x) || self.may(what, of) {
+            return;
+        }
+        let message = format!(
+            "`what` of `find` takes {of} where `x` is {of}, and this is {}",
+            self.shown(what)
+        );
+        let given = self.said(what);
+        let hint = match &self.form.nodes[what as usize] {
+            Node::Constant(Value::Int(byte)) if of == BYTES => Some(match u8::try_from(*byte) {
+                Ok(byte) => format!("one byte is sought as bytes: `x\"{byte:02x}\"`"),
+                Err(_) => "a byte is from 0 to 255, and is sought as bytes: `x\"0a\"`".to_owned(),
+            }),
+            _ if of == BYTES && given == INT => {
+                Some("`bytes.of([n])` is the one byte that a number stands for".to_owned())
+            }
+            _ if of == BYTES && given == TEXT => self
+                .written_as_bytes(what)
+                .or_else(|| Some("`utf8.encode(t)` gives the bytes of a text".to_owned())),
+            _ if of == TEXT && given == BYTES => Some(TEXTS_OF_BYTES.to_owned()),
+            _ if of == TEXT && given.without(SHOWN) == KindSet::EMPTY => {
+                Some("`text(x)` writes a value as a text".to_owned())
+            }
+            _ => None,
+        };
+        let about = Spot::Of("what", &Spot::Named("find")).takes(of, given);
+        let found = Found::error(Code::BadArguments, self.span(what), message);
+        self.tell_of(found, hint, about);
     }
 
     /// Tells of the first two of what `clamp` is given that have no order with one another,

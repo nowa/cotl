@@ -874,6 +874,160 @@ fn what_is_refused_with_a_base_says_why() {
 }
 
 #[test]
+fn the_first_place_of_a_part_and_of_an_element() {
+    let find = |x: &str, what: &str| gives("find", &[x, what]);
+    let from = |x: &str, what: &str, from: &str| gives("find", &[x, what, from]);
+    assert_eq!(find(r#""a=1;b=2""#, r#"";""#), "3");
+    assert_eq!(from(r#""a=1;b=2""#, r#""=""#, "4"), "5");
+    assert_eq!(find(r#""abc""#, r#""abc""#), "0");
+    // The places of a text are those of its characters, and are counted from its start.
+    assert_eq!(from(r#""é,é""#, r#""é""#, "1"), "2");
+    assert_eq!(from(r#""日本語日本""#, r#""日""#, "-2"), "3");
+    assert_eq!(from(r#""日本語日本""#, r#""本""#, "-9"), "1");
+    // The first byte of `é` and of `è` is the same, and neither stands in the other.
+    assert_eq!(find(r#""è""#, r#""é""#), "not_there");
+    for (x, what, at) in [
+        (r#""a,b,c""#, r#"",""#, ["-2", "3"]),
+        (r#""abc""#, r#""c""#, ["-9", "2"]),
+        (r#""abc""#, r#""a""#, ["1", "not_there"]),
+        (r#""abc""#, r#""c""#, ["2", "2"]),
+        (r#""abc""#, r#""c""#, ["3", "not_there"]),
+        (r#""abc""#, r#""c""#, ["9223372036854775807", "not_there"]),
+        (r#""abc""#, r#""a""#, ["-9223372036854775808", "0"]),
+        (r#""éa""#, r#""a""#, ["9223372036854775807", "not_there"]),
+        ("[1, 2, 1]", "1", ["1", "2"]),
+        ("[1, 2, 1]", "1", ["-1", "2"]),
+        ("[1, 2, 1]", "2", ["-9", "1"]),
+        ("[1, 2, 1]", "2", ["2", "not_there"]),
+        ("[1, 2, 1]", "2", ["9", "not_there"]),
+    ] {
+        assert_eq!(from(x, what, at[0]), at[1], "find({x}, {what}, {})", at[0]);
+    }
+    // Parts may overlap.
+    assert_eq!(from(r#""aaa""#, r#""aa""#, "1"), "1");
+    assert_eq!(find(r#""ab""#, r#""abc""#), "not_there");
+    assert_eq!(find(r#""""#, r#""a""#), "not_there");
+    // An element is one that `==` holds for.
+    assert_eq!(find(r#"["a", "", "b"]"#, r#""""#), "1");
+    assert_eq!(find("[1, 2.0]", "2"), "1");
+    assert_eq!(find("[[1], []]", "[]"), "1");
+    assert_eq!(find("[1, null]", "null"), "1");
+    assert_eq!(find("[]", "1"), "not_there");
+    // Nothing stands everywhere, wherever it is sought from.
+    assert_eq!(from(r#""abc""#, r#""""#, "9"), "bad_input");
+    // The kinds of all three come first.
+    assert_eq!(from(r#""abc""#, r#""""#, r#""a""#), "wrong_kind");
+    assert_eq!(find(r#""abc""#, "1"), "wrong_kind");
+    assert_eq!(find(r#""abc""#, "null"), "not_there");
+    assert_eq!(find("null", r#""a""#), "not_there");
+    assert_eq!(find("12", "1"), "wrong_kind");
+    // A field has no place, and the message says what is asked instead.
+    let failure = call("find", &[value(r#"{"a": 1}"#), value(r#""a""#)]).unwrap_err();
+    assert_eq!(failure.code, FailureCode::WrongKind);
+    assert_eq!(
+        failure.message,
+        "`find` takes a text, bytes or a list as `x`, and this is a record: `\"a\" in r` asks whether a record has a field, and `keys(r)` gives the names of its fields"
+    );
+}
+
+/// The places that `find` gives in a long text are those that a plain search gives, from
+/// wherever it is asked.
+#[test]
+fn places_in_a_long_text_are_those_of_its_characters() {
+    for of in ["日本語,", "a,bcd", "aaaaaaaaaaaaaaaaaaaaaaaaaé,"] {
+        let text = of.repeat(5000 / of.len());
+        let characters: Vec<char> = text.chars().collect();
+        let given = Value::text(text.as_str());
+        let mut next = characters.len();
+        let mut last = "not_there".to_owned();
+        while next > 0 {
+            next -= 1;
+            if characters[next] == ',' {
+                last = next.to_string();
+            }
+            let args = [given.clone(), Value::text(","), Value::Int(next as i64)];
+            let found = call("find", &args).map(|found| written(&found));
+            let found = found.unwrap_or_else(|failure| failure.code.as_str().to_owned());
+            assert_eq!(found, last, "{of} from {next}");
+        }
+    }
+}
+
+/// `find` counts from where it begins up to the end of what it finds, whatever the characters
+/// of the text are: what is before and behind costs nothing.
+#[test]
+fn a_search_counts_what_it_goes_through() {
+    let units = |x: &Value, what: &Value, from: i64| {
+        let mut work = free();
+        let args = [x.clone(), what.clone(), Value::Int(from)];
+        let _ = function_named("find")
+            .expect("a function")
+            .call(&args, None, &Ahead(0), &mut work);
+        work.units()
+    };
+    for (one, bytes) in [("a", 1), ("é", 2), ("日", 3)] {
+        let text = Value::text(format!("{}, {}", one.repeat(1000), one.repeat(1000)));
+        let comma = Value::text(",");
+        // Up to the end of the comma, in bytes.
+        assert_eq!(units(&text, &comma, 0), (1000 * bytes + 1u64).div_ceil(64));
+        assert_eq!(units(&text, &comma, 990), (10 * bytes + 1u64).div_ceil(64));
+        assert_eq!(units(&text, &comma, 1000), 1);
+        // To the end without one.
+        let rest = 1 + 1000 * bytes;
+        assert_eq!(units(&text, &comma, 1001), rest.div_ceil(64));
+        assert_eq!(
+            units(&text, &Value::text("x".repeat(9000)), 1001),
+            rest.div_ceil(64)
+        );
+        assert_eq!(units(&text, &comma, 5000), 0);
+    }
+    let bytes = Value::bytes([vec![0; 1000], vec![1; 1000]].concat());
+    assert_eq!(
+        units(&bytes, &Value::bytes(vec![1]), 0),
+        1001u64.div_ceil(64)
+    );
+    assert_eq!(units(&bytes, &Value::bytes(vec![1]), 1999), 1);
+    assert_eq!(
+        units(&bytes, &Value::bytes(vec![0]), 1000),
+        1000u64.div_ceil(64)
+    );
+    // One for each element through the one that is found, and what comparing them counts.
+    let ints = value("[1, 2, 3, 4, 5]");
+    assert_eq!(units(&ints, &Value::Int(4), 0), 4);
+    assert_eq!(units(&ints, &Value::Int(4), 2), 2);
+    assert_eq!(units(&ints, &Value::Int(9), 2), 3);
+    let texts = value(r#"["a", 1, "b", "c"]"#);
+    assert_eq!(units(&texts, &Value::text("b"), 0), 3 + 2);
+}
+
+/// A text that grows at its end and is searched from its last place takes no more time for
+/// each piece than the piece asks for: the places that are known stay.
+#[test]
+fn a_text_that_grows_is_searched_from_place_to_place() {
+    let mut text = Value::text("日本語".repeat(100_000));
+    let mut at = 300_000;
+    let mut units = 0;
+    for turn in 0..20_000 {
+        let piece = Value::text(if turn % 2 == 0 { "日\n" } else { "é\n" });
+        let mut work = free();
+        crate::ops::add_to(&mut text, &piece, &mut work).unwrap();
+        let args = [text, Value::text("\n"), Value::Int(at)];
+        let found = function_named("find")
+            .expect("a function")
+            .call(&args, None, &Ahead(0), &mut work)
+            .expect("the end of the line");
+        let Value::Int(found) = found else {
+            panic!("a place")
+        };
+        assert_eq!(found, at + 1);
+        at = found + 1;
+        units += work.units();
+        [text, ..] = args;
+    }
+    assert_eq!(units, 2 * 20_000);
+}
+
+#[test]
 fn a_value_is_held_between_two_ends() {
     let clamp = |x: &str, low: &str, high: &str| gives("clamp", &[x, low, high]);
     assert_eq!(clamp("5", "0", "3"), "3");
@@ -2143,6 +2297,9 @@ fn each_function_takes_the_kinds_that_the_table_says() {
         if function.name == "text" {
             fine[0] = sample(Kind::Int);
         }
+        if function.name == "find" {
+            fine[1] = fine[0].clone();
+        }
         // The code of a failure. What is given `none` where none is taken fails as
         // what is not there, which is told from another `not_there` by its message.
         let code = |args: &[Value]| {
@@ -2167,6 +2324,10 @@ fn each_function_takes_the_kinds_that_the_table_says() {
                 // Bytes are split at bytes, and a text at a text: one says what the other is.
                 if function.name == "split" && at < 2 && kind == Kind::Bytes {
                     args[1 - at] = sample(kind);
+                }
+                // A part is of the kind of what it is sought in, and an element of any.
+                if function.name == "find" && at < 2 {
+                    args[1 - at] = sample(if at == 0 { kind } else { Kind::List });
                 }
                 // A value is held between two ends of its own kind.
                 if function.name == "clamp" {

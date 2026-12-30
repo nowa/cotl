@@ -17,7 +17,7 @@ use crate::bytes::{Bytes, Sought};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short, wrong_kind_of};
 use crate::functions::{KindSet, write_hex};
 use crate::time::{self, Ahead, Zone};
-use crate::value::{Duration, Kind, List, Record, RecordIter, Time, Value};
+use crate::value::{Duration, Kind, List, Record, RecordIter, Text, Time, Value};
 
 #[cold]
 fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
@@ -190,13 +190,20 @@ fn byte_at(bytes: &Bytes, at: i64) -> Fallible<Value> {
     }
 }
 
+/// The first place at which a part stands among bytes. What is longer than they are cannot
+/// stand there, and is not gone through.
+pub(crate) fn place_of_part(part: &[u8], among: &[u8]) -> Option<usize> {
+    if part.len() > among.len() {
+        return None;
+    }
+    Sought::new(part).first_in(among, 0)
+}
+
 /// `part in bytes`.
 #[inline(never)]
 fn within_bytes(part: &Bytes, bytes: &Bytes, work: &mut Work) -> Fallible<bool> {
     work.through_text(bytes.len())?;
-    let (part, bytes) = (part.reading(), bytes.reading());
-    // What is longer cannot stand there, and is not gone through.
-    Ok(part.len() <= bytes.len() && Sought::new(&part).first_in(&bytes, 0).is_some())
+    Ok(place_of_part(&part.reading(), &bytes.reading()).is_some())
 }
 
 /// `bytes starts part`, and `bytes ends part` with `at_end`.
@@ -342,31 +349,55 @@ pub fn order(a: &Value, b: &Value, work: &mut Work) -> Fallible<Ordering> {
     })
 }
 
+/// The first place at which one of these elements is equal to what is sought. Each that is
+/// looked at counts one, beside what comparing it counts.
+pub(crate) fn first_of(
+    sought: &Value,
+    among: &[Value],
+    work: &mut Work,
+) -> Fallible<Option<usize>> {
+    match sought {
+        Value::Text(sought) => first_text(sought, among, work),
+        _ => first_equal(sought, among, work),
+    }
+}
+
+/// The same of a text, which is compared here.
+// Each of its uses holds it: a call takes 29 instructions more for each `in` of a list.
+#[inline(always)]
+fn first_text(sought: &Text, among: &[Value], work: &mut Work) -> Fallible<Option<usize>> {
+    // Where the element stands is reckoned once it is found: one who asks whether it is there
+    // counts no places.
+    let mut left = among.iter();
+    while let Some(element) = left.next() {
+        work.count(1)?;
+        if let Value::Text(element) = element {
+            work.through_text(sought.len().min(element.len()))?;
+            if sought == element {
+                return Ok(Some(among.len() - left.len() - 1));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The same of any value.
+fn first_equal(sought: &Value, among: &[Value], work: &mut Work) -> Fallible<Option<usize>> {
+    for (at, element) in among.iter().enumerate() {
+        work.count(1)?;
+        if equal(sought, element, work)? {
+            return Ok(Some(at));
+        }
+    }
+    Ok(None)
+}
+
 /// `a in b`: whether `a` is an element of the list, a key of the record, or a part of
 /// the text.
 pub fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
     match (a, b) {
-        (Value::Text(sought), Value::List(list)) => {
-            for element in list {
-                work.count(1)?;
-                if let Value::Text(element) = element {
-                    work.through_text(sought.len().min(element.len()))?;
-                    if sought == element {
-                        return Ok(true);
-                    }
-                }
-            }
-            Ok(false)
-        }
-        (_, Value::List(list)) => {
-            for element in list {
-                work.count(1)?;
-                if equal(a, element, work)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        (Value::Text(a), Value::List(list)) => Ok(first_text(a, list.as_slice(), work)?.is_some()),
+        (_, Value::List(list)) => Ok(first_equal(a, list.as_slice(), work)?.is_some()),
         (Value::Text(name), Value::Record(record)) => Ok(record.get(name).is_some()),
         (_, Value::Record(_)) => Ok(false),
         (Value::Text(part), Value::Text(text)) => {

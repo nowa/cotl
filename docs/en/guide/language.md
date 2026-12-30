@@ -107,6 +107,7 @@ round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new, exactly?)
+find(x, what, from?)
 pad(t, width, left?)
 slice(x, from, to?)
 min(list, by?)  max(list, by?)  clamp(x, low, high)  sum(list)  sort(list, by?, down?)  reverse(list)

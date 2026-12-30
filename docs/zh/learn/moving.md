@@ -157,6 +157,7 @@ action serve(port: int = 8000) {
 | `for line in open(p):` | `for line in file.lines(p) { … }` |
 | `csv.DictReader(f)`、`csv.reader(f)` | `csv.parse(file.read(p))`、`csv.rows(file.read(p))`，每个字段都是文本；以制表符分隔时写 `csv.parse(file.read(p), sep="\t")` |
 | `csv.DictWriter(f, names)` 及其写入的各行 | `file.write p text=csv.text(xs, columns=["a", "b"])` |
+| `s.find(x)`、`s.index(x)`、`xs.index(x)`，以及 JavaScript 的 `s.indexOf(x)` | `find(t, a) ?? none`，找不到时得到 `none` 而不是 -1；或 `find(t, a)`，找不到时失败 |
 | `tomllib.load(f)` | `toml.parse(file.read(p))` |
 | `ThreadPoolExecutor(4).map(fn, xs)` | `_work x each x in xs parallel 4 as results` |
 | `[f(x) for x in xs if cond]` | `[f(x) for x in xs where cond]` |

@@ -260,6 +260,11 @@
       "version": "0.2.0-alpha.29",
       "count": "shell_seen instructions",
       "why": "cotl's own functions take as many as before, to the instruction. What was added is in the C library: where it copies, and inside its `malloc`. The same source, built with the names of its functions kept, has the lower count."
+    },
+    {
+      "version": "0.2.1-alpha.2",
+      "count": "shell_seen instructions",
+      "why": "The code does 0.08% more work. The rest is in the allocator of the C library, which goes through its fast bins in another way, by how the heap lies: `_int_malloc` and `_int_free` have most of it, and with `glibc.malloc.mxfast=0` the two versions take 5,690,727 and 5,695,302 a round. The count is 0.13% above that of 0.2.0."
     }
   ],
   "raised": [],

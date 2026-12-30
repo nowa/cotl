@@ -25,6 +25,7 @@ use crate::bytes::Bytes;
 use crate::failure::{Failure, FailureCode, Work};
 use crate::json::Json;
 use crate::pack::Limits;
+use crate::places::Index;
 
 /// A value.
 #[derive(Clone, Debug, Default)]
@@ -538,7 +539,7 @@ impl Value {
     #[inline]
     pub(crate) fn hand_over(&self) {
         match self {
-            Self::Text(text) => text.0.handed.0.set(true),
+            Self::Text(text) => text.0.marks.set_handed(true),
             Self::Bytes(bytes) => bytes.hand_over(),
             Self::List(list) if list.0.handed.0.get() => {}
             Self::Record(record) if record.0.handed.0.get() => {}
@@ -557,7 +558,7 @@ impl Value {
                     list.0.counted.forget();
                     if let (None, Some(parts)) = (list.0.values.get(), &list.0.parts) {
                         let read = parts.places.iter().filter_map(|part| part.text.get());
-                        read.for_each(|text| text.0.handed.0.set(true));
+                        read.for_each(|text| text.0.marks.set_handed(true));
                     }
                     list.0.values.get().map(Vec::as_slice)
                 }
@@ -565,14 +566,14 @@ impl Value {
                     record.0.counted.forget();
                     // A name is a text that `keys` gives.
                     let names = record.0.names.all.iter();
-                    names.for_each(|name| name.0.handed.0.set(true));
+                    names.for_each(|name| name.0.marks.set_handed(true));
                     Some(record.0.values.as_slice())
                 }
                 _ => None,
             };
             for value in held.unwrap_or_default() {
                 match value {
-                    Self::Text(text) => text.0.handed.0.set(true),
+                    Self::Text(text) => text.0.marks.set_handed(true),
                     Self::Bytes(bytes) => bytes.hand_over(),
                     Self::List(_) | Self::Record(_) => pending.push(value),
                     _ => {}
@@ -830,33 +831,108 @@ struct Characters {
     text: String,
     /// The hash of the text once it has been worked out, and 0 before.
     hash: Cell<u64>,
-    /// How many of its holders are lists of its parts. Such a list is no holder that a
-    /// file can see, and is not counted where the text is asked whether it is alone.
-    lent: Cell<u32>,
-    handed: Handed,
+    marks: Marks,
+    /// Where its characters stand, once a place in it was asked for, of a long text that is
+    /// not ASCII.
+    places: Index,
 }
 
-/// A copy of the characters is a text of its own, which no list of parts holds.
+/// A copy of the characters is a text of its own, which no list of parts holds and which was
+/// handed to nobody.
 impl Clone for Characters {
     fn clone(&self) -> Self {
-        Self {
+        let copy = Self {
             text: self.text.clone(),
             hash: self.hash.clone(),
-            lent: Cell::new(0),
-            handed: Handed::default(),
+            ..Self::default()
+        };
+        copy.marks.set_ascii(self.marks.ascii());
+        copy
+    }
+}
+
+/// Three things that are known of a text, in 4 bytes: whether it was handed over ([`Handed`]),
+/// whether it is ASCII, once that was asked, and how many of its holders are lists of its
+/// parts. Such a list is no holder that a file can see, and is not counted where the text is
+/// asked whether it is alone.
+#[derive(Default)]
+struct Marks(Cell<u32>);
+
+impl Marks {
+    const HANDED: u32 = 1;
+    const ASKED: u32 = 2;
+    const ASCII: u32 = 4;
+    /// One list of parts. There is room for half a billion of them.
+    const LENT: u32 = 8;
+
+    fn set_handed(&self, handed: bool) {
+        let others = self.0.get() & !Self::HANDED;
+        self.0.set(others | (u32::from(handed) * Self::HANDED));
+    }
+
+    fn ascii(&self) -> Option<bool> {
+        let marks = self.0.get();
+        (marks & Self::ASKED != 0).then_some(marks & Self::ASCII != 0)
+    }
+
+    fn set_ascii(&self, ascii: Option<bool>) {
+        let others = self.0.get() & !(Self::ASKED | Self::ASCII);
+        self.0.set(match ascii {
+            None => others,
+            Some(false) => others | Self::ASKED,
+            Some(true) => others | Self::ASKED | Self::ASCII,
+        });
+    }
+
+    /// Whether so many of its holders are lists of its parts, and it was handed to nobody.
+    /// Each `+=` asks this, so it is one comparison.
+    fn has_lists_alone(&self, holders: usize) -> bool {
+        let but_ascii = self.0.get() & !(Self::ASKED | Self::ASCII);
+        holders * Self::LENT as usize == but_ascii as usize
+    }
+
+    /// What more characters at the end leave of it, in a text that nothing else holds. Of most
+    /// texts nothing is known, and then nothing changes.
+    fn grow(&self, more: &str) {
+        if self.0.get() & (Self::HANDED | Self::ASCII) != 0 {
+            self.change(more);
         }
+    }
+
+    fn change(&self, more: &str) {
+        if self.0.get() & Self::ASCII != 0 && !more.is_ascii() {
+            self.set_ascii(Some(false));
+        }
+        self.set_handed(false);
+    }
+
+    fn lend(&self) {
+        self.0.set(self.0.get() + Self::LENT);
+    }
+
+    fn give_back(&self) {
+        self.0.set(self.0.get() - Self::LENT);
+    }
+}
+
+/// Two texts of the same characters are written the same, wherever each has been.
+impl fmt::Debug for Marks {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("_")
     }
 }
 
 impl Text {
     /// A text of these characters.
     pub fn new(text: impl Into<String>) -> Self {
-        Self(Rc::new(Characters {
-            text: text.into(),
-            hash: Cell::new(0),
-            lent: Cell::new(0),
-            handed: Handed::default(),
-        }))
+        let text = text.into();
+        // The room is made first, and the text is put into it. `Rc::new` would put the whole
+        // together beside it and copy that, 10 instructions more for each text.
+        let mut made = Self::default();
+        if let Some(characters) = Rc::get_mut(&mut made.0) {
+            characters.text = text;
+        }
+        made
     }
 
     /// Its characters.
@@ -872,6 +948,38 @@ impl Text {
     /// How many bytes it has, in UTF-8.
     pub fn len(&self) -> usize {
         self.0.text.len()
+    }
+
+    /// Whether each of its characters is one byte, which is looked at once.
+    fn is_ascii(&self) -> bool {
+        self.0.marks.ascii().unwrap_or_else(|| {
+            let ascii = self.0.text.is_ascii();
+            self.0.marks.set_ascii(Some(ascii));
+            ascii
+        })
+    }
+
+    /// How many characters it has.
+    pub(crate) fn characters(&self) -> usize {
+        self.number_of(self.len())
+    }
+
+    /// How many of its characters begin before a byte, which is at the beginning of one or at
+    /// the end.
+    pub(crate) fn number_of(&self, byte: usize) -> usize {
+        match self.is_ascii() {
+            true => byte,
+            false => self.0.places.number_of(&self.0.text, byte),
+        }
+    }
+
+    /// The byte at which the character with this number begins, or the end where there are
+    /// not so many.
+    pub(crate) fn byte_of(&self, number: usize) -> usize {
+        match self.is_ascii() {
+            true => number.min(self.len()),
+            false => self.0.places.byte_of(&self.0.text, number),
+        }
     }
 
     /// Its hash, which is worked out once and kept.
@@ -891,7 +999,7 @@ impl Text {
     /// see that such a list holds the text, so what a change counts must not turn on it.
     /// A text that was handed over between a run and its host is held by the host.
     pub(crate) fn is_alone(&self) -> bool {
-        Rc::strong_count(&self.0) - self.0.lent.get() as usize == 1 && !self.0.handed.0.get()
+        self.0.marks.has_lists_alone(Rc::strong_count(&self.0) - 1)
     }
 
     /// A text without characters that has room for so many bytes.
@@ -899,11 +1007,13 @@ impl Text {
         Self::new(String::with_capacity(bytes))
     }
 
-    /// The characters of a text that is put together, to add to.
+    /// The characters of a text that is put together, to add to at its end and nowhere else:
+    /// the places that are known of it stay.
     pub(crate) fn characters_mut(&mut self) -> &mut String {
         let characters = Rc::make_mut(&mut self.0);
         characters.hash.set(0);
-        characters.handed.0.set(false);
+        // Nothing else holds it, and so no list of its parts does.
+        characters.marks.0.set(0);
         &mut characters.text
     }
 
@@ -913,8 +1023,10 @@ impl Text {
     pub fn push_str(&mut self, more: &str) {
         let characters = Rc::make_mut(&mut self.0);
         characters.text.push_str(more);
+        // What is known to be ASCII is not gone through again: a file may ask for a place
+        // behind each piece that it puts there, and count the piece alone.
+        characters.marks.grow(more);
         characters.hash.set(0);
-        characters.handed.0.set(false);
     }
 
     /// Whether two texts lie in one place, and so are equal without a look at them.
@@ -1067,7 +1179,7 @@ struct Parts {
 
 impl Parts {
     fn new(whole: Text, places: Vec<Part>) -> Self {
-        whole.0.lent.set(whole.0.lent.get() + 1);
+        whole.0.marks.lend();
         Self { whole, places }
     }
 
@@ -1078,7 +1190,7 @@ impl Parts {
     fn text<'a>(&'a self, part: &'a Part, handed: bool) -> &'a Text {
         part.text.get_or_init(|| {
             let text = Text::new(&self.whole.as_str()[part.from as usize..part.to as usize]);
-            text.0.handed.0.set(handed);
+            text.0.marks.set_handed(handed);
             text
         })
     }
@@ -1097,8 +1209,7 @@ impl Clone for Parts {
 
 impl Drop for Parts {
     fn drop(&mut self) {
-        let lent = &self.whole.0.lent;
-        lent.set(lent.get() - 1);
+        self.whole.0.marks.give_back();
     }
 }
 
@@ -1797,6 +1908,38 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A text takes 40 bytes beside its characters, and what is known of its places stays
+    /// while something is put at its end, in a text that nothing else holds.
+    #[test]
+    fn what_is_known_of_a_text_stays_while_it_grows() {
+        assert!(size_of::<Characters>() <= 40);
+        let known = |text: &Text| (text.0.marks.ascii(), text.0.places.number());
+        let mut text = Text::new("a".repeat(5000));
+        assert_eq!(known(&text), (None, None));
+        assert_eq!((text.characters(), text.byte_of(4999)), (5000, 4999));
+        assert_eq!(known(&text), (Some(true), None));
+        text.push_str("b");
+        assert_eq!(known(&text), (Some(true), None));
+        text.push_str("é");
+        assert_eq!(known(&text), (Some(false), None));
+        assert_eq!((text.characters(), text.byte_of(5002)), (5002, 5003));
+        let before = known(&text);
+        assert!(before.1.is_some());
+        text.push_str("日");
+        assert_eq!(known(&text), before);
+        assert_eq!((text.characters(), text.number_of(5003)), (5003, 5002));
+        // A copy has none of them yet, and changes nothing of the other.
+        let mut other = text.clone();
+        other.push_str("c");
+        assert_eq!(known(&other), (Some(false), None));
+        assert_eq!((other.characters(), text.characters()), (5004, 5003));
+        assert_eq!(known(&text), before);
+        // Another is put together in place, and is asked anew what it has.
+        text.characters_mut().push('d');
+        assert_eq!(known(&text), (None, before.1));
+        assert_eq!(text.characters(), 5004);
+    }
 
     fn num(number: f64) -> Value {
         Value::num(number).expect("a number that is finite")

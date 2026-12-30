@@ -2325,6 +2325,7 @@ fn a_function_of_another_language_that_is_one_here_is_renamed() {
 
 #[test]
 fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
+    const PLACE: &str = "`find(x, what, from?)` gives the first place, and fails where there is none: `find(x, what) ?? none` is `none` there";
     let source = |value: &str| format!("fn f(t, x, xs, a, b) = {value}\n");
     for (theirs, ours) in [
         ("starts_with(t, \"a\")", "t starts \"a\""),
@@ -2397,6 +2398,10 @@ fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
         ("xs[0].toString(16)", "`text(xs[0], …)`"),
         ("xs[0].map(a)", "`[VALUE for x in xs[0]]`"),
         ("xs[0].first_of(a)", "`first_of(xs[0], …)`"),
+        // What gives a -1 there fails here, so it is never written out as the same.
+        ("t.indexOf(\",\")", PLACE),
+        ("t.index(\",\")", PLACE),
+        ("index_of(xs, a)", PLACE),
     ] {
         let finding = one("rules", &source(theirs));
         assert_eq!(finding.code, crate::Code::NoFunction);

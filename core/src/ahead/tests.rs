@@ -330,6 +330,91 @@ fn ends_with_nothing_between_them_are_told_when_the_file_is_read() {
     }
 }
 
+/// What is sought goes with where it is sought: a text in a text and bytes in bytes. A list has
+/// any value.
+#[test]
+fn a_part_that_is_sought_is_of_the_kind_of_the_whole() {
+    let one = |value: &str| {
+        let all = findings(&format!("let a = {value}\n"));
+        let [finding] = &all[..] else {
+            panic!("{value}: {all:?}")
+        };
+        let hint = finding.hint.clone().unwrap_or_default();
+        (finding.code.as_str(), finding.message.clone(), hint)
+    };
+    let of = |whole: &str, given: &str| {
+        format!("`what` of `find` takes {whole} where `x` is {whole}, and this is {given}")
+    };
+    for (value, whole, given, hint) in [
+        (
+            "find(cwd, 10)",
+            "a text",
+            "an int",
+            "`text(x)` writes a value as a text",
+        ),
+        ("find(cwd, [1])", "a text", "a list", ""),
+        (
+            "find(cwd, x\"0a\")",
+            "a text",
+            "bytes",
+            crate::functions::TEXTS_OF_BYTES,
+        ),
+        (
+            "find(utf8.encode(cwd), 10)",
+            "bytes",
+            "an int",
+            "one byte is sought as bytes: `x\"0a\"`",
+        ),
+        (
+            "find(utf8.encode(cwd), 256)",
+            "bytes",
+            "an int",
+            "a byte is from 0 to 255, and is sought as bytes: `x\"0a\"`",
+        ),
+        (
+            "find(utf8.encode(cwd), len(cwd))",
+            "bytes",
+            "an int",
+            "`bytes.of([n])` is the one byte that a number stands for",
+        ),
+        (
+            "find(utf8.encode(cwd), \"\\n\")",
+            "bytes",
+            "a text",
+            "the bytes of the text are x\"0a\", or utf8.encode(\"\\n\")",
+        ),
+        (
+            "find(utf8.encode(cwd), cwd)",
+            "bytes",
+            "a text",
+            "`utf8.encode(t)` gives the bytes of a text",
+        ),
+    ] {
+        let told = ("bad_arguments", of(whole, given), hint.to_owned());
+        assert_eq!(one(value), told, "{value}");
+    }
+    let (code, message, hint) = one("find({a: 1}, \"a\")");
+    assert_eq!(
+        (code, &*message, &*hint),
+        (
+            "bad_arguments",
+            "`x` of `find` takes a text, bytes or a list, and this is a record",
+            crate::functions::FIELDS_HAVE_NO_PLACE
+        )
+    );
+    for value in [
+        "find(cwd, cwd)",
+        "find(cwd, front.a)",
+        "find(front.a, 10)",
+        "find([cwd, 10], [1]) + find([1], cwd, 1)",
+        // Where it may be a list, any value may stand in it.
+        "find(if len(cwd) > 3 then cwd else [1], 2)",
+    ] {
+        assert_eq!(of_value(value), [""; 0], "{value}");
+    }
+    assert_eq!(of_value("upper(find(cwd, \"/\"))").len(), 1);
+}
+
 /// What `clamp` is given has one kind, with an `int` and a `num` together as numbers, and
 /// so has what it gives.
 #[test]

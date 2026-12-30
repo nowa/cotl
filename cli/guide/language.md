@@ -212,6 +212,7 @@ split(t, sep?, max?)  lines(t)
 join(list, sep?)         # `sep` is "" where it is left out; [] gives ""
 replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, and fails with
                                    # `bad_input` where there is none or more than one
+find(x, what, from?)     # fails with not_there, places from the start of x
 slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end,
                          # and one below 0 counts from the end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it

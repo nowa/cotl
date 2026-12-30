@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.2
+
+2026 年 12 月 31 日。
+
+### 语言新增
+
+- **`find(x, what, from?)`** 返回 `what` 第一次出现的位置：在文本和字节序列中找一段内容，在列表中找一个元素。`from` 指定从哪里开始找，返回的位置始终从 `x` 的开头算起。找不到时以 `not_there` 失败，`find(x, what) ?? none` 则得到 `none`。此前要写成 `len(split(t, mark, max=2)[0])`。文件自己定义了 `find` 时，仍使用文件的定义。见[内置函数](../reference/functions.md)。
+
 ## 0.2.1-alpha.1
 
 2026 年 12 月 31 日。
