@@ -590,6 +590,7 @@ impl Replay<'_> {
     fn prints(&self, action: &str, args: &Record) -> Took {
         let did = match action {
             "script.fail" => return Took::Now(Reply::Failed(script::script_fail(args))),
+            "out.write" => script::write_out(args),
             _ => script::print(action == "out.error", args, Shows::Utc),
         };
         match did {
@@ -840,7 +841,7 @@ impl Replay<'_> {
         if self.stop.is_some() {
             return None;
         }
-        if !is_free(action) {
+        if !is_free(self.of.host, action) {
             self.base = run.units();
             return None;
         }
@@ -884,7 +885,8 @@ impl Replay<'_> {
 
     /// Reads the whole recording for the facts that no step can change.
     fn finds_constants(&mut self) {
-        let reads = |fact: &str| matches!(fact, "env" | "env.names" | "script.input");
+        let reads =
+            |fact: &str| matches!(fact, "env" | "env.names" | "script.input" | "script.bytes");
         if !self.of.loaded.facts().any(reads) {
             return;
         }
@@ -910,7 +912,7 @@ impl Replay<'_> {
         self.row(at);
         match &self.ahead[at] {
             Row::Call { id, action, .. } => {
-                let free = is_free(action);
+                let free = is_free(self.of.host, action);
                 if free {
                     self.free.insert(*id);
                 }
@@ -1185,7 +1187,7 @@ impl Replay<'_> {
         at: String,
         deferred: bool,
     ) -> Took {
-        if is_free(action) {
+        if is_free(self.of.host, action) {
             return self.prints(action, args);
         }
         let (number, row) = self.comes_to();
@@ -1399,7 +1401,7 @@ impl Replay<'_> {
                 Row::Fact { name, args, .. } => found |= key(&name, &args) == wanted,
                 Row::Call {
                     action, args, at, ..
-                } if !is_free(&action) => {
+                } if !is_free(self.of.host, &action) => {
                     let call = format!("{} ({at})", self.of.call(&action, &args));
                     if found {
                         return format!("the recording has it before {call}");
@@ -1466,7 +1468,7 @@ impl Replay<'_> {
             match self.take() {
                 Row::Call {
                     action, args, at, ..
-                } if !is_free(&action) => {
+                } if !is_free(self.of.host, &action) => {
                     count += 1;
                     if first.is_none() {
                         let call = self.of.call(&action, &args);

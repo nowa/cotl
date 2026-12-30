@@ -842,7 +842,7 @@ A host of cotl must:
 7. where it ends a run, do the run's deferred steps first, within a time that it states;
 8. where it does the uses of a call with `parallel` apart, do each as a run of its own at the same place, with the same files and with nothing of the run that asked but the arguments, give that run what the use gave or its failure, and end each when it ends the run.
 
-A host that begins actions by their heads, as RFC 0018 does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, which says of the parameter why.
+A host that begins actions by their heads, as RFC 0018 does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, or an error of that code where the host says so. It says of the parameter why.
 
 #### What an error is about
 

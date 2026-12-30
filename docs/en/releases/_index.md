@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.8
+
+30 December 2026.
+
+### New in the hosts
+
+- **`file.bytes(path, from?, count?)`** gives the bytes of a file, or a part of them: `file.bytes(p, count=8)` the first eight and `file.bytes(p, from=-8)` the last. The limit is of what is read, so a short part of a file of any size can be had.
+- **`proc.bytes`** runs a program and gives the bytes of its standard output as they are. It takes what `proc.read` takes but for `raw` and `invalid`.
+- **`script.bytes`** gives the bytes of the standard input, and **`out.write`** writes bytes to the standard output with nothing behind them.
+- **`file.write`,** the `input` of a step that starts a program, and the `text` of `proc.write` take bytes beside a text, and write them as they are.
+
+### Changed
+
+- **`main` with a parameter of type `bytes` is an error** when the file is read, for a word of a command line might be meant as digits, as base64 or as the path of a file. Another action with one is told of by the warning `unfit_head`, and no command line starts it.
+- **For hosts in Rust:** an `UnfitHead` may be an error, by `UnfitHead::as_error`. `cotl_run::is_free` is asked with the host, for a given pack may have an `out.write` of its own.
+
 ## 0.2.0-alpha.7
 
 30 December 2026.

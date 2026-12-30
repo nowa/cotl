@@ -75,7 +75,14 @@ pub fn packs() -> Vec<Pack> {
 /// The packs of this host that came after 0.1.0.
 const LATER: [&str; 1] = ["ask"];
 /// The names that packs of 0.1.0 gained after it.
-const LATER_NAMES: [&str; 2] = ["env.names", changes::CHANGED];
+const LATER_NAMES: [&str; 6] = [
+    "env.names",
+    changes::CHANGED,
+    "file.bytes",
+    "proc.bytes",
+    "out.write",
+    "script.bytes",
+];
 
 /// The packs of this host for a place that has given ones beside them, and the place.
 ///
@@ -285,7 +292,7 @@ mod tests {
         let lines = host.described_json();
         assert_eq!(
             lines[0],
-            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
+            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines", "file.bytes", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
         );
         let names = |kind: &str| -> Vec<String> {
             lines
@@ -309,6 +316,7 @@ mod tests {
                 "file.stat",
                 "file.glob",
                 "file.lines",
+                "file.bytes",
                 "file.sha256",
                 "proc.which",
                 "proc.lines",
@@ -320,6 +328,7 @@ mod tests {
                 "script.arch",
                 "script.terminal",
                 "script.input",
+                "script.bytes",
                 "script.lines",
             ]
         );
@@ -334,6 +343,7 @@ mod tests {
                 "file.temp",
                 "proc.run",
                 "proc.read",
+                "proc.bytes",
                 "proc.start",
                 "proc.write",
                 "proc.wait",
@@ -341,6 +351,7 @@ mod tests {
                 "proc.stop_pid",
                 "out.print",
                 "out.error",
+                "out.write",
                 "script.fail",
                 "ask.confirm",
                 "ask.text",

@@ -367,6 +367,25 @@ fn a_recording_has_the_answers_and_a_dry_run_asks_nothing() {
     }
 }
 
+/// A dry run would wait for a person who was asked for nothing, so the standard input that is
+/// a terminal has nothing for it, as a text and as bytes.
+#[test]
+fn a_dry_run_reads_nothing_at_a_terminal() {
+    let folder = Folder::new("dry-input");
+    folder.steps(
+        "s.cotl",
+        "  out.print len(script.input) + len(script.bytes)",
+    );
+    let mut person = folder.at_a_terminal(&["run", "--dry-run", "s.cotl"], |cotl, terminal| {
+        cotl.stdin(terminal.try_clone().expect("the terminal"));
+    });
+    // What a run that reads would be given, with the key that ends the input.
+    person.types("", "typed\n\u{4}");
+    let (status, out, err) = person.ended();
+    assert_eq!((status, err.as_str()), (Some(0), ""), "{out}");
+    assert!(out.contains("out.print 0"), "{out}");
+}
+
 /// Nobody is there while a host of rules runs, and two questions do not stand side by side.
 #[test]
 fn rules_and_steps_side_by_side_cannot_ask() {

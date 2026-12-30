@@ -76,6 +76,9 @@ by side.
 | `xargs -P 4`, or `cmd &` in a loop and `wait` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `source lib.sh`, `. lib.sh` | `use "lib.cotl" as lib` |
 | `sha256sum file` | `file.sha256(log)` |
+| `head -c 8 file`, `tail -c 8 file` | `file.bytes(log, count=8)`, `file.bytes(log, from=-8)` |
+| `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(log))`, `base64.encode(file.bytes(log))`, `base64.decode(t)` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(log), key=utf8.encode(a)))` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
 | `exec cmd "$@"` as the last line | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`, with `rest: words` as the last parameter. The script stays until the program has ended, and ends with its status, or with 1 where a signal ended it |
 | `echo text`, `echo text >&2` | `out.print t`, `out.error t` |
@@ -179,6 +182,10 @@ action serve(port: int = 8000) {
 | `ThreadPoolExecutor(8).map(fetch, urls)`, `asyncio.gather(…)` | `_fetch u each u in urls concurrent 8 as pages` |
 | `sys.path.insert(…)` and `import lib` | `use "lib.cotl" as lib` |
 | `hashlib.sha256(…)` of the bytes of a file | `file.sha256(log)` |
+| `open(p, "rb").read()`, `open(p, "wb").write(b)` | `file.bytes(log)`, `file.write log text=x"0a"` |
+| `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write x"0a"` |
+| `subprocess.check_output([…])` of what is no text | `proc.bytes ["cmd"] as b` |
+| `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(x"01", x"02")`, `bytes.int(slice(x"0a", 0, 4), order="big")` |
 | `open(p).read()`, `json.load(open(p))` | `file.read(log)`, `json.parse(file.read(log))` |
 | `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(log))`, `csv.rows(file.read(log))`; every field is a text. Between tabs: `csv.parse(file.read(log), sep="\t")` |
 | `csv.DictWriter(f, names)` with its rows | `file.write log text=csv.text(xs, columns=["a", "b"])` |

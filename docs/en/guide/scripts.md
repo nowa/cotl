@@ -36,6 +36,7 @@ script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # true when stdout is a tty
 script.input      -> text          # full stdin text read to EOF
+script.bytes      -> bytes         # the same input as bytes
 script.lines(idle?, raw?) -> stream<text | none>  # streaming lines from stdin (in `for line in script.lines`)
 env(name)         -> text | none
 clock.now         -> time
@@ -46,6 +47,7 @@ file.lines(path, raw?) -> stream<text>  # `raw=true` keeps the line ends
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
+file.bytes(path, from?, count?) -> bytes  # `from=-8` counts from the end
 file.sha256(path) -> text          # 64 lowercase hex digits
 proc.which(name)  -> text | none
 proc.lines(program, idle?, raw?) -> stream<text | none>  # streaming stdout lines from `proc.start … output="read"`
@@ -58,6 +60,8 @@ proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=
                  [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
 proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
                   [errors_to=] [append=] [errors=] [raw=]
+proc.bytes command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                   [errors_to=] [append=] [errors=]
 proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
                    [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
 proc.write program [text=] [close=] [within=]
@@ -72,6 +76,7 @@ file.mkdir path [mode=]
 file.temp [dir=] [prefix=] [under=] [keep=]
 out.print text [end=]
 out.error text [end=]
+out.write data                     # bytes, as they are
 script.fail [message] [status=]
 ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
 ask.text title [initial=]          # a line that the person types at the terminal

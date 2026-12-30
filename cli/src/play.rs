@@ -827,7 +827,7 @@ impl<'a> Play<'a> {
             ..
         } = made;
         // What prints or fails by what it was given is not held to a recording.
-        let is_held = self.row.recording.is_some() && !cotl_run::is_free(action);
+        let is_held = self.row.recording.is_some() && !cotl_run::is_free(self.host, action);
         if self.json {
             let mut said = vec![("run", run.to_string()), ("do", text(action))];
             said.push(("with", json(&Value::Record(args.clone()))?));
@@ -910,7 +910,7 @@ impl<'a> Play<'a> {
         args: &Record,
     ) -> (Option<usize>, Option<i64>, Fallible<Value>) {
         // What only prints is done as in any play.
-        let is_free = self.row.recording.is_some() && cotl_run::is_free(action);
+        let is_free = self.row.recording.is_some() && cotl_run::is_free(self.host, action);
         let at = self.row.call(action, args, self.now, &self.taken.0);
         if let Some(at) = at.filter(|_| !is_free) {
             self.taken.0.insert(at);
@@ -1246,7 +1246,7 @@ impl<'a> Play<'a> {
         if self.again.is_none() {
             let calls = self.row.calls.iter().enumerate();
             let mut left = calls.filter(|(at, call)| {
-                !self.taken.0.contains(at) && !cotl_run::is_free(&call.action)
+                !self.taken.0.contains(at) && !cotl_run::is_free(self.host, &call.action)
             });
             if let Some((_, first)) = left.next() {
                 let (count, at, action) = (1 + left.count(), first.at, first.action.clone());

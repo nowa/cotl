@@ -841,7 +841,12 @@ impl<'a> Finder<'a> {
         for unfit in rule(&heads) {
             let action = actions.get(unfit.action);
             if let Some(param) = action.and_then(|action| action.params.get(unfit.param)) {
-                let found = Found::warning(Code::UnfitHead, param.name.span, unfit.message);
+                let tell = if unfit.is_error {
+                    Found::error
+                } else {
+                    Found::warning
+                };
+                let found = tell(Code::UnfitHead, param.name.span, unfit.message);
                 self.report(found.hint(unfit.hint));
             }
         }

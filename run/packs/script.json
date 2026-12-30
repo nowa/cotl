@@ -45,9 +45,16 @@
       "effect": ["reads"]
     },
     {
+      "name": "script.bytes",
+      "of_run": true,
+      "description": "The bytes of the standard input, to its end. It is the same input as that of script.input, read at the first use of either and kept, so a script may use both. Lines that script.lines took before are not in it. It fails with limit past the limit of a text.",
+      "type": {"type": "string", "contentEncoding": "base64"},
+      "effect": ["reads"]
+    },
+    {
       "name": "script.lines",
       "of_run": true,
-      "description": "The lines of the standard input that have not been read, one at a time as they come, each without its line end, or with it by `raw`, and with `idle` none each time that no line came for so long. After a use of script.input there are none.",
+      "description": "The lines of the standard input that have not been read, one at a time as they come, each without its line end, or with it by `raw`, and with `idle` none each time that no line came for so long. After a use of script.input or script.bytes there are none.",
       "type": {"type": ["string", "null"]},
       "params": {
         "type": "object",

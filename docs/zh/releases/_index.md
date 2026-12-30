@@ -7,6 +7,22 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.8
+
+2026 年 12 月 30 日。
+
+### 宿主新增
+
+- **`file.bytes(path, from?, count?)`** 返回文件的字节，或其中一段：`file.bytes(p, count=8)` 取前 8 个字节，`file.bytes(p, from=-8)` 取最后 8 个。上限只计实际读取的部分，因此可以从任意大小的文件里读取一小段。
+- **`proc.bytes`** 运行程序，把标准输出的字节原样返回。参数与 `proc.read` 相同，但没有 `raw` 与 `invalid`。
+- **`script.bytes`** 返回标准输入的字节；**`out.write`** 把字节写到标准输出，末尾不加任何内容。
+- **`file.write`、** 启动程序的各个动作的 `input`，以及 `proc.write` 的 `text`，除文本外也接受字节，原样写入。
+
+### 变更
+
+- **`main` 有 `bytes` 类型的参数时，读取文件即报错**：命令行上的词可能是十六进制数字、base64 或文件路径，无从判断。其他动作有这样的参数时，给出告警 `unfit_head`，并且不能从命令行启动。
+- **用 Rust 编写的宿主：** `UnfitHead` 可以经 `UnfitHead::as_error` 成为错误。`cotl_run::is_free` 需要同时传入宿主，因为外部提供的能力包可能有自己的 `out.write`。
+
 ## 0.2.0-alpha.7
 
 2026 年 12 月 30 日。

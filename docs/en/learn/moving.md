@@ -35,6 +35,9 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `export K=V`, `cd dir`, `umask 077` | Per-call `env={K: V}`, `folder=dir`, `mask="077"` (no hidden global mutation) |
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
+| `head -c 8 file`, `tail -c 8 file` | `file.bytes(path, count=8)`, `file.bytes(path, from=-8)` |
+| `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(path))`, `base64.encode(file.bytes(path))`, `base64.decode(t)` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(path), key=utf8.encode(secret)))` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
 | `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`, which reads quotes as well |
 | `cmd < file`, `cmd 2> file` | `from=file`; `errors_to=file` |
@@ -168,5 +171,9 @@ action serve(port: int = 8000) {
 | `ThreadPoolExecutor(8).map(fetch, urls)`, `asyncio.gather(…)` | `fetch u each u in urls concurrent 8 as pages` |
 | `sys.path.insert(…)` and `import lib` | `use "../lib/lib.cotl" as lib` |
 | `hashlib.sha256(…)` of the bytes of a file | `file.sha256(path)` |
+| `open(p, "rb").read()`, `open(p, "wb").write(b)` | `file.bytes(path)`, `file.write path text=b` |
+| `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write b` |
+| `subprocess.check_output([…])` of what is no text | `proc.bytes […] as b` |
+| `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(a, b)`, `bytes.int(slice(b, 0, 4), order="big")` |
 | `class`, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |

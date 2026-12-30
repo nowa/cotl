@@ -156,6 +156,50 @@ rest"#;
     assert_eq!(out(&ran), "9 2026-12-27T09:06:00Z 2026-12-27T09:05:00Z\n");
 }
 
+/// The names of bytes came to packs of this host after 0.1.0, and were anybody's before: a
+/// pack that has one is asked for it, and its use is recorded and played again as any other.
+#[test]
+fn a_name_that_came_later_is_asked_of_the_pack_that_has_it() {
+    let scratch = Scratch::new("later-names");
+    let program = r#"hello; hear; hear
+say '{"kind": "done", "call": 1, "gives": "theirs"}'
+hear
+say '{"kind": "done", "call": 2, "gives": "as well"}'
+rest"#;
+    let pack = db(program)
+        .replace("db.query", "proc.bytes")
+        .replace("db.close", "out.write")
+        .replace("db.size", "file.bytes");
+    scratch.file("db.json", &pack);
+    let steps = "  proc.bytes \"true\" as one\n  out.write as two\n  out.print f\"{one}, {two}\"\n";
+    scratch.file("s.cotl", &script(steps));
+    let ran = cotl(&scratch, &["run", "--record", "r", "s.cotl"]);
+    assert_eq!(err(&ran), "");
+    assert_eq!(out(&ran), "theirs, as well\n");
+    let heard = scratch.heard();
+    for name in ["proc.bytes", "out.write"] {
+        assert!(heard.contains(&format!(r#""do": "{name}""#)), "{heard}");
+    }
+    // Theirs is a fact, which a script does not take, and ours is not there in its place.
+    scratch.file(
+        "f.cotl",
+        &script("  out.print len(file.bytes(\"s.cotl\"))\n"),
+    );
+    let checked = out(&cotl(&scratch, &["check", "f.cotl"]));
+    assert!(checked.contains("does not mount `file.bytes`"), "{checked}");
+    let replayed = cotl(&scratch, &["run", "--replay", "r", "s.cotl"]);
+    assert_eq!(err(&replayed), "");
+    assert_eq!(out(&replayed), "theirs, as well\n");
+    assert_eq!(scratch.heard(), heard, "a replay starts no program");
+    // It is held to the use, which prints nothing here.
+    scratch.file(
+        "s.cotl",
+        &script("  proc.bytes \"true\" as one\n  out.print one\n"),
+    );
+    let changed = cotl(&scratch, &["run", "--replay", "r", "s.cotl"]);
+    assert!(err(&changed).contains("out.write"), "{}", err(&changed));
+}
+
 /// Bytes are a text in base64 to the program, both ways, and bytes in the script.
 #[test]
 fn bytes_go_to_the_program_and_come_back() {

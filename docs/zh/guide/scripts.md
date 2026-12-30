@@ -36,6 +36,7 @@ script.os         -> "linux" | "macos"
 script.arch       -> "x86_64" | "aarch64"
 script.terminal   -> bool          # 标准输出是否连接终端
 script.input      -> text          # 读取至 EOF 的完整标准输入文本
+script.bytes      -> bytes         # 同一份输入的字节
 script.lines(idle?, raw?) -> stream<text | none>  # 标准输入逐行流（仅用于 `for line in script.lines`）
 env(name)         -> text | none
 clock.now         -> time
@@ -46,6 +47,7 @@ file.lines(path, raw?) -> stream<text>  # `raw=true` 保留行尾
 file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
+file.bytes(path, from?, count?) -> bytes  # `from=-8` 表示从末尾倒数
 file.sha256(path) -> text          # 64 位小写十六进制哈希
 proc.which(name)  -> text | none
 proc.lines(program, idle?, raw?) -> stream<text | none>  # `proc.start … output="read"` 子进程实时输出行流
@@ -58,6 +60,8 @@ proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=
                  [output=] [to=] [errors_to=] [append=] [errors=] [raw=]
 proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
                   [errors_to=] [append=] [errors=] [raw=]
+proc.bytes command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=]
+                   [errors_to=] [append=] [errors=]
 proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=]
                    [output=] [to=] [errors_to=] [append=] [errors=] [stay=]
 proc.write program [text=] [close=] [within=]
@@ -72,6 +76,7 @@ file.mkdir path [mode=]
 file.temp [dir=] [prefix=] [under=] [keep=]
 out.print text [end=]
 out.error text [end=]
+out.write data                     # 原样写出字节
 script.fail [message] [status=]
 ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
 ask.text title [initial=]          # a line that the person types at the terminal
