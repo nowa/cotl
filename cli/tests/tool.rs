@@ -87,6 +87,12 @@ fn describe_place_prints_the_place_of_cotl_run() {
         told.contains("\nfact env(name) gives a text or none\n"),
         "{told}"
     );
+    // No run waits for what is only printed, and the pack says so.
+    let prints = out(&cotl(&["describe", "action", "out.print"]));
+    assert!(
+        prints.contains("\n    waits: no, it is done at once\n"),
+        "{prints}"
+    );
     // The head of a place says where the steps and the functions of the language are.
     for place in ["run", "serve"] {
         let told = out(&cotl(&["describe", "place", place]));

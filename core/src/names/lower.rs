@@ -21,6 +21,7 @@ use crate::host::{Host, Mounted};
 use crate::ops::{self, Stars};
 use crate::pack::{Answer, Fact, Kinds, Schema};
 use crate::pattern::Pattern;
+use crate::rules::MODE_OF_A_QUESTION;
 use crate::span::Span;
 use crate::tree::{
     self, Argument, Compare, File, FunctionBody, ItemKind, Key, ModifierKind, Name, Place,
@@ -446,11 +447,14 @@ impl<'a> Lower<'a> {
         let host: &'a Host = self.finder.host;
         let number = self.form.rules.len();
         let mut answers = None;
+        // Whether one of its events is a question, whose pack says `answers`.
+        let mut is_asked = false;
         let mut triggers = Vec::with_capacity(rule.triggers.len());
         for trigger in &rule.triggers {
             let name = trigger.name.text();
             if let Mounted::Here(event) = host.event(&name) {
                 super::takes_too(&mut answers, event);
+                is_asked |= !event.answers.is_empty();
             }
             // What an event is asked for is a value that is written.
             let asked = trigger.asked.as_ref().and_then(|asked| {
@@ -593,8 +597,11 @@ impl<'a> Lower<'a> {
             triggers,
             may_answer: gives && !answers.is_empty(),
             answers,
-            mode: mode.unwrap_or(tree::Mode::Single),
-            without_mode: mode.is_none().then_some(head),
+            // Whoever asks waits for what comes: each question has a run of its own.
+            mode: mode.unwrap_or(match is_asked {
+                true => tree::Mode::Parallel(Some(MODE_OF_A_QUESTION)),
+                false => tree::Mode::Single,
+            }),
             held: held.is_some(),
             every: every.is_some(),
             when,

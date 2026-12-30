@@ -21,7 +21,6 @@ const DENIES: &str = "{ ask.name event.n; return deny() }";
 #[test]
 fn a_rule_that_began_nothing_because_of_its_mode_is_busy() {
     for (mode, later) in [
-        ("", "answer 2: nothing (1 busy)"),
         ("mode single", "answer 2: nothing (1 busy)"),
         ("mode parallel 1", "answer 2: nothing (1 busy)"),
     ] {
@@ -34,6 +33,33 @@ fn a_rule_that_began_nothing_because_of_its_mode_is_busy() {
         w.event("may", "{n: 3}");
         assert_eq!(answers(&w.ended(2, text("Eve"))), ["answer 3: deny"]);
     }
+}
+
+/// Whoever sets such an event off waits. So each has a run of its own where the rule names no
+/// mode, up to 64 of them, also where the rule watches an event without answers beside it.
+#[test]
+fn a_rule_without_a_mode_judges_64_events_side_by_side() {
+    for events in ["may", "may, came", "came, may"] {
+        let mut w = world(&format!("on {events} {{ ask.name event.n }}"));
+        for n in 1..=64 {
+            let said = w.event("may", &format!("{{n: {n}}}"));
+            assert_eq!(answers(&said), [""; 0], "{events}: {n}");
+            assert!(
+                said.iter().any(|line| line.contains("ask.name")),
+                "{said:?}"
+            );
+        }
+        let said = w.event("may", "{n: 65}");
+        assert_eq!(said.len(), 1, "{events}: {said:?}");
+        assert!(
+            said[0].starts_with("answer 65: nothing"),
+            "{events}: {said:?}"
+        );
+    }
+    // One for an event without answers alone stays `single`.
+    let mut w = world("on came { ask.name }");
+    assert!(!w.event("came", "").is_empty());
+    assert_eq!(w.event("came", ""), [""; 0]);
 }
 
 #[test]
@@ -168,8 +194,15 @@ fn only_a_rule_that_may_answer_is_counted() {
         ("on may held 9s when door => deny()", true),
         ("on may held 9s when door => none", true),
     ] {
+        // The second event is passed over.
+        let events = if rule.starts_with("on may, came") {
+            "on may, came"
+        } else {
+            "on may"
+        };
+        let of = rule.replacen(events, &format!("{events} mode single"), 1);
         let mut w = world(&format!(
-            "action _asks() {{\n  ask.name as who\n  return {{answer: \"allow\"}}\n}}\n{rule}"
+            "action _asks() {{\n  ask.name as who\n  return {{answer: \"allow\"}}\n}}\n{of}"
         ));
         w.is("door", Value::bool(true));
         assert_eq!(w.rules.rules()[0].head.may_answer, counts, "{rule}");

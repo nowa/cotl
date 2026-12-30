@@ -556,8 +556,6 @@ pub(crate) struct Rule {
     /// Whether a run of it may give an answer: its events take one, and it has `=>`, or a
     /// `return` in its own steps whose value is not a written `none`.
     pub(crate) may_answer: bool,
-    /// Where its head stands, up to the last of its events, when the head names no `mode`.
-    pub(crate) without_mode: Option<Span>,
     /// Whether it has `held`, and whether it has `every`: both are steps of what
     /// follows, and a host that shows a rule says them.
     pub(crate) held: bool,

@@ -92,9 +92,6 @@ pub enum Code {
     StopsCaller,
     /// A rule with `held` whose `when` can only stay as it is.
     HeldFixed,
-    /// A rule for an event with answers that may wait and whose head names no `mode`: while
-    /// a run of it goes on, another such event has no answer of it.
-    NoMode,
     /// A step that begins with a word of the language which is also an action of the file.
     StepWord,
     /// An answer or a fact with arguments of the place that has the name of a function of
@@ -140,7 +137,6 @@ impl Code {
             Self::Polling => "polling",
             Self::StopsCaller => "stops_caller",
             Self::HeldFixed => "held_fixed",
-            Self::NoMode => "no_mode",
             Self::StepWord => "step_word",
             Self::HidesFunction => "hides_function",
             Self::HidesAction => "hides_action",

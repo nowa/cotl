@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.15
+
+30 December 2026.
+
+### Changed
+
+- **A rule for an event with answers that names no `mode` has `parallel 64`.** It had `single`, so the second of two requests that came together had no answer of it, and a rule that denies let it through. The warning `no_mode`, which told of such rules, is gone. Write `mode single` where events are meant to be passed over. See [Rules](../reference/rules.md).
+
 ## 0.2.0-alpha.14
 
 30 December 2026.

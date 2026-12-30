@@ -20,6 +20,10 @@ use crate::value::{Record, Text, Value};
 /// `mode` of a rule writes no number.
 pub const MODE_WITHOUT_NUMBER: u32 = 10;
 
+/// How many runs of a rule go on beside one another whose head names no `mode`, where the pack
+/// of one of its events says `answers`.
+pub(crate) const MODE_OF_A_QUESTION: u32 = 64;
+
 /// What happens when a rule is set off while a run of it goes on or waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -56,7 +60,9 @@ pub struct RuleHead {
     pub said: String,
     /// The events that set it off, in the order of the text.
     pub events: Vec<Watched>,
-    /// What happens when it is set off while a run of it goes on or waits. An action, which the
+    /// What happens when it is set off while a run of it goes on or waits. Where its head names
+    /// no `mode`, it is [`Mode::Parallel`] with 64 for a rule that watches an event with
+    /// answers, and [`Mode::Single`] for any other. An action, which the
     /// host starts, has no such bound, and has `Mode::Parallel(u32::MAX)` here: how many of its
     /// runs go on beside one another is for the host to bound.
     pub mode: Mode,
