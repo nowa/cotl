@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.17
+
+2026 年 12 月 30 日。
+
+### 工具新增
+
+- **`defer` 漏写花括号时会给出改法。** `defer file.remove p` 仍然不被接受，但提示会写出 `defer { STEP }`，`cotl check --fix` 能直接补上花括号。
+
 ## 0.2.0-alpha.16
 
 2026 年 12 月 30 日。

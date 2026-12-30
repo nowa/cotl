@@ -878,6 +878,31 @@ fn what_a_defer_may_not_hold() {
 }
 
 #[test]
+fn a_defer_without_its_brackets_is_given_them() {
+    let source = |step: &str| format!("action a() {{\n  defer {step}\n  z\n}}\n");
+    for step in [
+        "x",
+        "x y=1 retry 2",
+        "if a { b }",
+        "for x in xs {\n    y x\n  }",
+    ] {
+        let found = finding(&source(step));
+        assert_eq!(found.code, Code::Syntax, "{step}");
+        assert_eq!(found.message, "`defer` takes a block, `defer { STEP }`");
+        assert_eq!(found.fix, Some(format!("{{ {step} }}")));
+        steps(&format!("defer {{ {step} }}\nz"));
+    }
+    // What is wrong inside the step is said first, and what is no step has no brackets.
+    assert_eq!(
+        finding(&source("wait 1s")).message,
+        "`wait` inside a `defer`"
+    );
+    for other in ["", "do x", "[1]"] {
+        assert_eq!(finding(&source(other)).fix, None, "{other}");
+    }
+}
+
+#[test]
 fn a_defer_that_is_the_last_step_is_warned_of() {
     let found = finding("action a() {\n  x\n  defer { y }\n}\n");
     assert_eq!((found.code, found.level), (Code::DeferLast, Level::Warning));
