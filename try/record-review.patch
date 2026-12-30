@@ -153,7 +153,7 @@ index 80170d3..bf5a451 100644
      }
  
 diff --git c/core/src/ahead/declared.rs w/core/src/ahead/declared.rs
-index b09a3ba..238c051 100644
+index b09a3ba..bf14b0e 100644
 --- c/core/src/ahead/declared.rs
 +++ w/core/src/ahead/declared.rs
 @@ -16,7 +16,8 @@ use crate::failure::FailureCode;
@@ -374,7 +374,15 @@ index b09a3ba..238c051 100644
          };
          if let Some(field) = of.fields.iter().find(lacks) {
              let misfit = Misfit::lacks(way.clone(), field.name.clone());
-@@ -651,6 +679,22 @@ mod tests {
+@@ -617,6 +645,7 @@ impl<'h> Look<'_, 'h, '_> {
+ mod tests {
+     use super::super::INT;
+     use super::*;
++    use crate::reads::Field;
+ 
+     #[test]
+     fn the_parts_of_several_values_are_in_one_order() {
+@@ -651,6 +680,22 @@ mod tests {
          });
          assert!(!unknown(first.element(&known)));
          assert!(unknown(others.element(&known)));
