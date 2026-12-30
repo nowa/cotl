@@ -48,7 +48,7 @@ The effect of the first four is `starts`, of `proc.write` it is `feeds`, of `pro
 | `env` | `run`, `read`, `bytes`, `start` | A record | Variables beside those of the script's environment. A value that is `none` takes the variable away. |
 | `inherit_env` | `run`, `read`, `bytes`, `start` | A bool | With `false`, the program gets the variables of `env` and no other. Without it, `true`. |
 | `mask` | `run`, `read`, `bytes`, `start` | A text | The mask of the step for the files that are made, in octal digits up to `"777"`, as `"077"`: the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step, or what it starts, makes. A file of `to` or of `errors_to` that was there keeps its mode. Without it, the script's. |
-| `input` | `run`, `read`, `bytes`, `start` | A text, or bytes, which are written as they are | Its standard input. Without it, the script's for `run`, and none for the others, nor for `run` in a script that names `script.input`, `script.bytes` or `script.lines`. |
+| `input` | `run`, `read`, `bytes`, `start` | A text, or bytes, which are written as they are | Its standard input. Without it, the script's for `run`, and none for the others, nor for `run` in a script that names `script.input`, `script.bytes` or `script.lines`, or that was [read from it](run.md#a-script-without-a-file). |
 | `from` | `run`, `read`, `bytes`, `start` | A text | A file for the standard input, in place of `input`. One that is not there fails the step with `no_file`, before any program is started. |
 | `input_open` | `start` | A bool | With `true`, the standard input stays open, and the run writes to it with `proc.write`. It stands in place of `input` and `from`. |
 | `pipe` | `run`, `read`, `bytes`, `start` | A list of commands | Programs that follow: each reads what the one before it wrote. What the step shows, takes or writes to a file is of the last. |
@@ -121,7 +121,7 @@ The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the
 | `out.error` | An action, with the same parameters | The same, to the standard error. |
 | `out.write` | An action; `data` is its main argument, and takes bytes alone | Nothing. The bytes are written to the standard output as they are, with no line end. |
 | `script.fail` | An action; `message` is its main argument; also `status` | Nothing: it always fails, and its `gives` is `false`. The failure has the code `failed`, the message, which is empty without one, and `{exit_status}` as its `result`: `status`, a whole number from 1 to 255, or 1 without it. It is final, so a `retry` does not use the action again. So the script ends with that status where no step takes the failure. Another `status` is `bad_arguments`. |
-| `script.path`, `script.dir` | Facts | The path of the script's file, and the folder it lies in. |
+| `script.path`, `script.dir` | Facts | The path of the script's file, and the folder it lies in. A script [without a file](run.md#a-script-without-a-file) has the folder in which it was started, and no path: `script.path` fails with `not_there`. |
 | `script.tool` | A fact | The path of the program that runs the script, which is `cotl`, as it was when the run began. `[script.tool, "run", PATH]` starts another script with it, whatever `PATH` holds. |
 | `script.cwd` | A fact | The folder that the script was started in. |
 | `script.os`, `script.arch` | Facts | `"linux"` or `"macos"`; `"x86_64"` or `"aarch64"`. |

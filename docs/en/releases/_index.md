@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.10
+
+30 December 2026.
+
+### New in the tool
+
+- **A script can be given without a file.** `cotl run - [WORD …]` reads it from the standard input, and `cotl run -e CODE [WORD …]` takes the next word for it and leaves the standard input to the script. Either is a whole file of the language, whose folder is the one in which the command was started. A script that came out of the standard input and reads it is refused before anything is done. See [A script without a file](../reference/run.md#a-script-without-a-file).
+- **`cotl check` and `cotl effects`** take one text in the same two ways, also with `--since`.
+
 ## 0.2.0-alpha.8
 
 30 December 2026.

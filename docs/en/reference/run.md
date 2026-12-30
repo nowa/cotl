@@ -15,7 +15,7 @@ description: "How a script is read, started, ended and tried out."
 
 ## The command line
 
-`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] [--record FILE | --replay FILE] FILE [WORD …]`
+`cotl run [--dry-run [--assume NAME=VALUE …]] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] [--record FILE | --replay FILE] FILE | - | -e CODE [WORD …]`
 
 | Option | Does |
 |---|---|
@@ -41,6 +41,18 @@ The options of the tool stand before `FILE`, and are read as every command of th
 10. A parameter of an entry cannot be `bytes`. Where `main` has one, the file has an error there, `unfit_head`, and its `hint` names `file.bytes`: a word of a command line is a text, and might be meant as hexadecimal digits, as base64 or as the path of a file. Another action that has one is told of as the warning of 9 and is not started, since it may be there for the files that use this one.
 
 The usage is one line with the name of the script and the parameters as the command line takes them, then the comment lines above the action, then each parameter with its type and its default.
+
+## A script without a file
+
+`cotl run - [WORD …]` reads the script from its standard input, up to the end of it. `cotl run -e CODE [WORD …]` takes the next word of the command line for the script. Either stands in the place of `FILE`: the options of the tool stand before it, and the words behind it are the script's.
+
+- What is given is a whole file of the language, with an action to begin at. There is no shorter form: the same text, saved under a name, is the same script. Its examples are computed first, and the limits are those of a file.
+- Its folder is the folder in which the command was started. The paths of `use`, `pack` and `place` begin there, and `script.dir` is `script.cwd`. It has no path, so `script.path` fails with `not_there`.
+- Findings, failures and the lines of `--trace` name it `-` or `-e`, as in `-:3:5`. A file of that name is written `./-` or `./-e`.
+- With `-`, the standard input holds the script and nothing else. A script that names `script.input`, `script.bytes` or `script.lines`, itself or in a file that it uses, is refused before anything is done, with the status 2, and the message says to give it with `-e` or as a file. With `--replay` it is not, since its input comes from the recording. A program that it starts has no standard input, unless the step gives it one. With `-e`, the standard input is the script's, as with a file. The questions of `ask` stand at the terminal, so both can ask.
+- `--dry-run` works out such a script like any other. `--record` writes no `script.path` for it. `--replay` is given the script again, by any of the three ways, and tells by its text whether it is unchanged.
+- A system limits the length of a word of a command line, Linux to 128 KiB. A longer script is given with `-`.
+- **The code behind `-e` can be read by others.** On most systems every user of the machine sees the command lines of all processes. A secret belongs in no word of a command line, and so not in `CODE`: a script reads it from a file or from `env`.
 
 ## The run and its end
 

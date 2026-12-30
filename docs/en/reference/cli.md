@@ -14,11 +14,12 @@ Every capability of the language and its two standard hosts lives inside one bin
 ```text
 cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--pack FILE]… [--parallel threads|processes|turns]
-         [--record FILE | --replay FILE] FILE [WORD …]
+         [--record FILE | --replay FILE] FILE | - | -e CODE [WORD …]
 ```
 
 Runs `FILE` as a Level 3 script. Options before `FILE` belong to `cotl run`; every word after `FILE` is parsed against the parameters of `action main(...)` (or selects a named public action when `main` is omitted).
 
+- `-` in the place of `FILE` reads the script from the standard input, and `-e CODE` takes the next word for it, as [A script without a file](run.md#a-script-without-a-file) says.
 - `--dry-run`: evaluates the control flow without executing external actions; mocked values come from `--assume` (written as `cotl` literals, e.g. `--assume proc.read='"v1.2"'`).
 - `--trace`: prints `FILE:LINE: CALL` to stderr before each host call executes.
 - `--record FILE`: writes what the run asks of the machine and what it is answered to `FILE`, as [A recording and its replay](run.md#a-recording-and-its-replay) says.
@@ -43,7 +44,7 @@ Stays running and triggers rules in `FILE …` from clock events and from the st
 ### `cotl check`
 
 ```text
-cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE … | - | -e CODE
 cotl check [--json] --pack FILE …
 ```
 
@@ -67,8 +68,8 @@ Rewrites files into the one canonical indentation and spacing layout. `--check` 
 ### `cotl effects`
 
 ```text
-cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
-cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE
+cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE … | - | -e CODE
+cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE | - | -e CODE
 ```
 
 Lists, for each public action and each rule of a file, every use of a name that has an effect: `starts`, `writes`, `reads`, `removes`, `prints` and so on. A use of an action whose pack does not say what it does is listed with `effect unknown`. Each stands with the arguments that are written, the most times that one run makes it (`at most N`) where the text says it, and `deferred` where it stands in a `defer`. An action whose name begins with `_` is listed where one of those reaches it. The lines below a use name [what it comes from](#where-a-use-comes-from). Nothing runs. With `--since`, the file is compared with [a list of it that was approved](#a-list-that-was-approved).
@@ -245,7 +246,9 @@ Exit status: 0 where the row was played to its end, 1 where a run or a condition
 
 ## How the words are read
 
-Every command reads its words in one way, the way of [a script's own words](run.md#the-command-line). An option begins with `--` and stands before the files or after them. Its value is the next word, whatever that word begins with, or stands behind `=` in the same word, as `--place=FILE`. An option of one value is given once, and `--pack` once for each pack. A word of one dash and more is no file: `-h` is `--help`, any other is refused, and a file of that name is written `./-name` or stands after `--`, behind which every word is a file. In `serve` the words after `--` are the source, [a program with its own words](serve.md#the-command-line), and a `--` that is the value of an option ends nothing. `--help` takes no value. An argument that is not UTF-8 names nothing that the tool reads, and ends it with the status 2 before a command reads the words. A word that a command does not take ends it with the status 2 before it reads or writes a file, and the lines of that command's use follow what is said. The status 1 is the answer of a command that is no: `check` found an error, `cotl fmt --check` a file that is not in [the layout](formatting.md), and `try` a rule that would not be set off or an action that would fail. `serve` ends with 1 where its source [did not end as done](serve.md#the-end-and-the-status). The status 2 says that a command could not do what it was asked: a wrong use, a file that cannot be read or written, and a file with an error that `effects`, `try`, `fmt`, `run` or `serve` was to read. A reader of the standard output that goes away ends what is printed, and nothing else: the files are written and the status is the same. An output that cannot be written is said on the standard error, and the status is 2.
+**A text in the place of a file.** `cotl check` and `cotl effects`, also with `--since`, take `-` for one file on the standard input, and `-e CODE` for one that is the next word, as `cotl run` does ([A script without a file](run.md#a-script-without-a-file)). No other file stands beside it. It is known as `-` or `-e`, and its folder is the one in which the command was started. `check --fix` has no file to write then, and is refused. `check` tells nothing of a script that reads its standard input, since `cotl run -e` can run it.
+
+Every command reads its words in one way, the way of [a script's own words](run.md#the-command-line). An option begins with `--` and stands before the files or after them. Its value is the next word, whatever that word begins with, or stands behind `=` in the same word, as `--place=FILE`. An option of one value is given once, and `--pack` once for each pack. A word of one dash and more is no file: `-h` is `--help`, `-e` of `run`, `check` and `effects` takes the next word for a file's text, any other is refused, and a file of that name is written `./-name` or stands after `--`, behind which every word is a file. In `serve` the words after `--` are the source, [a program with its own words](serve.md#the-command-line), and a `--` that is the value of an option ends nothing. `--help` takes no value. An argument that is not UTF-8 names nothing that the tool reads, and ends it with the status 2 before a command reads the words. A word that a command does not take ends it with the status 2 before it reads or writes a file, and the lines of that command's use follow what is said. The status 1 is the answer of a command that is no: `check` found an error, `cotl fmt --check` a file that is not in [the layout](formatting.md), and `try` a rule that would not be set off or an action that would fail. `serve` ends with 1 where its source [did not end as done](serve.md#the-end-and-the-status). The status 2 says that a command could not do what it was asked: a wrong use, a file that cannot be read or written, and a file with an error that `effects`, `try`, `fmt`, `run` or `serve` was to read. A reader of the standard output that goes away ends what is printed, and nothing else: the files are written and the status is the same. An output that cannot be written is said on the standard error, and the status is 2.
 
 ### Without a place
 

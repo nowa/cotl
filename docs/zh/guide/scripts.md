@@ -25,6 +25,32 @@ action main(names: list, times: int = 1, loud: bool = false) {
 - **多子命令任务集（省略 `main`）：** 文件内所有不以 `_` 开头的动作自动成为子命令。`cotl run tasks.cotl` 列出全部子命令及首行说明，`cotl run tasks.cotl check` 执行指定任务。
 - **自动兜底清理：** 无论脚本正常退出、失败中止还是收到 `INT` / `TERM` / `HUP` 信号，宿主均会依次执行未出栈的 `defer` 块（15 秒宽限期）、终止所有未设 `stay=true` 的 `proc.start` 子进程组，并删除所有未设 `keep=true` 的 `file.temp` 临时文件与目录。
 
+## 不建文件直接运行
+
+只用一次的程序不必先存成文件。`cotl run -` 从标准输入读取脚本，在 shell 中用 `<<'E'` 就能把正文写在命令里：
+
+```sh
+cotl run - notes.md <<'E'
+# Puts the title in the place of the first line.
+action main(file) {
+  let lines = split(file.read(file), "\n")
+  file.write file text=join(["# Notes"] + slice(lines, 1), "\n")
+}
+E
+```
+
+`<<` 后面的词要加引号，这样 shell 不会改动正文。`-` 之后的词是脚本的参数，因此来自别处的值应当作为参数传入，不要拼进程序。
+
+脚本要读取标准输入时，用 `-e` 把脚本写成下一个词：
+
+```sh
+git diff --name-only | cotl run -e 'action main() {
+  for file in script.lines { if file ends ".md" { out.print file } }
+}'
+```
+
+运行之前可以像检查文件一样检查它：`cotl check -` 与 `cotl effects -` 读取同样的文本。其余规则见[参考](../reference/run.md#不经文件运行脚本)。
+
 ## 挂载的只读事实（Facts）
 
 ```text

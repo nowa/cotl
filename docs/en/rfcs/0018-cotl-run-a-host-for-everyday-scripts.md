@@ -249,7 +249,7 @@ Invariants, beside those of RFC 0017:
 
 #### The command line
 
-`cotl run [--dry-run [--assume NAME=VALUE …] | --record FILE | --replay FILE] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE [WORD …]`
+`cotl run [--dry-run [--assume NAME=VALUE …] | --record FILE | --replay FILE] [--trace] [--place FILE] [--pack FILE]… [--parallel WAY] FILE | - | -e CODE [WORD …]`
 
 | Option | Does |
 |---|---|
@@ -275,6 +275,17 @@ The options of the tool stand before `FILE`, and are read as every command of th
 10. A parameter of an entry cannot be `bytes`. Where `main` has one, the file has an error there, `unfit_head`, and its `hint` names `file.bytes`: a word of a command line is a text, and might be meant as hexadecimal digits, as base64 or as the path of a file. Another action that has one is told of as the warning of 9 and is not started, since it may be there for the files that use this one.
 
 The usage is one line with the name of the script and the parameters as the command line takes them, then the comment lines above the action, then each parameter with its type and its default.
+
+#### A script without a file
+
+`cotl run - [WORD …]` reads the script from its standard input, up to the end of it. `cotl run -e CODE [WORD …]` takes the next word of the command line for the script. Either stands in the place of `FILE`: the options of the tool stand before it, and the words behind it are the script's.
+
+- What is given is a whole file of the language, with an action to begin at. There is no shorter form: the same text, saved under a name, is the same script. Its examples are computed first, and the limits are those of a file.
+- Its folder is the folder in which the command was started. The paths of `use`, `pack` and `place` begin there, and `script.dir` is `script.cwd`. It has no path, so `script.path` fails with `not_there`.
+- Findings, failures and the lines of `--trace` name it `-` or `-e`, as in `-:3:5`. A file of that name is written `./-` or `./-e`.
+- With `-`, the standard input holds the script and nothing else. A script that names `script.input`, `script.bytes` or `script.lines`, itself or in a file that it uses, is refused before anything is done, with the status 2, and the message says to give it with `-e` or as a file. With `--replay` it is not, since its input comes from the recording. A program that it starts has no standard input, unless the step gives it one. With `-e`, the standard input is the script's, as with a file. The questions of `ask` stand at the terminal, so both can ask.
+- `--dry-run` works out such a script like any other. `--record` writes no `script.path` for it. `--replay` is given the script again, by any of the three ways, and tells by its text whether it is unchanged.
+- A system limits the length of a word of a command line, Linux to 128 KiB. A longer script is given with `-`.
 
 #### The run and its end
 
@@ -352,7 +363,7 @@ The effect of the first four is `starts`, of `proc.write` it is `feeds`, of `pro
 | `env` | `run`, `read`, `bytes`, `start` | A record | Variables beside those of the script's environment. A value that is `none` takes the variable away. |
 | `inherit_env` | `run`, `read`, `bytes`, `start` | A bool | With `false`, the program gets the variables of `env` and no other. Without it, `true`. |
 | `mask` | `run`, `read`, `bytes`, `start` | A text | The mask of the step for the files that are made, in octal digits up to `"777"`, as `"077"`: the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step, or what it starts, makes. A file of `to` or of `errors_to` that was there keeps its mode. Without it, the script's. |
-| `input` | `run`, `read`, `bytes`, `start` | A text, or bytes, which are written as they are | Its standard input. Without it, the script's for `run`, and none for the others, nor for `run` in a script that names `script.input`, `script.bytes` or `script.lines`. |
+| `input` | `run`, `read`, `bytes`, `start` | A text, or bytes, which are written as they are | Its standard input. Without it, the script's for `run`, and none for the others, nor for `run` in a script that names `script.input`, `script.bytes` or `script.lines`, or that was [read from it](#a-script-without-a-file). |
 | `from` | `run`, `read`, `bytes`, `start` | A text | A file for the standard input, in place of `input`. One that is not there fails the step with `no_file`, before any program is started. |
 | `input_open` | `start` | A bool | With `true`, the standard input stays open, and the run writes to it with `proc.write`. It stands in place of `input` and `from`. |
 | `pipe` | `run`, `read`, `bytes`, `start` | A list of commands | Programs that follow: each reads what the one before it wrote. What the step shows, takes or writes to a file is of the last. |
@@ -425,7 +436,7 @@ The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the
 | `out.error` | An action, with the same parameters | The same, to the standard error. |
 | `out.write` | An action; `data` is its main argument, and takes bytes alone | Nothing. The bytes are written to the standard output as they are, with no line end. |
 | `script.fail` | An action; `message` is its main argument; also `status` | Nothing: it always fails, and its `gives` is `false`. The failure has the code `failed`, the message, which is empty without one, and `{exit_status}` as its `result`: `status`, a whole number from 1 to 255, or 1 without it. It is final, so a `retry` does not use the action again. So the script ends with that status where no step takes the failure. Another `status` is `bad_arguments`. |
-| `script.path`, `script.dir` | Facts | The path of the script's file, and the folder it lies in. |
+| `script.path`, `script.dir` | Facts | The path of the script's file, and the folder it lies in. A script without a file has the folder in which it was started, and no path: `script.path` fails with `not_there`. |
 | `script.tool` | A fact | The path of the program that runs the script, which is `cotl`, as it was when the run began. `[script.tool, "run", PATH]` starts another script with it, whatever `PATH` holds. |
 | `script.cwd` | A fact | The folder that the script was started in. |
 | `script.os`, `script.arch` | Facts | `"linux"` or `"macos"`; `"x86_64"` or `"aarch64"`. |
@@ -894,6 +905,16 @@ How a run ends:
 | `out.print 1` with `--record FILE` where `FILE` is a link, and with `--replay FILE` and a word behind the script | 2, and nothing is done |
 | `defer { proc.run ["sh", "-c", "sleep 1; echo cleaned"] }`, then `out.print "body"`, and TERM to the host alone while that `sleep` runs | 143, with the lines `body` and `cleaned` |
 
+A script without a file:
+
+| Command | Standard input | Ends with |
+|---|---|---|
+| `cotl run - a b` | `action main(rest: words) { out.print join(rest, ",") }` | 0, and it prints `a,b` |
+| `cotl run -e 'action main() { for l in script.lines { out.print l } }'` | The lines `a` and `b` | 0, and it prints both lines |
+| `cotl run -` | The script of the row above | 2, and nothing is done; the message has the line and `-e` |
+| `cotl run -e 'action main() { out.print script.dir == script.cwd }'` | Nothing | 0, and it prints `true` |
+| `cotl run -e 'action main() { out.print script.path }'` | Nothing | 1, `not_there` at `-e:1` |
+
 ### Known implementations
 
 The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, `guide` and `describe place`.
@@ -914,6 +935,9 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **An action that sets a variable, or the folder, for the calls after it.** Five of the forty programs used such an action of the stand-in. Not chosen: what a call does would no longer stand at the call, and `cotl effects` would list less than the truth.
 - **An action that puts a program in the script's place,** as `exec` does. Five programs used it, to end as the program ends. Not chosen: the status passes through without it, and the run's end would have no process to happen in.
 - **The command line as a call of the language:** the first parameter by its place, every other by its name. Not chosen: six of the forty programs have an entry with two or more parameters without a default, and a recipe of a justfile takes its words by their order.
+- **A short form for `-e`, without `action main()`.** Not taken. There would be a second syntax, and a text that works behind `-e` would not work in a file. The words that it saves cost an agent next to nothing.
+- **The script and its input in one standard input, parted by a mark.** Not taken. A mark can stand in the data, and a mistake is not seen: a part of the data would be read as code. `-e` leaves the whole input to the script.
+- **An empty text, or `-`, for `script.path`.** Not taken. A step that takes it for a path would fail far from the cause, or work on another file. A script that can do without the path writes `script.path ?? "…"`.
 - **An option of the tool that hands every word on,** as `cotl run --raw FILE`. Not chosen: what a file does with its words would hang on how it was started, and neither a reader of the file nor `cotl check` would know. Nor does a `list` take words that begin with `-`: a script with `folders: list` is to say that an option was written wrongly.
 - **A parameter with a value after `=`, or a `bool`, before one of type `words`.** Not chosen for version 0: of `test(verbose: bool = false, args: words)` nothing says whose a `--verbose` is. It may be let in later, and could not be taken back.
 - **Typer's rule:** a parameter without a default by its order, one with a default by its name only. Not chosen: a recipe of a justfile gives its parameters with defaults by their order too.
@@ -955,6 +979,7 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **A value is one argument.** No text reaches a shell through the host, and a text with values for a shell that the script names itself is an error when the file is read.
 - **A value that begins with `-`** is still an argument that a program may read as an option. cotty refuses such a text where a program gave it; here the words of the command line are the person's own, and passing options on is what a wrapping script is for. A text that a file or a program gave is not held to that rule in version 0, by open question 7: the one who writes the script writes `"--"` before it.
 - **The environment** of the script reaches the programs it starts, as in a shell, with what it holds.
+- **The code behind `-e` can be read by others.** On most systems every user of the machine sees the command lines of all processes. A secret belongs in no word of a command line, and so not in `CODE`: a script reads it from a file or from `env`.
 - **`--trace` prints commands whole,** with their arguments, and only when it is asked for. The line for a failure names the program alone.
 - **A recording holds in clear what the run was given:** each variable of the environment and each file that the script read, what its programs wrote where the script took it, the lines of its standard input, and every argument, a token among them. It is made with a mode that only the person can read, and nothing in it is masked: a masked answer could not be given again, and a file that looks clean would be handed on. Whoever gives it to somebody else gives all of this. A variable that the script did not read is not in it.
 - **A replay does nothing that its recording could ask for.** What a recording from somebody else says reaches the script as values, and the script can print them and nothing more.
@@ -1072,3 +1097,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2026-12-29: the place `run` names each fact and action of `file` in `only`, in the place of `file.*` ([The place](#the-place)): the pack has the event `file.changed` since that day, which is for `cotl serve` alone ([RFC 0019](0019-cotl-serve-a-host-for-rules.md#files-that-change)). What a script has stays the same. A place that is written for scripts and lists the pack `files` whole does not have the event either, so one that was written before is taken as it was. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-30: a pack that this host gained after 0.1.0 gives way to a given one that has its name or one of its names ([Packs from a program](#packs-from-a-program)). `ask` is the first such pack. A script with a pack `ask` of its own, or with a pack that has an action `ask.confirm`, ran with 0.1.1 and would have been refused. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-30: bytes at this host: `file.bytes`, `proc.bytes`, `script.bytes` and `out.write`, and bytes for `file.write`, for `input` and for `proc.write` ([The pack proc](#the-pack-proc)). An entry takes none from a command line, and a recording holds them as `{"$bytes": …}`. They come with the kind `bytes` of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-values), and with 0.2.0. The maintainer confirmed this revision on 2026-12-30.
+- 2026-12-30: a script can be given without a file, with `cotl run -` and `cotl run -e CODE` ([A script without a file](#a-script-without-a-file)). An agent often writes a program into the command itself. `cotl run /dev/stdin` could do that, but took `use` from `/dev`, and a script that read its input got an empty one without a word. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.

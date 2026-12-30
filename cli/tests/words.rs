@@ -286,8 +286,9 @@ fn an_option_of_one_value_is_given_once() {
     }
 }
 
-/// Before the file of `run`, a word of one dash is no file and `-` is refused; after
-/// `--` every word is plain, in `run` and in the commands that take files.
+/// Before the file of `run`, a word of one dash is no file, and `-` is refused by a command
+/// that does not read the standard input; after `--` every word is plain, in `run` and in the
+/// commands that take files.
 #[test]
 fn a_word_of_dashes_is_a_file_after_two_dashes_alone() {
     let scratch = Scratch::new("dashes");
@@ -298,13 +299,12 @@ fn a_word_of_dashes_is_a_file_after_two_dashes_alone() {
         first(&wrong),
         "cotl run: no option is named -x: a file of that name is written ./-x"
     );
-    let input = cotl(&["run", "-", &file]);
-    assert_eq!(input.status.code(), Some(2));
-    assert!(
-        first(&input).starts_with("cotl run: `-` is the standard input"),
-        "{}",
-        err(&input)
-    );
+    for command in ["serve", "try", "describe"] {
+        let input = cotl(&[command, "-", &file]);
+        assert_eq!(input.status.code(), Some(2), "{command}");
+        let said = format!("cotl {command}: `-` is the standard input, which the command");
+        assert!(first(&input).starts_with(&said), "{}", err(&input));
+    }
     // After `--` the word is the file, which is not there.
     for words in [
         &["run", "--", "-x.cotl"][..],

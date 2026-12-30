@@ -14,11 +14,12 @@ description: "cotl 二进制全部子命令、选项开关、JSON 输出结构�
 ```text
 cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--pack FILE]… [--parallel threads|processes|turns]
-         [--record FILE | --replay FILE] FILE [WORD …]
+         [--record FILE | --replay FILE] FILE | - | -e CODE [WORD …]
 ```
 
 以 Level 3 脚本宿主运行 `FILE`。`FILE` 之前的选项归 `cotl run` 解析，`FILE` 之后的全部参数按 `action main(...)` 签名解析（若无 `main`，则将首个词作为公开子命令名）。
 
+- 在 `FILE` 的位置写 `-` 时从标准输入读取脚本，写 `-e CODE` 时把下一个词当作脚本，见[不经文件运行脚本](run.md#不经文件运行脚本)。
 - `--dry-run`：不执行任何真实外部动作，仅推演控制流；配合 `--assume` 注入模拟返回值（按 `cotl` 字面量书写，如 `--assume proc.read='"v1.2"'`）。
 - `--trace`：在每次调用宿主动作前向标准错误打印 `FILE:LINE: CALL`。
 - `--record FILE`：把本次运行向机器提出的每个请求和得到的应答写入 `FILE`，见[录制与重放](run.md#录制与重放)。
@@ -43,7 +44,7 @@ cotl serve [--record FILE | --dry-run [--assume NAME=VALUE]…] [--trace] [--jso
 ### `cotl check`
 
 ```text
-cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE … | - | -e CODE
 cotl check [--json] --pack FILE …
 ```
 
@@ -67,8 +68,8 @@ cotl fmt [--check] -
 ### `cotl effects`
 
 ```text
-cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
-cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE
+cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE … | - | -e CODE
+cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE | - | -e CODE
 ```
 
 列出文件中每个公开动作和每条规则可能产生的外部影响（`starts`、`writes`、`reads`、`removes`、`prints` 等），不运行任何内容。能力包没有说明某个动作做什么时，对它的调用标为 `effect unknown`。每一项附带源码中写明的参数；能从源码判断时，还会给出一次运行中的最多调用次数（`at most N`）；写在 `defer` 中的调用标有 `deferred`。以 `_` 开头的私有动作，在被公开动作或规则调用时一并列出。每处调用的下方列出它的[来源](#调用的来源)。传入 `--since` 时，将文件[与已批准的清单比较](#与已批准的清单比较)。
@@ -245,7 +246,9 @@ on motion mode restart {
 
 ## 命令行参数的解析
 
-所有子命令按同一套规则解析命令行，与[脚本自身参数的解析规则](run.md#命令行解析)一致。选项以 `--` 开头，可以写在文件之前或之后。选项的值取下一个词（无论它以什么开头），也可以用 `=` 写在同一个词里，例如 `--place=FILE`。只接受一个值的选项只能出现一次；`--pack` 每出现一次指定一个能力包。以单个 `-` 开头且不止一个字符的词不会被当作文件：`-h` 等同于 `--help`，其余一律拒绝；确有这种名字的文件写作 `./-name`，或放在 `--` 之后，`--` 之后的词全部视为文件。`serve` 的 `--` 之后是事件源，即[一个程序及其自身的参数](serve.md#命令行接口)；作为选项值出现的 `--` 不结束选项。`--help` 不接受值。参数不是合法 UTF-8 时，它不可能是工具要读取的任何名字：工具在子命令解析命令行之前即以退出码 `2` 结束。遇到子命令不接受的词时，命令在读取或写入任何文件之前以退出码 `2` 结束，并在错误信息之后附上该子命令的用法行。退出码 `1` 表示命令给出了否定的回答：`check` 发现错误，`cotl fmt --check` 发现文件不符合[规范格式](formatting.md)，`try` 推演出规则不会触发或动作会失败。`serve` 在[事件源未正常结束](serve.md#退出流程与退出码)时以 `1` 退出。退出码 `2` 表示命令无法完成所要求的工作：用法错误、文件无法读取或写入，以及 `effects`、`try`、`fmt`、`run` 或 `serve` 要读取的文件含有错误。标准输出的读取方提前退出时，只是不再输出，别无影响：文件照常写入，退出码不变。标准输出无法写入时，在标准错误上说明原因，并以退出码 `2` 结束。
+**用文本代替文件。** `cotl check` 与 `cotl effects`（包括带 `--since` 时）可以用 `-` 从标准输入读取一个文件，也可以用 `-e CODE` 把下一个词当作文件内容，与 `cotl run` 相同（见[不经文件运行脚本](run.md#不经文件运行脚本)）。此时不能再列出其他文件。输出中把它写作 `-` 或 `-e`，它所在的目录就是启动命令时的目录。`check --fix` 此时没有可以写回的文件，因此会被拒绝。脚本读取标准输入时，`check` 不作提示，因为它可以用 `cotl run -e` 运行。
+
+所有子命令按同一套规则解析命令行，与[脚本自身参数的解析规则](run.md#命令行解析)一致。选项以 `--` 开头，可以写在文件之前或之后。选项的值取下一个词（无论它以什么开头），也可以用 `=` 写在同一个词里，例如 `--place=FILE`。只接受一个值的选项只能出现一次；`--pack` 每出现一次指定一个能力包。以单个 `-` 开头且不止一个字符的词不会被当作文件：`-h` 等同于 `--help`，`run`、`check` 与 `effects` 的 `-e` 把下一个词当作文件内容，其余一律拒绝；确有这种名字的文件写作 `./-name`，或放在 `--` 之后，`--` 之后的词全部视为文件。`serve` 的 `--` 之后是事件源，即[一个程序及其自身的参数](serve.md#命令行接口)；作为选项值出现的 `--` 不结束选项。`--help` 不接受值。参数不是合法 UTF-8 时，它不可能是工具要读取的任何名字：工具在子命令解析命令行之前即以退出码 `2` 结束。遇到子命令不接受的词时，命令在读取或写入任何文件之前以退出码 `2` 结束，并在错误信息之后附上该子命令的用法行。退出码 `1` 表示命令给出了否定的回答：`check` 发现错误，`cotl fmt --check` 发现文件不符合[规范格式](formatting.md)，`try` 推演出规则不会触发或动作会失败。`serve` 在[事件源未正常结束](serve.md#退出流程与退出码)时以 `1` 退出。退出码 `2` 表示命令无法完成所要求的工作：用法错误、文件无法读取或写入，以及 `effects`、`try`、`fmt`、`run` 或 `serve` 要读取的文件含有错误。标准输出的读取方提前退出时，只是不再输出，别无影响：文件照常写入，退出码不变。标准输出无法写入时，在标准错误上说明原因，并以退出码 `2` 结束。
 
 ### 未指定挂载点时
 
