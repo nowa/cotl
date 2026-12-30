@@ -1392,7 +1392,10 @@ mod tests {
             assert!(changes.count == count - 3 && changes.by.len() < held);
             // Nothing is told of what lies elsewhere.
             folder.write("away/b/c.rs", "c");
-            assert!(!changes.hear().1);
+            eprintln!("turn {turn}: {:?}", changes.by);
+            let heard = changes.hear().1;
+            assert!(!heard, "assert turn {turn}; what has changed then: {:?}", changes.now());
+            eprintln!("back");
             fs::rename(folder.path("away"), folder.path("src/a")).expect("it is renamed");
             assert_eq!(changes.now().0, ["c.rs"], "{turn}");
             assert_eq!((changes.count, changes.by.len()), (count, held));

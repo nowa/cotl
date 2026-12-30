@@ -363,6 +363,7 @@ mod of_system {
                 let came = usize::try_from(came).unwrap_or(0);
                 for notice in &room[..came] {
                     let by = notice.ident as i32;
+                    eprintln!("notice {by} {:#x}", notice.fflags);
                     let gone = libc::NOTE_DELETE | libc::NOTE_REVOKE;
                     to(if notice.fflags & gone == 0 {
                         Notice::Of {

@@ -1,0 +1,23 @@
+name: Try on macOS
+on:
+  push:
+    branches: [mac-try]
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup run 1.100.1 cargo test --locked --no-run -p cotl-run --lib
+      - name: The tests of the crate, many times
+        timeout-minutes: 8
+        run: |
+          T=$(rustup run 1.100.1 cargo test --locked --no-run -p cotl-run --lib 2>&1 | sed -n 's/.*(\(target[^)]*\)).*/\1/p' | head -1); echo "$T"; test -x "$T"
+          cd run; n=0; bad=0; end=$(( $(date +%s) + 400 ))
+          while [ $(date +%s) -lt $end ]; do
+            n=$((n+1)); "../$T" > out.txt 2>&1 || { bad=$((bad+1)); grep -E "FAILED|panicked|assert|notice " out.txt | tail -n 25; echo "---- run $n"; }
+          done
+          echo "$n runs, $bad with a failure"
