@@ -35,6 +35,7 @@ cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
 cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
+cotl_core::tools: fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
 cotl_core::tools: fn same(one: &Value, other: &Value) -> bool
 cotl_core::tools: fn saying_why_a_source(mut host: Host, why: String) -> Host
@@ -141,6 +142,7 @@ cotl_core::tools::PublicKind: Action
 cotl_core::tools::PublicKind: Function
 cotl_core::tools::PublicKind: Let
 cotl_core::tools::PublicKind: Pattern
+cotl_core::tools::PublicKind: Record
 cotl_core::tools::PublicKind: const fn as_str(self) -> &'static str
 cotl_core::tools::PublicKind: enum, may grow
 cotl_core::tools::PublicKind: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
@@ -153,8 +155,11 @@ cotl_core::tools::PublicName: kind: PublicKind
 cotl_core::tools::PublicName: line: u32
 cotl_core::tools::PublicName: name: String
 cotl_core::tools::PublicName: params: Vec<PublicParam>
+cotl_core::tools::PublicName: schema: Option<String>
 cotl_core::tools::PublicName: struct, may grow
 cotl_core::tools::PublicParam: default: Option<String>
+cotl_core::tools::PublicParam: description: Vec<String>
+cotl_core::tools::PublicParam: fn head(&self) -> String
 cotl_core::tools::PublicParam: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::PublicParam: kind: Option<ParamType>
 cotl_core::tools::PublicParam: name: String

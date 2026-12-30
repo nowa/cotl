@@ -72,6 +72,8 @@ impl Json {
     }
 
     /// What the value is, in a word, for a message.
+    // One table of the names for all who call it: see `Kind::with_article`.
+    #[inline(never)]
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
             Self::Null => "null",

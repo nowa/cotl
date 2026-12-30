@@ -249,6 +249,36 @@ fn a_head_that_no_command_line_can_start_is_told() {
             "7",
             "`key` is of type `bytes`, and a word may be meant as digits, as base64 or as a path",
         ),
+        (
+            "host, keys: [bytes] = []",
+            "7",
+            "`keys` is of type `[bytes]`, and a word may be meant as digits, as base64 or as a path",
+        ),
+        (
+            "host, on_or_off: [bool]",
+            "7",
+            "`on_or_off` is of type `[bool]`, and no word is a `bool`",
+        ),
+        (
+            "host, rows: [list]",
+            "7",
+            "`rows` is of type `[list]`, and no word is a list",
+        ),
+        (
+            "host, rows: [words]",
+            "7",
+            "`rows` is of type `[words]`, and no word is a list",
+        ),
+        (
+            "host, rows: [[int]]",
+            "7",
+            "`rows` is of type `[[int]]`, and no word is a list",
+        ),
+        (
+            "host, ports: [int], args: words",
+            "7",
+            "nothing says whether a word is for `ports`, which is a `[int]`, or for `args` of type `words`",
+        ),
     ] {
         let column = "action test(".len() + name.parse::<usize>().unwrap();
         assert_eq!(
@@ -288,6 +318,45 @@ fn why(head: &ActionHead, line: &str) -> String {
         Words::Wrong(why) => why,
         other => panic!("{line}: {other:?}"),
     }
+}
+
+/// A `[TYPE]` takes the words that a `list` does, each read as a word of its type.
+#[test]
+fn a_list_of_a_type_takes_a_word_for_each_element() {
+    let of = |line: &str| {
+        let head = head(
+            "action main(name, ports: [int] = [], kinds: [\"a\" | \"b\"] = [], t: [text] = [])",
+        );
+        match arguments(&head, &words(line)) {
+            Words::Arguments(args) => shown(&head, &args),
+            Words::Wrong(why) => why,
+            Words::Help => "help".to_owned(),
+        }
+    };
+    for (line, wanted) in [
+        ("x", "name=\"x\""),
+        ("x 80 -1", "name=\"x\" ports=[80, -1]"),
+        (
+            "x --ports 80 --ports=81 --kinds b y z",
+            "name=\"x\" ports=[80, 81] kinds=[\"b\"] t=[\"y\", \"z\"]",
+        ),
+        ("x -t 1 -t 2", "name=\"x\" t=[\"1\", \"2\"]"),
+        ("x 80 y", "`y` is no int, for `ports`"),
+        ("x --kinds c", "`c` is none of \"a\" | \"b\", for `kinds`"),
+        ("x --ports", "`--ports` needs a value"),
+        (
+            "x -v",
+            "`-v` names no parameter: a `[text]` takes no word that begins with `-`, and `t: words` in the head takes every word that is left",
+        ),
+    ] {
+        assert_eq!(of(line), wanted, "{line}");
+    }
+    let head = head("action main(ports: [int], days: [time] = [])");
+    let usage = usage("s.cotl", None, &head);
+    assert!(
+        usage.starts_with("usage: s.cotl PORTS … [DAYS …]\n"),
+        "{usage}"
+    );
 }
 
 #[test]

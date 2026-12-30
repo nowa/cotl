@@ -42,6 +42,7 @@ mod reference;
 mod rules;
 mod run;
 mod said;
+mod schemas;
 mod sha256;
 mod shape;
 mod shell;
@@ -820,6 +821,18 @@ impl Loaded {
         actions
             .map(|action| &action.head)
             .filter(|head| !head.name.starts_with('_'))
+    }
+
+    /// Why an action would not begin with these arguments: see [`tools::refused`].
+    pub(crate) fn refused(&self, action: &str, args: &Record) -> Option<Box<Failure>> {
+        let mut actions = self.main().actions.iter();
+        let action = actions.find(|of| &*of.name == action)?;
+        let mut work = Work::new(None, self.limits);
+        args.iter().find_map(|(name, value)| {
+            let param = action.params.iter().find(|param| param.name == *name)?;
+            let value = fits::from_host(param, value);
+            fits::taken_by(param, &action.name, &value, &mut work).err()
+        })
     }
 
     /// A run of an action that the file gives, with its arguments by their names and

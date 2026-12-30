@@ -38,6 +38,8 @@ pub(crate) enum Reads {
 #[derive(Debug)]
 pub(crate) struct Declaration {
     pub(crate) name: Text,
+    /// The comment lines directly above it.
+    pub(crate) description: Vec<String>,
     pub(crate) fields: Vec<Field>,
     /// The names of the fields, which the records that it gives hold together.
     names: Rc<Names>,
@@ -55,6 +57,8 @@ pub(crate) struct Field {
     pub(crate) reads: Reads,
     /// The value after its `=`, as its type reads it. Without one the field is needed.
     pub(crate) default: Option<Value>,
+    /// The comment lines directly above it.
+    pub(crate) description: Vec<String>,
 }
 
 /// Why a value is not read.
@@ -264,7 +268,7 @@ pub(crate) fn plain_from_host(kinds: Kinds, value: &Value) -> Option<Value> {
 }
 
 impl Declaration {
-    pub(crate) fn new(name: Text, fields: Vec<Field>) -> Self {
+    pub(crate) fn new(name: Text, description: Vec<String>, fields: Vec<Field>) -> Self {
         let names = Names::of(fields.iter().map(|field| field.name.clone()));
         let size = fields.iter().fold(0, |sum: u64, field| {
             sum.saturating_add(1 + field.reads.size())
@@ -272,6 +276,7 @@ impl Declaration {
         let depth = fields.iter().map(|field| field.reads.depth()).max();
         Self {
             name,
+            description,
             fields,
             names,
             size,
@@ -513,7 +518,12 @@ mod tests {
             name: Text::new(name),
             reads,
             default,
+            description: Vec::new(),
         }
+    }
+
+    fn named(name: &str, fields: Vec<Field>) -> Declaration {
+        Declaration::new(Text::new(name), Vec::new(), fields)
     }
 
     fn record(fields: &[(&str, Value)]) -> Record {
@@ -532,13 +542,13 @@ mod tests {
             field("n", int, None),
             field("t", text, Some(Value::text("x"))),
         ];
-        let one = Rc::new(Declaration::new(Text::new("one"), fields));
+        let one = Rc::new(named("one", fields));
         let list = Value::List(List::new(Vec::new()));
         let fields = vec![
             field("of", Reads::List(Rc::new(Reads::Record(one.clone()))), None),
             field("all", Reads::Of(Kinds::ARRAY), Some(list)),
         ];
-        (one, Rc::new(Declaration::new(Text::new("many"), fields)))
+        (one, Rc::new(named("many", fields)))
     }
 
     /// A value that has all of a declaration is not made anew, whatever stands in it, and of
@@ -570,7 +580,7 @@ mod tests {
     #[test]
     fn a_field_that_is_none_and_may_be_makes_nothing_anew() {
         let fields = vec![field("n", Reads::Of(Kinds::INTEGER), Some(Value::None))];
-        let of = Declaration::new(Text::new("may"), fields);
+        let of = named("may", fields);
         let mut work = Work::new(None, Limits::default());
         let none = Value::Record(record(&[("n", Value::None)]));
         assert!(of.call(&none, &mut work).expect("it fits").is_none());

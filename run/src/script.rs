@@ -385,7 +385,17 @@ fn done(mut options: Options, file: &str, words: &[String], at_end: impl FnOnce(
         Ok(found) => found,
         Err(status) => return status,
     };
-    let arguments = match words::arguments(head, words) {
+    let words = match words::arguments(head, words) {
+        // What is in a declared record is known to the file alone.
+        Words::Arguments(arguments) => {
+            match cotl_core::tools::refused(&loaded, &head.name, &arguments) {
+                Some(failure) => Words::Wrong(failure.message.to_string()),
+                None => Words::Arguments(arguments),
+            }
+        }
+        words => words,
+    };
+    let arguments = match words {
         Words::Arguments(arguments) => arguments,
         Words::Help => {
             show(&words::usage(&name, entry, head));

@@ -2647,7 +2647,7 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
     let of_told = reading.host_for(&sources)?;
     let told = reading.told();
     let mut out = Printed::new("describe");
-    let mut counts = [0usize; 3];
+    let mut counts = [0usize; 4];
     let (mut errors, mut status, mut first) = (0usize, 0, true);
     for (file, source) in files.iter().copied().zip(&sources) {
         let (loaded, host) = match loaded_at(file, source, &told, &of_told) {
@@ -2661,14 +2661,15 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
         let names = tools::public(&loaded, source, &host);
         if names.is_empty() && !json {
             out.line(&format!(
-                "{file}: no action, no function and no `let` that another file may use"
+                "{file}: no action, no function, no record and no `let` that another file may use"
             ));
         }
         for name in &names {
             let of_kind = match name.kind {
                 PublicKind::Action => 0,
                 PublicKind::Function => 1,
-                _ => 2,
+                PublicKind::Record => 2,
+                _ => 3,
             };
             counts[of_kind] += 1;
             if json {
@@ -2679,20 +2680,31 @@ fn describe_files(files: &[&str], reading: &Reading<'_>) -> Result<ExitCode, Fai
             if !std::mem::take(&mut first) {
                 out.line("");
             }
+            // A declared record gives what its fields say, each on a line of its own.
             let gives = match name.gives() {
-                Some(gives) if gives != "none" => format!(" gives {gives}"),
+                Some(gives) if gives != "none" && name.kind != PublicKind::Record => {
+                    format!(" gives {gives}")
+                }
                 _ => String::new(),
             };
             out.line(&format!("{file}:{}: {}{gives}", name.line, name.head()));
             for line in &name.description {
                 out.line(format!("    {line}").trim_end());
             }
+            if name.kind == PublicKind::Record {
+                for field in &name.params {
+                    out.line(&format!("  {}", field.head()));
+                    for line in &field.description {
+                        out.line(format!("    {line}").trim_end());
+                    }
+                }
+            }
         }
     }
     if json {
-        let [actions, functions, lets] = counts;
+        let [actions, functions, records, lets] = counts;
         out.line(&format!(
-            "{{\"kind\": \"summary\", \"files\": {}, \"actions\": {actions}, \"functions\": {functions}, \"lets\": {lets}, \"errors\": {errors}}}",
+            "{{\"kind\": \"summary\", \"files\": {}, \"actions\": {actions}, \"functions\": {functions}, \"records\": {records}, \"lets\": {lets}, \"errors\": {errors}}}",
             files.len()
         ));
     }
@@ -2709,7 +2721,12 @@ fn public_json(file: &str, name: &PublicName) -> String {
         name.line,
         text(&name.name)
     );
-    if matches!(name.kind, PublicKind::Action | PublicKind::Function) {
+    let of = match name.kind {
+        PublicKind::Action | PublicKind::Function => Some("params"),
+        PublicKind::Record => Some("fields"),
+        _ => None,
+    };
+    if let Some(of) = of {
         let params: Vec<String> = name
             .params
             .iter()
@@ -2725,13 +2742,22 @@ fn public_json(file: &str, name: &PublicName) -> String {
                 if let Some(default) = &param.default {
                     let _ = write!(written, ", \"default\": {}", text(default));
                 }
+                if name.kind == PublicKind::Record {
+                    let description = param.description.join("\n");
+                    let _ = write!(written, ", \"description\": {}", text(&description));
+                }
                 written + "}"
             })
             .collect();
-        let _ = write!(line, ", \"params\": [{}]", params.join(", "));
+        let _ = write!(line, ", \"{of}\": [{}]", params.join(", "));
     }
-    if let Some(gives) = name.gives() {
+    if name.kind != PublicKind::Record
+        && let Some(gives) = name.gives()
+    {
         let _ = write!(line, ", \"gives\": {}", text(&gives));
+    }
+    if let Some(schema) = &name.schema {
+        let _ = write!(line, ", \"schema\": {schema}");
     }
     let _ = write!(
         line,

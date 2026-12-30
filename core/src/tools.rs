@@ -157,6 +157,16 @@ pub fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName> {
     loaded.public(source, host)
 }
 
+/// Why an action that the file gives would not begin with these arguments, by their names:
+/// the failure that its run would end with. Nothing where each fits its parameter, and
+/// nothing of one that is not among them.
+///
+/// A host that takes the arguments from a person says it before a run, with how the action is
+/// used. No step is done, and no value after a `=` is computed.
+pub fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failure>> {
+    loaded.refused(action, args)
+}
+
 /// Works out the action or the rule that stands on a line of the file, and does nothing:
 /// what `cotl try` shows. `given` is what an example gives an action, as a record: its
 /// arguments, the facts, and what each action gives, under their names. `None` where

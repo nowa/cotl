@@ -4573,3 +4573,13 @@ fn a_draw_that_cannot_be_is_told() {
     assert_eq!(gives("random.order", &["\"abc\"", "1"]), "wrong_kind");
     assert_eq!(gives("random.order", &["[1]", "\"1\""]), "wrong_kind");
 }
+
+/// A set gives the kinds that it holds, each once and in the order of all kinds.
+#[test]
+fn a_set_gives_the_kinds_that_it_holds_in_their_order() {
+    for bits in 0..=KindSet::ANY.0 {
+        let set = KindSet(bits);
+        let held = Kind::ALL.into_iter().filter(|kind| set.has(*kind));
+        assert!(set.kinds().eq(held), "{bits:#b}");
+    }
+}

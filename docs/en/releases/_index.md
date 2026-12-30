@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.21
+
+31 December 2026.
+
+### New in the tool
+
+- **`cotl describe FILE` shows the records that the file declares,** each with its fields, their types, what they are without a value, and their comments. With `--json`, a line for a record and one for an action have a `schema`, a JSON Schema of what it takes, for a tool that writes such a value.
+- **The language server and the files for editors know declared records:** their names are coloured, shown with all fields under the pointer, led to, offered and written anew.
+
+### New in the hosts
+
+- **`cotl run` fills a parameter of the type `[TYPE]` with one word for each element:** `--id 3 --id 4` for `ids: [int]`. A word that does not fit is told with the way the script is called and ends it with status 2, before a step has run.
+
 ## 0.2.0-alpha.20
 
 31 December 2026.

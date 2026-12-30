@@ -55,6 +55,14 @@ fn head_of<'a>(text: &'a str, item: &Item) -> &'a str {
     line.strip_suffix('{').unwrap_or(line).trim_end()
 }
 
+/// What the file writes of an item, where the item is a declared record.
+fn record_of<'a>(text: &'a str, item: &Item) -> Option<&'a str> {
+    let written = text.get(item.bytes.0 as usize..item.bytes.1 as usize)?;
+    // No other item begins with this word and a space.
+    let rest = written.strip_prefix("record")?;
+    rest.starts_with([' ', '\t']).then(|| written.trim_end())
+}
+
 /// What is told of a mark, as lines: the first is a head, and whether it is one of the
 /// language. Nothing for a mark of which nothing is told.
 fn told(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<(Vec<String>, bool)> {
@@ -67,9 +75,19 @@ fn told(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<(Vec<Stri
         What::Fact => Some((host.told(Entry::Fact, name)?, false)),
         What::ActionOfHost => Some((host.told(Entry::Action, name)?, false)),
         What::Event => Some((host.told(Entry::Event, name)?, false)),
-        What::Function | What::Action | What::Let | What::Kept => {
-            let item = item_named(marks, mark.what, name)?;
-            let mut lines = vec![head_of(text, item).to_owned()];
+        What::Function | What::Action | What::Let | What::Kept | What::Type => {
+            // A record gives its name as a function does. A type is one of the language, of
+            // which nothing is told, or such a record.
+            let of_type = mark.what == What::Type;
+            let what = if of_type { What::Function } else { mark.what };
+            let item = item_named(marks, what, name)?;
+            let record = record_of(text, item);
+            if of_type && record.is_none() {
+                return None;
+            }
+            // A record is shown with its fields.
+            let head = record.unwrap_or_else(|| head_of(text, item));
+            let mut lines = vec![head.to_owned()];
             let comment = item.comment.iter();
             lines.extend(comment.filter_map(|&(start, end)| {
                 Some(text.get(start as usize..end as usize)?.trim().to_owned())

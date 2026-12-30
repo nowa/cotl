@@ -518,3 +518,114 @@ action _log(x: any) {
             (word)
             (word))
           (text))))))
+
+==================
+Records that a file declares, and types that name one
+==================
+
+use "lib/size.cotl" as lib
+
+record release {
+  tag_name: text, # The tag.
+  "content-type": "a" | "b" = "a",
+  assets: [asset] = [{name: "a"}],
+  size: lib.size = {w: 1},
+  deep: [[int]] = [[1], []],
+}
+record asset { name: text, record: record = {} }
+fn size_of(r: release, all: [lib.size]) = r.size
+action main(record: asset) {
+  let record = release(record)
+}
+
+---
+
+(file
+  (use
+    file: (text)
+    name: (word))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type))
+    (comment)
+    (member
+      name: (text)
+      type: (type
+        (text)
+        (text))
+      value: (text))
+    (member
+      name: (word)
+      type: (type
+        (type
+          (name
+            (word))))
+      value: (list
+        (record
+          (field
+            key: (word)
+            value: (text)))))
+    (member
+      name: (word)
+      type: (type
+        (name
+          (word)
+          (word)))
+      value: (record
+        (field
+          key: (word)
+          value: (number))))
+    (member
+      name: (word)
+      type: (type
+        (type
+          (type)))
+      value: (list
+        (list
+          (number))
+        (list))))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type))
+    (member
+      name: (word)
+      type: (type)
+      value: (record)))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type
+          (name
+            (word))))
+      (parameter
+        name: (word)
+        type: (type
+          (type
+            (name
+              (word)
+              (word))))))
+    value: (name
+      (word)
+      (word)))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type
+          (name
+            (word)))))
+    steps: (block
+      (let
+        name: (word)
+        value: (function_call
+          function: (name
+            (word))
+          (name
+            (word)))))))

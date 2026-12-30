@@ -22,6 +22,7 @@
 
 (function name: (word) @function)
 (action name: (word) @function)
+(declaration name: (word) @type.definition)
 (call action: (name) @function.call)
 (function_call function: (name) @function.call)
 
@@ -31,6 +32,7 @@
 
 (field key: (word) @property)
 (field_access field: (word) @property)
+(member name: (word) @property)
 
 (trigger event: (name) @label)
 (lines events: (name) @label)
@@ -49,6 +51,7 @@
     "any"
     "record"
   ] @type.builtin)
+(type (name (word) @type .))
 
 ; Values that are written.
 
@@ -104,6 +107,8 @@
   "fn"
   "action"
 ] @keyword.function
+
+(declaration "record" @keyword.type)
 
 "use" @keyword.import
 (use "as" @keyword.import)

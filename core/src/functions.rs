@@ -144,7 +144,13 @@ impl KindSet {
 
     /// The kinds of the set, in the order of [`Kind::ALL`].
     pub fn kinds(self) -> impl Iterator<Item = Kind> {
-        Kind::ALL.into_iter().filter(move |kind| self.has(*kind))
+        // Most sets hold one kind: what a set does not hold is not looked at.
+        let mut left = self.0;
+        std::iter::from_fn(move || {
+            let kind = Kind::ALL.get(left.trailing_zeros() as usize)?;
+            left &= left - 1;
+            Some(*kind)
+        })
     }
 }
 

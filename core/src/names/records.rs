@@ -9,6 +9,7 @@
 use std::rc::Rc;
 
 use super::Used;
+use super::lower::description_of;
 use crate::about::{About, Spot};
 use crate::failure::{FailureCode, Work};
 use crate::finding::{Code, Found};
@@ -90,6 +91,11 @@ fn reads(
     })
 }
 
+/// What a type reads that names no record.
+pub(crate) fn reads_alone(kind: &Type) -> Reads {
+    reads(kind, &|_| None, &[]).unwrap_or(Reads::Of(Kinds::ANY))
+}
+
 /// The name of a declared record that a type names, and where it is a list of one, the name
 /// in that.
 fn named(mut kind: &Type) -> Option<&Name> {
@@ -102,9 +108,9 @@ fn named(mut kind: &Type) -> Option<&Name> {
     }
 }
 
-/// The value that is written, as a declaration has it after a `=`. The reader of the text
-/// told where one is computed.
-fn written(value: &Value) -> Option<Data> {
+/// The value that is written, as a declaration has it after a `=`. Nothing where one is
+/// computed: of a declaration the reader of the text told that.
+pub(crate) fn written(value: &Value) -> Option<Data> {
     Some(match &value.kind {
         ValueKind::None => Data::None,
         ValueKind::Bool(value) => Data::bool(*value),
@@ -134,11 +140,13 @@ fn written(value: &Value) -> Option<Data> {
 
 /// The records that a file declares, and what is wrong with them and with the types of its
 /// heads. `used` are the files that it uses: nothing is told of one that was not read.
-pub(crate) fn declared(file: &File, used: &[Used<'_>]) -> (Records, Vec<Found>) {
+pub(crate) fn declared(file: &File, source: &str, used: &[Used<'_>]) -> (Records, Vec<Found>) {
     let mut making = Making {
+        source,
         used,
         all: Vec::new(),
         at: HashMap::default(),
+        comments: HashMap::default(),
         records: Records::default(),
         found: Vec::new(),
     };
@@ -148,6 +156,7 @@ pub(crate) fn declared(file: &File, used: &[Used<'_>]) -> (Records, Vec<Found>) 
             && !making.at.contains_key(&*declared.name.text)
         {
             making.at.insert(&declared.name.text, making.all.len());
+            making.comments.insert(&declared.name.text, &item.comment);
             making.all.push(declared);
         }
     }
@@ -189,10 +198,13 @@ pub(crate) fn no_field(name: &str, span: Span, of: &Declaration) -> Found {
 }
 
 struct Making<'a> {
+    source: &'a str,
     used: &'a [Used<'a>],
     /// The declarations of the file, and where each name stands among them.
     all: Vec<&'a Declared>,
     at: HashMap<&'a str, usize>,
+    /// The comment lines above each.
+    comments: HashMap<&'a str, &'a [Span]>,
     records: Records,
     found: Vec<Found>,
 }
@@ -248,6 +260,7 @@ impl<'a> Making<'a> {
                 name: Text::new(&*field.name.text),
                 reads,
                 default,
+                description: description_of(self.source, &field.comment),
             });
         }
         // One that lacks a field would tell of the field where it is used.
@@ -255,7 +268,9 @@ impl<'a> Making<'a> {
             return;
         }
         let name = &declared.name;
-        let made = Declaration::new(Text::new(&*name.text), fields);
+        let above = self.comments.get(&*name.text).copied();
+        let description = description_of(self.source, above.unwrap_or_default());
+        let made = Declaration::new(Text::new(&*name.text), description, fields);
         let message = if made.size() > MOST_FIELDS {
             format!(
                 "`{}` has {} fields, with those of the records that it names, and the most are {MOST_FIELDS}",

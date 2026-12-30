@@ -95,10 +95,18 @@ syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=on%([ \t]+[A-Za-z_])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=keep%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=use%([ \t]*["'])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*use[ \t]*%("%(\\.|[^"\\])*"|'[^']*')[ \t]*as[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+)@<=only%([ \t]*\[)@=/
-syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|duration|time|bytes|bool|list|words|record|any)%([A-Za-z0-9_])@!/ contained
-syn region cotlParameters matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlType,cotlBraces,cotlRound,@cotlValues
+syn match cotlType /\v%(:[ \t[]*)@<=%(text|int|num|duration|time|bytes|bool|list|words|record|any)%([A-Za-z0-9_]|[ \t]*\.)@!/ contained
+" Another word there is a record that the file, or one that it uses, declares.
+syn match cotlDeclared /\v%(:[ \t[]*)@<=%(%(text|int|num|duration|time|bytes|bool|list|words|record|any)%([A-Za-z0-9_]|[ \t]*\.)@!)@![A-Za-z_][A-Za-z0-9_]*%([A-Za-z0-9_]|[ \t]*\.)@!/ contained
+syn match cotlDeclared /\v%(:[ \t[]*[A-Za-z_][A-Za-z0-9_]*[ \t]*\.[ \t]*)@<=[A-Za-z_][A-Za-z0-9_]*%([A-Za-z0-9_]|[ \t]*\.)@!/ contained
+" Where white space follows the dot, cotlDotted would take both.
+syn match cotlDeclaredDotted /\v%(:[ \t[]*[A-Za-z_][A-Za-z0-9_]*[ \t]*)@<=\.[ \t]+[A-Za-z_][A-Za-z0-9_]*/ contained contains=cotlDeclared
+syn region cotlParameters matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlType,cotlDeclared,cotlDeclaredDotted,cotlBraces,cotlRound,@cotlValues
 syn match cotlItemName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlParameters skipwhite
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=%(fn|action)%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\()@=/ nextgroup=cotlItemName skipwhite
+syn region cotlFields matchgroup=cotlBracket start=/{/ end=/}/ contained transparent contains=cotlType,cotlDeclared,cotlDeclaredDotted,cotlBraces,cotlRound,@cotlValues
+syn match cotlRecordName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlFields skipwhite
+syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=record%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\{)@=/ nextgroup=cotlRecordName skipwhite
 
 " The line that says the place.
 syn match cotlPlaceWord /\v%([A-Za-z0-9_.])@1<!%(pack|lines)%([A-Za-z0-9_])@!/ contained
@@ -141,6 +149,8 @@ hi def link cotlPlaceWord cotlKeyword
 hi def link cotlItemName Function
 hi def link cotlPlaceName Identifier
 hi def link cotlType Type
+hi def link cotlDeclared Type
+hi def link cotlRecordName Type
 
 let b:current_syntax = 'cotl'
 

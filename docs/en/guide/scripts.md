@@ -20,7 +20,7 @@ action main(names: list, times: int = 1, loud: bool = false) {
 
 ## Entry point and command-line parsing
 
-- **Single-command script (`action main`):** Positional words and `--name value` / `--flag` / `--no-flag` options map directly onto `main`'s typed parameters (`text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words`, `record`, or `"a" | "b"` string unions). `--help` prints generated usage from `main`'s signature and leading comment.
+- **Single-command script (`action main`):** Positional words and `--name value` / `--flag` / `--no-flag` options map directly onto `main`'s typed parameters (`text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words`, `record`, `[int]` and other lists of a type, a [record that the file declares](../reference/records.md), or `"a" | "b"` string unions). `--help` prints generated usage from `main`'s signature and leading comment.
 - **Words for another program:** a last parameter of type `words` takes every word that is left as it is, also those that begin with a dash: `action test(args: words = []) { proc.run ["cargo", "test"] + args }`.
 - **Multi-command taskfile (no `main`):** Every public action (not starting with `_`) becomes a subcommand. `cotl run tasks.cotl` lists them; `cotl run tasks.cotl check` runs one.
 - **Automatic cleanup:** When a run finishes or receives `INT`, `TERM`, or `HUP`, `cotl run` executes open `defer` blocks (15 s grace), terminates any remaining `proc.start` process groups (unless `stay=true`), and deletes any `file.temp` files or folders (unless `keep=true`).

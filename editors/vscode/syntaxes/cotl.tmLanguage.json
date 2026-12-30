@@ -92,12 +92,34 @@
           },
           "patterns": [
             {
-              "match": ":[ \\t]*(text|int|num|duration|time|bytes|bool|list|words|record|any)(?![A-Za-z0-9_])",
-              "captures": {
-                "1": {
-                  "name": "support.type.cotl"
-                }
-              }
+              "include": "#types"
+            },
+            {
+              "include": "#braces"
+            },
+            {
+              "include": "#round"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        },
+        {
+          "comment": "A record that the file declares, and its fields.",
+          "begin": "^\\x{FEFF}?[ \\t]*(record)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(\\{)",
+          "end": "\\}",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.cotl"
+            },
+            "2": {
+              "name": "entity.name.type.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#types"
             },
             {
               "include": "#braces"
@@ -371,6 +393,27 @@
         {
           "name": "invalid.illegal.escape.cotl",
           "match": "\\\\."
+        }
+      ]
+    },
+    "types": {
+      "comment": "The type after the colon of a parameter or of a field: a word of the language, or a record that is declared, and either inside square brackets.",
+      "patterns": [
+        {
+          "match": ":[ \\t\\[]*(text|int|num|duration|time|bytes|bool|list|words|record|any)(?![A-Za-z0-9_]|[ \\t]*\\.)",
+          "captures": {
+            "1": {
+              "name": "support.type.cotl"
+            }
+          }
+        },
+        {
+          "match": ":[ \\t\\[]*(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\.[ \\t]*)?([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_]|[ \\t]*\\.)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.cotl"
+            }
+          }
         }
       ]
     },

@@ -1641,3 +1641,62 @@ fn a_rename_outside_the_open_folders_says_that_only_the_documents_are_changed() 
     let said = session.about("rename", A, (1, 14), new);
     assert_eq!(said.len(), 1, "{said:?}");
 }
+
+/// A declared record is shown with its fields, found where it is declared from a type and
+/// from a use, and offered as a function is.
+#[test]
+fn a_declared_record_is_known_to_an_editor() {
+    let mut session = Session::ready(&[]);
+    let text = "# What a service says.\nrecord release {\n  tag_name: text,\n  size: size = {},\n}\nrecord size { w: int = 80 }\nfn tag(r: release) = release(r).tag_name\nfn all(xs: [size]) = xs\n";
+    session.open(A, 1, text);
+    session.0.settle();
+    let shown = r#""value": "```cotl\nrecord release {\n  tag_name: text,\n  size: size = {},\n}\n```\nWhat a service says.""#;
+    for (line, character) in [(1, 9), (6, 12), (6, 23)] {
+        let said = session.ask("hover", A, line, character);
+        assert!(said.contains(shown), "{line}:{character} {said}");
+        let said = session.ask("definition", A, line, character);
+        let declared = r#""range": {"start": {"line": 1, "character": 7}, "end": {"line": 1, "character": 14}}"#;
+        assert!(said.contains(declared), "{line}:{character} {said}");
+    }
+    let said = session.ask("hover", A, 7, 13);
+    assert!(
+        said.contains(r"```cotl\nrecord size { w: int = 80 }\n```"),
+        "{said}"
+    );
+    // A type of the language tells nothing, also where a function has its name.
+    session.change(A, 2, "fn text(x: text) = x\n");
+    session.0.settle();
+    let nothing = r#"{"jsonrpc": "2.0", "id": 7, "result": null}"#;
+    assert_eq!(session.ask("hover", A, 0, 12), nothing);
+    session.change(A, 3, text);
+    session.0.settle();
+    let said = session.ask("completion", A, 6, 23);
+    assert!(
+        said.contains(r#"{"label": "release", "kind": 3, "detail": "record release"}"#),
+        "{said}"
+    );
+}
+
+/// A type that names a record of another file leads there, and is written anew with it.
+#[test]
+fn a_record_of_another_file_is_followed_from_a_type() {
+    let lib = "record size { w: int = 80 }\nfn wide(s: size) = s.w\n";
+    let c = "use \"../lib.cotl\" as l\nrecord box { of: l.size, all: [l.size] = [] }\nfn f(x: l.size) = l.size(x)\n";
+    let text = "use \"lib.cotl\" as lib\nfn f(x: [lib.size]) = lib.size(x[0])\n";
+    let mut session = Session::in_folder(&[("/w/lib.cotl", lib), ("/w/sub/c.cotl", c)]);
+    session.open(A, 1, text);
+    session.0.settle();
+    for at in [(1, 14), (1, 27)] {
+        assert_eq!(session.given(A, at), location(LIB, 0, 7, 11), "{at:?}");
+    }
+    assert_eq!(session.given(A, (1, 10)), location(A, 0, 18, 21));
+    let wanted = edits(
+        "extent",
+        &[
+            (LIB, &[(0, 7, 11), (1, 11, 15)]),
+            (A, &[(1, 13, 17), (1, 26, 30)]),
+            (C, &[(1, 19, 23), (1, 33, 37), (2, 10, 14), (2, 20, 24)]),
+        ],
+    );
+    assert_eq!(session.renamed(A, (1, 14), "extent"), wanted);
+}

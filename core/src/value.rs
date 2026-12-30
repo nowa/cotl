@@ -168,6 +168,8 @@ impl Kind {
     ];
 
     /// The name of the kind.
+    // One table of the names for all who call it: see `Kind::with_article`.
+    #[inline(never)]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -184,6 +186,9 @@ impl Kind {
     }
 
     /// The name of the kind as a message says it: `a text`, `an int`, `bytes`, and `none`.
+    // Where it is built into its callers, each has a table of the names of its own, and the
+    // loader of the system sets every pointer in it at every start.
+    #[inline(never)]
     pub const fn with_article(self) -> &'static str {
         match self {
             Self::None => "`none`",
