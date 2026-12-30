@@ -10,7 +10,6 @@ jobs:
     timeout-minutes: 15
     env:
       RUSTFLAGS: --cfg fuzzing
-      CARGO_PROFILE_RELEASE_STRIP: none
       RUST: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,9 +20,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/try" && cp try/functions.py "$RUNNER_TEMP/try/"
           rustup toolchain install "$RUST" --profile minimal
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind
-          for at in d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890; do
-            git checkout -q --detach "$at"
-            rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
-            cp target/bench/release/cotl-bench "$RUNNER_TEMP/try/$at"
+          for strip in symbols none; do
+            export CARGO_PROFILE_RELEASE_STRIP=$strip
+            for at in d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890; do
+              git checkout -q --detach "$at"
+              if [ "$strip" = symbols ]; then unset CARGO_PROFILE_RELEASE_STRIP; fi
+              rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+              cp target/bench/release/cotl-bench "$RUNNER_TEMP/try/$at.$strip"
+            done
           done
           python3 -I "$RUNNER_TEMP/try/functions.py" "$RUNNER_TEMP/try" d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890
