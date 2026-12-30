@@ -251,7 +251,7 @@ HELD = "the words, the types, the comments and the patterns"
 # The captures of highlights.scm that say each.
 CAPTURES = [
     (re.compile(r"^(keyword(\..*)?|boolean|constant\.builtin)$"), "words"),
-    (re.compile(r"^type\.builtin$"), "types"),
+    (re.compile(r"^type(\.builtin|\.definition)?$"), "types"),
     (re.compile(r"^comment$"), "comments"),
     (re.compile(r"^string\.regexp$"), "patterns"),
 ]
@@ -273,7 +273,7 @@ SCOPES = [
         ),
         "words",
     ),
-    (re.compile(r"^support\.type\."), "types"),
+    (re.compile(r"^(support|entity\.name)\.type\."), "types"),
     (re.compile(r"^comment\."), "comments"),
     (re.compile(r"^string\.regexp\."), "patterns"),
 ]
@@ -289,7 +289,7 @@ GROUPS = [
         ),
         "words",
     ),
-    (re.compile(r"^cotlType$"), "types"),
+    (re.compile(r"^cotl(Type|Declared|RecordName)$"), "types"),
     (re.compile(r"^cotlComment$"), "comments"),
     (re.compile(r"^cotlPattern$"), "patterns"),
 ]
@@ -377,7 +377,7 @@ IN_CODE = [
     "diagnostic: Error at 1:7, cotl [syntax]: `&&` is `and`",
     "restart: 1 server before, another one after, and its findings",
     "hover: action out.print text [end=]",
-    "completion: error print",
+    "completion: error print write",
     (
         "semantic tokens: action=keyword main=method a=parameter if=keyword "
         'a=parameter &&=operator true=keyword out.print=method "x"=string'
@@ -413,7 +413,7 @@ IN_EMACS = [
     "eglot: connected",
     "diagnostic: eglot-error at 24: cotl [syntax]: `&&` is `and`",
     "hover: action out.print text [end=]",
-    "completion: error print",
+    "completion: error print write",
     "actions: fix: and",
     'fixed:   if a and true { out.print "x" }',
     "actions after the fix: 0",

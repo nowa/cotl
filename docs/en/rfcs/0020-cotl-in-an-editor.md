@@ -243,7 +243,7 @@ A document is read at the place that its first line says, as RFC 0017 has it for
 | A mark of an operation, as `+`, `==`, `??` and `=>` | `operator` | |
 | A word of the language, where it is read as one | `keyword` | |
 | A function of the language | `function` | `defaultLibrary` |
-| A function of the file, or of a file that it uses; an answer of an event | `function` | `declaration` where the file gives it |
+| A function or a declared record of the file, or of a file that it uses; an answer of an event | `function` | `declaration` where the file gives it |
 | An action of the host | `method` | `defaultLibrary` |
 | An action of the file, or of a file that it uses | `method` | `declaration` where the file gives it |
 | A fact of the host; `event` and `failed` | `variable` | `readonly`, `defaultLibrary` |
@@ -253,7 +253,7 @@ A document is read at the place that its first line says, as RFC 0017 has it for
 | A field after a name; a key of a record | `property` | |
 | An event in the head of a rule; the name after `lines` | `event` | |
 | A file's name for a file that it uses; the name of a place | `namespace` | `declaration` after `as` |
-| The type of a parameter | `type` | |
+| The type of a parameter, or of a field of a declared record | `type` | |
 
 A name that the reader does not find has no token, and a bracket, a comma and a `=` have none. In a document with an error, the marks are those of the parts that could be read.
 
@@ -263,7 +263,7 @@ A name that the reader does not find has no token, and a bracket, a comma and a 
 
 - For a function of the language, what `cotl describe function NAME` prints.
 - For a fact, an action or an event of the host, what `cotl describe place` prints for it. A name of a family of facts ([RFC 0017](0017-a-language-for-rules-and-steps.md#packs)), as `var.file`, is answered with what it prints for the family.
-- For a function, an action, a `let` or a kept value of the file, its head as the file writes it, and the comment lines above it.
+- For a function, an action, a `let` or a kept value of the file, its head as the file writes it, and the comment lines above it. For a declared record, also where its name stands as a type, all that the file writes of it, and those lines.
 - For anything else, `null`.
 
 The answer has `contents`, which is Markdown, and the `range` of the name. The first line, which is the head, is a block of code, fenced as `cotl` where the file writes it and as `text` otherwise, and the other lines stand after it.
@@ -273,7 +273,7 @@ The answer has `contents`, which is Markdown, and the `range` of the name. The f
 `textDocument/completion` at a position is answered with names, by what stands before the position:
 
 - After a name and a dot, as `proc.`, the next words of the names of the host that begin so, each once: `run`, `read`, `start`. A family of facts has a name for every word, so no word is offered for its `*`: the words before it are offered as any others, each as a word that a dot follows, and after `var.` the family `var.*` gives nothing.
-- Otherwise, the first words of the names of the host; the functions of the language; the functions, the actions, the `let`s and the kept values of the document; the names that it gives the files that it uses; and the names that are given above the position in the function, the action or the rule that holds it.
+- Otherwise, the first words of the names of the host; the functions of the language; the functions, the declared records, the actions, the `let`s and the kept values of the document; the names that it gives the files that it uses; and the names that are given above the position in the function, the action or the rule that holds it.
 
 An item has `label`, `kind` and, where the name is whole, `detail` with its head. The `kind` is that of the protocol: a method for an action, a function, a variable for a fact and for a name of the steps, an event, a constant for a `let`, and a module for a word that a dot follows and for the name of a file that is used. The editor filters the items by what is written.
 
@@ -283,12 +283,12 @@ An item has `label`, `kind` and, where the name is whole, `detail` with its head
 
 | At the position stands | The location |
 |---|---|
-| A function, an action, a `let` or a kept value of the document | Its name in the item that gives it |
+| A function, a declared record, also as a type, an action, a `let` or a kept value of the document | Its name in the item that gives it |
 | A parameter, or the name of an argument of a function or an action of the document | The parameter in the head |
 | A key of the record that an example is given, with quotes or without, that names a parameter or a kept value | The parameter in the head, or the name of the kept value |
 | A name of the steps or of a value | Where it is given: after `let`, in a loop or a search, after `as`, or before `=>` |
 | The document's name for a file that it uses | The name after `as` |
-| A function, an action or a `let` of a file that is used, as `parse` in `ver.parse` | Its name in that file |
+| A function, a declared record, also as a type, an action or a `let` of a file that is used, as `parse` in `ver.parse` | Its name in that file |
 | The name of an argument of a function or an action of a file that is used | The parameter in the head, in that file |
 | The path of a `use` | The start of the file that it names |
 | A name where it is given | That place |
@@ -306,7 +306,7 @@ An item has `label`, `kind` and, where the name is whole, `detail` with its head
 `textDocument/references` at a position is answered with the locations that name what the name at the position names: a list, which is empty where no name that a file gives stands there. The place that gives the name is among them unless `context.includeDeclaration` is `false`.
 
 - **In the text that gives the name,** every place that names it, the keys of what an example is given among them.
-- **In other texts,** where a file that uses that text may name it: a function, an action or a `let` whose name does not begin with `_`, and a parameter of the head of such a function or action. Those texts are the other documents that are open, and the files in the folders that the editor has open whose names end in `.cotl`. A text is looked through where a `use` of it names the file that gives the name.
+- **In other texts,** where a file that uses that text may name it: a function, a declared record, an action or a `let` whose name does not begin with `_`, and a parameter of the head of such a function or action. Those texts are the other documents that are open, and the files in the folders that the editor has open whose names end in `.cotl`. A text is looked through where a `use` of it names the file that gives the name.
 - **How the folders are looked through.** The folders are gone through from the top, each folder before the folders in it. An entry whose name begins with a dot is passed over. A link to a folder is not gone into. A link to a file is read as the file that it leads to, and a file that is reached twice is read once. A file is named by its path under the folder as the editor named it, by whatever links that path goes. An entry whose name is not UTF-8 counts, and names nothing that is read. A folder is not gone into where it says that it is a cache, by a file `CACHEDIR.TAG` of at most 4,096 bytes that begins as the Cache Directory Tagging Specification has it, which is what cargo writes into `target`; nor where its name is `node_modules`. A folder that the editor has open is looked through all the same. A file of the folders is read at the place that its own line says, as it is when it is open, and not at the place of the text that gives the name. One of more bytes than a file may have at its own place has an error there, and no name is found in it, open or not. The place of what a line names, a place by its name or by the files that the line names, is built once for a request, by whatever path each file names it. No more than 100,000 entries are looked at for one request, no more than 16 MiB of files of cotl are read, and no more than 32 places are built; a file of more bytes than a request reads in all is passed over. Where the folders hold more, the answer has what was found, and before it the server says `window/showMessage` with the type 2, a warning, that a file past them is not seen.
 - A file outside those folders that uses the file is not seen; a link in a folder to such a file is a file of the folder. Where the editor has no folder open, the documents that are open are all.
 - The locations stand text by text: the text that gives the name first, then the open documents, then the files of the folders in the order in which they were found; and in a text in its order.
@@ -363,7 +363,7 @@ The request is refused with the error `-32803`:
   | `@operator`, `@punctuation.bracket`, `@punctuation.delimiter`, `@punctuation.special` | A mark of an operation; a bracket; a comma, a dot, a colon and a semicolon; the brackets of a value in a text |
   | `@function`, `@function.call` | The name of a function or an action where it is given; the name that begins a step, and the name of a function that is used |
   | `@variable`, `@variable.parameter`, `@property` | A name; a parameter and the name of an argument; a field after a name and a key of a record |
-  | `@type.builtin` | The type of a parameter |
+  | `@type.builtin`, `@type`, `@type.definition` | The type of a parameter or of a field, where it is a word of the language; where it is a declared record; the name of such a record where it is declared |
   | `@module`, `@label` | A file's name for a file that it uses and the name of a place; an event in the head of a rule and the name after `lines` |
 
 - A word is captured as a keyword, as `@boolean` or as `@constant.builtin` exactly where the reader marks a word of the language, in a text that is of the grammar. So are `@type.builtin` and the types, `@comment` and the comments, and `@string.regexp` and the patterns.
@@ -387,7 +387,7 @@ The request is refused with the error `-32803`:
   | `keyword.operator.cotl` | A mark of an operation |
   | `storage.type.function.cotl`, `entity.name.function.cotl` | `fn` and `action` before a name, and that name; also the name of a function that is used |
   | `entity.name.namespace.cotl` | The name of a place |
-  | `support.type.cotl` | The type of a parameter |
+  | `support.type.cotl`, `entity.name.type.cotl` | The type of a parameter or of a field, where it is a word of the language; the name of a declared record, there and after its `record`, which is `storage.type.cotl` |
 
 - The words that are never names are words of the language for it everywhere but after a dot and before the colon of a key. A word that is read by its place is one where its line shows it: a word that begins an item, at the head of a line, with what the item holds after it; a word that begins a step, at the head of a line and after `{` and `;`, with no dot after it; `until` after `wait`; `each`, `any`, `all`, `count` and `first` before a name and `in`; `take`, `concurrent` and `parallel` before a value; `wait` after `retry` on its line; `pack` and `lines` on the line of a place; and a type among the parameters of a function or an action. Such a word that is given a value with `=`, or stands before a colon, is a name.
 - It reads a line at a time, and differs from the reader where what tells a word stands on another line. A line that begins with `take`, `concurrent` or `parallel` and a value is the rest of an `each` for it, also where no `each` stands above and the line is a call. A word that is read by its place is a name for it where what shows it stands on the next line, and so are the types of parameters that begin there. The word after a dot that ends the line above is for it what it is elsewhere, and inside brackets it is a name. A line of steps that begins with `example` and a value is an example for it, and `given` is a word of the language on the line of an example alone.
@@ -444,7 +444,7 @@ The request is refused with the error `-32803`:
 - **The code** of the extension, `src/lib.rs`, says one thing, how the server is started. The program is the `cotl` on the path of the project's shell. Its words are those of `lsp.cotl.binary.arguments` in the settings, and else the one word `lsp`. It runs with the environment of the project's shell, and with what `lsp.cotl.binary.env` adds. Where no `cotl` is on that path, the extension says so, and names the setting. Where the settings name a program under `lsp.cotl.binary.path`, Zed does not ask the extension: it starts that program itself, with the arguments of the settings and with none where they give none, so the settings then say `lsp` as well.
 - The code depends on the crate `zed_extension_api`, which Zed requires of an extension with code, and Zed compiles it to WebAssembly when it takes the extension. It is a workspace of its own: no part of the tool is built with it.
 - **The grammar.** Zed takes a grammar from a Git repository at a commit, and compiles it itself. `extension.toml` names none. `dev.cotl` writes the extension into a folder with the checkout that it is run from as the repository, at its commit, and Zed's "install dev extension" takes that folder.
-- **The outline** has the functions, the actions, the rules by their events, and the kept values. **The indentation** is a step further in between two brackets.
+- **The outline** has the functions, the declared records, the actions, the rules by their events, and the kept values. **The indentation** is a step further in between two brackets.
 - Zed asks for no semantic tokens unless its setting `semantic_tokens` says so. Without it the grammar colours the text, and the server gives the rest.
 
 #### The syntax for Vim
@@ -464,7 +464,7 @@ The request is refused with the error `-32803`:
   | `Operator` | A word of a comparison, and a mark of an operation |
   | `Function` | The name after `fn` and `action`, and the name of a function that is used |
   | `Identifier` | The name of a place |
-  | `Type` | The type of a parameter |
+  | `Type` | The type of a parameter or of a field, and the name of a declared record |
 
 - In every text that the check has but the one of the line above, the words that it marks so, its types, its comments and its patterns are the ones that the reader marks.
 - Vim has no client of the protocol. A plugin that is one is given the command `cotl lsp` for the file type `cotl`.
@@ -473,7 +473,7 @@ The request is refused with the error `-32803`:
 
 - `emacs/cotl-ts-mode.el` is one file. It gives the major mode `cotl-ts-mode`, for Emacs 29.1 or later with the parser of the grammar for tree-sitter compiled where Emacs looks for parsers, and takes the files that end in `.cotl` and the scripts of `cotl`.
 - The colours are the patterns of the query, in the faces and the features of the table above. The list is made by `queries.cotl`, between two lines of the file that say so. A text with values has a function of the mode in the place of its face, which gives the face of a text to what stands around the values: in Emacs a face that is given to a node lies on everything inside it, and a value in a text is no text.
-- A line stands a step further in than the bracket that holds it, by `cotl-ts-mode-indent-offset`, which is 2. The functions, the actions and the rules of a file are its items for Imenu and for the moves from one to the next.
+- A line stands a step further in than the bracket that holds it, by `cotl-ts-mode-indent-offset`, which is 2. The functions, the declared records, the actions and the rules of a file are its items for Imenu and for the moves from one to the next.
 - The mode tells Eglot how the server is started, `cotl lsp`, and `M-x eglot` starts it.
 
 ### Detection and fallback
@@ -645,3 +645,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), and [cotl](https
 - 2026-12-21: the client for VS Code makes one change of its server at a time and starts none after its end: two restarts that were asked for at once had started servers of which the client knew one. It takes a setting that is no text as none, and says a name that no program can have as a program that could not be started, where each had thrown an error at the editor. It ends a server that sends what is no message, shows the last line of a server's standard error where it has no line feed, ends with SIGKILL a server that SIGTERM did not end, and holds an error of the process after its start for no end of the server. `package.json` says what a workspace on no disk gets, and that a level is two spaces. The maintainer has not confirmed this revision.
 - 2026-12-24: the client for VS Code ends a server that sends what is no message as it ends one at its own end, with SIGKILL where SIGTERM did not, and tells the server of no document that was closed before the server had started, which the server had held as open for as long as it ran. The maintainer confirmed this revision on 2026-12-24.
 - 2026-12-24: the text says in full where the grammar of TextMate and the syntax of Vim differ from the reader, that the files for Vim set the level of two spaces, and that a document which has not been saved yet is told to the server in a workspace on no disk as well. The maintainer confirmed this revision on 2026-12-24.
+- 2026-12-31: an editor knows the records that a file declares, by a revision of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-records-that-a-file-declares) of 2026-12-30. A name of one is marked as a function is, or as a type, leads to its declaration, is offered and is written anew; hover shows the declaration whole. The grammars, the outline and the list of items have such a record. The maintainer has not confirmed this revision.

@@ -59,6 +59,13 @@ pub(crate) fn lower<'a>(
         pattern_at: HashMap::default(),
         failed: Vec::new(),
     };
+    for item in &file.items {
+        if let ItemKind::Record(declared) = &item.kind
+            && let Some(record) = records.get(&declared.name.text)
+        {
+            lower.record(record.clone());
+        }
+    }
     // The `let`s, the functions and the actions have their numbers before any of them
     // is read: one may be used above the line that writes it.
     for item in &file.items {
@@ -1511,6 +1518,16 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// The number of a declared record in the form.
+    fn record(&mut self, record: Rc<Declaration>) -> u32 {
+        let next = self.form.records.len() as u32;
+        let number = *self.record_at.entry(Rc::as_ptr(&record)).or_insert(next);
+        if number == next {
+            self.form.records.push(record);
+        }
+        number
+    }
+
     /// `NAME(x)` of a declared record.
     fn read_by(
         &mut self,
@@ -1524,11 +1541,7 @@ impl<'a> Lower<'a> {
             return self.form.node(unread, span);
         };
         let value = self.argument(arguments.first(), span);
-        let next = self.form.records.len() as u32;
-        let number = *self.record_at.entry(Rc::as_ptr(&record)).or_insert(next);
-        if number == next {
-            self.form.records.push(record);
-        }
+        let number = self.record(record);
         let node = Node::Read {
             record: number,
             value,

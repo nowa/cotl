@@ -20,7 +20,7 @@ action main(names: list, times: int = 1, loud: bool = false) {
 
 ## 入口动作与命令行参数映射
 
-- **单入口脚本（定义 `action main`）：** 命令行上的位置词与 `--name value` / `--flag` / `--no-flag` 选项按声明类型（`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`、`record` 或 `"a" | "b"` 枚举）直接绑定至 `main` 参数，传入 `--help` 自动输出基于签名与注释生成的用法说明。
+- **单入口脚本（定义 `action main`）：** 命令行上的位置词与 `--name value` / `--flag` / `--no-flag` 选项按声明类型（`text`、`int`、`num`、`duration`、`time`、`bool`、`list`、`words`、`record`、`[int]` 这样指定元素类型的列表、[文件声明的记录](../reference/records.md)或 `"a" | "b"` 枚举）直接绑定至 `main` 参数，传入 `--help` 自动输出基于签名与注释生成的用法说明。
 - **原样转交给其他程序的参数：** 最后一个参数声明为 `words` 时，会原样接收余下的所有词，以短横线开头的也不例外：`action test(args: words = []) { proc.run ["cargo", "test"] + args }`。
 - **多子命令任务集（省略 `main`）：** 文件内所有不以 `_` 开头的动作自动成为子命令。`cotl run tasks.cotl` 列出全部子命令及首行说明，`cotl run tasks.cotl check` 执行指定任务。
 - **自动兜底清理：** 无论脚本正常退出、失败中止还是收到 `INT` / `TERM` / `HUP` 信号，宿主均会依次执行未出栈的 `defer` 块（15 秒宽限期）、终止所有未设 `stay=true` 的 `proc.start` 子进程组，并删除所有未设 `keep=true` 的 `file.temp` 临时文件与目录。

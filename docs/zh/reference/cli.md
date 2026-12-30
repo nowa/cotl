@@ -109,7 +109,7 @@ cotl describe [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
 - **挂载点中的条目。** 打印挂载点中的一个条目，省略 `NAME` 时打印该类的全部条目。不带选项时查看的是 `run`。
 - **文件。** 打印一个文件可供其他文件引用的内容，说明如下。
 
-**`cotl describe FILE`** 按源码顺序列出一个文件中可以被其他文件通过 `use` 引用的名称：动作、函数和 `let`，以 `_` 开头的除外。规则和 `keep` 持久值不能被引用，从其他文件引用来的名称也不属于这个文件，因此都不列出。每个名称会打印所在行、源码中的声明（含各参数的类型）、可以从源码判断出的返回值类型，以及紧邻其上方的注释。文件按自身的挂载点读取，与 `cotl check` 相同，但不计算其中的 `example`：不求值，不执行动作，也不读取任何事实。首个词为 `function`、`place`、`pack`、`fact`、`action`、`event` 时，描述的是对应的内容；首个词为其他内容时一律视为文件。文件名恰好是这六个词之一时，写作 `./place`。
+**`cotl describe FILE`** 按源码顺序列出一个文件中可以被其他文件通过 `use` 引用的名称：动作、函数、`record` 声明和 `let`，以 `_` 开头的除外。规则和 `keep` 持久值不能被引用，从其他文件引用来的名称也不属于这个文件，因此都不列出。每个名称会打印所在行、源码中的声明（含各参数的类型）、可以从源码判断出的返回值类型，以及紧邻其上方的注释。文件按自身的挂载点读取，与 `cotl check` 相同，但不计算其中的 `example`：不求值，不执行动作，也不读取任何事实。首个词为 `function`、`place`、`pack`、`fact`、`action`、`event` 时，描述的是对应的内容；首个词为其他内容时一律视为文件。文件名恰好是这六个词之一时，写作 `./place`。
 
 例如，文件 `lib/version.cotl` 的内容为：
 
@@ -358,7 +358,8 @@ $ cotl effects --since approved.json deploy.cotl
 |---|---|---|
 | `cotl` | `describe`（首行） | `version`（工具版本号）、`language`（语言版本号） |
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
-| `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行） |
+| `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema |
+| `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；`schema`，对应的 JSON Schema |
 | `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
 | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
 | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
@@ -373,7 +374,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`、`by`、`about`（没有内容时省略），以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs`、`not_read`、`not_held` 与 `no_effect`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs`、`not_read`、`not_held` 与 `no_effect`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`records`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ### 错误涉及的内容

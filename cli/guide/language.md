@@ -489,7 +489,8 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   with `_` is not taken. The other file is read with its examples: an error in it, and an
   example of it that does not hold, is an error of the file that uses it.
   `cotl describe FILE` lists what a file gives, each name with its parameters and the
-  comment above it, and runs nothing.
+  comment above it, and runs nothing. With `--json` an action and a declared record have
+  their JSON Schema as `schema`.
 - `only ["file.read", "out.*"]` after a `use` holds what this file takes from the other: it
   reaches the facts and the actions of the list and no other, also through the files that the
   other uses. An element is a name, or a beginning with `*` after it, and `only []` allows

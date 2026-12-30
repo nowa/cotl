@@ -88,17 +88,20 @@ a backslash does go with the character after it."
     (constant . "(use name: (word) @font-lock-constant-face)
 (place place: (word) @font-lock-constant-face)")
     (definition . "(function name: (word) @font-lock-function-name-face)
-(action name: (word) @font-lock-function-name-face)")
+(action name: (word) @font-lock-function-name-face)
+(declaration name: (word) @font-lock-type-face)")
     (function . "(call action: (name) @font-lock-function-call-face)
 (function_call function: (name) @font-lock-function-call-face)")
     (variable . "(parameter name: (word) @font-lock-variable-name-face)
 (function_given name: (word) @font-lock-variable-name-face)
 (argument name: (word) @font-lock-variable-name-face)")
     (property . "(field key: (word) @font-lock-property-use-face)
-(field_access field: (word) @font-lock-property-use-face)")
+(field_access field: (word) @font-lock-property-use-face)
+(member name: (word) @font-lock-property-use-face)")
     (constant . "(trigger event: (name) @font-lock-constant-face)
 (lines events: (name) @font-lock-constant-face)")
-    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bytes\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)")
+    (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bytes\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)
+(type (name (word) @font-lock-type-face .))")
     (string . "(text) @font-lock-string-face
 (text_with_values) @cotl-ts-mode--text-with-values
 (bytes) @font-lock-string-face")
@@ -112,6 +115,7 @@ a backslash does go with the character after it."
 (none) @font-lock-constant-face")
     (keyword . "[\"place\" \"pack\" \"lines\" \"let\" \"keep\" \"set\" \"on\" \"held\" \"every\" \"mode\" \"single\" \"restart\" \"queue\" \"parallel\" \"when\" \"example\" \"given\" \"gives\" \"fails\" \"keeps\" \"wait\" \"until\" \"up\" \"to\" \"defer\" \"pass\" \"retry\" \"as\" \"concurrent\"] @font-lock-keyword-face
 [\"fn\" \"action\"] @font-lock-keyword-face
+(declaration \"record\" @font-lock-keyword-face)
 \"use\" @font-lock-keyword-face
 (use \"as\" @font-lock-keyword-face)
 (only \"only\" @font-lock-keyword-face)
@@ -205,9 +209,10 @@ action that it begins."
   (treesit-node-check node 'named))
 
 (defun cotl-ts-mode--name (node)
-  "The name that NODE gives: of a function, of an action, or the events of a rule."
+  "The name that NODE gives: of a function, an action or a declared record.
+Of a rule it is its events."
   (pcase (treesit-node-type node)
-    ((or "function" "action")
+    ((or "function" "action" "declaration")
      (treesit-node-text (treesit-node-child-by-field-name node "name") t))
     ("rule"
      (mapconcat (lambda (trigger)
@@ -235,12 +240,13 @@ action that it begins."
     (setq-local treesit-font-lock-feature-list cotl-ts-mode--levels)
     (setq-local treesit-simple-indent-rules cotl-ts-mode--indent-rules)
     (setq-local treesit-defun-type-regexp
-                (cons (rx bos (or "function" "action" "rule") eos)
+                (cons (rx bos (or "function" "action" "declaration" "rule") eos)
                       #'cotl-ts-mode--item-p))
     (setq-local treesit-defun-name-function #'cotl-ts-mode--name)
     (setq-local treesit-simple-imenu-settings
                 '(("Function" "\\`function\\'" cotl-ts-mode--item-p nil)
                   ("Action" "\\`action\\'" cotl-ts-mode--item-p nil)
+                  ("Record" "\\`declaration\\'" cotl-ts-mode--item-p nil)
                   ("Rule" "\\`rule\\'" cotl-ts-mode--item-p nil)))
     (treesit-major-mode-setup)))
 

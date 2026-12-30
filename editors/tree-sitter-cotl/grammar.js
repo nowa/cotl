@@ -73,6 +73,7 @@ module.exports = grammar({
       $.use,
       $.let,
       $.function,
+      $.declaration,
       $.keep,
       $.action,
       $.rule,
@@ -118,6 +119,22 @@ module.exports = grammar({
       field('steps', $.block),
     ),
 
+    // A record that the file declares, with its fields.
+    declaration: $ => seq(
+      'record',
+      field('name', $.word),
+      '{',
+      held($.member),
+      '}',
+    ),
+
+    member: $ => seq(
+      field('name', choice($.word, $.text)),
+      ':',
+      field('type', $.type),
+      optional(seq('=', field('value', $._value))),
+    ),
+
     parameters: $ => seq('(', held($.parameter), ')'),
 
     parameter: $ => seq(
@@ -139,6 +156,9 @@ module.exports = grammar({
       'any',
       'record',
       seq($.text, repeat(seq('|', $.text))),
+      seq('[', $.type, ']'),
+      // A record that is declared here or, behind the name of a file, in that one.
+      $.name,
     ),
 
     rule: $ => seq(

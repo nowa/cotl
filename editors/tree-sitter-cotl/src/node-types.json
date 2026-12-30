@@ -8,6 +8,10 @@
         "named": true
       },
       {
+        "type": "declaration",
+        "named": true
+      },
+      {
         "type": "example",
         "named": true
       },
@@ -767,6 +771,32 @@
     "type": "continue",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "member",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "default",
@@ -1669,6 +1699,46 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "member",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -3311,7 +3381,15 @@
       "required": false,
       "types": [
         {
+          "type": "name",
+          "named": true
+        },
+        {
           "type": "text",
+          "named": true
+        },
+        {
+          "type": "type",
           "named": true
         }
       ]

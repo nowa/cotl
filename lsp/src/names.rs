@@ -120,6 +120,11 @@ fn taken<'a>(file: &'a Looked, what: What, name: &str) -> Option<&'a Item> {
     if name.starts_with('_') {
         return None;
     }
+    // A declared record gives its name as a function does, and is named as a type too.
+    let what = match what {
+        What::Type => What::Function,
+        what => what,
+    };
     file.item(what, name)
 }
 

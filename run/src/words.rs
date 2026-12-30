@@ -29,7 +29,7 @@ pub enum Words {
 enum Got {
     Nothing,
     One(Value),
-    /// The elements of a parameter of type `list`, and whether its option gave them.
+    /// The elements of a parameter that takes several, and whether its option gave them.
     Several(Vec<Value>, bool),
 }
 
@@ -77,22 +77,22 @@ fn duration(word: &str) -> Option<Value> {
     is_plain.then(|| cotl_core::read_literal(word))?
 }
 
-/// The value that a word is for a parameter, or why it is none (rule 6).
-fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
+/// Whether a parameter gets one element for each word: a `list` or a `[TYPE]`.
+const fn takes_several(kind: &ParamType) -> bool {
+    matches!(kind, ParamType::List | ParamType::ListOf(_))
+}
+
+/// The value that a word is for a parameter of a type, or for one of its elements, or why it
+/// is none (rule 6).
+fn read(name: &str, kind: &ParamType, word: &str) -> Result<Value, String> {
     let by = |function: &str| {
         let function =
             cotl_core::tools::function_named(function).expect("a function of the language");
         let mut work = Work::new(None, Limits::default());
         function.call(&[Value::text(word)], None, &Ahead(0), &mut work)
     };
-    let no = |what: &str| {
-        Err(format!(
-            "{} is no {what}, for `{}`",
-            shown(word),
-            param.name
-        ))
-    };
-    match &param.kind {
+    let no = |what: &str| Err(format!("{} is no {what}, for `{name}`", shown(word)));
+    match kind {
         // No action that a command line names has an `any`.
         ParamType::Any | ParamType::Text | ParamType::List | ParamType::Words => {
             Ok(Value::text(word))
@@ -114,16 +114,17 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
             Ok(value @ Value::Time(_)) => Ok(value),
             _ => no("time of RFC 3339, as `2026-11-30T09:05:00Z`"),
         },
-        ParamType::Record => match by("json.parse") {
+        ParamType::ListOf(of) => read(name, of, word),
+        // The record is held to its declaration once each argument has its words.
+        ParamType::Record | ParamType::Named(_) => match by("json.parse") {
             Ok(value @ Value::Record(_)) => Ok(value),
             _ => no("record written as JSON"),
         },
         ParamType::OneOf(texts) if texts.iter().any(|text| text == word) => Ok(Value::text(word)),
         ParamType::OneOf(_) => Err(format!(
-            "{} is none of {}, for `{}`",
+            "{} is none of {}, for `{name}`",
             shown(word),
-            param.kind.written(),
-            param.name
+            kind.written()
         )),
         // An option of a `bool` takes no value, and no word goes to one.
         ParamType::Bool => no("value that a bool takes"),
@@ -134,27 +135,53 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
     }
 }
 
+/// Why no word can say what a type takes, with what to write in its place (rule 10).
+fn unsayable(name: &str, kind: &ParamType) -> Option<(String, String)> {
+    let several = "a word may be meant as digits, as base64 or as a path";
+    let written = kind.written();
+    let element = match kind {
+        ParamType::Bytes => {
+            return Some((
+                format!("`{name}` is of type `bytes`, and {several}"),
+                format!(
+                    "`{name}: text` takes the path of a file, and `file.bytes({name})` its bytes; `hex.decode` and `base64.decode` read a text"
+                ),
+            ));
+        }
+        ParamType::ListOf(of) => of,
+        _ => return None,
+    };
+    let why = match &**element {
+        ParamType::Bytes => {
+            return Some((
+                format!("`{name}` is of type `{written}`, and {several}"),
+                format!(
+                    "`{name}: [text]` takes the paths of files, and `file.bytes` the bytes of each"
+                ),
+            ));
+        }
+        ParamType::Bool => "no word is a `bool`",
+        ParamType::List | ParamType::Words | ParamType::ListOf(_) => "no word is a list",
+        _ => return None,
+    };
+    Some((
+        format!("`{name}` is of type `{written}`, and {why}"),
+        "a declared record takes them in a field, as JSON in one word, and a file holds more"
+            .to_owned(),
+    ))
+}
+
 /// The parameter that keeps a command line from starting an action by its head, with
-/// why and with what to write (rules 9 and 10). No word is bytes. A parameter of type
+/// why and with what to write (rules 9 and 10). Of some types no word says a value. A parameter of type
 /// `words` takes every word from the one at which the parameters before it have their
 /// values. So nothing may stand behind it, and of those before it each takes one word and
 /// needs it: of any other, nothing would say whether a word is still for it.
 fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
     let params = &head.params;
-    if let Some(at) = params
-        .iter()
-        .position(|param| param.kind == ParamType::Bytes)
-    {
-        let name = &params[at].name;
-        return Some((
-            at,
-            format!(
-                "`{name}` is of type `bytes`, and a word may be meant as digits, as base64 or as a path"
-            ),
-            format!(
-                "`{name}: text` takes the path of a file, and `file.bytes({name})` its bytes; `hex.decode` and `base64.decode` read a text"
-            ),
-        ));
+    let mut all = params.iter().enumerate();
+    let found = all.find_map(|(at, param)| Some((at, unsayable(&param.name, &param.kind)?)));
+    if let Some((at, (why, hint))) = found {
+        return Some((at, why, hint));
     }
     let of = params
         .iter()
@@ -171,13 +198,13 @@ fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
         ));
     }
     let stands = params[..of].iter().position(|param| {
-        param.default.is_some() || matches!(param.kind, ParamType::Bool | ParamType::List)
+        param.default.is_some() || param.kind == ParamType::Bool || takes_several(&param.kind)
     })?;
     let param = &params[stands];
-    let what = match param.kind {
-        ParamType::Bool => "is a `bool`",
-        ParamType::List => "is a `list`",
-        _ => "may be left out",
+    let what = match &param.kind {
+        ParamType::Bool => "is a `bool`".to_owned(),
+        kind if takes_several(kind) => format!("is a `{}`", kind.written()),
+        _ => "may be left out".to_owned(),
     };
     Some((
         stands,
@@ -192,7 +219,7 @@ fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
 
 /// The entries of a file that no command line could start (rules 9 and 10): of `main`
 /// alone where the file has it, and else of each action whose name does not begin with `_`.
-/// `main` with a parameter of bytes is an error. Another action may be one that only files
+/// `main` with a parameter that no word can say is an error. Another action may be one that only files
 /// that use this one call.
 pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
     let has_main = heads.iter().any(|head| head.name == "main");
@@ -209,7 +236,8 @@ pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
             let (param, why, hint) = unfit(head)?;
             let message = format!("no command line can start `{}`: {why}", head.name);
             let unfit = UnfitHead::new(action, param, message, hint);
-            let is_error = has_main && head.params[param].kind == ParamType::Bytes;
+            let HeadParam { name, kind, .. } = &head.params[param];
+            let is_error = has_main && unsayable(name, kind).is_some();
             Some(if is_error { unfit.as_error() } else { unfit })
         })
         .collect()
@@ -235,10 +263,10 @@ fn placed(
     let Some(param) = params.get(*next) else {
         return Err(format!("no parameter is left for {}", shown(word)));
     };
-    let value = read(param, word)?;
+    let value = read(&param.name, &param.kind, word)?;
     match (&mut got[*next], &param.kind) {
         (Got::Several(elements, _), _) => elements.push(value),
-        (_, ParamType::List) => got[*next] = Got::Several(vec![value], false),
+        (_, kind) if takes_several(kind) => got[*next] = Got::Several(vec![value], false),
         _ => got[*next] = Got::One(value),
     }
     Ok(())
@@ -318,8 +346,9 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
                 ),
                 // Most scripts that take such a word hand it on to a program.
                 None => match params.last() {
-                    Some(last) if last.kind == ParamType::List => format!(
-                        ": a `list` takes no word that begins with `-`, and `{}: words` in the head takes every word that is left",
+                    Some(last) if takes_several(&last.kind) => format!(
+                        ": a `{}` takes no word that begins with `-`, and `{}: words` in the head takes every word that is left",
+                        last.kind.written(),
                         last.name
                     ),
                     _ => String::new(),
@@ -343,13 +372,15 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
         let Some(value) = joined.or_else(|| words.next()) else {
             return wrong(format!("{} needs a value", shown(written)));
         };
-        let value = match read(param, value) {
+        let value = match read(&param.name, &param.kind, value) {
             Ok(value) => value,
             Err(why) => return wrong(why),
         };
-        // Rule 4: a `list` gets one element each time, and any other is given once.
+        // Rule 4: a list gets one element each time, and any other is given once.
         match (&mut got[found], &param.kind) {
-            (Got::Nothing, ParamType::List) => got[found] = Got::Several(vec![value], true),
+            (Got::Nothing, kind) if takes_several(kind) => {
+                got[found] = Got::Several(vec![value], true);
+            }
             (Got::Several(elements, _), _) => elements.push(value),
             (Got::Nothing, _) => got[found] = Got::One(value),
             (Got::One(_), _) => return wrong(format!("`{}` is given twice", param.name)),
@@ -357,7 +388,7 @@ pub fn arguments(head: &ActionHead, words: &[String]) -> Words {
     }
 
     // Rule 5: each word that is no option goes to the first parameter that has no value
-    // yet, passing over those of type `bool`, and a `list` takes every word that is left.
+    // yet, passing over those of type `bool`, and a list takes every word that is left.
     for word in plain {
         if let Err(why) = placed(params, &mut got, &mut next, word) {
             return wrong(why);
@@ -400,7 +431,9 @@ fn taken(param: &HeadParam) -> String {
         (ParamType::Bool, Some("false")) => option,
         (ParamType::Bool, Some("true")) => format!("--no-{}", param.name.replace('_', "-")),
         (ParamType::Bool, _) => format!("{option}|--no-{}", param.name.replace('_', "-")),
-        (ParamType::List | ParamType::Words, _) => format!("{} …", param.name.to_uppercase()),
+        (ParamType::List | ParamType::ListOf(_) | ParamType::Words, _) => {
+            format!("{} …", param.name.to_uppercase())
+        }
         _ => param.name.to_uppercase(),
     }
 }

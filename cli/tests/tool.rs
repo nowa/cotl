@@ -1087,11 +1087,11 @@ library.cotl:30: action clean()
     );
     assert_eq!(
         lines[8],
-        r#"{"kind": "action", "file": "library.cotl", "line": 30, "name": "clean", "params": [], "gives": "none", "description": ""}"#
+        r#"{"kind": "action", "file": "library.cotl", "line": 30, "name": "clean", "params": [], "gives": "none", "schema": {"type": "object", "properties": {}, "additionalProperties": false}, "description": ""}"#
     );
     assert_eq!(
         lines[9],
-        r#"{"kind": "summary", "files": 2, "actions": 3, "functions": 4, "lets": 2, "errors": 0}"#
+        r#"{"kind": "summary", "files": 2, "actions": 3, "functions": 4, "records": 0, "lets": 2, "errors": 0}"#
     );
 
     // A file of rules gives no name, and one with an error has its findings.
@@ -1099,7 +1099,7 @@ library.cotl:30: action clean()
     assert_eq!(rules.status.code(), Some(0));
     assert_eq!(
         out(&rules),
-        "rules.cotl: no action, no function and no `let` that another file may use\n"
+        "rules.cotl: no action, no function, no record and no `let` that another file may use\n"
     );
     let wrong = folder.cotl(&["describe", "wrong.cotl", "rules.cotl"]);
     assert_eq!(wrong.status.code(), Some(2));

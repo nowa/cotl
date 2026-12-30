@@ -312,10 +312,9 @@ pub(crate) fn run(of: &Of<'_>, head: Head, rows: Rows, sources: &[SourceFile]) -
     }
 }
 
-/// Why the entry of a script does not take the arguments of a recording, where it does
-/// not.
-fn does_not_take(entry: &ActionHead, arguments: &Record) -> Option<String> {
-    let of_type = |kind: &ParamType, value: &Value| match (kind, value) {
+/// Whether a value is of a type. What is in a declared record its run looks at.
+fn is_of(kind: &ParamType, value: &Value) -> bool {
+    match (kind, value) {
         (ParamType::Text, Value::Text(_))
         | (ParamType::Int, Value::Int(_))
         | (ParamType::Num, Value::Num(_) | Value::Int(_))
@@ -324,16 +323,24 @@ fn does_not_take(entry: &ActionHead, arguments: &Record) -> Option<String> {
         | (ParamType::Bytes, Value::Bytes(_))
         | (ParamType::Bool, Value::Bool(_))
         | (ParamType::List, Value::List(_))
-        | (ParamType::Record, Value::Record(_))
+        | (ParamType::Record | ParamType::Named(_), Value::Record(_))
         | (ParamType::Any, _) => true,
         (ParamType::Words, Value::List(words)) => {
             words.iter().all(|word| matches!(word, Value::Text(_)))
+        }
+        (ParamType::ListOf(of), Value::List(elements)) => {
+            elements.iter().all(|element| is_of(of, element))
         }
         (ParamType::OneOf(texts), Value::Text(text)) => {
             texts.iter().any(|one| one == text.as_str())
         }
         _ => false,
-    };
+    }
+}
+
+/// Why the entry of a script does not take the arguments of a recording, where it does
+/// not.
+fn does_not_take(entry: &ActionHead, arguments: &Record) -> Option<String> {
     for (name, value) in arguments.iter() {
         let name = name.as_str();
         match entry.params.iter().find(|param| param.name == name) {
@@ -343,7 +350,7 @@ fn does_not_take(entry: &ActionHead, arguments: &Record) -> Option<String> {
                     entry.name
                 ));
             }
-            Some(param) if !of_type(&param.kind, value) => {
+            Some(param) if !is_of(&param.kind, value) => {
                 return Some(format!(
                     "the run was given `{name}` as {}, and `{}` takes {} there",
                     value.kind().with_article(),

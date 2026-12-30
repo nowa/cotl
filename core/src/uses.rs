@@ -227,7 +227,7 @@ impl<'h, 'f> Reader<'h, 'f> {
         }
         self.open.pop();
         let near = self.near.as_deref_mut();
-        let (records, told) = names::records::declared(&parsed.file, &used);
+        let (records, told) = names::records::declared(&parsed.file, source, &used);
         found.extend(told);
         let (mut found, held, of_run, reach) = names::find(
             &parsed.file,

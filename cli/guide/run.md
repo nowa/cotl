@@ -73,11 +73,13 @@ The words after the file become the arguments of the entry:
   `-fv` is no two options.
 - A parameter of type `bool` takes no value: `--NAME` is true and `--no-NAME` is false.
 - The words that are no options go, in their order, to the parameters that have no value yet,
-  passing over those of type `bool`. A parameter of type `list` takes every word that is left,
-  and gets one element each time its option is given.
+  passing over those of type `bool`. A parameter of type `list`, or of a type as `[int]`, takes
+  every word that is left, and gets one element each time its option is given.
 - A word is the text of a `text`, is read as a number for `int` and `num`, as `90s` or `-5m` for
   `duration`, as `2026-12-24T09:00:00Z` for `time` and as JSON for `record`, and must be one of
-  the texts of a parameter written as `"a" | "b"`.
+  the texts of a parameter written as `"a" | "b"`. For a record that the file declares it is
+  JSON as well, in which a time is such a text, a duration its seconds and bytes a text in
+  base64. No word is `bytes`, `[bool]` or a list of lists: `main` cannot have such a parameter.
 - After a word `--`, no word is an option, and that `--` itself is no word of the script. The
   word `-` alone and a number with a `-` before it, as `-4`, are no options either. `--help`
   prints the usage and ends with status 0.
@@ -86,7 +88,7 @@ The words after the file become the arguments of the entry:
   are elements as any other. So a script hands its words on to a program:
   `action test(args: words = []) { proc.run ["cargo", "test"] + args }`. Without `= []` it takes
   one word at the least. The parameters before it have no value after `=`, and are no `bool` and
-  no `list`: `cotl check` warns of an action that no command line can start, `unfit_head`.
+  no list: `cotl check` warns of an action that no command line can start, `unfit_head`.
 - A word that fits nothing, and a parameter without `=` that got no value, end the script
   before it starts, with the usage and status 2.
 

@@ -672,7 +672,8 @@ pub(crate) struct Form {
     pub(crate) keeps: Vec<Keep>,
     /// The arguments of the answers that the file writes.
     pub(crate) answered: Vec<Answered>,
-    /// The declared records that values are read by.
+    /// The declared records of the file, in the order of the text, and behind them those of
+    /// others that values are read by.
     pub(crate) records: Vec<Rc<Declaration>>,
     pub(crate) patterns: Vec<Pattern>,
     pub(crate) stars: Vec<Stars>,
