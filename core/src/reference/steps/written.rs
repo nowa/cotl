@@ -545,6 +545,7 @@ fn call_of(
     let calling = Calling {
         at,
         each,
+        handed: 0,
         tries,
         given,
         asked_before: matches!(waits, Waits::Answer(_)),

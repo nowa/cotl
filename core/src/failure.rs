@@ -304,6 +304,9 @@ pub struct Work {
     ends_at: u64,
     /// Whether it made bytes that are a part of others, and are not their own.
     parts: bool,
+    /// The `return` of a step that was done as a whole, which that step does not say. It is
+    /// kept where parts of bytes were made: what the run gives may pass a limit there.
+    returned: Option<(u32, u32)>,
 }
 
 /// The word by which a host ends a run that computes and asks it for nothing, set from
@@ -359,6 +362,7 @@ impl Work {
             stop: None,
             ends_at: u64::MAX,
             parts: false,
+            returned: None,
         }
     }
 
@@ -379,6 +383,17 @@ impl Work {
     pub(crate) fn in_place_of(mut self, before: &Self) -> Self {
         self.parts = before.parts;
         self
+    }
+
+    /// The `return` at this step of a block has ended a step that is done as a whole.
+    #[cold]
+    pub(crate) fn returns_at(&mut self, step: (u32, u32)) {
+        self.returned = Some(step);
+    }
+
+    /// Where the `return` stood that ended the last such step, which is said once.
+    pub(crate) fn take_returned(&mut self) -> Option<(u32, u32)> {
+        self.returned.take()
     }
 
     /// The same work, which looks at a word of the host from here on where there is

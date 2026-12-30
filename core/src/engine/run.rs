@@ -577,7 +577,7 @@ impl Engine<'_> {
                     }
                     Op::EndStep => {
                         count!();
-                        return Ok(doing.end_step(ins));
+                        return Ok(doing.end_step(ins, pc - 1));
                     }
 
                     Op::OfInt => doing.set(ins.a, Value::Int(ints[ins.b as usize])),
@@ -709,7 +709,7 @@ impl Doing<'_> {
 
     /// A step of an action ends: how the steps go on, with the value of a `return`.
     #[inline(never)]
-    fn end_step(&mut self, ins: &Ins) -> Gave {
+    fn end_step(&mut self, ins: &Ins, at: usize) -> Gave {
         let flow = match ins.d {
             0 => Flow::Next,
             1 => Flow::Break,
@@ -718,6 +718,11 @@ impl Doing<'_> {
             _ => Flow::Stop,
         };
         let given = if flow == Flow::Return {
+            if self.work.has_parts()
+                && let Some(mark) = self.program.step_of(at)
+            {
+                self.work.returns_at((mark.block, mark.step));
+            }
             self.v.get(ins.b).clone()
         } else {
             Value::None

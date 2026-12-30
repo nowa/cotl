@@ -22,25 +22,6 @@ use crate::span::Origin;
 use crate::time::Zone;
 use crate::value::{self, Duration, Record, Value};
 
-/// What a run came to leaves it, where the run made parts of bytes. It is looked at where it
-/// lies: most runs made none, and what a run needs is moved no more than it has to be.
-#[cold]
-#[inline(never)]
-fn leaves(needs: &mut Needs, work: &mut Work) {
-    let came = match std::mem::replace(needs, Needs::Stopped) {
-        Needs::Done(value) => Ok(value),
-        Needs::Failed(failure) => Err(failure),
-        other => {
-            *needs = other;
-            return;
-        }
-    };
-    *needs = match value::out_of_a_run(came, work) {
-        Ok(value) => Needs::Done(value),
-        Err(failure) => Needs::Failed(failure),
-    };
-}
-
 /// What a run needs of its host before it goes on, or how it ended. Each thing that is
 /// asked has a number, and the host gives that number back with its answer.
 #[derive(Debug)]
@@ -438,10 +419,7 @@ impl Going {
                 }
             }
         }
-        let mut needs = self.machine.go(&mut reference, &mut self.counts, answer);
-        if self.work.has_parts() {
-            leaves(&mut needs, &mut self.work);
-        }
+        let needs = self.machine.go(&mut reference, &mut self.counts, answer);
         self.ended = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
         needs
     }

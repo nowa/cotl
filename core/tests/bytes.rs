@@ -2,10 +2,12 @@
 //! written, what each operation and function gives of them, what fails, what is told before a
 //! run, and what is counted.
 
+use std::collections::VecDeque;
+
 use cotl_core::tools::{load_of_any_kinds, same};
 use cotl_core::{
     Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Needs,
-    Pack, Place, Record, Reply, UseError, Used, Value, check_file, load,
+    Pack, Place, Record, Reply, Run, UseError, Used, Value, check_file, load,
 };
 
 /// A host that gives back what a fact is asked with, and holds it.
@@ -537,7 +539,7 @@ fn a_part_that_goes_to_a_host_counts_its_length() {
 /// A place that keeps, whose action takes any value.
 fn desk() -> Host {
     let place = r#"{"place": "rules", "level": 2, "packs": ["desk"], "keeps": true,
-        "units": 100000, "calls": 100}"#;
+        "units": 100000, "calls": 100, "parallel": 8}"#;
     let pack = r#"{"pack": "desk", "version": 1, "actions": [
         {"name": "take", "main": "it",
          "params": {"type": "object", "properties": {"it": {}}, "required": ["it"]}},
@@ -575,16 +577,31 @@ impl Facts for Kept {
 /// first time where the host says so. The answers come in the order in which they were asked
 /// for, each where the run waits for nothing but them.
 fn played(source: &str, fails: bool) -> (Vec<&'static str>, String, u64) {
+    let (asked, ended, units) = ended(source, fails);
+    let ended = ended.map_or_else(
+        |failure| failure.code.as_str().to_owned(),
+        |_| "done".into(),
+    );
+    (asked, ended, units)
+}
+
+/// The same, with what the run gave or its failure.
+fn ended(source: &str, fails: bool) -> (Vec<&'static str>, Fallible<Value>, u64) {
     let loaded = load("bytes.cotl", source, &desk(), &mut NoFiles);
     let loaded = loaded.unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
-    let mut run = loaded.start("main", Record::default()).expect("the action");
-    let (mut kept, mut asked, mut answers) = (Kept::default(), Vec::new(), Vec::new());
+    let run = loaded.start("main", Record::default());
+    goes_on(run.expect("the action"), source, fails)
+}
+
+/// What a run asked for until its end, with what it gave or its failure.
+fn goes_on(mut run: Run, source: &str, fails: bool) -> (Vec<&'static str>, Fallible<Value>, u64) {
+    let (mut kept, mut asked, mut answers) = (Kept::default(), Vec::new(), VecDeque::new());
     let (mut answer, mut fails) = (None, fails);
     loop {
         match run.go(answer.take(), &mut kept, &Ahead(0)) {
             Needs::Call { id, .. } => {
                 asked.push("take");
-                answers.push((
+                answers.push_back((
                     id,
                     match std::mem::take(&mut fails) {
                         true => Reply::Failed(Failure::new(FailureCode::Failed, "not now")),
@@ -594,17 +611,15 @@ fn played(source: &str, fails: bool) -> (Vec<&'static str>, String, u64) {
             }
             Needs::Wait { id, .. } => {
                 asked.push("wait");
-                answers.push((id, Reply::Go));
+                answers.push_back((id, Reply::Go));
             }
             Needs::Until { id, .. } => {
                 asked.push("until");
-                answers.push((id, Reply::AtLimit));
+                answers.push_back((id, Reply::AtLimit));
             }
-            Needs::Answers => answer = Some(answers.remove(0)),
-            Needs::Done(_) => return (asked, "done".to_owned(), run.units()),
-            Needs::Failed(failure) => {
-                return (asked, failure.code.as_str().to_owned(), run.units());
-            }
+            Needs::Answers => answer = answers.pop_front(),
+            Needs::Done(value) => return (asked, Ok(value), run.units()),
+            Needs::Failed(failure) => return (asked, Err(failure), run.units()),
             _ => panic!("{source}\nasks for something else"),
         }
     }
@@ -647,6 +662,266 @@ fn parts_that_pass_the_limit_at_a_wait_fail_the_run_there() {
             "{step}"
         );
     }
+}
+
+/// The head of the files below: `parts` are as many parts as a case has, of 10,000 units each,
+/// of 100,000, and the bytes that they are taken from count 20,000 to make.
+fn with_parts(count: u32, rest: &str) -> String {
+    format!(
+        "let whole = utf8.encode(pad(\"\", 640000))\n\
+         fn parts(whole) = [slice(whole, i) for i in range(1, {})]\n\n{rest}\n",
+        count + 1
+    )
+}
+
+/// What the uses of a call hold that go on beside one another is counted where one of them
+/// waits, and so is what a block is left with while what it put off waits: the units begin anew
+/// after the wait, and nothing would tell that they had passed the limit.
+#[test]
+fn what_is_held_beside_a_wait_is_counted_there() {
+    let beside = "action main() {\n  _use whole=whole n=n each n in [0, 1] concurrent 2\n}";
+    // The `else` takes the failure of a use, and does not take a limit.
+    let or_else = "action main() {\n  \
+                   _use whole=whole n=n each n in [0, 1] concurrent 2 else { take it=1 }\n}";
+    let cases = [
+        (
+            "a name of a use that awaits an answer",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { take it=0; wait 1s; return 0 }\n  \
+             let held = parts(whole)\n  take it=0\n  return len(held)\n}",
+            beside,
+            "take take wait",
+            "done",
+        ),
+        (
+            "a name that a use has after another one waited",
+            "action _use(whole: bytes, n: int) {\n  \
+             if n == 0 { take it=0; wait 1s; wait 1s; return 0 }\n  \
+             take it=0\n  let held = parts(whole)\n  take it=0\n  return len(held)\n}",
+            beside,
+            "take take wait take wait",
+            "done",
+        ),
+        (
+            "a name of a use inside a use",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { take it=0; wait 1s; return 0 }\n  \
+             _in whole=whole n=n each n in [0, 1] concurrent 2\n}\n\n\
+             action _in(whole: bytes, n: int) {\n  if n == 0 { return 0 }\n  \
+             let held = parts(whole)\n  take it=0\n  return len(held)\n}",
+            beside,
+            "take take wait",
+            "done",
+        ),
+        (
+            "what a use gave",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { return parts(whole) }\n  \
+             take it=0\n  wait 1s\n  return 0\n}",
+            beside,
+            "take wait",
+            "done",
+        ),
+        (
+            "what a use gave after another one waited",
+            "action _use(whole: bytes, n: int) {\n  \
+             if n == 0 { take it=0; take it=0; return parts(whole) }\n  \
+             wait 1s\n  take it=0\n  wait 1s\n  return 0\n}",
+            beside,
+            "take wait take take wait",
+            "done",
+        ),
+        (
+            "what a use failed with",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { take it=0; wait 1s; return 0 }\n  \
+             fail {code: \"mine\", result: parts(whole)}\n}",
+            or_else,
+            "take wait take",
+            "done",
+        ),
+        (
+            "what a use is given that is tried again",
+            "action _use(held: list) { fail \"no\" }",
+            "action main() {\n  \
+             _use held=parts(whole) retry 1 wait 1s each n in [0] concurrent 2\n}",
+            "wait",
+            "failed",
+        ),
+        (
+            "what the uses one after another gave",
+            "action _use(whole: bytes, n: int) {\n  if n == 1 { return parts(whole) }\n  \
+             wait 1s\n  return 0\n}",
+            "action main() {\n  _use whole=whole n=n each n in [0, 0, 1, 2]\n}",
+            "wait wait wait",
+            "done",
+        ),
+        (
+            "what a use returns while what it put off is done",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { take it=0; wait 1s; return 0 }\n  \
+             defer { take it=0 }\n  return parts(whole)\n}",
+            beside,
+            "take take wait",
+            "done",
+        ),
+        (
+            "what a use fails with while what it put off is done",
+            "action _use(whole: bytes, n: int) {\n  if n == 0 { take it=0; wait 1s; return 0 }\n  \
+             defer { take it=0 }\n  fail {code: \"mine\", result: parts(whole)}\n}",
+            or_else,
+            "take take wait take",
+            "done",
+        ),
+    ];
+    for (what, first, second, asks, ends) in cases {
+        let with = |count| {
+            let source = with_parts(count, &format!("{first}\n\n{second}"));
+            let (asked, ended, _) = played(&source, false);
+            (asked.join(" "), ended)
+        };
+        assert_eq!(with(5), (asks.to_owned(), ends.to_owned()), "{what}");
+        let (asked, ended) = with(11);
+        assert_eq!(ended, "limit", "{what}");
+        // Nothing goes on after the wait at which the limit was passed.
+        assert!(asks.starts_with(&asked), "{what}: {asked}");
+    }
+}
+
+/// A limit that is passed at a wait inside two calls is passed once: the deferred steps have
+/// their tenth.
+#[test]
+fn a_limit_at_a_wait_inside_two_calls_is_passed_once() {
+    let main = "action _in(n: int) { wait 1s }\n\n\
+                action _use(whole: bytes, n: int) {\n  let held = parts(whole)\n  \
+                _in n=n each n in [0] concurrent 2\n  return len(held)\n}\n\n\
+                action main() {\n  defer { take it=0 }\n  \
+                _use whole=whole n=n each n in [0] concurrent 2\n}";
+    for (count, ends) in [(5, "done"), (11, "limit")] {
+        let (asked, ended, _) = played(&with_parts(count, main), false);
+        assert_eq!(
+            (asked.join(" ").as_str(), ended.as_str()),
+            ("wait take", ends)
+        );
+    }
+}
+
+/// Where a run made no part of bytes, a wait changes nothing for the uses beside the one that
+/// waits: a list that one of them holds is changed in place still.
+#[test]
+fn a_wait_leaves_the_lists_of_the_uses_beside_it() {
+    let source = "action _use(n: int) {\n  \
+                  if n == 0 { wait 1ms; take it=0; wait 1ms; return 0 }\n  \
+                  let all = range(25000)\n  take it=0\n  set all += [1]\n  take it=0\n  \
+                  set all += [1]\n  return len(all)\n}\n\n\
+                  action main() {\n  _use n=n each n in [0, 1] concurrent 2\n}\n";
+    let (asked, ended, units) = played(source, false);
+    assert_eq!((asked.len(), ended.as_str()), (5, "done"), "{asked:?}");
+    // A copy of the list would count 25,000 more.
+    assert!(units < 30_000, "{units}");
+}
+
+/// What a function, an action or a use beside others gives stays in the run, which holds it as
+/// part of the bytes that it was taken from: nothing is counted there.
+#[test]
+fn what_stays_in_a_run_is_not_counted_where_it_is_given() {
+    let ways = [
+        (
+            "fn held(whole) {\n  let all = parts(whole)\n  return all\n}",
+            "let all = held(whole)",
+        ),
+        (
+            "action _use(whole: bytes) {\n  return parts(whole)\n}",
+            "_use whole=whole as all",
+        ),
+        (
+            "action _use(whole: bytes) {\n  take it=0\n  return parts(whole)\n}",
+            "_use whole=whole as all",
+        ),
+        (
+            "action _use(whole: bytes) {\n  return parts(whole)\n}",
+            "_use whole=whole each n in [1, 2] concurrent 2 as all",
+        ),
+        (
+            "action _use(whole: bytes) {\n  fail {code: \"mine\", result: parts(whole)}\n}",
+            "let all = [1]\n  _use whole=whole else { take it=0 }",
+        ),
+    ];
+    for (first, step) in ways {
+        let main = format!("{first}\n\naction main() {{\n  {step}\n  return len(all)\n}}");
+        // They would be 110,000 units, and the run has 100,000.
+        let source = with_parts(11, &main);
+        let loaded = load("bytes.cotl", &source, &desk(), &mut NoFiles);
+        let loaded = loaded.unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
+        let runs = [
+            loaded.start("main", Record::default()),
+            loaded.start_by_reference("main", Record::default()),
+        ];
+        for run in runs {
+            let (_, ended, units) = goes_on(run.expect("the action"), &source, false);
+            assert!(ended.is_ok(), "{step}: {ended:?}");
+            assert!(units < 50_000, "{step}: {units}");
+        }
+    }
+}
+
+/// What a call for each element gave is looked at once, however many of its uses wait.
+#[test]
+fn uses_that_all_wait_are_done_in_time_in_proportion_to_their_number() {
+    for how in ["", " concurrent 8"] {
+        let source = format!(
+            "action _use(whole: bytes, n: int) {{\n  wait 1ms\n  return slice(whole, n % 9)\n}}\n\n\
+             action main() {{\n  let whole = utf8.encode(pad(\"\", 100))\n  \
+             _use whole=whole n=n each n in range(30000){how} as all\n  return len(all)\n}}\n"
+        );
+        let began = std::time::Instant::now();
+        let (asked, ended, _) = played(&source, false);
+        assert_eq!((asked.len(), ended.as_str()), (30_000, "done"), "{how}");
+        // Going through all of it at each wait took more than a minute.
+        let took = began.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{how}: {took:?}");
+    }
+}
+
+/// What a run gives or fails with is counted where the step gives it, before what was put off
+/// is done: a limit that is passed there is of that step, and the deferred steps have a tenth.
+#[test]
+fn what_a_run_ends_with_is_counted_before_what_it_put_off() {
+    let run = |count, put_off: &str, ends: &str| {
+        let main = format!("action main() {{\n  defer {{ {put_off} }}\n  {ends}\n}}");
+        let (asked, ended, _) = ended(&with_parts(count, &main), false);
+        let line = ended.as_ref().err().map(|failure| {
+            let at = failure.at.as_ref().expect("a place");
+            (failure.code.as_str().to_owned(), at.line)
+        });
+        (asked.join(" "), line)
+    };
+    let failed = |code: &str, line| Some((code.to_owned(), line));
+    let ways = [
+        ("return parts(whole)", None),
+        ("if 1 < 2 {\n    return parts(whole)\n  }", None),
+        ("fail {code: \"mine\", result: parts(whole)}", Some("mine")),
+    ];
+    for (ends, code) in ways {
+        // The step in the block of the `if` stands one line below.
+        let line = if ends.contains("\n") { 7 } else { 6 };
+        let without = code.map(|code| (code.to_owned(), line));
+        assert_eq!(
+            run(5, "take it=0", ends),
+            ("take".to_owned(), without),
+            "{ends}"
+        );
+        let limit = failed("limit", line);
+        assert_eq!(
+            run(9, "take it=0", ends),
+            ("take".to_owned(), limit.clone()),
+            "{ends}"
+        );
+        // These are more than the tenth, and less than what the run had left before.
+        let long = "for i in range(12000) { let n = i }; take it=0";
+        assert_eq!(run(9, long, ends), (String::new(), limit), "{ends}");
+    }
+    // What a deferred step fails with is counted where the run ends with it, and is not where
+    // the run had failed before.
+    let fails = "fail {code: \"mine\", result: parts(whole)}";
+    assert_eq!(run(5, fails, "return 1").1, failed("mine", 5));
+    assert_eq!(run(9, fails, "return 1").1, failed("limit", 5));
+    assert_eq!(run(9, fails, "fail \"first\"").1, failed("failed", 6));
 }
 
 /// A list whose parts passed the limit was handed to nobody: what a deferred step hands out of
