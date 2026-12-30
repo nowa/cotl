@@ -32,7 +32,7 @@ type StepAt = (BlockAt, u32);
 
 /// What a call for each element goes through, with what its uses gave so far, and its
 /// uses beside one another where it says `concurrent` or `parallel`.
-type Uses = (Option<(Looping, Vec<Value>)>, Option<Beside>);
+type Uses = (Option<(Looping, Vec<Value>)>, Option<Box<Beside>>);
 
 /// How many more times a use is tried when it fails: what the `retry` of its call
 /// says when the use begins, a whole number, 0 or more.
@@ -167,6 +167,8 @@ struct Calling {
     /// The list of a call for each element, where it is one, with the place of the next
     /// element and what the uses gave so far.
     each: Option<(Looping, Vec<Value>)>,
+    /// How many of what the uses gave were handed over when the run waited before.
+    handed: usize,
     /// How many times a use that fails is still tried again.
     tries: u32,
     /// The arguments of the use that goes on, which are computed once.
@@ -176,8 +178,8 @@ struct Calling {
     /// be older than the packs of this one.
     asked_before: bool,
     /// The uses that go on beside one another, where the call says `concurrent`
-    /// or `parallel`.
-    beside: Option<Beside>,
+    /// or `parallel`. They lie elsewhere: every step that is open has the size of a call.
+    beside: Option<Box<Beside>>,
 }
 
 /// A `wait until` that is being done.
@@ -284,6 +286,8 @@ pub(crate) struct Machine {
     ended: Option<Needs>,
     /// Whether these are the steps of a use that goes on beside others.
     is_use: bool,
+    /// Whether these are the steps of a function.
+    is_function: bool,
     /// Whether a step that was put off uses these steps: the call of the use stands
     /// in a `defer`, or in what one uses.
     in_defer: bool,
@@ -301,6 +305,9 @@ pub(crate) struct Machine {
     /// is done to its end, and the run is ended where it is over.
     ends_after: bool,
 }
+
+/// What looks at a value that steps hold.
+type Look<'a> = dyn FnMut(&Value) -> Fallible<()> + 'a;
 
 /// Something that was open is given up. A stream that had begun is one that the host
 /// is asked to let go.
@@ -377,6 +384,7 @@ impl Machine {
             closes: None,
             ended: None,
             is_use: false,
+            is_function: false,
             in_defer: false,
             stopped: false,
             limited: false,
@@ -519,6 +527,7 @@ impl Machine {
         let mut counts = Counts::of_function(cx.work.limits());
         // Its units are those of the value that uses it, which fails where they end.
         self.limited = true;
+        self.is_function = true;
         let needs = self.go(cx, &mut counts, None);
         cx.depth = self.base;
         match needs {
@@ -683,33 +692,50 @@ impl Machine {
     /// This comes before the wait. Where it passes the limit of the run, the step fails and
     /// the run does not wait: its units begin anew after a wait, and nothing would find that
     /// they were passed before it.
-    fn hand_out(&self, work: &mut Work) -> Fallible<()> {
-        if work.has_parts() {
+    ///
+    /// A run whose uses go on beside one another is not written down. Those uses are looked
+    /// at for their parts of bytes alone, which are to be counted before the units begin anew:
+    /// in a run that made none, what another use holds may be changed in place as before.
+    fn hand_out(&mut self, work: &mut Work) -> Fallible<()> {
+        let beside = work.has_parts();
+        if beside {
             let mut leaving = Leaving::default();
-            self.each_held(|value| leaving.count(value, work))?;
+            self.each_held(beside, &mut |value| leaving.count(value, work))?;
         }
-        self.each_held(|value| {
+        self.each_held(beside, &mut |value| {
             value.hand_over();
             Ok(())
-        })
+        })?;
+        self.handed_over(beside);
+        Ok(())
     }
 
-    /// What the steps hold, a value at a time.
-    fn each_held(&self, mut each: impl FnMut(&Value) -> Fallible<()>) -> Fallible<()> {
-        let mut out = |values: &[Value]| values.iter().try_for_each(&mut each);
+    /// What the steps hold, a value at a time, and with `beside` what uses beside one another
+    /// hold, but for what was handed over before: a call for each of many elements, whose uses
+    /// all wait, would go through what they gave again and again.
+    fn each_held(&self, beside: bool, each: &mut Look<'_>) -> Fallible<()> {
         for frame in &self.frames {
-            out(&frame.slots)?;
+            frame.slots.iter().try_for_each(&mut *each)?;
             for doing in &frame.doing {
                 match doing {
-                    Doing::For(looping) => out(&[Value::List(looping.list.clone())])?,
+                    Doing::For(looping) => each(&Value::List(looping.list.clone()))?,
+                    // What the block is left with waits for what it put off.
+                    Doing::Block(open) => match &open.leaving {
+                        Some(Exit::Return(value)) => each(value)?,
+                        Some(Exit::Failed(failure)) => each(&failure.result)?,
+                        _ => {}
+                    },
                     Doing::Call(calling) => {
                         if let Some((looping, gave)) = &calling.each {
-                            out(&[Value::List(looping.list.clone())])?;
-                            out(gave)?;
+                            each(&Value::List(looping.list.clone()))?;
+                            gave.iter().skip(calling.handed).try_for_each(&mut *each)?;
                         }
                         // What an action of a pack is used with was handed over then.
                         if let Some(Given::OfFile(args)) = &calling.given {
-                            out(args)?;
+                            args.iter().try_for_each(&mut *each)?;
+                        }
+                        if let Some(uses) = calling.beside.as_ref().filter(|_| beside) {
+                            uses.each_held(each)?;
                         }
                     }
                     _ => {}
@@ -717,6 +743,46 @@ impl Machine {
             }
         }
         Ok(())
+    }
+
+    /// All that the steps hold was handed over, and what uses beside one another hold with
+    /// `beside`.
+    fn handed_over(&mut self, beside: bool) {
+        for doing in self.frames.iter_mut().flat_map(|frame| &mut frame.doing) {
+            if let Doing::Call(calling) = doing {
+                calling.handed = calling.each.as_ref().map_or(0, |(_, gave)| gave.len());
+                if let Some(uses) = calling.beside.as_mut().filter(|_| beside) {
+                    uses.handed_over();
+                }
+            }
+        }
+    }
+
+    /// What a block is left with, where that is what the run gives or fails with: it leaves the
+    /// run there, before what was put off is done. Where it passes the limit of the run, the
+    /// step that gives it fails, and the deferred steps have their tenth.
+    #[cold]
+    #[inline(never)]
+    fn gives_out(&mut self, cx: &mut Reference<'_>, counts: &mut Counts) {
+        let returned = cx.work.take_returned();
+        // What a function or a use beside others gives stays in the run. What a deferred step
+        // fails with is looked at in the block that put it off, which may have failed before.
+        let is_run = !(self.is_function || self.is_use) && self.frames.len() == 1;
+        if !is_run || self.is_put_off() {
+            return;
+        }
+        let Some(Doing::Block(open)) = self.last() else {
+            return;
+        };
+        let (held, at) = match &open.leaving {
+            Some(Exit::Return(value)) => (value, returned.map(|at| cx.form.origin(at))),
+            Some(Exit::Failed(failure)) => (&failure.result, failure.at.clone()),
+            _ => return,
+        };
+        if let Err(mut limit) = value::hand_out(std::iter::once(held), cx.work) {
+            limit.at = at;
+            self.failed(cx, counts, limit);
+        }
     }
 
     /// The stream that awaited the answer with this number is over.
@@ -871,6 +937,15 @@ impl Machine {
             self.leave(exit);
             return None;
         }
+        let frame = if cx.work.has_parts() && open.leaving.is_some() {
+            self.gives_out(cx, counts);
+            self.frames.last_mut()?
+        } else {
+            frame
+        };
+        let Some(Doing::Block(open)) = frame.doing.last_mut() else {
+            return None;
+        };
         // The block ends, or is left. What it put off is done first, the last first.
         if counts.dropped {
             open.deferred.clear();
@@ -1211,6 +1286,7 @@ impl Machine {
                 self.push(Doing::Call(Calling {
                     at,
                     each,
+                    handed: 0,
                     tries: 0,
                     given: None,
                     waits: Waits::Nothing,
@@ -1250,7 +1326,8 @@ impl Machine {
         let looping = looping(at, &list, take.as_ref(), "a call for each element")?;
         let word = if each.apart { "parallel" } else { "concurrent" };
         let beside = most.as_ref().map(|most| Beside::new(most, over, word));
-        Ok((Some((looping, Vec::new())), beside.transpose()?))
+        let beside = beside.transpose()?.map(Box::new);
+        Ok((Some((looping, Vec::new())), beside))
     }
 
     /// The next element of a `for`, or its end.

@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.22
+
+31 December 2026.
+
+### Mended
+
+- **A call for each of many elements, whose uses all wait, takes time in proportion to their number.** At each wait the run went through all that the uses before had given. It is seen where a host lets the time pass by itself, as a game or a test does: twice the elements took four times as long there. With `cotl run` the waits themselves take far longer.
+- **Parts of bytes are counted before a wait that stands beside them.** Where one use of a call with `concurrent` waited, a part of more than 64 bytes that another use held was counted after the wait, among units that begin anew there. It counts before the wait now, as in the use that waits. In a run that made such parts, the lists, records and texts that the other uses hold are then taken as held by the host too: the next change of one in place counts as a copy of it. In any other run nothing changes for them.
+- **What a run returns or fails with is counted at that step.** Parts of bytes in it were counted after the last deferred step. A limit that they pass is now told with the line of the `return` or the `fail`, and the deferred steps have the tenth that they have after any limit. They count there also where a deferred step fails and its failure takes the place of what was returned.
+
 ## 0.2.0-alpha.21
 
 31 December 2026.

@@ -13,7 +13,8 @@
 //! begins, while the call and the place have room for one.
 
 use super::{
-    Doing, Exit, Given, Looping, Machine, StepAt, handed, handed_back, not_asked, reached, step_of,
+    Doing, Exit, Given, Look, Looping, Machine, StepAt, handed, handed_back, not_asked, reached,
+    step_of,
 };
 use crate::apart::{Sent, UseApart};
 use crate::failure::{Failure, FailureCode, Fallible};
@@ -102,6 +103,9 @@ pub(super) struct Beside {
     uses: Vec<Use>,
     /// What each use gave, by its number.
     pub(super) gave: Vec<Value>,
+    /// The numbers of those that gave what may hold a part of bytes, since what the uses hold
+    /// was handed over last.
+    came: Vec<usize>,
     /// Whether the list has no further element.
     dry: bool,
     /// The use with the least number that failed or ended the run, and how. After it
@@ -213,6 +217,7 @@ impl Beside {
             most,
             uses: Vec::new(),
             gave: Vec::new(),
+            came: Vec::new(),
             dry: false,
             fell: None,
             ending: false,
@@ -223,6 +228,35 @@ impl Beside {
     /// Whether a use waits for the answer to what has this number.
     pub(super) fn awaits(&self, id: u32) -> bool {
         self.uses.iter().any(|one| one.awaits(id))
+    }
+
+    /// What the uses hold and gave, a value at a time, but for what was handed over before.
+    pub(super) fn each_held(&self, each: &mut Look<'_>) -> Fallible<()> {
+        (self.came.iter()).try_for_each(|number| each(&self.gave[*number]))?;
+        if let Some((_, Fell::Failed(failure))) = &self.fell {
+            each(&failure.result)?;
+        }
+        for one in &self.uses {
+            each(&one.element)?;
+            // What an action of a pack is used with was handed over then.
+            if let Given::OfFile(args) = &one.given {
+                args.iter().try_for_each(&mut *each)?;
+            }
+            if let Going::Strand(machine) = &one.going {
+                machine.each_held(true, each)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// All that the uses hold and gave was handed over.
+    pub(super) fn handed_over(&mut self) {
+        self.came.clear();
+        for one in &mut self.uses {
+            if let Going::Strand(machine) = &mut one.going {
+                machine.handed_over(true);
+            }
+        }
     }
 
     /// The host ends the run: the strands leave their blocks with their deferred
@@ -644,6 +678,11 @@ impl Beside {
         let fell = match outcome {
             Ok(value) => {
                 let number = one.number;
+                if cx.work.has_parts()
+                    && matches!(value, Value::Bytes(_) | Value::List(_) | Value::Record(_))
+                {
+                    self.came.push(number);
+                }
                 self.gave[number] = value;
                 self.uses.remove(at);
                 counts.going = counts.going.saturating_sub(1);
@@ -742,8 +781,11 @@ impl Machine {
                 // and what the steps around the call hold goes with that. Where this passes
                 // the limit of the run, that one still waits, as it does where another use
                 // reaches the limit: no use begins any more, and the step fails once they
-                // are over.
+                // are over. A call inside one of the uses may have passed it on the way here.
+                // The units do not begin anew then, and what is held would count against the
+                // tenth of the deferred steps.
                 if rests(&needs)
+                    && !counts.over
                     && let Err(failure) = self.hand_out(cx.work)
                 {
                     counts.tenth(cx.work);
@@ -769,7 +811,7 @@ impl Machine {
         let Some(Doing::Call(calling)) = frame.doing.last_mut() else {
             return None;
         };
-        let beside = calling.beside.take()?;
+        let beside = *calling.beside.take()?;
         let Step::Call(call) = step_of(form, calling.at) else {
             return None;
         };
