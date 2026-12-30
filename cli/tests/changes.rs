@@ -165,9 +165,11 @@ on file.changed "src/*.rs", file.changed "Cargo.toml", file.changed "./docs/../l
 "#,
     );
     // Two savings and one that no rule is of, all of one moment.
-    folder.write("src/a.rs", "a");
-    folder.write("Cargo.toml", "[package]");
-    folder.write("README", "");
+    common::while_it_stands(host.host.id(), || {
+        folder.write("src/a.rs", "a");
+        folder.write("Cargo.toml", "[package]");
+        folder.write("README", "");
+    });
     let mut said = [host.out.line(), host.out.line()];
     said.sort_unstable();
     assert_eq!(said, ["all Cargo.toml src/a.rs true\n", "code src/a.rs\n"]);
