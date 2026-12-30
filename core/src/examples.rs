@@ -686,7 +686,8 @@ pub(crate) fn empty(kind: &Schema) -> Value {
     let first = kind.one_of.as_ref().and_then(|values| values.first());
     let first = first.and_then(|first| {
         let mut free = Work::new(None, Limits::default());
-        Value::of_json(first, &mut free).ok()
+        let first = Value::of_json(first, &mut free).ok()?;
+        kind.read_wire(first).ok()
     });
     if kinds.has(Kinds::NULL) {
         Value::None
@@ -698,6 +699,8 @@ pub(crate) fn empty(kind: &Schema) -> Value {
         } else {
             Value::text("")
         }
+    } else if kinds.has(Kinds::BYTES) {
+        Value::bytes(Vec::new())
     } else if kinds.has(Kinds::INTEGER) {
         Value::Int(0)
     } else if kinds.meets(Kinds::FRACTION) {

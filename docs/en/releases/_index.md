@@ -7,6 +7,21 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.7
+
+30 December 2026.
+
+### New in the hosts
+
+- **Bytes go to a program and come from it.** A pack says so with `{"type": "string", "contentEncoding": "base64"}`, in the fields of an event, in what is asked for, in the arguments of an action, in what it gives and in an answer. On the lines of the protocol they are a text in base64, and in a file they are bytes. A text there that is no base64 does not stay a text: the call that gave it fails with `bad_input`, and an event that has it is refused.
+- **A pack of a program that says of one place that it takes both a text and bytes is refused** when it is read, for the program could not tell them apart.
+- **`cotl try --events`** takes bytes in base64 where the pack says that there are some, and as `{"$bytes": "iVBORw=="}` in every field. `--json` writes them so, in `cotl effects` and in `cotl try`.
+
+### Changed
+
+- **The folder of `--state` has the form `cotl state 2`,** for what is kept may be bytes. A folder of the forms before is read, and is written on in the new one. An older `cotl serve` refuses the new one, and changes nothing in it.
+- **For hosts in Rust:** `Schema::read_wire` and `Event::read_wire` are in the place of `with_times`. They have the bytes back beside the times, and may fail. `Schema::to_wire` and `Event::answer_to_wire` are the other way, `Pack::for_wire` finds the place that takes both, `Value::to_json_marked` writes bytes that `Value::to_json` refuses, and `Output::Answer` has the `name` of the event. A state of `cotl-rules` that holds bytes is in a form of its own, which an earlier version refuses by its number.
+
 ## 0.2.0-alpha.6
 
 30 December 2026.

@@ -11,7 +11,7 @@ use crate::json::{Json, JsonError, read_value, write_text};
 use crate::ops;
 use crate::pack::Limits;
 use crate::time::{self, Ahead, Zone};
-use crate::value::{Duration, RecordIter, Value};
+use crate::value::{Duration, Record, RecordIter, Value};
 
 pub(super) fn parse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     read_json(given.text(0)?.as_str(), "`json.parse`: ", work)
@@ -194,7 +194,8 @@ enum Open<'a> {
 ///
 /// JSON has no bytes, and the same bytes have several writings as a text. So they fail
 /// here, unless `marks` says to write them as `{"$bytes": "…"}`, in base64: what a tool of
-/// cotl writes for one that reads it.
+/// cotl writes for one that reads it. A record with a name that begins with `$` is then a
+/// list of pairs in `$record`, as in a recording, so that none is taken for bytes.
 ///
 /// What is open is kept in a list, and not in calls inside one another, so a value may
 /// be as deep as a file can make it.
@@ -206,47 +207,85 @@ pub(crate) fn write_json(
     out: &mut String,
     work: &mut Work,
 ) -> Fallible<()> {
+    // Each way is made on its own: what a file writes as JSON does not pay for the marks.
+    if marks {
+        write_json_as::<true>(value, indent, zone, out, work)
+    } else {
+        write_json_as::<false>(value, indent, zone, out, work)
+    }
+}
+
+fn write_json_as<const MARKS: bool>(
+    value: &Value,
+    indent: Option<usize>,
+    zone: &dyn Zone,
+    out: &mut String,
+    work: &mut Work,
+) -> Fallible<()> {
     let line = |out: &mut String, depth: usize| {
         if let Some(indent) = indent {
             out.push('\n');
             out.extend(std::iter::repeat_n(' ', indent * depth));
         }
     };
-    let mut open: Vec<(Open<'_>, bool)> = Vec::new();
+    // Of each, whether nothing of it is written yet, and whether it is a record whose fields
+    // are written as pairs.
+    let mut open: Vec<(Open<'_>, bool, bool)> = Vec::new();
     let mut next = Some(value);
     loop {
         if let Some(value) = next.take() {
             match value {
                 Value::Text(text) => write_text(out, text.as_str()),
-                Value::Bytes(bytes) if marks => {
+                Value::Bytes(bytes) if MARKS => {
                     out.push_str("{\"$bytes\": \"");
                     write_base64(&bytes.reading(), false, out);
                     out.push_str("\"}");
                 }
-                Value::Bytes(_) => {
-                    let message = "JSON has no bytes: `base64.encode` or `hex.encode` gives a text of them, which `base64.decode` or `hex.decode` reads";
-                    return Err(crate::failure::wrong_kind(&[value], message.to_owned()));
-                }
+                Value::Bytes(_) => return Err(no_bytes(value)),
                 Value::List(list) if list.is_empty() => out.push_str("[]"),
                 Value::Record(record) if record.is_empty() => out.push_str("{}"),
                 Value::List(list) => {
                     out.push('[');
-                    open.push((Open::List(list.iter()), true));
+                    open.push((Open::List(list.iter()), true, false));
+                }
+                Value::Record(record) if MARKS && has_marked_name(record) => {
+                    out.push_str("{\"$record\": [");
+                    open.push((Open::Record(record.iter()), true, true));
                 }
                 Value::Record(record) => {
                     out.push('{');
-                    open.push((Open::Record(record.iter()), true));
+                    open.push((Open::Record(record.iter()), true, false));
                 }
                 plain => write_plain(plain, zone, out),
             }
             work.text_fits(out.len())?;
         }
         let depth = open.len();
-        let Some((inside, first)) = open.last_mut() else {
+        let Some((inside, first, pairs)) = open.last_mut() else {
             break;
         };
         let (found, close) = match inside {
             Open::List(elements) => (elements.next().map(|element| (None, element)), ']'),
+            Open::Record(fields) if MARKS && *pairs => {
+                // The pair before is written to its end by now.
+                if !std::mem::take(first) {
+                    out.push(']');
+                }
+                match fields.next() {
+                    Some((name, value)) => {
+                        work.count(1)?;
+                        out.push_str(if out.ends_with(']') { ", [" } else { "[" });
+                        write_text(out, name.as_str());
+                        out.push_str(", ");
+                        next = Some(value);
+                    }
+                    None => {
+                        open.pop();
+                        out.push_str("]}");
+                    }
+                }
+                continue;
+            }
             Open::Record(fields) => (fields.next().map(|(name, field)| (Some(name), field)), '}'),
         };
         match found {
@@ -270,6 +309,19 @@ pub(crate) fn write_json(
         }
     }
     Ok(())
+}
+
+#[cold]
+#[inline(never)]
+fn no_bytes(value: &Value) -> Box<Failure> {
+    let message = "JSON has no bytes: `base64.encode` or `hex.encode` gives a text of them, which `base64.decode` or `hex.decode` reads";
+    crate::failure::wrong_kind(&[value], message.to_owned())
+}
+
+/// Whether a record has a name that begins as the mark of a value does.
+fn has_marked_name(record: &Record) -> bool {
+    let mut names = record.iter().map(|(name, _)| name.as_str());
+    names.any(|name| name.starts_with('$'))
 }
 
 /// The same on one line, of a value that a file writes, whose length the file bounds. Bytes

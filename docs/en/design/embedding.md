@@ -74,16 +74,20 @@ A state is given before the call and the answer that build on it. So a program t
 
 `Value::from_json` and `Record::from_json` read a text of JSON as `json.parse` does, and `to_json` writes one as `json.text` does. Both take limits: one value may hold the same list many times over, and be small in memory and very long as a text. The limits of `from_json` are those of each text, name, list and object, and not of the whole, which is read to its end first: look at the length of a text that somebody sends you before you read it.
 
-JSON has no times. Where a pack says that a text is one, with the `format` `date-time`, `with_times` makes the text a time, as `cotl serve` does with the lines of its source:
+JSON has no times and no bytes. A pack says that a text is one of them: a time with the `format` `date-time`, and bytes in base64 with the `contentEncoding` `base64`. `read_wire` has them back, as `cotl serve` does with the lines of its source:
 
 ```rust
 let limits = host.place().limits();
 let fields = Record::from_json(text, limits)?;
 let event = host.event_named("build.done").expect("an event of the place");
-let fields = event.with_times(fields);
+let fields = event.read_wire(fields)?;
 ```
 
-For what an action gave, `host.gives("build.start")` gives the schema, and for a fact `host.fact_type("build.last")`: `schema.with_times(value)` does the same by it. A duration is a number of seconds in JSON and stays one. `Time::parse` and `Time::text` read and write one moment, and `Time::fields` gives its year, its hour and the rest in a zone.
+For what an action gave, `host.gives("build.start")` gives the schema, and for a fact `host.fact_type("build.last")`: `schema.read_wire(value)` does the same by it. A text that says no time stays a text. One that is no base64 fails with `bad_input`, and your program refuses the event or lets the call fail: nearly all that takes bytes takes a text as well, so a rule would go on with the wrong thing. A duration is a number of seconds in JSON and stays one. `Time::parse` and `Time::text` read and write one moment, and `Time::fields` gives its year, its hour and the rest in a zone.
+
+The other way `host.params("cam.show")` gives the schema of the arguments, and `schema.to_wire(&value)` has the text of the bytes in it. For an answer there is `event.answer_to_wire(&answer)`, and `Output::Answer` has the name of the event. `to_json` fails on bytes that no schema speaks of. `to_json_marked` writes them as `{"$bytes": "iVBORw=="}`, for a list or a log that a person or a tool reads. Your own actions are handed `Value::Bytes` and need none of this.
+
+A text and bytes are both a text in JSON. A pack with which you speak in JSON has one place for each: `pack.for_wire()` says where one takes both, and `cotl` reads no such pack of a program.
 
 To a person a value is written as a file writes it, or shown as `f"{x}"` shows it: `value.written()` and `value.shown(&zone)`. `written_most` ends at a number of bytes, for a value that a file made. `read_literal` reads a value that is written whole and computes nothing, as a default in the settings of your program; `read_value` works out one that is computed.
 

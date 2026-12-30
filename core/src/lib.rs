@@ -54,6 +54,7 @@ mod tree;
 mod untyped;
 mod uses;
 mod value;
+mod wire;
 
 use std::fmt;
 
@@ -616,7 +617,7 @@ impl Loaded {
     /// The event by which a trial sets off the rule on that line: the one that the
     /// `event_name` in what it is given names, and the first of the rule where none is
     /// given. A tool that is told the event as JSON has the times of its fields by it
-    /// ([`Event::with_times`]).
+    /// ([`Event::read_wire`]).
     pub(crate) fn event_on(&self, line: u32, given: &Record) -> Option<&str> {
         examples::event_on(self, line, given)
     }

@@ -26,6 +26,7 @@ mod not_read;
 mod range;
 
 pub use not_held::NotHeld;
+use not_held::is_base64;
 pub use not_read::UnreadField;
 pub(crate) use range::Range;
 
@@ -357,6 +358,22 @@ impl Kinds {
         Self(bits)
     }
 
+    /// What a value of the language is, as one kind of a set.
+    pub(crate) const fn of_value(value: &Value) -> Self {
+        match value {
+            Value::None => Self::NULL,
+            Value::Bool(_) => Self::BOOLEAN,
+            Value::Int(_) => Self::INTEGER,
+            Value::Num(_) => Self::FRACTION,
+            Value::Duration(_) => Self::DURATION,
+            Value::Text(_) => Self::TEXT,
+            Value::Time(_) => Self::TIME,
+            Value::Bytes(_) => Self::BYTES,
+            Value::List(_) => Self::ARRAY,
+            Value::Record(_) => Self::OBJECT,
+        }
+    }
+
     /// The type of a value of JSON.
     fn of(value: &Json) -> Self {
         match value {
@@ -465,13 +482,18 @@ impl Schema {
 
     /// The schema of a member, where the schema names it.
     pub fn property(&self, name: &str) -> Option<&Self> {
+        Some(&self.member(name)?.1)
+    }
+
+    /// The same with the name, as the schema holds it.
+    #[inline]
+    pub(crate) fn member(&self, name: &str) -> Option<&(Words, Self)> {
         let member = |at: u32| &self.properties[at as usize];
         let Some(by_name) = &self.by_name else {
-            let mut members = self.properties.iter();
-            return Some(&members.find(|(property, _)| property == name)?.1);
+            return self.properties.iter().find(|(of, _)| of == name);
         };
         let found = by_name.binary_search_by(|&at| (*member(at).0).cmp(name));
-        Some(&member(by_name[found.ok()?]).1)
+        Some(member(by_name[found.ok()?]))
     }
 
     /// A schema with these members: they are found by their names from here on.
@@ -933,6 +955,14 @@ impl Schema {
         }
         if let Some(format) = node.get("format") {
             schema.format = Some(format.text()?.into());
+        }
+        // It speaks of a text: what else the schema takes, it takes still.
+        if node
+            .get("contentEncoding")
+            .is_some_and(|of| is_base64(of.value))
+            && schema.kinds.meets(Kinds::STRING)
+        {
+            schema.kinds = schema.kinds.without(Kinds::STRING).with(Kinds::BYTES);
         }
         Ok(schema)
     }

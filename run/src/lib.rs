@@ -133,14 +133,27 @@ pub fn host() -> Host {
 
 include!(concat!(env!("OUT_DIR"), "/ready.rs"));
 
+/// Reads the pack of a program with which the host speaks in JSON, as that of a source of
+/// events, from its JSON.
+///
+/// # Errors
+///
+/// The text is no pack, or a place in it takes both a text and bytes, which the program
+/// could not tell apart.
+pub fn pack_of_source(text: &str) -> Result<Pack, DataError> {
+    let pack = Pack::from_json(text)?;
+    pack.for_wire()?;
+    Ok(pack)
+}
+
 /// Reads the pack of a program that does its actions for a script, from its JSON.
 ///
 /// # Errors
 ///
-/// The text is no pack, the pack names no program, or its program is a path from a
+/// Those of [`pack_of_source`], the pack names no program, or its program is a path from a
 /// folder that nothing says.
 pub fn pack_of_program(text: &str) -> Result<Pack, DataError> {
-    let pack = Pack::from_json(text)?;
+    let pack = pack_of_source(text)?;
     let wrong = |at: &str, message: String| Err(DataError::new(at, message));
     let Some(program) = pack.program() else {
         let message = format!(

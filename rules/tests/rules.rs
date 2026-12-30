@@ -705,6 +705,34 @@ fn a_run_whose_texts_have_changed_is_let_go_and_its_values_stay() {
     );
 }
 
+/// A version that has no bytes says of such a state that a later one wrote it, and lets such
+/// runs go. A state without bytes is as it was, also where there were some before.
+#[test]
+fn a_state_with_bytes_is_in_a_form_of_its_own() {
+    let mut w = world(
+        "keep n = 0\non came { set n = if n == 0 then x\"00 ff\" else 1 }\n\
+         on went { let b = x\"01\"; wait 1h; note hex.encode(b) }\n\
+         on heard { note hex.encode(n) }",
+    );
+    let form = |w: &World| {
+        let state = w.made.states["house.cotl"].clone().expect("a state");
+        String::from_utf8(state[..14].to_vec()).expect("a text")
+    };
+    w.event("came", "");
+    assert_eq!(form(&w), "cotl state 2 1");
+    w.event("went", "");
+    assert_eq!(form(&w), "cotl state 2 2");
+    // Both are there at the next host.
+    let mut again = w.starts_again(10.0, |_| {}).expect("the rules");
+    assert_eq!(again.says(), ["run 1 of rule 1 goes on"]);
+    let said = ["run 2 of rule 2 begins", "1: note 00ff"];
+    assert_eq!(again.event("heard", ""), said);
+    again.event("came", "");
+    assert_eq!(form(&again), "cotl state 0 2");
+    assert_eq!(again.after(3600.0), ["keep house.cotl", "2: note 01"]);
+    assert_eq!(form(&again), "cotl state 0 1");
+}
+
 #[test]
 fn the_two_numbers_of_a_state_are_read_apart() {
     let mut w = world("keep n = 0\non came { set n = 7; wait 1h }\non went { note f\"{n}\" }");
@@ -729,7 +757,7 @@ fn the_two_numbers_of_a_state_are_read_apart() {
     );
     // Values in the form of a later version, and what is no state, are refused.
     for (bytes, expected) in [
-        (with("cotl state 2 1\n"), Unread::Later(2)),
+        (with("cotl state 4 1\n"), Unread::Later(4)),
         (with("cotl state x 1\n"), Unread::NoState),
         (with("cotl folder 0 0\n"), Unread::NoState),
         (state[..state.len() - 1].to_vec(), Unread::NoState),

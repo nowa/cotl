@@ -24,9 +24,9 @@ use cotl_rules::State as Kept;
 use crate::told;
 
 /// The form of the folder. In the form 0 a file held one record with the name of its file
-/// of cotl, the kept values and the runs. Such a folder is read, and written on in this
-/// form.
-const FORM: u32 = 1;
+/// of cotl, the kept values and the runs, and in the form 1 no value was bytes. Such a
+/// folder is read, and written on in this form.
+const FORM: u32 = 2;
 /// The file that says that a folder is a host's.
 const MARK: &str = "cotl-state";
 
@@ -533,7 +533,7 @@ mod tests {
         // One that takes it says the form of now, and reads each file as it finds it.
         for _ in 0..2 {
             let mut state = open_let_go(&scratch.0).expect("the folder");
-            assert_eq!(mark(), "cotl state 1\n");
+            assert_eq!(mark(), "cotl state 2\n");
             assert_eq!(state.of(known).expect("read"), found);
         }
         assert_eq!(count(found), given(COUNTS, None, 42, false).bytes());

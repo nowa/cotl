@@ -65,6 +65,11 @@ impl Asked {
         }
     }
 
+    /// The name of the event.
+    pub(crate) fn name(&self) -> &str {
+        self.event.name()
+    }
+
     /// Whether the host calls the event so.
     pub(crate) fn is_called(&self, id: &Value) -> bool {
         self.id.equals(id)

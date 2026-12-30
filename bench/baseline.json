@@ -232,6 +232,11 @@
       "version": "0.2.0-alpha.6",
       "count": "examples instructions",
       "why": "A value may be bytes as well, a fourth kind that has several holders. What an example compared is let go behind it, and that asks for one case more in each value."
+    },
+    {
+      "version": "0.2.0-alpha.7",
+      "count": "shell_seen instructions",
+      "why": "The code does no more work. The allocator of the C library goes through its fast bins in another way, by how the heap lies: `_int_free` and `_int_malloc` have the whole difference, and with `glibc.malloc.mxfast=0` the two versions take 6,491,766 and 6,491,735 a round."
     }
   ],
   "raised": [],

@@ -107,8 +107,9 @@ fn take_text(bytes: &mut &[u8]) -> Option<Box<str>> {
 }
 
 impl<T: AsRef<str>, B: Deref<Target = [u8]>> Piece<T, B> {
-    /// Writes the piece as bytes, after what `out` holds.
-    fn write(&self, out: &mut Vec<u8>) {
+    /// Writes the piece as bytes, after what `out` holds. A piece that is bytes itself is
+    /// told to `of_bytes`, which costs the others nothing.
+    fn write(&self, out: &mut Vec<u8>, of_bytes: impl FnOnce()) {
         match self {
             Self::None => out.push(0),
             Self::Bool(truth) => out.extend([1, *truth as u8]),
@@ -145,6 +146,7 @@ impl<T: AsRef<str>, B: Deref<Target = [u8]>> Piece<T, B> {
                 put_text(out, name.as_ref());
             }
             Self::Bytes(bytes) => {
+                of_bytes();
                 out.push(12);
                 put(out, bytes.len() as u64);
                 out.extend_from_slice(bytes);
@@ -221,22 +223,24 @@ impl Sent {
     pub fn write(&self, out: &mut Vec<u8>) {
         put(out, self.0.len() as u64);
         for piece in &self.0 {
-            piece.write(out);
+            piece.write(out, || ());
         }
     }
 
     /// Writes a value as [`Sent::write`] writes what [`Sent::of`] makes of it, to the same
     /// bytes, but without a copy of each text and each name between.
-    pub(crate) fn write_of(value: &Value, out: &mut Vec<u8>) {
+    pub(crate) fn write_of(value: &Value, out: &mut Vec<u8>) -> bool {
         let start = out.len();
         // How many pieces there are is known behind the last.
         put(out, 0);
         let mut count = 0u64;
+        let mut has_bytes = false;
         pieces_of(value, |piece| {
-            piece.write(out);
+            piece.write(out, || has_bytes = true);
             count += 1;
         });
         out[start..start + 8].copy_from_slice(&count.to_le_bytes());
+        has_bytes
     }
 
     /// Reads a row from the front of the bytes, and leaves what follows it. `None`

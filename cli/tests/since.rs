@@ -755,3 +755,44 @@ fn a_list_of_other_options_is_said_to_be_one() {
     );
     assert_eq!(last, "1 added, 1 gone, 0 with other answers, 0 the same");
 }
+
+/// Bytes are marked in a list, so that a text which reads the same is another argument, and
+/// so is a record that a file writes as the mark is written.
+#[test]
+fn bytes_in_a_list_are_bytes() {
+    let folder = Folder::new("bytes");
+    let pack = r#"{"pack": "cam", "actions": [{"name": "cam.show", "main": "it", "effect": ["writes"],
+      "params": {"type": "object", "properties": {"it": {}}}}]}"#;
+    folder.file("cam.json", pack);
+    let of = |it: &str| format!("action main() {{\n  cam.show {it}\n}}\n");
+    let list = |it: &str| {
+        folder.file("it.cotl", &of(it));
+        let said = folder.cotl(&["effects", "--json", "--pack", "cam.json", "it.cotl"]);
+        assert_eq!(said.status.code(), Some(0), "{}", err(&said));
+        out(&said)
+    };
+    assert!(list("x\"00 ff\"").contains(r#""with": {"it": {"$bytes": "AP8="}}"#));
+    assert!(
+        list("{\"$bytes\": \"AP8=\"}")
+            .contains(r#""with": {"it": {"$record": [["$bytes", "AP8="]]}}"#)
+    );
+    std::fs::write(folder.0.join("list"), list("x\"00 ff\"")).expect("written");
+    for (it, status) in [
+        ("x\"00 ff\"", 0),
+        ("\"AP8=\"", 1),
+        ("{\"$bytes\": \"AP8=\"}", 1),
+    ] {
+        folder.file("it.cotl", &of(it));
+        let words = [
+            "effects", "--since", "list", "--pack", "cam.json", "it.cotl",
+        ];
+        let said = folder.cotl(&words);
+        assert_eq!(
+            said.status.code(),
+            Some(status),
+            "{it}: {}{}",
+            out(&said),
+            err(&said)
+        );
+    }
+}

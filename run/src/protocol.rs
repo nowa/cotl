@@ -8,8 +8,9 @@
 //! action of the pack. A line is read as `json.parse` reads a text, within the
 //! limits of the place, and written as `json.text` writes a value: `none` as `null`,
 //! a duration as its seconds, and a time as its text, in UTC, so that a line is the
-//! same on every machine. A text that the pack calls a time is one again where the host
-//! takes the fields of an event and what a call gave (`Schema::with_times`).
+//! same on every machine. A text that the pack calls a time or bytes is that again where
+//! the host takes the fields of an event and what a call gave (`Schema::read_wire`), and
+//! bytes that go are such a text by what the pack says of them (`Schema::to_wire`).
 //!
 //! What the host says is written without a wait. A source that does not read leaves
 //! it in the pipe, and past that here, up to what a text of the place may be.
@@ -19,7 +20,7 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
-use cotl_core::{Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Value};
+use cotl_core::{Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Schema, Value};
 use cotl_rules::Missed;
 
 use crate::sys;
@@ -603,10 +604,11 @@ pub(crate) fn answer(
     line(said, limits)
 }
 
-/// The line that asks the source for a use of an action of its pack.
+/// The line that asks the source for a use of an action of its pack, which says what its
+/// arguments are.
 pub(crate) fn call(
     call: i64,
-    action: &str,
+    (action, params): (&str, Option<&Schema>),
     with: &Record,
     event: Option<&Value>,
     limits: Limits,
@@ -614,7 +616,11 @@ pub(crate) fn call(
     let mut said = object("call");
     said.set("call".into(), Value::Int(call));
     said.set("do".into(), Value::text(action));
-    said.set("with".into(), Value::Record(with.clone()));
+    let with = Value::Record(with.clone());
+    said.set(
+        "with".into(),
+        params.map_or_else(|| with.clone(), |params| params.to_wire(&with)),
+    );
     if let Some(event) = event {
         said.set("event".into(), event.clone());
     }
@@ -1088,11 +1094,18 @@ mod tests {
         let mut with = Record::default();
         with.set("text".into(), Value::text("a\nb"));
         assert_eq!(
-            call(3, "hooks.log", &with, Some(&Value::Int(7)), limits()).unwrap(),
+            call(
+                3,
+                ("hooks.log", None),
+                &with,
+                Some(&Value::Int(7)),
+                limits()
+            )
+            .unwrap(),
             r#"{"kind": "call", "call": 3, "do": "hooks.log", "with": {"text": "a\nb"}, "event": 7}"#
         );
         assert_eq!(
-            call(4, "hooks.log", &Record::default(), None, limits()).unwrap(),
+            call(4, ("hooks.log", None), &Record::default(), None, limits()).unwrap(),
             r#"{"kind": "call", "call": 4, "do": "hooks.log", "with": {}}"#
         );
     }

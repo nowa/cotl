@@ -331,6 +331,8 @@ struct Called {
 struct Sourced {
     name: String,
     asked: Option<Value>,
+    /// The same as it goes to a source that speaks the protocol.
+    told: Option<Value>,
     /// The rules that name it, in the order of the files and of the lines.
     rules: Vec<usize>,
 }
@@ -441,7 +443,7 @@ fn mended_by_keeping(file: &Read, found: &[Finding], host: &Host, keeping: &Host
 fn tell_the_watches(says: &mut Says, watches: &[Sourced], limits: Limits) -> Result<(), Unserved> {
     let watches = watches
         .iter()
-        .map(|watch| (watch.name.as_str(), watch.asked.as_ref()));
+        .map(|watch| (watch.name.as_str(), watch.told.as_ref()));
     match protocol::watches(watches, limits) {
         Ok(line) if says.say(&line) || !says.is_open() => Ok(()),
         Ok(_) => Err(Unserved::Refused(
@@ -554,7 +556,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         (None, Some(path), false) => {
             let read = crate::read::text_of(path).map_err(|error| error.to_string());
             let pack = read.and_then(|text| {
-                let pack = Pack::from_json(&text).map_err(|why| why.to_string());
+                let pack = crate::pack_of_source(&text).map_err(|why| why.to_string());
                 pack_text = text;
                 pack
             });
@@ -1011,7 +1013,7 @@ fn fed_lines(
     let (mut reader, mut says) = made?;
     let named = sourced
         .iter()
-        .map(|watch| (watch.name.as_str(), watch.asked.as_ref()));
+        .map(|watch| (watch.name.as_str(), watch.told.as_ref()));
     if let Ok(line) = protocol::watches(named, limits) {
         says.say(&line);
     }
@@ -1149,11 +1151,19 @@ fn sourced(rules: &Rules, host: &Host) -> Vec<Sourced> {
             match known {
                 Some(watch) if watch.rules.contains(&at) => {}
                 Some(watch) => watch.rules.push(at),
-                None => sourced.push(Sourced {
-                    name: watched.event.clone(),
-                    asked: watched.asked.clone(),
-                    rules: vec![at],
-                }),
+                None => {
+                    let event = host.event_named(&watched.event);
+                    let schema = event.and_then(|event| cotl_core::tools::heard(event).1);
+                    let told = |asked: &Value| {
+                        schema.map_or_else(|| asked.clone(), |schema| schema.to_wire(asked))
+                    };
+                    sourced.push(Sourced {
+                        name: watched.event.clone(),
+                        asked: watched.asked.clone(),
+                        told: watched.asked.as_ref().map(told),
+                        rules: vec![at],
+                    });
+                }
             }
         }
     }
@@ -1643,14 +1653,14 @@ impl<'l> Serving<'l> {
                 }
             }
             Ok(Said::Done { call, gives }) => {
-                // A time comes as its text, and is one by what the pack says.
+                // A time and bytes come as their text, and are that by what the pack says.
                 let called = self.calls.get(&call);
                 let schema = called.and_then(|called| self.host.gives(&called.action));
                 let gives = match schema {
-                    Some(schema) => schema.with_times(gives),
-                    None => gives,
+                    Some(schema) => schema.read_wire(gives),
+                    None => Ok(gives),
                 };
-                self.call_is_over(call, Reply::Gave(gives), now);
+                self.call_is_over(call, gives.map_or_else(Reply::Failed, Reply::Gave), now);
             }
             Ok(Said::Failed { call, failure }) => {
                 self.call_is_over(call, Reply::Failed(failure), now);
@@ -1713,6 +1723,22 @@ impl<'l> Serving<'l> {
             }
             return;
         };
+        // What the pack calls bytes and is no base64 would be a text to the rules.
+        let fields = match of.read_wire(event.fields) {
+            Ok(fields) => fields,
+            Err(failure) => {
+                let name = &event.name;
+                let line = format!(
+                    "an event `{name}` of the source is refused: {}",
+                    one_line(&failure.message)
+                );
+                self.say_once(format!("event bytes {name}"), &line, now);
+                if let Some(id) = &event.id {
+                    self.answer(id, None, Judged::Refused, now);
+                }
+                return;
+            }
+        };
         let mut rules: Vec<usize> = Vec::new();
         let mut asks: Vec<Value> = Vec::new();
         let mut is_of = |watch: &Sourced| {
@@ -1750,7 +1776,6 @@ impl<'l> Serving<'l> {
             );
             self.say_once("event id".to_owned(), &line, now);
         }
-        let fields = of.with_times(event.fields);
         let nothing = !asks.is_empty() && asks.iter().all(|asked| matches!(asked, Value::None));
         let asks = (!nothing).then_some(asks);
         self.came(event.name, fields, event.id, (rules, asks, false), now);
@@ -1986,6 +2011,7 @@ impl<'l> Serving<'l> {
             }
             Output::Answer {
                 event,
+                name,
                 number,
                 answer,
                 missed,
@@ -1994,6 +2020,11 @@ impl<'l> Serving<'l> {
                 if let Some(book) = &mut self.desk.book {
                     book.answers(&event, number);
                 }
+                let of = self.host.event_named(&name);
+                let answer = answer.map(|answer| match of {
+                    Some(of) => of.answer_to_wire(&answer),
+                    None => answer,
+                });
                 self.answer(&event, answer.as_ref(), Judged::ByRules(missed), now);
             }
             Output::Ended { run, rule, how, .. } => self.ended(run, rule, how),
@@ -2313,7 +2344,8 @@ impl<'l> Serving<'l> {
             self.called += 1;
             let event = Some(&run.event).filter(|event| !matches!(event, Value::None));
             let run = run.id;
-            match protocol::call(self.called, action, args, event, self.limits) {
+            let params = self.host.params(action);
+            match protocol::call(self.called, (action, params), args, event, self.limits) {
                 Ok(line) if self.tell(&line, now) => {
                     let call = Called {
                         run,
@@ -2816,6 +2848,7 @@ mod tests {
         let watches = [Sourced {
             name: "http.get".to_owned(),
             asked: Some(Value::text("/health")),
+            told: Some(Value::text("/health")),
             rules: Vec::new(),
         }];
         let limits = Limits::default();

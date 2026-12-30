@@ -7,6 +7,21 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.7
+
+2026 年 12 月 30 日。
+
+### 宿主新增
+
+- **宿主与外部程序之间可以传递字节。** 能力包用 `{"type": "string", "contentEncoding": "base64"}` 声明，适用于事件字段、订阅参数、动作的参数与结果，以及应答。在协议中它们是 base64 文本，在文件中则是字节。这些位置收到的不是合法 base64 文本时，不会退回为文本：给出它的调用以 `bad_input` 失败，含有它的事件被拒收。
+- **由外部程序提供的能力包，不能让同一处既接受文本又接受字节，** 这样的能力包加载即失败，因为程序无法区分两者。
+- **`cotl try --events`** 在声明为字节的位置接受 base64 文本，在任何字段中都接受 `{"$bytes": "iVBORw=="}`。`cotl effects` 与 `cotl try` 的 `--json` 输出也采用后一种写法。
+
+### 变更
+
+- **`--state` 目录改用新格式** `cotl state 2`，因为保留的内容可以是字节。此前格式的目录仍可读取，之后按新格式写入。旧版 `cotl serve` 会拒绝新格式的目录，且不做任何改动。
+- **对 Rust 宿主：** `Schema::read_wire` 与 `Event::read_wire` 取代 `with_times`，除时间外还会还原字节，并且可能失败。反方向用 `Schema::to_wire` 与 `Event::answer_to_wire`。`Pack::for_wire` 指出同时接受两者的位置；`Value::to_json` 遇到字节时失败，`Value::to_json_marked` 则可以写出；`Output::Answer` 增加了事件名 `name`。`cotl-rules` 的状态含有字节时使用单独的格式编号，旧版本会按编号拒绝。
+
 ## 0.2.0-alpha.6
 
 2026 年 12 月 30 日。
