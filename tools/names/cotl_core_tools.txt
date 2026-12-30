@@ -8,6 +8,7 @@ cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
 cotl_core::tools: fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String>
 cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
 cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)
+cotl_core::tools: fn event_of(run: &Run) -> Option<(&crate::Text, &Record)>
 cotl_core::tools: fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str>
 cotl_core::tools: fn failure_of(value: &Value) -> Box<Failure>
 cotl_core::tools: fn fixed_all<'f>(source: &str, findings: &[&'f Finding]) -> (String, Vec<&'f Finding>)
@@ -65,6 +66,13 @@ cotl_core::tools::Function: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::Function: name: &'static str
 cotl_core::tools::Function: params: &'static [Param]
 cotl_core::tools::Function: struct
+cotl_core::tools::Gathered: const fn is_full(&self) -> bool
+cotl_core::tools::Gathered: fn add(&mut self, of: &Value, most: u64)
+cotl_core::tools::Gathered: fn are_those_of(&self, other: &Self) -> bool
+cotl_core::tools::Gathered: fn join(&mut self, other: Self, most: u64)
+cotl_core::tools::Gathered: fn list(&self) -> Value
+cotl_core::tools::Gathered: is Clone, Debug, Default
+cotl_core::tools::Gathered: struct
 cotl_core::tools::GivenAt: Here(u32)
 cotl_core::tools::GivenAt: Item { file: u32 }
 cotl_core::tools::GivenAt: Parameter { file: u32, item: (u32, u32) }

@@ -225,6 +225,12 @@ impl Event {
         !self.answers.is_empty()
     }
 
+    /// The field that lists what has changed since the last such event, where the pack
+    /// says so with `gathers`.
+    pub fn gathers(&self) -> Option<&str> {
+        self.gathers.as_deref()
+    }
+
     /// The seconds for which a host waits for the answers of the rules, where the
     /// pack says so.
     pub fn within(&self) -> Option<f64> {

@@ -5,6 +5,7 @@
 mod asked;
 mod clock;
 mod files;
+mod joining;
 mod rules;
 mod state;
 

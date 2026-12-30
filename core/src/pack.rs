@@ -206,6 +206,10 @@ pub struct Event {
     pub(crate) combine: Combine,
     /// The seconds for which the host waits for answers.
     pub(crate) within: Option<f64>,
+    /// The field that lists what has changed since the last such event: where an event
+    /// would be passed over, its elements wait for the run to end, up to as many as a list
+    /// may have.
+    pub(crate) gathers: Option<String>,
 }
 
 /// An answer that an event takes.
@@ -758,12 +762,27 @@ impl Event {
                 }
             },
         };
+        let fields = node
+            .get("fields")
+            .map_or(Ok(Schema::any()), |fields| object_schema(&fields))?;
+        let gathers = node.get("gathers");
+        let gathers = gathers.map(|gathers| {
+            let field = gathers.text()?;
+            if fields.property(field).is_none_or(|of| of.kinds != Kinds::ARRAY) {
+                return gathers.fail("`gathers` is the name of a field of the event that is a list");
+            }
+            if !answers.is_empty() {
+                return gathers.fail(
+                    "an event that takes answers does not gather: each of its askers waits for its own",
+                );
+            }
+            Ok(field.to_owned())
+        });
         Ok(Self {
             name: node.need("name")?.name(false)?.to_owned(),
             description: node.description()?,
-            fields: node
-                .get("fields")
-                .map_or(Ok(Schema::any()), |fields| object_schema(&fields))?,
+            fields,
+            gathers: gathers.transpose()?,
             asked_for: node
                 .get("asked_for")
                 .map(|asked| Schema::read(&asked))
@@ -1443,6 +1462,44 @@ mod tests {
         assert_eq!(
             event.combine,
             Combine::Order(vec!["deny".to_owned(), "allow".to_owned()])
+        );
+    }
+
+    #[test]
+    fn an_event_gathers_in_a_list_of_its_own() {
+        let pack =
+            |event: &str| format!(r#"{{"pack": "p", "events": [{{"name": "e", {event}}}]}}"#);
+        let fields = r#""fields": {"type": "object", "properties": {
+            "at": {"type": "array"}, "as": {"type": "string"}, "or": {"type": ["array", "null"]}}}"#;
+        let read = Pack::from_json(&pack(&format!(r#""gathers": "at", {fields}"#))).unwrap();
+        assert_eq!(read.events[0].gathers(), Some("at"));
+        let read = Pack::from_json(&pack(fields)).unwrap();
+        assert_eq!(read.events[0].gathers(), None);
+        let no_list =
+            "events[0].gathers: `gathers` is the name of a field of the event that is a list";
+        for wrong in [
+            r#""gathers": "as""#,
+            r#""gathers": "or""#,
+            r#""gathers": "none""#,
+        ] {
+            assert_eq!(
+                pack_error(&pack(&format!("{wrong}, {fields}"))),
+                no_list,
+                "{wrong}"
+            );
+        }
+        // An event that does not say its fields has no list by a name either.
+        assert_eq!(pack_error(&pack(r#""gathers": "at""#)), no_list);
+        let error = pack_error(&pack(r#""gathers": 1"#));
+        assert!(
+            error.starts_with("events[0].gathers: a string was expected"),
+            "{error}"
+        );
+        let asks = format!(r#""gathers": "at", "answers": [{{"name": "yes"}}], {fields}"#);
+        let error = pack_error(&pack(&asks));
+        assert!(
+            error.contains("an event that takes answers does not gather"),
+            "{error}"
         );
     }
 

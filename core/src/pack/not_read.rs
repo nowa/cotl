@@ -77,6 +77,7 @@ const EVENT: Reads = Reads {
         "answers",
         "combine",
         "within",
+        "gathers",
     ],
     taken_for: &[
         ("about", "description"),

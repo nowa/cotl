@@ -221,7 +221,7 @@ on motion mode restart {
 |---|---|---|
 | `event` | 事件到来 | `event`、`asked` 或 `asks`、`fields` |
 | `facts` | 事实的值改变 | `facts`；`told` 为 `false` 时也写出 |
-| `not_set_off` | 事件没有触发某条规则 | `file`、`line` 和原因 `why`：`condition`，附 `when`、`read` 和 `more`；`failed`，附条件的失败信息；`goes_on`、`parallel`、`waits` 和 `full`，附仍在进行的运行 `runs`；或 `overtaken` |
+| `not_set_off` | 事件没有触发某条规则 | `file`、`line` 和原因 `why`：`condition`，附 `when`、`read` 和 `more`；`failed`，附条件的失败信息；`goes_on`、`parallel`、`waits`、`full` 和 `joined`，附仍在进行的运行 `runs`；或 `overtaken`。`joined`：规则正在运行；事件列出的内容与其他等待的事件合并，在这次运行之后触发规则。 |
 | `begins` | 一次运行开始；带有 `goes_on` 时，从宿主上次退出时等待的位置继续 | `file`、`line`、`run`、`goes_on` |
 | `call` | 运行调用一个动作 | `run`、`do`、`with`、`file`、`line`、`deferred`；播放录制文件时另有 `recorded`，即这次调用在录制中的时刻，没有时为 `null`。只负责打印的调用没有这一字段 |
 | `given_up` | 运行不再等待某次调用 | `run`、`do`、`file`、`line` |

@@ -151,6 +151,7 @@ cotl_core::Entry: const fn as_str(self) -> &'static str
 cotl_core::Entry: enum, may grow
 cotl_core::Entry: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
 cotl_core::Event: fn decides(&self, answer: &Record) -> bool
+cotl_core::Event: fn gathers(&self) -> Option<&str>
 cotl_core::Event: fn joined<'a>(&self, answers: impl IntoIterator<Item = (usize, &'a Record)>) -> Option<usize>
 cotl_core::Event: fn name(&self) -> &str
 cotl_core::Event: fn takes_answers(&self) -> bool

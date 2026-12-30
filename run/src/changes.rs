@@ -22,7 +22,7 @@ use crate::files::{Named, Pattern, folder_of, joined, names};
 use crate::sys::notices::{Hold, Notice, Notices, is_full, why_full, why_no_queue};
 
 /// A value as a file of cotl writes it.
-fn written(value: &Value) -> String {
+pub(crate) fn written(value: &Value) -> String {
     let mut written = String::new();
     if !cotl_core::tools::ops::write_most(value, &mut written, SHOWN) {
         written.push_str(" …");

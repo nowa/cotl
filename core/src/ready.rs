@@ -555,7 +555,7 @@ fn event_code(of: &Event) -> String {
         Combine::First => "cotl_core::ready::Combine::First".to_owned(),
         Combine::Order(order) => format!("cotl_core::ready::Combine::Order({})", texts_code(order)),
     };
-    format!(
+    let event = format!(
         "{HERE}::event({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
         words_code(&of.description),
@@ -564,7 +564,11 @@ fn event_code(of: &Event) -> String {
         list_code(&of.answers, answer_code),
         combine,
         option_code(of.within.as_ref(), |within| format!("{within:?}f64")),
-    )
+    );
+    match &of.gathers {
+        Some(field) => format!("{HERE}::gathering({event}, {})", text_code(field)),
+        None => event,
+    }
 }
 
 /// The expression that builds a pack. `constant` names the constant that holds the
@@ -716,6 +720,17 @@ pub fn event(
         answers,
         combine,
         within,
+        gathers: None,
+    }
+}
+
+/// The event, which gathers in this field.
+#[doc(hidden)]
+#[inline(always)]
+pub fn gathering(event: Event, field: String) -> Event {
+    Event {
+        gathers: Some(field),
+        ..event
     }
 }
 

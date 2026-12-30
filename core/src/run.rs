@@ -948,6 +948,25 @@ impl Run {
         }
     }
 
+    /// The name of the event that set off this run of a rule, and the event, as long as
+    /// the run holds them.
+    pub(crate) fn event(&self) -> Option<(&crate::Text, &Record)> {
+        self.rule?;
+        let given = |name| {
+            self.going
+                .begins
+                .as_ref()
+                .and_then(|args| args.get_str(name))
+        };
+        let slots = self.going.machine.outermost();
+        let event = given("event").or_else(|| slots.first())?;
+        let name = given("event_name").or_else(|| slots.get(1))?;
+        match (name, event) {
+            (Value::Text(name), Value::Record(event)) => Some((name, event)),
+            _ => None,
+        }
+    }
+
     /// The units that the run has counted, and with them those that it counted on
     /// from, since the run that counted them last waited.
     pub fn units(&self) -> u64 {

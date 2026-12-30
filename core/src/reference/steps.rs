@@ -359,6 +359,11 @@ fn step_of(form: &Form, at: StepAt) -> &Step {
 }
 
 impl Machine {
+    /// The values of the names of the outermost frame.
+    pub(crate) fn outermost(&self) -> &[Value] {
+        self.frames.first().map_or(&[], |frame| &frame.slots)
+    }
+
     /// The steps of a block, with the names that its head gave in their slots.
     pub(crate) fn new(form: u32, block: BlockAt, slots: Vec<Value>, base: u32) -> Self {
         Self {

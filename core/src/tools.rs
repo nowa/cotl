@@ -23,6 +23,7 @@ pub use crate::examples::Noting;
 pub use crate::failure::{NOT_ASKED, Work};
 pub use crate::finding::Fixed;
 pub use crate::functions::{FUNCTIONS, Function, Param, Takes, function_named, functions_near};
+pub use crate::gathered::Gathered;
 pub use crate::host::nearest_line;
 pub use crate::layout::laid_out_checked;
 pub use crate::marks::{GivenAt, Item, Mark, Marks, MarksError, What, marks, marks_checked};
@@ -42,6 +43,12 @@ pub mod functions {
 /// What the operators of the language do.
 pub mod ops {
     pub use crate::ops::*;
+}
+
+/// The name of the event that set off a run of a rule, and the event, as long as the run
+/// holds them.
+pub fn event_of(run: &Run) -> Option<(&crate::Text, &Record)> {
+    run.event()
 }
 
 /// Where a value ends that stands in braces inside a text of a host's own, as a
