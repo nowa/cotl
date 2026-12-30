@@ -241,6 +241,16 @@
       "version": "0.2.0-alpha.7",
       "count": "shell_seen instructions",
       "why": "The code does no more work. The allocator of the C library goes through its fast bins in another way, by how the heap lies: `_int_free` and `_int_malloc` have the whole difference, and with `glibc.malloc.mxfast=0` the two versions take 6,491,766 and 6,491,735 a round."
+    },
+    {
+      "version": "0.2.0-alpha.19",
+      "count": "start_empty heap",
+      "why": "What is known of a file, the file as it runs and the names that it gives to others each hold the records that it declares. The three places are empty here, and are 120 bytes once for a run."
+    },
+    {
+      "version": "0.2.0-alpha.19",
+      "count": "rules_1 instructions",
+      "why": "The parameter of an action may be read by a record that a file declares. What a rule hands to an action is asked for it, and that takes about 70 instructions an event."
     }
   ],
   "raised": [],

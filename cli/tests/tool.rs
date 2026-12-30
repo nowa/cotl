@@ -275,7 +275,7 @@ fn check_with_fix_puts_in_the_fixes_of_errors_and_reads_again() {
     );
     assert!(
         said.contains(&format!(
-            "{path}:1:35: fixed syntax: a comma with no parameter after it\n    fix: take it away\n"
+            "{path}:1:41: fixed syntax: a comma with no parameter after it\n    fix: take it away\n"
         )),
         "{said}"
     );

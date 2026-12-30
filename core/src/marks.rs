@@ -23,9 +23,9 @@ use crate::parse;
 use crate::span::Span;
 use crate::token::{self, Kind, Mark as Sign, VALUE_WORDS, WORDS};
 use crate::tree::{
-    Argument, Block, Body, Call, Else, File, FunctionBody, Given, ItemKind, Key, ModifierKind,
-    Name, Param, Place, PlaceOf, Rule, Step, StepKind, TextPart, Then, Type, Value, ValueKind,
-    Word,
+    Argument, Block, Body, Call, Declared, Else, File, FunctionBody, Given, ItemKind, Key,
+    ModifierKind, Name, Param, Place, PlaceOf, Rule, Step, StepKind, TextPart, Then, Type, Value,
+    ValueKind, Word,
 };
 
 /// What a part of a text is.
@@ -473,6 +473,7 @@ fn item_of(item: &crate::tree::Item) -> Item {
             params = &function.params;
             Some((What::Function, &function.name))
         }
+        ItemKind::Record(declared) => Some((What::Function, &declared.name)),
         ItemKind::Action(action) => {
             params = &action.params;
             Some((What::Action, &action.name))
@@ -708,6 +709,10 @@ impl<'a> Marker<'a> {
                     let head = self.heads_of_functions.entry(&name.text);
                     head.or_insert(&function.params);
                 }
+                ItemKind::Record(declared) => {
+                    let name = &declared.name;
+                    self.functions.entry(&name.text).or_insert(name.span.start);
+                }
                 ItemKind::Action(action) => {
                     let name = &action.name;
                     self.actions.entry(&name.text).or_insert(name.span.start);
@@ -749,6 +754,7 @@ impl<'a> Marker<'a> {
                     }
                     self.close();
                 }
+                ItemKind::Record(declared) => self.declared(declared),
                 ItemKind::Action(action) => {
                     self.given(&action.name, What::Action);
                     self.params(&action.params);
@@ -834,11 +840,52 @@ impl<'a> Marker<'a> {
         self.open();
         for param in params {
             self.declare(&param.name, What::Parameter);
-            // A type of texts is its texts.
-            if let Some((kind, span)) = &param.kind
-                && !matches!(kind, Type::OneOf(_))
-            {
-                self.mark(*span, What::Type);
+            if let Some((kind, span)) = &param.kind {
+                self.kind(kind, *span);
+            }
+        }
+    }
+
+    /// A type: the words of it that name one. A type of texts is its texts.
+    fn kind(&mut self, mut kind: &'a Type, mut span: Span) {
+        while let Type::ListOf(of) = kind {
+            (kind, span) = (&of.0, of.1);
+        }
+        match kind {
+            Type::OneOf(_) => {}
+            Type::Named(name) => {
+                let first = &name.words[0];
+                let own = self.functions.get(&*first.text).copied();
+                let used = self.uses.get(&*first.text).copied();
+                match (own, used) {
+                    (Some(at), _) if name.words.len() == 1 => {
+                        self.named(first.span, What::Type, GivenAt::Here(at));
+                    }
+                    // A record of another file, behind the name that this one has for it.
+                    (_, Some(file)) if name.words.len() > 1 => {
+                        self.named(first.span, What::File, GivenAt::Here(file));
+                        self.of_used(file, &name.words, What::Type);
+                    }
+                    _ => self.nothing(span),
+                }
+            }
+            _ => self.mark(span, What::Type),
+        }
+    }
+
+    /// A declared record: its name, which is a type where it is given, and its fields with
+    /// their types.
+    fn declared(&mut self, declared: &'a Declared) {
+        self.given(&declared.name, What::Type);
+        for field in &declared.fields {
+            // One in quotes is a text, as in a record.
+            let Span { start, end } = field.name.span;
+            if (end - start) as usize == field.name.text.len() {
+                self.mark(field.name.span, What::Field);
+            }
+            self.kind(&field.kind.0, field.kind.1);
+            if let Some(default) = &field.default {
+                self.value(default);
             }
         }
     }
@@ -1307,6 +1354,49 @@ mod tests {
             .filter(|(marked, ..)| marked == text)
             .map(|(_, what, given)| (what, given))
             .collect()
+    }
+
+    /// A declared record gives its name as a type, a use has it as a function, and its fields
+    /// have their types.
+    #[test]
+    fn a_declared_record_is_marked_with_its_fields_and_their_types() {
+        let source = "use \"l.cotl\" as lib\n\
+                      fn f(x: [one], y: lib.two) = one(x)\n\
+                      record one { name: text, \"a b\": [int] = [1], of: two, kind: \"a\" | \"b\" }\n\
+                      record two { size: num }\n";
+        assert_eq!(
+            of(source, "one"),
+            [
+                (What::Type, false),
+                (What::Function, false),
+                (What::Type, true)
+            ]
+        );
+        // The type of another file is one too, behind the name of that file.
+        assert_eq!(
+            of(source, "two"),
+            [(What::Type, false), (What::Type, false), (What::Type, true)]
+        );
+        assert_eq!(of(source, "lib"), [(What::File, true), (What::File, false)]);
+        // The word before each is one of the language, as `record` is not in a type.
+        assert_eq!(of(source, "record"), [(What::Word, false); 2]);
+        for (text, what) in [
+            ("int", What::Type),
+            ("num", What::Type),
+            ("name", What::Field),
+            ("size", What::Field),
+            ("of", What::Field),
+        ] {
+            assert_eq!(of(source, text), [(what, false)], "{text}");
+        }
+        // A type leads to where its record stands.
+        let marked = marks(source, &host()).marks;
+        let given = source.rfind("two").expect("the name") as u32;
+        let type_of = source.find("two, kind").expect("the type") as u32;
+        let at = |start: u32| marked.iter().find(|mark| mark.bytes.0 == start);
+        assert!(at(given).expect("a mark").given);
+        let leads = at(type_of).expect("a mark").given_at;
+        assert_eq!(leads, Some(GivenAt::Here(given)), "{marked:#?}");
     }
 
     /// No mark holds white space, the end of a line or a comment: a name whose words

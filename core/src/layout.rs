@@ -257,6 +257,8 @@ struct Roles {
     values: Vec<u32>,
     /// The `{` and the `}` of each block.
     blocks: Vec<u32>,
+    /// The `{` and the `}` of each declared record.
+    declared: Vec<u32>,
     /// The names of the arguments that are given by their names.
     named: Vec<u32>,
     /// Where an item and a step begin.
@@ -280,6 +282,7 @@ impl Roles {
         for places in [
             &mut roles.values,
             &mut roles.blocks,
+            &mut roles.declared,
             &mut roles.named,
             &mut roles.begun,
             &mut roles.parts,
@@ -320,6 +323,12 @@ impl Roles {
         self.blocks.binary_search(&atom.span.start).is_ok()
     }
 
+    /// Whether it is the `{` or the `}` of a block or of a declared record, which hold what
+    /// stands in them with a space.
+    fn is_apart(&self, atom: Atom) -> bool {
+        self.is_of_block(atom) || self.declared.binary_search(&atom.span.start).is_ok()
+    }
+
     fn names_argument(&self, atom: Atom) -> bool {
         self.named.binary_search(&atom.span.start).is_ok()
     }
@@ -342,6 +351,13 @@ impl Walk<'_> {
             self.roles.begun.push(item.span.start);
             match &item.kind {
                 ItemKind::Place(_) => {}
+                ItemKind::Record(declared) => {
+                    let Span { start, end } = declared.braces;
+                    self.roles.declared.extend([start, end.saturating_sub(1)]);
+                    for field in &declared.fields {
+                        self.values(&field.default);
+                    }
+                }
                 // The list after `only` stands as a value does: apart from the word.
                 ItemKind::Use { only, .. } => {
                     self.roles
@@ -684,12 +700,12 @@ impl Writer<'_> {
         match (left, right) {
             (_, Some(Comma | Semicolon | Colon | Dot)) | (Some(Dot), _) => true,
             (_, Some(RoundClose | SquareClose)) => true,
-            // A record holds its fields closely, and a block its steps with a space;
-            // a block that holds nothing is `{}`.
-            (_, Some(CurlyClose)) => !self.roles.is_of_block(next) || left == Some(CurlyOpen),
+            // A record holds its fields closely, and a block its steps with a space, as a
+            // declared record does its fields; a block that holds nothing is `{}`.
+            (_, Some(CurlyClose)) => !self.roles.is_apart(next) || left == Some(CurlyOpen),
             (Some(Comma | Semicolon | Colon), _) => false,
             (Some(RoundOpen | SquareOpen), _) => true,
-            (Some(CurlyOpen), _) => !self.roles.is_of_block(before),
+            (Some(CurlyOpen), _) => !self.roles.is_apart(before),
             (Some(Minus), _) if self.sign => true,
             (Some(Is), _) if self.named => true,
             (_, Some(Is)) => self.roles.names_argument(before),
@@ -949,6 +965,31 @@ mod tests {
             "}\n",
             "example f(1, b=2) given {} gives 3\n",
             "on clock.every 5s, clock.at \"08:00\" held 2s mode queue 3 when not quiet => allow()\n",
+        );
+        assert_eq!(anew(source), wanted);
+    }
+
+    /// A declared record holds its fields with a space, as a block does its steps, and a
+    /// record that is a value holds them closely.
+    #[test]
+    fn a_declared_record_has_the_one_layout() {
+        let source = concat!(
+            "record   a{b:int=- 1 ,\"c d\" : [ [ int ] ]=[ ] , e:\"x\"|\"y\"}\n",
+            "record b { w : lib . window,\n",
+            "r:record={ x:1 }, # last\n",
+            "      # above\n",
+            "   n : [  \"x\" | \"y\" ],\n",
+            "      }\n",
+            "fn f( x:[a],y : lib.window )=a( { b:1 } )\n",
+        );
+        let wanted = concat!(
+            "record a { b: int = -1, \"c d\": [[int]] = [], e: \"x\" | \"y\" }\n",
+            "record b { w: lib.window,\n",
+            "  r: record = {x: 1}, # last\n",
+            "  # above\n",
+            "  n: [\"x\" | \"y\"],\n",
+            "}\n",
+            "fn f(x: [a], y: lib.window) = a({b: 1})\n",
         );
         assert_eq!(anew(source), wanted);
     }

@@ -3,6 +3,7 @@
 use super::parse;
 use crate::FILE_LIMIT;
 use crate::finding::{Code, Found, Level};
+use crate::span::Span;
 use crate::tree::{
     Compare, Else, File, FunctionBody, ItemKind, Mode, ModifierKind, Operator, Step, StepKind,
     Then, Value, ValueKind,
@@ -658,6 +659,26 @@ fn steps_of_every_kind() {
             "defer",
             "call"
         ]
+    );
+}
+
+#[test]
+fn a_field_has_the_comment_lines_directly_above_it() {
+    let source = "# Of the record.\nrecord a { b: int,\n  # Of c.\n  # And more.\n  c: int, d: int,\n\n  e: int, # Beside e.\n  f: int }\n";
+    let file = tree(source);
+    let ItemKind::Record(declared) = &file.items[0].kind else {
+        panic!("a record");
+    };
+    let of = |spans: &[Span]| -> Vec<&str> { spans.iter().map(|span| span.of(source)).collect() };
+    assert_eq!(of(&file.items[0].comment), [" Of the record."]);
+    let comments: Vec<Vec<&str>> = declared
+        .fields
+        .iter()
+        .map(|of_one| of(&of_one.comment))
+        .collect();
+    assert_eq!(
+        comments,
+        [vec![], vec![" Of c.", " And more."], vec![], vec![], vec![]]
     );
 }
 

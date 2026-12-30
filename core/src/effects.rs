@@ -713,6 +713,7 @@ impl Walk<'_, '_> {
                     then(by.as_ref().map(|by| by.value).as_slice(), unknown);
                     then(args, around);
                 }
+                Node::Read { value, .. } => then(&[*value], around),
                 // Its arguments stand in brackets, and brackets have an end.
                 Node::CallFile {
                     form: of,

@@ -396,9 +396,10 @@ $ cotl effects --since approved.json deploy.cotl
 | 错误码 | 包含的字段（已知才写） |
 |---|---|
 | `bad_arguments` | `why`、`name`、`in`、`path`；`why` 为 `kind` 时另有 `takes` 与 `given`，为 `one_of` 时另有 `one_of`，为 `range` 时另有 `given`、`least` 与 `most`，为 `count` 时另有 `least` 与 `most` |
+| `bad_input`，由 `record` 声明读取失败时 | 与 `bad_arguments` 相同 |
 | `bad_kind`、`wrong_kind` | 仅由一个值决定时有 `takes` 与 `given`；该值是传给函数的，另有 `name` 与 `in` |
 | `not_there` | `name`，仅当字段名写在源码中 |
-| `no_fact`、`no_action`、`no_function`、`no_event`、`not_here`、`event_field` | `name`，源码写明所属对象时另有 `in` |
+| `no_fact`、`no_action`、`no_function`、`no_event`、`not_here`、`event_field`、`no_field` | `name`，源码写明所属对象时另有 `in` |
 | `limit` | `name`（与挂载点中该上限的名称一致）与 `most` |
 
 - **这些字段只来自源码与 Schema，绝不来自运行时数据。** 传入的文本、越界的数值、只有数据中才有的字段名，都不会出现在任何字段里，尽管 `message` 可能会引用它们的开头。因此，即使数据可能是用户复制的内容，宿主也可以显示这些字段并写入日志。

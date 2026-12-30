@@ -21,10 +21,9 @@
 use std::mem::take;
 
 use super::code::{
-    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit,
+    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, Op, Program, READS, Unit,
 };
 use super::make::WHATS;
-use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::fits;
 use crate::form::Form;
@@ -1349,6 +1348,20 @@ impl Doing<'_> {
         })
     }
 
+    /// `NAME(x)` of a declared record.
+    #[inline(never)]
+    fn read(&mut self, ins: &Ins) -> Fallible<()> {
+        self.work.count_entered(u64::from(ins.units))?;
+        let entry = self.program.records[ins.d as usize];
+        let record = &self.forms[entry.form as usize].records[entry.at as usize];
+        let value = self.v.get(ins.b);
+        let read = record.call(value, self.work)?;
+        let given = read.unwrap_or_else(|| value.clone());
+        self.v.ended_two(ins);
+        self.v.put(ins.a, given);
+        Ok(())
+    }
+
     /// The functions of patterns whose pattern is written in the file.
     #[inline(never)]
     fn pattern(&mut self, ins: &Ins) -> Fallible<()> {
@@ -1395,6 +1408,9 @@ impl Doing<'_> {
     /// What a parameter of a unit of the file takes.
     #[inline(never)]
     fn fits(&mut self, ints: &mut [i64], ins: &Ins) -> Fallible<()> {
+        if ins.ends & READS != 0 {
+            return self.read(ins);
+        }
         // A list may count its elements, so what is owed is counted before it. The
         // other two never have a list that fits.
         if ins.op == Op::Fits {
@@ -1409,14 +1425,10 @@ impl Doing<'_> {
             return Err(fits::needs(name, param.name.as_str()));
         }
         let value = self.v.get(ins.b);
-        if let Some(schema) = &param.schema {
-            let of = Spot::Named(name);
-            fits::held(
-                schema,
-                value,
-                &Spot::Of(param.name.as_str(), &of),
-                self.work,
-            )?;
+        if let Some(read) = fits::taken_by(param, name, value, self.work)? {
+            // Only a list and a record are made anew, and neither is a plain number.
+            self.v.put(ins.b, read);
+            return Ok(());
         }
         if ins.op == Op::FitsPlain {
             ints[ins.a as usize] = match value {

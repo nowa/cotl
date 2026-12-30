@@ -1118,6 +1118,12 @@ impl List {
         }))
     }
 
+    /// Whether two lists are one, held twice.
+    #[cfg(test)]
+    pub(crate) fn is_the_same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     /// How many elements it has.
     #[inline]
     pub fn len(&self) -> usize {
@@ -1655,6 +1661,20 @@ impl Record {
     /// A record with the names of this one, and as many values of its own.
     pub(crate) fn like(&self, values: Vec<Value>) -> Self {
         Self::of_names(self.names(), values)
+    }
+
+    /// Whether it has these names and no others, in this order.
+    pub(crate) fn has_names(&self, names: &Rc<Names>) -> bool {
+        match &self.0.names {
+            Held::Together(held) if Rc::ptr_eq(held, names) => true,
+            held => held.all == names.all,
+        }
+    }
+
+    /// Whether it holds these names together with others.
+    #[cfg(test)]
+    pub(crate) fn holds_names(&self, names: &Rc<Names>) -> bool {
+        matches!(&self.0.names, Held::Together(held) if Rc::ptr_eq(held, names))
     }
 
     /// Its names, for others to hold.

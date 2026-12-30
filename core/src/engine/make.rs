@@ -16,7 +16,7 @@ use crate::tables::HashMap;
 
 use super::code::{
     ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place,
-    Program, Unit,
+    Program, READS, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -139,6 +139,7 @@ struct Maker<'a> {
     smalls: HashMap<Small, u32>,
     plains: HashMap<i64, u32>,
     facts: HashMap<Entry, u32>,
+    records: HashMap<Entry, u32>,
     patterns: HashMap<Entry, u32>,
     stars: HashMap<Entry, u32>,
 
@@ -243,6 +244,7 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         smalls: HashMap::default(),
         plains: HashMap::default(),
         facts: HashMap::default(),
+        records: HashMap::default(),
         patterns: HashMap::default(),
         stars: HashMap::default(),
         making: Making::Unit,
@@ -632,6 +634,18 @@ impl<'a> Maker<'a> {
         *self.patterns.entry(entry).or_insert_with(|| {
             patterns.push(entry);
             patterns.len() as u32 - 1
+        })
+    }
+
+    fn record(&mut self, at: u32) -> u32 {
+        let entry = Entry {
+            form: self.form_at,
+            at,
+        };
+        let records = &mut self.program.records;
+        *self.records.entry(entry).or_insert_with(|| {
+            records.push(entry);
+            records.len() as u32 - 1
         })
     }
 
@@ -1622,6 +1636,17 @@ impl<'a> Maker<'a> {
                         self.emit(Ins::new(Op::FailNoNew));
                     }
                 }
+                val(v, self)
+            }
+            Node::Read { record, value } => {
+                self.owe += 1;
+                let v = need_v(self, &mut into);
+                let record = self.record(*record);
+                let value = self.operand(*value);
+                let mut ins = Ins::new(Op::Fits);
+                (ins.a, ins.b, ins.d) = (v, value.at, record);
+                ins.ends = READS | (u8::from(value.temp && value.at != v) * ENDS_B);
+                self.emit(ins);
                 val(v, self)
             }
             Node::Unbuilt(what) => {

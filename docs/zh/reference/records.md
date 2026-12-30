@@ -1,0 +1,43 @@
+---
+title: "用 record 声明记录的字段"
+linkTitle: "记录声明"
+weight: 35
+description: "文件如何声明记录有哪些字段，以及如何按声明读取一个值。"
+---
+
+文件经常读取别人写出的数据：服务的应答、设置、事件带来的内容。文件顶层的 `record` 声明这样一个值有哪些字段，数据在读入时按声明核对一次，此时还没有用它做任何事。
+
+```cotl
+# A release of a repository, as the service gives it.
+record release {
+  tag_name: text,
+  draft: bool,
+  # The notes. The service may leave them out, or give null.
+  body: text = none,
+  assets: [asset] = [],
+}
+
+record asset { name: text, size: int }
+
+# How many bytes the files of a release have.
+fn size_of(r: release) = sum([a.size for a in r.assets])
+
+example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives {tag_name: "v1", draft: false, body: none, assets: []}
+example size_of(json.parse('{"tag_name": "v1", "draft": false, "assets": [{"name": "a", "size": 3}]}')) gives 3
+example release(json.parse('{"tag_name": "v1"}')) fails {code: "bad_input"}
+example release(json.parse("[1, 2]")) ?? none gives none
+```
+
+- **声明的名称就是函数。** `release(x)` 按声明读取 `x`，返回一个记录，或者失败。它只接受一个值，不写参数名。若照其他语言构造记录的写法写成 `release(draft=true)`，报 `bad_arguments`，并附带改为 `release({draft: true})` 的 `fix`。
+- **返回的记录**恰好包含声明的字段，次序与声明相同。它与其他记录没有区别：`kind` 返回 `"record"`；字段相同的记录相等，与由哪个声明读取无关；可以照常用 `set` 修改。
+- **字段不存在或为 `none` 时，** 取 `=` 之后的值，与 `x.size ?? 0` 的结果相同。没有写默认值时读取失败；只有字段存在且类型为 `any` 时除外，因为 `any` 接受 `none`。因此读取之后，每个声明的字段都存在；只有写了 `= none` 或类型为 `any` 的字段才可能是 `none`。
+- **没有声明的字段**会被去掉。服务以后增加字段，这里的结果不变。被读取的原值不受影响。
+- **字段的类型**必须写出，可用的类型与形参相同，接受的值也相同，不做转换：`"3"` 不是 `int`。名称不是标识符的字段加引号书写：`"content-type": text`。同一声明中字段不能重名，加不加引号视为同名，否则报 `syntax`。
+- **`=` 之后的默认值**必须直接写出：文本、数字、时长、字节序列、`true`、`false`、`none`，或由它们组成的列表与记录。写名称、函数、运算符或 `f"…"` 报 `syntax`。默认值在加载文件时按类型读取：类型是 `record` 声明时，此时就补齐它自身的默认值，多出没有声明的字段报警告 `no_field`。因此读取的结果只取决于 `x`。
+- **用作类型。** 凡是写类型的位置都可以写声明的名称：形参 `r: release`，字段 `owner: person`。这样的形参会按声明读取传入的值，函数或动作内部得到的就是读取的结果，调用方省略的字段也已补齐。不符合声明时与其他形参一样报 `bad_arguments`。
+- **`[TYPE]`** 用于形参或字段，表示每个元素都符合该类型的列表：`[int]`、`["open" | "closed"]`、`[release]`。每个元素的读取方式与单个值相同。`list` 表示元素任意的列表，因此 `[any]` 报 `syntax`，并附带改为 `list` 的 `fix`。`[text]` 与 `words` 接受的值相同，但命令行给两者传值的方式不同（见 [命令行解析](run.md#命令行解析)）。
+- **失败。** `release(none)` 以 `not_there` 失败。其他不符合声明的情形一律以 `bad_input` 失败：值不是记录、缺少字段、字段或元素的类型不符。因此只要文本里不是一个符合声明的 release，`release(json.parse(t)) ?? none` 就得到 `none`。字段按声明的次序核对，失败信息指出第一处不符合的位置：`` `release`: `assets[3].size` is a text, and takes an int ``。
+- **时间、时长与字节序列。** JSON 没有这三种值，因此 `json.parse` 的结果不可能符合类型为 `time`、`duration` 或 `bytes` 的字段。应声明为 `published_at: text`，再用 `time.parse(r.published_at)` 读取；诊断项与失败信息都会这样提示。宿主启动动作时传入的实参不同：它们在任意深度都按类型读取，规则与[值与 JSON 的双向映射](values.md#取值范围文本与-json)一致，因此无论在字段中还是在形参中，RFC 3339 文本得到时间，表示秒数的数字得到时长，base64 文本得到字节序列。
+- **声明不能表达的内容。** 声明不写取值范围、长度与模式，这些用 `if r.size < 0 { fail "…" }` 判断。声明没有类型参数，也不能沿用另一个声明的字段。声明不能直接或间接包含自身，否则报 `cycle`；树状数据在继续向下的位置使用类型为 `record` 或 `list` 的字段。
+- **名称**与函数名一样属于文件，可以在声明之前使用。其他文件在 `use` 之后以 `lib.release(x)` 与 `r: lib.release` 使用它；以 `_` 开头的仅供本文件使用。名称不能是内置的类型名。后面带点的词不按内置类型名解析：写了 `use "time.cotl" as time` 之后，`time.window` 就是那个文件中的声明。它可以与内置函数同名，此时本文件不再能使用那个函数，与自定义函数同名时的规则相同，因此语言新增内置函数不会使已有文件失效。以后新增的类型名排在文件自身的名称之后查找，也是这个原因。
+- **说明**取自声明正上方的注释；字段的说明取自该字段正上方的注释。

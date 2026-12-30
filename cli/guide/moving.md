@@ -208,7 +208,8 @@ action serve(port: int = 8000) {
 | `",".join(xs)`, `s.split(",")`, `s.strip()` | `join(xs, ",")`, `split(t, ",")`, `trim(t)` |
 | `re.search(r"\d+", s)`, `re.sub` | `re.find(t, re"\d+")`, `re.replace(t, re"\d+", "n")` |
 | `(?!…)`, `(?=…)`, `(?<=…)`, `(?<!…)` and `\1` in a pattern | Not in a pattern: match more widely and test, `[m.text for m in re.all(t, re"\w+") where not (m.text matches re"^tmp")]`, or take a group, `re.find(t, re"(\w+)=").groups[0]` |
-| `class`, and a function that a name holds | Not here: a record, and a function of the file |
+| `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
+| `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
 | `input("Name: ")`, `click.confirm("Go?", abort=True)` | `ask.text "Name" as name`, `ask.confirm "Go?"` |
 | `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |

@@ -930,6 +930,12 @@ impl<'t, 'a> Walk<'t, 'a> {
                 function,
                 args,
             } => self.unit(Unit::Function(*form, *function), args, by, now),
+            // What it gives has all of it from the value, and fails where that does not fit.
+            Node::Read { value, .. } => {
+                let whole = self.all_of(&[*value], by, now);
+                now.risk(&whole.all(), by);
+                whole
+            }
             Node::Pattern {
                 text,
                 new,

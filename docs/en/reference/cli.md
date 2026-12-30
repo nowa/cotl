@@ -396,9 +396,10 @@ So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "r
 | Code | Its parts, each where it is known |
 |---|---|
 | `bad_arguments` | `why`, `name`, `in`, `path`; with `kind`, `takes` and `given`; with `one_of`, `one_of`; with `range`, `given`, `least` and `most`; with `count`, `least` and `most` |
+| `bad_input`, where a declared record does not read the value | as with `bad_arguments` |
 | `bad_kind`, `wrong_kind` | `takes` and `given` where one value alone decides it, and `name` and `in` where that was given to a function |
 | `not_there` | `name`, where the text writes the name of the field |
-| `no_fact`, `no_action`, `no_function`, `no_event`, `not_here`, `event_field` | `name`, and `in` where the text says it |
+| `no_fact`, `no_action`, `no_function`, `no_event`, `not_here`, `event_field`, `no_field` | `name`, and `in` where the text says it |
 | `limit` | `name`, as a place names the limit, and `most` |
 
 - **The parts are of the text and of the schemas, never of the data.** A text that was given, a number outside its bounds, and the name of a field that only the data has are in no part, though the message may write how they begin. So a host can show the parts, and keep them in a log, where the data may be what a person copied.

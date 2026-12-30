@@ -103,6 +103,7 @@ cotl_core::Code: NeverNone
 cotl_core::Code: NoAction
 cotl_core::Code: NoEvent
 cotl_core::Code: NoFact
+cotl_core::Code: NoField
 cotl_core::Code: NoFunction
 cotl_core::Code: NotHere
 cotl_core::Code: PlainBraces
@@ -439,6 +440,8 @@ cotl_core::ParamType: Bytes
 cotl_core::ParamType: Duration
 cotl_core::ParamType: Int
 cotl_core::ParamType: List
+cotl_core::ParamType: ListOf(Box<Self>)
+cotl_core::ParamType: Named(Box<str>)
 cotl_core::ParamType: Num
 cotl_core::ParamType: OneOf(Vec<String>)
 cotl_core::ParamType: Record

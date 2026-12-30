@@ -516,7 +516,7 @@ impl<'a> Finder<'a> {
             format!("`let NAME = {form}` names its value, and an argument may hold it")
         };
         let gives_a_value = match self.called(name) {
-            Called::OfFile(_) | Called::OfLanguage(_) => {
+            Called::OfFile(_) | Called::Declared | Called::OfLanguage(_) => {
                 Some(("a function", named(format!("{text}(…)"))))
             }
             Called::Fact(_) => Some(("a fact", named(format!("{text}(…)")))),

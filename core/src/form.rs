@@ -14,6 +14,7 @@ use crate::kinds::Known;
 use crate::ops::Stars;
 use crate::pack::{Answer, Schema};
 use crate::pattern::Pattern;
+use crate::reads::{Declaration, Reads};
 use crate::span::{Origin, Position, Span};
 use crate::tree::{Mode, Operator, Quantity};
 use crate::value::{Names, Text, Value};
@@ -166,6 +167,11 @@ pub(crate) enum Node {
         form: u32,
         function: u32,
         args: Vec<Option<At>>,
+    },
+    /// `NAME(x)`: a value read by a declared record, by its number among those of the form.
+    Read {
+        record: u32,
+        value: At,
     },
     /// `re.find`, `re.all` and `re.replace`.
     Pattern {
@@ -404,6 +410,9 @@ pub(crate) struct Param {
     /// What it takes, where its head says so: a value that does not fit is
     /// `bad_arguments` at use.
     pub(crate) schema: Option<Schema>,
+    /// What reads the value, where its type is a list of a type or a declared record: the
+    /// parameter then is what that gives. Few have one, and each rule has parameters.
+    pub(crate) reads: Option<Box<Reads>>,
     /// Whether it is one of an action that names no type, and so is a text.
     pub(crate) untyped: bool,
     /// Where its name stands in the text of its file.
@@ -663,6 +672,8 @@ pub(crate) struct Form {
     pub(crate) keeps: Vec<Keep>,
     /// The arguments of the answers that the file writes.
     pub(crate) answered: Vec<Answered>,
+    /// The declared records that values are read by.
+    pub(crate) records: Vec<Rc<Declaration>>,
     pub(crate) patterns: Vec<Pattern>,
     pub(crate) stars: Vec<Stars>,
 }

@@ -36,6 +36,7 @@ mod pack;
 mod parse;
 mod pattern;
 mod public;
+mod reads;
 pub mod ready;
 mod reference;
 mod rules;

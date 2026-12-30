@@ -206,6 +206,7 @@ let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }
 example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
@@ -213,7 +214,7 @@ on EVENT [when VALUE] => VALUE
 
 `only` after a `use` holds the other file to the facts and the actions of the list. When what you take from it reaches another, `cotl check` says which, and where it stands: [Files](../reference/files.md#only).
 
-A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bytes`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. A function and an action whose name begins with `_` may take `any`, which is every value. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
+A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bytes`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, `[int]` (a list of ints, and so for each type), a `record` that a file declares, or the texts that it takes, as `"x" | "y"`. A function and an action whose name begins with `_` may take `any`, which is every value. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
 
 ```cotl
 # Counts word frequencies in pure computation.
@@ -226,6 +227,26 @@ fn counts(t) {
 }
 example counts("a b a") gives {a: 2, b: 1}
 ```
+
+What comes from outside, such as the answer of a service, has fields that nobody has looked at yet. A `record` declares them, and its name reads a value by them, before anything is done with it:
+
+```cotl
+record release {
+  tag_name: text,
+  draft: bool,
+  body: text = none,
+  assets: [asset] = [],
+}
+record asset { name: text, size: int }
+
+fn size_of(r: release) = sum([a.size for a in r.assets])
+
+example size_of({tag_name: "v1", draft: false, assets: [{name: "a", size: 3}]}) gives 3
+example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives {tag_name: "v1", draft: false, body: none, assets: []}
+example release(json.parse("[1, 2]")) ?? none gives none
+```
+
+A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`: [Records that a file declares](../reference/records.md).
 
 Action and rule examples verify control-flow traces without executing external commands:
 

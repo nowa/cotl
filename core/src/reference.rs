@@ -284,13 +284,11 @@ impl Reference<'_> {
             let value = match (args.get(at).copied().flatten(), &param.default) {
                 (Some(arg), _) => {
                     let value = self.value(arg, slots)?;
-                    self.fits(name, param, &value)?;
-                    value
+                    self.fits(name, param, value)?
                 }
                 (None, Some(default)) => {
                     let value = self.in_form(of, |reference| reference.row(default))?;
-                    self.fits(name, param, &value)?;
-                    value
+                    self.fits(name, param, value)?
                 }
                 // The reader lets no use of the file leave out what is needed.
                 (None, None) => {
@@ -333,14 +331,12 @@ impl Reference<'_> {
         for param in params {
             let value = match (args.get(&param.name), &param.default) {
                 (Some(value), _) => {
-                    let value = fits::from_host(param.schema.as_ref(), value);
-                    self.fits(name, param, &value)?;
-                    value
+                    let value = fits::from_host(param, value);
+                    self.fits(name, param, value)?
                 }
                 (None, Some(default)) => {
                     let value = self.row(default)?;
-                    self.fits(name, param, &value)?;
-                    value
+                    self.fits(name, param, value)?
                 }
                 (None, None) => {
                     return Err(fits::needs(name, param.name.as_str()));
@@ -351,18 +347,10 @@ impl Reference<'_> {
         Ok(given)
     }
 
-    /// Whether a parameter of a head takes a value.
-    pub(crate) fn fits(&mut self, name: &str, param: &Param, value: &Value) -> Fallible<()> {
-        let Some(schema) = &param.schema else {
-            return Ok(());
-        };
-        let of = Spot::Named(name);
-        fits::held(
-            schema,
-            value,
-            &Spot::Of(param.name.as_str(), &of),
-            self.work,
-        )
+    /// What a parameter of a head is, where it takes the value that it is given.
+    pub(crate) fn fits(&mut self, name: &str, param: &Param, value: Value) -> Fallible<Value> {
+        let read = fits::taken_by(param, name, &value, self.work)?;
+        Ok(read.unwrap_or(value))
     }
 
     /// What an action of a pack is given: its arguments by their names. Arguments that
@@ -852,6 +840,11 @@ impl Reference<'_> {
                         "`re.replace` takes a text or a function as `new`".to_owned(),
                     )),
                 }
+            }
+            Node::Read { record, value } => {
+                let value = self.value(*value, slots)?;
+                let read = form.records[*record as usize].call(&value, self.work)?;
+                Ok(read.unwrap_or(value))
             }
             Node::Unbuilt(what) => Err(Failure::by_language(
                 FailureCode::Other("not_built".into()),

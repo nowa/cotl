@@ -175,5 +175,6 @@ action serve(port: int = 8000) {
 | `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write b` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(a, b)`, `bytes.int(slice(b, 0, 4), order="big")` |
-| `class`, and a function that a name holds | Not here: a record, and a function of the file |
+| `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
+| `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |

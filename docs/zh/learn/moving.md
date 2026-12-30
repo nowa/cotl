@@ -175,5 +175,6 @@ action serve(port: int = 8000) {
 | `sys.stdin.buffer.read()`、`sys.stdout.buffer.write(b)` | `script.bytes`、`out.write b` |
 | `subprocess.check_output([…])`，输出不是文本时 | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(slice(b, 0, 4), order="big")` |
-| `class` 类定义，以及把函数赋给变量传递 | 不支持：用 `record` 表示结构化数据，直接调用文件顶层定义的函数 |
+| 用 `@dataclass`、`TypedDict` 或 pydantic 模型写明读入数据的字段 | `record item { name: text, size: int = 0 }`，再用 `item(json.parse(t))` 读取 |
+| 带方法的 `class`，以及把函数赋给变量传递 | 不支持：用记录表示结构化数据，直接调用文件顶层定义的函数 |
 | `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |
