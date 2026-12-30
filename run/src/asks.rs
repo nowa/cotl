@@ -1,5 +1,5 @@
 //! `ask.confirm` and `ask.text`: a question at the terminal that the script runs in, and the
-//! line that the person answers with (RFC 0018, "The pack ask").
+//! line, or the lines, that the person answers with (RFC 0018, "The pack ask").
 //!
 //! The host asks `/dev/tty` and neither its standard input nor its standard output, so that a
 //! script whose input or output is a pipe can ask as well. The line is read as the loop of the
@@ -21,6 +21,9 @@ enum Wants {
     Yes,
     /// `ask.text`: the line, and what an empty one stands for.
     Line { initial: String },
+    /// `ask.text` with `lines`: the lines up to the end that the person gives them, and what
+    /// empty ones alone stand for.
+    Lines { initial: String },
 }
 
 /// How long the loop waits before it looks again for an answer, where the system lets it wait
@@ -36,14 +39,15 @@ pub(crate) struct Question {
     hears: File,
     prompt: String,
     wants: Wants,
-    /// The part of the line that has come.
+    /// The part of the line that has come, or the lines, each with its end.
     line: Vec<u8>,
     /// The bytes that a text may hold here.
     limit: u64,
     /// Whether the prompt was shown. One question stands at the terminal at a time, and one
     /// that a step beside asks is shown once that has its answer.
     is_asked: bool,
-    /// Whether the prompt stands at the end of what the terminal shows.
+    /// Whether what the terminal shows ends with the prompt, or with what was typed there, so
+    /// that something else would stand behind it on the same line.
     is_open: bool,
 }
 
@@ -70,12 +74,19 @@ impl Question {
             (format!("{title} [y/N] "), Wants::Yes)
         } else {
             let initial = text("initial").unwrap_or_default().to_owned();
-            let prompt = if initial.is_empty() {
-                format!("{title}: ")
+            let asked = if initial.is_empty() {
+                title
             } else {
-                format!("{title} [{}]: ", shown(&initial))
+                format!("{title} [{}]", shown(&initial))
             };
-            (prompt, Wants::Line { initial })
+            if args.get_str("lines").is_some_and(Value::holds) {
+                (
+                    format!("{asked} (Ctrl+D ends):\n"),
+                    Wants::Lines { initial },
+                )
+            } else {
+                (format!("{asked}: "), Wants::Line { initial })
+            }
         };
         Self {
             shows,
@@ -118,6 +129,12 @@ impl Question {
                 Err(error) => return Some(Reply::Failed(nobody(&error))),
             };
             let came = &room[..read];
+            if let Wants::Lines { .. } = self.wants {
+                match self.further(came) {
+                    None => continue,
+                    reply => return reply,
+                }
+            }
             let end = came.iter().position(|byte| *byte == b'\n');
             self.line.extend_from_slice(&came[..end.unwrap_or(read)]);
             if end.is_some() {
@@ -138,7 +155,32 @@ impl Question {
         }
     }
 
-    /// What a line answers. Nothing, where it is neither a yes nor a no.
+    /// Takes a further piece of an answer of several lines, and gives what came of the question
+    /// where that was the last. The terminal hands over each line by itself, a part of a line at
+    /// the key that ends the answer, and nothing at that key where no part of a line is left. So
+    /// what was typed behind the end stays for the next question.
+    fn further(&mut self, came: &[u8]) -> Option<Reply> {
+        self.line.extend_from_slice(came);
+        // The line end that is taken off counts for nothing.
+        let is_long = self.line.len() as u64 > self.limit.saturating_add(1);
+        if !came.is_empty() && !is_long {
+            return None;
+        }
+        // Until here a Ctrl+C would have been shown on the line, wherever that began.
+        self.is_open = self.line.last().is_some_and(|last| *last != b'\n');
+        if self.line.is_empty() {
+            return Some(Reply::Failed(cancelled("the question was not answered")));
+        }
+        let mut lines = std::mem::take(&mut self.line);
+        if lines.iter().all(|byte| *byte == b'\n') {
+            lines.clear();
+        } else if lines.ends_with(b"\n") {
+            lines.pop();
+        }
+        self.taken(lines)
+    }
+
+    /// What a line answers, or the lines. Nothing, where it is neither a yes nor a no.
     fn taken(&self, line: Vec<u8>) -> Option<Reply> {
         let initial = match &self.wants {
             Wants::Yes => {
@@ -149,7 +191,7 @@ impl Question {
                     _ => None,
                 };
             }
-            Wants::Line { initial } => initial,
+            Wants::Line { initial } | Wants::Lines { initial } => initial,
         };
         Some(if line.is_empty() {
             Reply::Gave(Value::text(initial))
@@ -227,7 +269,11 @@ mod tests {
             let hears = open(OpenOptions::new().read(true).custom_flags(flags));
             let mut args = Record::default();
             for (name, value) in given {
-                args.set((*name).into(), Value::text(*value));
+                let value = match *name {
+                    "lines" => Value::bool(*value == "true"),
+                    _ => Value::text(*value),
+                };
+                args.set((*name).into(), value);
             }
             let mut question = Question::at(shows, hears, action, &args, limit);
             assert!(question.turn().is_none(), "nobody has typed yet");
@@ -245,6 +291,15 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             None
+        }
+
+        /// Asks for a line, at the same terminal.
+        fn asks(&mut self, title: &str) {
+            let again = |file: &File| file.try_clone().expect("the terminal");
+            let (shows, hears) = (again(&self.question.shows), again(&self.question.hears));
+            let mut args = Record::default();
+            args.set("title".into(), Value::text(title));
+            self.question = Question::at(shows, hears, "ask.text", &args, 100);
         }
 
         /// What the terminal shows since the last look.
@@ -330,17 +385,76 @@ mod tests {
         }
     }
 
+    #[test]
+    fn several_lines_are_given_up_to_their_end() {
+        let plain: &[(&str, &str)] = &[("title", "Why"), ("lines", "true")];
+        let with: &[(&str, &str)] = &[("title", "Why"), ("initial", "a\nb"), ("lines", "true")];
+        for (given, typed, comes) in [
+            (plain, &b"one\n\x04"[..], "one"),
+            (plain, b"one\ntwo\n\x04", "one\ntwo"),
+            // Empty lines stay, but for the one end that every answer has.
+            (plain, b"one\n\ntwo\n\x04", "one\n\ntwo"),
+            (plain, b"one\n\n\n\x04", "one\n\n"),
+            (plain, b"\none\n\x04", "\none"),
+            (plain, b" \n\x04", " "),
+            // Behind a part of a line the key hands that over, and a second one ends it.
+            (plain, b"one\ntw\x04", "<asks>"),
+            (plain, b"one\ntw\x04o\n\x04", "one\ntwo"),
+            (plain, b"one\ntwo\x04\x04", "one\ntwo"),
+            (plain, b"one\n", "<asks>"),
+            // Empty lines alone.
+            (plain, b"\n\x04", ""),
+            (plain, b"\n\n\x04", ""),
+            (with, b"\n\x04", "a\nb"),
+            (with, b"\n\n\n\x04", "a\nb"),
+            (with, b"c\n\x04", "c"),
+            // Before anything was typed.
+            (plain, b"\x04", "<cancelled!>"),
+            (with, b"\x04", "<cancelled!>"),
+            (plain, b"a\n\xff\n\x04", "<bad_input>"),
+            // Twelve bytes are as many as fit, beside the end of the last line.
+            (plain, b"12345\n123456\n\x04", "12345\n123456"),
+            (plain, b"12345\n1234567\n\x04", "<limit!>"),
+            (plain, b"12345\n1234567\x04\x04", "<limit!>"),
+            // As many leave room for the key that ends them, and one more ends the question.
+            (plain, b"12345\n123456\n", "<asks>"),
+            (plain, b"12345\n1234567\n", "<limit!>"),
+        ] {
+            let mut asked = Asked::new("ask.text", given, 12);
+            assert_eq!(told(asked.types(typed)), comes, "{typed:?}");
+        }
+        for (given, prompt) in [
+            (plain, "Why (Ctrl+D ends):\r\n"),
+            (with, "Why [a\\nb] (Ctrl+D ends):\r\n"),
+        ] {
+            assert_eq!(Asked::new("ask.text", given, 100).shown(), prompt);
+        }
+        // Without a yes to it, one line is asked for.
+        let one = [("title", "Why"), ("lines", "false")];
+        assert_eq!(
+            told(Asked::new("ask.text", &one, 12).types(b"one\n")),
+            "one"
+        );
+    }
+
+    /// What was typed ahead of the end is of this question, and what is behind it of the next.
+    #[test]
+    fn lines_behind_the_end_are_of_the_next_question() {
+        let given = [("title", "One"), ("lines", "true")];
+        let mut asked = Asked::new("ask.text", &given, 100);
+        assert_eq!(told(asked.types(b"a\nb\n\x04c\nd\n")), "a\nb");
+        asked.asks("Two");
+        assert_eq!(told(asked.types(b"")), "c");
+        asked.asks("Three");
+        assert_eq!(told(asked.types(b"")), "d");
+    }
+
     /// One line is one answer: what was typed ahead stays for the next question.
     #[test]
     fn a_line_that_was_typed_ahead_is_of_the_next_question() {
         let mut asked = Asked::new("ask.text", &[("title", "One")], 100);
         assert_eq!(told(asked.types(b"first\nsecond\n")), "first");
-        let (shows, hears) = (&asked.question.shows, &asked.question.hears);
-        let again = |file: &File| file.try_clone().expect("the terminal");
-        let mut args = Record::default();
-        args.set("title".into(), Value::text("Two"));
-        let next = Question::at(again(shows), again(hears), "ask.text", &args, 100);
-        asked.question = next;
+        asked.asks("Two");
         assert_eq!(told(asked.types(b"")), "second");
     }
 
@@ -366,6 +480,24 @@ mod tests {
     fn a_question_that_is_let_go_ends_its_line() {
         for (typed, ends) in [(&b""[..], true), (b"\x04", true), (b"y\n", false)] {
             let mut asked = Asked::new("ask.confirm", &[("title", "Go?")], 100);
+            asked.types(typed);
+            asked.shown();
+            let Asked { question, person } = asked;
+            drop(question);
+            let there = sys::wait(&[person.as_fd()], Some(100))[0];
+            assert_eq!(there, ends, "{typed:?}");
+        }
+        // Of several lines, each that was ended leaves the next to begin at once. One that the
+        // run is ended at may have a `^C` on it.
+        let given = [("title", "Why"), ("lines", "true")];
+        for (typed, ends) in [
+            (&b"a\n\x04"[..], false),
+            (b"\x04", false),
+            (b"a\nb\x04\x04", true),
+            (b"a\n", true),
+            (b"", true),
+        ] {
+            let mut asked = Asked::new("ask.text", &given, 100);
             asked.types(typed);
             asked.shown();
             let Asked { question, person } = asked;

@@ -105,7 +105,7 @@ out.error text [end=]
 out.write data                     # bytes, as they are
 script.fail [message] [status=]
 ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
-ask.text title [initial=]          # a line that the person types at the terminal
+ask.text title [initial=] [lines=] # a line, or several, that the person types at the terminal
 ```
 
 What is no text, as a picture or a signature, is read and written with the names that give and take `bytes`: [Work with bytes](bytes.md).

@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.3
+
+2026 年 12 月 31 日。
+
+### 工具新增
+
+- **`ask.text` 支持多行输入，** 写作 `lines=true`。在一行的开头按 Ctrl+D 结束输入，什么都没有输入时按则表示取消。此前只能问一行，粘贴的其余各行会被当作后面几个问题的回答。见[标准能力包](../reference/standard-packs.md)。
+
 ## 0.2.1-alpha.2
 
 2026 年 12 月 31 日。

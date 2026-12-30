@@ -139,7 +139,7 @@ The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the
 | Name | What it is | What it gives |
 |---|---|---|
 | `ask.confirm` | An action; `title` is its main argument | Nothing. Where the person says no, it fails with `cancelled` |
-| `ask.text` | An action; `title` is its main argument, and `initial` may be given | The line that the person types |
+| `ask.text` | An action; `title` is its main argument, and `initial` and `lines` may be given | The text that the person types: one line, or with `lines=true` several |
 
 ```cotl
 action clean(folder, yes: bool = false) {
@@ -152,10 +152,12 @@ action clean(folder, yes: bool = false) {
 - **Without a terminal it fails with `not_there`,** as in a scheduled job, in CI, or in a command tool of an agent that gives none, and never counts as a yes. Where such a tool gives a terminal, the question stands there until it is answered or the script is ended. A script that is to run with nobody there has a parameter of its own for it, as above. The host has no option that says yes to every question: each question of the script would be worth nothing with it.
 - **`ask.confirm`** shows `TITLE [y/N] `. `y` and `yes` are a yes, `n`, `no` and an empty line are a no, in small letters or capitals, and after anything else it asks again.
 - **`ask.text`** shows `TITLE: `, or with an `initial` `TITLE [INITIAL]: `, where an empty line takes the `initial`. Without one, an empty line gives an empty text. The text has no line end. What the person types is shown, so this is no way to ask for a password. The host changes no setting of the terminal: where a program that was killed left it so that Enter ends no line, `stty sane` puts it right.
-- **Taking it back.** Where the person types Ctrl+D at the beginning of a line, both fail with `cancelled`. That failure is final: a `retry` does not ask again for it. Ctrl+C ends the script as ever.
+- **Several lines** are asked for with `ask.text "What changed?" lines=true as message`. It shows `TITLE (Ctrl+D ends):`, or with an `initial` `TITLE [INITIAL] (Ctrl+D ends):`, and the answer begins on the next line. Enter begins a new line, and Ctrl+D at the beginning of a line ends the answer. Behind other characters of a line it has to be typed twice, and that line belongs to the answer. The lines are joined by line feeds, and one line end is taken off the end of the text, so empty lines in the middle and further ones after a non-empty line stay. An answer of empty lines alone takes the `initial`, and without one gives an empty text. Ctrl+D before anything was typed takes the question back. A line end in the `initial` is shown as `\n`, by the rule for control characters below.
+- **How long a line may be is up to the system.** While a person types, Linux hands over at most 4,095 bytes of one line, and the rest of it is lost. macOS takes 1,023 bytes of a line and then nothing more, not even Enter: some of the line has to be deleted first, and what was typed beyond is lost. A pasted text is treated alike. A longer text comes from a file or from the standard input.
+- **Taking it back.** Where the person types Ctrl+D before anything else, both fail with `cancelled`, and so does `ask.confirm` at the beginning of a line after it asked again. With `lines=true` a Ctrl+D at the beginning of a later line ends the answer. That failure is final: a `retry` does not ask again for it. Ctrl+C ends the script as ever.
 - **Control characters in `title` and `initial`,** a line feed among them, and characters that turn the direction of a text are shown as escapes, as `\u{1b}`. So a text that was put into them can neither forge a prompt nor steer the terminal. What takes several lines is printed before, with `out.print`.
-- **One question at a time.** Where steps side by side ask, one waits for the other. Lines that were typed ahead answer the questions that come, one each. Both actions are marked `of_run`, so an action that a call with `parallel` uses cannot ask.
-- **A dry run** asks nothing and prints the call as any other; `--assume` says what `ask.text` gives. **A recording** has the answers, with the text that was typed, and a replay asks nothing.
+- **One question at a time.** Where steps side by side ask, one waits for the other. Lines that were typed ahead answer the questions that come, one each, or up to Ctrl+D where several lines are asked for. Both actions are marked `of_run`, so an action that a call with `parallel` uses cannot ask.
+- **A dry run** asks nothing and prints the call as any other; `--assume` says what `ask.text` gives, with `\n` where an answer has several lines. **A recording** has the answers, with the text that was typed, and a replay asks nothing.
 - The effect of both is `asks`. `cotl serve` does not have this pack: nobody is there who could answer.
 
 ## Failures of this host

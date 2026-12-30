@@ -174,6 +174,7 @@ action serve(port: int = 8000) {
 | `hashlib.sha256(…)` of the bytes of a file | `file.sha256(path)` |
 | `open(p, "rb").read()`, `open(p, "wb").write(b)` | `file.bytes(path)`, `file.write path text=b` |
 | `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write b` |
+| `sys.stdin.read()` where a person types it, `message=$(cat)` of a shell | `ask.text "Message" lines=true as message` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(a, b)`, `bytes.int(slice(b, 0, 4), order="big")` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
