@@ -9,20 +9,14 @@ This is the order of work, without dates. Each item is designed in the open befo
 
 ## In 0.1.x
 
-First, what a host needs that judges or runs programs which others wrote:
-
-- **`cotl effects` says which values an argument may have,** as `["git", "status" | "diff"]` where it says `["git", …]` today. A rule can then judge what a program may do, and not only a person. Whether rules and readers judge better with it is measured first.
-- **The list of `cotl effects` is easier to read.** What only counts elements is told apart from what copies them, a path that is joined of written parts shows them, and the answer that a rule gives has a line of its own.
-
-Then, what a script needs:
-
-- **The extensions for editors** can be installed from the stores of the editors.
+Repairs only, which are released from the branch `0.1`. What is new goes into 0.2.0.
 
 ## In 0.2.0
 
 - **`bytes`, a kind of value,** with data read by the fields that a layout declares. A new kind of value changes what a host has to handle, so it begins a new version.
 - **A bound that is known before a run.** At levels 1 and 2, where every run ends, `cotl check` says how many units and calls a rule may take at most, as far as the file tells it.
 - **A rule that answers and names no `mode`** has `parallel`, so that no event stays without an answer. From 0.1.1 on `cotl check` tells of the rules that this changes, with `no_mode`.
+- **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later
 
@@ -40,3 +34,4 @@ Then, what a script needs:
 - Actions or functions as values. [Trade-offs](../design/decisions.md) says why.
 - Options for `cotl fmt`.
 - Classes and exceptions. Records, functions and `else` after a step take their place.
+- The values that an argument may have in the list of `cotl effects`, as `["git", "status" | "diff"]`. It was measured: in programs that others wrote, it would have settled 14 of the 1,145 arguments that the list leaves open.
