@@ -5,12 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
-  lines:
-    strategy:
-      matrix:
-        os: [macos-15, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+  counts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: --cfg fuzzing
+      CARGO_PROFILE_RELEASE_STRIP: none
+      RUST: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 -I try/line.py
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          mkdir -p "$RUNNER_TEMP/try" && cp try/functions.py "$RUNNER_TEMP/try/"
+          rustup toolchain install "$RUST" --profile minimal
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind
+          for at in d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890; do
+            git checkout -q --detach "$at"
+            rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+            cp target/bench/release/cotl-bench "$RUNNER_TEMP/try/$at"
+          done
+          python3 -I "$RUNNER_TEMP/try/functions.py" "$RUNNER_TEMP/try" d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890
