@@ -11,4 +11,4 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: chmod +x try/p; python3 -I try/hold.py "zsh -f" try/lines.json try/calls.jsonl 6
-      - run: chmod +x try/p; for s in /bin/dash /bin/ksh "zsh -f --emulate sh"; do python3 -I try/hold.py "$s" try/plain.json try/plain.jsonl 6; done
+      - run: chmod +x try/p; for s in /bin/dash /bin/ksh "zsh --emulate sh -f"; do python3 -I try/hold.py "$s" try/plain.json try/plain.jsonl 6; done
