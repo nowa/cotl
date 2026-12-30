@@ -61,6 +61,7 @@ cotl_rules::Output: Answer { event: Value, number: u64, answer: Option<Record>, 
 cotl_rules::Output: Awaits { number: u64, run: u64, action: String, args: Record, at: Origin, ticket: String }
 cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool, id: Value }
 cotl_rules::Output: Call { number: u64, run: u64, action: String, args: Record, at: Origin, deferred: bool, ticket: Option<String> }
+cotl_rules::Output: Circles { rule: usize, elements: Value }
 cotl_rules::Output: Close { stream: u64 }
 cotl_rules::Output: ConditionFailed { rule: usize, event: Value, failure: Box<Failure> }
 cotl_rules::Output: Ended { run: u64, rule: usize, how: Ended, gave: Value }
@@ -70,6 +71,7 @@ cotl_rules::Output: LetGo { file: Arc<str>, line: Option<i64>, why: String, id: 
 cotl_rules::Output: Next { number: u64, stream: u64 }
 cotl_rules::Output: NotSetOff { rule: usize, event: Value, why: WhyNot }
 cotl_rules::Output: Open { stream: u64, run: u64, fact: String, args: Vec<Value> }
+cotl_rules::Output: Overfull { rule: usize, most: u64 }
 cotl_rules::Output: enum, may grow
 cotl_rules::Output: is Debug
 cotl_rules::Rule: action: Option<Arc<str>>
@@ -137,6 +139,7 @@ cotl_rules::Unread: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_rules::WhyNot: Condition { read: Vec<(String, Value)>, more: u64 }
 cotl_rules::WhyNot: Full(u32)
 cotl_rules::WhyNot: GoesOn
+cotl_rules::WhyNot: Joined
 cotl_rules::WhyNot: Overtaken
 cotl_rules::WhyNot: Parallel(u32)
 cotl_rules::WhyNot: Waits

@@ -356,6 +356,9 @@ impl Value {
     /// A hash of the value and of all that it holds: two values that are equal have
     /// one hash, and it differs from one run of a program to the next. It counts each
     /// element and each field that it goes through, and the bytes of each text.
+    // Each of its two uses holds it: a call takes 20 instructions more for each element of
+    // `unique` and `group`.
+    #[inline(always)]
     pub(crate) fn hash_deep(&self, work: &mut Work) -> crate::failure::Fallible<u64> {
         thread_local! {
             static KEY: Keys = Keys::default();

@@ -7,6 +7,20 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.1.2-alpha.12
+
+2026 年 12 月 30 日。
+
+### 宿主新增
+
+- **规则运行期间的文件变化不再被 `file.changed` 忽略**（见[文件变化](../reference/serve.md#文件变化)）。期间变化的路径会合并，运行结束后触发一次。使用 `mode restart` 时，下一次运行也包含被中止的那次运行所收到的路径。此前，规则处理一个文件时如果又保存了另一个文件，规则不会得知后者的变化。
+- **宿主会指出疑似触发自己的规则：** 连续五次运行都由相同的路径触发，而且这些路径都是在上一次运行期间变化的。
+- **能力包可以声明事件的 `gathers`**（见[能力包](../reference/packs.md)），你自己的事件源也能这样等待。对这样等待的事件，`cotl try --events` 显示 `joined`。`cotl-core` 增加 `Event::gathers`，`cotl-rules` 增加 `WhyNot::Joined`、`Output::Circles` 和 `Output::Overfull`（见[运行规则](../design/embedding.md#运行规则)）。
+
+### 修复
+
+- **使用 `mode queue` 时，运行结束后腾出的位置立即可用。** 这只影响用 `cotl-rules` 自己运行规则的程序：如果程序先后告知一次运行结束和下一个事件，然后才取输出，而此时队列已满，这个事件会被忽略。`cotl serve` 和 `cotl try` 在每次告知之后都会取输出。
+
 ## 0.1.2-alpha.11
 
 2026 年 12 月 30 日。

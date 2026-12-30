@@ -1868,6 +1868,13 @@ impl<'l> Serving<'l> {
         true
     }
 
+    /// Tells whoever looks after the rules something about one of them.
+    fn says_of_a_rule(&self, rule: usize, text: &str, fields: Vec<(&str, Value)>) {
+        let of = &self.files[self.desk.file_of[rule]].written;
+        let line = self.rules.rules()[rule].head.line;
+        told::at("rule", of, Some(line.into()), text, fields);
+    }
+
     /// Does what the rules say, one after the other, a great many at the most, and tells
     /// them what is there by then of what they asked: before anything else comes to them, a
     /// step that took a while is done, as one that took no time is. Whether there was
@@ -2016,6 +2023,25 @@ impl<'l> Serving<'l> {
                     ("message", Value::text(&why)),
                 ];
                 told::at("run", of, line, &text, fields);
+            }
+            Output::Circles { rule, elements, .. } => {
+                let Value::List(list) = &elements else { return };
+                let shown = list.iter().take(5).map(crate::changes::written);
+                let mut shown = shown.collect::<Vec<_>>().join(", ");
+                if list.len() > 5 {
+                    shown.push_str(&format!(" and {} more", list.len() - 5));
+                }
+                let text = format!(
+                    "five runs in a row were set off by {shown}, each time while the run before went on: the rule may set itself off"
+                );
+                self.says_of_a_rule(rule, &text, vec![("elements", elements)]);
+            }
+            Output::Overfull { rule, most, .. } => {
+                let text = format!(
+                    "an event that waits for the end of a run lists {most} elements, as many as a list may have here: the others are passed over"
+                );
+                let most = i64::try_from(most).unwrap_or(i64::MAX);
+                self.says_of_a_rule(rule, &text, vec![("most", Value::Int(most))]);
             }
             // What a later version of the rules says beside these is nothing to do.
             _ => {}

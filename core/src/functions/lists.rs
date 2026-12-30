@@ -6,13 +6,12 @@
 //! for each element, which is computed before this is used. So nothing here calls back
 //! into what runs a file.
 
-use crate::tables::Hashed;
 use std::cmp::Ordering;
 
 use super::given::{Given, push};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
+use crate::gathered::Seen;
 use crate::ops;
-use crate::pack::Limits;
 use crate::time::Zone;
 use crate::value::{FieldAt, List, Names, Record, Text, Value};
 
@@ -229,42 +228,6 @@ pub(super) fn reverse(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
     let list = given.list(0)?;
     work.make_list(list.len())?;
     Ok(Value::list(list.iter().rev().cloned().collect()))
-}
-
-/// The values that were seen, each once, found by its hash.
-#[derive(Default)]
-struct Seen {
-    /// For each hash, the place of the first value that has it.
-    first: Hashed<usize>,
-    /// For each value, the place of the next one that has its hash.
-    next: Vec<Option<usize>>,
-}
-
-impl Seen {
-    /// The place of a value among those that were seen, and whether it is new there.
-    /// Hashing it counts all of it. Comparing it with one of the same hash is not
-    /// counted again: that is at most as much work, and two values of one hash that
-    /// are not equal are met about never.
-    fn place(&mut self, key: &Value, all: &[&Value], work: &mut Work) -> Fallible<(usize, bool)> {
-        let hash = key.hash_deep(work)?;
-        let new = all.len();
-        let mut at = *self.first.entry(hash).or_insert(new);
-        if at != new {
-            let mut free = Work::new(None, Limits::default());
-            loop {
-                if ops::equal(key, all[at], &mut free)? {
-                    return Ok((at, false));
-                }
-                match self.next[at] {
-                    Some(next) => at = next,
-                    None => break,
-                }
-            }
-            self.next[at] = Some(new);
-        }
-        self.next.push(None);
-        Ok((new, true))
-    }
 }
 
 /// `unique`: the list without the elements that are equal to an earlier one, or whose

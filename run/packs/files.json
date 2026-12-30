@@ -177,13 +177,14 @@
   "events": [
     {
       "name": "file.changed",
+      "gathers": "paths",
       "description": "Set off when files that fit a pattern are made, written or removed. What changed while the host did not run is not made up for.",
       "asked_for": {"type": "string", "description": "A pattern of paths as that of file.glob, as \"src/**/*.rs\"."},
       "fields": {
         "type": "object",
         "properties": {
           "time": {"type": "string", "format": "date-time", "description": "The time at which it was set off."},
-          "paths": {"type": "array", "items": {"type": "string"}, "description": "The paths that changed, in order and each once. One of them may be gone."}
+          "paths": {"type": "array", "items": {"type": "string"}, "description": "The paths that changed, each once. One of them may be gone."}
         }
       }
     }

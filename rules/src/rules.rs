@@ -8,7 +8,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use cotl_core::tools::Noting;
+use cotl_core::tools::{Gathered, Noting};
 use cotl_core::{
     Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
     Record, Reply, RuleHead, Run, StopWord, Time, Value, Waiting, Zone, answer_of,
@@ -17,6 +17,7 @@ use cotl_core::{
 use crate::asked::{Asked, Missed, Why};
 use crate::clock::Clock;
 use crate::files::{self, NotRead, Read, Source, no_longer};
+use crate::joining::{InARow, Joining};
 use crate::state::{Kept, State, StateRead, Unread};
 
 /// The time at which a host tells something.
@@ -439,6 +440,27 @@ pub enum Output {
         /// Why.
         why: WhyNot,
     },
+    /// Five runs of a rule in a row were set off by events that `gather`, each of which came
+    /// while the run before went on, and list the same. So the rule may set itself off. It is
+    /// said once for a rule.
+    #[non_exhaustive]
+    Circles {
+        /// The rule, by its place in [`Rules::rules`].
+        rule: usize,
+        /// What each of the events lists.
+        elements: Value,
+    },
+    /// An event that gathers, and waits for a run of a rule to end, lists as much as a list may
+    /// have at this place. What is past it is passed over. It is said once for each event that
+    /// waits. An event that has a run or a place of a `queue` for itself is given as it came:
+    /// one that lists too much fails its run with `limit`.
+    #[non_exhaustive]
+    Overfull {
+        /// The rule, by its place in [`Rules::rules`].
+        rule: usize,
+        /// How many elements a list may have.
+        most: u64,
+    },
     /// A run that waited in the state does not go on: its file, or one that it uses, is
     /// another by now, or the run is written in a form that this version does not read.
     /// None of its deferred steps is done.
@@ -512,6 +534,9 @@ pub enum WhyNot {
     /// The event waited for the end of the run that it was to follow, by `mode restart`, and a
     /// later event took its place.
     Overtaken,
+    /// A run of the rule goes on, and the pack says that the event `gathers`: what it lists
+    /// sets the rule off once the `mode` lets it, with what the others list that wait so.
+    Joined,
 }
 
 /// How a run ended.
@@ -555,18 +580,48 @@ struct Ruled {
     mode: Mode,
     /// The runs of it that go on, by their numbers.
     going: Vec<u64>,
-    /// With `queue`, the events whose runs wait their turn.
-    waiting: VecDeque<Pending>,
+    /// What waits its turn: with `queue`, the events that have a run of their own, and with
+    /// every `mode` those that are joined.
+    waiting: VecDeque<Turn>,
     /// With `restart`, the event of the run that begins once the run that goes on has
     /// ended.
-    next: Option<Pending>,
+    next: Option<Turn>,
+    /// The events that are joined, where one that the rule names gathers.
+    joining: Option<Box<Joining>>,
+}
+
+/// What waits for a run of its rule to end.
+#[derive(Debug)]
+enum Turn {
+    /// An event for itself, with the run that went on when it came, as [`Joining::during`]
+    /// has it.
+    Event(Pending, Option<Rc<InARow>>),
+    /// The event of this name that others are joined to.
+    Joined(String),
+}
+
+impl Ruled {
+    /// Whether the `mode` lets one more run begin beside those that go on.
+    fn has_room(&self) -> bool {
+        match self.mode {
+            Mode::Parallel(most) => self.going.len() < most as usize,
+            Mode::Single | Mode::Restart | Mode::Queue(_) => self.going.is_empty(),
+        }
+    }
+
+    /// How many events wait for a run of their own.
+    fn queued(&self) -> usize {
+        let is_next = matches!(self.next, Some(Turn::Joined(_)));
+        let joined = self.joining.as_ref().map_or(0, |joining| joining.waiting());
+        self.waiting.len() - (joined - usize::from(is_next))
+    }
 }
 
 /// An event that sets a rule off, until the run has begun.
 #[derive(Clone, Debug)]
-struct Pending {
-    name: String,
-    fields: Record,
+pub(crate) struct Pending {
+    pub(crate) name: String,
+    pub(crate) fields: Record,
     /// What the host calls it.
     id: Value,
     /// The event among those that wait for an answer.
@@ -584,6 +639,9 @@ struct Going {
     rule: usize,
     /// What the host calls it, where it started it.
     called: Value,
+    /// What the host calls the event that set it off, where that was since this start and an
+    /// event of the rule gathers.
+    event: Value,
     run: Run,
     /// What it waits for.
     asks: Vec<Ask>,
@@ -891,6 +949,7 @@ impl Rules {
                     going: Vec::new(),
                     waiting: VecDeque::new(),
                     next: None,
+                    joining: Joining::of(&made.host, &head),
                 });
                 made.told_of.push(Rule {
                     file: name.clone(),
@@ -1113,6 +1172,7 @@ impl Rules {
             id,
             rule,
             called: called_in(&whole),
+            event: Value::None,
             run,
             asks: vec![wait],
             until,
@@ -1161,6 +1221,7 @@ impl Rules {
             going: Vec::new(),
             waiting: VecDeque::new(),
             next: None,
+            joining: None,
         });
         self.told_of.push(Rule {
             file: read.name.as_str().into(),
@@ -1362,6 +1423,10 @@ impl Rules {
     /// An event came. Gives whether it is answered with [`Output::Answer`]: where it is
     /// awaited and takes an answer.
     ///
+    /// Where the end of a run was told as well, and [`Rules::next_output`] was not asked
+    /// since, what waited for that end goes on first. The condition of its rule may then be
+    /// looked at twice for this event, and the facts in it be asked for once more.
+    ///
     /// # Errors
     ///
     /// Where the place has no such event. Nothing is set off then.
@@ -1513,8 +1578,10 @@ impl Rules {
         self.todo.retain(stays);
         for (at, rule) in self.rules.iter_mut().enumerate() {
             if answers(at) {
-                rule.waiting.retain(|event| event.asked != of);
-                rule.next.take_if(|event| event.asked == of);
+                let is_it =
+                    |turn: &Turn| matches!(turn, Turn::Event(event, _) if event.asked == of);
+                rule.waiting.retain(|turn| !is_it(turn));
+                rule.next.take_if(|turn| is_it(turn));
             }
         }
         let going = self.going.iter();
@@ -1709,12 +1776,45 @@ impl Rules {
         }
     }
 
+    /// What waits its turn begins a run, where the `mode` lets one begin by now.
+    #[inline]
+    fn lets_the_next_begin(&mut self, at: usize) {
+        let rule = &self.rules[at];
+        if !rule.waiting.is_empty() || rule.next.is_some() {
+            self.has_the_next_begin(at);
+        }
+    }
+
+    /// The same where an event waits, which is seldom.
+    #[inline(never)]
+    fn has_the_next_begin(&mut self, at: usize) {
+        let rule = &mut self.rules[at];
+        if !rule.has_room() {
+            return;
+        }
+        match rule.next.take().or_else(|| rule.waiting.pop_front()) {
+            Some(Turn::Event(event, during)) => self.begins_in_a_row(at, &event, None, during),
+            Some(Turn::Joined(name)) => {
+                let joining = rule.joining.as_mut();
+                if let Some((event, listed, during)) = joining.and_then(|all| all.takes(&name)) {
+                    self.begins_in_a_row(at, &event, Some(listed), during);
+                }
+            }
+            None => {}
+        }
+    }
+
     /// The events that wait for the end of a run of this rule are let go.
     fn lets_the_next_go(&mut self, at: usize) {
         let rule = &mut self.rules[at];
-        let events: Vec<_> = rule.waiting.drain(..).chain(rule.next.take()).collect();
-        for event in events {
-            self.closes(event.asked, at, Err(Why::Busy));
+        let turns: Vec<_> = rule.waiting.drain(..).chain(rule.next.take()).collect();
+        if let Some(joining) = &mut rule.joining {
+            joining.lets_go();
+        }
+        for turn in turns {
+            if let Turn::Event(event, _) = turn {
+                self.closes(event.asked, at, Err(Why::Busy));
+            }
         }
     }
 
@@ -1791,13 +1891,7 @@ impl Rules {
     fn is_at_rest(&mut self) -> bool {
         if !self.freed.is_empty() {
             let at = self.freed.remove(0);
-            let rule = &mut self.rules[at];
-            if rule.going.is_empty() {
-                let event = rule.next.take().or_else(|| rule.waiting.pop_front());
-                if let Some(event) = event {
-                    self.begins(at, &event);
-                }
-            }
+            self.lets_the_next_begin(at);
             return false;
         }
         if self.ending == Some(End::AsTheyWait) {
@@ -2017,7 +2111,7 @@ impl Rules {
     }
 
     /// Sets a rule off by an event where its condition holds, as its `mode` says.
-    fn looks(&mut self, at: usize, event: &Pending, facts: &mut dyn RuleFacts) {
+    fn looks(&mut self, at: usize, event: &Rc<Pending>, facts: &mut dyn RuleFacts) {
         let Ruled { file, of, .. } = self.rules[at];
         let Of::Rule(number) = of else { return };
         let mut desk = Desk {
@@ -2038,15 +2132,14 @@ impl Rules {
             &mut desk
         };
         match loaded.holds(number, name, &event.fields, facts, zone) {
-            Some(Ok(true)) => {}
+            Some(Ok(true)) => self.sets_off_as_it_may(at, event),
             Some(Ok(false)) => {
                 if let Some(noting) = noting {
                     let (read, more) = noting.read(zone);
                     self.is_not_set_off(at, event, WhyNot::Condition { read, more });
                 }
-                return;
             }
-            None => return,
+            None => {}
             Some(Err(failure)) => {
                 self.misses(event.asked, at, Why::Failed);
                 self.out.push_back(Output::ConditionFailed {
@@ -2054,29 +2147,49 @@ impl Rules {
                     event: event.id.clone(),
                     failure,
                 });
-                return;
             }
         }
+    }
+
+    /// An event whose condition holds sets the rule off, or waits, or is passed over, as the
+    /// `mode` says.
+    #[inline(never)]
+    fn sets_off_as_it_may(&mut self, at: usize, event: &Rc<Pending>) {
         let rule = &mut self.rules[at];
-        let busy = rule.going.len();
-        let begins = match rule.mode {
-            Mode::Single => busy == 0,
-            // An event that waits for the run that has just ended is overtaken by this one,
-            // and does not begin a run behind it.
-            Mode::Restart => busy == 0 && rule.next.is_none(),
-            Mode::Queue(_) => busy == 0 && rule.waiting.is_empty(),
-            Mode::Parallel(most) => busy < most as usize,
-        };
-        if begins {
-            self.begins(at, event);
+        // An event does not begin a run past one that waits for the end of the last.
+        if rule.has_room() && rule.waiting.is_empty() && rule.next.is_none() {
+            if let Some(joining) = &rule.joining {
+                // With `parallel` another run may go on.
+                let during = joining.during(&rule.going);
+                self.begins_in_a_row(at, event, None, during);
+            } else {
+                self.begins(at, event);
+            }
             return;
         }
+        if rule.joining.is_some() && self.is_joined(at, event) {
+            return;
+        }
+        // A host may tell the end of a run and this event before it asks for the output. What
+        // waited for that end begins first, and then the event is looked at, as if it had been
+        // told by itself. With `restart` it is the event that is next.
+        let rule = &self.rules[at];
+        if !matches!(rule.mode, Mode::Restart) && rule.has_room() {
+            let event = event.clone();
+            self.stands_first([Todo::Look { rule: at, event }]);
+            self.lets_the_next_begin(at);
+            return;
+        }
+        let rule = &mut self.rules[at];
         let why = match rule.mode {
             Mode::Single => WhyNot::GoesOn,
             Mode::Parallel(most) => WhyNot::Parallel(most),
             Mode::Queue(most) => {
-                if rule.waiting.len() < most as usize {
-                    rule.waiting.push_back(event.clone());
+                if rule.queued() < most as usize {
+                    let joining = rule.joining.as_ref();
+                    let during = joining.and_then(|joining| joining.during(&rule.going));
+                    let turn = Turn::Event(Pending::clone(event), during);
+                    rule.waiting.push_back(turn);
                     self.opens(event.asked, at);
                     WhyNot::Waits
                 } else {
@@ -2084,11 +2197,12 @@ impl Rules {
                 }
             }
             Mode::Restart => {
-                let before = rule.next.replace(event.clone());
+                let next = Turn::Event(Pending::clone(event), None);
+                let before = rule.next.replace(next);
                 // It is ended once every condition was looked at.
                 self.restarts.extend(&rule.going);
                 self.opens(event.asked, at);
-                if let Some(before) = before {
+                if let Some(Turn::Event(before, _)) = before {
                     self.is_not_set_off(at, &before, WhyNot::Overtaken);
                     self.closes(before.asked, at, Err(Why::Busy));
                 }
@@ -2099,6 +2213,126 @@ impl Rules {
             self.misses(event.asked, at, Why::Busy);
         }
         self.is_not_set_off(at, event, why);
+    }
+
+    /// What the runs of a rule with `restart` were given by events that gather, where they
+    /// are ended for the next event. A run that is being ended already hands nothing on: it
+    /// has done so, or it is the host that ends it.
+    fn given_to_the_ended(&self, at: usize) -> Vec<(Pending, Gathered)> {
+        let rule = &self.rules[at];
+        let (Mode::Restart, Some(joining)) = (rule.mode, &rule.joining) else {
+            return Vec::new();
+        };
+        let ended = self.going.iter();
+        let ended = ended.filter(|going| going.rule == at && !going.ending);
+        let given = ended.filter_map(|going| {
+            let (name, fields) = cotl_core::tools::event_of(&going.run)?;
+            let listed = joining.listed_by(name.as_str(), fields)?;
+            let event = Pending {
+                name: name.as_str().to_owned(),
+                fields: fields.clone(),
+                id: going.event.clone(),
+                asked: None,
+            };
+            Some((event, listed))
+        });
+        given.collect()
+    }
+
+    /// Joins an event that gathers to those of its name that wait, where the `mode` would
+    /// pass it over. With `restart`, what the run was given that is ended for an event waits
+    /// as well. Whether nothing is left to do for the event.
+    #[inline(never)]
+    fn is_joined(&mut self, at: usize, event: &Pending) -> bool {
+        let ended = self.given_to_the_ended(at);
+        let rule = &mut self.rules[at];
+        let queued = rule.queued();
+        let Some(joining) = rule.joining.as_deref_mut() else {
+            return false;
+        };
+        let listed = joining.listed_by(&event.name, &event.fields);
+        let during = joining.during(&rule.going);
+        let turn = || Turn::Joined(event.name.clone());
+        let is_its = |of: &Turn| matches!(of, Turn::Joined(name) if *name == event.name);
+        let passed;
+        match (rule.mode, listed) {
+            (Mode::Restart, listed) => {
+                let before = rule.next.take();
+                for (event, listed) in ended {
+                    let name = event.name.clone();
+                    // It is handed on, and did not come while a run went on.
+                    if joining.joins(event, listed, None) {
+                        rule.waiting.push_back(Turn::Joined(name));
+                    }
+                }
+                passed = match before {
+                    Some(Turn::Joined(name)) => {
+                        let event = joining.event(&name).cloned();
+                        rule.waiting.push_back(Turn::Joined(name));
+                        event.map(|event| (event, WhyNot::Joined))
+                    }
+                    Some(Turn::Event(event, _)) => Some((event, WhyNot::Overtaken)),
+                    None => None,
+                };
+                rule.next = Some(match listed {
+                    Some(listed) => {
+                        joining.joins(event.clone(), listed, during);
+                        rule.waiting.retain(|of| !is_its(of));
+                        turn()
+                    }
+                    None => Turn::Event(event.clone(), None),
+                });
+                self.restarts.extend(&rule.going);
+            }
+            (_, None) => return false,
+            (Mode::Queue(most), Some(_)) if queued < most as usize && !joining.has(&event.name) => {
+                return false;
+            }
+            (_, Some(listed)) => {
+                if joining.joins(event.clone(), listed, during) {
+                    rule.waiting.push_back(turn());
+                }
+                passed = Some((event.clone(), WhyNot::Joined));
+            }
+        }
+        let (full, most) = (joining.says_full(), joining.most());
+        if let Mode::Restart = rule.mode {
+            self.opens(event.asked, at);
+        }
+        if let Some((event, why)) = passed {
+            self.is_not_set_off(at, &event, why);
+            self.closes(event.asked, at, Err(Why::Busy));
+        }
+        for _ in 0..full {
+            self.out.push_back(Output::Overfull { rule: at, most });
+        }
+        true
+    }
+
+    /// Begins the run of a rule, and says it where the rule seems to set itself off: given
+    /// what is joined to the event, and the run that went on when it came.
+    #[inline(never)]
+    fn begins_in_a_row(
+        &mut self,
+        at: usize,
+        event: &Pending,
+        joined: Option<Gathered>,
+        during: Option<Rc<InARow>>,
+    ) {
+        let Some(joining) = &mut self.rules[at].joining else {
+            self.begins(at, event);
+            return;
+        };
+        let listed = joined.or_else(|| joining.listed_by(&event.name, &event.fields));
+        let row = joining.in_a_row(listed, during.as_deref());
+        if let Some(elements) = row.as_ref().and_then(|row| joining.circles(row)) {
+            self.out.push_back(Output::Circles { rule: at, elements });
+        }
+        let run = self.begins(at, event);
+        let rule = &mut self.rules[at];
+        if let (Some(run), Some(row), Some(joining)) = (run, row, &mut rule.joining) {
+            joining.begun(run, row, &rule.going);
+        }
     }
 
     /// Tells a host that asked for it why an event did not set off a rule.
@@ -2112,8 +2346,8 @@ impl Rules {
         }
     }
 
-    /// Begins the run of a rule, which goes on before anything else.
-    fn begins(&mut self, at: usize, event: &Pending) {
+    /// Begins the run of a rule, which goes on before anything else. Gives its number.
+    fn begins(&mut self, at: usize, event: &Pending) -> Option<u64> {
         let Ruled { file, of, .. } = self.rules[at];
         let loaded = &self.files[file].loaded;
         let run = match of {
@@ -2123,13 +2357,14 @@ impl Rules {
         self.opens(event.asked, at);
         let Some(mut run) = run else {
             self.closes(event.asked, at, Ok(None));
-            return;
+            return None;
         };
         if let Some(word) = &self.stop {
             run.stop_at(word.clone());
         }
         let id = self.joins(at, run, Value::None, event.id.clone(), event.asked);
         self.has_its_turn(id);
+        Some(id)
     }
 
     /// A run that has just begun is one of those that go on. Gives its number.
@@ -2143,7 +2378,12 @@ impl Rules {
     ) -> u64 {
         self.runs += 1;
         let id = self.runs;
-        self.rules[rule].going.push(id);
+        let of = &mut self.rules[rule];
+        of.going.push(id);
+        let noted = match of.joining {
+            Some(_) => event.clone(),
+            None => Value::None,
+        };
         self.out.push_back(Output::Began {
             run: id,
             rule,
@@ -2155,6 +2395,7 @@ impl Rules {
             id,
             rule,
             called,
+            event: noted,
             run,
             asks: Vec::new(),
             until: None,

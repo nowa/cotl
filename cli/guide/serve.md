@@ -68,9 +68,9 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
 - **Files that change.** `on file.changed "src/**/*.rs"` is set off when files that fit the
   pattern, one as that of `file.glob`, are made, written, renamed or removed. `event.paths` has
   their paths, of which one may be gone, and `event.time` the time. What changes within 50 ms is
-  one event. The folder before the first `*` has to be there when the host begins. A rule that
-  writes a file which fits its own pattern sets itself off again: watch `src`, and not the
-  folder that the rule fills. `mode restart` ends the run of the change before.
+  one event. The folder before the first `*` has to be there when the host begins. What changes
+  while the rule's run goes on is gathered, and sets the rule off once when it has ended, in no
+  order to count on. `mode restart` ends that run instead, and the next has its paths as well.
 - **A plain source,** with `lines NAME`. A line that is a JSON object is the fields of the
   event, and any other line is the event `{line: TEXT}`. The name is words of small letters,
   digits and `_`, each beginning with a letter, with dots between them. Such an event takes no

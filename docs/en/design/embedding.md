@@ -58,6 +58,8 @@ An event may be a question, as whether an agent may run a command. `Output::Answ
 
 To show a person what their rules make of events, ask with `Setup::says_why_not` to be told of the others as well: `Output::NotSetOff` says of an event which rule it did not set off, and why. That is its condition with what this read, the runs that go on, or a full `queue`. `Rules::awaited` says what a run waits for, and `State::values` which kept values were set. The times are those that you say, so a program that sets its clock itself plays an hour of events at once, as [`cotl try --events`](../reference/cli.md#events-played-by-their-times) does.
 
+`Output::Circles` says that five runs of a rule in a row were set off by the same elements, each time while the run before went on: the rule may set itself off. `Output::Overfull` says that an event which waits lists as much as a list may have, and that the rest is passed over. A host tells whoever looks after the rules, and has nothing else to do.
+
 The files stay those that `Rules::new` was given. For a program that comes while yours runs, make `Rules` of its own, under a name for its file that no other has. Keep the text of the file beside its state, and let both go once its runs have ended.
 
 Facts are asked of you while a condition or a value is computed. Give your `Facts`, or a `RuleFacts` where a fact differs from rule to rule: it is told which rule asks, and which run.

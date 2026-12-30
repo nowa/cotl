@@ -442,6 +442,77 @@ fn a_source_that_has_an_event_of_this_name_keeps_it() {
 }
 
 #[test]
+fn what_changes_while_a_run_goes_on_is_not_lost() {
+    let folder = Folder::new("held-up");
+    folder.write("src/a.rs", "");
+    let rules = r#"on file.changed "src/*.rs" {
+  out.print join(event.paths, " ")
+  proc.run ["sh", "-c", "until test -e go; do sleep 0.05; done"]
+}
+"#;
+    let mut host = folder.starts(&[], rules);
+    folder.write("src/a.rs", "a");
+    assert_eq!(host.out.line(), "src/a.rs\n");
+    // Two events of their own, or one where this test is not let in between.
+    folder.write("src/b.rs", "b");
+    std::thread::sleep(Duration::from_millis(300));
+    folder.write("src/c.rs", "c");
+    std::thread::sleep(Duration::from_millis(300));
+    folder.write("go", "");
+    let mut paths = host.out.line();
+    if !paths.contains("src/c.rs") {
+        paths.push_str(&host.out.line());
+    }
+    let mut paths: Vec<&str> = paths.split_whitespace().collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["src/b.rs", "src/c.rs"]);
+    assert_eq!(host.ends(), Some(0));
+}
+
+#[test]
+fn a_rule_that_writes_what_it_watches_is_named() {
+    let folder = Folder::new("itself");
+    folder.write("src/a.rs", "");
+    let rules = r#"on file.changed "src/*.rs" {
+  file.write "src/a.rs" text=text(event.time)
+  wait 300ms
+}
+"#;
+    let mut host = folder.starts(&[], rules);
+    folder.write("src/a.rs", "a");
+    let said = host.errors.line();
+    let expected = "rules.cotl:1: five runs in a row were set off by \"src/a.rs\", each time while the run before went on: the rule may set itself off\n";
+    assert_eq!(said, expected);
+    assert_eq!(host.ends(), Some(0));
+}
+
+#[test]
+fn a_play_says_of_an_event_that_it_is_joined() {
+    let folder = Folder::new("joined-play");
+    folder.write(
+        "rules.cotl",
+        "place serve\non file.changed \"src/*.rs\" {\n  out.print join(event.paths, \" \")\n  wait 5s\n}\n",
+    );
+    let events: Vec<String> = [(0, "a"), (1, "b"), (2, "a"), (3, "c")]
+        .iter()
+        .map(|(at, name)| {
+            format!(
+                r#"{{"at": "{at}s", "event": "file.changed", "asked": "src/*.rs", "fields": {{"paths": ["src/{name}.rs"]}}}}"#
+            )
+        })
+        .collect();
+    let events = events.join("\n") + "\n{\"at\": \"20s\"}\n";
+    folder.write("events.jsonl", &events);
+    let mut play = common::command(env!("CARGO_BIN_EXE_cotl"));
+    play.args(["try", "rules.cotl", "--events", "events.jsonl", "--json"]);
+    let output = play.current_dir(&folder.0).ended();
+    let played = String::from_utf8(output.stdout).expect("UTF-8");
+    let joined = played.lines().filter(|line| line.contains(r#""joined""#));
+    assert_eq!(joined.count(), 3, "{played}");
+    assert!(played.contains("src/b.rs src/a.rs src/c.rs"), "{played}");
+}
+
+#[test]
 fn a_recording_has_the_paths_and_its_play_reads_no_file() {
     let folder = Folder::new("recorded");
     folder.write("src/a.rs", "");

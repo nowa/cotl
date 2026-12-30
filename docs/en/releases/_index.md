@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2-alpha.12
+
+30 December 2026.
+
+### New in the hosts
+
+- **What changes while a run of its rule goes on is no longer passed over by `file.changed`** ([Files that change](../reference/serve.md#files-that-change)). The paths are gathered, and set the rule off once when the run has ended. With `mode restart`, the next run has those of the run that it ended as well. Before, a rule that worked on one file while another was saved never heard of the second.
+- **The host names a rule that seems to set itself off:** where five runs in a row were set off by the same paths, each of which changed while the run before went on.
+- **A pack may say of an event that it `gathers`** ([Packs](../reference/packs.md)), so the events of a source of your own can wait in the same way. `cotl try --events` says `joined` of an event that waits so. `cotl-core` has `Event::gathers`, and `cotl-rules` has `WhyNot::Joined`, `Output::Circles` and `Output::Overfull` ([The language in your own program](../design/embedding.md#rules)).
+
+### Mended
+
+- **With `mode queue`, an event has the place that a run leaves** also where a program that hosts the rules with `cotl-rules` tells the end of the run and the event before it asks for the next output. Where the queue was full, such an event was passed over. `cotl serve` and `cotl try` ask for the output after each of the two.
+
 ## 0.1.2-alpha.11
 
 30 December 2026.

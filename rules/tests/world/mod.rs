@@ -36,6 +36,8 @@ const PACK: &str = r#"{
   "events": [
     {"name": "came", "fields": {"type": "object"}},
     {"name": "went", "fields": {"type": "object"}},
+    {"name": "saw", "gathers": "at", "fields": {"type": "object", "properties": {"at": {"type": "array"}}}},
+    {"name": "heard", "gathers": "at", "fields": {"type": "object", "properties": {"at": {"type": "array"}}}},
     {"name": "may", "within": 5, "fields": {"type": "object"},
      "answers": [{"name": "deny"}, {"name": "allow"}, {"name": "ask"}],
      "combine": ["deny", "ask", "allow"]},
@@ -387,6 +389,18 @@ impl World {
         std::iter::from_fn(|| self.next()).collect()
     }
 
+    /// What the host calls the events that begin a run now. What else the rules say is
+    /// passed over.
+    pub(crate) fn began(&mut self) -> Vec<Value> {
+        let mut of = Vec::new();
+        while let Some(output) = self.rules.next_output(&mut self.facts) {
+            if let Output::Began { event, .. } = output {
+                of.push(event);
+            }
+        }
+        of
+    }
+
     /// Does the next thing that the rules say, and gives it as a line.
     pub(crate) fn next(&mut self) -> Option<String> {
         let output = self.rules.next_output(&mut self.facts)?;
@@ -505,6 +519,10 @@ impl World {
             Output::ConditionFailed { rule, failure, .. } => {
                 format!("condition of rule {rule} failed: {}", failure.message)
             }
+            Output::Circles { rule, elements, .. } => {
+                format!("rule {rule} goes round: {}", said(&elements))
+            }
+            Output::Overfull { rule, most, .. } => format!("rule {rule} takes no more than {most}"),
             Output::NotSetOff {
                 rule, event, why, ..
             } => {

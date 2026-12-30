@@ -1047,6 +1047,10 @@ impl<'a> Play<'a> {
                 };
                 format!("not set off: {most} {wait}, and `mode queue {most}` lets no more")
             }),
+            WhyNot::Joined => (
+                "joined",
+                format!("{runs} {go_on}: what the event lists sets the rule off after that"),
+            ),
             WhyNot::Overtaken => {
                 let at = self.step_of(event).map_or(0, |step| step.at);
                 let at = as_written(&Value::Duration(Duration(at)));

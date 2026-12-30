@@ -221,7 +221,7 @@ and a file `hall.jsonl` with these lines
 |---|---|---|
 | `event` | An event came | `event`, `asked` or `asks`, `fields` |
 | `facts` | Facts have other values | `facts`, and `told` where it is `false` |
-| `not_set_off` | An event did not set off a rule | `file`, `line` and `why`: `condition` with `when`, `read` and `more`; `failed` with the failure of the condition; `goes_on`, `parallel`, `waits` and `full` with `runs`, those that go on; or `overtaken` |
+| `not_set_off` | An event did not set off a rule | `file`, `line` and `why`: `condition` with `when`, `read` and `more`; `failed` with the failure of the condition; `goes_on`, `parallel`, `waits`, `full` and `joined` with `runs`, those that go on; or `overtaken`. `joined`: a run of the rule goes on, and what the event lists sets the rule off after it, together with that of the others that wait. |
 | `begins` | A run begins, or with `goes_on` goes on from where it waited when the host ended | `file`, `line`, `run`, `goes_on` |
 | `call` | A run uses an action | `run`, `do`, `with`, `file`, `line`, `deferred`, and in the play of a recording `recorded`, the moment of the call there, or `null`. A call that only prints has none |
 | `given_up` | A run waits no longer for a call | `run`, `do`, `file`, `line` |
