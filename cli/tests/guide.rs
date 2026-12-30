@@ -385,6 +385,27 @@ fn the_page_of_the_language_names_its_words_and_its_functions() {
             "`{function}` is on the page"
         );
     }
+    // The site has a page of the language of its own, in two languages.
+    for language in ["en", "zh"] {
+        let at = format!(
+            "{}/../docs/{language}/guide/language.md",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let page = std::fs::read_to_string(&at).expect("the page of the site");
+        let list: Vec<&str> = page
+            .split("```")
+            .find_map(|block| block.strip_prefix("text\nlen(x)"))
+            .expect("the list of the functions")
+            .split_whitespace()
+            .filter_map(|word| Some(word.split_once('(')?.0))
+            .collect();
+        for function in functions.iter().filter(|function| **function != "len") {
+            assert!(
+                list.contains(&function.as_str()),
+                "`{function}` is not in {at}"
+            );
+        }
+    }
     // The codes with which a value fails.
     for code in [
         "not_there",
