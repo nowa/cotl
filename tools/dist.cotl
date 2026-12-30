@@ -10,7 +10,8 @@
 #
 # `begins` runs before anything is built. It fails where the tag is not the one of the version of the
 # workspace, where the page of the releases does not tell of the version, and where the commit is
-# not one of `main` on which the checks of GitHub have passed.
+# not one on which the checks of GitHub have passed, on `main` or on the branch of its line: `0.1`
+# for 0.1.3, which takes the repairs of 0.1 once `main` has gone on to 0.2.
 #
 # `check` runs on a machine of TARGET. It fails where the program does not say the version of the
 # workspace, does not check a file or run one, or asks the machine for more than every machine of
@@ -112,14 +113,22 @@ fn inside(text) = [m.groups[0] for m in re.all(text, re"\]\(([^)]*)\)") where no
 example inside("[a](https://x) [b](#c) [d](../x/y/z.md)") gives ["#c", "../x/y/z.md"]
 example inside(of_site("[a](../rfcs/0017-a-language.md)")) gives []
 
-# Whether the checks have passed on a commit once it was on `main`, from the runs that `gh` lists of
-# it. One that was started again counts as it ended last.
-fn passed(runs) = any run in runs where run.event == "push" and run.headBranch == "main" and run.conclusion == "success"
+# The branches that a version is released from.
+fn homes(version) = ["main", join(slice(split(version, "."), 0, 2), ".")]
 
-example passed([{event: "push", headBranch: "main", conclusion: "success"}]) gives true
-example passed([{event: "pull_request", headBranch: "main", conclusion: "success"}, {event: "push", headBranch: "main", conclusion: "failure"}]) gives false
-example passed([{event: "push", headBranch: "main", conclusion: ""}]) gives false
-example passed([]) gives false
+example homes("0.1.3") gives ["main", "0.1"]
+example homes("0.2.0-alpha.1") gives ["main", "0.2"]
+
+# Whether the checks have passed on a commit once it was on one of the branches, from the runs that
+# `gh` lists of it. One that was started again counts as it ended last.
+fn passed(runs, branches) = any run in runs where run.event == "push" and run.headBranch in branches and run.conclusion == "success"
+
+example passed([{event: "push", headBranch: "main", conclusion: "success"}], ["main"]) gives true
+example passed([{event: "push", headBranch: "0.1", conclusion: "success"}], ["main", "0.1"]) gives true
+example passed([{event: "push", headBranch: "0.1", conclusion: "success"}], ["main"]) gives false
+example passed([{event: "pull_request", headBranch: "main", conclusion: "success"}, {event: "push", headBranch: "main", conclusion: "failure"}], ["main"]) gives false
+example passed([{event: "push", headBranch: "main", conclusion: ""}], ["main"]) gives false
+example passed([], ["main"]) gives false
 
 fn root() = path.parent(script.dir)
 
@@ -223,10 +232,11 @@ action begins(tag: text, at: text) {
   if part(file.read(path.join([repo, "docs", "en", "releases", "_index.md"])), own) == "" {
     script.fail f"the page of the releases has no part `{own}`"
   }
-  proc.run ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"] ok=[0, 1] folder=repo as of_main
-  if of_main.exit_status == 1 { script.fail f"{tag} is at a commit that `main` does not have" }
+  proc.read ["git", "branch", "--remotes", "--contains", "HEAD", "--format=%(refname:lstrip=3)"] folder=repo as names
+  let has = [name for name in lines(names) where name in homes(own)]
+  if has == [] { script.fail f"{tag} is at a commit that neither {join(homes(own), " nor ")} has" }
   proc.read ["git", "rev-parse", "HEAD"] folder=repo as commit
   proc.read ["gh", "run", "list", "--repo", at, "--workflow", "ci.yml", "--commit", commit, "--json", "event,headBranch,conclusion"] as runs
-  if not passed(json.parse(runs)) { script.fail f"the checks have not passed on `main` at {slice(commit, 0, 7)}: a release begins once they have" }
+  if not passed(json.parse(runs), has) { script.fail f"the checks have not passed on {join(has, " or ")} at {slice(commit, 0, 7)}: a release begins once they have" }
   out.print f"ok: a release of cotl {own} may begin at {slice(commit, 0, 7)}"
 }

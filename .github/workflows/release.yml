@@ -8,9 +8,9 @@
 # a commit, and the toolchain is that of the other workflow.
 #
 # What a tag can have wrong is looked at first, before anything is built: that it is the one of the
-# version, that the page of the releases tells of it, and that its commit is one of `main` on which
-# the checks have passed. A run that is started again takes the draft that is there, and leaves a
-# release alone that was published.
+# version, that the page of the releases tells of it, and that the checks have passed on its commit,
+# on `main` or on the branch of its line, as `0.1` for 0.1.3. A run that is started again takes the
+# draft that is there, and leaves a release alone that was published.
 #
 # A run for a pull request that changes how a release is made builds the archives, and drafts
 # nothing. So does a run that is started by hand.
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.ref_type == 'tag'
         with:
-          fetch-depth: 0 # `main`, to see that it has the commit
+          fetch-depth: 0 # the branches, to see which of them have the commit
           persist-credentials: false
 
       # What a build runs of the tree has no token.
