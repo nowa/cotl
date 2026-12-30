@@ -27,8 +27,8 @@ usage: greet.cotl NAMES … [TIMES] [--loud]
   --loud   bool, false without it
 ```
 
-A program that is needed once needs no file. `cotl run -` reads it from the standard input,
-and a word behind `-` is an argument of it:
+A program that is needed once needs no file. `cotl run -` reads it from the standard input, so
+one that reads its own input is given with `-e`. A word behind either is an argument of it:
 
 ```text
 $ cotl run - notes.md <<'E'
@@ -40,10 +40,10 @@ E
 $ git diff --name-only | cotl run -e 'action main() { for f in script.lines { out.print f } }'
 ```
 
-Write `'E'` with its quotes, or the shell changes the text. With `-` the standard input is the
-script, so one that reads its input is refused: give that one with `-e`, or as a file. Either
-is a whole file, with its `action main`. Its paths begin in the folder of the command, and it
-has no `script.path`. `cotl check -` and `cotl effects -` read the same text.
+Write `'E'` with its quotes, or the shell changes the text. Either is a whole file, with its
+`action main`. With `-`, a script that reads its input is refused. Its paths begin in the folder
+of the command, and it has no `script.path`. `cotl check -` and `cotl effects -` read the same
+text.
 
 ## The file and its entry
 

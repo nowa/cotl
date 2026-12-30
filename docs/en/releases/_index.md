@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.16
+
+30 December 2026.
+
+### New in the tool
+
+- **`cotl describe function first` names the form of the language,** `first x in xs where x > 1`, and so for `any`, `all`, `count`, `starts`, `ends` and `matches`, which other languages have as functions.
+- **The built-in guide says five things more:** that a text in quotes may go on over lines, that `??` stands right behind what may be missing, in which order `keys` gives the names, how a quote stands in a pattern, and what `slice`, `range` and `join` do with a place below 0, a step below 0 and no `sep`.
+
 ## 0.2.0-alpha.15
 
 30 December 2026.

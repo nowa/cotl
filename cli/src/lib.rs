@@ -2453,6 +2453,17 @@ const DESCRIBED: [&str; 6] = ["function", "place", "pack", "fact", "action", "ev
 /// Where the text of a place says what is not of the place.
 const OF_LANGUAGE: &str = "    beside these: the steps of the language, as `wait 5s`, `retry`, `each` and `defer`, and its functions: see `cotl guide language`";
 
+/// What other languages have as a function, and this one writes as a form of its own.
+const FORMS: [(&str, &str); 7] = [
+    ("first", "first x in xs where x > 1"),
+    ("any", "any x in xs where x > 1"),
+    ("all", "all x in xs where x > 1"),
+    ("count", "count x in xs where x > 1"),
+    ("starts", "t starts \"ab\""),
+    ("ends", "t ends \".rs\""),
+    ("matches", "t matches re\"^a\""),
+];
+
 /// `cotl describe [--json] [function [NAME]]`,
 /// `cotl describe [--json] place [NAME | --place FILE] [--pack FILE]…`,
 /// `cotl describe pack NAME`,
@@ -2556,7 +2567,14 @@ fn describe(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed
         ["function", name] => match tools::function_named(name) {
             Some(function) => (false, vec![function]),
             None => {
-                let near = nearest_line(&tools::functions_near(name));
+                let near = match FORMS.iter().find(|(word, _)| word == name) {
+                    Some((_, form)) => {
+                        format!(
+                            "\n    it is a form of the language, `{form}`: see `cotl guide language`"
+                        )
+                    }
+                    None => nearest_line(&tools::functions_near(name)),
+                };
                 return Err(Failed::Other(format!(
                     "cotl: no function is named `{name}`{near}"
                 )));
