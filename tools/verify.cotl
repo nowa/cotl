@@ -271,7 +271,15 @@ action main() {
       set errors += [f"{page} does not say to ask for cotl-core as \"{series}\""]
     }
   }
+  for page in ["core/README.md", "rules/README.md", "std/README.md"] {
+    if f"while versions begin with {series}" not in file.read(path.join(root, page)) {
+      set errors += [f"{page} does not say that the interface stays while versions begin with {series}"]
+    }
+  }
   for tongue in ["en", "zh"] {
+    if f"`{series}.x`" not in file.read(path.join([root, "docs", tongue, "releases", "compatibility.md"])) {
+      set errors += [f"docs/{tongue}/releases/compatibility.md does not say what stays in {series}.x"]
+    }
     let last = last_release(file.read(path.join([root, "docs", tongue, "releases", "_index.md"])))
     if f"\nversion={last}\n" not in file.read(path.join([root, "docs", tongue, "learn", "_index.md"])) {
       set errors += [f"docs/{tongue}/learn/_index.md does not install {last}, the last release"]
