@@ -30,14 +30,16 @@ use std::rc::Rc;
 
 use args::{Failed, Word, Words};
 use since::Unread;
-use texts::{OfHost, Role, Texts};
+use texts::{CODE, INPUT, OfHost, Role, Texts, known_as, named};
 
 use cotl_core::tools::{self, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, Failure, Finding, Host, LANGUAGE, LayoutError, Limits, Listed,
     ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, UnreadField, Value,
 };
-use cotl_run::{Disk, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed};
+use cotl_run::{
+    Disk, GivenText, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed,
+};
 use std::fmt::{self, Write as _};
 
 /// The commands of the tool, in the order in which the usage names them: each by its
@@ -47,7 +49,7 @@ const COMMANDS: [(&str, &str, &str); 11] = [
         "run",
         "cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
          [--pack FILE]… [--parallel threads|processes|turns]
-         [--record FILE | --replay FILE] FILE [WORD …]",
+         [--record FILE | --replay FILE] FILE|-|-e CODE [WORD …]",
         "run runs a script: the words after the file are the arguments of its action main, or
 name another of its actions. The options stand before the file, and every word after
 it is the script's. With --trace, each call is printed before it is done. With
@@ -71,7 +73,11 @@ answered, and with --replay the run is done again from that file: the answers ar
 of the recording, nothing is done outside, and no time is waited. The script may be
 another by then: where it asks for something that the run did not, the replay ends with
 status 2 and says what. The file holds all that the script read, and only the person
-can open it.",
+can open it.
+With - in the place of the file, the script is read from the standard input, and then
+has no input of its own; with -e, it is the next word, and its input is free:
+git status --porcelain | cotl run -e 'action main() { for line in script.lines { … } }'
+Either is a whole file, whose folder is the one in which the command runs.",
     ),
     (
         "serve",
@@ -108,7 +114,7 @@ error is lines of JSON, each an object with kind: finding, host, rule, call or r
     ),
     (
         "check",
-        "cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
+        "cotl check [--json] [--fix] [--place FILE] [--pack FILE]… [--lines NAME] FILE …|-|-e CODE
          cotl check [--json] --pack FILE …",
         "check reads each file at the place that its first line says, as `place serve lines
 NAME`, so the files of one command may be read at several places. A file whose line
@@ -130,12 +136,13 @@ With --pack alone, given once for each, it reads the packs, and lists what their
 may take for read and is not: each field that is passed over, as `gives` of a fact, whose
 `type` was meant; each word of their schemas that may forbid a value and that no file is
 held to, as `pattern`: the host of the pack has to hold its arguments to it; and each
-action without an `effect`.",
+action without an `effect`.
+With - it reads one file from the standard input, and with -e CODE the next word as one.",
     ),
     (
         "effects",
-        "cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …
-         cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE",
+        "cotl effects [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE …|-|-e CODE
+         cotl effects --since LIST [--json] [--place FILE] [--pack FILE]… [--lines NAME] FILE|-|-e CODE",
         "effects lists, for each action that a file gives and for each of its rules, each use
 of an action or a fact that has an effect: what it may start, write, remove and read,
 with the arguments that are written, and the most times of the use where the text says
@@ -893,6 +900,7 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
     let mut options = Options::default();
     let mut parallel_named = false;
     let (mut dry, mut record, mut replay) = (false, None, None);
+    let mut code = None;
     let mut words = Words::new("run", arguments);
     let file = loop {
         match words.word()? {
@@ -937,14 +945,18 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
                 let path = words.value("--pack", behind, "the file of a pack")?;
                 options.packs.push(path.to_owned());
             }
+            Some(Word::Option(CODE, _)) => {
+                code = Some(words.value(CODE, None, "the text of a script")?);
+                break CODE;
+            }
             Some(Word::Option(name, _)) => {
                 return Err(words.wrong(format!(
                     "no option {name} stands before the file: a word for the script \
                      stands after the file"
                 )));
             }
-            Some(Word::Input) => return Err(words.no_input()),
-            Some(Word::Plain(file)) => break file,
+            Some(Word::Input) => break INPUT,
+            Some(Word::Plain(file)) => break named(file),
             None => return Err(words.wrong("no file is named")),
         }
     };
@@ -979,6 +991,14 @@ fn run(arguments: &[String]) -> Result<ExitCode, Failed> {
              the file",
         ));
     }
+    options.text = match (file, code) {
+        (INPUT, _) => Some(input_text("run")?),
+        (_, code) => code.map(str::to_owned),
+    }
+    .map(|text| GivenText {
+        text,
+        from_input: file == INPUT,
+    });
     cotl_run::run_and_exit(options, file, &script)
 }
 
@@ -1152,6 +1172,58 @@ impl<'j> Reading<'j> {
     /// What the options say of where the files are read.
     fn told(&self) -> Told {
         told_of(&self.packs, self.place.as_deref(), self.lines.as_deref())
+    }
+}
+
+/// What `cotl check` and `cotl effects` read: the files that are named, or one text in their
+/// place (RFC 0017, "The tool cotl").
+#[derive(Default)]
+struct Files<'a> {
+    /// The files, or [`INPUT`] or [`CODE`] alone.
+    named: Vec<&'a str>,
+    /// The text of `-e`.
+    code: Option<&'a str>,
+}
+
+impl<'a> Files<'a> {
+    fn file(&mut self, words: &Words<'a>, file: &'a str) -> Result<(), Failed> {
+        self.alone(words, false)?;
+        self.named.push(named(file));
+        Ok(())
+    }
+
+    /// A text in the place of the files: the standard input, or the next word.
+    fn text(&mut self, words: &mut Words<'a>, of: &'static str) -> Result<(), Failed> {
+        self.alone(words, true)?;
+        if of == CODE {
+            self.code = Some(words.value(CODE, None, "the text of a file")?);
+        }
+        self.named.push(of);
+        Ok(())
+    }
+
+    /// The text of each, as `command` reads it.
+    fn sources(&self, command: &str) -> Result<Vec<String>, Failed> {
+        match (&self.named[..], self.code) {
+            ([INPUT], _) => Ok(vec![input_text(command)?]),
+            ([CODE], Some(code)) => Ok(vec![code.to_owned()]),
+            (files, _) => sources_of(files),
+        }
+    }
+
+    /// Whether a text stands in the place of the files.
+    fn is_text(&self) -> bool {
+        matches!(self.named[..], [INPUT | CODE])
+    }
+
+    /// A text stands alone: no file is beside it, and no other text.
+    fn alone(&self, words: &Words<'a>, text: bool) -> Result<(), Failed> {
+        if self.is_text() || text && !self.named.is_empty() {
+            return Err(words.wrong(
+                "`-` and -e give one text in the place of a file, and nothing stands beside it",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -1391,17 +1463,24 @@ fn fmt(arguments: &[String]) -> Result<ExitCode, Failed> {
     Ok(ExitCode::from(printed.status(status)))
 }
 
+/// The standard input as the text of a file, for a command.
+fn input_text(command: &str) -> Result<String, String> {
+    let input = std::io::stdin().lock();
+    cotl_run::text_within(input, cotl_run::READ).map_err(|error| match error {
+        NotRead::Over(most) => {
+            format!(
+                "cotl {command}: the standard input is over {most} bytes, the most that is read"
+            )
+        }
+        NotRead::NotUtf8 => format!("cotl {command}: the standard input is not UTF-8"),
+        error => format!("cotl {command}: the standard input: {error}"),
+    })
+}
+
 /// `cotl fmt -`: the standard input in the layout, on the standard output. What is
 /// said of it goes to the standard error, so that the output is the text or nothing.
 fn fmt_input(check: bool) -> Result<ExitCode, String> {
-    let input = std::io::stdin().lock();
-    let source = cotl_run::text_within(input, cotl_run::READ).map_err(|error| match error {
-        NotRead::Over(most) => {
-            format!("cotl fmt: the standard input is over {most} bytes, the most that is read")
-        }
-        NotRead::NotUtf8 => "cotl fmt: the standard input is not UTF-8".to_owned(),
-        error => format!("cotl fmt: the standard input: {error}"),
-    })?;
+    let source = input_text("fmt")?;
     match cotl_core::laid_out(&source) {
         Ok(anew) if check => {
             if anew == source {
@@ -1552,7 +1631,7 @@ fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
 fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
     let mut fix = false;
-    let mut files = Vec::new();
+    let mut files = Files::default();
     let mut words = Words::new("check", arguments);
     while let Some(word) = words.word()? {
         match word {
@@ -1561,16 +1640,20 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
                 words.alone("--fix", behind)?;
                 fix = true;
             }
+            Word::Option(CODE, _) => files.text(&mut words, CODE)?,
             Word::Option(name, behind) => {
                 if !reading.takes(&mut words, name, behind)? {
                     return Err(words.no_option(name));
                 }
             }
-            Word::Input => return Err(words.no_input()),
-            Word::Plain(file) => files.push(file),
+            Word::Input => files.text(&mut words, INPUT)?,
+            Word::Plain(file) => files.file(&words, file)?,
         }
     }
-    if files.is_empty() {
+    if fix && files.is_text() {
+        return Err(words.wrong("--fix writes into a file, and a text in its place has none"));
+    }
+    if files.named.is_empty() {
         let of_packs = !(fix || reading.place.is_some() || reading.lines.is_some());
         if of_packs && !reading.packs.is_empty() {
             return check_packs(&reading);
@@ -1580,15 +1663,17 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     // A file that is named twice is one file: every file is read before one is
     // written, so the second reading would be of the text before its fixes.
     let mut named = std::collections::HashSet::new();
-    files.retain(|file| named.insert(std::fs::canonicalize(file).unwrap_or_else(|_| file.into())));
+    files
+        .named
+        .retain(|file| named.insert(std::fs::canonicalize(file).unwrap_or_else(|_| file.into())));
     let json = reading.json.get();
-    let sources = sources_of(&files)?;
+    let sources = files.sources("check")?;
     let host = reading.host_for(&sources)?;
     let told = reading.told();
     let (mut errors, mut warnings, mut fixed) = (0usize, 0usize, 0usize);
     let mut out = Printed::new("check");
-    for (file, mut source) in files.iter().copied().zip(sources) {
-        let known = Disk::known_as(Path::new(file));
+    for (file, mut source) in files.named.iter().copied().zip(sources) {
+        let known = known_as(file);
         // A file is read at the place that its first line says, and where it says
         // none, at that of the command line. The place says how long a file may be.
         let at = |host: &Host, source: &str| {
@@ -1644,13 +1729,13 @@ fn check(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         };
         out.line(&format!(
             "{{\"kind\": \"summary\", \"files\": {}, \"errors\": {errors}, \"warnings\": {warnings}{put_in}}}",
-            files.len()
+            files.named.len()
         ));
     } else {
-        let files = if files.len() == 1 {
+        let files = if files.named.len() == 1 {
             "1 file".to_owned()
         } else {
-            format!("{} files", files.len())
+            format!("{} files", files.named.len())
         };
         let put_in = if fixed == 0 {
             String::new()
@@ -1896,7 +1981,7 @@ fn list_of(
 /// differs from a list that was kept, and uses nothing.
 fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let mut reading = Reading::new(asked);
-    let mut files = Vec::new();
+    let mut files = Files::default();
     let mut since = None;
     let mut words = Words::new("effects", arguments);
     while let Some(word) = words.word()? {
@@ -1906,19 +1991,20 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
                 let takes = "the file of a list, as `cotl effects --json` printed it";
                 since = Some(words.once("--since", behind, takes)?);
             }
+            Word::Option(CODE, _) => files.text(&mut words, CODE)?,
             Word::Option(name, behind) => {
                 if !reading.takes(&mut words, name, behind)? {
                     return Err(words.no_option(name));
                 }
             }
-            Word::Input => return Err(words.no_input()),
-            Word::Plain(file) => files.push(file),
+            Word::Input => files.text(&mut words, INPUT)?,
+            Word::Plain(file) => files.file(&words, file)?,
         }
     }
-    if files.is_empty() {
+    if files.named.is_empty() {
         return Err(words.wrong("no file is named"));
     }
-    if since.is_some() && files.len() > 1 {
+    if since.is_some() && files.named.len() > 1 {
         return Err(words.wrong("--since compares one file with its list, and more are named"));
     }
     let json = reading.json.get();
@@ -1926,7 +2012,7 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
         Some(path) => Some((path, kept_list(path)?)),
         None => None,
     };
-    let sources = sources_of(&files)?;
+    let sources = files.sources("effects")?;
     let of_told = reading.host_for(&sources)?;
     let told = reading.told();
     let of_told = (&of_told, &reading.read);
@@ -1935,7 +2021,7 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
     // the files that have no list.
     let (mut listed, mut errors) = (0usize, 0usize);
     let mut status = 0;
-    for (file, source) in files.iter().copied().zip(&sources) {
+    for (file, source) in files.named.iter().copied().zip(&sources) {
         let list = match list_of(file, source, &told, of_told, json || kept.is_some()) {
             Ok(list) => list,
             Err(findings) => {
@@ -1962,7 +2048,7 @@ fn effects(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed>
         out.lines(&list.lines);
     }
     if json {
-        out.line(&effects_summary(files.len(), listed, errors));
+        out.line(&effects_summary(files.named.len(), listed, errors));
     }
     Ok(ExitCode::from(out.status(status)))
 }

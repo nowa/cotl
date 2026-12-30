@@ -47,7 +47,8 @@ pub use recording::{alike, failure_of as recorded_failure, is_free, recorded};
 pub use rules::{Fed, FedError, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
 pub use rules_recording::{RECORDING, Zones, use_of};
 pub use script::{
-    Disk, Options, Parallel, RunMode, WRITTEN, run, run_and_exit, serve_process, shown, shown_fixed,
+    Disk, GivenText, Options, Parallel, RunMode, WRITTEN, run, run_and_exit, serve_process, shown,
+    shown_fixed,
 };
 
 use cotl_core::{DataError, Host, Pack, Place};

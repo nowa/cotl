@@ -27,6 +27,24 @@ usage: greet.cotl NAMES … [TIMES] [--loud]
   --loud   bool, false without it
 ```
 
+A program that is needed once needs no file. `cotl run -` reads it from the standard input,
+and a word behind `-` is an argument of it:
+
+```text
+$ cotl run - notes.md <<'E'
+action main(file) {
+  let text = file.read(file)
+  file.write file text=replace(text, "draft", "final")
+}
+E
+$ git diff --name-only | cotl run -e 'action main() { for f in script.lines { out.print f } }'
+```
+
+Write `'E'` with its quotes, or the shell changes the text. With `-` the standard input is the
+script, so one that reads its input is refused: give that one with `-e`, or as a file. Either
+is a whole file, with its `action main`. Its paths begin in the folder of the command, and it
+has no `script.path`. `cotl check -` and `cotl effects -` read the same text.
+
 ## The file and its entry
 
 - The host reads the script and the files that it uses, and computes their examples, before
@@ -151,7 +169,7 @@ and starts no program. A stream gives its elements one at a time, as they come: 
 after the `in` of a `for` among steps, and nowhere else.
 
 ```text
-fact script.path gives a text            # the path of the script's file
+fact script.path gives a text            # the path of the script's file; not_there without one
 fact script.dir gives a text             # the folder that it lies in
 fact script.cwd gives a text             # the folder that the script was started in
 fact script.os gives "linux" or "macos"

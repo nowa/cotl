@@ -48,7 +48,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `env` | `run`、`read`、`bytes`、`start` | 记录（`record`） | 在继承脚本当前环境变量基础上叠加或覆盖的变量；将某键的值设为 `none` 可从子进程环境中移除该变量。 |
 | `inherit_env` | `run`、`read`、`bytes`、`start` | 布尔值 | 设为 `false` 时，子进程只得到 `env` 中列出的变量。省略时为 `true`。 |
 | `mask` | `run`、`read`、`bytes`、`start` | 字符串 | 当前步骤新建文件时的权限掩码（umask），写为不超过 `"777"` 的八进制数字字符串（如 `"077"`），表示新建文件需屏蔽掉的权限位——同时作用于重定向参数 `to` 与 `errors_to` 创建的文件，以及该步骤子进程（及其派生进程）自行创建的文件。若 `to` 或 `errors_to` 指向的文件原本已存在，则保留原有权限。省略时沿用脚本自身的掩码。 |
-| `input` | `run`、`read`、`bytes`、`start` | 字符串，或原样写入的字节 | 传给子进程标准输入的内容。省略时：`run` 默认继承脚本自身的标准输入，其余动作默认不提供标准输入；但若脚本源码中任意位置引用了 `script.input`、`script.bytes` 或 `script.lines`，则 `run` 也默认不提供标准输入。 |
+| `input` | `run`、`read`、`bytes`、`start` | 字符串，或原样写入的字节 | 传给子进程标准输入的内容。省略时：`run` 默认继承脚本自身的标准输入，其余动作默认不提供标准输入；但若脚本源码中任意位置引用了 `script.input`、`script.bytes` 或 `script.lines`，则 `run` 也默认不提供标准输入；脚本本身[从标准输入读取](run.md#不经文件运行脚本)时同样如此。 |
 | `from` | `run`、`read`、`bytes`、`start` | 字符串 | 用作标准输入的文件（替代 `input`）。文件不存在时，步骤在启动任何程序之前以 `no_file` 失败。 |
 | `input_open` | `start` | 布尔值 | 设为 `true` 时标准输入保持打开，由脚本通过 `proc.write` 写入（替代 `input` 与 `from`）。 |
 | `pipe` | `run`、`read`、`bytes`、`start` | 命令列表 | 串联在后的管道程序列表：每个程序依次读取前一个程序的标准输出。当前步骤最终显示、捕获或重定向写入文件的输出均取自管道最后一个程序。 |
@@ -121,7 +121,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `out.error` | 动作；参数同上 | 无返回值。行为同上，目标流改为标准错误。 |
 | `out.write` | 动作；主参数为 `data`，只接受字节 | 无返回值。把字节原样写到标准输出，不加换行。 |
 | `script.fail` | 动作；主参数为 `message`，另有 `status` | 无返回值：该动作必定触发失败，其能力包元数据声明 `gives: false`。失败错误码固定为 `failed`，附带传入的错误消息（省略时为空字符串），且 `result` 为 `{exit_status}`——取值即 `status`（`1`–`255` 的整数，省略时默认为 `1`）。该失败标记为不可重试（final），因此外层 `retry` 不会重复执行它；若无 `else` 分支接住该失败，脚本即以该状态码退出。传入范围外的 `status` 会触发 `bad_arguments`。 |
-| `script.path`、`script.dir` | 事实 | 当前入口脚本文件的路径，以及它所在的目录路径。 |
+| `script.path`、`script.dir` | 事实 | 当前入口脚本文件的路径，以及它所在的目录路径。[不经文件运行的脚本](run.md#不经文件运行脚本)以启动时的目录为所在目录，它没有路径，`script.path` 以 `not_there` 失败。 |
 | `script.tool` | 事实 | 运行该脚本的程序（即 `cotl`）的路径，取运行开始时的值。`[script.tool, "run", PATH]` 可用同一个 `cotl` 启动另一个脚本，不受 `PATH` 环境变量影响。 |
 | `script.cwd` | 事实 | 启动脚本时所在的初始工作目录。 |
 | `script.os`、`script.arch` | 事实 | 操作系统名称（`"linux"` 或 `"macos"`）与 CPU 架构（`"x86_64"` 或 `"aarch64"`）。 |

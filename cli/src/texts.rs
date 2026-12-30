@@ -44,6 +44,30 @@ impl Role {
     }
 }
 
+/// What stands in the place of a file whose text is given: `-` where it is read from the
+/// standard input, and `-e` where it is a word of the command line.
+pub(crate) const INPUT: &str = "-";
+pub(crate) const CODE: &str = "-e";
+
+/// A file that is named by one of the two, as only a word behind `--` can: by a path, so that
+/// what is told of it is told of no text.
+pub(crate) fn named(file: &str) -> &str {
+    match file {
+        INPUT => "./-",
+        CODE => "./-e",
+        _ => file,
+    }
+}
+
+/// The name under which a file is known, or a text that is given in its place.
+pub(crate) fn known_as(file: &str) -> String {
+    if matches!(file, INPUT | CODE) {
+        Disk::known_without_file()
+    } else {
+        Disk::known_as(Path::new(file))
+    }
+}
+
 /// The files of a place and of packs, as they were read for one host. Where the host
 /// asks for a file again, it has the text that was read first.
 #[derive(Debug, Default)]
@@ -132,7 +156,7 @@ impl Texts {
     /// The file that is listed, by its path on the command line, with its text.
     pub(crate) fn of(file: &str, source: &str) -> Self {
         let mut texts = Self {
-            known: Disk::known_as(Path::new(file)),
+            known: known_as(file),
             all: Vec::new(),
             columns: HashMap::new(),
         };

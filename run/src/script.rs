@@ -59,6 +59,20 @@ pub struct Options {
     pub assume: Vec<(String, Value)>,
     /// How the uses of a call with `parallel` are done.
     pub parallel: Parallel,
+    /// The text of the script, where it is given without a file: `cotl run -` and
+    /// `cotl run -e` (RFC 0018, "A script without a file"). What is told of it names it by
+    /// what is given in the place of its file.
+    pub text: Option<GivenText>,
+}
+
+/// The text of a script that has no file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenText {
+    /// The text.
+    pub text: String,
+    /// Whether it was read from the standard input. The script has no input then, and one
+    /// that reads its input is not started.
+    pub from_input: bool,
 }
 
 /// What is done of a run.
@@ -132,7 +146,19 @@ const IN_A_ROW: u32 = 1000;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Disk;
 
+/// The last part of the name under which a script without a file is known, in the folder
+/// that it is run in. The name of a file that the system gives has no `//`, so no file which
+/// the script uses is taken for the script.
+const NO_FILE: &str = "//-";
+
 impl Disk {
+    /// The name under which a text is known that is given without a file, as the script of
+    /// `cotl run -`: the paths in it begin in the folder in which the process runs.
+    pub fn known_without_file() -> String {
+        let folder = Self::known_as(Path::new("."));
+        format!("{}{NO_FILE}", folder.trim_end_matches('/'))
+    }
+
     /// The name under which a file is known.
     pub fn known_as(path: &Path) -> String {
         let whole = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
@@ -232,12 +258,21 @@ pub fn run_and_exit(options: Options, file: &str, words: &[String]) -> ! {
 
 /// Runs a script, and says its status to `at_end` when all that the run did is over and
 /// its place and its file are still there.
-fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8)) -> u8 {
+fn done(mut options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8)) -> u8 {
     // A script says lines, whatever a host of rules of this process was told.
     crate::told::as_json(false);
-    let text = match crate::read::text_of(file) {
-        Ok(text) => text,
-        Err(error) => return not_started(&format!("cotl run: {file}: {error}")),
+    let given = options.text.take();
+    let from_input = given.as_ref().is_some_and(|given| given.from_input);
+    let known = match &given {
+        Some(_) => Disk::known_without_file(),
+        None => Disk::known_as(Path::new(file)),
+    };
+    let text = match given {
+        Some(given) => given.text,
+        None => match crate::read::text_of(file) {
+            Ok(text) => text,
+            Err(error) => return not_started(&format!("cotl run: {file}: {error}")),
+        },
     };
     if matches!(options.mode, RunMode::Replay(_)) && !words.is_empty() {
         return not_started(
@@ -264,7 +299,6 @@ fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8))
         Ok(at) => at,
         Err(why) => return not_started(&why),
     };
-    let known = Disk::known_as(Path::new(file));
     let from = |path: &str| Some(files::path_from(&known, &Disk::known_as(Path::new(path))));
     let of_place = || {
         let all = paths.iter();
@@ -308,6 +342,14 @@ fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8))
             tell(&shown(file, finding));
         }
         return NOT_STARTED;
+    }
+    // The script came out of the standard input, and nothing is left there for it. In a
+    // replay its input is that of the recording.
+    if from_input
+        && recording.is_none()
+        && let Some(why) = reads_its_input(file, &text, &kept, &loaded, &host)
+    {
+        return not_started(&why);
     }
     let sources = || {
         let mut sources = vec![SourceFile::new("named", None, &text)];
@@ -399,6 +441,8 @@ fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8))
     );
     script.workers = workers;
     script.programs = programs;
+    // No program that the script starts reads on where the script itself was read.
+    script.reads_input |= from_input;
     if let Some(sources) = sources
         && let Err(why) = script.records(sources, &head.name, &arguments)
     {
@@ -418,6 +462,50 @@ fn done(options: Options, file: &str, words: &[String], at_end: impl FnOnce(u8))
     drop(signals);
     at_end(status);
     status
+}
+
+/// The failure of `script.path` in a script without a file.
+pub(crate) fn no_path() -> Box<Failure> {
+    let message = "`script.path`: the script was given without a file, so it has no path";
+    Failure::new(FailureCode::NotThere, message.to_owned())
+}
+
+/// The facts that take the standard input of a script.
+const OF_THE_INPUT: [&str; 3] = ["script.input", "script.bytes", "script.lines"];
+
+/// What is told of a script that was read from the standard input and reads its input
+/// there: the first place that names it, in the script or in a file that it uses.
+fn reads_its_input(
+    file: &str,
+    text: &str,
+    kept: &Kept,
+    loaded: &Loaded,
+    host: &Host,
+) -> Option<String> {
+    let fact = loaded.facts().find(|fact| OF_THE_INPUT.contains(fact))?;
+    let known = Disk::known_without_file();
+    let used = kept.0.iter().map(|(_, used)| {
+        let from_here = files::path_from(&known, &used.name);
+        (from_here, &*used.text)
+    });
+    let at = std::iter::once((file.to_owned(), text))
+        .chain(used)
+        .find_map(|(file, text)| {
+            let marks = tools::marks(text, host).marks;
+            let from = marks.iter().find_map(|mark| {
+                let (from, to) = (mark.bytes.0 as usize, mark.bytes.1 as usize);
+                let is_one =
+                    mark.what == tools::What::Fact && OF_THE_INPUT.contains(&&text[from..to]);
+                is_one.then_some(from)
+            })?;
+            let line = text[..from].matches('\n').count() + 1;
+            Some(format!("{file}:{line}: "))
+        });
+    Some(format!(
+        "{}`{fact}` reads the standard input, which the script itself was read from: \
+         give the script with -e, or as a file",
+        at.unwrap_or_else(|| "cotl run: ".to_owned())
+    ))
 }
 
 /// What a recording has of the files of the host and the command line has not, where
@@ -1332,9 +1420,7 @@ impl<'a> Script<'a> {
             standard: Standard::new(&cwd, limits),
             cwd,
             limits,
-            reads_input: loaded
-                .facts()
-                .any(|fact| matches!(fact, "script.input" | "script.bytes" | "script.lines")),
+            reads_input: loaded.facts().any(|fact| OF_THE_INPUT.contains(&fact)),
             input: InputRead::default(),
             stdin: Lines::new(limits.text, false),
             signals,
@@ -4072,6 +4158,7 @@ impl Script<'_> {
                 _ => return one().map(|_| Value::None),
             },
             "proc.which" => which(one()?),
+            "script.path" if self.known.ends_with(NO_FILE) => return Err(no_path()),
             "script.path" => path(&self.path),
             "script.dir" => path(self.path.parent().unwrap_or(Path::new("/"))),
             "script.cwd" => path(&self.cwd),

@@ -57,6 +57,9 @@ impl From<String> for Failed {
     }
 }
 
+/// The commands to which a text may be given in the place of a file.
+const TAKES_TEXT: [&str; 3] = ["run", "check", "effects"];
+
 /// A word of a command line.
 pub(crate) enum Word<'a> {
     /// An option by its name, with the two dashes before it, and the value that stands
@@ -114,6 +117,8 @@ impl<'a> Words<'a> {
             }
             return match word {
                 "-" => Ok(Some(Word::Input)),
+                // The text of a file, in the commands that take one.
+                "-e" if TAKES_TEXT.contains(&self.command) => Ok(Some(Word::Option(word, None))),
                 "-h" => Ok(Some(Word::Option("--help", None))),
                 _ if word.starts_with('-') => Err(self.wrong(format!(
                     "no option is named {word}: a file of that name is written ./{word}"

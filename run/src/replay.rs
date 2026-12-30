@@ -1363,6 +1363,10 @@ impl Replay<'_> {
         {
             return Ok(value.clone());
         }
+        // The recorded script had no file. The recording has its folder in each case.
+        if name == "script.path" && self.script.get_str("script.dir").is_some() {
+            return Err(script::no_path());
+        }
         let wanted = key(name, args);
         if let Some(gave) = self.constants.get(&wanted) {
             return gave.clone();

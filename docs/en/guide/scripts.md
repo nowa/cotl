@@ -25,6 +25,32 @@ action main(names: list, times: int = 1, loud: bool = false) {
 - **Multi-command taskfile (no `main`):** Every public action (not starting with `_`) becomes a subcommand. `cotl run tasks.cotl` lists them; `cotl run tasks.cotl check` runs one.
 - **Automatic cleanup:** When a run finishes or receives `INT`, `TERM`, or `HUP`, `cotl run` executes open `defer` blocks (15 s grace), terminates any remaining `proc.start` process groups (unless `stay=true`), and deletes any `file.temp` files or folders (unless `keep=true`).
 
+## Run a script without a file
+
+A program that is needed once does not have to be saved. `cotl run -` reads it from the standard input, where a shell puts what a command line has behind `<<'E'`:
+
+```sh
+cotl run - notes.md <<'E'
+# Puts the title in the place of the first line.
+action main(file) {
+  let lines = split(file.read(file), "\n")
+  file.write file text=join(["# Notes"] + slice(lines, 1), "\n")
+}
+E
+```
+
+Write the word behind `<<` in quotes: the shell then changes nothing between it and the end line. The words behind `-` are the script's, so a value that comes from elsewhere is an argument and no part of the program.
+
+A script that reads its standard input is given with `-e`, as the next word:
+
+```sh
+git diff --name-only | cotl run -e 'action main() {
+  for file in script.lines { if file ends ".md" { out.print file } }
+}'
+```
+
+Look at one of the two before it runs, as at a file: `cotl check -` and `cotl effects -` read the same text. What else holds of such a script is in [the reference](../reference/run.md#a-script-without-a-file).
+
 ## Mounted facts
 
 ```text
