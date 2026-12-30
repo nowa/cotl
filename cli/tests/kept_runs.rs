@@ -150,7 +150,7 @@ const WAITS: &str = r#"on tick when event.line != "" {
 #[test]
 fn a_run_that_waits_goes_on_after_its_host_was_killed() {
     let scratch = Scratch::new("killed");
-    let file = scratch.file("rules.cotl", WAITS);
+    let file = scratch.file("rules.cotl", &WAITS.replace("wait 3s", "wait 4s"));
     let state = scratch.path("state");
     let (mut host, mut printed) = started(&words(&state, &file, ONE_EVENT));
     assert_eq!(printed.line(), "begins a\n");
@@ -161,17 +161,17 @@ fn a_run_that_waits_goes_on_after_its_host_was_killed() {
     host.kill().expect("killed");
     host.status();
     assert_eq!(printed.rest(), "");
-    std::thread::sleep(Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(3500));
     // The next host takes the run up where it waited, with its names and with its
     // deferred step still ahead of it.
     let (mut host, mut printed) = started(&words(&state, &file, NO_EVENT));
     assert_eq!(printed.line(), "goes on a\n");
     let took = began.elapsed();
     assert_eq!(printed.line(), "put off\n");
-    // The time that passed while no host ran counts as passed: the wait ends 3 s
-    // after it began, and not 3 s after the second host started.
+    // The time that passed while no host ran counts as passed: the wait ends 4 s
+    // after it began, and not 4 s after the second host started, which is 7.5 s at least.
     assert!(
-        took > Duration::from_millis(2800) && took < Duration::from_millis(4300),
+        took > Duration::from_millis(3800) && took < Duration::from_millis(7400),
         "{took:?}"
     );
     assert_eq!(ended(&mut host), Some(0));

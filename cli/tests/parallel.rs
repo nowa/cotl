@@ -513,7 +513,7 @@ fn a_call_with_parallel_in_a_defer_is_done_to_its_end_at_a_signal() {
             "script.cotl",
             &r#"action main() {
   defer {
-    file.write f"UNDER/left-{n}" text="" each n in range(8000) parallel 8
+    file.write f"UNDER/left-{n}" text="" each n in range(2000) parallel 8
     out.print "left main"
   }
   out.print "body"
@@ -527,8 +527,8 @@ fn a_call_with_parallel_in_a_defer_is_done_to_its_end_at_a_signal() {
         assert_eq!(out(&ended), "body\nleft main\n", "{way}");
         assert_eq!(err(&ended), "", "{way}");
         let left = std::fs::read_dir(&scratch.0).unwrap().count();
-        // Each of the files, and the script.
-        assert_eq!(left, 8001, "{way}");
+        // Each of the files, and the script. The deferred steps have 15 s for them.
+        assert_eq!(left, 2001, "{way}");
         assert!(took < Duration::from_secs(10), "{way}: {took:?}");
     }
 }

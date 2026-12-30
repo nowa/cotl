@@ -3382,6 +3382,18 @@ fn every_call_that_a_shell_makes_is_seen() {
     );
 }
 
+/// How long this thread has worked: what else the machine does adds next to nothing to it.
+/// Where the system does not say so, it is the time on the wall.
+fn worked() -> std::time::Duration {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let said = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let said = said.and_then(|said| said.split(' ').next()?.parse().ok());
+    said.map_or_else(
+        || BEGAN.get_or_init(std::time::Instant::now).elapsed(),
+        std::time::Duration::from_nanos,
+    )
+}
+
 /// A text with many here-documents or many `${…}` that nothing ends, or that hold one
 /// another, is read at once: looking for each end by itself would take minutes.
 #[test]
@@ -3447,9 +3459,9 @@ fn what_nothing_ends_is_read_in_one_pass() {
     ];
     for (number, shape) in shapes.iter().enumerate() {
         let text: String = (0..100_000).map(shape).collect();
-        let began = std::time::Instant::now();
+        let began = worked();
         drop(call("shell.seen", &[Value::text(text)]));
-        let took = began.elapsed();
+        let took = worked().saturating_sub(began);
         assert!(
             took < std::time::Duration::from_secs(20),
             "{number}: {took:?}"
