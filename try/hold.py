@@ -9,12 +9,12 @@ def one(x):
         r=subprocess.run(sh+['-c',line],env={'PATH':here+':/usr/bin:/bin','OUT':d,'HOME':'/nowhere','LC_ALL':'C.UTF-8'},stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
         for c in said:
             n=c['words'][1]
-            try: args=open(f'{d}/{n}.args',encoding='utf-8',newline='').read(); got=open(f'{d}/{n}.in',encoding='utf-8',newline='').read()
-            except FileNotFoundError: return ('did not run',line,said,r.stderr.decode())
+            try: args=open(f'{d}/{n}.args',encoding='utf-8',errors='backslashreplace',newline='').read(); got=open(f'{d}/{n}.in',encoding='utf-8',errors='backslashreplace',newline='').read()
+            except FileNotFoundError: return ('did not run',line,said,r.stderr.decode(errors='replace'))
             if args!=''.join(a+'\n--\n' for a in c['words'][1:]): return ('words',line,said,args)
             if got!=(c['input'] or ''): return ('input',line,said,got)
         if len(os.listdir(d))!=2*len(said): return ('more ran',line,said,str(os.listdir(d)))
-        if r.stderr: return ('told',line,said,r.stderr.decode())
+        if r.stderr: return ('told',line,said,r.stderr.decode(errors='replace'))
     except subprocess.TimeoutExpired: return ('time',line,said,'')
     finally: shutil.rmtree(d,ignore_errors=True)
 todo=[x for x in zip(lines,calls) if x[1] and all(len(c['words'])>1 and c['words'][0]=='p' for c in x[1])]
