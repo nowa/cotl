@@ -44,6 +44,28 @@ impl Folder {
         self.tool(&all).ended()
     }
 
+    /// As [`Folder::plays`], with the seconds that a processor worked for the play. What else
+    /// the machine does then adds next to nothing to them.
+    fn works(&self, words: &[&str]) -> (Option<i32>, String, f64) {
+        let mut shell = common::command("sh");
+        let steps = "\"$@\" > said; status=$?; times; exit $status";
+        shell.args(["-c", steps, "sh", env!("CARGO_BIN_EXE_cotl"), "try"]);
+        shell.args(words).current_dir(&self.0).env("LC_ALL", "C");
+        let ended = shell.ended();
+        assert_eq!(text(&ended.stderr), "", "{words:?}");
+        // The second line is that of the programs which the shell started, as `0m1.25s 0m0.1s`.
+        let times = text(&ended.stdout);
+        let of = |time: &str| {
+            let (minutes, seconds) = time.strip_suffix('s')?.split_once('m')?;
+            Some(minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?)
+        };
+        let worked = times.lines().nth(1).expect(&times);
+        let worked = worked
+            .split_whitespace()
+            .map(|time| of(time).expect(&times));
+        (ended.status.code(), self.read("said"), worked.sum())
+    }
+
     /// What a play of a file of events says, and its status.
     fn plays(&self, words: &[&str]) -> (Option<i32>, String) {
         let ended = self.tool(&["try"]).args(words).ended();
@@ -677,15 +699,13 @@ fn a_recording_of_one_long_moment_is_played_in_time() {
     let folder = Folder::new("one-moment");
     let rules = "place serve lines go\non go when event.line == \"b\" { out.print \"b\" }\n";
     records_many_at_once(&folder, rules, EVENTS);
-    let began = Instant::now();
-    let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
-    let whole = began.elapsed();
+    let (status, play, worked) = folder.works(&["--events", "made.jsonl", "rules.cotl"]);
     let end = &play[play.len().saturating_sub(400)..];
     assert_eq!(status, Some(0), "{end}");
     let events = play.lines().filter(|line| line.contains(": go ")).count();
     assert_eq!(events, EVENTS, "{end}");
     // Each line looked through all that follow it before: ten thousand million steps.
-    assert!(whole < Duration::from_secs(25), "{whole:?}");
+    assert!(worked < 25.0, "{worked}");
 }
 
 /// The play of a recording to the rules that made it ends once nobody reads what it says:

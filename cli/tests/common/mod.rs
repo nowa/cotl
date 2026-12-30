@@ -403,6 +403,28 @@ pub(crate) fn takes_signals(_: u32) {
     std::thread::sleep(Duration::from_secs(1));
 }
 
+/// Does something while a program that this test started stands still. All of it has happened
+/// when the program looks again, however long the machine took for it.
+pub(crate) fn while_it_stands(program: u32, does: impl FnOnce()) {
+    let program = libc::pid_t::try_from(program).expect("the number of a process");
+    let mut status = 0;
+    // SAFETY: nobody has waited for the end of the program, so the number is its own.
+    unsafe { libc::kill(program, libc::SIGSTOP) };
+    loop {
+        // SAFETY: the number is the program's own, as above, and `status` is there for the call.
+        let told = unsafe { libc::waitpid(program, &raw mut status, libc::WUNTRACED) };
+        if told == program {
+            break;
+        }
+        let error = std::io::Error::last_os_error();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted, "{error}");
+    }
+    assert!(libc::WIFSTOPPED(status), "it has ended: {status}");
+    does();
+    // SAFETY: the program stands still, so its number is its own.
+    unsafe { libc::kill(program, libc::SIGCONT) };
+}
+
 /// The folder for temporary files, by the name that the system gives it once every link
 /// is followed, as the tool names what it was given: on macOS it lies behind a link.
 pub(crate) fn temp_dir() -> PathBuf {
