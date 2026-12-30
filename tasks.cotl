@@ -99,8 +99,11 @@ action wasm(target = "wasm32-unknown-unknown") {
   # version than Cargo is.
   # The file names no folder of the one who builds it, and is the same on each machine.
   let home = env("HOME") ?? "/root"
+  # The linker leaves five bytes for the number of each function and place, whatever the number takes,
+  # unless it is told to close them up.
+  let flags = f"--remap-path-prefix={home}=~ -C link-arg=--compress-relocations"
   proc.run ["rustup", "run", rust, "cargo", "build", "--locked", "--profile", "wasm", "-p", "cotl-wasm", "--target", target]
-    folder=script.dir env={RUSTC: rustc, RUSTFLAGS: f"--remap-path-prefix={home}=~"}
+    folder=script.dir env={RUSTC: rustc, RUSTFLAGS: flags}
   let out_dir = path.join([script.dir, "site", "static", "wasm"])
   file.mkdir out_dir
   file.copy path.join([script.dir, "target", target, "wasm", "cotl_wasm.wasm"])
