@@ -103,6 +103,12 @@ function of.axis(files)
   return s
 end
 
+function of.halved(files)
+  local s = 0
+  for _, f in ipairs(files) do s = s + 0.5 ^ (f.size / 100000) end
+  return s
+end
+
 function of.frames(stream)
   local at, count = 1, 0
   while at <= #stream do
@@ -147,4 +153,5 @@ least("records", #given.files, 10, given.files)
 least("order", #given.files, 10, given.files)
 least("texts", #given.files, 10, given.files)
 least("axis", #given.files, 10, given.files)
+least("halved", #given.files, 10, given.files)
 least("frames", 2048, 10, decoded(given.stream))

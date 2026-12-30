@@ -190,8 +190,8 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ```text
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)
-pow(x, power)            # x at a power, which is an int
-math.sqrt(x)  math.log(x, base?)    # each a num; without `base`, the natural logarithm
+pow(x, power)            # x at a power, which may be a num
+math.sqrt(x)  math.exp(x)  math.log(x, base?)    # each a num; `math.log(x)` is the natural one
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 bits of an int
 bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
@@ -264,7 +264,9 @@ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
   zeros before it: `"07"`. `pad` puts spaces: for a column of numbers,
   `pad(text(n), 6, left=true)`.
 - `floor` and `ceil` give an `int`, as `round` does without `digits`. `pow` of two `int`s is an
-  `int` where the power is not below 0. Below 0, and for a `num`, it is a `num`.
+  `int` where the power is not below 0. Everything else is a `num`, the nearest to the
+  result. 1 / 3 is no exact `num`, so `pow(64, 1 / 3)` is 3.9999999999999996: `round` it where
+  a whole number is meant.
 - `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`. `max` is the
   most parts, and the last has the rest: `split(line, "=", max=2)` cuts at the first `=`.
 - `len`, `slice`, `split`, `join`, `in`, `starts`, `ends` and `+` take bytes too, and then all
@@ -290,6 +292,7 @@ example floor(-2.5) gives -3
 example ceil(2.1) gives 3
 example pow(2, 10) gives 1024
 example pow(2, -1) gives 0.5
+example pow(2, 0.5) gives 1.4142135623730951
 example split("a,b", ",") gives ["a", "b"]
 example join(["a", 1], "-") gives "a-1"
 example slice([1, 2, 3], 1) gives [2, 3]

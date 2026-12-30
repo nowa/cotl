@@ -7,4 +7,8 @@ place "programs.place.json" pack "desk.json"
 # Where each size stands on an axis with a logarithmic scale.
 fn on_an_axis(list: list) = sum([math.log(f.size + 1, 10) for f in list])
 
+# What the files weigh together, where a weight halves with every 100,000 bytes.
+fn that_halve(list: list) = sum([pow(0.5, f.size / 100000) for f in list])
+
 let axis = on_an_axis(files)
+let halved = that_halve(files)

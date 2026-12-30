@@ -30,6 +30,22 @@
 //!   least: 2.1 * 2^-109 of it. With another `h`, it is less than 4 * 2^-116 of it.
 //! - **The quotient of two** is off by twice that part, and by less than 4 for what is left
 //!   out as it is worked out. 2^128 is more than any size, so it is off by less than 2^21.1.
+//!
+//! # Powers
+//!
+//! `x` at the power `y` is *e* at the power `y * log(x)`, and that is 2 at the power
+//! `y * log(x) / log(2)`: a whole `h`, by which the result is doubled, and an `f` from 0 up to
+//! 1. Of a result that a `num` may hold, the power of 2 is within 1,100 of 0.
+//!
+//! - **The power** is off by less than 2^-107.7 of itself: by that much for the logarithm, and
+//!   by a few last places for the two products. That is less than 2^-97.5, whatever it is.
+//! - **2 at `f`** is off by as much of itself, times the logarithm of 2, and by fewer than 40
+//!   last places for the products and for what is left out of the sum. With 127 places
+//!   behind the point it is below 2, so it is off by less than 2^30 of its last.
+//!
+//! *e* at a power is less far off, for there is no logarithm.
+
+use super::{parts, two_to};
 
 /// The most that a result is off, as a power of 2.
 const OFF: u32 = 22;
@@ -190,6 +206,181 @@ fn log_of(x: f64) -> (bool, Size) {
     (sum < 0, Size::new(sum.unsigned_abs(), 128 - PLACES))
 }
 
+/// 1 / log(2), as the bits of a [`Size`] with the exponent 1.
+const INVERSE_OF_LOG_2: u128 = 0xb8aa_3b29_5c17_f0bb_be87_fed0_691d_3e88;
+
+/// The logarithm of 2, all of whose bits are behind the point.
+const LOG_OF_2: u128 = 0xb172_17f7_d1cf_79ab_c9e3_b398_03f2_f6af;
+
+/// 2 at a power of 0/64, 1/64 and so on up to 63/64, with 127 places behind the point and
+/// what is behind those left out.
+const POWERS: [u128; 64] = [
+    0x8000_0000_0000_0000_0000_0000_0000_0000,
+    0x8164_d1f3_bc03_0773_7be5_6527_bd14_def4,
+    0x82cd_8698_ac2b_a1d7_3e2a_475b_4652_0bff,
+    0x843a_28c3_acde_4046_1af9_2eca_13fd_1582,
+    0x85aa_c367_cc48_7b14_c5c9_5b8c_2154_c1b2,
+    0x871f_6196_9e8d_1010_3a17_27c5_7b52_a956,
+    0x8898_0e80_92da_8527_5df8_d76c_98c6_7562,
+    0x8a14_d575_496e_fd9a_080c_a1d9_2c36_80c2,
+    0x8b95_c1e3_ea8b_d6e6_fbe4_6287_58a5_3c90,
+    0x8d1a_df5b_7e5b_a9e5_b4c7_b496_8e41_ad36,
+    0x8ea4_398b_45cd_53c0_2dc0_144c_8783_d4c5,
+    0x9031_dc43_1466_b1dc_7758_14a8_494e_87e2,
+    0x91c3_d373_ab11_c336_0fd6_d8e0_ae5a_c9d8,
+    0x935a_2b2f_13e6_e92b_d339_940e_9d92_4ee7,
+    0x94f4_efa8_fef7_0961_2e8a_fad1_2551_de54,
+    0x9694_2d37_2018_5a00_48ea_9b68_3a9c_22c4,
+    0x9837_f051_8db8_a96f_46ad_2318_2e42_f6f6,
+    0x99e0_4593_20b7_fa64_e430_86cb_34b5_fcae,
+    0x9b8d_39b9_d54e_5538_a2a8_17a2_a3cc_3f1f,
+    0x9d3e_d9a7_2cff_b750_de49_4cf0_50e9_9b0b,
+    0x9ef5_3260_91a1_11ad_a091_1f09_ebb9_fdd1,
+    0xa0b0_510f_b971_4fc2_192d_c79e_db0f_d9a9,
+    0xa270_4303_0c49_6818_9b7a_04ef_80cf_dea7,
+    0xa435_15ae_09e6_809e_0d1d_b483_1781_e1ee,
+    0xa5fe_d6a9_b151_38ea_1cbd_7f62_1710_701b,
+    0xa7cd_93b4_e965_3569_9ec5_b4d5_039f_72af,
+    0xa9a1_5ab4_ea7c_0ef8_541e_24ec_3531_fa73,
+    0xab7a_39b5_a93e_d337_6580_23b2_759e_0079,
+    0xad58_3eea_42a1_4ac6_4980_a8c8_f59a_2ec4,
+    0xaf3b_78ad_690a_4374_df26_101c_cbb3_5032,
+    0xb123_f581_d2ac_258f_87d0_37e9_6d21_5d8e,
+    0xb311_c412_a911_2489_3ecf_14dc_798a_519b,
+    0xb504_f333_f9de_6484_597d_89b3_754a_be9f,
+    0xb6fd_91e3_28d1_7791_0716_5f0d_dd54_1a59,
+    0xb8fb_af47_62fb_9ee9_1b87_9778_566b_65a1,
+    0xbaff_5ab2_133e_45fb_74d5_19d2_4593_838c,
+    0xbd08_a39f_580c_36be_a881_1fb6_6d0f_af7a,
+    0xbf17_99b6_7a73_1082_e815_d0ab_cbf0_b850,
+    0xc12c_4cca_6670_9456_7c45_7d59_a500_87b5,
+    0xc346_ccda_2497_6407_20ec_8561_28b8_3a42,
+    0xc567_2a11_5506_dadd_3e2a_d0c9_64dd_9f37,
+    0xc78d_74c8_abb9_b15c_c13a_2e39_76c0_277e,
+    0xc9b9_bd86_6e2f_27a2_80e1_f92a_0511_697e,
+    0xcbec_14fe_f272_7c5c_f490_7c8f_45eb_f6dc,
+    0xce24_8c15_1f84_80e3_e235_838f_95f2_c6ed,
+    0xd063_33da_ef2b_2594_d6d4_5c65_59a4_d502,
+    0xd2a8_1d91_f12a_e45a_1224_8e57_c3de_4028,
+    0xd4f3_5aab_cfed_fa1f_5921_deff_a626_2c5a,
+    0xd744_fcca_d69d_6af4_39a6_8bb9_902d_3fde,
+    0xd99d_15c2_78af_d7b5_fe87_3dec_a3e1_2bab,
+    0xdbfb_b797_daf2_3755_3d84_0d5a_9e29_aa64,
+    0xde60_f482_5e0e_9123_dd07_a2d9_e846_6859,
+    0xe0cc_deec_2a94_e111_0658_9504_8dd3_33ca,
+    0xe33f_8972_be8a_5a51_09bf_e907_9598_0eec,
+    0xe5b9_06e7_7c83_48a8_1e5e_8f4a_4edb_b0ec,
+    0xe839_6a50_3c4b_dc68_7917_90d0_ac70_c7dd,
+    0xeac0_c6e7_dd24_392e_d02d_75b3_706e_54fa,
+    0xed4f_301e_d994_2b84_600d_2db6_a64b_fb12,
+    0xefe4_b99b_dcda_f5cb_4656_1cf6_948d_b912,
+    0xf281_773c_59ff_b139_e898_0a9c_c8f4_7a4b,
+    0xf525_7d15_2486_cc2c_7b9d_0c7a_ed98_0fc3,
+    0xf7d0_df73_0ad1_3bb8_fe90_d496_d60f_b6ea,
+    0xfa83_b2db_722a_033a_7c25_bb14_315d_7fcc,
+    0xfd3e_0c0c_f486_c174_853f_3a59_31e0_ee03,
+];
+
+/// The most that a power is off, as a power of 2. The text above says why.
+const OFF_OF_A_POWER: u32 = 31;
+
+/// The `num` nearest to *e* at a power other than 0, where that is sure: infinite where it
+/// is past the range.
+pub(super) fn nearest_exp(x: f64) -> Option<f64> {
+    nearest(x < 0.0, raised(x < 0.0, &size_of(x)))
+}
+
+/// The `num` nearest to a number above 0 other than 1 at a power other than 0, where that is
+/// sure: infinite where it is past the range.
+pub(super) fn nearest_power(x: f64, power: f64) -> Option<f64> {
+    let (below, size) = power_of_e(x, power);
+    nearest(below, raised(below, &size))
+}
+
+/// The power of *e* that a number at a power is: whether it is below 0, and its size.
+fn power_of_e(x: f64, power: f64) -> (bool, Size) {
+    let (below, log) = log_of(x);
+    let by = size_of(power);
+    let size = Size::new(upper(log.bits, by.bits), log.exponent + by.exponent);
+    (below != (power < 0.0), size)
+}
+
+/// The size of a number that is not 0, as it is.
+fn size_of(x: f64) -> Size {
+    let (part, exponent) = parts(x);
+    Size::new(u128::from(part), exponent + 128)
+}
+
+/// *e* at a power, as `bits * 2^(h - 127)` of which the highest bit is set, or `None` for
+/// one that is past 2^11: both ends of the range are within 1,100 of 0. It is 2 at the power
+/// `h + f`, with a whole `h` and an `f` from 0 up to 1.
+fn raised(below: bool, size: &Size) -> Option<(u128, i32)> {
+    if size.exponent > 11 {
+        return None;
+    }
+    let bits = upper(size.bits, INVERSE_OF_LOG_2);
+    // `bits` are of 2^(exponent - 128).
+    let exponent = size.exponent + 1;
+    let (mut h, mut f) = match exponent {
+        1.. => ((bits >> (128 - exponent)) as i32, bits << exponent),
+        -127..=0 => (0, bits >> -exponent),
+        _ => (0, 0),
+    };
+    if below {
+        h = -h - i32::from(f != 0);
+        f = f.wrapping_neg();
+    }
+    Some((two_at(f), h))
+}
+
+/// 2 at a power from 0 up to 1, all of whose bits are behind the point: with 127 places
+/// behind its own, so that the highest bit is set. It is 2 at a power of [`POWERS`], times
+/// *e* at a `t` below 1/92: `1 + t + t^2/2! + t^3/3!` and so on, up to `t^14/14!`.
+fn two_at(power: u128) -> u128 {
+    /// 1/14!, 1/13! and so on up to 1/2!, all of whose bits are behind the point.
+    const PARTS: [u128; 13] = {
+        let (mut parts, mut at, mut factorial) = ([0; 13], 13, 1);
+        while at > 0 {
+            factorial *= 15 - at as u128;
+            at -= 1;
+            parts[at] = u128::MAX / factorial;
+        }
+        parts
+    };
+    let first = POWERS[(power >> 122) as usize];
+    let t = upper(power & ((1 << 122) - 1), LOG_OF_2);
+    let more = PARTS.iter().fold(0, |more, part| part + upper(t, more));
+    first + upper(first, t + upper(t, upper(t, more)))
+}
+
+/// The `num` nearest to what [`raised`] gives for a power that is below 0 or is not, where
+/// that is sure.
+fn nearest(below: bool, raised: Option<(u128, i32)>) -> Option<f64> {
+    let Some((bits, h)) = raised else {
+        return Some(if below { 0.0 } else { f64::INFINITY });
+    };
+    if h > 1023 {
+        return Some(f64::INFINITY);
+    }
+    // One below the normal numbers has fewer bits, down to none.
+    let held = (h + 1075).min(53);
+    if held < 0 {
+        // One just below half of the least number may be that half, or more.
+        let is_sure = held < -1 || u128::MAX - bits >= 1 << OFF_OF_A_POWER;
+        return is_sure.then_some(0.0);
+    }
+    let (whole, rest) = match held {
+        0 => (0, bits),
+        _ => (bits >> (128 - held), bits & (u128::MAX >> held)),
+    };
+    let half = 1 << (127 - held);
+    if rest.abs_diff(half) < 1 << OFF_OF_A_POWER {
+        return None;
+    }
+    let whole = whole as u64 + u64::from(rest > half);
+    Some(whole as f64 * two_to(h - held + 1))
+}
+
 /// `2 * atanh(n / d)` for an `n / d` above 0 and below 1/128: twice the sum of s, s^3/3,
 /// s^5/5 and so on, up to s^17/17.
 fn twice_atanh(n: u64, d: u64) -> Size {
@@ -256,8 +447,22 @@ fn quotient(a: u128, b: u128) -> u128 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::powers::{self, Raised};
     use super::super::{LIMBS, Log, nearest_log_with as with_limbs, shift_up, take};
     use super::*;
+
+    /// All that is below half of the least number is 0, where it is known to be below it.
+    #[test]
+    fn half_of_the_least_number_is_not_told() {
+        assert_eq!(nearest(true, Some((u128::MAX, -1077))), Some(0.0));
+        assert_eq!(nearest(true, Some((1 << 127, -1076))), Some(0.0));
+        assert_eq!(nearest(true, Some((u128::MAX << 32, -1076))), Some(0.0));
+        assert_eq!(nearest(true, Some((u128::MAX << 31, -1076))), None);
+        assert_eq!(nearest(true, Some((u128::MAX, -1076))), None);
+        assert_eq!(nearest(true, Some((1 << 127, -1075))), None);
+        let above = 1 << 127 | 1 << 31;
+        assert_eq!(nearest(true, Some((above, -1075))), Some(two_to(-1074)));
+    }
 
     /// Numbers of every part of the table, from its first to its last, and of every kind of
     /// size, with those next to 1, to a power of 2 and to the ends.
@@ -323,6 +528,45 @@ mod tests {
             let most = if next_to_1 { 8 } else { (21 << 19) / 10 };
             let off = off(&size, &exact);
             assert!(off < most, "{x:e}: {off}");
+        }
+    }
+
+    #[test]
+    fn the_powers_of_the_table_are_the_ones_that_are_worked_out() {
+        for (at, power) in POWERS.into_iter().enumerate().skip(1) {
+            let exact = powers::of(2.0, at as f64 / 64.0, LIMBS).raised(LIMBS);
+            let exact = exact.expect("a power below 1");
+            assert_eq!((power, 0), (upper_bits(&exact), exact.h), "{at}");
+        }
+        assert_eq!(POWERS[0], 1 << 127);
+    }
+
+    fn upper_bits(of: &Raised) -> u128 {
+        u128::from(of.bits[LIMBS]) << 64 | u128::from(of.bits[LIMBS - 1])
+    }
+
+    /// As far off as the text above says, at the most: numbers of every size at powers that
+    /// bring them to every part of the range, and *e* at those.
+    #[test]
+    fn a_power_is_no_further_off_than_is_said() {
+        let hold = |quick: (u128, i32), exact: &Raised, what: (f64, f64)| {
+            assert_eq!(quick.1, exact.h, "{what:?}");
+            let off = quick.0.abs_diff(upper_bits(exact));
+            assert!(off < 1 << 30, "{what:?}: {off}");
+        };
+        let of_e = [-744.0, -300.5, -2.75, -1e-9, 1e-3, 0.7, 33.3, 709.0];
+        for (at, x) in numbers().into_iter().enumerate() {
+            let by_e = of_e[at % 8] * (1.0 - 1.0 / (at + 2) as f64);
+            let quick = raised(by_e < 0.0, &size_of(by_e)).expect("in the range");
+            let exact = powers::of_e(by_e, LIMBS).raised(LIMBS);
+            hold(quick, &exact.expect("in the range"), (1_f64.exp(), by_e));
+            let power = by_e / x.ln();
+            if power.is_finite() && power != 0.0 {
+                let (below, size) = power_of_e(x, power);
+                let quick = raised(below, &size).expect("in the range");
+                let exact = powers::of(x, power, LIMBS).raised(LIMBS);
+                hold(quick, &exact.expect("in the range"), (x, power));
+            }
         }
     }
 

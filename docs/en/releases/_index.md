@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.14
+
+30 December 2026.
+
+### New in the language
+
+- **`math.exp(x)`** gives *e* at a power, and **`pow` takes a `power` that is a `num`:** `pow(1.02, 0.5)` is the growth of half a year at 2% a year. See [Functions](../reference/functions.md).
+
+### Changed
+
+- **`pow` of a `num` gives the `num` nearest to the exact result,** as `math.sqrt` and `math.log` do. It was multiplied out and rounded at each step, so the last digits may be others than before: `pow(1.1, 10)` was 2.593742460100002 and is 2.5937424601000023. Such a `pow`, and a `math.exp`, count 100 units ([Limits](../reference/limits.md)). `pow` of two `int`s with a power not below 0 is as it was.
+
 ## 0.2.0-alpha.13
 
 30 December 2026.

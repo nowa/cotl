@@ -702,8 +702,8 @@ fn the_kind_of_an_argument_that_shows_in_the_text() {
         "`x` of `abs` takes a number or a duration, and this is a record"
     );
     assert_eq!(
-        message("let a = pow(2, 0.5)\n"),
-        "`power` of `pow` takes an int, and this is a num"
+        message("let a = pow(2, \"3\")\n"),
+        "`power` of `pow` takes a number, and this is a text"
     );
     assert_eq!(
         message("let a = floor(\"2.5\")\n"),

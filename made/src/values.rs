@@ -65,6 +65,10 @@ impl Maker<'_> {
                 let operator = ["and", "or", "??"][self.choices.below(3)];
                 format!("({} {operator} {})", inner(self), inner(self))
             }
+            17 if self.choices.chance(3) => match self.choices.below(2) {
+                0 => format!("math.exp(0 + {})", inner(self)),
+                _ => format!("pow(0 + {}, 0 + {})", inner(self), inner(self)),
+            },
             17 => format!("(not {})", inner(self)),
             18 => format!("(-{})", inner(self)),
             19 | 20 => format!(

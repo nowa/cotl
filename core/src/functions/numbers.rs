@@ -2,6 +2,7 @@
 //! `pow` and those of `bit`, and `text` where it writes a number in a base or with so many digits.
 
 use super::given::Given;
+use super::roots;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
@@ -436,58 +437,31 @@ fn int_at(base: i64, power: u64) -> Option<i64> {
     }
 }
 
-/// A `num` at a power that is not below 0, by squares: the number is squared once for
-/// each bit of the power above the lowest, and the squares whose bit is set are
-/// multiplied, the lowest first. Each product is rounded as a `num` is, so this gives
-/// the same `num` on every machine, which the system's function for a power does not
-/// promise.
-fn num_at(mut base: f64, mut power: u64) -> f64 {
-    let mut product = 1.0;
-    loop {
-        if power & 1 == 1 {
-            product *= base;
-        }
-        power >>= 1;
-        if power == 0 {
-            return product;
-        }
-        base *= base;
-    }
-}
-
-/// A number at a whole power. An `int` at a power that is not below 0 is an `int`; a
-/// `num` is a `num`, and so is each number at a power below 0: 1 divided by the number
-/// at the power without its sign.
-///
-/// That one may be past the range of a `num` where the quotient is not: the least `num`
-/// above 0 is about 1e-324, and the greatest is about 1e308. So 1 is then divided by the
-/// number at one half of the power, and what comes by the number at the other half, each
-/// of which is in the range wherever the quotient is above 0. Everywhere else there is
-/// one division, which rounds once: 1 / 1000.0 is 0.001, and 0.1 at 3 is not.
-pub(super) fn pow(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Value> {
+/// A number at a power. An `int` at a whole power that is written as one and is not below 0
+/// is an `int`. Everything else is the nearest `num`, for the numbers as `num`s.
+pub(super) fn pow(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let past = || {
         given.fail(
             FailureCode::OutOfRange,
             "the power is past the range of its kind",
         )
     };
-    let power = given.int(1)?;
-    let size = power.unsigned_abs();
-    let base = match given.value(0) {
-        Value::Int(int) if power >= 0 => {
-            return int_at(*int, size).map(Value::Int).ok_or_else(past);
-        }
-        Value::Int(int) => *int as f64,
-        Value::Num(num) => num.get(),
-        _ => return Err(given.wrong(0, "a number")),
-    };
-    let at = num_at(base, size);
-    Value::num(match power {
-        0.. => at,
-        _ if at.is_finite() => 1.0 / at,
-        _ => (1.0 / num_at(base, size / 2)) / num_at(base, size - size / 2),
-    })
-    .ok_or_else(past)
+    if let (Value::Int(x), Value::Int(power @ 0..)) = (given.value(0), given.value(1)) {
+        return int_at(*x, power.unsigned_abs())
+            .map(Value::Int)
+            .ok_or_else(past);
+    }
+    let (x, power) = (given.num(0)?, given.num(1)?);
+    work.count(roots::LOG_UNITS)?;
+    if x == 0.0 && power < 0.0 {
+        let message = "0 has no power below 0, which divides by it";
+        return Err(given.fail(FailureCode::OutOfRange, message));
+    }
+    if x < 0.0 && power.fract() != 0.0 {
+        let message = "a number below 0 has no power that is not whole";
+        return Err(given.fail(FailureCode::OutOfRange, message));
+    }
+    Value::num(roots::power(x, power)).ok_or_else(past)
 }
 
 /// Two numbers, bit by bit.

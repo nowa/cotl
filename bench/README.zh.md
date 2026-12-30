@@ -7,7 +7,7 @@
 | 分组 | 测量项 | 单位 |
 |---|---|---|
 | 启动 | `start_empty`、`start_ten`、`start_lines`：用 `cotl run` 运行没有任何步骤的脚本、启动十个程序的脚本，以及逐行读完一个 20,000 行文件的脚本 | 整个进程 |
-| 程序 | `cond`、`sum_of`、`fib`、`words`、`append`、`join_of`、`fields`、`records`、`order`、`pattern`、`texts`、`json_read`、`json_write`、`shell_seen`、`times`：[programs.cotl](src/programs.cotl) 中的各个 `let`；`axis`：[numbers.cotl](src/numbers.cotl) 中的 `let` | 一次循环、一次调用或一个元素 |
+| 程序 | `cond`、`sum_of`、`fib`、`words`、`append`、`join_of`、`fields`、`records`、`order`、`pattern`、`texts`、`json_read`、`json_write`、`shell_seen`、`times`：[programs.cotl](src/programs.cotl) 中的各个 `let`；`axis`、`halved`：[numbers.cotl](src/numbers.cotl) 中的两个 `let` | 一次循环、一次调用或一个元素 |
 | 字节 | `frames`、`digest`、`base64_both`：[bytes.cotl](src/bytes.cotl) 中的 `let`，输入为 512 KiB 的字节流 | `frames` 为一帧，其余为 1 KiB |
 | 动作 | `action`：循环体中调用一次宿主动作 | 一次循环 |
 | 读取 | 对 1,800 行的文件执行 `load`、`format`、`effects`、`examples`，以及构建 `cotl run` 所用 place 的 `host` | 一行；`examples` 为一个示例，`host` 为一次构建 |
