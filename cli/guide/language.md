@@ -212,9 +212,11 @@ path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  p
 path.ancestors(p)        # the folders above p, the nearest first
 path.within(p, root)  path.relative(p, root)
 shell.words(t)           # one command line as its words, with the quotes read
-shell.calls(t)           # a command line as a list of {program, words, text}; it fails unless
-                         # t is only plain calls joined by && || ; |
-shell.seen(t)            # the calls that are found in t, however t is built; it fails with
+shell.calls(t)           # a command line as a list of {program, words, text, input}; it fails
+                         # unless t is only plain calls joined by && || ; |, each `input` the
+                         # text of <<'E' or <<< as the program gets it, or none
+shell.seen(t)            # the same for the calls that are found in t, however t is built, with
+                         # each `input` as it is written: to refuse, not to let through. It fails with
                          # `limit` alone. The lines of a here-document, and what `echo` and
                          # `printf` write, are calls only where a shell may run them
 shell.flag(call, long, short?)     # whether an option of a call is given, as --force, or f in -rf

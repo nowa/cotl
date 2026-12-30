@@ -77,7 +77,7 @@ fn read_blocks(name: &str, page: &str) -> usize {
 #[test]
 fn every_block_of_cotl_in_rfc_0017_is_read() {
     // The number is written down, so that a block that is passed over is seen.
-    assert_eq!(read_blocks("RFC 0017", RFC_0017), 14);
+    assert_eq!(read_blocks("RFC 0017", RFC_0017), 15);
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
             held += 1;
         }
     }
-    assert_eq!(held, 14 + 12 + 4);
+    assert_eq!(held, 15 + 12 + 4);
 }
 
 /// The vectors of RFC 0021: each row of its table is a text of one line with its
@@ -188,7 +188,7 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
             counts[usize::from(script)] += 1;
         }
     }
-    assert_eq!(counts, [12, 14]);
+    assert_eq!(counts, [13, 14]);
 }
 
 /// A script of the RFCs is refused where a place of cotty would read it: the loops and
@@ -250,11 +250,12 @@ fn no_text_that_is_made_of_the_blocks_makes_the_reader_fail() {
             }
         }
     }
-    assert_eq!(read, 26 * 200 * 3);
+    assert_eq!(read, 27 * 200 * 3);
 }
 
 /// The values of the table of test vectors of RFC 0017: the first cell of each row.
-fn vectors() -> Vec<&'static str> {
+/// A `|` in a cell stands behind a backslash there, which is no part of the value.
+fn vectors() -> Vec<String> {
     let start = RFC_0017
         .find("### Examples and test vectors")
         .expect("the section of the test vectors");
@@ -266,7 +267,7 @@ fn vectors() -> Vec<&'static str> {
         .take_while(|line| line.starts_with('|'))
         .map(|line| {
             let cell = line.strip_prefix("| `").expect("a value in code ticks");
-            &cell[..cell.find("` | ").expect("the end of the first cell")]
+            cell[..cell.find("` | ").expect("the end of the first cell")].replace("\\|", "|")
         })
         .collect()
 }
@@ -274,13 +275,13 @@ fn vectors() -> Vec<&'static str> {
 #[test]
 fn every_value_of_the_test_vectors_is_read() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 130);
-    for value in vectors {
+    assert_eq!(vectors.len(), 137);
+    for value in &vectors {
         let source = format!("let it = {value}\n");
         let errors = errors(&source);
         // The rows that are an error of the grammar, each with the text that its fix
         // gives, or with none.
-        let fixed = match value {
+        let fixed = match value.as_str() {
             "program == \"nvim\" && zoomed" => Some("let it = program == \"nvim\" and zoomed\n"),
             "cwd starts\"/srv/\"" => Some("let it = cwd starts \"/srv/\"\n"),
             "cwd matches r\"^/srv/\"" => None,
@@ -467,6 +468,7 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
     for row in rows.take_while(|line| line.starts_with('|')) {
         let row = row.strip_prefix("| `").expect("a value in code ticks");
         let (value, gives) = row.split_once("` | ").expect("the two cells of a row");
+        let value = &*value.replace("\\|", "|");
         let gives = gives.trim_end_matches(" |");
         let found = given(value);
         if gives.starts_with("an error") {
@@ -496,7 +498,7 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
         }
     }
     // The other rows fail or are errors of their file.
-    assert_eq!(computed, 101);
+    assert_eq!(computed, 106);
 }
 
 #[test]
