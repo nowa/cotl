@@ -702,9 +702,22 @@ mod tests {
     /// to the list, and minutes where it is as the square of it.
     fn is_compared_soon(lines: &[String]) {
         let text = list(lines);
-        let began = Instant::now();
+        let began = worked();
         assert_eq!(compared(&text, &text).lines().count(), 1);
-        assert!(began.elapsed() < Duration::from_secs(20));
+        let took = worked().saturating_sub(began);
+        assert!(took < Duration::from_secs(20), "{took:?}");
+    }
+
+    /// How long this thread has worked: what else the machine does adds next to nothing to it.
+    /// Where the system does not say so, it is the time on the wall.
+    fn worked() -> Duration {
+        static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let said = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+        let said = said.and_then(|said| said.split(' ').next()?.parse().ok());
+        said.map_or_else(
+            || BEGAN.get_or_init(Instant::now).elapsed(),
+            Duration::from_nanos,
+        )
     }
 
     #[test]

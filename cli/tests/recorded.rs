@@ -289,9 +289,10 @@ fn a_host_that_goes_on_from_another_is_played_from_what_was_kept() {
 fn rules_that_were_changed_are_told_what_the_recording_has() {
     let folder = Folder::new("changed");
     folder.file("place.json", LEVEL_3);
+    // The second line may come while the first is still at its programs.
     let rules = r#"place "place.json" lines go
 
-on go {
+on go mode queue {
   proc.read ["sh", "-c", "echo $(($1 * 2))", "sh", event.line] as twice
   out.print f"{twice} {file.exists("rules.cotl")}"
   proc.read ["sh", "-c", "exit 3"] else { out.print failed.code }
