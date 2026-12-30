@@ -505,7 +505,9 @@ impl<'a> Finder<'a> {
     /// Whether a function has this name: of the file, of a file that it uses, or of the
     /// language.
     pub(super) fn is_function(&self, name: &str) -> bool {
-        self.functions.contains_key(name) || function_named(name).is_some()
+        self.functions.contains_key(name)
+            || self.declared.contains(name)
+            || function_named(name).is_some()
     }
 
     /// Whether a name is that of a function: of the language, of the file, or of a file
@@ -514,8 +516,9 @@ impl<'a> Finder<'a> {
         let text = name.text();
         self.is_function(&text)
             || text.split_once('.').is_some_and(|(file, given)| {
-                self.given_by(file)
-                    .is_some_and(|exports| exports.functions.contains_key(given))
+                self.given_by(file).is_some_and(|exports| {
+                    exports.functions.contains_key(given) || exports.records.contains_key(given)
+                })
             })
     }
 
@@ -646,6 +649,7 @@ impl<'a> Finder<'a> {
         // The value of a `keep` uses the functions of the language, and no others.
         let is = match called {
             Called::OfFile(_) => Some("a function of the file"),
+            Called::Declared => Some("a record of the file"),
             Called::OfUsed => Some("a function of another file"),
             Called::Fact(_) | Called::PlainFact(_) => Some("a fact"),
             _ => None,
@@ -665,6 +669,7 @@ impl<'a> Finder<'a> {
                 });
                 self.in_order(&text, &callee, arguments, span);
             }
+            Called::Declared => self.read_by(&text, arguments, span),
             Called::OfUsed => self.used_function(name, arguments, span),
             Called::OfLanguage(function) => {
                 if self.values_for_one_list(function, arguments) {
@@ -881,6 +886,10 @@ impl<'a> Finder<'a> {
             .map(|word| &*word.text)
             .collect::<Vec<_>>()
             .join(".");
+        if exports.records.contains_key(&given) {
+            self.read_by(&name.text(), arguments, span);
+            return;
+        }
         if let Some(heads) = exports.functions.get(&given) {
             self.takes(file, Of::Function, &given, name.span());
             if let Some(what) = exports.of_run.values.get(&given) {
@@ -911,6 +920,7 @@ impl<'a> Finder<'a> {
             let known: Vec<String> = exports
                 .functions
                 .keys()
+                .chain(exports.records.keys())
                 .map(|name| format!("{file}.{name}"))
                 .collect();
             let known = known.iter().map(String::as_str);
@@ -926,6 +936,36 @@ impl<'a> Finder<'a> {
             found
         };
         self.report(found.about(About::named_in(&given, file)));
+    }
+
+    /// `NAME(x)` of a declared record: one value, without a name. Other languages make a
+    /// record by the names of its fields.
+    fn read_by(&mut self, text: &str, arguments: &'a [Argument], span: Span) {
+        self.unchecked(arguments);
+        if let [Argument { name: None, .. }] = arguments {
+            return;
+        }
+        let about = About::within_alone(text);
+        if arguments.is_empty() {
+            let message = format!("`{text}` needs the value that it reads");
+            self.report(Found::error(Code::BadArguments, span, message).about(about));
+            return;
+        }
+        let message = format!("`{text}` reads one value, which is written without a name");
+        let mut found = Found::error(Code::BadArguments, span, message).about(about);
+        let fields: Option<Vec<String>> = arguments
+            .iter()
+            .map(|argument| match (&argument.name, &argument.value) {
+                (Some(name), Given::Value(value)) => {
+                    Some(format!("{}: {}", name.text, value.span.of(self.source)))
+                }
+                _ => None,
+            })
+            .collect();
+        if let Some(fields) = fields {
+            found = found.fix(format!("{text}({{{}}})", fields.join(", ")));
+        }
+        self.report(found);
     }
 
     /// The names in arguments whose parameters are not known here.

@@ -52,7 +52,7 @@ pub(crate) const fn shown(mark: &Mark) -> (u32, u32) {
         What::Field => (10, 0),
         What::Event => (11, 0),
         What::File | What::Place => (12, given),
-        What::Type => (13, 0),
+        What::Type => (13, given),
     }
 }
 

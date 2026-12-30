@@ -150,7 +150,12 @@ fn schema_of(kind: &Type) -> Schema {
             items: Some(Box::new(only(Kinds::TEXT))),
             ..only(Kinds::ARRAY)
         },
-        Type::Record => only(Kinds::OBJECT),
+        // What fields a declared record has is read by its declaration.
+        Type::Record | Type::Named(_) => only(Kinds::OBJECT),
+        Type::ListOf(of) => Schema {
+            items: Some(Box::new(schema_of(&of.0))),
+            ..only(Kinds::ARRAY)
+        },
         Type::OneOf(texts) => Schema {
             one_of: Some(
                 texts

@@ -8,7 +8,7 @@ use crate::span::Span;
 use crate::token::{Kind, Mark, whole};
 use crate::tree::{
     Action, Example, File, Function, FunctionBody, Item, ItemKind, Mode, Modifier, ModifierKind,
-    Only, Param, PlaceLine, PlaceOf, Rule, Then, Trigger, Type, Value, ValueKind, Word,
+    Only, Param, PlaceLine, PlaceOf, Rule, Then, Trigger, Value, ValueKind, Word,
 };
 
 /// How the line of a place is written, for a hint.
@@ -92,7 +92,7 @@ impl Parser<'_> {
         File { items }
     }
 
-    /// `item = use | let | function | kept | action | rule | example`, and the line of
+    /// `item = use | let | function | kept | action | rule | example | record`, and the line of
     /// a place, which `file` holds to the head.
     fn item(&mut self) -> Read<ItemKind> {
         let token = self.peek();
@@ -127,6 +127,29 @@ impl Parser<'_> {
                 ));
                 self.function()
             }
+            Some("record") => self.declared(),
+            // The same of other languages, where a name and the fields follow it.
+            Some(word @ ("struct" | "interface"))
+                if self.ahead(1).kind == Kind::Word && self.is_mark(2, Mark::CurlyOpen) =>
+            {
+                let message = format!("`{word}` is `record`");
+                self.found(Found::syntax(token.span, message).fix("record"));
+                self.declared()
+            }
+            Some("type")
+                if self.ahead(1).kind == Kind::Word
+                    && self.is_mark(2, Mark::Is)
+                    && self.is_mark(3, Mark::CurlyOpen) =>
+            {
+                let name = self.text_of(self.ahead(1));
+                self.stop(
+                    Found::syntax(
+                        token.span,
+                        "the fields of a record are declared with `record`",
+                    )
+                    .hint(format!("`record {name} {{ FIELD: TYPE, … }}`")),
+                )
+            }
             Some("action") => self.action(),
             Some("on") => self.rule(),
             Some("example") => self.example(),
@@ -138,7 +161,7 @@ impl Parser<'_> {
                 let found = match other_language(word) {
                     Some(other) => found.hint(other),
                     None => found.hint(
-                        "a file holds `use`, `let`, `fn`, `keep`, `action`, `on` and `example`; steps stand in an action, as `action main() { … }`",
+                        "a file holds `use`, `let`, `fn`, `record`, `keep`, `action`, `on` and `example`; steps stand in an action, as `action main() { … }`",
                     ),
                 };
                 self.stop(found)
@@ -147,7 +170,7 @@ impl Parser<'_> {
                 let message = format!("{} where an item of a file was expected", self.shown(token));
                 self.stop(
                     Found::syntax(token.span, message).hint(
-                        "a file holds `use`, `let`, `fn`, `keep`, `action`, `on` and `example`",
+                        "a file holds `use`, `let`, `fn`, `record`, `keep`, `action`, `on` and `example`",
                     ),
                 )
             }
@@ -371,17 +394,7 @@ impl Parser<'_> {
                     format!("two parameters are named `{}`", name.text),
                 ));
             }
-            let kind = if self.is_mark(0, Mark::Colon) {
-                self.bump();
-                Some(self.kind()?)
-            } else {
-                None
-            };
-            let default = if self.is_mark(0, Mark::Is) {
-                Some(self.after_word()?)
-            } else {
-                None
-            };
+            let (kind, default) = self.typed(&name)?;
             params.push(Param {
                 name,
                 kind,
@@ -396,59 +409,6 @@ impl Parser<'_> {
             }
         }
         Ok(params)
-    }
-
-    /// `type = "text" | "int" | "num" | "duration" | "time" | "bytes" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }`
-    fn kind(&mut self) -> Read<(Type, Span)> {
-        let token = self.peek();
-        if let Kind::Text(_) = token.kind {
-            let mut texts = Vec::new();
-            loop {
-                let Kind::Text(text) = self.peek().kind else {
-                    return self.expected("a text of the type");
-                };
-                self.bump();
-                texts.push(self.text_at(text));
-                if !self.is_mark(0, Mark::Bar) {
-                    break;
-                }
-                self.bump();
-            }
-            return Ok((Type::OneOf(texts), token.span.to(self.last())));
-        }
-        let kind = match self.word_ahead(0) {
-            Some("any") => Type::Any,
-            Some("text") => Type::Text,
-            Some("int") => Type::Int,
-            Some("num") => Type::Num,
-            Some("duration") => Type::Duration,
-            Some("time") => Type::Time,
-            Some("bytes") => Type::Bytes,
-            Some("bool") => Type::Bool,
-            Some("list") => Type::List,
-            Some("words") => Type::Words,
-            Some("record") => Type::Record,
-            other => {
-                let found = Found::syntax(token.span, format!("{} is no type", self.shown(token)));
-                let found = match other {
-                    Some("str" | "string") => found.fix("text"),
-                    Some("integer" | "number") => found.fix(if other == Some("number") { "num" } else { "int" }),
-                    Some("float" | "double") => found.fix("num"),
-                    Some("boolean") => found.fix("bool"),
-                    Some("datetime" | "timestamp") => found.fix("time"),
-                    Some("timedelta") => found.fix("duration"),
-                    Some("bytearray" | "blob" | "binary") => found.fix("bytes"),
-                    Some("array") => found.fix("list"),
-                    Some("dict" | "map" | "object") => found.fix("record"),
-                    _ => found.hint(
-                        "the types are text, int, num, duration, time, bytes, bool, list, words, record and any, and texts with `|` between them: \"a\" | \"b\"",
-                    ),
-                };
-                return self.stop(found);
-            }
-        };
-        self.bump();
-        Ok((kind, token.span))
     }
 
     /// `rule = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )`

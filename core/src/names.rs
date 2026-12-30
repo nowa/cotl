@@ -11,6 +11,7 @@
 mod arguments;
 pub(crate) mod lower;
 mod only;
+pub(crate) mod records;
 mod steps;
 mod stops;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use crate::functions;
 use crate::head::ActionHead;
 use crate::host::{Host, Mounted, nearest, nearest_within};
 use crate::pack::{Answer, Event, Fact, Schema};
+use crate::reads::Declaration;
 use crate::span::Span;
 use crate::token::is_word;
 use crate::tree::{
@@ -36,6 +38,7 @@ use crate::tree::{
     Param, Rule, Then, Type, Value, ValueKind, Word,
 };
 use crate::untyped::Untyped;
+use records::Records;
 
 /// The work that one reading of a text spends on the nearest names to names that
 /// are nothing, among the names that the text gives: pairs of characters held
@@ -55,6 +58,8 @@ pub(crate) struct Exports {
     /// The patterns that a `let` of the file names, by their names.
     pub(crate) patterns: HashMap<String, Box<str>>,
     functions: HashMap<String, Vec<Head>>,
+    /// The records that the file declares.
+    records: HashMap<String, Rc<Declaration>>,
     actions: HashMap<String, Vec<Head>>,
     /// The number of each of them in the form of the file.
     let_at: HashMap<String, u32>,
@@ -104,7 +109,7 @@ pub(crate) struct Head {
 pub(crate) type Used<'a> = (&'a str, Option<Rc<Exports>>);
 
 /// What a file gives to one that uses it.
-pub(crate) fn exports(file: &File) -> Exports {
+pub(crate) fn exports(file: &File, records: &Records) -> Exports {
     let heads = |params: &[crate::tree::Param], of_action: bool| -> Vec<Head> {
         params
             .iter()
@@ -119,7 +124,13 @@ pub(crate) fn exports(file: &File) -> Exports {
             })
             .collect()
     };
-    let mut exports = Exports::default();
+    let records = records.given();
+    let mut exports = Exports {
+        records: records
+            .map(|(name, of)| (name.to_owned(), of.clone()))
+            .collect(),
+        ..Exports::default()
+    };
     // The number of each in the form of the file counts its own names as well.
     let (mut lets, mut functions, mut actions) = (0, 0, 0);
     for item in &file.items {
@@ -178,10 +189,11 @@ pub(crate) fn find<'a>(
     source: &'a str,
     host: &'a Host,
     used: &'a [Used<'a>],
+    records: &'a Records,
     found: Vec<Found>,
     near: Option<&mut u64>,
 ) -> (Vec<Found>, Held, OfRun, only::Reach) {
-    let mut finder = Finder::new(source, host, used, found);
+    let mut finder = Finder::new(source, host, used, records, found);
     // The work for the nearest names is that of the text, or what is left of the
     // work that a host has for several texts.
     if let Some(left) = &near {
@@ -282,6 +294,8 @@ enum Lookup<'a> {
 enum Called<'a> {
     /// A function of the file.
     OfFile(&'a Function),
+    /// A record that the file declares.
+    Declared,
     /// A name behind this file's name for another file.
     OfUsed,
     /// A fact of the place that takes arguments.
@@ -309,6 +323,9 @@ struct Finder<'a> {
     keeps: HashSet<&'a str>,
     functions: HashMap<&'a str, &'a Function>,
     actions: HashMap<&'a str, &'a Action>,
+    /// The records that the file declares, and those of them that values are read by.
+    declared: HashSet<&'a str>,
+    records: &'a Records,
     /// This file's names for the files that it uses, each with the path of its file.
     uses: HashMap<&'a str, &'a str>,
     /// What those files give, where they were read.
@@ -369,8 +386,16 @@ struct Finder<'a> {
 }
 
 impl<'a> Finder<'a> {
-    fn new(source: &'a str, host: &'a Host, used: &'a [Used<'a>], found: Vec<Found>) -> Self {
+    fn new(
+        source: &'a str,
+        host: &'a Host,
+        used: &'a [Used<'a>],
+        records: &'a Records,
+        found: Vec<Found>,
+    ) -> Self {
         Self {
+            records,
+            declared: HashSet::default(),
             source,
             host,
             used,
@@ -592,6 +617,9 @@ impl<'a> Finder<'a> {
             if let Some(function) = self.functions.get(first).copied() {
                 return Called::OfFile(function);
             }
+            if self.declared.contains(first) {
+                return Called::Declared;
+            }
         } else if self.uses.contains_key(first) {
             // A name of the steps does not stand in the way: no value is called.
             return Called::OfUsed;
@@ -728,6 +756,10 @@ impl<'a> Finder<'a> {
                         .push((Unit::Function(&function.name.text), function.name.span));
                     &function.name
                 }
+                ItemKind::Record(declared) => {
+                    self.declared.insert(&declared.name.text);
+                    &declared.name
+                }
                 // The actions have names of their own: a step names an action, and a
                 // value never does.
                 ItemKind::Action(action) => {
@@ -781,7 +813,7 @@ impl<'a> Finder<'a> {
             // holds it against where the file is read.
             ItemKind::Place(_) => {}
             ItemKind::Use { name, .. } => {
-                let hint = "at level 1 a file has `let`, `fn`, `example`, and rules that give a value with `=>`";
+                let hint = "at level 1 a file has `let`, `fn`, `record`, `example`, and rules that give a value with `=>`";
                 self.level_one(item.span.to(name.span), "`use`", hint);
             }
             ItemKind::Let {
@@ -818,6 +850,8 @@ impl<'a> Finder<'a> {
                 self.in_keep = false;
             }
             ItemKind::Function(function) => self.function(function),
+            // What is wrong with one was told where it was made: see [`records`].
+            ItemKind::Record(_) => {}
             ItemKind::Action(action) => self.action(item, action),
             ItemKind::Rule(rule) => self.rule(item, rule),
             ItemKind::Example(example) => self.example(file, after, example),

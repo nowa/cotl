@@ -111,6 +111,8 @@ pub(crate) enum ItemKind {
         name: Word,
         value: Value,
     },
+    /// `record NAME { … }`, which says the fields of a record.
+    Record(Declared),
     Action(Action),
     Rule(Rule),
     /// In a box: with its four values it is larger than every other item, and each item of a
@@ -165,7 +167,28 @@ pub(crate) struct Param {
     pub(crate) default: Option<Value>,
 }
 
-/// The type that a parameter is written with.
+/// A record that the file declares.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Declared {
+    pub(crate) name: Word,
+    /// From its `{` to its `}`.
+    pub(crate) braces: Span,
+    pub(crate) fields: Vec<Member>,
+}
+
+/// A field of a declared record.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Member {
+    /// Its name, which stands in quotes where it is no word.
+    pub(crate) name: Word,
+    pub(crate) kind: (Type, Span),
+    /// The value after `=`, which is written out.
+    pub(crate) default: Option<Value>,
+    /// The comment lines directly above it, each without its `#`.
+    pub(crate) comment: Vec<Span>,
+}
+
+/// The type that a parameter or a field is written with.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Type {
     /// Every value, `none` as well.
@@ -183,6 +206,10 @@ pub(crate) enum Type {
     Record,
     /// Texts with `|` between them.
     OneOf(Vec<Box<str>>),
+    /// `[TYPE]`: a list whose elements each fit the type.
+    ListOf(Box<(Type, Span)>),
+    /// A record that the file declares, or behind the name of a used file one of that.
+    Named(Box<Name>),
 }
 
 #[derive(Debug, PartialEq)]

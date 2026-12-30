@@ -224,15 +224,25 @@ impl<'h, 'f> Reader<'h, 'f> {
         }
         self.open.pop();
         let near = self.near.as_deref_mut();
-        let (mut found, held, of_run, reach) =
-            names::find(&parsed.file, source, self.host, &used, found, near);
+        let (records, told) = names::records::declared(&parsed.file, &used);
+        found.extend(told);
+        let (mut found, held, of_run, reach) = names::find(
+            &parsed.file,
+            source,
+            self.host,
+            &used,
+            &records,
+            found,
+            near,
+        );
         let fine = |found: &[Found]| found.iter().all(|found| found.level != Level::Error);
         // A file with an error is not loaded. Its form is the next of those that are
         // made: the files that it uses have theirs.
         let own = self.forms.len() as u32;
         let mut form = None;
         if fine(&found) {
-            let mut made = names::lower::lower(&parsed.file, source, self.host, &used, own);
+            let mut made =
+                names::lower::lower(&parsed.file, source, self.host, &used, &records, own);
             made.name = name.into();
             made.uses = uses;
             made.line_starts = crate::span::Lines::new(source).starts();
@@ -258,7 +268,7 @@ impl<'h, 'f> Reader<'h, 'f> {
                 form = Some((made, gives));
             }
         }
-        let mut exports = names::exports(&parsed.file);
+        let mut exports = names::exports(&parsed.file, &records);
         exports.held = held;
         exports.of_run = of_run;
         exports.reach = reach;

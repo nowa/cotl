@@ -633,6 +633,7 @@ pub(crate) fn parts(node: &Node, into: &mut Vec<At>) {
             into.extend(by.map(|given| given.value));
         }
         Node::CallFile { args, .. } => into.extend(args.iter().flatten()),
+        Node::Read { value, .. } => into.push(*value),
         Node::Pattern {
             text,
             new,

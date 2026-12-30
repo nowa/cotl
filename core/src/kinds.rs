@@ -186,6 +186,7 @@ impl Domain for Counted<'_> {
             | Node::Record(_)
             | Node::TextWith(_)
             | Node::Build { .. }
+            | Node::Read { .. }
             | Node::Pattern { .. }
             | Node::Unbuilt(_) => Some(Known::Any),
         }

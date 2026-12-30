@@ -12,10 +12,12 @@ mod reserved;
 mod steps;
 #[cfg(test)]
 mod tests;
+mod types;
 mod values;
 
 use crate::finding::{Found, Kept};
 use crate::span::Span;
+use crate::tables::HashSet;
 use crate::token::{self, Comment, Kind, Mark, Token};
 use crate::tree::{File, Name, Word, Words};
 
@@ -76,8 +78,11 @@ pub(crate) fn parse(source: &str, limit: usize) -> Parsed {
         when_open: None,
         gave_up: false,
         met: Vec::new(),
+        declared: HashSet::default(),
+        types: Vec::new(),
     };
     let file = parser.file();
+    parser.unknown_types();
     if parser.met.iter().any(|met| met.names) {
         reserved::told(source, &parser.tokens, &parser.met, &mut parser.findings);
     }
@@ -112,6 +117,10 @@ struct Parser<'a> {
     gave_up: bool,
     /// The words that are never names, where a name or a value was wanted.
     met: Vec<Met>,
+    /// The names of the records that the file declares, and the words that stand for a type
+    /// and are none of the language: each of those is to be one of these.
+    declared: HashSet<Box<str>>,
+    types: Vec<Word>,
 }
 
 impl<'a> Parser<'a> {
@@ -444,7 +453,9 @@ pub(crate) fn other_language(word: &str) -> Option<&'static str> {
         "lambda" => {
             "a function is written where it is given, as `NAME => VALUE`, and only to a function of the language that takes one"
         }
-        "class" | "struct" => "there are no types of a file's own: a record holds fields",
+        "class" | "struct" | "interface" | "type" => {
+            "a file declares the fields of a record with `record NAME { FIELD: TYPE, … }`"
+        }
         "import" | "require" | "include" | "source" => {
             "another file is taken with `use \"FILE.cotl\" as NAME`, at the head of the file"
         }

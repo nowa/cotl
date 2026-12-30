@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::arguments::Slot;
+use super::records::Records;
 use super::{Called, Finder, Local, Lookup, Used};
 use crate::effects;
 use crate::form::{
@@ -21,6 +22,7 @@ use crate::host::{Host, Mounted};
 use crate::ops::{self, Stars};
 use crate::pack::{Answer, Fact, Kinds, Schema};
 use crate::pattern::Pattern;
+use crate::reads::Declaration;
 use crate::rules::MODE_OF_A_QUESTION;
 use crate::span::Span;
 use crate::tree::{
@@ -36,9 +38,10 @@ pub(crate) fn lower<'a>(
     source: &'a str,
     host: &'a Host,
     used: &'a [Used<'a>],
+    records: &'a Records,
     own: u32,
 ) -> Form {
-    let mut finder = Finder::new(source, host, used, Vec::new());
+    let mut finder = Finder::new(source, host, used, records, Vec::new());
     finder.collect(file);
     let mut lower = Lower {
         finder,
@@ -52,6 +55,7 @@ pub(crate) fn lower<'a>(
         fact_at: HashMap::default(),
         pack_action_at: HashMap::default(),
         pack_names: Vec::new(),
+        record_at: HashMap::default(),
         pattern_at: HashMap::default(),
         failed: Vec::new(),
     };
@@ -258,6 +262,8 @@ struct Lower<'a> {
     /// For each action of a pack that the file uses, the names of the arguments of its
     /// last use. Most uses of an action give it the same ones, and hold them together.
     pack_names: Vec<Rc<Names>>,
+    /// The declared records that values are read by, by where each lies.
+    record_at: HashMap<*const Declaration, u32>,
     /// The patterns that have a name, by their texts: each is made once.
     pattern_at: HashMap<&'a str, u32>,
     /// The slots of `failed` in the blocks after `else` that are open, the innermost
@@ -313,6 +319,8 @@ pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
         tree::Type::OneOf(texts) => {
             ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
         }
+        tree::Type::ListOf(of) => ParamType::ListOf(Box::new(type_of(&of.0))),
+        tree::Type::Named(name) => ParamType::Named(name.text().into()),
     }
 }
 
@@ -367,11 +375,20 @@ impl<'a> Lower<'a> {
     /// The parameters of a head. The value after `=` of one reads the names of the
     /// file, and not the other parameters.
     fn params(&mut self, params: &'a [tree::Param], of_action: bool) -> Vec<Param> {
+        let (records, used) = (self.finder.records, self.finder.used);
         params
             .iter()
             .map(|param| {
                 let slot = Slot::of_param(param, of_action);
+                // Every other type takes a value as it is, which the schema says.
+                let reads =
+                    param.kind.as_ref().map(|(kind, _)| kind).filter(|kind| {
+                        matches!(kind, tree::Type::ListOf(_) | tree::Type::Named(_))
+                    });
                 Param {
+                    reads: reads
+                        .and_then(|kind| records.reads(kind, used))
+                        .map(Box::new),
                     name: Text::new(&*param.name.text),
                     default: param.default.as_ref().map(|value| self.row(value)),
                     schema: slot.schema.map(Cow::into_owned),
@@ -666,6 +683,7 @@ impl<'a> Lower<'a> {
                         kinds: Vec::new(),
                     }),
                     schema: None,
+                    reads: None,
                     untyped: false,
                     at: span,
                 },
@@ -676,6 +694,7 @@ impl<'a> Lower<'a> {
                         slots: 0,
                         kinds: Vec::new(),
                     }),
+                    reads: None,
                     schema: Some(Schema {
                         kinds: Kinds::TEXT,
                         ..Schema::any()
@@ -1456,10 +1475,17 @@ impl<'a> Lower<'a> {
                 let function = self.function_at.get(of_file).copied().unwrap_or(0);
                 self.call_file(self.own, function, &names, arguments, span)
             }
+            Called::Declared => {
+                let record = self.finder.records.get(&text).cloned();
+                self.read_by(record, arguments, span)
+            }
             // A function that a used file gives: `ver.parse(tag)`.
             Called::OfUsed => {
                 let given = given_name(name);
                 let exports = self.finder.given_by(&name.words[0].text);
+                if let Some(record) = exports.and_then(|exports| exports.records.get(&given)) {
+                    return self.read_by(Some(record.clone()), arguments, span);
+                }
                 let found = exports.and_then(|exports| {
                     let function = *exports.function_at.get(&given)?;
                     Some((exports.form?, function, exports.functions.get(&given)?))
@@ -1483,6 +1509,31 @@ impl<'a> Lower<'a> {
                 .form
                 .node(Node::Unbuilt("a name that is no function"), span),
         }
+    }
+
+    /// `NAME(x)` of a declared record.
+    fn read_by(
+        &mut self,
+        record: Option<Rc<Declaration>>,
+        arguments: &'a [Argument],
+        span: Span,
+    ) -> At {
+        // Where nothing is made of a declaration, the file has an error, and is not run.
+        let Some(record) = record else {
+            let unread = Node::Unbuilt("a record whose declaration has an error");
+            return self.form.node(unread, span);
+        };
+        let value = self.argument(arguments.first(), span);
+        let next = self.form.records.len() as u32;
+        let number = *self.record_at.entry(Rc::as_ptr(&record)).or_insert(next);
+        if number == next {
+            self.form.records.push(record);
+        }
+        let node = Node::Read {
+            record: number,
+            value,
+        };
+        self.form.node(node, span)
     }
 
     /// A use of a function of a file, with its arguments in the order of its head.

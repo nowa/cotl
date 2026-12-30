@@ -74,6 +74,8 @@ pub enum Code {
     /// A comparison with a written value that the other side never has, or of bytes with
     /// something else.
     NeverEqual,
+    /// A field that a declared record does not have.
+    NoField,
     /// A signature of `hash.hmac_sha256` in a plain comparison, which tells by its time how
     /// much of a guess is right.
     ComparedSignature,
@@ -129,6 +131,7 @@ impl Code {
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",
             Self::NeverEqual => "never_equal",
+            Self::NoField => "no_field",
             Self::ComparedSignature => "compared_signature",
             Self::MayBeNone => "may_be_none",
             Self::RawEscape => "raw_escape",

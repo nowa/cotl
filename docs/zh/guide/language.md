@@ -206,6 +206,7 @@ let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }
 example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
@@ -213,7 +214,7 @@ on EVENT [when VALUE] => VALUE
 
 `use` 之后的 `only` 限定经由被引用文件可以用到哪些事实与动作。取用的内容一旦触及列表之外的名称，`cotl check` 就会指出是哪一个、写在哪里，见[文件](../reference/files.md#only)。
 
-参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bytes`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`，或者允许的几个文本，例如 `"x" | "y"`。函数和名称以 `_` 开头的私有动作还可以写 `any`，表示接受任意值。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
+参数名之后可以写类型：`text`、`int`、`num`、`duration`、`time`、`bytes`、`bool`、`list`、`words`（元素全为文本的列表，命令就是这样的列表）、`record`、`[int]`（元素全为整数的列表，其他类型同理）、文件自己的 `record` 声明，或者允许的几个文本，例如 `"x" | "y"`。函数和名称以 `_` 开头的私有动作还可以写 `any`，表示接受任意值。`cotl check` 会沿着变量名、函数、循环、事实与返回值推导类型，在运行之前就报告不可能成功的写法，例如把 `wait 5s` 写成了 `wait 5`。
 
 ```cotl
 # 纯计算函数内部可使用局部变量与循环，对外无任何副作用。
@@ -226,6 +227,26 @@ fn counts(t) {
 }
 example counts("a b a") gives {a: 2, b: 1}
 ```
+
+服务的应答等外来数据，在读入时还没有核对过有哪些字段。用 `record` 声明这些字段，再用声明的名称读取，就能在使用之前核对一遍：
+
+```cotl
+record release {
+  tag_name: text,
+  draft: bool,
+  body: text = none,
+  assets: [asset] = [],
+}
+record asset { name: text, size: int }
+
+fn size_of(r: release) = sum([a.size for a in r.assets])
+
+example size_of({tag_name: "v1", draft: false, assets: [{name: "a", size: 3}]}) gives 3
+example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives {tag_name: "v1", draft: false, body: none, assets: []}
+example release(json.parse("[1, 2]")) ?? none gives none
+```
+
+调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。详见[用 record 声明记录的字段](../reference/records.md)。
 
 紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
 

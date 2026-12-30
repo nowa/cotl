@@ -649,6 +649,7 @@ impl<'h> Domain for Ahead<'h, '_> {
                 OfFile::Used(earlier) => earlier.functions[*function as usize],
                 OfFile::Unread => Said::ANY,
             },
+            Node::Read { .. } => Said::of(RECORD),
             Node::Pattern { which, .. } => match which {
                 PatternUse::Find => Said::of(RECORD),
                 PatternUse::All => Said::list(RECORD),
@@ -1419,6 +1420,7 @@ impl<'h> Look<'_, 'h, '_> {
             | Node::If { .. }
             | Node::List(_)
             | Node::Let { .. }
+            | Node::Read { .. }
             | Node::Unbuilt(_) => {}
         }
     }

@@ -330,6 +330,33 @@ impl About {
         }
     }
 
+    /// The same of a part of the value that it is about.
+    pub(crate) fn further(mut self, step: Step) -> Self {
+        match (step, &self.within) {
+            (Step::Field(name), None) if self.path.is_empty() => {
+                self.within = self.name.replace(name);
+            }
+            (step, _) => self.path.push(step),
+        }
+        self
+    }
+
+    /// The same, with why the value does not fit.
+    pub(crate) fn is(self, why: Why) -> Self {
+        Self {
+            why: Some(why),
+            ..self
+        }
+    }
+
+    /// The same with the values of which it is none.
+    pub(crate) fn of_one(self, values: Vec<Json>) -> Self {
+        Self {
+            one_of: values,
+            ..self.is(Why::OneOf)
+        }
+    }
+
     /// The same, where the kinds are known of the value alone.
     pub(crate) const fn with_given(mut self, given: KindSet) -> Self {
         self.given = Some(given);

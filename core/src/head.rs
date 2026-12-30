@@ -33,6 +33,11 @@ pub enum ParamType {
     Record,
     /// Texts with `|` between them: the parameter is one of them.
     OneOf(Vec<String>),
+    /// `[TYPE]`: a list whose elements each fit the type.
+    ListOf(Box<Self>),
+    /// A record that the file declares, by its name, or one of a file that it uses, behind
+    /// its name for that file: `lib.release`.
+    Named(Box<str>),
 }
 
 impl ParamType {
@@ -50,6 +55,8 @@ impl ParamType {
             Self::List => "list".to_owned(),
             Self::Words => "words".to_owned(),
             Self::Record => "record".to_owned(),
+            Self::ListOf(of) => format!("[{}]", of.written()),
+            Self::Named(name) => name.to_string(),
             Self::OneOf(texts) => {
                 let texts: Vec<String> = texts
                     .iter()

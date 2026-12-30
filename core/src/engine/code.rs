@@ -26,6 +26,9 @@ pub(crate) const JUMPS: u8 = 16;
 /// Of [`Op::PatReplace`]: `v[c + 1]` says how many matches there must be, and it is emptied
 /// with `v[c]`.
 pub(crate) const EXACTLY: u8 = 32;
+/// Of [`Op::Fits`]: `v[a]` is `v[b]` as the declared record `d` reads it. It is no instruction
+/// of its own, since one more makes each other one dearer.
+pub(crate) const READS: u8 = 64;
 
 /// What an instruction does. Its parts are `a`, `b`, `c` and `d`; `i` stands for a
 /// place of the file of plain numbers, `v` for a value, which lies in a place of the
@@ -187,7 +190,7 @@ pub(crate) enum Op {
     /// `v[a]` is `v[b]` with each kept match replaced by its element of the list `v[c]`.
     PatEnd,
 
-    /// Fails where `v[b]` is not what the parameter `d` takes.
+    /// Fails where `v[b]` is not what the parameter `d` takes. With [`READS`] it reads a record.
     Fits,
     /// The same, and `i[a]` is the int or the bool that `v[b]` is.
     FitsPlain,
@@ -463,6 +466,8 @@ pub(crate) struct Program {
     pub(crate) params: Vec<ParamAt>,
     /// The names of the facts that the files ask.
     pub(crate) facts: Vec<Box<str>>,
+    /// The declared records that values are read by.
+    pub(crate) records: Vec<Entry>,
     pub(crate) patterns: Vec<Entry>,
     pub(crate) stars: Vec<Entry>,
     /// Where each use of a field by a written name found it last.

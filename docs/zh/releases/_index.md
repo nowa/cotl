@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.19
+
+2026 年 12 月 31 日。
+
+### 语言新增
+
+- **文件可以声明一种记录有哪些字段：** `record release { tag_name: text, body: text = none }`。之后 `release(json.parse(t))` 按声明读取一个值，`fn notes(r: release)` 的参数也是如此。缺少的字段取 `=` 后的值，没有声明的字段被去掉；不符合声明的值在使用之前就会失败，并指出位置，如 `assets[3].size`。见[文件声明的记录](../reference/records.md)。
+- **类型可以写成某种类型的列表：** `[text]`、`["open" | "closed"]`、`[release]`，参数和字段都可以用。
+
 ## 0.2.0-alpha.17
 
 2026 年 12 月 30 日。

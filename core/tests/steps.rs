@@ -1357,6 +1357,22 @@ action main(t: text) {
     assert_ran(&ran, &[], "done \"a .b a->c none a+d\"");
 }
 
+/// The same of what a declared record reads, whether it fits or not.
+#[test]
+fn what_a_record_is_read_from_is_let_go() {
+    let source = r#"
+record release { name: text, size: int = 0 }
+action main(t: text) {
+  let whole = release({name: t + "1", size: len(t)})
+  let filled = release({name: t + "2"}).size
+  let unfit = release(json.parse("{}")) ?? "none"
+  return join([whole.name, text(filled), unfit, release({name: t + "3"}).name], " ")
+}
+"#;
+    let ran = ran(source, "main", &[("t", Value::text("a"))]);
+    assert_ran(&ran, &[], "done \"a1 0 none a3\"");
+}
+
 #[test]
 fn a_run_at_the_limit_of_its_units() {
     let source = r#"
@@ -2299,6 +2315,73 @@ action untyped(limit = 5m) { say limit }
         "{}",
         given.how
     );
+}
+
+/// A host has its arguments from JSON, which has no times, no durations and no bytes. What
+/// stands in its place is read by the type at any depth, and one that is there already stays.
+#[test]
+fn an_argument_of_a_host_is_read_by_its_type_at_any_depth() {
+    let source = r#"
+record event { at: time, took: duration = 1s, key: bytes = x"", kids: [event1] = [], extra: any = none }
+record event1 { all: [duration], keys: [bytes] }
+action one(e: event, more: [event] = []) {
+  say f"{e.at.year} {e.took} {hex.encode(e.key)} {kind(e.extra)} {len(more)}"
+  if e.kids { say f"{e.kids[0].all[1]} {hex.encode(e.kids[0].keys[0])}" }
+}
+action several(times: [time], keys: [bytes] = [x"01"]) {
+  say json.text([[t.year for t in times], [hex.encode(k) for k in keys]])
+}
+"#;
+    let parsed_by = |name: &str, text: &str| {
+        let parse = function_named(name).expect("the function");
+        let mut work = Work::new(None, Limits::default());
+        let read = parse.call(&[Value::text(text)], None, &Ahead(0), &mut work);
+        read.unwrap_or_else(|failure| panic!("{text}: {failure}"))
+    };
+    let parsed = |text: &str| parsed_by("json.parse", text);
+    let event = r#"{"at": "2026-12-24T00:00:00Z", "took": 2.5, "key": "AP8=", "extra": "2026-12-24T00:00:00Z",
+        "kids": [{"all": [1, 90], "keys": ["AQ=="], "none": 1}]}"#;
+    let given = ran(source, "one", &[("e", parsed(event))]);
+    assert_ran(
+        &given,
+        &[
+            "say text=\"2026 2500ms 00ff text 0\"",
+            "say text=\"90s 01\"",
+        ],
+        "done null",
+    );
+    let times = r#"["2026-12-24T00:00:00Z", "2025-12-24T00:00:00Z"]"#;
+    let given = ran(source, "several", &[("times", parsed(times))]);
+    assert_ran(
+        &given,
+        &[r#"say text="[[2026, 2025], [\"01\"]]""#],
+        "done null",
+    );
+
+    // What is of the kind already is not read, and what fits nothing fails with its place.
+    let mut event = Record::default();
+    event.set("at".into(), parsed_by("time.parse", "1970-01-01T00:00:00Z"));
+    let keys = parsed_by("base64.decode", "AQ==");
+    event.set("key".into(), keys);
+    let given = ran(source, "one", &[("e", Value::Record(event))]);
+    assert_eq!(given.asked, ["say text=\"1970 1s 01 none 0\""]);
+    for (name, text, wanted) in [
+        (
+            "e",
+            r#"{"at": "soon"}"#,
+            "`e` of `one`: `at` is a text, and takes a time",
+        ),
+        (
+            "e",
+            r#"{"at": "2026-12-24T00:00:00Z", "kids": [{"all": [], "keys": ["?"]}]}"#,
+            "`e` of `one`: `kids[0].keys[0]` is a text, and takes bytes",
+        ),
+        ("e", "{}", "`e` of `one` needs the field `at`"),
+    ] {
+        let given = ran(source, "one", &[(name, parsed(text))]);
+        assert!(given.how.contains(wanted), "{}", given.how);
+        assert!(!given.how.contains("JSON has no"), "{}", given.how);
+    }
 }
 
 const LIB: &str = r#"

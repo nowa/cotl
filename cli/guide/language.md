@@ -471,6 +471,7 @@ fn NAME(a, b) = VALUE               # a function of yours: one value
 fn NAME(a, b: int = 3) { STEPS }    # or steps that only compute, with return
 keep NAME = VALUE                   # a value that the host keeps between runs; set NAME = ...
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
+record NAME { a: text, b: [int] = [] }               # the fields of a record that comes from outside
 example VALUE gives VALUE           # checked when the file is read
 example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts given
 ```
@@ -503,7 +504,8 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   file's own: nothing outside the file can use it. The comment lines directly above an action
   are its description. It gives what `return` gives.
 - The types of a parameter are `text` (for an action, when none is written), `int`, `num`,
-  `duration`, `time`, `bytes`, `bool`, `list`, `words`, `record`, or texts with `|` between them. Each
+  `duration`, `time`, `bytes`, `bool`, `list`, `words`, `record`, texts with `|` between them,
+  `[TYPE]`, a list of that type, or a `record` that a file declares. Each
   takes its own kind alone, but `num` takes an `int` too: `5m` is no `num`, and a time is no
   `text`. `any` takes every value, in a `fn` and in an action whose name begins with `_`.
   `words` is a list whose elements are all texts, as a command is. One
@@ -528,6 +530,38 @@ fn counts(t) {
 }
 example counts("a b a") gives {a: 2, b: 1}
 ```
+
+### Records that a file declares
+
+Declare the fields of what comes from outside, and read it once, before it is used:
+
+```cotl
+record release {
+  tag_name: text,
+  draft: bool,
+  body: text = none,
+  assets: [asset] = [],
+}
+record asset { name: text, size: int }
+
+fn size_of(r: release) = sum([a.size for a in r.assets])
+
+example size_of({tag_name: "v1", draft: false, assets: [{name: "a", size: 3}]}) gives 3
+example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives {tag_name: "v1", draft: false, body: none, assets: []}
+example release(json.parse("[1, 2]")) ?? none gives none
+```
+
+- `release(x)` reads a value: it gives a record with the declared fields and no others, or
+  fails with `bad_input`, and with `not_there` for `none`. It takes the record itself:
+  `release({draft: true})`, and no `release(draft=true)`.
+- A field that is left out or `none` has the value after `=`. Without one the reading fails.
+  A field that is not declared is dropped, so a service may add one.
+- Nothing is converted: `"3"` is no `int`. JSON has no times: declare `at: text`, and use
+  `time.parse(r.at)`.
+- The name is a type too: `r: release` in a head reads the argument, so what is inside has
+  every field. A file that has a `use` of this one writes `lib.release`.
+- A record cannot contain itself, and has no methods. What it says of numbers is their kind:
+  ask for a range with an `if` and `fail`.
 
 ### Examples
 

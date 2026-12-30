@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.19
+
+31 December 2026.
+
+### New in the language
+
+- **A file can say which fields a record has:** `record release { tag_name: text, body: text = none }`. `release(json.parse(t))` then reads a value by it, and so does a parameter, `fn notes(r: release)`. A field that is left out gets the value after its `=`, one that is not declared is dropped, and what does not fit fails before anything is done with it, with its place: `assets[3].size`. See [Records that a file declares](../reference/records.md).
+- **A type may be a list of a type:** `[text]`, `["open" | "closed"]`, `[release]`, for a parameter as for a field.
+
 ## 0.2.0-alpha.17
 
 30 December 2026.
