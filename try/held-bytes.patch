@@ -4410,7 +4410,7 @@ index 65be9d1..9cbf3fa 100644
                          let mut new = Vec::new();
                          for found in ops::elements(&found, "`re.replace`")? {
 diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
-index 6a56d6e..07a2c17 100644
+index 6a56d6e..3a502d0 100644
 --- c/core/src/reference/steps.rs
 +++ w/core/src/reference/steps.rs
 @@ -167,6 +167,8 @@ struct Calling {
@@ -4457,32 +4457,24 @@ index 6a56d6e..07a2c17 100644
          let needs = self.go(cx, &mut counts, None);
          cx.depth = self.base;
          match needs {
-@@ -683,33 +692,57 @@ impl Machine {
+@@ -683,33 +692,50 @@ impl Machine {
      /// This comes before the wait. Where it passes the limit of the run, the step fails and
      /// the run does not wait: its units begin anew after a wait, and nothing would find that
      /// they were passed before it.
 -    fn hand_out(&self, work: &mut Work) -> Fallible<()> {
 -        if work.has_parts() {
--            let mut leaving = Leaving::default();
--            self.each_held(|value| leaving.count(value, work))?;
 +    ///
 +    /// A run whose uses go on beside one another is not written down. Those uses are looked
 +    /// at for their parts of bytes alone, which are to be counted before the units begin anew:
 +    /// in a run that made none, what another use holds may be changed in place as before.
-+    ///
-+    /// Where the run has passed a limit already, its units do not begin anew and it is not
-+    /// written down, so there is nothing to look at: what is held would be counted against
-+    /// the tenth of the deferred steps, and take it from them.
-+    fn hand_out(&mut self, work: &mut Work, counts: &Counts) -> Fallible<()> {
-+        if counts.over {
-+            return Ok(());
-         }
--        self.each_held(|value| {
++    fn hand_out(&mut self, work: &mut Work) -> Fallible<()> {
 +        let beside = work.has_parts();
 +        if beside {
-+            let mut leaving = Leaving::default();
+             let mut leaving = Leaving::default();
+-            self.each_held(|value| leaving.count(value, work))?;
 +            self.each_held(beside, &mut |value| leaving.count(value, work))?;
-+        }
+         }
+-        self.each_held(|value| {
 +        self.each_held(beside, &mut |value| {
              value.hand_over();
              Ok(())
@@ -4529,7 +4521,7 @@ index 6a56d6e..07a2c17 100644
                          }
                      }
                      _ => {}
-@@ -719,6 +752,46 @@ impl Machine {
+@@ -719,6 +745,46 @@ impl Machine {
          Ok(())
      }
  
@@ -4576,7 +4568,7 @@ index 6a56d6e..07a2c17 100644
      /// The stream that awaited the answer with this number is over.
      fn stream_over(&mut self, id: u32) {
          let top = self.frames.last_mut();
-@@ -871,6 +944,15 @@ impl Machine {
+@@ -871,6 +937,15 @@ impl Machine {
              self.leave(exit);
              return None;
          }
@@ -4592,16 +4584,7 @@ index 6a56d6e..07a2c17 100644
          // The block ends, or is left. What it put off is done first, the last first.
          if counts.dropped {
              open.deferred.clear();
-@@ -1145,7 +1227,7 @@ impl Machine {
-                     }
-                 };
-                 if time.0 > 0
--                    && let Err(failure) = self.hand_out(cx.work)
-+                    && let Err(failure) = self.hand_out(cx.work, counts)
-                 {
-                     return self.failed(cx, counts, failure);
-                 }
-@@ -1211,6 +1293,7 @@ impl Machine {
+@@ -1211,6 +1286,7 @@ impl Machine {
                  self.push(Doing::Call(Calling {
                      at,
                      each,
@@ -4609,26 +4592,8 @@ index 6a56d6e..07a2c17 100644
                      tries: 0,
                      given: None,
                      waits: Waits::Nothing,
-@@ -1481,7 +1564,7 @@ impl Machine {
-             }
-             Ok(_) => {
-                 let (limit, again) = (awaiting.limit, awaiting.asked.is_some());
--                if let Err(failure) = self.hand_out(cx.work) {
-+                if let Err(failure) = self.hand_out(cx.work, counts) {
-                     return self.step_failed(cx, counts, *otherwise, failure);
-                 }
-                 let id = counts.ask();
-@@ -1708,7 +1791,7 @@ impl Machine {
-                 match cx.value(wait, &mut frame.slots) {
-                     Ok(Value::Duration(time)) => {
-                         let rests = time.0 > 0;
--                        if rests && let Err(failure) = self.hand_out(cx.work) {
-+                        if rests && let Err(failure) = self.hand_out(cx.work, counts) {
-                             return self.use_failed(cx, counts, failure);
-                         }
-                         let id = counts.ask();
 diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
-index 6c99ffd..65f8e34 100644
+index 6c99ffd..70020a7 100644
 --- c/core/src/reference/steps/beside.rs
 +++ w/core/src/reference/steps/beside.rs
 @@ -13,7 +13,8 @@
@@ -4707,15 +4672,19 @@ index 6c99ffd..65f8e34 100644
                  self.gave[number] = value;
                  self.uses.remove(at);
                  counts.going = counts.going.saturating_sub(1);
-@@ -744,7 +783,7 @@ impl Machine {
+@@ -742,8 +781,11 @@ impl Machine {
+                 // and what the steps around the call hold goes with that. Where this passes
+                 // the limit of the run, that one still waits, as it does where another use
                  // reaches the limit: no use begins any more, and the step fails once they
-                 // are over.
+-                // are over.
++                // are over. A call inside one of the uses may have passed it on the way here.
++                // The units do not begin anew then, and what is held would count against the
++                // tenth of the deferred steps.
                  if rests(&needs)
--                    && let Err(failure) = self.hand_out(cx.work)
-+                    && let Err(failure) = self.hand_out(cx.work, counts)
++                    && !counts.over
+                     && let Err(failure) = self.hand_out(cx.work)
                  {
                      counts.tenth(cx.work);
-                     if let Some(Doing::Call(calling)) = self.last()
 diff --git c/core/src/reference/steps/written.rs w/core/src/reference/steps/written.rs
 index 84a8b42..a469d7b 100644
 --- c/core/src/reference/steps/written.rs
@@ -4822,7 +4791,7 @@ index 92acc5e..3e1eeae 100644
                  if let Some(each) = each {
                      now.name(each.slot, whole.clone(), 0);
 diff --git c/core/tests/bytes.rs w/core/tests/bytes.rs
-index 76acae9..263e110 100644
+index 76acae9..19d8d7c 100644
 --- c/core/tests/bytes.rs
 +++ w/core/tests/bytes.rs
 @@ -2,10 +2,12 @@
@@ -4906,7 +4875,7 @@ index 76acae9..263e110 100644
              _ => panic!("{source}\nasks for something else"),
          }
      }
-@@ -649,6 +664,271 @@ fn parts_that_pass_the_limit_at_a_wait_fail_the_run_there() {
+@@ -649,6 +664,266 @@ fn parts_that_pass_the_limit_at_a_wait_fail_the_run_there() {
      }
  }
  
@@ -5040,16 +5009,11 @@ index 76acae9..263e110 100644
 +                _use whole=whole n=n each n in [0] concurrent 2\n}";
 +    for (count, ends) in [(5, "done"), (11, "limit")] {
 +        let (asked, ended, _) = played(&with_parts(count, main), false);
-+        assert_eq!((asked.join(" ").as_str(), ended.as_str()), ("wait take", ends));
++        assert_eq!(
++            (asked.join(" ").as_str(), ended.as_str()),
++            ("wait take", ends)
++        );
 +    }
-+    // Nor does a use pass it again that waits when another one has passed it.
-+    let main = "action _use(whole: bytes, n: int) {\n  \
-+                let held = parts(whole)\n  if n == 1 { take it=0 }\n  wait 1s\n  \
-+                return len(held)\n}\n\n\
-+                action main() {\n  defer { take it=0 }\n  \
-+                _use whole=whole n=n each n in [0, 1] concurrent 2\n}";
-+    let (asked, ended, _) = played(&with_parts(11, main), false);
-+    assert_eq!((asked.join(" ").as_str(), ended.as_str()), ("take wait take", "limit"));
 +}
 +
 +/// Where a run made no part of bytes, a wait changes nothing for the uses beside the one that

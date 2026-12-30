@@ -1,0 +1,290 @@
+[
+[
+"a missing end is no matter",
+"core/src/functions/shell/here.rs",
+"if !self.ended {",
+"if false {"
+],
+[
+"a word with a dollar is no matter",
+"core/src/functions/shell/here.rs",
+"if self.unsure {",
+"if false {"
+],
+[
+"a joined end line is no matter",
+"core/src/functions/shell/here.rs",
+"if self.joined {",
+"if false {"
+],
+[
+"a joined line with <<- is no matter",
+"core/src/functions/shell/here.rs",
+"Some('\\n') if self.tabs => {",
+"Some('\\n') if false => {"
+],
+[
+"a joined line is refused without <<- too",
+"core/src/functions/shell/here.rs",
+"Some('\\n') if self.tabs => {",
+"Some('\\n') => {"
+],
+[
+"the lines stay joined",
+"core/src/functions/shell/here.rs",
+"                    Some('\\n') => {\n                        rest.next();",
+"                    Some('\\n') => {\n                        read.extend(rest.next());"
+],
+[
+"a joined end line is no matter for quoted ones either",
+"core/src/functions/shell/here.rs",
+"        if self.quoted {\n            return Ok(lines);\n        }\n        if self.joined {",
+"        if self.joined {"
+],
+[
+"a missing end is asked of the unquoted alone",
+"core/src/functions/shell/here.rs",
+"if !self.ended {",
+"if !self.ended && !self.quoted {"
+],
+[
+"the end line is joined with a tab alone",
+"core/src/functions/shell/here.rs",
+".contains(\"\\\\\\n\");",
+".contains(\"\\\\\\n\\t\");"
+],
+[
+"two backslashes stay",
+"core/src/functions/shell/here.rs",
+"Some('\\\\' | '$' | '`') =>",
+"Some('$' | '`') =>"
+],
+[
+"a backslash before a dollar stays",
+"core/src/functions/shell/here.rs",
+"Some('\\\\' | '$' | '`') =>",
+"Some('\\\\' | '`') =>"
+],
+[
+"a backslash before any is gone",
+"core/src/functions/shell/here.rs",
+"                    _ => read.push('\\\\'),",
+"                    _ => {}"
+],
+[
+"a dollar is let through",
+"core/src/functions/shell/here.rs",
+"                '$' | '`' => {\n",
+"                '`' => {\n"
+],
+[
+"a backtick is let through",
+"core/src/functions/shell/here.rs",
+"                '$' | '`' => {\n",
+"                '$' => {\n"
+],
+[
+"a number is no matter",
+"core/src/functions/shell.rs",
+"if stream != Stream::Input =>",
+"if stream == Stream::Other =>"
+],
+[
+"several inputs are no matter",
+"core/src/functions/shell.rs",
+"if input.is_some() || is_input =>",
+"if is_input =>"
+],
+[
+"an input behind a pipe is no matter",
+"core/src/functions/shell.rs",
+"if piped =>",
+"if false && piped =>"
+],
+[
+"a pipe goes on over a call",
+"core/src/functions/shell.rs",
+"(needs_call, piped) = (both, join == Join::Pipe);",
+"(needs_call, piped) = (both, piped || join == Join::Pipe);"
+],
+[
+"a word is missing behind <<< in a line",
+"core/src/functions/shell.rs",
+"Piece::Join(_) if is_input => return Err(NO_WORD.to_owned()),",
+"Piece::Join(_) if is_input => is_input = false,"
+],
+[
+"a word is missing at the end",
+"core/src/functions/shell.rs",
+"    if is_input {\n        return Err(NO_WORD.to_owned());\n    }\n",
+""
+],
+[
+"an input beside no call",
+"core/src/functions/shell.rs",
+"if words.is_empty() && input.is_some() {",
+"if false {"
+],
+[
+"no end of a line behind <<<",
+"core/src/functions/shell.rs",
+"input = Some(word.text + \"\\n\");",
+"input = Some(word.text);"
+],
+[
+"the lines of the first for all",
+"core/src/functions/shell.rs",
+"all[here.number] = ",
+"all[0] = "
+],
+[
+"0 is another stream in seen",
+"core/src/functions/shell.rs",
+"if stream != Stream::Other\n                    && let",
+"if stream == Stream::Input\n                    && let"
+],
+[
+"<<< of another number is an input",
+"core/src/functions/shell.rs",
+"                        if stream != Stream::Other {\n",
+"                        {\n"
+],
+[
+"the command behind has none",
+"core/src/functions/shell.rs",
+"seen_command(source, runner, rest, input, depth, before + 1, seen)?;",
+"seen_command(source, runner, rest, None, depth, before + 1, seen)?;"
+],
+[
+"the command of env -S has none",
+"core/src/functions/shell.rs",
+"return seen_command(&text, runner, &words, input, depth + 1, before, seen);",
+"return seen_command(&text, runner, &words, None, depth + 1, before, seen);"
+],
+[
+"the command of find has none",
+"core/src/functions/shell.rs",
+"seen_program(source, &command[..length], input, depth, before + 1, seen)?;",
+"seen_program(source, &command[..length], None, depth, before + 1, seen)?;"
+],
+[
+"the input goes on to the next",
+"core/src/functions/shell.rs",
+"let (words, input) = (std::mem::take(&mut words), input.take());",
+"let (words, input) = (std::mem::take(&mut words), input.clone());"
+],
+[
+"a word of bash is no matter",
+"core/src/functions/shell/here.rs",
+"unsure: of_bash || source",
+"unsure: source"
+],
+[
+"bash finds the end",
+"core/src/functions/shell/here.rs",
+"endless: of_bash && quoted && !reading.plain",
+"endless: false && quoted && !reading.plain"
+],
+[
+"the others are not asked for the end",
+"core/src/functions/shell/here.rs",
+"reading.met |= of_bash && quoted;",
+""
+],
+[
+"an unquoted word of bash has no end either",
+"core/src/functions/shell/here.rs",
+"endless: of_bash && quoted &&",
+"endless: of_bash &&"
+],
+[
+"what bash keeps stands in the lines",
+"core/src/functions/shell/here.rs",
+"if lines.contains(OF_BASH) {",
+"if false {"
+],
+[
+"what bash keeps stands behind <<<",
+"core/src/functions/shell.rs",
+"if word.text.contains(OF_BASH) {",
+"if false {"
+],
+[
+"an exec may have an input",
+"core/src/functions/shell.rs",
+"if input.is_some() && is_exec(words) {",
+"if false {"
+],
+[
+"an exec behind command may have one",
+"core/src/functions/shell.rs",
+"&& !matches!(*word, \"command\" | \"builtin\")",
+""
+],
+[
+"an exec behind an option may have one",
+"core/src/functions/shell.rs",
+"!word.starts_with('-') && ",
+""
+],
+[
+"an exec without an input is refused",
+"core/src/functions/shell.rs",
+"if input.is_some() && is_exec(words) {",
+"if is_exec(words) {"
+],
+[
+"a carriage return is a blank",
+"core/src/functions/shell.rs",
+"if character == '\\r' {",
+"if false {"
+],
+[
+"a character 0 is no matter",
+"core/src/functions/shell.rs",
+"if source.contains('\\0') {",
+"if false {"
+],
+[
+"any number is a stream",
+"core/src/functions/shell.rs",
+"\n                    && number.parse::<i32>().is_ok()",
+""
+],
+[
+"the others are not asked for the brackets",
+"core/src/functions/shell.rs",
+"        reading.met = true;\n        !reading.plain",
+"        !reading.plain"
+],
+[
+"<<  moves bits for all",
+"core/src/functions/shell.rs",
+"        reading.met = true;\n        !reading.plain",
+"        reading.met = true;\n        true"
+],
+[
+"a bracket that closes is none",
+"core/src/functions/shell.rs",
+"                self.all = self.all.saturating_sub(1);\n",
+""
+],
+[
+"a bracket that begins a word is none",
+"core/src/functions/shell.rs",
+"                self.all += 1;\n",
+"                self.all += usize::from(!begins);\n"
+],
+[
+"a blank ends all brackets",
+"core/src/functions/shell.rs",
+"=> self.close = 0,",
+"=> (self.close, self.all) = (0, 0),"
+],
+[
+"the brackets of a nested text are as before",
+"core/src/functions/shell.rs",
+"|| subscripts.move_bits(reading);",
+"|| subscripts.close > 0;"
+]
+]

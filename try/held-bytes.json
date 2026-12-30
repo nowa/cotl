@@ -1,0 +1,128 @@
+[
+[
+"the uses beside are not looked at",
+"core/src/reference/steps.rs",
+"                            uses.each_held(each)?;",
+"                            let _ = uses;"
+],
+[
+"what the uses gave is passed over",
+"core/src/reference/steps.rs",
+"gave.iter().skip(calling.handed)",
+"gave.iter().skip(gave.len())"
+],
+[
+"what the uses gave is gone through each time",
+"core/src/reference/steps.rs",
+"                calling.handed = calling.each.as_ref().map_or(0, |(_, gave)| gave.len());",
+"                calling.handed = 0;"
+],
+[
+"what a use beside gave is not noted",
+"core/src/reference/steps/beside.rs",
+"                    self.came.push(number);",
+"                    let _ = number;"
+],
+[
+"what a use beside failed with is passed over",
+"core/src/reference/steps/beside.rs",
+"        if let Some((_, Fell::Failed(failure))) = &self.fell {\n            each(",
+"        if let Some((_, Fell::Failed(failure))) = self.fell.as_ref().filter(|_| false) {\n            each("
+],
+[
+"what a use beside is given is passed over",
+"core/src/reference/steps/beside.rs",
+"            if let Given::OfFile(args) = &one.given {\n                args.iter().try_for_each(&mut *each)?;",
+"            if let Given::OfFile(args) = &one.given {\n                args.iter().take(0).try_for_each(&mut *each)?;"
+],
+[
+"the steps of a use beside are passed over",
+"core/src/reference/steps/beside.rs",
+"                machine.each_held(true, each)?;",
+"                let _ = machine;"
+],
+[
+"what a block returns is passed over",
+"core/src/reference/steps.rs",
+"                        Some(Exit::Return(value)) => each(value)?,\n",
+""
+],
+[
+"what a block fails with is passed over",
+"core/src/reference/steps.rs",
+"                        Some(Exit::Failed(failure)) => each(&failure.result)?,\n",
+""
+],
+[
+"what a run ends with is not counted",
+"core/src/reference/steps.rs",
+"            self.gives_out(cx, counts);\n",
+""
+],
+[
+"what a function gives is counted",
+"core/src/reference/steps.rs",
+"let is_run = !(self.is_function || self.is_use)",
+"let is_run = !self.is_use"
+],
+[
+"what a use beside gives is counted",
+"core/src/reference/steps.rs",
+"let is_run = !(self.is_function || self.is_use)",
+"let is_run = !self.is_function"
+],
+[
+"what an action gives is counted",
+"core/src/reference/steps.rs",
+" && self.frames.len() == 1;",
+";"
+],
+[
+"what a deferred step fails with is counted there",
+"core/src/reference/steps.rs",
+"if !is_run || self.is_put_off() {",
+"if !is_run {"
+],
+[
+"the limit says no place for a failure",
+"core/src/reference/steps.rs",
+"(&failure.result, failure.at.clone())",
+"(&failure.result, None)"
+],
+[
+"the limit says the place of the outer step",
+"core/src/engine/run.rs",
+"                self.work.returns_at((mark.block, mark.step));",
+"                let _ = mark;"
+],
+[
+"the place of an earlier return is said",
+"core/src/reference/steps.rs",
+"let returned = cx.work.take_returned();",
+"let returned = None::<(u32, u32)>;"
+],
+[
+"a limit that was passed is passed again at a wait",
+"core/src/reference/steps/beside.rs",
+"                    && !counts.over\n                    && let Err(failure) = self.hand_out",
+"                    && let Err(failure) = self.hand_out"
+],
+[
+"the uses beside are handed over where there is no part",
+"core/src/reference/steps.rs",
+"        self.each_held(beside, &mut |value| {\n            value.hand_over();",
+"        self.each_held(true, &mut |value| {\n            value.hand_over();"
+],
+[
+"the uses beside are not counted",
+"core/src/reference/steps.rs",
+"self.each_held(beside, &mut |value| leaving.count(value, work))?;",
+"self.each_held(false, &mut |value| leaving.count(value, work))?;"
+],
+[
+"the uses beside are never noted as handed over",
+"core/src/reference/steps.rs",
+"self.handed_over(beside);",
+"self.handed_over(false);"
+]
+]

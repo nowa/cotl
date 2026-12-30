@@ -157,7 +157,7 @@ index 60f798e..98b5dd7 100644
      function(
          "shell.flag",
 diff --git c/core/src/functions/shell.rs w/core/src/functions/shell.rs
-index 5156c13..ea032cc 100644
+index 5156c13..23c1cd6 100644
 --- c/core/src/functions/shell.rs
 +++ w/core/src/functions/shell.rs
 @@ -12,14 +12,15 @@
@@ -247,15 +247,13 @@ index 5156c13..ea032cc 100644
      plain: bool,
      /// Whether the text has one of them, so that the other reading may find other calls.
      met: bool,
-@@ -597,9 +616,10 @@ fn closing<'a>(
-                                 at = marks.end(3) - 1;
+@@ -598,8 +617,9 @@ fn closing<'a>(
                              } else if marks.are(b"<<") {
                                  let behind = marks.end(2);
--                                let moves_bits =
+                                 let moves_bits =
 -                                    *around == Around::Arithmetic || subscripts.are_open();
 -                                let here = Here::read(source, behind).filter(|_| !moves_bits);
-+                                let moves_bits = *around == Around::Arithmetic
-+                                    || subscripts.move_bits(reading);
++                                    *around == Around::Arithmetic || subscripts.move_bits(reading);
 +                                let here = Here::read(source, behind, reading);
 +                                let here = here.filter(|_| !moves_bits);
                                  if let Some((here, end)) = here {
@@ -980,7 +978,7 @@ index a9b9685..d57896a 100644
              }
          }
 diff --git c/core/src/functions/tests.rs w/core/src/functions/tests.rs
-index 45eb240..8de2c03 100644
+index 45eb240..10f991d 100644
 --- c/core/src/functions/tests.rs
 +++ w/core/src/functions/tests.rs
 @@ -1177,7 +1177,7 @@ fn the_plain_calls_of_a_command_line() {
@@ -1001,7 +999,7 @@ index 45eb240..8de2c03 100644
      );
  }
  
-@@ -2831,8 +2831,216 @@ fn the_lines_of_a_here_document_are_no_calls() {
+@@ -2831,8 +2831,213 @@ fn the_lines_of_a_here_document_are_no_calls() {
      ] {
          assert_eq!(seen_but(text), wanted, "{text}");
      }
@@ -1071,10 +1069,7 @@ index 45eb240..8de2c03 100644
 +        ("cat <<-'E'\n\ta\\\n\tb\n\tE", r#""a\\\nb\n""#),
 +        ("cat <<E\n\ta\\\n\tb\nE", r#""\ta\tb\n""#),
 +        // The characters that bash keeps for itself are as others where it reads nothing.
-+        (
-+            "cat <<'E'\n\u{1}\\\u{7f}\nE",
-+            r#""\u{1}\\\u{7f}\n""#,
-+        ),
++        ("cat <<'E'\n\u{1}\\\u{7f}\nE", r#""\u{1}\\\u{7f}\n""#),
 +        ("cat '\r' <<E\nx\r\nE", r#""x\r\n""#),
 +        ("cat <<E\r\nx\r\nE\r\nls", r#""x\r\n" | none"#),
 +        ("echo exec <<< x; exec ls", r#""x\n" | none"#),
@@ -1220,7 +1215,7 @@ index 45eb240..8de2c03 100644
  }
  
  /// A backslash before the end of a line joins two lines, wherever a shell reads it.
-@@ -2953,8 +3161,20 @@ fn a_here_document_ends_at_its_whole_word() {
+@@ -2953,8 +3158,20 @@ fn a_here_document_ends_at_its_whole_word() {
          // The end of a line of Windows is a part of the word and of the line.
          ("cat <<EOF\r\nit's\r\nEOF\r\ngit push\r\n", "git push"),
          ("cat <<EOF\nEOF\r\nit's\nEOF\ngit push", "git push"),
@@ -1234,12 +1229,12 @@ index 45eb240..8de2c03 100644
 +        ("a[1 <<E]=x\ngit push\nE", "a[1 | git push | E | a[1"),
 +        ("a=([1 <<E]=x)\ngit push\nE", "[1 | git push | E | [1"),
 +        ("echo $[ 1 <<E ]\ngit push\nE", "git push | E"),
-+        (
-+            "echo $(echo a[1 <<E]\n); git push\nE]\n)",
-+            "git push | E]",
-+        ),
++        ("echo $(echo a[1 <<E]\n); git push\nE]\n)", "git push | E]"),
 +        // One that is closed again says nothing of what stands behind it.
-+        ("ls [a b]; [ x ] && cat <<E\nit's\nE\ngit push", "ls [a b] | [ x ] | git push"),
++        (
++            "ls [a b]; [ x ] && cat <<E\nit's\nE\ngit push",
++            "ls [a b] | [ x ] | git push",
++        ),
      ] {
          assert_eq!(seen_but(text), wanted, "{text}");
      }

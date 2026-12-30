@@ -1,0 +1,116 @@
+[
+[
+"0 is let through",
+"core/src/functions/texts.rs",
+"if count > 0 =>",
+"if true =>"
+],
+[
+"a number below 1 is let through",
+"core/src/functions/texts.rs",
+"Some(Ok(count)) if count > 0 =>",
+"Some(Ok(count)) =>"
+],
+[
+"fewer are let through",
+"core/src/functions/texts.rs",
+"if found as u64 != exactly =>",
+"if found as u64 > exactly =>"
+],
+[
+"more are let through",
+"core/src/functions/texts.rs",
+"if found as u64 != exactly =>",
+"if (found as u64) < exactly =>"
+],
+[
+"the number is looked at before the kinds",
+"core/src/functions/patterns.rs",
+"        text_of(text, \"`re.replace`\")?;\n        let exactly",
+"        let exactly"
+],
+[
+"a text does not hold to it",
+"core/src/functions/patterns.rs",
+"    just_so_many(matches.len(), exactly, OF_THE_PATTERN)?;\n",
+""
+],
+[
+"a function does not hold to it",
+"core/src/functions/patterns.rs",
+"        just_so_many(matches.0.len(), exactly, OF_THE_PATTERN)?;\n",
+""
+],
+[
+"replace does not hold to it",
+"core/src/functions/texts.rs",
+"    just_so_many(found, exactly, \"`replace`: `old`\")?;\n",
+""
+],
+[
+"the engine passes over it with a text",
+"core/src/engine/make.rs",
+"if exactly.is_some() =>",
+"if false && exactly.is_some() =>"
+],
+[
+"the engine passes over it with a function",
+"core/src/engine/make.rs",
+"            Some(exactly) => {\n                self.value_into(exactly, found);\n                found\n            }",
+"            Some(exactly) if false => {\n                self.value_into(exactly, found);\n                found\n            }\n            Some(_) => self.constant(&Value::None).at,"
+],
+[
+"what is given is not let go",
+"core/src/engine/run.rs",
+"                self.v.empty(ins.c, 2);\n",
+""
+],
+[
+"the text is not let go",
+"core/src/engine/make.rs",
+"EXACTLY | (u8::from(text.temp) * ENDS_B)",
+"EXACTLY"
+],
+[
+"the engine does not see that it is given",
+"core/src/engine/run.rs",
+"Op::PatReplace if ins.ends & EXACTLY != 0 =>",
+"Op::PatReplace if false =>"
+],
+[
+"the effects do not see it",
+"core/src/effects.rs",
+"                    then(exactly.as_slice(), around);\n",
+""
+],
+[
+"the sources do not see it",
+"core/src/sources/walk.rs",
+"for given in [new, exactly].into_iter().flatten()",
+"for given in [new, &None].into_iter().flatten()"
+],
+[
+"the flow does not see it",
+"core/src/flow.rs",
+"            into.extend(exactly);\n",
+""
+],
+[
+"its kind is not known ahead",
+"core/src/ahead.rs",
+"                    (*exactly, params.get(3)),\n",
+""
+],
+[
+"what is left out in it is not seen",
+"core/src/ahead/left_out.rs",
+"                    then(*exactly, takes);\n",
+"                    let _ = exactly;\n"
+],
+[
+"0 is mended into 1",
+"core/src/names/arguments.rs",
+"if least.is_off_by_one && given",
+"if given"
+]
+]

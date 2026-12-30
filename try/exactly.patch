@@ -504,7 +504,7 @@ index 7c9513b..4eda71d 100644
      },
      /// What is not built yet: it fails where it is reached, and says what it is.
 diff --git c/core/src/functions.rs w/core/src/functions.rs
-index 60f798e..e92759b 100644
+index 60f798e..23e87a4 100644
 --- c/core/src/functions.rs
 +++ w/core/src/functions.rs
 @@ -237,6 +237,9 @@ pub(crate) struct Least {
@@ -537,7 +537,7 @@ index 60f798e..e92759b 100644
  const fn function(
      name: &'static str,
      run: Run,
-@@ -433,9 +449,14 @@ pub static FUNCTIONS: &[Function] = &[
+@@ -433,9 +449,16 @@ pub static FUNCTIONS: &[Function] = &[
      function(
          "replace",
          Plain(texts::replace),
@@ -546,7 +546,9 @@ index 60f798e..e92759b 100644
 +            needs("t", TEXT),
 +            needs("old", TEXT),
 +            needs("new", TEXT),
-+            exactly("it is how many places there must be, and `old in t` says whether there is one"),
++            exactly(
++                "it is how many places there must be, and `old in t` says whether there is one",
++            ),
 +        ],
          "text",
 -        "A text with every `old` replaced by `new`.",
@@ -554,7 +556,7 @@ index 60f798e..e92759b 100644
      ),
      function(
          "slice",
-@@ -768,14 +789,14 @@ pub static FUNCTIONS: &[Function] = &[
+@@ -768,14 +791,14 @@ pub static FUNCTIONS: &[Function] = &[
          Plain(shell::calls),
          &[needs("t", TEXT)],
          "list",
@@ -571,7 +573,7 @@ index 60f798e..e92759b 100644
      ),
      function(
          "shell.flag",
-@@ -988,9 +1009,14 @@ pub static FUNCTIONS: &[Function] = &[
+@@ -988,9 +1011,16 @@ pub static FUNCTIONS: &[Function] = &[
      function(
          "re.replace",
          Run::Pattern,
@@ -580,7 +582,9 @@ index 60f798e..e92759b 100644
 +            needs("t", TEXT),
 +            pattern("pattern"),
 +            by("new", false),
-+            exactly("it is how many places there must be, and `re.all(t, pattern)` gives those there are"),
++            exactly(
++                "it is how many places there must be, and `re.all(t, pattern)` gives those there are",
++            ),
 +        ],
          "text",
 -        "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`.",
@@ -588,7 +592,7 @@ index 60f798e..e92759b 100644
      ),
      function(
          "time.parse",
-@@ -1039,6 +1065,7 @@ pub(crate) const PARTS: Least = Least {
+@@ -1039,6 +1069,7 @@ pub(crate) const PARTS: Least = Least {
      number: 2,
      why: "`max` counts the parts and not the cuts, so it is from 2",
      hint: "`split(t, \"=\", max=2)` cuts a text once, at the first `=`",
