@@ -42,6 +42,7 @@ use that name.
 "a text, with \n \t \" \\ \u{1F600}"     'taken as it is: no backslash is read'
 f"a text with {name} and {len(xs) + 1} inside"     # only a text with f before it reads { }; {{ is a brace
 re"^git\s+push"                                    # a pattern, for matches and the functions re.*
+re"key=\"\w+\""                                   # `\"` is a quote in it
 x"89 50 4e 47"                                    # bytes, two hexadecimal digits for each
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
 1_000_000   0xff   0o755   0b1010            # whole numbers; 0755 is 755, with a warning
@@ -134,6 +135,14 @@ fn total(rows) =
 example total([{paid: true, amount: 2}, {paid: false, amount: 5}]) gives 2
 ```
 
+A text in quotes may go on over lines, and holds their ends and blanks as they are written. So a
+block of code is one text, in single quotes where it holds `"`:
+
+```cotl
+example 'a = "1"
+  b' gives "a = \"1\"\n  b"
+```
+
 ### What fails, and `??`
 
 A value that cannot be computed **fails**, with a code:
@@ -152,6 +161,8 @@ limit         a limit was reached
 the data has not got what was asked for. Every other failure is still a failure. So `??` is
 for a field that may be missing and a text that may be no number, and it hides no mistake of
 kind. Beside `+`, `-`, `*`, `/` or `%` it needs brackets: `(a ?? 0) + 1`, or `a ?? (b + 1)`.
+Write it right behind what may be missing. `(first r in json.parse(t) where r.ok) ?? none` is
+`none` for broken JSON as well: `let rows = json.parse(t)` on a line of its own tells of it.
 
 `cotl check` follows the kinds of values through names, functions, loops, facts and what actions
 give, and tells of a use that no kind of the value fits, before anything runs: `wait 5` for
@@ -196,17 +207,21 @@ bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 
 bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
-split(t, sep?, max?)  join(list, sep?)  lines(t)
+split(t, sep?, max?)  lines(t)
+join(list, sep?)         # `sep` is "" where it is left out
 replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, and fails with
                                    # `bad_input` where there is none or more than one
-slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end
+slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end,
+                         # and one below 0 counts from the end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 clamp(x, low, high)      # x, and `low` or `high` where it is past one of them
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
-unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
+unique(list, by?)  flat(list)
+range(to)  range(from, to, step?)   # `to` is left out; a step may be below 0
 random.numbers(count, bound, seed)  # ints from 0 up to bound; the same seed gives the same
 random.order(list, seed)            # slice(random.order(xs, seed), 0, 3) picks three
-keys(r)  values(r)  merge(r, with)     # in merge, a field of `with` wins
+keys(r)  values(r)       # in the order of the fields, which json.parse keeps
+merge(r, with)           # a field of `with` wins
 without(r, names)        # r without a field, or without each of a list of names
 entries(r)               # a list of {key, value}, to go through a record
 group(list, by)          # a list of {key, items}

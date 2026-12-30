@@ -211,6 +211,31 @@ fn describe_prints_the_language_and_its_functions() {
     assert_eq!(cotl(&[]).status.code(), Some(2));
 }
 
+/// Who looks for `any` or `startswith` as a function is shown the form, which runs as it stands.
+#[test]
+fn describe_names_the_form_of_what_is_no_function() {
+    for word in ["first", "any", "all", "count", "starts", "ends", "matches"] {
+        let said = cotl(&["describe", "function", word]);
+        assert_eq!(said.status.code(), Some(2), "{word}");
+        let said = err(&said);
+        let lines: Vec<&str> = said.lines().collect();
+        let [first, second] = lines.as_slice() else {
+            panic!("{word}: {said}");
+        };
+        assert_eq!(*first, format!("cotl: no function is named `{word}`"));
+        let form = second.split('`').nth(1).expect("a form");
+        assert!(
+            form.contains(word) && second.ends_with("`cotl guide language`"),
+            "{said}"
+        );
+        let program = format!(
+            "action main() {{\n  let xs = [1, 2]\n  let t = \"ab.rs\"\n  out.print f\"{{{form}}}\"\n}}\n"
+        );
+        let ran = cotl(&["run", "-e", &program]);
+        assert_eq!(ran.status.code(), Some(0), "{program}{}", err(&ran));
+    }
+}
+
 /// A file with what other languages write: two types, a comma, `&&`, `!`, `elif`, and
 /// `null`, which is found only when the text is of the grammar.
 const HABITS: &str = "action main(name: string, n: integer = 1,) {

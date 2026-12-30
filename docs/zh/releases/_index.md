@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.16
+
+2026 年 12 月 30 日。
+
+### 工具新增
+
+- **`cotl describe function first` 会给出语言中的写法，** 即 `first x in xs where x > 1`。`any`、`all`、`count`、`starts`、`ends`、`matches` 也是如此：它们在别的语言里是函数，在 cotl 里是语法。
+- **内置指南补充了五点：** 引号里的文本可以跨行；`??` 要紧跟在可能缺少的值后面；`keys` 按字段原来的次序给出名称；模式里怎样写引号；`slice` 的负位置、`range` 的负步长，以及 `join` 不写 `sep` 时的结果。
+
 ## 0.2.0-alpha.15
 
 2026 年 12 月 30 日。
