@@ -346,7 +346,7 @@ mod tests {
     use super::*;
 
     /// The same looks beside a thread that starts programs as other tests do.
-    fn beside_programs(to_the_end: bool) -> usize {
+    fn beside_programs(to_the_end: bool) -> (usize, usize) {
         use std::sync::atomic::{AtomicBool, Ordering};
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let others: Vec<_> = (0..4)
@@ -371,14 +371,17 @@ mod tests {
         assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
         let alone = to_the_end.then_some(alone);
         let step = StepFiles { from: Some(pipe.clone()), ..StepFiles::default() };
-        let mut late = 0;
+        let (mut late, mut early) = (0, 0);
         for at in 0..20_000_u64 {
             let mut opening = Opening::begin(step.clone()).unwrap();
             let begun = Instant::now();
             while begun.elapsed() < Duration::from_micros(at % 500) {
                 std::hint::spin_loop();
             }
-            assert!(opening.taken().is_none());
+            if opening.taken().is_some() {
+                early += 1;
+                continue;
+            }
             let ended = opening.ended.try_clone().unwrap();
             drop(opening);
             if wait_for(&[ended.as_fd()], &[], Some(0)) != [true] {
@@ -389,7 +392,7 @@ mod tests {
         drop(alone);
         for other in others { other.join().unwrap(); }
         std::fs::remove_dir_all(&folder).unwrap();
-        late
+        (late, early)
     }
 
     #[test]
@@ -421,7 +424,7 @@ mod tests {
             }
             stop.store(true, Ordering::Relaxed);
         });
-        panic!("late of 20000: {without} without the lock, {with} with it; of 100000 pipes {at_once} were held by a program, {after_100ms} for 100 ms and more");
+        panic!("(late, open too early) of 20000: {without:?} without the lock, {with:?} with it; of 100000 pipes {at_once} were held by a program, {after_100ms} for 100 ms and more");
     }
 
     /// The thread that waits at a pipe with a name is let go with its step, whichever
