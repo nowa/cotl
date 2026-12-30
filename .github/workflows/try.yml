@@ -5,30 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  counts:
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        piece: [shell-input, exactly, held-bytes]
     env:
-      RUSTFLAGS: --cfg fuzzing
       RUST: 1.100.1
+      PIECE: ${{ matrix.piece }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          mkdir -p "$RUNNER_TEMP/try" && cp try/functions.py "$RUNNER_TEMP/try/"
-          rustup toolchain install "$RUST" --profile minimal
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind
-          chmod +x try/linker && cp try/linker "$RUNNER_TEMP/try/linker"
-          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/try/linker
-          for strip in symbols; do
-            export CARGO_PROFILE_RELEASE_STRIP=$strip
-            for at in d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890; do
-              git checkout -q --detach "$at"
-              if [ "$strip" = symbols ]; then unset CARGO_PROFILE_RELEASE_STRIP; fi
-              rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
-              cp target/bench/release/cotl-bench "$RUNNER_TEMP/try/$at.$strip"
-            done
-          done
-          python3 -I "$RUNNER_TEMP/try/functions.py" "$RUNNER_TEMP/try" d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890
+          cp "try/$PIECE.patch" "$RUNNER_TEMP/piece.patch"
+          git checkout -q --detach 943b72235c8c8f6d9c72fea218c0f526dcad8d1a
+          git apply "$RUNNER_TEMP/piece.patch"
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup run "$RUST" cargo fmt --all --check || true
+      - run: rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings
+      - if: always()
+        run: rustup run "$RUST" cargo test --locked --workspace --no-fail-fast

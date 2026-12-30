@@ -1,0 +1,2616 @@
+diff --git c/Cargo.lock w/Cargo.lock
+index 11cf3e1..deb9ce8 100644
+--- c/Cargo.lock
++++ w/Cargo.lock
+@@ -4,7 +4,7 @@ version = 4
+ 
+ [[package]]
+ name = "cotl"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+@@ -17,7 +17,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-bench"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+@@ -27,7 +27,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-compat"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-rules",
+@@ -36,7 +36,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-core"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-made",
+@@ -44,18 +44,18 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-lsp"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+ ]
+ 
+ [[package]]
+ name = "cotl-made"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ 
+ [[package]]
+ name = "cotl-rules"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-std",
+@@ -63,7 +63,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-run"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-rules",
+@@ -73,14 +73,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-std"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+ ]
+ 
+ [[package]]
+ name = "cotl-wasm"
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+diff --git c/Cargo.toml w/Cargo.toml
+index bbf8e36..bc5ea3f 100644
+--- c/Cargo.toml
++++ w/Cargo.toml
+@@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
+ exclude = ["editors"]
+ 
+ [workspace.package]
+-version = "0.2.0-alpha.10"
++version = "0.2.0-alpha.12"
+ edition = "2024"
+ # The version with which GitHub builds and tests every commit.
+ rust-version = "1.100"
+@@ -21,11 +21,11 @@ libc = "0.2"
+ # their version or a later one of 0.2, so that a host may have a newer `cotl-core` than they
+ # do (docs/en/releases/compatibility.md). All of these are raised with the version above, and
+ # `cotl run tasks.cotl verify` holds that.
+-cotl-core = { path = "core", version = "=0.2.0-alpha.10" }
+-cotl-lsp = { path = "lsp", version = "=0.2.0-alpha.10" }
+-cotl-rules = { path = "rules", version = "=0.2.0-alpha.10" }
+-cotl-run = { path = "run", version = "=0.2.0-alpha.10" }
+-cotl-std = { path = "std", version = "=0.2.0-alpha.10" }
++cotl-core = { path = "core", version = "=0.2.0-alpha.12" }
++cotl-lsp = { path = "lsp", version = "=0.2.0-alpha.12" }
++cotl-rules = { path = "rules", version = "=0.2.0-alpha.12" }
++cotl-run = { path = "run", version = "=0.2.0-alpha.12" }
++cotl-std = { path = "std", version = "=0.2.0-alpha.12" }
+ 
+ [workspace.lints.rust]
+ unsafe_op_in_unsafe_fn = "deny"
+diff --git c/cli/guide/language.md w/cli/guide/language.md
+index 56213a4..46049af 100644
+--- c/cli/guide/language.md
++++ w/cli/guide/language.md
+@@ -196,7 +196,9 @@ bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64
+ bit.left(x, places)      # from 0 to 63; bits past the highest are gone
+ bit.right(x, places)     # the sign stays
+ lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+-split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
++split(t, sep?, max?)  join(list, sep?)  lines(t)
++replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, and fails with
++                                   # `bad_input` where there is none or more than one
+ slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end
+ pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
+ min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+@@ -212,9 +214,11 @@ path.name(p)  path.stem(p)  path.ext(p)  path.parent(p)  path.join(p, after?)  p
+ path.ancestors(p)        # the folders above p, the nearest first
+ path.within(p, root)  path.relative(p, root)
+ shell.words(t)           # one command line as its words, with the quotes read
+-shell.calls(t)           # a command line as a list of {program, words, text}; it fails unless
+-                         # t is only plain calls joined by && || ; |
+-shell.seen(t)            # the calls that are found in t, however t is built; it fails with
++shell.calls(t)           # a command line as a list of {program, words, text, input}; it fails
++                         # unless t is only plain calls joined by && || ; |, each `input` the
++                         # text of <<'E' or <<< as the program gets it, or none
++shell.seen(t)            # the same for the calls that are found in t, however t is built, with
++                         # each `input` as it is written: to refuse, not to let through. It fails with
+                          # `limit` alone. The lines of a here-document, and what `echo` and
+                          # `printf` write, are calls only where a shell may run them
+ shell.flag(call, long, short?)     # whether an option of a call is given, as --force, or f in -rf
+@@ -240,7 +244,7 @@ toml.parse(t)  toml.text(record)   # a record from TOML, and back, without its c
+ re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none,
+                          # and `re.find(t, pattern) ?? none` gives `none`
+ re.all(t, pattern)       # a list of those
+-re.replace(t, pattern, new)        # new is a text, or m => VALUE, with m as {text, groups}
++re.replace(t, pattern, new, exactly?)   # new is a text, or m => VALUE, with m as {text, groups}
+ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
+ ```
+ 
+diff --git c/cli/tests/named.rs w/cli/tests/named.rs
+index f24b735..59f813b 100644
+--- c/cli/tests/named.rs
++++ w/cli/tests/named.rs
+@@ -188,6 +188,53 @@ fn a_parameter_of_any_type_takes_every_value() {
+     );
+ }
+ 
++/// How many places there must be is told where it is written, or where its kind is known.
++#[test]
++fn a_number_of_places_below_one_is_told_and_left_as_it_is() {
++    let folder = Folder::new("exactly");
++    let found = |exactly: &str| {
++        let calls = ["replace(t, \"a\", ", "re.replace(t, re\"a\", "].map(|call| {
++            let text = format!("fn f(t) = {call}\"b\", exactly={exactly})\n");
++            folder.file("places.cotl", &text);
++            folder.cotl(&["check", "--fix", "places.cotl"]);
++            let now = fs::read_to_string(folder.0.join("places.cotl")).expect("the file");
++            assert_eq!(now, text, "no fix for {exactly}");
++            let found = folder.found(&text);
++            let message = |one: &String| one.split_once(": ").expect("a place").1.to_owned();
++            found.iter().map(message).collect::<Vec<_>>()
++        });
++        let of_a_text = |one: &String| one.replace("`re.replace`", "`replace`");
++        assert_eq!(
++            calls[0],
++            calls[1].iter().map(of_a_text).collect::<Vec<_>>(),
++            "{exactly}"
++        );
++        calls[0].clone()
++    };
++    for exactly in ["1", "12", "none", "len(t)", "t.places"] {
++        assert_eq!(found(exactly), [""; 0], "{exactly}");
++    }
++    for exactly in ["0", "-1"] {
++        let told = format!("error bad_arguments: `exactly` is 1 or more, and this is {exactly}");
++        assert_eq!(found(exactly), [told]);
++    }
++    // The hint names what says it for each of the two.
++    let both = "fn a(t) = replace(t, \"a\", \"b\", exactly=0)\n\
++                fn b(t) = re.replace(t, re\"a\", \"b\", exactly=0)\n";
++    folder.file("places.cotl", both);
++    let said = folder.cotl(&["check", "places.cotl"]).stdout;
++    let said = String::from_utf8(said).expect("text");
++    for hint in ["`old in t` says", "`re.all(t, pattern)` gives"] {
++        assert_eq!(said.matches(hint).count(), 1, "{said}");
++    }
++    for (exactly, kind) in [("\"1\"", "text"), ("1.0", "num"), ("upper(t)", "text")] {
++        let told = format!(
++            "error bad_arguments: `exactly` of `replace` takes an int, and this is a {kind}"
++        );
++        assert_eq!(found(exactly), [told]);
++    }
++}
++
+ #[test]
+ fn one_part_is_mended_into_two_and_none_is_told_alone() {
+     let folder = Folder::new("parts");
+diff --git c/core/src/ahead.rs w/core/src/ahead.rs
+index 4caa67c..1f70adb 100644
+--- c/core/src/ahead.rs
++++ w/core/src/ahead.rs
+@@ -1339,7 +1339,11 @@ impl<'h> Look<'_, 'h, '_> {
+                 }
+             }
+             Node::Pattern {
+-                which, text, new, ..
++                which,
++                text,
++                new,
++                exactly,
++                ..
+             } => {
+                 let name = match which {
+                     PatternUse::Find => "re.find",
+@@ -1348,7 +1352,12 @@ impl<'h> Look<'_, 'h, '_> {
+                 };
+                 let function = FUNCTIONS.iter().find(|function| function.name == name);
+                 let params = function.map_or(&[][..], |function| function.params);
+-                for (at, param) in [(Some(*text), params.first()), (*new, params.get(2))] {
++                let given = [
++                    (Some(*text), params.first()),
++                    (*new, params.get(2)),
++                    (*exactly, params.get(3)),
++                ];
++                for (at, param) in given {
+                     if let (Some(at), Some(param)) = (at, param) {
+                         self.of_language(at, name, param);
+                     }
+diff --git c/core/src/ahead/left_out.rs w/core/src/ahead/left_out.rs
+index ff7ef02..19b5900 100644
+--- c/core/src/ahead/left_out.rs
++++ w/core/src/ahead/left_out.rs
+@@ -386,6 +386,7 @@ impl<'l> Look<'l, '_, '_> {
+                 which,
+                 text,
+                 new,
++                exactly,
+                 each,
+                 ..
+             } => {
+@@ -402,6 +403,9 @@ impl<'l> Look<'l, '_, '_> {
+                 if let Some(new) = new {
+                     then(*new, text_of("new"));
+                 }
++                if let Some(exactly) = exactly {
++                    then(*exactly, takes);
++                }
+                 if let Some(each) = each {
+                     then(each.value, takes);
+                 }
+diff --git c/core/src/ahead/left_out/tests.rs w/core/src/ahead/left_out/tests.rs
+index 9b69d91..cf93448 100644
+--- c/core/src/ahead/left_out/tests.rs
++++ w/core/src/ahead/left_out/tests.rs
+@@ -129,6 +129,14 @@ const FAILS: &[(&str, &str)] = &[
+     ("x", "let a = re.find(x, re\"a\")"),
+     ("x", "let a = re.replace(x, re\"a\", \"b\")"),
+     ("x", "let a = re.replace(\"a\", re\"a\", x)"),
++    (
++        "x",
++        "let a = re.replace(\"a\", re\"a\", \"b\", exactly=len(x))",
++    ),
++    (
++        "x",
++        "let a = re.replace(\"a\", re\"a\", m => \"b\", exactly=len(x))",
++    ),
+     // What goes through a list, and how far.
+     ("xs", "for y in xs { say \"a\" }"),
+     ("n", "for y in [1] take n { say \"a\" }"),
+diff --git c/core/src/ahead/tests.rs w/core/src/ahead/tests.rs
+index ff20882..6fa92b7 100644
+--- c/core/src/ahead/tests.rs
++++ w/core/src/ahead/tests.rs
+@@ -21,6 +21,20 @@ fn samples() -> [(Kind, Value); 9] {
+ 
+ /// The table of what is taken together says the same as the operations themselves: for
+ /// every pair of kinds, what an operation gives, and the words of its failure.
++/// What stands in the number of places is gone through as every other argument is.
++#[test]
++fn a_name_that_is_made_in_the_number_of_places_has_its_kind() {
++    for call in [
++        "re.replace(\"a\", re\"a\", \"b\", exactly=len([-t for t in [\"x\"]]))",
++        "re.replace(\"a\", re\"a\", m => \"b\", exactly=len([-t for t in [\"x\"]]))",
++        "replace(\"a\", \"a\", \"b\", exactly=len([-t for t in [\"x\"]]))",
++    ] {
++        let found = of_value(call);
++        assert_eq!(found.len(), 1, "{call}: {found:?}");
++        assert!(found[0].contains("bad_kind"), "{call}: {found:?}");
++    }
++}
++
+ #[test]
+ fn the_pairs_are_those_of_the_operations() {
+     use Operator::{Add, Divide, Multiply, Remainder, Subtract};
+diff --git c/core/src/effects.rs w/core/src/effects.rs
+index 305ec1b..2d62495 100644
+--- c/core/src/effects.rs
++++ w/core/src/effects.rs
+@@ -725,9 +725,14 @@ impl Walk<'_, '_> {
+                     self.enter(Unit::Function(*of, *function), around);
+                 }
+                 Node::Pattern {
+-                    text, new, each, ..
++                    text,
++                    new,
++                    exactly,
++                    each,
++                    ..
+                 } => {
+                     then(each.as_ref().map(|each| each.value).as_slice(), unknown);
++                    then(exactly.as_slice(), around);
+                     then(new.as_slice(), around);
+                     then(&[*text], around);
+                 }
+diff --git c/core/src/engine/code.rs w/core/src/engine/code.rs
+index b9252e7..add7a1a 100644
+--- c/core/src/engine/code.rs
++++ w/core/src/engine/code.rs
+@@ -23,6 +23,9 @@ pub(crate) const ENDS_C: u8 = 4;
+ pub(crate) const ENDS_D: u8 = 8;
+ /// The next instruction jumps by the plain number that this one gives.
+ pub(crate) const JUMPS: u8 = 16;
++/// Of [`Op::PatReplace`]: `v[c + 1]` says how many matches there must be, and it is emptied
++/// with `v[c]`.
++pub(crate) const EXACTLY: u8 = 32;
+ 
+ /// What an instruction does. Its parts are `a`, `b`, `c` and `d`; `i` stands for a
+ /// place of the file of plain numbers, `v` for a value, which lies in a place of the
+@@ -176,10 +179,10 @@ pub(crate) enum Op {
+     /// `v[a]` is what `re.find`, and `re.all`, give for `v[b]` and the pattern `d`.
+     PatFind,
+     PatAll,
+-    /// `v[a]` is `v[b]` with what the pattern `d` matches replaced by `v[c]`.
++    /// `v[a]` is `v[b]` with what the pattern `d` matches replaced by `v[c]`: see [`EXACTLY`].
+     PatReplace,
+-    /// `v[a]` is the list of what the pattern `d` matches in `v[b]`. The matches are
+-    /// kept for [`Op::PatEnd`].
++    /// `v[a]` is the list of what the pattern `d` matches in `v[b]`, as many as `v[c]`
++    /// says where it is no `none`. The matches are kept for [`Op::PatEnd`].
+     PatBegin,
+     /// `v[a]` is `v[b]` with each kept match replaced by its element of the list `v[c]`.
+     PatEnd,
+diff --git c/core/src/engine/make.rs w/core/src/engine/make.rs
+index 50a1963..58d3b3a 100644
+--- c/core/src/engine/make.rs
++++ w/core/src/engine/make.rs
+@@ -15,7 +15,8 @@ mod steps;
+ use crate::tables::HashMap;
+ 
+ use super::code::{
+-    ENDS_B, ENDS_C, ENDS_D, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
++    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place,
++    Program, Unit,
+ };
+ use crate::about::Spot;
+ use crate::fits;
+@@ -1578,6 +1579,7 @@ impl<'a> Maker<'a> {
+                 text,
+                 pattern,
+                 new,
++                exactly,
+                 each,
+             } => {
+                 self.owe += 1;
+@@ -1593,6 +1595,15 @@ impl<'a> Maker<'a> {
+                         };
+                         self.op(op, v, true, [Some(text), None, None], pattern);
+                     }
++                    (PatternUse::Replace, Some(new), _) if exactly.is_some() => {
++                        let text = self.operand(*text);
++                        let mut ins = Ins::new(Op::PatReplace);
++                        ins.ends = EXACTLY | (u8::from(text.temp) * ENDS_B);
++                        let given: Vec<At> = std::iter::once(*new).chain(*exactly).collect();
++                        (ins.a, ins.b) = (v, text.at);
++                        (ins.c, ins.d) = (self.arguments(&given), pattern);
++                        self.emit(ins);
++                    }
+                     (PatternUse::Replace, Some(new), _) => {
+                         let (text, new) = self.pair(*text, *new);
+                         self.op(
+@@ -1604,7 +1615,7 @@ impl<'a> Maker<'a> {
+                         );
+                     }
+                     (PatternUse::Replace, None, Some(each)) => {
+-                        self.replace_each(*text, pattern, *each, v);
++                        self.replace_each((*text, pattern, *exactly), *each, v);
+                     }
+                     (PatternUse::Replace, None, None) => {
+                         self.operand(*text);
+@@ -2140,12 +2151,25 @@ impl<'a> Maker<'a> {
+ 
+     /// `re.replace` with a function: the function is given each match, and what it
+     /// gives replaces it.
+-    fn replace_each(&mut self, text: At, pattern: u32, each: Given, into: u32) {
++    fn replace_each(
++        &mut self,
++        (text, pattern, exactly): (At, u32, Option<At>),
++        each: Given,
++        into: u32,
++    ) {
+         let held = self.val_temp();
+         self.value_into(text, held);
+         let found = self.val_temp();
+         let mut ins = Ins::new(Op::PatBegin);
+         (ins.a, ins.b, ins.d) = (found, held, pattern);
++        // It lies in the place that the matches get, so that no other is kept for it.
++        ins.c = match exactly {
++            Some(exactly) => {
++                self.value_into(exactly, found);
++                found
++            }
++            None => self.constant(&Value::None).at,
++        };
+         self.emit(ins);
+         let index = self.list_check(found, WHAT_REPLACE);
+         let new = self.val_temp();
+diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
+index 82f7346..97f9297 100644
+--- c/core/src/engine/run.rs
++++ w/core/src/engine/run.rs
+@@ -20,7 +20,9 @@
+ 
+ use std::mem::take;
+ 
+-use super::code::{ENDS_B, ENDS_C, ENDS_D, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit};
++use super::code::{
++    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit,
++};
+ use super::make::WHATS;
+ use crate::about::Spot;
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+@@ -1357,9 +1359,19 @@ impl Doing<'_> {
+         let given = match ins.op {
+             Op::PatFind => patterns::find(text, pattern, self.work)?,
+             Op::PatAll => patterns::all(text, pattern, self.work)?,
+-            Op::PatReplace => patterns::replace(text, pattern, self.v.get(ins.c), self.work)?,
++            Op::PatReplace if ins.ends & EXACTLY != 0 => {
++                let (new, exactly) = (self.v.get(ins.c), self.v.get(ins.c + 1));
++                let given = patterns::replace(text, pattern, new, exactly, self.work);
++                self.v.empty(ins.c, 2);
++                given?
++            }
++            Op::PatReplace => {
++                let new = self.v.get(ins.c);
++                patterns::replace(text, pattern, new, &Value::None, self.work)?
++            }
+             Op::PatBegin => {
+-                let matches = patterns::Matches::of(text, pattern, self.work)?;
++                let exactly = self.v.get(ins.c);
++                let matches = patterns::Matches::to_replace(text, pattern, exactly, self.work)?;
+                 let found = matches.values(text, pattern, self.work)?;
+                 self.held.push(matches);
+                 self.v.put(ins.a, found);
+diff --git c/core/src/flow.rs w/core/src/flow.rs
+index b2689f1..34001e1 100644
+--- c/core/src/flow.rs
++++ w/core/src/flow.rs
+@@ -634,10 +634,15 @@ pub(crate) fn parts(node: &Node, into: &mut Vec<At>) {
+         }
+         Node::CallFile { args, .. } => into.extend(args.iter().flatten()),
+         Node::Pattern {
+-            text, new, each, ..
++            text,
++            new,
++            exactly,
++            each,
++            ..
+         } => {
+             into.push(*text);
+             into.extend(new);
++            into.extend(exactly);
+             into.extend(each.map(|given| given.value));
+         }
+     }
+diff --git c/core/src/form.rs w/core/src/form.rs
+index 7c9513b..4eda71d 100644
+--- c/core/src/form.rs
++++ w/core/src/form.rs
+@@ -173,6 +173,8 @@ pub(crate) enum Node {
+         text: At,
+         pattern: u32,
+         new: Option<At>,
++        /// How many matches there must be, where `re.replace` is given that.
++        exactly: Option<At>,
+         each: Option<Given>,
+     },
+     /// What is not built yet: it fails where it is reached, and says what it is.
+diff --git c/core/src/functions.rs w/core/src/functions.rs
+index 60f798e..e92759b 100644
+--- c/core/src/functions.rs
++++ w/core/src/functions.rs
+@@ -237,6 +237,9 @@ pub(crate) struct Least {
+     pub(crate) why: &'static str,
+     /// What is likely meant by one below it.
+     pub(crate) hint: &'static str,
++    /// Whether one less than it says the same in another way to count, so that the least
++    /// is what is meant.
++    pub(crate) is_off_by_one: bool,
+ }
+ 
+ /// A function of the language.
+@@ -329,6 +332,19 @@ const fn from(least: Least, param: Param) -> Param {
+     }
+ }
+ 
++/// How many places `replace` and `re.replace` must find. The hint is for a number below 1.
++const fn exactly(hint: &'static str) -> Param {
++    from(
++        Least {
++            number: 1,
++            why: "`exactly` is 1 or more",
++            hint,
++            is_off_by_one: false,
++        },
++        may("exactly", INT),
++    )
++}
++
+ const fn function(
+     name: &'static str,
+     run: Run,
+@@ -433,9 +449,14 @@ pub static FUNCTIONS: &[Function] = &[
+     function(
+         "replace",
+         Plain(texts::replace),
+-        &[needs("t", TEXT), needs("old", TEXT), needs("new", TEXT)],
++        &[
++            needs("t", TEXT),
++            needs("old", TEXT),
++            needs("new", TEXT),
++            exactly("it is how many places there must be, and `old in t` says whether there is one"),
++        ],
+         "text",
+-        "A text with every `old` replaced by `new`.",
++        "A text with every `old` replaced by `new`. With `exactly` it fails with `bad_input` unless there are just so many of them.",
+     ),
+     function(
+         "slice",
+@@ -768,14 +789,14 @@ pub static FUNCTIONS: &[Function] = &[
+         Plain(shell::calls),
+         &[needs("t", TEXT)],
+         "list",
+-        "A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `||`, `;` and `|`.",
++        "A command line as a list of `{program, words, text, input}`, where `input` is the text that `<<` or `<<<` gives the call, or `none`. It fails unless the text is plain calls joined by `&&`, `||`, `;` and `|`.",
+     ),
+     function(
+         "shell.seen",
+         Plain(shell::seen),
+         &[needs("t", TEXT)],
+         "list",
+-        "Every call whose words are written in a text, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
++        "Every call whose words are written in a text, as a list of `{program, words, text, input}`, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
+     ),
+     function(
+         "shell.flag",
+@@ -988,9 +1009,14 @@ pub static FUNCTIONS: &[Function] = &[
+     function(
+         "re.replace",
+         Run::Pattern,
+-        &[needs("t", TEXT), pattern("pattern"), by("new", false)],
++        &[
++            needs("t", TEXT),
++            pattern("pattern"),
++            by("new", false),
++            exactly("it is how many places there must be, and `re.all(t, pattern)` gives those there are"),
++        ],
+         "text",
+-        "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`.",
++        "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them.",
+     ),
+     function(
+         "time.parse",
+@@ -1039,6 +1065,7 @@ pub(crate) const PARTS: Least = Least {
+     number: 2,
+     why: "`max` counts the parts and not the cuts, so it is from 2",
+     hint: "`split(t, \"=\", max=2)` cuts a text once, at the first `=`",
++    is_off_by_one: true,
+ };
+ 
+ /// The finding on the values that a function of one list is given without the brackets of
+diff --git c/core/src/functions/patterns.rs w/core/src/functions/patterns.rs
+index d9c2905..a81231e 100644
+--- c/core/src/functions/patterns.rs
++++ w/core/src/functions/patterns.rs
+@@ -6,6 +6,7 @@
+ 
+ use std::rc::Rc;
+ 
++use super::texts::{just_so_many, places};
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+ use crate::ops;
+ use crate::pattern::{Found, Pattern};
+@@ -88,6 +89,21 @@ impl Matches {
+         pattern.all_in(text, true, work).map(Self)
+     }
+ 
++    /// Every match that `re.replace` replaces: as many as `exactly` says, where it is no
++    /// `none`.
++    pub fn to_replace(
++        text: &Value,
++        pattern: &Pattern,
++        exactly: &Value,
++        work: &mut Work,
++    ) -> Fallible<Self> {
++        text_of(text, "`re.replace`")?;
++        let exactly = places_of(exactly)?;
++        let matches = Self::of(text, pattern, work)?;
++        just_so_many(matches.0.len(), exactly, OF_THE_PATTERN)?;
++        Ok(matches)
++    }
++
+     /// The matches as a list of `{text, groups}`. The text and the pattern are those
+     /// that the matches were found with.
+     pub fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
+@@ -134,9 +150,37 @@ fn replaced(
+     Ok(Value::text(made))
+ }
+ 
+-/// `re.replace(t, pattern, new)` with a text: the text with every match replaced by it, as
+-/// it is. What a group took is put in with a function: `m => m.groups[0]`.
+-pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value> {
++/// What is told where the matches are not as many as they must be.
++const OF_THE_PATTERN: &str = "`re.replace`: the pattern";
++
++/// The `exactly` of `re.replace`: a whole number, or `none`.
++fn places_of(exactly: &Value) -> Fallible<Option<u64>> {
++    let exactly = match exactly {
++        Value::None => None,
++        Value::Int(exactly) => Some(*exactly),
++        other => {
++            return Err(crate::failure::wrong_kind(
++                &[other],
++                format!(
++                    "`re.replace` takes an int as `exactly`, and this is {}",
++                    other.kind().with_article()
++                ),
++            ));
++        }
++    };
++    places(exactly, "`re.replace`")
++}
++
++/// `re.replace(t, pattern, new, exactly?)` with a text: the text with every match replaced
++/// by it, as it is. What a group took is put in with a function: `m => m.groups[0]`.
++/// `exactly` is `none` where it is not given.
++pub fn replace(
++    text: &Value,
++    pattern: &Pattern,
++    new: &Value,
++    exactly: &Value,
++    work: &mut Work,
++) -> Fallible<Value> {
+     let text = text_of(text, "`re.replace`")?.as_str();
+     let Value::Text(new) = new else {
+         return Err(crate::failure::wrong_kind(
+@@ -147,7 +191,9 @@ pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) ->
+             ),
+         ));
+     };
++    let exactly = places_of(exactly)?;
+     let matches = pattern.all_in(text, false, work)?;
++    just_so_many(matches.len(), exactly, OF_THE_PATTERN)?;
+     replaced(text, &matches, work, |_, made| {
+         made.push_str(new.as_str());
+         Ok(())
+diff --git c/core/src/functions/shell.rs w/core/src/functions/shell.rs
+index 5156c13..edac6bd 100644
+--- c/core/src/functions/shell.rs
++++ w/core/src/functions/shell.rs
+@@ -17,9 +17,10 @@ use super::given::{Given, push};
+ use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
+ use crate::tables::HashSet;
+ use crate::time::Zone;
+-use crate::value::{List, Record, Text, Value};
++use crate::value::{List, Names, Record, Text, Value};
+ use std::borrow::Cow;
+ use std::collections::VecDeque;
++use std::rc::Rc;
+ 
+ /// A word of a command line.
+ #[derive(Clone, Debug, Default)]
+@@ -103,8 +104,10 @@ impl Word {
+ /// What joins two calls.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum Join {
+-    /// `&&`, `||` and `|`: a call stands on each side.
++    /// `&&` and `||`: a call stands on each side.
+     Both,
++    /// `|`: a call stands on each side, and the second reads what the first writes.
++    Pipe,
+     /// `;`: a call need not follow.
+     End,
+     /// The end of a line: a call need not follow, and after `&&`, `||` or `|` the call
+@@ -112,6 +115,17 @@ enum Join {
+     Line,
+ }
+ 
++/// Which stream of a call `<<` or `<<<` leads its text to.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Stream {
++    /// The standard input, as nothing says another.
++    Input,
++    /// The standard input, by its number `0`.
++    Numbered,
++    /// Another, by its number.
++    Other,
++}
++
+ #[derive(Debug)]
+ enum Piece {
+     Word(Word),
+@@ -126,9 +140,9 @@ enum Piece {
+     /// `>`, `<` and their kin. The word after it is where it leads, and no argument.
+     Redirect,
+     /// `<<<`: the word after it is the input of the call.
+-    Input,
+-    /// `<<WORD`, with its word: the lines come behind the end of this one.
+-    Here,
++    Input(Stream),
++    /// `<<WORD`, with its word and its number: the lines come behind the end of this one.
++    Here(usize, Stream),
+     /// The lines of a here-document, and where they stand in the text.
+     Lines(Here, usize, usize),
+     /// `#` and the rest of its line.
+@@ -935,7 +949,7 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
+     let mut lines = Lines::of(source);
+     // The here-documents whose lines are still to come, and what says that `<<` begins
+     // none: how many brackets of arithmetic are open, and those behind a name.
+-    let mut begun: VecDeque<Here> = VecDeque::new();
++    let (mut begun, mut heres): (VecDeque<Here>, usize) = (VecDeque::new(), 0);
+     let (mut arithmetic, mut subscripts) = (0_usize, Subscripts::default());
+     while at < bytes.len() {
+         // Between two words lines that are joined are no word, and in one no part of it.
+@@ -979,7 +993,7 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
+                     [b'&', b'>', b'>'] => (Piece::Redirect, 3),
+                     [b'&', b'>', _] => (Piece::Redirect, 2),
+                     [b'|', b'&', _] | [b';', b';', _] => (Piece::Break, 2),
+-                    [b'|', ..] => (Piece::Join(Join::Both), 1),
++                    [b'|', ..] => (Piece::Join(Join::Pipe), 1),
+                     [b';', ..] => (Piece::Join(Join::End), 1),
+                     _ => (Piece::Break, 1),
+                 };
+@@ -1001,13 +1015,17 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
+             '<' | '>' => {
+                 // Digits that stand directly before it say which stream it leads, and
+                 // are no word.
+-                let number = word.as_ref().is_some_and(|word| {
+-                    !word.computed
+-                        && source[word.from..at]
+-                            .bytes()
+-                            .all(|byte| byte.is_ascii_digit())
+-                });
+-                if number {
++                let before = word.as_ref().filter(|word| !word.computed);
++                let number =
++                    before.map_or(Cow::Borrowed(""), |word| unjoined(&source[word.from..at]));
++                let is_number =
++                    before.is_some() && number.bytes().all(|byte| byte.is_ascii_digit());
++                let stream = match (is_number, number.trim_start_matches('0')) {
++                    (false, _) => Stream::Input,
++                    (true, "") => Stream::Numbered,
++                    (true, _) => Stream::Other,
++                };
++                if is_number {
+                     word = None;
+                 } else {
+                     end(&mut word, at, &mut place, &mut pieces);
+@@ -1015,17 +1033,19 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
+                 place.mark(bytes[at]);
+                 let marks = Marks::at(bytes, at);
+                 if marks.are(b"<<<") {
+-                    pieces.push(Piece::Input);
++                    pieces.push(Piece::Input(stream));
+                     at = marks.end(3);
+                     continue;
+                 }
+                 if marks.are(b"<<")
+                     && arithmetic == 0
+                     && !subscripts.are_open()
+-                    && let Some((here, behind)) = Here::read(source, marks.end(2))
++                    && let Some((mut here, behind)) = Here::read(source, marks.end(2))
+                 {
++                    here.number = heres;
+                     begun.push_back(here);
+-                    pieces.push(Piece::Here);
++                    pieces.push(Piece::Here(heres, stream));
++                    heres += 1;
+                     at = behind;
+                     continue;
+                 }
+@@ -1144,9 +1164,31 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
+     (pieces, open)
+ }
+ 
++/// A part of a text as it is written, but for the ends of lines that a backslash joins.
++fn unjoined(written: &str) -> Cow<'_, str> {
++    if written.contains("\\\n") {
++        Cow::Owned(written.replace("\\\n", ""))
++    } else {
++        Cow::Borrowed(written)
++    }
++}
++
++/// The lines of the here-documents of a text, each as `read` has them, by their numbers.
++/// One whose end is missing may have none.
++fn heres<T>(pieces: &[Piece], mut read: impl FnMut(&Here, usize, usize) -> T) -> Vec<Option<T>> {
++    let mut all = Vec::new();
++    for piece in pieces {
++        if let Piece::Lines(here, from, to) = piece {
++            all.resize_with(all.len().max(here.number + 1), || None);
++            all[here.number] = Some(read(here, *from, *to));
++        }
++    }
++    all
++}
++
+ /// Whether a word, as it is written, gives a variable a value: `NAME=…`.
+ fn assigns(source: &str, word: &Word) -> bool {
+-    let written = source[word.from..word.to].replace("\\\n", "");
++    let written = unjoined(&source[word.from..word.to]);
+     let written = written.as_bytes();
+     let name = written
+         .iter()
+@@ -1169,15 +1211,17 @@ const NO_PROGRAM: [&str; 8] = [
+     "for", "case", "select", "function", "fi", "done", "esac", "in",
+ ];
+ 
+-/// A call that was found: its words, and the text that it is.
++/// A call that was found: its words, the text that it is, and the input that is written
++/// for it.
+ #[derive(Clone, PartialEq, Eq, Hash)]
+ struct Call {
+     words: Vec<String>,
+     text: String,
++    input: Option<Text>,
+ }
+ 
+ impl Call {
+-    fn of(source: &str, words: &[Word]) -> Self {
++    fn of(source: &str, words: &[Word], input: Option<Text>) -> Self {
+         let (from, to) = (
+             words.first().map_or(0, |word| word.from),
+             words.last().map_or(0, |word| word.to),
+@@ -1185,36 +1229,50 @@ impl Call {
+         Self {
+             words: words.iter().map(|word| word.text.clone()).collect(),
+             text: source[from..to].to_owned(),
++            input,
+         }
+     }
+ 
+-    /// The call as a record: `{program, words, text}`.
+-    fn value(self, work: &mut Work) -> Fallible<Value> {
++    /// The names of the record of a call, which all calls of one use hold together.
++    fn names() -> Rc<Names> {
++        Names::of(["program", "words", "text", "input"].map(Text::from))
++    }
++
++    /// The call as a record: `{program, words, text, input}`.
++    fn value(self, names: &Rc<Names>, work: &mut Work) -> Fallible<Value> {
+         work.make_list(self.words.len())?;
+         work.through_text(self.text.len())?;
+-        let mut record = Record::default();
+-        record.set(
+-            "program".into(),
+-            Value::text(self.words.first().map_or("", String::as_str)),
+-        );
+-        record.set(
+-            "words".into(),
+-            Value::list(self.words.into_iter().map(Value::text).collect()),
+-        );
+-        record.set("text".into(), Value::text(self.text));
+-        Ok(Value::Record(record))
++        let words: Vec<Value> = self.words.into_iter().map(Value::text).collect();
++        let values = vec![
++            words.first().map_or_else(|| Value::text(""), Value::clone),
++            Value::list(words),
++            Value::text(self.text),
++            self.input.map_or(Value::None, Value::Text),
++        ];
++        Ok(Value::Record(Record::of_names(names.clone(), values)))
+     }
+ }
+ 
++/// Why a `<<<` with nothing behind it is no plain call.
++const NO_WORD: &str = "a word is missing behind `<<<`";
++
+ /// The plain calls of a command line, or why it is more than plain calls.
+ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
+     let (pieces, open) = pieces(source, false, &mut Reading::default());
+     if open {
+         return Err("a quote is left open".to_owned());
+     }
++    let mut lines = heres(&pieces, |here, from, to| here.plain(&source[from..to]));
+     let (mut calls, mut words) = (Vec::new(), Vec::<Word>::new());
+     let mut needs_call = false;
+-    let close = |words: &mut Vec<Word>, calls: &mut Vec<Call>| {
++    // The input that the call has, whether the next word is one, and whether the call
++    // stands behind a `|`.
++    let (mut input, mut is_input, mut piped) = (None::<String>, false, false);
++    let close = |words: &mut Vec<Word>, input: &mut Option<String>, calls: &mut Vec<Call>| {
++        let input = input.take();
++        if words.is_empty() && input.is_some() {
++            return Err("an input stands beside no call".to_owned());
++        }
+         if let Some(first) = words.first() {
+             // `time` is a word of the shell as well: `shell.seen` reads it as a program
+             // that runs a command, which it also is.
+@@ -1227,7 +1285,7 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
+                     first.text
+                 ));
+             }
+-            calls.push(Call::of(source, words));
++            calls.push(Call::of(source, words, input.map(Text::new)));
+             words.clear();
+         }
+         Ok(())
+@@ -1240,6 +1298,10 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
+                     in_short(&source[word.from..word.to])
+                 ));
+             }
++            Piece::Word(word) if is_input => {
++                input = Some(word.text + "\n");
++                is_input = false;
++            }
+             Piece::Word(word) if words.is_empty() && assigns(source, &word) => {
+                 return Err(format!(
+                     "`{}` sets a variable for the call",
+@@ -1256,13 +1318,15 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
+                     word.text
+                 ));
+             }
+-            Piece::Join(Join::Line) if words.is_empty() => {}
++            Piece::Join(_) if is_input => return Err(NO_WORD.to_owned()),
++            Piece::Join(Join::Line) if words.is_empty() && input.is_none() => {}
+             Piece::Join(join) => {
+-                if words.is_empty() && (join == Join::Both || needs_call) {
++                let both = matches!(join, Join::Both | Join::Pipe);
++                if words.is_empty() && (both || needs_call) {
+                     return Err("a call is missing beside `&&`, `||` or `|`".to_owned());
+                 }
+-                close(&mut words, &mut calls)?;
+-                needs_call = join == Join::Both;
++                close(&mut words, &mut input, &mut calls)?;
++                (needs_call, piped) = (both, join == Join::Pipe);
+             }
+             Piece::Break => {
+                 return Err(
+@@ -1270,16 +1334,34 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
+                         .to_owned(),
+                 );
+             }
+-            Piece::Redirect | Piece::Input | Piece::Here | Piece::Lines(..) => {
+-                return Err("it leads a stream to or from a file".to_owned());
++            Piece::Redirect => return Err("it leads a stream to or from a file".to_owned()),
++            Piece::Input(stream) | Piece::Here(_, stream) if stream != Stream::Input => {
++                return Err("a number stands before `<<`".to_owned());
+             }
++            // Of several inputs bash takes the last, and zsh gives the call each of them.
++            Piece::Input(_) | Piece::Here(..) if input.is_some() || is_input => {
++                return Err("a call has several inputs".to_owned());
++            }
++            Piece::Input(_) | Piece::Here(..) if piped => {
++                return Err("a call behind `|` has an input of its own".to_owned());
++            }
++            Piece::Input(_) => is_input = true,
++            Piece::Here(number, _) => {
++                let text = lines.get_mut(number).and_then(Option::take);
++                let missing = Err("the line that ends a here-document is missing");
++                input = Some(text.unwrap_or(missing)?);
++            }
++            Piece::Lines(..) => {}
+             Piece::Comment => return Err("it holds a comment".to_owned()),
+         }
+     }
+-    if needs_call {
++    if is_input {
++        return Err(NO_WORD.to_owned());
++    }
++    if needs_call && words.is_empty() {
+         return Err("a call is missing after `&&`, `||` or `|`".to_owned());
+     }
+-    close(&mut words, &mut calls)?;
++    close(&mut words, &mut input, &mut calls)?;
+     if calls.is_empty() {
+         return Err("it holds no call".to_owned());
+     }
+@@ -1496,7 +1578,7 @@ struct Seen<'w> {
+ /// What a call may get as its input.
+ enum Input {
+     /// The lines of a here-document, or the word behind `<<<`.
+-    Text(String),
++    Text(Text),
+     /// What `echo` writes, with the words behind its name.
+     Echo(Vec<Word>),
+     /// What `printf` writes.
+@@ -1505,7 +1587,7 @@ enum Input {
+ 
+ impl Default for Input {
+     fn default() -> Self {
+-        Self::Text(String::new())
++        Self::Text(Text::default())
+     }
+ }
+ 
+@@ -1513,7 +1595,7 @@ impl Input {
+     /// The texts of which one is the input.
+     fn texts(self, work: &mut Work) -> Fallible<Vec<String>> {
+         match self {
+-            Self::Text(text) => Ok(vec![text]),
++            Self::Text(text) => Ok(vec![text.as_str().to_owned()]),
+             Self::Echo(words) => Ok(said::echo(&words)),
+             Self::Printf(words) => said::printf(&words, work),
+         }
+@@ -1535,18 +1617,28 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) ->
+     seen.work.through_text(source.len())?;
+     looked_into(depth)?;
+     let (pieces, _) = pieces(source, brackets, &mut seen.reading);
++    let lines = heres(&pieces, |here, from, to| {
++        Text::new(here.lines(&source[from..to]))
++    });
+     let mut words: Vec<Word> = Vec::new();
+-    // Whether the next word is where a stream leads, and whether it is an input itself.
+-    let mut target = None;
++    // What is written for the input of the call.
++    let mut input: Option<String> = None;
++    // Whether the next word is where a stream leads, and of which stream it is the text.
++    let mut target: Option<Option<Stream>> = None;
+     for piece in pieces {
+         match piece {
+             Piece::Word(word) => {
+                 if let Some(is_input) = target.take() {
+                     // Where a stream leads is no argument, and may still run a text.
+                     seen_inside(source, &word, depth, seen)?;
+-                    if is_input {
++                    if let Some(stream) = is_input {
+                         seen.work.through_text(word.text.len())?;
+-                        seen.inputs.push((Input::Text(word.text), depth));
++                        if stream != Stream::Other {
++                            let input = input.get_or_insert_default();
++                            input.push_str(&word.text);
++                            input.push('\n');
++                        }
++                        seen.inputs.push((Input::Text(Text::new(word.text)), depth));
+                     }
+                 } else {
+                     words.push(word);
+@@ -1554,24 +1646,35 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) ->
+             }
+             Piece::Join(_) | Piece::Break | Piece::Own(_) => {
+                 target = None;
+-                seen_call(source, &std::mem::take(&mut words), depth, seen)?;
++                let (words, input) = (std::mem::take(&mut words), input.take());
++                seen_call(source, &words, input.map(Text::new), depth, seen)?;
+             }
+-            Piece::Redirect => target = Some(false),
+-            Piece::Input => target = Some(true),
+-            Piece::Here | Piece::Comment => {}
+-            Piece::Lines(here, from, to) => {
+-                let lines = here.lines(&source[from..to]);
+-                seen.work.through_text(lines.len())?;
++            Piece::Redirect => target = Some(None),
++            Piece::Input(stream) => target = Some(Some(stream)),
++            Piece::Comment => {}
++            Piece::Here(number, stream) => {
++                // One whose end is missing may have no lines.
++                if stream != Stream::Other
++                    && let Some(Some(lines)) = lines.get(number)
++                {
++                    input.get_or_insert_default().push_str(lines.as_str());
++                }
++            }
++            Piece::Lines(here, ..) => {
++                let Some(Some(lines)) = lines.get(here.number) else {
++                    continue;
++                };
++                seen.work.through_text(lines.as_str().len())?;
+                 if !here.quoted {
+-                    for run in here::run_among(&lines, &mut seen.reading) {
+-                        seen_run(&lines, run, depth, seen)?;
++                    for run in here::run_among(lines.as_str(), &mut seen.reading) {
++                        seen_run(lines.as_str(), run, depth, seen)?;
+                     }
+                 }
+-                seen.inputs.push((Input::Text(lines), depth));
++                seen.inputs.push((Input::Text(lines.clone()), depth));
+             }
+         }
+     }
+-    seen_call(source, &words, depth, seen)
++    seen_call(source, &words, input.map(Text::new), depth, seen)
+ }
+ 
+ /// The calls of a text inside another that the shell would run.
+@@ -1589,18 +1692,26 @@ fn seen_inside(source: &str, word: &Word, depth: u32, seen: &mut Seen<'_>) -> Fa
+ }
+ 
+ /// One call of a text, and the calls that it holds.
+-fn seen_call(source: &str, words: &[Word], depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
++fn seen_call(
++    source: &str,
++    words: &[Word],
++    input: Option<Text>,
++    depth: u32,
++    seen: &mut Seen<'_>,
++) -> Fallible<()> {
+     for word in words {
+         seen_inside(source, word, depth, seen)?;
+     }
+-    seen_program(source, words, depth, 0, seen)
++    seen_program(source, words, input.as_ref(), depth, 0, seen)
+ }
+ 
+ /// The call of a program, and what the program runs. What its words hold was looked into.
+-/// `before` is how many programs of the same command stand before it.
++/// `before` is how many programs of the same command stand before it. Each of them has the
++/// input that is written for the first.
+ fn seen_program(
+     source: &str,
+     words: &[Word],
++    input: Option<&Text>,
+     depth: u32,
+     before: u32,
+     seen: &mut Seen<'_>,
+@@ -1624,7 +1735,7 @@ fn seen_program(
+     seen.words += words.len();
+     seen.work.list_fits(seen.words)?;
+     seen.work.count(1)?;
+-    let call = Call::of(source, words);
++    let call = Call::of(source, words, input.cloned());
+     let is_new = match &mut seen.found {
+         Some(found) => found.insert(call.clone()),
+         None => true,
+@@ -1685,14 +1796,14 @@ fn seen_program(
+                         .iter()
+                         .position(|word| matches!(word.text.as_str(), ";" | "+"))
+                         .unwrap_or(command.len());
+-                    seen_program(source, &command[..length], depth, before + 1, seen)?;
++                    seen_program(source, &command[..length], input, depth, before + 1, seen)?;
+                     at += length;
+                 }
+             }
+         }
+         _ => {
+             if let Some(runner) = RUNNERS.iter().find(|runner| runner.name == program) {
+-                seen_command(source, runner, rest, depth, before + 1, seen)?;
++                seen_command(source, runner, rest, input, depth, before + 1, seen)?;
+             }
+         }
+     }
+@@ -1705,6 +1816,7 @@ fn seen_command(
+     source: &str,
+     runner: &Runner,
+     words: &[Word],
++    input: Option<&Text>,
+     depth: u32,
+     before: u32,
+     seen: &mut Seen<'_>,
+@@ -1732,7 +1844,7 @@ fn seen_command(
+             for word in &words {
+                 seen_inside(&text, word, depth + 1, seen)?;
+             }
+-            return seen_command(&text, runner, &words, depth + 1, before, seen);
++            return seen_command(&text, runner, &words, input, depth + 1, before, seen);
+         }
+         // A dash alone, which is `-i`, and variables that are set for the command stand
+         // before it.
+@@ -1747,7 +1859,7 @@ fn seen_command(
+         // Without `-x`, `watch` hands its words to a shell as one text.
+         return seen_calls(&said::joined(command), false, depth + 1, seen);
+     }
+-    seen_program(source, command, depth, before, seen)
++    seen_program(source, command, input, depth, before, seen)
+ }
+ 
+ /// `shell.words`: one call as its words, with the quotes and the backslashes read.
+@@ -1808,7 +1920,7 @@ pub(super) fn words(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
+     Ok(Value::list(words))
+ }
+ 
+-/// `shell.calls`: a command line as a list of `{program, words, text}`, where it is
++/// `shell.calls`: a command line as a list of `{program, words, text, input}`, where it is
+ /// plain calls joined by `&&`, `||`, `;` and `|`.
+ pub(super) fn calls(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+     let text = given.text(0)?;
+@@ -1819,9 +1931,9 @@ pub(super) fn calls(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
+             &format!("the text is more than plain calls: {why}"),
+         )
+     })?;
+-    let mut list = Vec::new();
++    let (names, mut list) = (Call::names(), Vec::with_capacity(calls.len()));
+     for call in calls {
+-        let call = call.value(work)?;
++        let call = call.value(&names, work)?;
+         push(&mut list, call, work)?;
+     }
+     Ok(Value::list(list))
+@@ -1833,13 +1945,17 @@ pub(super) fn seen(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible
+     let text = given.text(0)?;
+     let (mut calls, reading) = seen_as(text.as_str(), false, work)?;
+     if reading.met {
++        #[expect(
++            clippy::mutable_key_type,
++            reason = "what changes in a `Text` is its hash, once it is worked out"
++        )]
+         let found: HashSet<Call> = calls.iter().cloned().collect();
+         let (more, _) = seen_as(text.as_str(), true, work)?;
+         calls.extend(more.into_iter().filter(|call| !found.contains(call)));
+     }
+-    let mut list = Vec::with_capacity(calls.len());
++    let (names, mut list) = (Call::names(), Vec::with_capacity(calls.len()));
+     for call in calls {
+-        list.push(call.value(work)?);
++        list.push(call.value(&names, work)?);
+     }
+     Ok(Value::list(list))
+ }
+diff --git c/core/src/functions/shell/here.rs w/core/src/functions/shell/here.rs
+index a9b9685..83e939e 100644
+--- c/core/src/functions/shell/here.rs
++++ w/core/src/functions/shell/here.rs
+@@ -20,6 +20,15 @@ pub(super) struct Here {
+     pub(super) quoted: bool,
+     /// Whether it is `<<-`: the tabs at the head of its lines are no part of them.
+     tabs: bool,
++    /// Whether WORD holds a `$` or a backtick. The shells do not agree on such a word.
++    unsure: bool,
++    /// Which one of its text it is, by which its lines are known.
++    pub(super) number: usize,
++    /// Whether the line that ends it is there.
++    ended: bool,
++    /// Whether a backslash joins that line from two. Not every shell takes such a line for
++    /// the end.
++    joined: bool,
+ }
+ 
+ impl Here {
+@@ -95,10 +104,57 @@ impl Here {
+                 }
+             }
+         }
+-        let here = Self { word, quoted, tabs };
++        let here = Self {
++            word,
++            quoted,
++            tabs,
++            unsure: source[begins..at].contains(['$', '`']),
++            number: 0,
++            ended: true,
++            joined: false,
++        };
+         (at > begins).then_some((here, at))
+     }
+ 
++    /// Its lines as the program gets them, or why the text does not say that.
++    pub(super) fn plain(&self, written: &str) -> Result<String, &'static str> {
++        if !self.ended {
++            return Err("the line that ends a here-document is missing");
++        }
++        if self.unsure {
++            return Err("the word behind `<<` holds a `$` or a backtick");
++        }
++        let lines = self.lines(written);
++        if self.quoted {
++            return Ok(lines);
++        }
++        if self.joined {
++            return Err("a backslash joins the line that ends a here-document from two");
++        }
++        let mut read = String::with_capacity(lines.len());
++        let mut rest = lines.chars().peekable();
++        while let Some(next) = rest.next() {
++            match next {
++                '\\' => match rest.peek() {
++                    // The shells do not agree on the tabs beside such a place.
++                    Some('\n') if self.tabs => {
++                        return Err("a backslash joins two lines of a here-document with `<<-`");
++                    }
++                    Some('\n') => {
++                        rest.next();
++                    }
++                    Some('\\' | '$' | '`') => read.extend(rest.next()),
++                    _ => read.push('\\'),
++                },
++                '$' | '`' => {
++                    return Err("the shell computes a part of the lines of a here-document");
++                }
++                next => read.push(next),
++            }
++        }
++        Ok(read)
++    }
++
+     /// Its lines as the call gets them.
+     pub(super) fn lines(&self, written: &str) -> String {
+         if !self.tabs {
+@@ -295,14 +351,16 @@ impl<'a> Lines<'a> {
+         mut each: impl FnMut(Here, usize, usize),
+     ) -> usize {
+         let mut at = from;
+-        while let Some(here) = begun.pop_front() {
++        while let Some(mut here) = begun.pop_front() {
+             if let Some((begins, goes_on)) = self.end(&here, at, inside) {
++                here.joined = self.source[begins..goes_on].contains("\\\n");
+                 each(here, at, begins);
+                 at = goes_on;
+                 if goes_on == begins || self.source.as_bytes()[goes_on - 1] != b'\n' {
+                     break;
+                 }
+             } else if !std::mem::replace(&mut self.endless, true) {
++                here.ended = false;
+                 each(here, at, self.source.len());
+             }
+         }
+diff --git c/core/src/functions/tests.rs w/core/src/functions/tests.rs
+index 45eb240..e754755 100644
+--- c/core/src/functions/tests.rs
++++ w/core/src/functions/tests.rs
+@@ -1177,7 +1177,7 @@ fn the_plain_calls_of_a_command_line() {
+         "echo 'a",
+         "echo \"a",
+         "ls\\",
+-        "cat <<EOF\nx\nEOF",
++        "cat <<EOF\n$x\nEOF",
+         "diff <(ls a) <(ls b)",
+         "tee >(wc -l)",
+         "cat a<(ls)",
+@@ -1197,7 +1197,7 @@ fn the_plain_calls_of_a_command_line() {
+     };
+     assert_eq!(
+         written(&list.as_slice()[0]),
+-        r#"{"program": "cd", "words": ["cd", "my web"], "text": "cd  'my web'"}"#
++        r#"{"program": "cd", "words": ["cd", "my web"], "text": "cd  'my web'", "input": null}"#
+     );
+ }
+ 
+@@ -2099,6 +2099,7 @@ fn what_is_done_with_a_pattern() {
+             &Value::text("a  b \n c"),
+             &spaces,
+             &Value::text("$1"),
++            &Value::None,
+             &mut free()
+         )),
+         r#""a$1b$1c""#
+@@ -2108,6 +2109,7 @@ fn what_is_done_with_a_pattern() {
+             &Value::text("abc"),
+             &spaces,
+             &Value::text("-"),
++            &Value::None,
+             &mut free()
+         )),
+         r#""abc""#
+@@ -2117,6 +2119,7 @@ fn what_is_done_with_a_pattern() {
+             &Value::text("ab"),
+             &pattern(""),
+             &Value::text("-"),
++            &Value::None,
+             &mut free()
+         )),
+         r#""-a-b-""#
+@@ -2126,6 +2129,7 @@ fn what_is_done_with_a_pattern() {
+             &Value::text("abc"),
+             &spaces,
+             &Value::Int(1),
++            &Value::None,
+             &mut free()
+         )),
+         "wrong_kind"
+@@ -2158,7 +2162,8 @@ fn what_is_done_with_a_pattern() {
+         run(&mut work).unwrap();
+         work.units()
+     };
+-    let with_text = units(&|work| patterns::replace(&long, &digits, &Value::text("2"), work));
++    let with_text =
++        units(&|work| patterns::replace(&long, &digits, &Value::text("2"), &Value::None, work));
+     let found = units(&|work| patterns::all(&long, &digits, work));
+     let Value::List(twos) = Value::list(vec![Value::Int(2); 640]) else {
+         panic!()
+@@ -2184,6 +2189,7 @@ fn what_is_done_with_a_pattern() {
+             &Value::text("a b c"),
+             &spaces,
+             &Value::text("----"),
++            &Value::None,
+             &mut small
+         )),
+         "limit"
+@@ -2831,8 +2837,178 @@ fn the_lines_of_a_here_document_are_no_calls() {
+     ] {
+         assert_eq!(seen_but(text), wanted, "{text}");
+     }
+-    assert_eq!(calls("shell.calls", "cat <<EOF\na\nEOF"), "bad_input");
+-    assert_eq!(calls("shell.calls", "cat <<<a"), "bad_input");
++}
++
++/// The inputs of the calls that a function finds, each as a file writes it, or its code.
++fn inputs(name: &str, text: &str) -> String {
++    match call(name, &[Value::text(text)]) {
++        Ok(Value::List(calls)) => {
++            let input = |call: &Value| match call {
++                Value::Record(call) => match call.get_str("input") {
++                    Some(Value::Text(input)) => format!("{:?}", input.as_str()),
++                    Some(Value::None) => "none".to_owned(),
++                    other => panic!("{other:?}"),
++                },
++                other => panic!("{other:?}"),
++            };
++            calls.iter().map(input).collect::<Vec<_>>().join(" | ")
++        }
++        Ok(other) => panic!("{other:?}"),
++        Err(failure) => failure.code.as_str().to_owned(),
++    }
++}
++
++/// `shell.calls` gives what the program reads, and fails where the text does not say it.
++#[test]
++fn a_plain_call_has_the_input_that_is_written_for_it() {
++    for (text, wanted) in [
++        ("ls", "none"),
++        ("sh <<'E'\nls\nE", r#""ls\n""#),
++        ("sh <<'E'\nls\nE\n", r#""ls\n""#),
++        ("cat <<E\nE", r#""""#),
++        ("cat <<< x", r#""x\n""#),
++        ("cat <<< 'a  $b' -n", r#""a  $b\n""#),
++        ("cat <<< ''", r#""\n""#),
++        ("cat <<<a=1", r#""a=1\n""#),
++        // It may stand before the words, and what follows it on its line goes on.
++        ("<<E cat -n\nx\nE", r#""x\n""#),
++        ("cat <<E && ls\nx\nE\npwd", r#""x\n" | none | none"#),
++        ("cat <<E | sh\nx\nE", r#""x\n" | none"#),
++        ("cat <<E &&\nx\nE\nls", r#""x\n" | none"#),
++        (
++            "cat <<A; cat <<B\na\nA\nb\nB\nls",
++            r#""a\n" | "b\n" | none"#,
++        ),
++        ("ls | cat; cat <<< x", r#"none | none | "x\n""#),
++        ("cat <<\\\nE\nx\nE", r#""x\n""#),
++        // A quote in the lines opens nothing, and a call in them is none.
++        ("cat <<E\nit's && rm x\nE\nls", r#""it's && rm x\n" | none"#),
++        // Where the word is quoted, the lines are as they are written.
++        (
++            "cat <<'E'\n$X `y` \\$ \\\\ \\\nz\nE",
++            r#""$X `y` \\$ \\\\ \\\nz\n""#,
++        ),
++        ("cat <<\\E\n$X\nE", r#""$X\n""#),
++        ("cat <<E''\n$X\nE", r#""$X\n""#),
++        // Where it is not, the shell reads a backslash before three characters.
++        ("cat <<E\n\\$X \\\\ \\n\nE", r#""$X \\ \\n\n""#),
++        ("cat <<E\n\\`a\\` \\\" \\'\nE", r#""`a` \\\" \\'\n""#),
++        ("cat <<E\na \\\nb\nE", r#""a b\n""#),
++        ("cat <<E\na\\\nE\nE", r#""aE\n""#),
++        ("cat <<E\na\\\\\nE", r#""a\\\n""#),
++        // The tabs that `<<-` takes away, at the head of a line alone.
++        ("cat <<-E\n\t\ta\tb\n\tE", r#""a\tb\n""#),
++        ("cat <<-'E'\n\ta\\\n\tb\n\tE", r#""a\\\nb\n""#),
++        ("cat <<E\n\ta\\\n\tb\nE", r#""\ta\tb\n""#),
++    ] {
++        assert_eq!(inputs("shell.calls", text), wanted, "{text}");
++    }
++    for more in [
++        // The shell computes a part.
++        "cat <<E\n$X\nE",
++        "cat <<E\n$(ls)\nE",
++        "cat <<E\n`ls`\nE",
++        "cat <<E\n5$\nE",
++        "cat <<E\n\\\\$X\nE",
++        "cat <<< $X",
++        "cat <<< \"$X\"",
++        "cat <<< ~",
++        "cat <<< *",
++        "cat <<< $'a'",
++        // The end is missing, or the word.
++        "cat <<E\nx",
++        "cat <<'E'\nx",
++        "cat <<E",
++        "cat <<E\nx\nE ",
++        "cat <<E\nx\n E",
++        "cat <<E\nx\\\nE",
++        "cat <<A <<B\nx\nA",
++        "cat <<",
++        "cat <<<",
++        "cat <<<\nls",
++        "cat <<<; ls",
++        "cat <<< && ls",
++        // The shells do not agree on what the word is, or on what the call reads.
++        "cat <<$'E'\nx\nE",
++        "cat <<$E\nx\n$E",
++        "cat <<`E`\nx\n`E`",
++        "cat <<A <<B\na\nA\nb\nB",
++        "cat <<A <<< b\na\nA",
++        "cat <<< a <<A\na\nA",
++        "cat <<< a <<< b",
++        "cat 3<<E\nx\nE",
++        "cat 0<<E\nx\nE",
++        "cat 1\\\n2<<E\nx\nE",
++        "cat 3<<< x",
++        "cat {fd}<<E\nx\nE",
++        "ls | sh <<E\nx\nE",
++        "ls | <<E sh\nx\nE",
++        "ls |\nsh <<< x",
++        "ls || a | sh <<< x",
++        "cat <<-E\na\\\n\tb\nE",
++        "cat <<-E\n\\\n\tb\nE",
++        "cat <<-E\n\ta\\\nb\n\tE",
++        "cat <<-E\n\t\\\nb\n\tE",
++        "cat <<-E\nx\n\t\\\n\tE\n",
++        "cat <<-EOF\nx\nEO\\\n\tF\nEOF",
++        // Not every shell takes a line that is joined from two for the end.
++        "cat <<EOF\nx\nEO\\\nF\nEOF",
++        "cat <<E\nx\nE\\\n\nE",
++        "cat <<E\n\\\nE\nls",
++        // It stands beside no call, or beside a file.
++        "<<E\nx\nE",
++        "ls; <<< x",
++        "cat <<E > f\nx\nE",
++        "cat <<< x < f",
++        "{ cat; } <<E\nx\nE",
++        "(cat) <<< x",
++        "X=1 cat <<< x",
++        "cat <<E # x\nx\nE",
++    ] {
++        assert_eq!(inputs("shell.calls", more), "bad_input", "{more}");
++    }
++}
++
++/// `shell.seen` gives the input as it is written, for a rule that refuses.
++#[test]
++fn a_call_that_is_seen_has_the_input_that_is_written_for_it() {
++    for (text, wanted) in [
++        ("ls", "none"),
++        ("cat <<E\n$X\nE", r#""$X\n""#),
++        ("cat <<E\n\\$X \\\\ a\\\nb\nE", r#""\\$X \\\\ a\\\nb\n""#),
++        ("cat <<< $X", r#""$X\n""#),
++        ("cat <<-E\n\ta\n\tE", r#""a\n""#),
++        // Several follow one another, and `0` is the input too.
++        ("cat <<A <<< b 0<<C\na\nA\nc\nC", r#""a\nb\nc\n""#),
++        ("cat 3<<A <<B 4<<< c\na\nA\nb\nB", r#""b\n""#),
++        // The command behind a program that runs one reads it too.
++        ("sudo -u a timeout 5 cat <<< x", r#""x\n" | "x\n" | "x\n""#),
++        ("find . -exec cat {} + <<< x", r#""x\n" | "x\n""#),
++        ("env -S 'cat -n' <<< x", r#""x\n" | "x\n""#),
++        ("ls | cat <<< x", r#"none | "x\n""#),
++        // What stands at a group or a loop is given to no call, nor to the next.
++        ("{ cat; } <<E\nx\nE\nls", "none | none"),
++        ("while read a; do ls; done <<< x; ls", "none | none | none"),
++        ("cat $(ls) <<< x", r#"none | "x\n""#),
++        // Where its end is missing, the lines are the rest of the text, for the first.
++        ("cat <<A; cat <<B\nx", r#""x" | none | none"#),
++    ] {
++        assert_eq!(inputs("shell.seen", text), wanted, "{text}");
++    }
++    // One call with two inputs is two, also where a shell reads the text of the first.
++    let twice = "sh <<'E'\ncat <<< a\nE\ncat <<< b; cat <<< a";
++    // The last two are `b` and `a`, which the shell might read as calls.
++    let wanted = r#""cat <<< a\n" | "b\n" | "a\n" | none | none"#;
++    assert_eq!(inputs("shell.seen", twice), wanted);
++}
++
++/// No `$` and no backtick stands in these lines, and yet the shell changes them: read as
++/// they are written, the call is inside a text.
++#[test]
++fn the_input_of_a_plain_call_is_what_the_shell_hands_over() {
++    let text = "cotl run - <<E\nlet a = \"hello\\\\\\\"\nfile.remove 'x'\n# \"\nE";
++    let wanted = r##""let a = \"hello\\\\\"\nfile.remove 'x'\n# \"\n""##;
++    assert_eq!(inputs("shell.calls", text), wanted);
+ }
+ 
+ /// A backslash before the end of a line joins two lines, wherever a shell reads it.
+diff --git c/core/src/functions/texts.rs w/core/src/functions/texts.rs
+index 2e91694..4c3d9ae 100644
+--- c/core/src/functions/texts.rs
++++ w/core/src/functions/texts.rs
+@@ -3,7 +3,7 @@
+ 
+ use super::given::Given;
+ use super::{PARTS, bytes};
+-use crate::failure::{FailureCode, Fallible, Work};
++use crate::failure::{Failure, FailureCode, Fallible, Work};
+ use crate::ops;
+ use crate::time::Zone;
+ use crate::value::{List, Part, Text, Value};
+@@ -241,6 +241,7 @@ pub(super) fn lines(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
+ 
+ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+     let (text, old, new) = (given.text(0)?, given.text(1)?, given.text(2)?);
++    let exactly = places(given.may_int(3)?, "`replace`")?;
+     if old.is_empty() {
+         return Err(given.fail(
+             FailureCode::BadInput,
+@@ -250,6 +251,7 @@ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
+     work.through_text(text.len())?;
+     // How long the text gets is known before it is made.
+     let found = text.as_str().matches(old.as_str()).count();
++    just_so_many(found, exactly, "`replace`: `old`")?;
+     if found == 0 {
+         return Ok(Value::Text(text.clone()));
+     }
+@@ -260,6 +262,36 @@ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
+     ))
+ }
+ 
++/// The `exactly` of `replace` and `re.replace`, as a count.
++pub(super) fn places(exactly: Option<i64>, of: &str) -> Fallible<Option<u64>> {
++    match exactly.map(u64::try_from) {
++        None => Ok(None),
++        Some(Ok(count)) if count > 0 => Ok(Some(count)),
++        Some(_) => Err(Failure::by_language(
++            FailureCode::OutOfRange,
++            format!("{of}: `exactly` is 1 or more"),
++        )),
++    }
++}
++
++/// Fails where a text has not as many places as `exactly` says. `what` is looked for.
++pub(super) fn just_so_many(found: usize, exactly: Option<u64>, what: &str) -> Fallible<()> {
++    match exactly {
++        Some(exactly) if found as u64 != exactly => {
++            let places = match found {
++                0 => "nowhere in".to_owned(),
++                1 => "in 1 place of".to_owned(),
++                more => format!("in {more} places of"),
++            };
++            Err(Failure::by_language(
++                FailureCode::BadInput,
++                format!("{what} is {places} the text, and `exactly` is {exactly}"),
++            ))
++        }
++        _ => Ok(()),
++    }
++}
++
+ /// A place of `slice`: from the end when negative, and an end where it is past one.
+ fn clamped(at: i64, length: usize) -> usize {
+     let length = i64::try_from(length).unwrap_or(i64::MAX);
+diff --git c/core/src/names/arguments.rs w/core/src/names/arguments.rs
+index f0dd12d..a6f26b2 100644
+--- c/core/src/names/arguments.rs
++++ w/core/src/names/arguments.rs
+@@ -547,8 +547,7 @@ impl<'a> Finder<'a> {
+                     let mut found = Found::error(Code::BadArguments, value.span, message)
+                         .hint(least.hint)
+                         .about(at.at_least(least.number));
+-                    // One less is what a count from 0, or of the cuts, comes to.
+-                    if given == least.number - 1 {
++                    if least.is_off_by_one && given == least.number - 1 {
+                         found = found.fix(least.number.to_string());
+                     }
+                     self.report(found);
+diff --git c/core/src/names/lower.rs w/core/src/names/lower.rs
+index 5ca5201..37291d7 100644
+--- c/core/src/names/lower.rs
++++ w/core/src/names/lower.rs
+@@ -1575,11 +1575,17 @@ impl<'a> Lower<'a> {
+                     _ => PatternUse::Replace,
+                 };
+                 let new = (which == PatternUse::Replace && by.is_none()).then(|| args[2]);
++                // One that is left out, or `none`, is no number to hold the matches to.
++                let exactly = args.get(3).copied().filter(|exactly| {
++                    let node = &self.form.nodes[*exactly as usize];
++                    !matches!(node, Node::Constant(Value::None))
++                });
+                 Node::Pattern {
+                     which,
+                     text: args[0],
+                     pattern,
+                     new,
++                    exactly,
+                     each: by,
+                 }
+             }
+diff --git c/core/src/reference.rs w/core/src/reference.rs
+index 65be9d1..9cbf3fa 100644
+--- c/core/src/reference.rs
++++ w/core/src/reference.rs
+@@ -206,6 +206,11 @@ impl Reference<'_> {
+         given
+     }
+ 
++    /// An argument that may be left out, which is `none` then.
++    fn given_or_none(&mut self, at: Option<At>, slots: &mut [Value]) -> Fallible<Value> {
++        at.map_or(Ok(Value::None), |at| self.value(at, slots))
++    }
++
+     /// The value of a node among the names of what is under way. Where a run is done
+     /// with the rows of the engine, the row of the value computes it.
+     fn value(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
+@@ -808,6 +813,7 @@ impl Reference<'_> {
+                 text,
+                 pattern,
+                 new,
++                exactly,
+                 each,
+             } => {
+                 let text = self.value(*text, slots)?;
+@@ -817,12 +823,15 @@ impl Reference<'_> {
+                     (PatternUse::All, ..) => patterns::all(&text, pattern, self.work),
+                     (PatternUse::Replace, Some(new), _) => {
+                         let new = self.value(*new, slots)?;
+-                        patterns::replace(&text, pattern, &new, self.work)
++                        let exactly = self.given_or_none(*exactly, slots)?;
++                        patterns::replace(&text, pattern, &new, &exactly, self.work)
+                     }
+                     (PatternUse::Replace, None, Some(each)) => {
+                         // The function is given each match, and what it gives replaces
+                         // it: the text is gone through once for both.
+-                        let matches = patterns::Matches::of(&text, pattern, self.work)?;
++                        let exactly = self.given_or_none(*exactly, slots)?;
++                        let matches =
++                            patterns::Matches::to_replace(&text, pattern, &exactly, self.work)?;
+                         let found = matches.values(&text, pattern, self.work)?;
+                         let mut new = Vec::new();
+                         for found in ops::elements(&found, "`re.replace`")? {
+diff --git c/core/src/sources/walk.rs w/core/src/sources/walk.rs
+index 92acc5e..3e1eeae 100644
+--- c/core/src/sources/walk.rs
++++ w/core/src/sources/walk.rs
+@@ -931,12 +931,16 @@ impl<'t, 'a> Walk<'t, 'a> {
+                 args,
+             } => self.unit(Unit::Function(*form, *function), args, by, now),
+             Node::Pattern {
+-                text, new, each, ..
++                text,
++                new,
++                exactly,
++                each,
++                ..
+             } => {
+                 let mut whole = self.all_of(&[*text], by, now);
+-                if let Some(new) = new {
+-                    let new = self.value(*new, by, now);
+-                    whole.take_in(&new);
++                for given in [new, exactly].into_iter().flatten() {
++                    let given = self.value(*given, by, now);
++                    whole.take_in(&given);
+                 }
+                 if let Some(each) = each {
+                     now.name(each.slot, whole.clone(), 0);
+diff --git c/core/tests/effects.rs w/core/tests/effects.rs
+index 3c062c7..14384dc 100644
+--- c/core/tests/effects.rs
++++ w/core/tests/effects.rs
+@@ -114,6 +114,9 @@ const VALUES: &[&str] = &[
+     "re.replace(@, re\"x\", \"y\")",
+     "re.replace(s, re\"x\", @)",
+     "re.replace(s, re\"x\", m => @)",
++    "re.replace(s, re\"x\", \"y\", exactly=@)",
++    "re.replace(s, re\"x\", m => \"y\", exactly=@)",
++    "replace(s, \"x\", \"y\", exactly=@)",
+     "one(@)",
+     "one(1, y=@)",
+ ];
+diff --git c/core/tests/rfcs.rs w/core/tests/rfcs.rs
+index b95e04f..ca0c569 100644
+--- c/core/tests/rfcs.rs
++++ w/core/tests/rfcs.rs
+@@ -77,7 +77,7 @@ fn read_blocks(name: &str, page: &str) -> usize {
+ #[test]
+ fn every_block_of_cotl_in_rfc_0017_is_read() {
+     // The number is written down, so that a block that is passed over is seen.
+-    assert_eq!(read_blocks("RFC 0017", RFC_0017), 14);
++    assert_eq!(read_blocks("RFC 0017", RFC_0017), 15);
+ }
+ 
+ #[test]
+@@ -108,7 +108,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
+             held += 1;
+         }
+     }
+-    assert_eq!(held, 14 + 12 + 4);
++    assert_eq!(held, 15 + 12 + 4);
+ }
+ 
+ /// The vectors of RFC 0021: each row of its table is a text of one line with its
+@@ -188,7 +188,7 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
+             counts[usize::from(script)] += 1;
+         }
+     }
+-    assert_eq!(counts, [12, 14]);
++    assert_eq!(counts, [13, 14]);
+ }
+ 
+ /// A script of the RFCs is refused where a place of cotty would read it: the loops and
+@@ -250,11 +250,12 @@ fn no_text_that_is_made_of_the_blocks_makes_the_reader_fail() {
+             }
+         }
+     }
+-    assert_eq!(read, 26 * 200 * 3);
++    assert_eq!(read, 27 * 200 * 3);
+ }
+ 
+ /// The values of the table of test vectors of RFC 0017: the first cell of each row.
+-fn vectors() -> Vec<&'static str> {
++/// A `|` in a cell stands behind a backslash there, which is no part of the value.
++fn vectors() -> Vec<String> {
+     let start = RFC_0017
+         .find("### Examples and test vectors")
+         .expect("the section of the test vectors");
+@@ -266,7 +267,7 @@ fn vectors() -> Vec<&'static str> {
+         .take_while(|line| line.starts_with('|'))
+         .map(|line| {
+             let cell = line.strip_prefix("| `").expect("a value in code ticks");
+-            &cell[..cell.find("` | ").expect("the end of the first cell")]
++            cell[..cell.find("` | ").expect("the end of the first cell")].replace("\\|", "|")
+         })
+         .collect()
+ }
+@@ -274,13 +275,13 @@ fn vectors() -> Vec<&'static str> {
+ #[test]
+ fn every_value_of_the_test_vectors_is_read() {
+     let vectors = vectors();
+-    assert_eq!(vectors.len(), 130);
+-    for value in vectors {
++    assert_eq!(vectors.len(), 141);
++    for value in &vectors {
+         let source = format!("let it = {value}\n");
+         let errors = errors(&source);
+         // The rows that are an error of the grammar, each with the text that its fix
+         // gives, or with none.
+-        let fixed = match value {
++        let fixed = match value.as_str() {
+             "program == \"nvim\" && zoomed" => Some("let it = program == \"nvim\" and zoomed\n"),
+             "cwd starts\"/srv/\"" => Some("let it = cwd starts \"/srv/\"\n"),
+             "cwd matches r\"^/srv/\"" => None,
+@@ -467,6 +468,7 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
+     for row in rows.take_while(|line| line.starts_with('|')) {
+         let row = row.strip_prefix("| `").expect("a value in code ticks");
+         let (value, gives) = row.split_once("` | ").expect("the two cells of a row");
++        let value = &*value.replace("\\|", "|");
+         let gives = gives.trim_end_matches(" |");
+         let found = given(value);
+         if gives.starts_with("an error") {
+@@ -496,7 +498,7 @@ fn every_value_of_the_test_vectors_gives_what_the_table_says() {
+         }
+     }
+     // The other rows fail or are errors of their file.
+-    assert_eq!(computed, 101);
++    assert_eq!(computed, 108);
+ }
+ 
+ #[test]
+diff --git c/core/tests/sources.rs w/core/tests/sources.rs
+index b796a64..2aebd4d 100644
+--- c/core/tests/sources.rs
++++ w/core/tests/sources.rs
+@@ -550,6 +550,19 @@ fn elements_are_compared_by_the_field_of_a_field() {
+     }
+ }
+ 
++/// How many places there must be is asked of `replace` and of `re.replace` in the same way.
++#[test]
++fn a_changed_text_comes_from_how_many_places_there_must_be_as_well() {
++    for value in [
++        r#"replace("a", "a", "b", exactly=len(p))"#,
++        r#"re.replace("a", re"a", "b", exactly=len(p))"#,
++        r#"re.replace("a", re"a", m => "b", exactly=len(p))"#,
++    ] {
++        let said = said_last(&format!("act {value} id=1"));
++        assert_eq!(said, "act: value from the argument p", "{value}");
++    }
++}
++
+ /// A seed decides which element stands where, and is no part of any of them.
+ #[test]
+ fn a_seed_decides_about_the_order() {
+diff --git c/core/tests/steps.rs w/core/tests/steps.rs
+index e4c304a..fa1f63d 100644
+--- c/core/tests/steps.rs
++++ w/core/tests/steps.rs
+@@ -1342,6 +1342,21 @@ action main(list: list, n: int) {
+     assert_eq!(more(3), more(2));
+ }
+ 
++/// The engine holds itself to it, after each step, that no place has a value that was read.
++#[test]
++fn what_a_replacement_of_so_many_is_given_is_let_go() {
++    let source = r#"
++action main(t: text) {
++  let one = re.replace(t + "-b", re"-", pad("", len(t)) + ".", exactly=len(t))
++  let two = re.replace(t + "-c", re"-", m => m.text + ">", exactly=len(t))
++  let three = re.replace(t + "-b", re"-", ".", exactly=len(t) + 1) ?? "none"
++  return join([one, two, three, replace(t + "-d", "-", "+", exactly=1)], " ")
++}
++"#;
++    let ran = ran(source, "main", &[("t", Value::text("a"))]);
++    assert_ran(&ran, &[], "done \"a .b a->c none a+d\"");
++}
++
+ #[test]
+ fn a_run_at_the_limit_of_its_units() {
+     let source = r#"
+diff --git c/core/tests/values.rs w/core/tests/values.rs
+index a8ffddc..88bb6e1 100644
+--- c/core/tests/values.rs
++++ w/core/tests/values.rs
+@@ -238,6 +238,35 @@ fn a_value_gives_what_it_says() {
+             r#"re.replace("a1b22", re"(\d)\d?", m => m.groups[0])"#,
+             r#""a1b2""#,
+         ),
++        // As many places as there must be.
++        (r#"replace("a-b", "-", "+", exactly=1)"#, r#""a+b""#),
++        (r#"replace("a-b-c", "-", "+", exactly=2)"#, r#""a+b+c""#),
++        (r#"replace("abc", "-", "+", exactly=none)"#, r#""abc""#),
++        (r#"replace("aaaa", "aa", "b", exactly=2)"#, r#""bb""#),
++        (
++            r##"re.replace("a1b22", re"\d+", "#", exactly=len([n * 2 for n in [1, 2]]))"##,
++            r##""a#b#""##,
++        ),
++        (
++            r##"re.replace("a1b22", re"\d+", "#", exactly=2)"##,
++            r##""a#b#""##,
++        ),
++        (
++            r#"re.replace("a1b22", re"\d+", m => f"<{m.text}>", exactly=len("ab"))"#,
++            r#""a<1>b<22>""#,
++        ),
++        (
++            r#"re.replace("a1", exactly=1, new=m => m.text + "!", pattern=re"\d")"#,
++            r#""a1!""#,
++        ),
++        (
++            r#"re.replace("a1b22", re"\d+", m => m.text, exactly=none)"#,
++            r#""a1b22""#,
++        ),
++        (
++            r#"[re.replace(t, re"x", m => "y", exactly=1) ?? t for t in ["x", "", "xx", "ax"]]"#,
++            r#"["y", "", "xx", "ay"]"#,
++        ),
+         (
+             r#"re.find("v1.20", re"v(\d+)\.(\d+)").groups"#,
+             r#"["1", "20"]"#,
+@@ -440,6 +469,57 @@ fn a_value_that_fails_has_its_code() {
+         ("{(x): 1 / 0 for x in [\"a\"]}", "out_of_range"),
+         ("text(\"a\", digits=1)", "wrong_kind"),
+         ("text(1, digits=-1)", "out_of_range"),
++        (r#"replace("a-b-c", "-", "+", exactly=1)"#, "bad_input"),
++        (r#"replace("abc", "-", "+", exactly=1)"#, "bad_input"),
++        (r#"replace("a", "a", "b", exactly=len(""))"#, "out_of_range"),
++        (
++            r#"replace("a", "a", "b", exactly=len("") - 1)"#,
++            "out_of_range",
++        ),
++        (r#"replace("a", "", "b", exactly=1)"#, "bad_input"),
++        (
++            r#"re.replace("a1b22", re"\d+", "x", exactly=1)"#,
++            "bad_input",
++        ),
++        (r#"re.replace("ab", re"\d+", "x", exactly=1)"#, "bad_input"),
++        (
++            r#"re.replace("a1", re"\d+", "x", exactly=len(""))"#,
++            "out_of_range",
++        ),
++        // Where there are others than so many, no value is computed for a match.
++        (
++            r#"re.replace("a1b22", re"\d+", m => 1 / 0, exactly=1)"#,
++            "bad_input",
++        ),
++        (
++            r#"re.replace("a1b22", re"\d+", m => 1 / 0, exactly=2)"#,
++            "out_of_range",
++        ),
++        (
++            r#"re.replace("a1", re"\d+", m => "x", exactly=len(""))"#,
++            "out_of_range",
++        ),
++        // The kinds of all that is given are looked at before what it is.
++        (
++            r#"replace("a", "", "b", exactly=json.parse("\"1\""))"#,
++            "wrong_kind",
++        ),
++        (
++            r#"re.replace("a", re"b", "c", exactly=json.parse("1.0"))"#,
++            "wrong_kind",
++        ),
++        (
++            r#"re.replace("a", re"b", m => "c", exactly=json.parse("true"))"#,
++            "wrong_kind",
++        ),
++        (
++            r#"re.replace(json.parse("1"), re"b", m => "c", exactly=len(""))"#,
++            "wrong_kind",
++        ),
++        (
++            r#"re.replace(json.parse("1"), re"b", "c", exactly=len(""))"#,
++            "wrong_kind",
++        ),
+         ("text(1, whole=0)", "out_of_range"),
+         ("text(1, 16, digits=1)", "bad_arguments"),
+         ("pad(\"a\", 3, lower(\"0\"))", "wrong_kind"),
+@@ -485,6 +565,8 @@ fn a_value_that_fails_has_its_code() {
+         let told: Vec<_> = told.iter().map(|finding| finding.code.as_str()).collect();
+         let of_a_function = value.starts_with("text(") || value.starts_with("pad(");
+         let wanted: &[_] = match *code {
++            // What a value is that JSON gives is not known before.
++            "wrong_kind" if value.contains("json.parse") => &[],
+             "wrong_kind" if of_a_function => &["bad_arguments"],
+             "wrong_kind" => &["bad_kind"],
+             "bad_arguments" => &["bad_arguments"],
+@@ -494,6 +576,40 @@ fn a_value_that_fails_has_its_code() {
+     }
+ }
+ 
++#[test]
++fn a_change_of_so_many_places_says_how_many_there_are() {
++    for (value, says) in [
++        (
++            r#"replace("a-b-c", "-", "+", exactly=1)"#,
++            "`replace`: `old` is in 2 places of the text, and `exactly` is 1",
++        ),
++        (
++            r#"replace("a-b", "-", "+", exactly=2)"#,
++            "`replace`: `old` is in 1 place of the text, and `exactly` is 2",
++        ),
++        (
++            r#"replace("a-b", "-", "+", exactly=5000000000)"#,
++            "`replace`: `old` is in 1 place of the text, and `exactly` is 5000000000",
++        ),
++        (
++            r#"re.replace("ab", re"\d", m => m.text, exactly=1)"#,
++            "`re.replace`: the pattern is nowhere in the text, and `exactly` is 1",
++        ),
++        (
++            r#"re.replace("a1", re"\d", "", exactly=len(""))"#,
++            "`re.replace`: `exactly` is 1 or more",
++        ),
++        (
++            r#"re.replace("a1", re"\d", "", exactly=json.parse("true"))"#,
++            "`re.replace` takes an int as `exactly`, and this is a bool",
++        ),
++    ] {
++        let all = computed_of_any_kinds(&format!("let a = {value}\n"), None);
++        let failure = all[0].value.as_ref().expect_err(value);
++        assert_eq!(failure.message, says, "{value}");
++    }
++}
++
+ #[test]
+ fn the_units_of_a_value() {
+     // One for each operation, each use of a function and each element gone through,
+@@ -533,6 +649,14 @@ fn the_units_of_a_value() {
+         (r#"re.replace("a1b22", re"\d+", m => "x")"#, 6 + 2 + 2),
+         (r#"re.replace("abc", re"\d+", m => "x")"#, 1 + 2 + 1),
+         (r#"re.replace("abc", re"\d+", "x")"#, 1 + 2 + 1),
++        // How many there must be costs nothing more.
++        (r#"re.replace("a1b22", re"\d+", "x", exactly=2)"#, 6),
++        (r#"replace("a-b", "-", "+")"#, 1 + 1 + 1),
++        (r#"replace("a-b", "-", "+", exactly=1)"#, 3),
++        (
++            r#"re.replace("a1b22", re"\d+", m => "x", exactly=2)"#,
++            6 + 2 + 2,
++        ),
+     ];
+     let mut source = FUNCTIONS.to_owned();
+     for (at, (value, _)) in rows.iter().enumerate() {
+diff --git c/docs/en/guide/language.md w/docs/en/guide/language.md
+index 62e91e5..883c507 100644
+--- c/docs/en/guide/language.md
++++ w/docs/en/guide/language.md
+@@ -106,7 +106,7 @@ len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
+ round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.log(x, base?)
+ bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
+ lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+-split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
++split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new, exactly?)
+ pad(t, width, left?)
+ slice(x, from, to?)
+ min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+@@ -121,7 +121,7 @@ url.encode(t)  url.decode(t)
+ json.parse(t)  json.text(x, indent?)
+ csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
+ toml.parse(t)  toml.text(record)
+-re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
++re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new, exactly?)
+ utf8.encode(t)  utf8.decode(b, invalid?)  hex.encode(b)  hex.decode(t)  base64.encode(b, url?)  base64.decode(t, url?)
+ hash.sha256(b)  hash.hmac_sha256(b, key)  hash.same(a, b)
+ bytes.list(b)  bytes.of(list)  bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
+diff --git c/docs/en/reference/functions.md w/docs/en/reference/functions.md
+index 251b6dd..ba3f1bb 100644
+--- c/docs/en/reference/functions.md
++++ w/docs/en/reference/functions.md
+@@ -11,7 +11,7 @@ description: "Every function of the language, with what it takes, what it gives
+ | `lower(t)`, `upper(t)`, `trim(t)` | The text in lower case, in upper case, without white space at its ends. |
+ | `strip_prefix(t, prefix)`, `strip_suffix(t, suffix)` | The text without `prefix` at its start, or without `suffix` at its end, once. A text that has not got it there is given as it is. |
+ | `split(t, sep?, max?)`, `join(list, sep?)`, `lines(t)` | The parts of a text between `sep`, or between runs of white space, and its characters where `sep` is empty. With `max` there are no more than so many parts, and the last one is the rest of the text. It counts the parts and not the cuts, so it is from 2: one below that is `bad_arguments` where it is written, and else fails with `out_of_range`. `join` gives the elements of a list joined, each written as `text` writes it; the lines of a text, of which an empty text has none. For bytes see below. |
+-| `replace(t, old, new)` | The text with every `old` replaced. |
++| `replace(t, old, new, exactly?)` | The text with every `old` replaced. With `exactly` it fails with `bad_input` unless there are just so many of them. |
+ | `slice(x, from, to?)` | The part of a text, of bytes or of a list from the place `from` up to the place `to`, which is left out, or to the end without `to`. Places are counted as for `a[2]`, from the end when negative. A place past either end is taken as that end, and the part is empty where `from` is not before `to`. So `slice` does not fail with `not_there`: `slice(xs, 0, 20)` of a list of fewer than 20 is the whole list. |
+ | `pad(t, width, left?)` | The text with spaces behind it until it has `width` characters, or before it where `left` is `true`. A text of so many characters or more is given as it is. `pad(name, 20)` makes a column of names, and `pad(text(n), 6, left=true)` one of numbers. Characters are counted as `len` counts them, so one that a terminal shows in two cells counts as one. `left` takes a `bool` and nothing else: `pad(t, 3, "0")` is refused, with a `hint` that names `text(n, whole=3)`. |
+ | `text(x, base?, digits?, whole?)`, `int(x, base?)`, `num(x)`, `bool(x)` | The value as a text or as a number; whether the value holds. `int` cuts a `num` at its point. `int` and `num` fail on a text that is no number. With `base`, which is from 2 to 36, `text` writes an `int` in the digits of that base, with `a` to `z` for 10 to 35, and `int` reads a text of such digits, the letters in either case, with a sign before them or not, and white space around it all is passed over, as without a `base`: `text(255, 16)` is `"ff"`, and `int("ff", 16)` is 255. Nothing else is read: `int("0xff", 16)` fails as a text that is no number does. A base that is not from 2 to 36 fails with `out_of_range`. How `text` sets the digits of a number is said under this table. |
+@@ -32,8 +32,8 @@ description: "Every function of the language, with what it takes, what it gives
+ | `path.within(p, root)`, `path.relative(p, root)` | Whether a path lies under another, by their texts made normal; the path from there, with `..` for each part of `root` that the path does not lie under. A `root` that leads above where it begins has nothing under it, and no path from it. |
+ | `shell.words(t)` | One call of a command line as its words, with the quotes read. It fails on an open quote. |
+ | `shell.quote(t)` | A text as one word of a command line: always in single quotes, with each `'` in it written `'\''`, so that it is that text at the place of a program too, and no word of the shell and no variable that is set. `shell.words` gives the text back. It is for a line that a shell reads, as the words after the host of `ssh`: a command that is a list needs none. A text that holds the character 0 fails with `bad_input`. |
+-| `shell.calls(t)` | A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `\|\|`, `;` and `\|`, each word of which is the word that its program gets. |
+-| `shell.seen(t)` | Every call whose words are written in the text, however the text is built. It fails with `limit` alone, and it can miss a call that the text computes, or that a program runs which is not among those that it looks into. |
++| `shell.calls(t)` | A command line as a list of `{program, words, text, input}`. It fails unless the text is plain calls joined by `&&`, `\|\|`, `;` and `\|`, each word of which is the word that its program gets. |
++| `shell.seen(t)` | Every call whose words are written in the text, as a list of the same records, however the text is built. It fails with `limit` alone, and it can miss a call that the text computes, or that a program runs which is not among those that it looks into. |
+ | `shell.flag(call, long, short?)` | Whether an option of a call is given, with a value or without one: as `--force`, `--force=now` or `-f`, and where its letter stands among others, as `f` in `-rf`. The words after `--` are no options. A long name counts only whole: a shortened one that a program takes, as `--forc`, is not seen. The short name is one letter, and a name of more fails with `bad_input`: it would be found inside other names, as `name` in `-iname`. |
+ | `shell.option(call, long, short?)`, `shell.options(call, long, short?)` | The value of an option of a call, or `none`: the text after `--base=`, the word after `--base` or `-b`, whatever it begins with, or what stands behind the letter in its word, as `main` in `-bmain`. Which options take a value is known to the program alone, so the option that is asked for is read as one that takes a value, and the word after it as no option. Of an option that is given several times `shell.option` gives the last value, as most programs read it, and `shell.options` gives every value in order. |
+ | `url.encode(t)`, `url.decode(t)` | A text as one part of an address: each byte of its UTF-8 is written `%XX`, with capital digits, but for A to Z, a to z, 0 to 9, `-`, `.`, `_` and `~`. And the text back. `url.decode` leaves a `+` as it is. It fails with `bad_input` where no two hexadecimal digits follow a `%`, and where the bytes are not UTF-8. |
+@@ -48,7 +48,7 @@ description: "Every function of the language, with what it takes, what it gives
+ | `csv.parse(t, sep?)`, `csv.rows(t, sep?)` | The rows of a text of CSV: as records, with the names that the first row has, or as lists, the first row as every other. Every field is a text. |
+ | `csv.text(list, columns?, sep?)` | CSV from a list of records or from a list of lists. |
+ | `toml.parse(t)`, `toml.text(record)` | A record from a text of TOML 1.1.0, and TOML from a record. |
+-| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new)` | `{text, groups}` of the first match, failing without one, where `re.find(t, pattern) ?? none` gives `none`; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
++| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new, exactly?)` | `{text, groups}` of the first match, failing without one, where `re.find(t, pattern) ?? none` gives `none`; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them. |
+ | `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
+ 
+ - A function reaches nothing: it reads no file, no clock and nothing of the host.
+@@ -65,6 +65,7 @@ description: "Every function of the language, with what it takes, what it gives
+   - **Units.** Beside the use of the function, each element of the result counts one unit. A draw that is passed over counts none.
+   - Two uses with one seed begin with the same draws. Where they are to have nothing to do with each other, each takes a seed of its own, as `seed` and `seed + 1`.
+   - Whoever knows the seed knows the result, so neither function is for a password, a key or a token.
++- **A place that must be there.** `replace` gives a text without `old` as it is, so a change that found nothing is not seen. `replace(t, old, new, exactly=1)` changes the one place there is, and fails where there is none or more than one; the message says how many there are. It is not the `count` of other languages, which changes the first ones and passes over the rest. A number below 1 is `bad_arguments` where it is written, and else fails with `out_of_range`. `??` takes the failure for another number of places, so `replace(t, old, new, exactly=1) ?? t` gives the text as it is and says nothing.
+ - **Bytes in the functions of a text.** The function that is given bytes gives bytes, and what stands beside them is bytes too.
+   - In `split(b, sep, max?)`, `sep` is bytes and must be given: bytes have no white space, and without it the call fails with `wrong_kind`. `split(b, x"")` gives each byte as bytes of its own.
+   - With bytes as `sep` the elements of `join` are bytes too, and so is what it gives: `join(parts, x"")` puts them one after another, and `join([], x"")` is `x""`. Without `sep`, or with a text, bytes among the elements fail with `wrong_kind`, and the message names `x""`.
+@@ -79,7 +80,7 @@ description: "Every function of the language, with what it takes, what it gives
+ - **TOML as it is read.** A table is a record with its fields in the order in which they first stand, an array is a list, an integer an `int` and a float a `num`. A date and time with its distance from UTC is a time. A date, a time, or both without that distance is no moment, so it is a text, with `T` between the two and with the seconds: `time.parse(t + "Z")` reads a date and time as one in UTC. The end of a line inside a text is `\n`, whatever the file has, and a byte order mark at the head is passed over. Tables and arrays may stand 64 deep. What is no TOML fails with `bad_input`, and the message names the line and the column. So do `inf`, `nan` and a number past the range of its kind, for which the language has no value.
+ - **TOML as it is written.** In each table the fields that stand on a line come first, and the records and the lists of records that it holds follow, each under its header. A list that would make its line longer than 100 characters has one element to a line. A time is written with its distance from UTC, and a duration as its seconds. What is written is TOML 1.0.0 as well. `none` has no form in TOML and fails with `not_there`, and what stands more than 64 deep fails with `limit`. `toml.parse(toml.text(r)) == r` holds for each record that is written and holds no duration. The comments and the layout of a file are no part of its value: `replace` changes one place in the text of a file that a person keeps.
+ - `shell.calls` is for a rule that lets something through, since it gives a list only when it has understood all of the text. `shell.seen` is for a rule that refuses what it finds.
+-- `shell.calls` fails on a word that the shell computes: one that holds `$`, a backtick, `*`, `?`, a square or a curly bracket, `<(…)` or `>(…)` outside quotes that keep it, or a `~` at its head or after `=` or `:`. It fails as well on a stream that is led to or from a file, on `&`, on round brackets, on a variable that is set before a call, on a word of the shell such as `if`, `!` and `time`, on a comment, and on a text that holds no call.
++- `shell.calls` fails on a word that the shell computes: one that holds `$`, a backtick, `*`, `?`, a square or a curly bracket, `<(…)` or `>(…)` outside quotes that keep it, or a `~` at its head or after `=` or `:`. It fails as well on a stream that is led to or from a file (for a here-document and `<<<` see below), on `&`, on round brackets, on a variable that is set before a call, on a word of the shell such as `if`, `!` and `time`, on a comment, and on a text that holds no call.
+ - `shell.seen` looks into `$(…)`, `${ …; }`, backticks, `<(…)` and `>(…)`. It reads as a command line once more the text after `-c` of a shell, the words of `eval`, the words after the host of `ssh`, the words of `watch` without `-x`, and the word of `trap` that stands before the signals. It takes as a call the command after the options of `sudo`, `doas`, `env`, `nohup`, `nice`, `ionice`, `time`, `command`, `exec`, `builtin`, `xargs`, `stdbuf`, `setsid`, `timeout` and `watch -x`, what `env -S` holds, and what `find` runs after `-exec`, `-execdir`, `-ok` and `-okdir`. The options of those programs are read as `getopt` reads them. Texts that run inside one another are looked into 8 deep. Up to 16 programs such as `sudo`, `env` and `find -exec` may stand before one command, which is no depth. Beyond either the function fails with `limit`: it does not pass over what it has not read.
+ - **Backticks.** Before a shell reads the text between them, it takes away the backslash before a backtick, a `\`, a `$` and the end of a line, and where the backticks stand directly in double quotes, the one before a `"` too. `shell.seen` does the same, so backticks may stand in backticks.
+ - **A here-document** is the input of a call, and `shell.seen` takes none of its lines for a call or for a word. It begins on the line after its `<<WORD` or `<<-WORD` and ends at the line that is WORD without its quotes and backslashes and nothing more, where `<<-` first takes the tabs, and no spaces, from the head of the line. What stands behind `<<WORD` on its own line goes on as the command line, and of several on one line each has its lines in turn. A quote among the lines opens nothing. A backslash in WORD quotes as well, as in `<<\EOF`. Inside `$(…)` a line that begins with WORD and has a `)` anywhere behind it is such an end too, as `EOF)`, and the command line goes on directly behind WORD. Where no part of WORD is quoted, the shell runs each `$(…)` and each pair of backticks in the lines, whatever program gets them, so these are looked into; where a part of WORD is quoted, they are text. `<<<` has the one word behind it as its input, and no lines. In arithmetic, `$((1 << 2))`, `((…))` and `a[1<<2]=x`, `<<` begins nothing. Where the line that would end one is missing, a shell takes the rest of the text for its lines, and the writer may have meant another end: what follows is read as those lines and as calls. A rule that refuses should rather see too much.
+@@ -89,3 +90,16 @@ description: "Every function of the language, with what it takes, what it gives
+ - **The shell's own words.** `{`, `}` and the reserved words of the shell, as `then`, are its own only where a command may begin. Behind the name of a command they are arguments: `git push } -f` is one call with the option `-f`, and `${ echo }; }` ends with the second `}`. A command may stand directly behind them, as in `if [[ -n $x ]] then git push; fi`. The `)` behind the patterns of a `case` closes no other bracket. In bash a `-p` behind `time` is an option of it, and in POSIX an argument of a program `time`. `shell.seen` gives the calls of both.
+ - **Input that a shell may run.** Where a text has a call of `eval`, `ssh`, `source` or `.` anywhere, or a call with a shell among its words, as `sudo sh` and `docker exec -i web bash`, `shell.seen` reads the lines of each here-document in it, the word behind each `<<<`, and what each `echo` and `printf` writes, as a command line once more. A call that was found already is not given again. The call may get them, as in `bash <<'EOF'`, `cat <<'EOF' | sudo sh` and `eval "$(cat <<'EOF' …)"`, or may run the file into which they were written.
+ - **What `echo` and `printf` write.** `echo` writes its words with a blank between two of them, without the options before them that are made of `n`, `e` and `E`. Some shells read a backslash in them and some keep it, so a text that has one is read in both ways. `printf` skips `-v VAR` and `--` and puts its words into the places of its format, which it goes through again while there are more words. A backslash is read in the format and in a word for `%b`, and kept in one for `%s`. Where the shell computes the format, each word behind it is read by itself as well, and all of them with a blank between two. So the call of `git` is found in `echo -e 'git\x20push' | bash` and in `printf 'git %s -f\n' push | sh`. Where these texts together are longer than a text may be, the function fails with `limit`.
++- **`input`** is what the command line itself writes for the standard input of a call: the lines of a here-document, each with its `\n` and without the tabs that `<<-` takes away, or the word behind `<<<` and a `\n`. Where no part of WORD is quoted, the shell also reads the backslashes in the lines: `\\`, `\$` and `` \` `` become the character behind the backslash, and one at the end of a line joins it to the next. `shell.calls` gives the text after that, which is what the program gets. `input` is `none` where nothing is written. That does not say that the call reads nothing: a pipe, a file or the terminal can still give it input.
++- **`shell.calls`** takes a here-document and a `<<<` only where the text says all that the call reads. It fails where the shell would compute a part: an unescaped `$` or backtick in the lines of one where no part of WORD is quoted, and a word behind `<<<` that it would fail on as the word of a call, as `$X`, `~` or `*`; where the line that ends it is missing or is joined from two by a backslash, or WORD itself holds a `$` or a backtick; where one call has two of them, or one with a number before it, as `3<<E`; where the call stands behind a `|`; and where, in a `<<-` of which no part of WORD is quoted, a backslash joins two lines. In the last three the shells differ. Of several inputs bash takes the last, and zsh gives the call all of them, one after another. Of a tab behind such a backslash, bash takes it away where nothing stands before it on the line, and zsh leaves it.
++- **`shell.seen`** gives `input` as it is written, with its backslashes: what the shell would compute stands in it as `$X` or `$(…)`, as in the words. Several at one call follow one another in it. The command behind `sudo`, `timeout` and their like has it too. An input that stands at a group or a loop, as in `{ …; } <<'E'`, and one with a number other than 0 are given to no call.
++
++A rule that lets such a line through first has `cotl effects --json -` list what the code would do. The text that is judged is the text that runs: no file stands between the two. The list is no sandbox: what a program that the script starts does is not in it, and a value that is only known in the run stands there as `…`.
++
++```cotl
++# The code of a command line that is one cotl given in itself, and none of any other.
++fn inline_code(line) {
++  let calls = shell.calls(line) ?? []
++  return if len(calls) == 1 and calls[0].words == ["cotl", "run", "-"] then calls[0].input else none
++}
++```
+diff --git c/docs/en/reference/values.md w/docs/en/reference/values.md
+index 194d1b0..ba90c23 100644
+--- c/docs/en/reference/values.md
++++ w/docs/en/reference/values.md
+@@ -79,8 +79,8 @@ A value that fails has one of these codes, or the code that a `fail` in a functi
+ |---|---|
+ | `not_there` | A field, a place or an element that was asked for is not there, or a part of `none` was asked for, or an operation or a function was given `none` where it takes none, or a file that a fact was to read is not there. |
+ | `wrong_kind` | An operation or a function got a kind of value that it does not take, and that is not `none`. |
+-| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
+-| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; or a `digits` of less than 0 or a `whole` of less than 1, for `text`. |
++| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. Or a text has not as many places as `exactly` says. |
++| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; a `digits` of less than 0 or a `whole` of less than 1, for `text`; or an `exactly` of less than 1. |
+ | `refused` | The host refused this use of a fact, or the system refused it to the host. |
+ | `limit` | A limit of [The language: limits](limits.md) was reached. |
+ 
+diff --git c/docs/en/releases/_index.md w/docs/en/releases/_index.md
+index 5a4a393..f3c2e29 100644
+--- c/docs/en/releases/_index.md
++++ w/docs/en/releases/_index.md
+@@ -7,6 +7,26 @@ description: "What changed in cotl, version by version."
+ 
+ Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
+ 
++## 0.2.0-alpha.12
++
++30 December 2026.
++
++### New in the language
++
++- **`replace` and `re.replace` take `exactly`**, the number of places that there must be: `replace(t, old, new, exactly=1)` changes the one place there is, and fails with `bad_input` where there is none or more than one. The message says how many there are. See [Functions](../reference/functions.md).
++
++## 0.2.0-alpha.11
++
++30 December 2026.
++
++### New in the language
++
++- **`shell.calls` and `shell.seen` give the `input` of a call** that the command line itself writes: the lines of a here-document, or the word behind `<<<`. `shell.calls` gives what the program gets, and fails where the text does not say all of it. `shell.seen` gives it as it is written. A rule can so judge the code of `cotl run - <<'E'`, and not its words alone. See [Functions](../reference/functions.md).
++
++### Changed
++
++- **`shell.calls` takes a here-document and `<<<`** whose whole text is written. It failed on every one. A rule that looks at the program and the words alone now lets such a call through, as it has always let through `echo … | sh`.
++
+ ## 0.2.0-alpha.10
+ 
+ 30 December 2026.
+diff --git c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
+index 3eae9f0..fa731b7 100644
+--- c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
++++ w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
+@@ -462,8 +462,8 @@ A value that fails has one of these codes, or the code that a `fail` in a functi
+ |---|---|
+ | `not_there` | A field, a place or an element that was asked for is not there, or a part of `none` was asked for, or an operation or a function was given `none` where it takes none, or a file that a fact was to read is not there. |
+ | `wrong_kind` | An operation or a function got a kind of value that it does not take, and that is not `none`. |
+-| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
+-| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; or a `digits` of less than 0 or a `whole` of less than 1, for `text`. |
++| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. Or a text has not as many places as `exactly` says. |
++| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; a `digits` of less than 0 or a `whole` of less than 1, for `text`; or an `exactly` of less than 1. |
+ | `refused` | The host refused this use of a fact, or the system refused it to the host. |
+ | `limit` | A limit of [The language: limits](#the-language-limits) was reached. |
+ 
+@@ -478,7 +478,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+ | `lower(t)`, `upper(t)`, `trim(t)` | The text in lower case, in upper case, without white space at its ends. |
+ | `strip_prefix(t, prefix)`, `strip_suffix(t, suffix)` | The text without `prefix` at its start, or without `suffix` at its end, once. A text that has not got it there is given as it is. |
+ | `split(t, sep?, max?)`, `join(list, sep?)`, `lines(t)` | The parts of a text between `sep`, or between runs of white space, and its characters where `sep` is empty. With `max` there are no more than so many parts, and the last one is the rest of the text. It counts the parts and not the cuts, so it is from 2: one below that is `bad_arguments` where it is written, and else fails with `out_of_range`. `join` gives the elements of a list joined, each written as `text` writes it; the lines of a text, of which an empty text has none. For bytes see [below](#the-language-functions). |
+-| `replace(t, old, new)` | The text with every `old` replaced. |
++| `replace(t, old, new, exactly?)` | The text with every `old` replaced. With `exactly` it fails with `bad_input` unless there are just so many of them. |
+ | `slice(x, from, to?)` | The part of a text, of bytes or of a list from the place `from` up to the place `to`, which is left out, or to the end without `to`. Places are counted as for `a[2]`, from the end when negative. A place past either end is taken as that end, and the part is empty where `from` is not before `to`. So `slice` does not fail with `not_there`: `slice(xs, 0, 20)` of a list of fewer than 20 is the whole list. |
+ | `pad(t, width, left?)` | The text with spaces behind it until it has `width` characters, or before it where `left` is `true`. A text of so many characters or more is given as it is. `pad(name, 20)` makes a column of names, and `pad(text(n), 6, left=true)` one of numbers. Characters are counted as `len` counts them, so one that a terminal shows in two cells counts as one. `left` takes a `bool` and nothing else: `pad(t, 3, "0")` is refused, with a `hint` that names `text(n, whole=3)`. |
+ | `text(x, base?, digits?, whole?)`, `int(x, base?)`, `num(x)`, `bool(x)` | The value as a text or as a number; whether the value holds. `int` cuts a `num` at its point. `int` and `num` fail on a text that is no number. With `base`, which is from 2 to 36, `text` writes an `int` in the digits of that base, with `a` to `z` for 10 to 35, and `int` reads a text of such digits, the letters in either case, with a sign before them or not, and white space around it all is passed over, as without a `base`: `text(255, 16)` is `"ff"`, and `int("ff", 16)` is 255. Nothing else is read: `int("0xff", 16)` fails as a text that is no number does. A base that is not from 2 to 36 fails with `out_of_range`. How `text` sets the digits of a number is said under this table. |
+@@ -499,8 +499,8 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+ | `path.within(p, root)`, `path.relative(p, root)` | Whether a path lies under another, by their texts made normal; the path from there, with `..` for each part of `root` that the path does not lie under. A `root` that leads above where it begins has nothing under it, and no path from it. |
+ | `shell.words(t)` | One call of a command line as its words, with the quotes read. It fails on an open quote. |
+ | `shell.quote(t)` | A text as one word of a command line: always in single quotes, with each `'` in it written `'\''`, so that it is that text at the place of a program too, and no word of the shell and no variable that is set. `shell.words` gives the text back. It is for a line that a shell reads, as the words after the host of `ssh`: a command that is a list needs none. A text that holds the character 0 fails with `bad_input`. |
+-| `shell.calls(t)` | A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `\|\|`, `;` and `\|`, each word of which is the word that its program gets. |
+-| `shell.seen(t)` | Every call whose words are written in the text, however the text is built. It fails with `limit` alone, and it can miss a call that the text computes, or that a program runs which is not among those that it looks into. |
++| `shell.calls(t)` | A command line as a list of `{program, words, text, input}`. It fails unless the text is plain calls joined by `&&`, `\|\|`, `;` and `\|`, each word of which is the word that its program gets. |
++| `shell.seen(t)` | Every call whose words are written in the text, as a list of the same records, however the text is built. It fails with `limit` alone, and it can miss a call that the text computes, or that a program runs which is not among those that it looks into. |
+ | `shell.flag(call, long, short?)` | Whether an option of a call is given, with a value or without one: as `--force`, `--force=now` or `-f`, and where its letter stands among others, as `f` in `-rf`. The words after `--` are no options. A long name counts only whole: a shortened one that a program takes, as `--forc`, is not seen. The short name is one letter, and a name of more fails with `bad_input`: it would be found inside other names, as `name` in `-iname`. |
+ | `shell.option(call, long, short?)`, `shell.options(call, long, short?)` | The value of an option of a call, or `none`: the text after `--base=`, the word after `--base` or `-b`, whatever it begins with, or what stands behind the letter in its word, as `main` in `-bmain`. Which options take a value is known to the program alone, so the option that is asked for is read as one that takes a value, and the word after it as no option. Of an option that is given several times `shell.option` gives the last value, as most programs read it, and `shell.options` gives every value in order. |
+ | `url.encode(t)`, `url.decode(t)` | A text as one part of an address: each byte of its UTF-8 is written `%XX`, with capital digits, but for A to Z, a to z, 0 to 9, `-`, `.`, `_` and `~`. And the text back. `url.decode` leaves a `+` as it is. It fails with `bad_input` where no two hexadecimal digits follow a `%`, and where the bytes are not UTF-8. |
+@@ -515,7 +515,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+ | `csv.parse(t, sep?)`, `csv.rows(t, sep?)` | The rows of a text of CSV: as records, with the names that the first row has, or as lists, the first row as every other. Every field is a text. |
+ | `csv.text(list, columns?, sep?)` | CSV from a list of records or from a list of lists. |
+ | `toml.parse(t)`, `toml.text(record)` | A record from a text of TOML 1.1.0, and TOML from a record. |
+-| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
++| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new, exactly?)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them. |
+ | `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
+ 
+ - A function reaches nothing: it reads no file, no clock and nothing of the host.
+@@ -532,6 +532,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+   - **Units.** Beside the use of the function, each element of the result counts one unit. A draw that is passed over counts none.
+   - Two uses with one seed begin with the same draws. Where they are to have nothing to do with each other, each takes a seed of its own, as `seed` and `seed + 1`.
+   - Whoever knows the seed knows the result, so neither function is for a password, a key or a token.
++- **A place that must be there.** `replace` gives a text without `old` as it is, so a change that found nothing is not seen. `replace(t, old, new, exactly=1)` changes the one place there is, and fails where there is none or more than one; the message says how many there are. It is not the `count` of other languages, which changes the first ones and passes over the rest. A number below 1 is `bad_arguments` where it is written, and else fails with `out_of_range`. `??` takes the failure for another number of places, so `replace(t, old, new, exactly=1) ?? t` gives the text as it is and says nothing.
+ - **Bytes in the functions of a text.** The function that is given bytes gives bytes, and what stands beside them is bytes too.
+   - In `split(b, sep, max?)`, `sep` is bytes and must be given: bytes have no white space, and without it the call fails with `wrong_kind`. `split(b, x"")` gives each byte as bytes of its own.
+   - With bytes as `sep` the elements of `join` are bytes too, and so is what it gives: `join(parts, x"")` puts them one after another, and `join([], x"")` is `x""`. Without `sep`, or with a text, bytes among the elements fail with `wrong_kind`, and the message names `x""`.
+@@ -546,7 +547,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+ - **TOML as it is read.** A table is a record with its fields in the order in which they first stand, an array is a list, an integer an `int` and a float a `num`. A date and time with its distance from UTC is a time. A date, a time, or both without that distance is no moment, so it is a text, with `T` between the two and with the seconds: `time.parse(t + "Z")` reads a date and time as one in UTC. The end of a line inside a text is `\n`, whatever the file has, and a byte order mark at the head is passed over. Tables and arrays may stand 64 deep. What is no TOML fails with `bad_input`, and the message names the line and the column. So do `inf`, `nan` and a number past the range of its kind, for which the language has no value.
+ - **TOML as it is written.** In each table the fields that stand on a line come first, and the records and the lists of records that it holds follow, each under its header. A list that would make its line longer than 100 characters has one element to a line. A time is written with its distance from UTC, and a duration as its seconds. What is written is TOML 1.0.0 as well. `none` has no form in TOML and fails with `not_there`, and what stands more than 64 deep fails with `limit`. `toml.parse(toml.text(r)) == r` holds for each record that is written and holds no duration. The comments and the layout of a file are no part of its value: `replace` changes one place in the text of a file that a person keeps.
+ - `shell.calls` is for a rule that lets something through, since it gives a list only when it has understood all of the text. `shell.seen` is for a rule that refuses what it finds.
+-- `shell.calls` fails on a word that the shell computes: one that holds `$`, a backtick, `*`, `?`, a square or a curly bracket, `<(…)` or `>(…)` outside quotes that keep it, or a `~` at its head or after `=` or `:`. It fails as well on a stream that is led to or from a file, on `&`, on round brackets, on a variable that is set before a call, on a word of the shell such as `if`, `!` and `time`, on a comment, and on a text that holds no call.
++- `shell.calls` fails on a word that the shell computes: one that holds `$`, a backtick, `*`, `?`, a square or a curly bracket, `<(…)` or `>(…)` outside quotes that keep it, or a `~` at its head or after `=` or `:`. It fails as well on a stream that is led to or from a file (for a here-document and `<<<` see below), on `&`, on round brackets, on a variable that is set before a call, on a word of the shell such as `if`, `!` and `time`, on a comment, and on a text that holds no call.
+ - `shell.seen` looks into `$(…)`, `${ …; }`, backticks, `<(…)` and `>(…)`. It reads as a command line once more the text after `-c` of a shell, the words of `eval`, the words after the host of `ssh`, the words of `watch` without `-x`, and the word of `trap` that stands before the signals. It takes as a call the command after the options of `sudo`, `doas`, `env`, `nohup`, `nice`, `ionice`, `time`, `command`, `exec`, `builtin`, `xargs`, `stdbuf`, `setsid`, `timeout` and `watch -x`, what `env -S` holds, and what `find` runs after `-exec`, `-execdir`, `-ok` and `-okdir`. The options of those programs are read as `getopt` reads them. Texts that run inside one another are looked into 8 deep. Up to 16 programs such as `sudo`, `env` and `find -exec` may stand before one command, which is no depth. Beyond either the function fails with `limit`: it does not pass over what it has not read.
+ - **Backticks.** Before a shell reads the text between them, it takes away the backslash before a backtick, a `\`, a `$` and the end of a line, and where the backticks stand directly in double quotes, the one before a `"` too. `shell.seen` does the same, so backticks may stand in backticks.
+ - **A here-document** is the input of a call, and `shell.seen` takes none of its lines for a call or for a word. It begins on the line after its `<<WORD` or `<<-WORD` and ends at the line that is WORD without its quotes and backslashes and nothing more, where `<<-` first takes the tabs, and no spaces, from the head of the line. What stands behind `<<WORD` on its own line goes on as the command line, and of several on one line each has its lines in turn. A quote among the lines opens nothing. A backslash in WORD quotes as well, as in `<<\EOF`. Inside `$(…)` a line that begins with WORD and has a `)` anywhere behind it is such an end too, as `EOF)`, and the command line goes on directly behind WORD. Where no part of WORD is quoted, the shell runs each `$(…)` and each pair of backticks in the lines, whatever program gets them, so these are looked into; where a part of WORD is quoted, they are text. `<<<` has the one word behind it as its input, and no lines. In arithmetic, `$((1 << 2))`, `((…))` and `a[1<<2]=x`, `<<` begins nothing. Where the line that would end one is missing, a shell takes the rest of the text for its lines, and the writer may have meant another end: what follows is read as those lines and as calls. A rule that refuses should rather see too much.
+@@ -556,6 +557,19 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
+ - **The shell's own words.** `{`, `}` and the reserved words of the shell, as `then`, are its own only where a command may begin. Behind the name of a command they are arguments: `git push } -f` is one call with the option `-f`, and `${ echo }; }` ends with the second `}`. A command may stand directly behind them, as in `if [[ -n $x ]] then git push; fi`. The `)` behind the patterns of a `case` closes no other bracket. In bash a `-p` behind `time` is an option of it, and in POSIX an argument of a program `time`. `shell.seen` gives the calls of both.
+ - **Input that a shell may run.** Where a text has a call of `eval`, `ssh`, `source` or `.` anywhere, or a call with a shell among its words, as `sudo sh` and `docker exec -i web bash`, `shell.seen` reads the lines of each here-document in it, the word behind each `<<<`, and what each `echo` and `printf` writes, as a command line once more. A call that was found already is not given again. The call may get them, as in `bash <<'EOF'`, `cat <<'EOF' | sudo sh` and `eval "$(cat <<'EOF' …)"`, or may run the file into which they were written.
+ - **What `echo` and `printf` write.** `echo` writes its words with a blank between two of them, without the options before them that are made of `n`, `e` and `E`. Some shells read a backslash in them and some keep it, so a text that has one is read in both ways. `printf` skips `-v VAR` and `--` and puts its words into the places of its format, which it goes through again while there are more words. A backslash is read in the format and in a word for `%b`, and kept in one for `%s`. Where the shell computes the format, each word behind it is read by itself as well, and all of them with a blank between two. So the call of `git` is found in `echo -e 'git\x20push' | bash` and in `printf 'git %s -f\n' push | sh`. Where these texts together are longer than a text may be, the function fails with `limit`.
++- **`input`** is what the command line itself writes for the standard input of a call: the lines of a here-document, each with its `\n` and without the tabs that `<<-` takes away, or the word behind `<<<` and a `\n`. Where no part of WORD is quoted, the shell also reads the backslashes in the lines: `\\`, `\$` and `` \` `` become the character behind the backslash, and one at the end of a line joins it to the next. `shell.calls` gives the text after that, which is what the program gets. `input` is `none` where nothing is written. That does not say that the call reads nothing: a pipe, a file or the terminal can still give it input.
++- **`shell.calls`** takes a here-document and a `<<<` only where the text says all that the call reads. It fails where the shell would compute a part: an unescaped `$` or backtick in the lines of one where no part of WORD is quoted, and a word behind `<<<` that it would fail on as the word of a call, as `$X`, `~` or `*`; where the line that ends it is missing or is joined from two by a backslash, or WORD itself holds a `$` or a backtick; where one call has two of them, or one with a number before it, as `3<<E`; where the call stands behind a `|`; and where, in a `<<-` of which no part of WORD is quoted, a backslash joins two lines. In the last three the shells differ. Of several inputs bash takes the last, and zsh gives the call all of them, one after another. Of a tab behind such a backslash, bash takes it away where nothing stands before it on the line, and zsh leaves it.
++- **`shell.seen`** gives `input` as it is written, with its backslashes: what the shell would compute stands in it as `$X` or `$(…)`, as in the words. Several at one call follow one another in it. The command behind `sudo`, `timeout` and their like has it too. An input that stands at a group or a loop, as in `{ …; } <<'E'`, and one with a number other than 0 are given to no call.
++
++A rule that lets such a line through first has `cotl effects --json -` list what the code would do. The text that is judged is the text that runs: no file stands between the two. The list is no sandbox: what a program that the script starts does is not in it, and a value that is only known in the run stands there as `…`.
++
++```text
++# The code of a command line that is one cotl given in itself, and none of any other.
++fn inline_code(line) {
++  let calls = shell.calls(line) ?? []
++  return if len(calls) == 1 and calls[0].words == ["cotl", "run", "-"] then calls[0].input else none
++}
++```
+ 
+ #### The language: kinds known ahead
+ 
+@@ -1206,6 +1220,10 @@ Values in cotty's place `condition`, with `cwd` as `/srv/app/api`, `job` as `zsh
+ | `pad("ab", 4) + pad("7", 3, left=true)` | `"ab    7"` |
+ | `pad("7", 3, "0")` | an error, `bad_arguments`, with a hint that names `whole` |
+ | `replace("a-b", old="-", new="+")` | `"a+b"` |
++| `replace("a-b", "-", "+", exactly=1)` | `"a+b"` |
++| `replace("a-b-c", "-", "+", exactly=1)` | fails with `bad_input` |
++| `replace("abc", "-", "+", exactly=1)` | fails with `bad_input` |
++| `re.replace("a1b22", re"\d+", "#", exactly=2)` | `"a#b#"` |
+ | `range(6, step=2)` | `[0, 2, 4]` |
+ | `range(from=5)` | an error, `bad_arguments`, with the fix `range(5)` |
+ | `merge({a: 1, b: 1}, with={b: 2})` | `{a: 1, b: 2}` |
+@@ -1237,6 +1255,13 @@ Values in cotty's place `condition`, with `cwd` as `/srv/app/api`, `job` as `zsh
+ | `[c.program for c in shell.seen("env -S 'git push -f' origin")]` | `["env", "git"]` |
+ | `[c.program for c in shell.seen("echo 'git push -f' > f; sh f")]` | `["echo", "sh", "git"]` |
+ | `shell.calls("export PATH=~/bin")` | fails with `bad_input` |
++| `shell.calls("sh <<'E'\nls\nE")[0].input` | `"ls\n"` |
++| `shell.calls("cat <<< x")[0].input` | `"x\n"` |
++| `shell.calls("ls")[0].input` | `none` |
++| `shell.calls("cat <<E\n$X\nE")` | fails with `bad_input` |
++| `shell.calls("cat <<E\n\\$X \\\\ \\n\nE")[0].input` | `"$X \\ \\n\n"` |
++| `shell.calls("ls \| sh <<'E'\nls\nE")` | fails with `bad_input` |
++| `shell.seen("cat <<E\n$X\nE")[0].input` | `"$X\n"` |
+ | `url.encode("a b/ä~")` | `"a%20b%2F%C3%A4~"` |
+ | `url.decode("a%20b+c%c3%a4")` | `"a b+cä"` |
+ | `url.decode("100%")` | fails with `bad_input`: no two hexadecimal digits follow the `%` at character 4 |
+@@ -1714,3 +1739,5 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
+ - 2026-12-30: A pack may say of an event that it `gathers`: where a run of the rule goes on, such an event waits, joined to the others of its name, and is not passed over ([Packs](#packs)). `file.changed` of RFC 0019 is the first. Without it, a rule that worked on one file while another was saved never heard of the second. The maintainer confirmed this revision on 2026-12-30.
+ - 2026-12-30: the kind `bytes`, its writing `x"…"`, and functions for encodings, hashes and whole numbers ([The language: values](#the-language-values), [The language: functions](#the-language-functions)). What is no UTF-8 could not be had in a file until now: to verify a signature took `openssl`, and the size of a picture or a binary protocol could not be read at all. A new kind of value changes what a host has to handle, and so it comes with 0.2.0. The warning `compared_signature` comes with it. The maintainer confirmed this revision on 2026-12-30.
+ - 2026-12-30: `cotl check` and `cotl effects` take a text in the place of a file, with `-` and `-e CODE`, so what is to run without a file can be looked at in the same way. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.
++- 2026-12-30: `shell.calls` reads a here-document and `<<<` whose whole text is written, and it and `shell.seen` give that text as `input` ([The language: functions](#the-language-functions)). Until then `shell.calls` failed on every one, so a rule could judge the words of `cotl run -` and not the code. A rule that looks at the program and the words alone now lets through such a call as well, as it has always let through `echo … | sh`. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.
++- 2026-12-30: `replace` and `re.replace` take `exactly`, the number of places that there must be ([The language: functions](#the-language-functions)). A program that changes one place of a file had to count the places first, and where it did not, a change that found nothing or too much was not seen. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.
+diff --git c/docs/zh/guide/language.md w/docs/zh/guide/language.md
+index 95ee015..de83a80 100644
+--- c/docs/zh/guide/language.md
++++ w/docs/zh/guide/language.md
+@@ -106,7 +106,7 @@ len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
+ round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.log(x, base?)
+ bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
+ lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
+-split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
++split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new, exactly?)
+ pad(t, width, left?)
+ slice(x, from, to?)
+ min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
+@@ -121,7 +121,7 @@ url.encode(t)  url.decode(t)
+ json.parse(t)  json.text(x, indent?)
+ csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
+ toml.parse(t)  toml.text(record)
+-re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
++re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new, exactly?)
+ utf8.encode(t)  utf8.decode(b, invalid?)  hex.encode(b)  hex.decode(t)  base64.encode(b, url?)  base64.decode(t, url?)
+ hash.sha256(b)  hash.hmac_sha256(b, key)  hash.same(a, b)
+ bytes.list(b)  bytes.of(list)  bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
+diff --git c/docs/zh/reference/functions.md w/docs/zh/reference/functions.md
+index 8259f6c..6129b4c 100644
+--- c/docs/zh/reference/functions.md
++++ w/docs/zh/reference/functions.md
+@@ -11,7 +11,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+ | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
+ | `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
+ | `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见下文。 |
+-| `replace(t, old, new)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。 |
++| `replace(t, old, new, exactly?)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+ | `slice(x, from, to?)` | 截取字符串、字节序列或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串、空的字节序列或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
+ | `pad(t, width, left?)` | 在文本后面补空格，直到共有 `width` 个字符；`left` 为 `true` 时补在前面。文本已达到或超过该长度时原样返回。`pad(name, 20)` 用于排名称列，`pad(text(n), 6, left=true)` 用于排数字列。字符数的算法与 `len` 相同，因此终端中占两格的字符只算一个。`left` 只接受 `bool`：`pad(t, 3, "0")` 会被拒绝，并在 `hint` 中指出应写 `text(n, whole=3)`。 |
+ | `text(x, base?, digits?, whole?)`、`int(x, base?)`、`num(x)`、`bool(x)` | 类型转换：`text` 转为字符串；`int` / `num` 将数值或数字文本转为对应数值类型（`int` 对浮点数直接向零截断小数部分，遇到非数字文本报错失败）；`bool` 返回值是否成立。指定 `base`（2 到 36）时按该进制读写整数：`text` 把 `int` 写成该进制的数字串，10 到 35 用小写字母 `a` 到 `z` 表示；`int` 按该进制解析文本，字母不区分大小写，前面可带正负号，首尾空白与不指定 `base` 时一样会被忽略。例如 `text(255, 16)` 得 `"ff"`，`int("ff", 16)` 得 `255`。其他写法一律不识别：`int("0xff", 16)` 与非数字文本一样报错失败。`base` 不在 2 到 36 之间时以 `out_of_range` 失败。`text` 如何控制数字的位数，见表后的说明。 |
+@@ -32,8 +32,8 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+ | `path.within(p, root)`、`path.relative(p, root)` | 基于字面规范化后的路径，判定 `p` 是否位于 `root` 目录树之内，或计算从 `root` 出发指向 `p` 的相对路径（对 `root` 中未重合的每一级补 `..`）。若 `root` 自身经规范化后越出了其相对起点之上，则视为不包含任何子路径，也无法计算相对路径。 |
+ | `shell.words(t)` | 按 shell 引号规则将单条命令文本拆分为参数词列表；遇到未闭合引号时报错失败。 |
+ | `shell.quote(t)` | 把一段文本写成 shell 命令行中的一个词：始终整体放进单引号，其中每个 `'` 写成 `'\''`，因此即使位于程序名的位置，它也只表示这段文本，不会成为 shell 保留字或变量赋值；用 `shell.words` 解析可得回原文。它用于最终由 shell 读取的命令行，例如 `ssh` 主机名之后的部分；以列表给出的命令不需要它。文本含有编码为 0 的字符时以 `bad_input` 失败。 |
+-| `shell.calls(t)` | 严格解析 shell 命令行，返回 `{program, words, text}` 列表。仅当整段文本完全由 `&&`、`\|\|`、`;` 与 `\|` 连接的纯字面命令调用组成（每个参数词均原样直达目标程序、无任何动态展开）时才成功，否则一律报错失败。 |
+-| `shell.seen(t)` | 宽松扫描任意复杂的 shell 文本，提取其中所有字面写出的命令调用。该函数只会因超出限制以 `limit` 失败；它无法捕获由变量动态拼出的命令，也无法穿透未纳入内置识别清单的包装程序。 |
++| `shell.calls(t)` | 严格解析 shell 命令行，返回 `{program, words, text, input}` 列表。仅当整段文本完全由 `&&`、`\|\|`、`;` 与 `\|` 连接的纯字面命令调用组成（每个参数词均原样直达目标程序、无任何动态展开）时才成功，否则一律报错失败。 |
++| `shell.seen(t)` | 宽松扫描任意复杂的 shell 文本，提取其中所有字面写出的命令调用，以同样的记录组成列表。该函数只会因超出限制以 `limit` 失败；它无法捕获由变量动态拼出的命令，也无法穿透未纳入内置识别清单的包装程序。 |
+ | `shell.flag(call, long, short?)` | 判断调用中是否出现了某个选项，带值与否都算：`--force`、`--force=now`、`-f`，以及与其他字母合并书写的短选项（如 `-rf` 中的 `f`）。`--` 之后的词不再视为选项。长选项名须完整匹配：程序自身接受的缩写（如 `--forc`）不会被识别。短选项名只能是一个字母，多于一个字母时以 `bad_input` 失败：否则它会在其他名字内部被匹配到，例如 `-iname` 中的 `name`。 |
+ | `shell.option(call, long, short?)`、`shell.options(call, long, short?)` | 取调用中某个选项的值，取不到时返回 `none`：`--base=` 之后的文本；`--base` 或 `-b` 的下一个词（无论它以什么开头）；或同一个词里紧跟在短选项字母之后的部分（如 `-bmain` 中的 `main`）。哪些选项带值只有程序自身知道，因此被查询的选项一律按带值选项解析，它后面的那个词不再视为选项。同一选项重复出现时，`shell.option` 返回最后一次的值（多数程序以最后一次为准），`shell.options` 按出现顺序返回全部值。 |
+ | `url.encode(t)`、`url.decode(t)` | 前者把文本编码为地址中的一个部分：除 A–Z、a–z、0–9、`-`、`.`、`_`、`~` 外，UTF-8 的每个字节都写成 `%XX`，十六进制数字用大写。后者把它还原。`url.decode` 不改动 `+`；`%` 后面不是两位十六进制数字，或解码出的字节不是合法 UTF-8 时，以 `bad_input` 失败。 |
+@@ -48,7 +48,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+ | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
+ | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
+ | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
+-| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（没有匹配时失败；写成 `re.find(t, pattern) ?? none` 则得到 `none`）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。 |
++| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new, exactly?)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（没有匹配时失败；写成 `re.find(t, pattern) ?? none` 则得到 `none`）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+ | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
+ 
+ - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。
+@@ -65,6 +65,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+   - **步数。** 除函数调用本身外，结果中每个元素计 1 个步数单位；丢弃的抽取不计。
+   - 种子相同的两次调用从同样的抽取开始。需要互不相关时，各用各的种子，例如 `seed` 与 `seed + 1`。
+   - 知道种子就能算出结果，因此这两个函数不能用来生成密码、密钥或 token。
++- **必须存在的位置。** 文本中没有 `old` 时，`replace` 原样返回，因此没有改到任何内容也不会被察觉。`replace(t, old, new, exactly=1)` 替换唯一的一处；一处也没有或不止一处时失败，并在信息中写明实际有几处。它与其他语言的 `count` 不同，后者只替换前几处，其余保持原样。直接写出小于 1 的数会报 `bad_arguments`，运行时算出这样的数则以 `out_of_range` 失败。处数不符属于 `bad_input`，会被 `??` 接住，因此 `replace(t, old, new, exactly=1) ?? t` 在处数不符时原样返回，不作任何提示。
+ - **处理文本的函数用于字节。** 传入字节序列时，结果也是字节序列，与它配合的参数同样要写成字节序列。
+   - `split(b, sep, max?)` 的 `sep` 是字节序列，而且不能省略：字节没有空白字符，省略时以 `wrong_kind` 失败。`split(b, x"")` 拆成单个字节的序列。
+   - `join` 的 `sep` 是字节序列时，元素也必须都是字节序列，结果是字节序列：直接相连写 `join(parts, x"")`，`join([], x"")` 得 `x""`。没有写 `sep` 或 `sep` 是文本时，遇到字节以 `wrong_kind` 失败，消息会指出 `x""`。
+@@ -79,7 +80,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+ - **读取 TOML。** 表对应记录，字段按首次出现的顺序排列；数组对应列表，整数对应 `int`，浮点数对应 `num`。带时区偏移的日期时间对应 `time`。不带偏移的日期、时间或日期时间无法确定是哪一时刻，因此读成文本，日期与时间之间统一写作 `T`，并补全秒数；要把它当作 UTC 时间，可以写 `time.parse(t + "Z")`。多行文本中的换行一律读成 `\n`，与文件本身的换行方式无关；文本开头的 BOM 会被忽略。表与数组最多嵌套 64 层。不合法的 TOML 以 `bad_input` 失败，并指出行号与列号；`inf`、`nan` 以及超出范围的数字在 cotl 中没有对应的值，同样以 `bad_input` 失败。
+ - **写出 TOML。** 每个表先写能放在一行中的字段，再写其中的记录和记录列表，后两者各有自己的表头。如果列表会使所在的行超过 100 个字符，就改为每个元素一行。`time` 写成带时区偏移的日期时间，时长写成秒数。写出的文本同时符合 TOML 1.0.0。`none` 在 TOML 中没有对应的写法，以 `not_there` 失败；嵌套超过 64 层时以 `limit` 失败。只要记录能够写出且不含时长，`toml.parse(toml.text(r)) == r` 就成立。文件中的注释和排版不属于值，写出时不会保留；要修改用户自己维护的文件中的一处内容，请用 `replace` 直接替换文本。
+ - 在安全策略分工上，`shell.calls` 专供**白名单放行规则**使用，因为只有当它百分之百完全理解整条命令行的所有成分时才会给出调用列表；`shell.seen` 则专供**黑名单拦截规则**使用，用来揪出隐藏在复杂复合命令里的危险调用。
+-- `shell.calls` 遇到任何需要由 shell 动态求值或改变执行语义的语法都会立即失败，包括：未被单引号保护的 `$`、反引号 `` ` ``、`*`、`?`、方括号、花括号、进程替换 `<(…)` 与 `>(…)`，位于词首或紧跟在 `=` / `:` 之后的波浪号 `~`，输入输出文件重定向，后台执行符 `&`，子 shell 圆括号，调用前缀环境变量赋值，`if`、`!`、`time` 等 shell 保留关键字，注释，以及不含任何命令调用的空文本。
++- `shell.calls` 遇到任何需要由 shell 动态求值或改变执行语义的语法都会立即失败，包括：未被单引号保护的 `$`、反引号 `` ` ``、`*`、`?`、方括号、花括号、进程替换 `<(…)` 与 `>(…)`，位于词首或紧跟在 `=` / `:` 之后的波浪号 `~`，输入输出文件重定向（here-document 与 `<<<` 见下文），后台执行符 `&`，子 shell 圆括号，调用前缀环境变量赋值，`if`、`!`、`time` 等 shell 保留关键字，注释，以及不含任何命令调用的空文本。
+ - `shell.seen` 则会递归深入 `$(…)`、`${ …; }`、反引号、`<(…)` 与 `>(…)` 内部扫描；遇到 shell 的 `-c` 参数文本、`eval` 的参数、`ssh` 主机名之后的远程命令参数、不带 `-x` 的 `watch` 参数，以及 `trap` 中位于信号之前的那个参数时，会将其重新当作命令行二次解析；遇到 `sudo`、`doas`、`env`、`nohup`、`nice`、`ionice`、`time`、`command`、`exec`、`builtin`、`xargs`、`stdbuf`、`setsid`、`timeout` 与 `watch -x` 时，会按 `getopt` 规则跳过其自身选项，将其后携带的目标命令识别为独立调用；同时还能深入解析 `env -S` 拆出的命令，以及 `find` 在 `-exec`、`-execdir`、`-ok` 与 `-okdir` 之后挂载的命令。嵌套的命令文本最多向内解析 8 层；`sudo`、`env`、`find -exec` 这类程序在同一条命令前最多连用 16 个，不计入层数。超出任一上限时，函数以 `limit` 失败，不会略过没有读到的内容。
+ - **反引号。** shell 解析反引号中的文本之前，会先去掉 `` ` ``、`\`、`$` 与行末换行符前面的反斜杠；反引号直接位于双引号中时，`"` 前面的反斜杠也会去掉。`shell.seen` 的处理与此相同，因此反引号可以层层嵌套。
+ - **here-document** 是某个命令的输入，`shell.seen` 不会把正文的任何一行当作命令或参数词。正文从 `<<WORD` 或 `<<-WORD` 的下一行开始，到内容恰好等于 WORD（去掉其中的引号与反斜杠）的那一行为止；使用 `<<-` 时，先去掉行首的制表符再比较，空格不去掉。同一行上 `<<WORD` 之后的内容仍属于命令行；一行上有多个 here-document 时，各自的正文依次排列。正文里的引号不具有引用作用。WORD 中的反斜杠同样算作引用，例如 `<<\EOF`。在 `$(…)` 内部，以 WORD 开头且其后任意位置有 `)` 的行也算结束行，例如 `EOF)`，命令行从 WORD 之后接着读。WORD 完全没有引用时，无论正文交给哪个程序，shell 都会先执行其中的 `$(…)` 与反引号，因此这些部分仍要深入扫描；WORD 只要有一部分被引用，它们就只是普通文本。`<<<` 的输入只有紧随其后的一个词，没有正文行。算术表达式 `$((1 << 2))`、`((…))` 与 `a[1<<2]=x` 中的 `<<` 不引出 here-document。找不到结束行时，shell 会把余下的全部文本当作正文，而作者可能只是写错了结束行，因此其后的内容既按正文、也按命令各读一遍：对拦截规则来说，宁可多看，不可漏看。
+@@ -89,3 +90,16 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
+ - **shell 的保留字：** `{`、`}` 以及 `then` 等保留字，只有出现在命令可以开始的位置时才有特殊含义，出现在命令名之后就是普通参数。因此 `git push } -f` 是一个带 `-f` 选项的命令，`${ echo }; }` 到第二个 `}` 才结束。保留字后面可以直接跟命令，例如 `if [[ -n $x ]] then git push; fi`。`case` 的模式后面的 `)` 不会闭合其他括号。`time` 后面的 `-p`，bash 当作它的选项，POSIX 当作程序 `time` 的参数，`shell.seen` 给出两种读法下的全部命令。
+ - **可能被 shell 执行的输入。** 只要文本中任何位置调用了 `eval`、`ssh`、`source` 或 `.`，或某个命令的参数词中有 shell 的名称（如 `sudo sh`、`docker exec -i web bash`），`shell.seen` 就把其中每个 here-document 的正文、每个 `<<<` 之后的词，以及每个 `echo` 与 `printf` 写出的文本再按命令行解析一遍，已经给出过的调用不再重复给出。这些内容可能直接交给该命令执行，例如 `bash <<'EOF'`、`cat <<'EOF' | sudo sh` 与 `eval "$(cat <<'EOF' …)"`；也可能先写入文件，再由该命令执行那个文件。
+ - **`echo` 与 `printf` 写出的文本。** `echo` 去掉开头由 `n`、`e`、`E` 组成的选项，其余参数以空格连接。参数中有反斜杠时，有的 shell 会解释它，有的原样输出，因此两种结果都会解析。`printf` 跳过 `-v VAR` 与 `--`，把参数依次填入格式串的占位处；参数还有剩余时，从头再用一遍格式串。格式串与 `%b` 的参数中的反斜杠会被解释，`%s` 的参数则保持原样。格式串由 shell 计算得出时，其后的参数还会逐个解析，并以空格连接后再解析一遍。因此，在 `echo -e 'git\x20push' | bash` 与 `printf 'git %s -f\n' push | sh` 中都能找到对 `git` 的调用。这些文本的总长超过单个文本的长度上限时，函数以 `limit` 失败。
++- **`input`** 是命令行自身为一处调用写出的标准输入：here-document 的各行（每行带 `\n`，`<<-` 去掉的制表符不包含在内），或 `<<<` 之后的词加一个 `\n`。WORD 没有任何部分加引号或反斜杠时，shell 还会处理正文中的反斜杠：`\\`、`\$` 与 `` \` `` 变成反斜杠之后的字符，行末的反斜杠把这一行与下一行连成一行。`shell.calls` 给出处理之后的文本，也就是程序实际读到的内容。没有写出输入时，`input` 为 `none`。`none` 并不表示这处调用没有输入：管道、文件或终端仍可能为它提供输入。
++- **`shell.calls`** 只在命令行写明了调用读到的全部内容时，才接受 here-document 与 `<<<`。以下情况会失败：有一部分要由 shell 计算，即 WORD 没有任何部分加引号或反斜杠而正文中有未被转义的 `$` 或反引号，或者 `<<<` 之后的词作为参数词也会失败，例如 `$X`、`~`、`*`；缺少结束行，结束行由行末反斜杠把两行连成，或者 WORD 自身含有 `$` 或反引号；同一处调用有两个输入，或 `<<` 前带数字，如 `3<<E`；调用位于 `|` 之后；`<<-` 的 WORD 没有任何部分加引号或反斜杠，而正文中有行末反斜杠连接的两行。后三种情况各 shell 的读法不同：有多个输入时，bash 只取最后一个，zsh 则依次拼接后交给调用；续行行首的制表符，在它之前这一行还没有内容时，bash 会去掉，zsh 会保留。
++- **`shell.seen`** 按原样给出 `input`，反斜杠也照原样保留：要由 shell 计算的部分写作 `$X` 或 `$(…)`，与参数词的写法相同。同一处调用有多个输入时，依次拼接。`sudo`、`timeout` 等程序之后的命令同样带有这份输入。写在命令组或循环之后的输入（如 `{ …; } <<'E'`），以及编号不是 0 的输入，不归入任何调用。
++
++规则要放行这样的命令行，应先用 `cotl effects --json -` 列出这段代码会做什么。接受审查的文本就是将要运行的文本，两者之间没有文件。这份清单不是沙箱：脚本启动的程序会做什么不在其中，要到运行时才知道的值写作 `…`。
++
++```cotl
++# The code of a command line that is one cotl given in itself, and none of any other.
++fn inline_code(line) {
++  let calls = shell.calls(line) ?? []
++  return if len(calls) == 1 and calls[0].words == ["cotl", "run", "-"] then calls[0].input else none
++}
++```
+diff --git c/docs/zh/reference/values.md w/docs/zh/reference/values.md
+index f31639f..6c47ad7 100644
+--- c/docs/zh/reference/values.md
++++ w/docs/zh/reference/values.md
+@@ -79,8 +79,8 @@ description: "值的类型、全部运算符、名称的查找顺序，以及求
+ |---|---|
+ | `not_there` | 访问的字段、下标或检索目标不存在；尝试取 `none` 的字段或下标；向不接受 `none` 的运算符或函数传入了 `none`；或宿主事实尝试读取的文件不存在。 |
+ | `wrong_kind` | 运算符或函数收到了类型不匹配且非 `none` 的操作数。 |
+-| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。 |
+-| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；或 `text` 的 `digits` 小于 `0`、`whole` 小于 `1`。 |
++| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。或者文本中的处数与 `exactly` 不符。 |
++| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；`text` 的 `digits` 小于 `0`、`whole` 小于 `1`；或 `exactly` 小于 `1`。 |
+ | `refused` | 宿主根据安全策略拒绝了本次事实读取，或底层操作系统拒绝了宿主的访问请求。 |
+ | `limit` | 触及[资源与执行上限](limits.md)规定的任一配额上限。 |
+ 
+diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
+index 2fadddd..0d73d65 100644
+--- c/docs/zh/releases/_index.md
++++ w/docs/zh/releases/_index.md
+@@ -7,6 +7,26 @@ description: "cotl 各版本的变化。"
+ 
+ 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
+ 
++## 0.2.0-alpha.12
++
++2026 年 12 月 30 日。
++
++### 语言新增
++
++- **`replace` 与 `re.replace` 新增参数 `exactly`**，写明必须有几处：`replace(t, old, new, exactly=1)` 替换唯一的一处；一处也没有或不止一处时，以 `bad_input` 失败，并在信息中写明实际有几处。见[内置函数](../reference/functions.md)。
++
++## 0.2.0-alpha.11
++
++2026 年 12 月 30 日。
++
++### 语言新增
++
++- **`shell.calls` 与 `shell.seen` 给出命令行自身写明的输入 `input`**：here-document 的正文，或 `<<<` 之后的词。`shell.calls` 给出程序实际读到的内容，命令行没有写明全部内容时失败；`shell.seen` 按原样给出。规则因此能检查 `cotl run - <<'E'` 中的代码，而不只是参数词。见[内置函数](../reference/functions.md)。
++
++### 变更
++
++- **`shell.calls` 接受内容完全写明的 here-document 与 `<<<`。** 此前遇到它们一律失败。只检查程序名和参数词的规则，现在会放行这样的调用，正如它一直放行 `echo … | sh` 一样。
++
+ ## 0.2.0-alpha.10
+ 
+ 2026 年 12 月 30 日。
+diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
+index b68ca9b..f7055b0 100644
+--- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
++++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
+@@ -462,8 +462,8 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ |---|---|
+ | `not_there` | 访问的字段、下标或检索目标不存在；尝试取 `none` 的字段或下标；向不接受 `none` 的运算符或函数传入了 `none`；或宿主事实尝试读取的文件不存在。 |
+ | `wrong_kind` | 运算符或函数收到了类型不匹配且非 `none` 的操作数。 |
+-| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。 |
+-| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；或 `text` 的 `digits` 小于 `0`、`whole` 小于 `1`。 |
++| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。或者文本中的处数与 `exactly` 不符。 |
++| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；`text` 的 `digits` 小于 `0`、`whole` 小于 `1`；或 `exactly` 小于 `1`。 |
+ | `refused` | 宿主根据安全策略拒绝了本次事实读取，或底层操作系统拒绝了宿主的访问请求。 |
+ | `limit` | 触及[资源与执行上限](#资源与执行上限)规定的任一配额上限。 |
+ 
+@@ -478,7 +478,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
+ | `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
+ | `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见[下文](#内置函数)。 |
+-| `replace(t, old, new)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。 |
++| `replace(t, old, new, exactly?)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+ | `slice(x, from, to?)` | 截取字符串、字节序列或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串、空的字节序列或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
+ | `pad(t, width, left?)` | 在文本后面补空格，直到共有 `width` 个字符；`left` 为 `true` 时补在前面。文本已达到或超过该长度时原样返回。`pad(name, 20)` 用于排名称列，`pad(text(n), 6, left=true)` 用于排数字列。字符数的算法与 `len` 相同，因此终端中占两格的字符只算一个。`left` 只接受 `bool`：`pad(t, 3, "0")` 会被拒绝，并在 `hint` 中指出应写 `text(n, whole=3)`。 |
+ | `text(x, base?, digits?, whole?)`、`int(x, base?)`、`num(x)`、`bool(x)` | 类型转换：`text` 转为字符串；`int` / `num` 将数值或数字文本转为对应数值类型（`int` 对浮点数直接向零截断小数部分，遇到非数字文本报错失败）；`bool` 返回值是否成立。指定 `base`（2 到 36）时按该进制读写整数：`text` 把 `int` 写成该进制的数字串，10 到 35 用小写字母 `a` 到 `z` 表示；`int` 按该进制解析文本，字母不区分大小写，前面可带正负号，首尾空白与不指定 `base` 时一样会被忽略。例如 `text(255, 16)` 得 `"ff"`，`int("ff", 16)` 得 `255`。其他写法一律不识别：`int("0xff", 16)` 与非数字文本一样报错失败。`base` 不在 2 到 36 之间时以 `out_of_range` 失败。`text` 如何控制数字的位数，见表后的说明。 |
+@@ -499,8 +499,8 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ | `path.within(p, root)`、`path.relative(p, root)` | 基于字面规范化后的路径，判定 `p` 是否位于 `root` 目录树之内，或计算从 `root` 出发指向 `p` 的相对路径（对 `root` 中未重合的每一级补 `..`）。若 `root` 自身经规范化后越出了其相对起点之上，则视为不包含任何子路径，也无法计算相对路径。 |
+ | `shell.words(t)` | 按 shell 引号规则将单条命令文本拆分为参数词列表；遇到未闭合引号时报错失败。 |
+ | `shell.quote(t)` | 把一段文本写成 shell 命令行中的一个词：始终整体放进单引号，其中每个 `'` 写成 `'\''`，因此即使位于程序名的位置，它也只表示这段文本，不会成为 shell 保留字或变量赋值；用 `shell.words` 解析可得回原文。它用于最终由 shell 读取的命令行，例如 `ssh` 主机名之后的部分；以列表给出的命令不需要它。文本含有编码为 0 的字符时以 `bad_input` 失败。 |
+-| `shell.calls(t)` | 严格解析 shell 命令行，返回 `{program, words, text}` 列表。仅当整段文本完全由 `&&`、`\|\|`、`;` 与 `\|` 连接的纯字面命令调用组成（每个参数词均原样直达目标程序、无任何动态展开）时才成功，否则一律报错失败。 |
+-| `shell.seen(t)` | 宽松扫描任意复杂的 shell 文本，提取其中所有字面写出的命令调用。该函数只会因超出限制以 `limit` 失败；它无法捕获由变量动态拼出的命令，也无法穿透未纳入内置识别清单的包装程序。 |
++| `shell.calls(t)` | 严格解析 shell 命令行，返回 `{program, words, text, input}` 列表。仅当整段文本完全由 `&&`、`\|\|`、`;` 与 `\|` 连接的纯字面命令调用组成（每个参数词均原样直达目标程序、无任何动态展开）时才成功，否则一律报错失败。 |
++| `shell.seen(t)` | 宽松扫描任意复杂的 shell 文本，提取其中所有字面写出的命令调用，以同样的记录组成列表。该函数只会因超出限制以 `limit` 失败；它无法捕获由变量动态拼出的命令，也无法穿透未纳入内置识别清单的包装程序。 |
+ | `shell.flag(call, long, short?)` | 判断调用中是否出现了某个选项，带值与否都算：`--force`、`--force=now`、`-f`，以及与其他字母合并书写的短选项（如 `-rf` 中的 `f`）。`--` 之后的词不再视为选项。长选项名须完整匹配：程序自身接受的缩写（如 `--forc`）不会被识别。短选项名只能是一个字母，多于一个字母时以 `bad_input` 失败：否则它会在其他名字内部被匹配到，例如 `-iname` 中的 `name`。 |
+ | `shell.option(call, long, short?)`、`shell.options(call, long, short?)` | 取调用中某个选项的值，取不到时返回 `none`：`--base=` 之后的文本；`--base` 或 `-b` 的下一个词（无论它以什么开头）；或同一个词里紧跟在短选项字母之后的部分（如 `-bmain` 中的 `main`）。哪些选项带值只有程序自身知道，因此被查询的选项一律按带值选项解析，它后面的那个词不再视为选项。同一选项重复出现时，`shell.option` 返回最后一次的值（多数程序以最后一次为准），`shell.options` 按出现顺序返回全部值。 |
+ | `url.encode(t)`、`url.decode(t)` | 前者把文本编码为地址中的一个部分：除 A–Z、a–z、0–9、`-`、`.`、`_`、`~` 外，UTF-8 的每个字节都写成 `%XX`，十六进制数字用大写。后者把它还原。`url.decode` 不改动 `+`；`%` 后面不是两位十六进制数字，或解码出的字节不是合法 UTF-8 时，以 `bad_input` 失败。 |
+@@ -515,7 +515,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
+ | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
+ | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
+-| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。 |
++| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new, exactly?)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+ | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
+ 
+ - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。
+@@ -532,6 +532,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+   - **步数。** 除函数调用本身外，结果中每个元素计 1 个步数单位；丢弃的抽取不计。
+   - 种子相同的两次调用从同样的抽取开始。需要互不相关时，各用各的种子，例如 `seed` 与 `seed + 1`。
+   - 知道种子就能算出结果，因此这两个函数不能用来生成密码、密钥或 token。
++- **必须存在的位置。** 文本中没有 `old` 时，`replace` 原样返回，因此没有改到任何内容也不会被察觉。`replace(t, old, new, exactly=1)` 替换唯一的一处；一处也没有或不止一处时失败，并在信息中写明实际有几处。它与其他语言的 `count` 不同，后者只替换前几处，其余保持原样。直接写出小于 1 的数会报 `bad_arguments`，运行时算出这样的数则以 `out_of_range` 失败。处数不符属于 `bad_input`，会被 `??` 接住，因此 `replace(t, old, new, exactly=1) ?? t` 在处数不符时原样返回，不作任何提示。
+ - **处理文本的函数用于字节。** 传入字节序列时，结果也是字节序列，与它配合的参数同样要写成字节序列。
+   - `split(b, sep, max?)` 的 `sep` 是字节序列，而且不能省略：字节没有空白字符，省略时以 `wrong_kind` 失败。`split(b, x"")` 拆成单个字节的序列。
+   - `join` 的 `sep` 是字节序列时，元素也必须都是字节序列，结果是字节序列：直接相连写 `join(parts, x"")`，`join([], x"")` 得 `x""`。没有写 `sep` 或 `sep` 是文本时，遇到字节以 `wrong_kind` 失败，消息会指出 `x""`。
+@@ -546,7 +547,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ - **读取 TOML。** 表对应记录，字段按首次出现的顺序排列；数组对应列表，整数对应 `int`，浮点数对应 `num`。带时区偏移的日期时间对应 `time`。不带偏移的日期、时间或日期时间无法确定是哪一时刻，因此读成文本，日期与时间之间统一写作 `T`，并补全秒数；要把它当作 UTC 时间，可以写 `time.parse(t + "Z")`。多行文本中的换行一律读成 `\n`，与文件本身的换行方式无关；文本开头的 BOM 会被忽略。表与数组最多嵌套 64 层。不合法的 TOML 以 `bad_input` 失败，并指出行号与列号；`inf`、`nan` 以及超出范围的数字在 cotl 中没有对应的值，同样以 `bad_input` 失败。
+ - **写出 TOML。** 每个表先写能放在一行中的字段，再写其中的记录和记录列表，后两者各有自己的表头。如果列表会使所在的行超过 100 个字符，就改为每个元素一行。`time` 写成带时区偏移的日期时间，时长写成秒数。写出的文本同时符合 TOML 1.0.0。`none` 在 TOML 中没有对应的写法，以 `not_there` 失败；嵌套超过 64 层时以 `limit` 失败。只要记录能够写出且不含时长，`toml.parse(toml.text(r)) == r` 就成立。文件中的注释和排版不属于值，写出时不会保留；要修改用户自己维护的文件中的一处内容，请用 `replace` 直接替换文本。
+ - 在安全策略分工上，`shell.calls` 专供**白名单放行规则**使用，因为只有当它百分之百完全理解整条命令行的所有成分时才会给出调用列表；`shell.seen` 则专供**黑名单拦截规则**使用，用来揪出隐藏在复杂复合命令里的危险调用。
+-- `shell.calls` 遇到任何需要由 shell 动态求值或改变执行语义的语法都会立即失败，包括：未被单引号保护的 `$`、反引号 `` ` ``、`*`、`?`、方括号、花括号、进程替换 `<(…)` 与 `>(…)`，位于词首或紧跟在 `=` / `:` 之后的波浪号 `~`，输入输出文件重定向，后台执行符 `&`，子 shell 圆括号，调用前缀环境变量赋值，`if`、`!`、`time` 等 shell 保留关键字，注释，以及不含任何命令调用的空文本。
++- `shell.calls` 遇到任何需要由 shell 动态求值或改变执行语义的语法都会立即失败，包括：未被单引号保护的 `$`、反引号 `` ` ``、`*`、`?`、方括号、花括号、进程替换 `<(…)` 与 `>(…)`，位于词首或紧跟在 `=` / `:` 之后的波浪号 `~`，输入输出文件重定向（here-document 与 `<<<` 见下文），后台执行符 `&`，子 shell 圆括号，调用前缀环境变量赋值，`if`、`!`、`time` 等 shell 保留关键字，注释，以及不含任何命令调用的空文本。
+ - `shell.seen` 则会递归深入 `$(…)`、`${ …; }`、反引号、`<(…)` 与 `>(…)` 内部扫描；遇到 shell 的 `-c` 参数文本、`eval` 的参数、`ssh` 主机名之后的远程命令参数、不带 `-x` 的 `watch` 参数，以及 `trap` 中位于信号之前的那个参数时，会将其重新当作命令行二次解析；遇到 `sudo`、`doas`、`env`、`nohup`、`nice`、`ionice`、`time`、`command`、`exec`、`builtin`、`xargs`、`stdbuf`、`setsid`、`timeout` 与 `watch -x` 时，会按 `getopt` 规则跳过其自身选项，将其后携带的目标命令识别为独立调用；同时还能深入解析 `env -S` 拆出的命令，以及 `find` 在 `-exec`、`-execdir`、`-ok` 与 `-okdir` 之后挂载的命令。嵌套的命令文本最多向内解析 8 层；`sudo`、`env`、`find -exec` 这类程序在同一条命令前最多连用 16 个，不计入层数。超出任一上限时，函数以 `limit` 失败，不会略过没有读到的内容。
+ - **反引号。** shell 解析反引号中的文本之前，会先去掉 `` ` ``、`\`、`$` 与行末换行符前面的反斜杠；反引号直接位于双引号中时，`"` 前面的反斜杠也会去掉。`shell.seen` 的处理与此相同，因此反引号可以层层嵌套。
+ - **here-document** 是某个命令的输入，`shell.seen` 不会把正文的任何一行当作命令或参数词。正文从 `<<WORD` 或 `<<-WORD` 的下一行开始，到内容恰好等于 WORD（去掉其中的引号与反斜杠）的那一行为止；使用 `<<-` 时，先去掉行首的制表符再比较，空格不去掉。同一行上 `<<WORD` 之后的内容仍属于命令行；一行上有多个 here-document 时，各自的正文依次排列。正文里的引号不具有引用作用。WORD 中的反斜杠同样算作引用，例如 `<<\EOF`。在 `$(…)` 内部，以 WORD 开头且其后任意位置有 `)` 的行也算结束行，例如 `EOF)`，命令行从 WORD 之后接着读。WORD 完全没有引用时，无论正文交给哪个程序，shell 都会先执行其中的 `$(…)` 与反引号，因此这些部分仍要深入扫描；WORD 只要有一部分被引用，它们就只是普通文本。`<<<` 的输入只有紧随其后的一个词，没有正文行。算术表达式 `$((1 << 2))`、`((…))` 与 `a[1<<2]=x` 中的 `<<` 不引出 here-document。找不到结束行时，shell 会把余下的全部文本当作正文，而作者可能只是写错了结束行，因此其后的内容既按正文、也按命令各读一遍：对拦截规则来说，宁可多看，不可漏看。
+@@ -556,6 +557,19 @@ bytes     = "x" '"' { sixteen sixteen } '"'
+ - **shell 的保留字：** `{`、`}` 以及 `then` 等保留字，只有出现在命令可以开始的位置时才有特殊含义，出现在命令名之后就是普通参数。因此 `git push } -f` 是一个带 `-f` 选项的命令，`${ echo }; }` 到第二个 `}` 才结束。保留字后面可以直接跟命令，例如 `if [[ -n $x ]] then git push; fi`。`case` 的模式后面的 `)` 不会闭合其他括号。`time` 后面的 `-p`，bash 当作它的选项，POSIX 当作程序 `time` 的参数，`shell.seen` 给出两种读法下的全部命令。
+ - **可能被 shell 执行的输入。** 只要文本中任何位置调用了 `eval`、`ssh`、`source` 或 `.`，或某个命令的参数词中有 shell 的名称（如 `sudo sh`、`docker exec -i web bash`），`shell.seen` 就把其中每个 here-document 的正文、每个 `<<<` 之后的词，以及每个 `echo` 与 `printf` 写出的文本再按命令行解析一遍，已经给出过的调用不再重复给出。这些内容可能直接交给该命令执行，例如 `bash <<'EOF'`、`cat <<'EOF' | sudo sh` 与 `eval "$(cat <<'EOF' …)"`；也可能先写入文件，再由该命令执行那个文件。
+ - **`echo` 与 `printf` 写出的文本。** `echo` 去掉开头由 `n`、`e`、`E` 组成的选项，其余参数以空格连接。参数中有反斜杠时，有的 shell 会解释它，有的原样输出，因此两种结果都会解析。`printf` 跳过 `-v VAR` 与 `--`，把参数依次填入格式串的占位处；参数还有剩余时，从头再用一遍格式串。格式串与 `%b` 的参数中的反斜杠会被解释，`%s` 的参数则保持原样。格式串由 shell 计算得出时，其后的参数还会逐个解析，并以空格连接后再解析一遍。因此，在 `echo -e 'git\x20push' | bash` 与 `printf 'git %s -f\n' push | sh` 中都能找到对 `git` 的调用。这些文本的总长超过单个文本的长度上限时，函数以 `limit` 失败。
++- **`input`** 是命令行自身为一处调用写出的标准输入：here-document 的各行（每行带 `\n`，`<<-` 去掉的制表符不包含在内），或 `<<<` 之后的词加一个 `\n`。WORD 没有任何部分加引号或反斜杠时，shell 还会处理正文中的反斜杠：`\\`、`\$` 与 `` \` `` 变成反斜杠之后的字符，行末的反斜杠把这一行与下一行连成一行。`shell.calls` 给出处理之后的文本，也就是程序实际读到的内容。没有写出输入时，`input` 为 `none`。`none` 并不表示这处调用没有输入：管道、文件或终端仍可能为它提供输入。
++- **`shell.calls`** 只在命令行写明了调用读到的全部内容时，才接受 here-document 与 `<<<`。以下情况会失败：有一部分要由 shell 计算，即 WORD 没有任何部分加引号或反斜杠而正文中有未被转义的 `$` 或反引号，或者 `<<<` 之后的词作为参数词也会失败，例如 `$X`、`~`、`*`；缺少结束行，结束行由行末反斜杠把两行连成，或者 WORD 自身含有 `$` 或反引号；同一处调用有两个输入，或 `<<` 前带数字，如 `3<<E`；调用位于 `|` 之后；`<<-` 的 WORD 没有任何部分加引号或反斜杠，而正文中有行末反斜杠连接的两行。后三种情况各 shell 的读法不同：有多个输入时，bash 只取最后一个，zsh 则依次拼接后交给调用；续行行首的制表符，在它之前这一行还没有内容时，bash 会去掉，zsh 会保留。
++- **`shell.seen`** 按原样给出 `input`，反斜杠也照原样保留：要由 shell 计算的部分写作 `$X` 或 `$(…)`，与参数词的写法相同。同一处调用有多个输入时，依次拼接。`sudo`、`timeout` 等程序之后的命令同样带有这份输入。写在命令组或循环之后的输入（如 `{ …; } <<'E'`），以及编号不是 0 的输入，不归入任何调用。
++
++规则要放行这样的命令行，应先用 `cotl effects --json -` 列出这段代码会做什么。接受审查的文本就是将要运行的文本，两者之间没有文件。这份清单不是沙箱：脚本启动的程序会做什么不在其中，要到运行时才知道的值写作 `…`。
++
++```text
++# The code of a command line that is one cotl given in itself, and none of any other.
++fn inline_code(line) {
++  let calls = shell.calls(line) ?? []
++  return if len(calls) == 1 and calls[0].words == ["cotl", "run", "-"] then calls[0].input else none
++}
++```
+ 
+ #### 加载时的类型推导
+ 
+@@ -1206,6 +1220,10 @@ example {event: {command: "cargo test > out"}} gives none
+ | `pad("ab", 4) + pad("7", 3, left=true)` | `"ab    7"` |
+ | `pad("7", 3, "0")` | 报 `bad_arguments` 错误，`hint` 指出 `whole` |
+ | `replace("a-b", old="-", new="+")` | `"a+b"` |
++| `replace("a-b", "-", "+", exactly=1)` | `"a+b"` |
++| `replace("a-b-c", "-", "+", exactly=1)` | 以 `bad_input` 失败 |
++| `replace("abc", "-", "+", exactly=1)` | 以 `bad_input` 失败 |
++| `re.replace("a1b22", re"\d+", "#", exactly=2)` | `"a#b#"` |
+ | `range(6, step=2)` | `[0, 2, 4]` |
+ | `range(from=5)` | 报 `bad_arguments` 错误，附带改为 `range(5)` 的 `fix` |
+ | `merge({a: 1, b: 1}, with={b: 2})` | `{a: 1, b: 2}` |
+@@ -1237,6 +1255,13 @@ example {event: {command: "cargo test > out"}} gives none
+ | `[c.program for c in shell.seen("env -S 'git push -f' origin")]` | `["env", "git"]` |
+ | `[c.program for c in shell.seen("echo 'git push -f' > f; sh f")]` | `["echo", "sh", "git"]` |
+ | `shell.calls("export PATH=~/bin")` | 以 `bad_input` 失败 |
++| `shell.calls("sh <<'E'\nls\nE")[0].input` | `"ls\n"` |
++| `shell.calls("cat <<< x")[0].input` | `"x\n"` |
++| `shell.calls("ls")[0].input` | `none` |
++| `shell.calls("cat <<E\n$X\nE")` | 以 `bad_input` 失败 |
++| `shell.calls("cat <<E\n\\$X \\\\ \\n\nE")[0].input` | `"$X \\ \\n\n"` |
++| `shell.calls("ls \| sh <<'E'\nls\nE")` | 以 `bad_input` 失败 |
++| `shell.seen("cat <<E\n$X\nE")[0].input` | `"$X\n"` |
+ | `url.encode("a b/ä~")` | `"a%20b%2F%C3%A4~"` |
+ | `url.decode("a%20b+c%c3%a4")` | `"a b+cä"` |
+ | `url.decode("100%")` | 以 `bad_input` 失败：第 4 个字符 `%` 之后不是两位十六进制数字 |
+@@ -1714,3 +1739,5 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
+ - 2026-12-30：能力包可以声明事件的 `gathers`：规则正在运行时，这类事件会等待，并与其他同名事件合并，不会被忽略（见[能力包](#能力包pack规范)）。RFC 0019 的 `file.changed` 是第一个使用它的事件。此前，规则处理一个文件时如果又保存了另一个文件，规则不会得知后者的变化。维护者已于 2026-12-30 确认本次修订。
+ - 2026-12-30：新增值类型 `bytes`、字面量 `x"…"` 与编码、哈希、整数转换函数（见[值与数据类型](#值与数据类型)、[内置函数](#内置函数)）。此前凡不是 UTF-8 的内容都无法进入文件：验证签名要启动 `openssl`，读取图片尺寸或二进制协议则做不到。增加值类型会改变宿主必须处理的内容，因此从 0.2.0 开始提供。同时新增 `compared_signature` 警告。维护者已于 2026-12-30 确认本次修订。
+ - 2026-12-30：`cotl check` 与 `cotl effects` 可以用 `-` 和 `-e CODE` 直接接收文本，因此不经文件运行的脚本也能以同样的方式先行检查。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
++- 2026-12-30：`shell.calls` 能够读取内容完全写明的 here-document 与 `<<<`，它和 `shell.seen` 都以 `input` 给出这段文本（见[内置函数](#内置函数)）。此前 `shell.calls` 遇到它们一律失败，规则能判断 `cotl run -` 的参数词，却看不到代码。只检查程序名和参数词的规则，现在也会放行这样的调用，正如它一直放行 `echo … | sh` 一样。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
++- 2026-12-30：`replace` 与 `re.replace` 新增参数 `exactly`，写明必须有几处（见[内置函数](#内置函数)）。此前，只改文件中一处的程序需要自己先数处数；如果没有数，没改到或改多了都不会有任何提示。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
+diff --git c/rules/Cargo.toml w/rules/Cargo.toml
+index e38e6a4..d1a163c 100644
+--- c/rules/Cargo.toml
++++ w/rules/Cargo.toml
+@@ -14,7 +14,7 @@ categories = ["date-and-time", "development-tools"]
+ exclude = ["/tests"]
+ 
+ [dependencies]
+-cotl-core = { path = "../core", version = "0.2.0-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.0-alpha.12" }
+ 
+ [dev-dependencies]
+ # The tests run with a language that checks itself.
+diff --git c/std/Cargo.toml w/std/Cargo.toml
+index ea40640..134603c 100644
+--- c/std/Cargo.toml
++++ w/std/Cargo.toml
+@@ -14,7 +14,7 @@ categories = ["compilers"]
+ exclude = ["/tests"]
+ 
+ [dependencies]
+-cotl-core = { path = "../core", version = "0.2.0-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.0-alpha.12" }
+ 
+ [dev-dependencies]
+ # The tests run with a language that checks itself.
+@@ -22,7 +22,7 @@ cotl-core = { workspace = true, features = ["checks"] }
+ 
+ [build-dependencies]
+ # The build script reads the packs of this crate and writes the Rust that makes them.
+-cotl-core = { path = "../core", version = "0.2.0-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.0-alpha.12" }
+ 
+ [lints]
+ workspace = true
+diff --git c/tools/names/cotl_core_tools.txt w/tools/names/cotl_core_tools.txt
+index 490cbe2..8296a68 100644
+--- c/tools/names/cotl_core_tools.txt
++++ w/tools/names/cotl_core_tools.txt
+@@ -298,10 +298,11 @@ cotl_core::tools::functions::Takes: is Clone, Copy, Debug, Eq, Hash, PartialEq,
+ cotl_core::tools::functions::patterns: fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+ cotl_core::tools::functions::patterns: fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+ cotl_core::tools::functions::patterns: fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<bool>
+-cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value>
++cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, exactly: &Value, work: &mut Work) -> Fallible<Value>
+ cotl_core::tools::functions::patterns: fn replace_each(text: &Value, matches: &Matches, new: &List, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
+ cotl_core::tools::functions::patterns: module
+ cotl_core::tools::functions::patterns::Matches: fn of(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Self>
++cotl_core::tools::functions::patterns::Matches: fn to_replace(text: &Value, pattern: &Pattern, exactly: &Value, work: &mut Work) -> Fallible<Self>
+ cotl_core::tools::functions::patterns::Matches: fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+ cotl_core::tools::functions::patterns::Matches: is Debug
+ cotl_core::tools::functions::patterns::Matches: struct
