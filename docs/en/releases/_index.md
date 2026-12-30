@@ -7,6 +7,43 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.1.2
+
+30 December 2026.
+
+Scripts, rules and hosts that were written for 0.1.0 or 0.1.1 need no change. If you have 0.1.1, take this version soon: 0.1.1 can end a script in its middle without a word, which is the first item under "Mended".
+
+### New in the language
+
+- **`without(r, names)`** gives a record without the fields of these names ([Functions](../reference/functions.md)): `set sessions = without(sessions, id)`.
+- **A fact of which every argument may be left out is read by its name alone as well** ([Values](../reference/values.md)): `script.lines` is `script.lines()`.
+
+### New in the tool
+
+- **A script can ask the person at the terminal** ([The pack ask](../reference/standard-packs.md#the-pack-ask)): `ask.confirm "Delete it?"` for a yes, and `ask.text "Name" as name` for a line. It works where the input or the output of the script is a pipe. Where there is no terminal, the step fails and never counts as a yes.
+- **Lines with their ends.** With `raw=true`, `file.lines`, `script.lines` and `proc.lines` give each line as it came ([Standard packs](../reference/standard-packs.md)). `script.lines` takes `idle` too, and then says when no line came for so long.
+- **A script that is interrupted has the last output of its program:** with `output="keep"`, `proc.stop` and `proc.wait` give the text that was not taken yet.
+
+### New in the hosts
+
+- **A rule can be set off by files that change** ([Files that change](../reference/serve.md#files-that-change)): `on file.changed "src/**/*.rs" { … }`, with the paths in `event.paths`. It works alike on Linux and macOS and takes no other program. What changes while a run of the rule goes on is gathered, and sets it off once when the run has ended.
+- **A source may cancel an event** where nobody waits for the answer any more, and the line of an answer says how many rules gave no judgement ([The protocol](../reference/serve.md#the-protocol)). A source that goes ahead without an answer can now tell "no rule was against it" from "no rule looked".
+- **A pack may say of an event that it `gathers`,** so that such events wait and are joined while a run goes on ([Packs](../reference/packs.md)). `cotl-rules` has a few names more for all this ([The language in your own program](../design/embedding.md#rules)).
+
+### Changed
+
+- **An empty script starts with a quarter fewer instructions,** since `cotl run` makes only the facts and actions that a script names.
+- **A file is loaded with about a tenth fewer instructions,** and one of many examples with about half.
+
+### Mended
+
+- **A script no longer ends by itself after exactly 999 lines.** In 0.1.1, where one use of a `concurrent` call waited for a call with `parallel` and another went through 999 lines meanwhile, the script ended with status 143 and without a word, and the steps after the call were not done.
+- **With `mode restart`, an older event no longer runs after a newer one,** in a program that hosts the rules with `cotl-rules`.
+- **An answer that is larger than a line may be is no longer let go without a word:** its rule counts as `failed`.
+- **A recording of `cotl serve --record` that has no room for a fact ends as the pages say.** It had a line that is no JSON, and nothing of it could be played.
+
+The entries below have each change.
+
 ## 0.1.2-alpha.12
 
 30 December 2026.
