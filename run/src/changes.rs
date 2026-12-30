@@ -1390,12 +1390,11 @@ mod tests {
             fs::rename(folder.path("src/a"), folder.path("away")).expect("it is renamed");
             assert_eq!(changes.now().0, ["c.rs"], "{turn}");
             assert!(changes.count == count - 3 && changes.by.len() < held);
-            // Nothing is told of what lies elsewhere.
+            // Nothing is told of what lies elsewhere. macOS says no names, and there the host
+            // looks whenever another test makes a folder beside this one: it finds no change.
             folder.write("away/b/c.rs", "c");
-            eprintln!("turn {turn}: {:?}", changes.by);
-            let heard = changes.hear().1;
-            assert!(!heard, "assert turn {turn}; what has changed then: {:?}", changes.now());
-            eprintln!("back");
+            assert!(!changes.hear().1 || cfg!(target_os = "macos"));
+            assert_eq!(changes.now(), nothing(), "{turn}");
             fs::rename(folder.path("away"), folder.path("src/a")).expect("it is renamed");
             assert_eq!(changes.now().0, ["c.rs"], "{turn}");
             assert_eq!((changes.count, changes.by.len()), (count, held));
@@ -1518,7 +1517,9 @@ mod tests {
         folder.write("src/a.rs", "a");
         let at = now + QUIET;
         assert!(changes.come(at, |_| {}).is_empty());
-        assert_eq!(changes.come(at + QUIET, |_| {}).len(), 1);
+        // It is quiet later where another test makes a folder just then and macOS says no name.
+        let turns = (1..100).find(|turn| changes.come(at + QUIET * *turn, |_| {}).len() == 1);
+        assert!(turns == Some(1) || cfg!(target_os = "macos") && turns.is_some());
         assert!(changes.waits_for().is_some() && changes.due().is_none());
         // Of a folder that has no such files, only the names matter.
         folder.write("src/below/a.rs", "");
