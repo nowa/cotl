@@ -61,6 +61,7 @@ Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that r
 
 - **A pack that says `"contentEncoding": "base64"` of a string** gives `bytes` there, where 0.1 gave the text of the base64. Take the word out of the pack where a file is to have that text as before.
 - **The folder of `--state`** is written in the form 2. An older `cotl serve` does not read it, and says so.
+- **`shell.calls` takes a here-document and `<<<`** whose whole text is written, and 0.1 failed on every one. A rule that lets a call through by its program and its words alone now lets such a call through too. Have it look at `input` as well, or refuse where that is not `none`. A carriage return outside quotes is now a part of its word, and 0.1 read it as a blank.
 - **A host in Rust** has these to change, and the compiler points at each:
 
 | In 0.1 | In 0.2 |

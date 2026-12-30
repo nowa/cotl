@@ -12,14 +12,15 @@
 mod here;
 mod said;
 
-use self::here::{Here, Lines};
+use self::here::{Here, Lines, OF_BASH, OWN_CHARACTER};
 use super::given::{Given, push};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::tables::HashSet;
 use crate::time::Zone;
-use crate::value::{List, Record, Text, Value};
+use crate::value::{List, Names, Record, Text, Value};
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 /// A word of a command line.
 #[derive(Clone, Debug, Default)]
@@ -103,13 +104,26 @@ impl Word {
 /// What joins two calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Join {
-    /// `&&`, `||` and `|`: a call stands on each side.
+    /// `&&` and `||`: a call stands on each side.
     Both,
+    /// `|`: a call stands on each side, and the second reads what the first writes.
+    Pipe,
     /// `;`: a call need not follow.
     End,
     /// The end of a line: a call need not follow, and after `&&`, `||` or `|` the call
     /// goes on in the next line.
     Line,
+}
+
+/// Which stream of a call `<<` or `<<<` leads its text to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stream {
+    /// The standard input, as nothing says another.
+    Input,
+    /// The standard input, by its number `0`.
+    Numbered,
+    /// Another, by its number.
+    Other,
 }
 
 #[derive(Debug)]
@@ -126,9 +140,9 @@ enum Piece {
     /// `>`, `<` and their kin. The word after it is where it leads, and no argument.
     Redirect,
     /// `<<<`: the word after it is the input of the call.
-    Input,
-    /// `<<WORD`, with its word: the lines come behind the end of this one.
-    Here,
+    Input(Stream),
+    /// `<<WORD`, with its word and its number: the lines come behind the end of this one.
+    Here(usize, Stream),
     /// The lines of a here-document, and where they stand in the text.
     Lines(Here, usize, usize),
     /// `#` and the rest of its line.
@@ -254,16 +268,32 @@ fn closes(bytes: &[u8], at: usize) -> usize {
 }
 
 /// Which of two ways of reading is taken where the shells differ, since a text does not
-/// say which one it is for: a `'` in a `${x:-…}` that stands in double quotes, and `-p`
-/// behind `time`.
+/// say which one it is for: a `'` in a `${x:-…}` that stands in double quotes, `-p` behind
+/// `time`, `<<` in square brackets with a blank, a here-document with a quoted WORD in which
+/// bash does not find its own characters again, and a carriage return within a line.
 #[derive(Clone, Copy, Debug, Default)]
 struct Reading {
     /// Whether it is that of POSIX: the `'` is a character like another, and the `-p` an
     /// argument of a program `time`. In bash the `'` begins a quote, which the next one
-    /// closes, and a command may begin behind the `-p`.
+    /// closes, and a command may begin behind the `-p`. A blank ends square brackets, and in
+    /// bash it does not.
     plain: bool,
     /// Whether the text has one of them, so that the other reading may find other calls.
     met: bool,
+    /// Whether each word is to be the one that the program gets. A shell takes a carriage
+    /// return for a part of the word, also at the end of a line, where the writer has a
+    /// system on which it is no part of the text.
+    exact: bool,
+}
+
+impl Reading {
+    /// Whether the carriage return at `at` stands between two words. Within a line it does so
+    /// in one of the two ways to read it.
+    fn is_blank(&mut self, bytes: &[u8], at: usize) -> bool {
+        let ends_line = matches!(bytes.get(at + 1), None | Some(b'\n'));
+        self.met |= !ends_line;
+        !self.exact && (ends_line || self.plain)
+    }
 }
 
 /// What is open while the end of a `$(…)` or of a `${…}` is looked for.
@@ -598,8 +628,9 @@ fn closing<'a>(
                             } else if marks.are(b"<<") {
                                 let behind = marks.end(2);
                                 let moves_bits =
-                                    *around == Around::Arithmetic || subscripts.are_open();
-                                let here = Here::read(source, behind).filter(|_| !moves_bits);
+                                    *around == Around::Arithmetic || subscripts.move_bits(reading);
+                                let here = Here::read(source, behind, reading);
+                                let here = here.filter(|_| !moves_bits);
                                 if let Some((here, end)) = here {
                                     begun.push_back(here);
                                     at = end;
@@ -747,26 +778,42 @@ fn past_quote(source: &str, at: usize) -> usize {
         .map_or(bytes.len(), |end| at + end + 2)
 }
 
-/// How many square brackets behind a name are open on a line, as in `a[1<<2]=x`: what
-/// stands in them is arithmetic, and `<<` moves bits there. A blank ends them:
-/// `a[b <<EOF` is a word and a here-document.
+/// How many square brackets are open: what stands in those behind a name is arithmetic, as
+/// in `a[1<<2]=x`, and `<<` moves bits there.
 #[derive(Default)]
-struct Subscripts(usize);
+struct Subscripts {
+    /// Those behind a name, with no blank since.
+    close: usize,
+    /// All of them. bash reads arithmetic past a blank too, where a variable is set and in
+    /// `$[…]`. For the others the blank ends the word, and `<<` begins a here-document.
+    all: usize,
+}
 
 impl Subscripts {
     /// Reads one character outside quotes. A `[` that begins a word is the program of
     /// that name.
     fn read(&mut self, bytes: &[u8], at: usize, begins: bool) {
         match bytes[at] {
-            b'[' if !begins => self.0 += 1,
-            b']' => self.0 = self.0.saturating_sub(1),
-            b' ' | b'\t' | b'\n' => self.0 = 0,
+            b'[' => {
+                self.close += usize::from(!begins);
+                self.all += 1;
+            }
+            b']' => {
+                self.close = self.close.saturating_sub(1);
+                self.all = self.all.saturating_sub(1);
+            }
+            b' ' | b'\t' | b'\n' => self.close = 0,
             _ => {}
         }
     }
 
-    const fn are_open(&self) -> bool {
-        self.0 > 0
+    /// Whether `<<` moves bits here.
+    const fn move_bits(&self, reading: &mut Reading) -> bool {
+        if self.close > 0 || self.all == 0 {
+            return self.close > 0;
+        }
+        reading.met = true;
+        !reading.plain
     }
 }
 
@@ -935,7 +982,7 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
     let mut lines = Lines::of(source);
     // The here-documents whose lines are still to come, and what says that `<<` begins
     // none: how many brackets of arithmetic are open, and those behind a name.
-    let mut begun: VecDeque<Here> = VecDeque::new();
+    let (mut begun, mut heres): (VecDeque<Here>, usize) = (VecDeque::new(), 0);
     let (mut arithmetic, mut subscripts) = (0_usize, Subscripts::default());
     while at < bytes.len() {
         // Between two words lines that are joined are no word, and in one no part of it.
@@ -947,7 +994,7 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
         let character = source[at..].chars().next().unwrap_or(' ');
         subscripts.read(bytes, at, word.is_none());
         match character {
-            ' ' | '\t' | '\r' => {
+            ' ' | '\t' | '\r' if character != '\r' || reading.is_blank(bytes, at) => {
                 end(&mut word, at, &mut place, &mut pieces);
                 at += 1;
             }
@@ -979,7 +1026,7 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
                     [b'&', b'>', b'>'] => (Piece::Redirect, 3),
                     [b'&', b'>', _] => (Piece::Redirect, 2),
                     [b'|', b'&', _] | [b';', b';', _] => (Piece::Break, 2),
-                    [b'|', ..] => (Piece::Join(Join::Both), 1),
+                    [b'|', ..] => (Piece::Join(Join::Pipe), 1),
                     [b';', ..] => (Piece::Join(Join::End), 1),
                     _ => (Piece::Break, 1),
                 };
@@ -1000,14 +1047,19 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
             }
             '<' | '>' => {
                 // Digits that stand directly before it say which stream it leads, and
-                // are no word.
-                let number = word.as_ref().is_some_and(|word| {
-                    !word.computed
-                        && source[word.from..at]
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit())
-                });
-                if number {
+                // are no word, up to the highest number that a stream may have.
+                let before = word.as_ref().filter(|word| !word.computed);
+                let number =
+                    before.map_or(Cow::Borrowed(""), |word| unjoined(&source[word.from..at]));
+                let is_number = before.is_some()
+                    && number.bytes().all(|byte| byte.is_ascii_digit())
+                    && number.parse::<i32>().is_ok();
+                let stream = match (is_number, number.trim_start_matches('0')) {
+                    (false, _) => Stream::Input,
+                    (true, "") => Stream::Numbered,
+                    (true, _) => Stream::Other,
+                };
+                if is_number {
                     word = None;
                 } else {
                     end(&mut word, at, &mut place, &mut pieces);
@@ -1015,17 +1067,19 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
                 place.mark(bytes[at]);
                 let marks = Marks::at(bytes, at);
                 if marks.are(b"<<<") {
-                    pieces.push(Piece::Input);
+                    pieces.push(Piece::Input(stream));
                     at = marks.end(3);
                     continue;
                 }
                 if marks.are(b"<<")
                     && arithmetic == 0
-                    && !subscripts.are_open()
-                    && let Some((here, behind)) = Here::read(source, marks.end(2))
+                    && !subscripts.move_bits(reading)
+                    && let Some((mut here, behind)) = Here::read(source, marks.end(2), reading)
                 {
+                    here.number = heres;
                     begun.push_back(here);
-                    pieces.push(Piece::Here);
+                    pieces.push(Piece::Here(heres, stream));
+                    heres += 1;
                     at = behind;
                     continue;
                 }
@@ -1144,9 +1198,31 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
     (pieces, open)
 }
 
+/// A part of a text as it is written, but for the ends of lines that a backslash joins.
+fn unjoined(written: &str) -> Cow<'_, str> {
+    if written.contains("\\\n") {
+        Cow::Owned(written.replace("\\\n", ""))
+    } else {
+        Cow::Borrowed(written)
+    }
+}
+
+/// The lines of the here-documents of a text, each as `read` has them, by their numbers.
+/// One whose end is missing may have none.
+fn heres<T>(pieces: &[Piece], mut read: impl FnMut(&Here, usize, usize) -> T) -> Vec<Option<T>> {
+    let mut all = Vec::new();
+    for piece in pieces {
+        if let Piece::Lines(here, from, to) = piece {
+            all.resize_with(all.len().max(here.number + 1), || None);
+            all[here.number] = Some(read(here, *from, *to));
+        }
+    }
+    all
+}
+
 /// Whether a word, as it is written, gives a variable a value: `NAME=…`.
 fn assigns(source: &str, word: &Word) -> bool {
-    let written = source[word.from..word.to].replace("\\\n", "");
+    let written = unjoined(&source[word.from..word.to]);
     let written = written.as_bytes();
     let name = written
         .iter()
@@ -1169,15 +1245,17 @@ const NO_PROGRAM: [&str; 8] = [
     "for", "case", "select", "function", "fi", "done", "esac", "in",
 ];
 
-/// A call that was found: its words, and the text that it is.
+/// A call that was found: its words, the text that it is, and the input that is written
+/// for it.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Call {
     words: Vec<String>,
     text: String,
+    input: Option<Text>,
 }
 
 impl Call {
-    fn of(source: &str, words: &[Word]) -> Self {
+    fn of(source: &str, words: &[Word], input: Option<Text>) -> Self {
         let (from, to) = (
             words.first().map_or(0, |word| word.from),
             words.last().map_or(0, |word| word.to),
@@ -1185,36 +1263,68 @@ impl Call {
         Self {
             words: words.iter().map(|word| word.text.clone()).collect(),
             text: source[from..to].to_owned(),
+            input,
         }
     }
 
-    /// The call as a record: `{program, words, text}`.
-    fn value(self, work: &mut Work) -> Fallible<Value> {
+    /// The names of the record of a call, which all calls of one use hold together.
+    fn names() -> Rc<Names> {
+        Names::of(["program", "words", "text", "input"].map(Text::from))
+    }
+
+    /// The call as a record: `{program, words, text, input}`.
+    fn value(self, names: &Rc<Names>, work: &mut Work) -> Fallible<Value> {
         work.make_list(self.words.len())?;
         work.through_text(self.text.len())?;
-        let mut record = Record::default();
-        record.set(
-            "program".into(),
-            Value::text(self.words.first().map_or("", String::as_str)),
-        );
-        record.set(
-            "words".into(),
-            Value::list(self.words.into_iter().map(Value::text).collect()),
-        );
-        record.set("text".into(), Value::text(self.text));
-        Ok(Value::Record(record))
+        let words: Vec<Value> = self.words.into_iter().map(Value::text).collect();
+        let values = vec![
+            words.first().map_or_else(|| Value::text(""), Value::clone),
+            Value::list(words),
+            Value::text(self.text),
+            self.input.map_or(Value::None, Value::Text),
+        ];
+        Ok(Value::Record(Record::of_names(names.clone(), values)))
     }
 }
 
+/// Whether the program of a call is the shell's own `exec`. With an input and no program
+/// behind it, it gives that input to every call that follows.
+fn is_exec(words: &[Word]) -> bool {
+    let mut words = words.iter().map(|word| word.text.as_str());
+    words.find(|word| !word.starts_with('-') && !matches!(*word, "command" | "builtin"))
+        == Some("exec")
+}
+
+/// Why a `<<<` with nothing behind it is no plain call.
+const NO_WORD: &str = "a word is missing behind `<<<`";
+
 /// The plain calls of a command line, or why it is more than plain calls.
 fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
-    let (pieces, open) = pieces(source, false, &mut Reading::default());
+    if source.contains('\0') {
+        return Err("it holds a character 0".to_owned());
+    }
+    let mut reading = Reading {
+        exact: true,
+        ..Reading::default()
+    };
+    let (pieces, open) = pieces(source, false, &mut reading);
     if open {
         return Err("a quote is left open".to_owned());
     }
+    let mut lines = heres(&pieces, |here, from, to| here.plain(&source[from..to]));
     let (mut calls, mut words) = (Vec::new(), Vec::<Word>::new());
     let mut needs_call = false;
-    let close = |words: &mut Vec<Word>, calls: &mut Vec<Call>| {
+    // The input that the call has, whether the next word is one, and whether the call
+    // stands behind a `|`.
+    let (mut input, mut is_input, mut piped) = (None::<String>, false, false);
+    let close = |words: &mut Vec<Word>, input: &mut Option<String>, calls: &mut Vec<Call>| {
+        let input = input.take();
+        if words.is_empty() && input.is_some() {
+            return Err("an input stands beside no call".to_owned());
+        }
+        if input.is_some() && is_exec(words) {
+            return Err("`exec` gives its input to the calls behind it".to_owned());
+        }
         if let Some(first) = words.first() {
             // `time` is a word of the shell as well: `shell.seen` reads it as a program
             // that runs a command, which it also is.
@@ -1227,7 +1337,7 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
                     first.text
                 ));
             }
-            calls.push(Call::of(source, words));
+            calls.push(Call::of(source, words, input.map(Text::new)));
             words.clear();
         }
         Ok(())
@@ -1239,6 +1349,13 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
                     "the shell computes the word `{}`",
                     in_short(&source[word.from..word.to])
                 ));
+            }
+            Piece::Word(word) if is_input => {
+                if word.text.contains(OF_BASH) {
+                    return Err(OWN_CHARACTER.to_owned());
+                }
+                input = Some(word.text + "\n");
+                is_input = false;
             }
             Piece::Word(word) if words.is_empty() && assigns(source, &word) => {
                 return Err(format!(
@@ -1256,13 +1373,15 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
                     word.text
                 ));
             }
-            Piece::Join(Join::Line) if words.is_empty() => {}
+            Piece::Join(_) if is_input => return Err(NO_WORD.to_owned()),
+            Piece::Join(Join::Line) if words.is_empty() && input.is_none() => {}
             Piece::Join(join) => {
-                if words.is_empty() && (join == Join::Both || needs_call) {
+                let both = matches!(join, Join::Both | Join::Pipe);
+                if words.is_empty() && (both || needs_call) {
                     return Err("a call is missing beside `&&`, `||` or `|`".to_owned());
                 }
-                close(&mut words, &mut calls)?;
-                needs_call = join == Join::Both;
+                close(&mut words, &mut input, &mut calls)?;
+                (needs_call, piped) = (both, join == Join::Pipe);
             }
             Piece::Break => {
                 return Err(
@@ -1270,16 +1389,34 @@ fn plain_calls(source: &str) -> Result<Vec<Call>, String> {
                         .to_owned(),
                 );
             }
-            Piece::Redirect | Piece::Input | Piece::Here | Piece::Lines(..) => {
-                return Err("it leads a stream to or from a file".to_owned());
+            Piece::Redirect => return Err("it leads a stream to or from a file".to_owned()),
+            Piece::Input(stream) | Piece::Here(_, stream) if stream != Stream::Input => {
+                return Err("a number stands before `<<`".to_owned());
             }
+            // Of several inputs bash takes the last, and zsh gives the call each of them.
+            Piece::Input(_) | Piece::Here(..) if input.is_some() || is_input => {
+                return Err("a call has several inputs".to_owned());
+            }
+            Piece::Input(_) | Piece::Here(..) if piped => {
+                return Err("a call behind `|` has an input of its own".to_owned());
+            }
+            Piece::Input(_) => is_input = true,
+            Piece::Here(number, _) => {
+                let text = lines.get_mut(number).and_then(Option::take);
+                let missing = Err("the line that ends a here-document is missing");
+                input = Some(text.unwrap_or(missing)?);
+            }
+            Piece::Lines(..) => {}
             Piece::Comment => return Err("it holds a comment".to_owned()),
         }
     }
-    if needs_call {
+    if is_input {
+        return Err(NO_WORD.to_owned());
+    }
+    if needs_call && words.is_empty() {
         return Err("a call is missing after `&&`, `||` or `|`".to_owned());
     }
-    close(&mut words, &mut calls)?;
+    close(&mut words, &mut input, &mut calls)?;
     if calls.is_empty() {
         return Err("it holds no call".to_owned());
     }
@@ -1496,7 +1633,7 @@ struct Seen<'w> {
 /// What a call may get as its input.
 enum Input {
     /// The lines of a here-document, or the word behind `<<<`.
-    Text(String),
+    Text(Text),
     /// What `echo` writes, with the words behind its name.
     Echo(Vec<Word>),
     /// What `printf` writes.
@@ -1505,7 +1642,7 @@ enum Input {
 
 impl Default for Input {
     fn default() -> Self {
-        Self::Text(String::new())
+        Self::Text(Text::default())
     }
 }
 
@@ -1513,7 +1650,7 @@ impl Input {
     /// The texts of which one is the input.
     fn texts(self, work: &mut Work) -> Fallible<Vec<String>> {
         match self {
-            Self::Text(text) => Ok(vec![text]),
+            Self::Text(text) => Ok(vec![text.as_str().to_owned()]),
             Self::Echo(words) => Ok(said::echo(&words)),
             Self::Printf(words) => said::printf(&words, work),
         }
@@ -1535,18 +1672,28 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) -> 
     seen.work.through_text(source.len())?;
     looked_into(depth)?;
     let (pieces, _) = pieces(source, brackets, &mut seen.reading);
+    let lines = heres(&pieces, |here, from, to| {
+        Text::new(here.lines(&source[from..to]))
+    });
     let mut words: Vec<Word> = Vec::new();
-    // Whether the next word is where a stream leads, and whether it is an input itself.
-    let mut target = None;
+    // What is written for the input of the call.
+    let mut input: Option<String> = None;
+    // Whether the next word is where a stream leads, and of which stream it is the text.
+    let mut target: Option<Option<Stream>> = None;
     for piece in pieces {
         match piece {
             Piece::Word(word) => {
                 if let Some(is_input) = target.take() {
                     // Where a stream leads is no argument, and may still run a text.
                     seen_inside(source, &word, depth, seen)?;
-                    if is_input {
+                    if let Some(stream) = is_input {
                         seen.work.through_text(word.text.len())?;
-                        seen.inputs.push((Input::Text(word.text), depth));
+                        if stream != Stream::Other {
+                            let input = input.get_or_insert_default();
+                            input.push_str(&word.text);
+                            input.push('\n');
+                        }
+                        seen.inputs.push((Input::Text(Text::new(word.text)), depth));
                     }
                 } else {
                     words.push(word);
@@ -1554,24 +1701,35 @@ fn seen_calls(source: &str, brackets: bool, depth: u32, seen: &mut Seen<'_>) -> 
             }
             Piece::Join(_) | Piece::Break | Piece::Own(_) => {
                 target = None;
-                seen_call(source, &std::mem::take(&mut words), depth, seen)?;
+                let (words, input) = (std::mem::take(&mut words), input.take());
+                seen_call(source, &words, input.map(Text::new), depth, seen)?;
             }
-            Piece::Redirect => target = Some(false),
-            Piece::Input => target = Some(true),
-            Piece::Here | Piece::Comment => {}
-            Piece::Lines(here, from, to) => {
-                let lines = here.lines(&source[from..to]);
-                seen.work.through_text(lines.len())?;
+            Piece::Redirect => target = Some(None),
+            Piece::Input(stream) => target = Some(Some(stream)),
+            Piece::Comment => {}
+            Piece::Here(number, stream) => {
+                // One whose end is missing may have no lines.
+                if stream != Stream::Other
+                    && let Some(Some(lines)) = lines.get(number)
+                {
+                    input.get_or_insert_default().push_str(lines.as_str());
+                }
+            }
+            Piece::Lines(here, ..) => {
+                let Some(Some(lines)) = lines.get(here.number) else {
+                    continue;
+                };
+                seen.work.through_text(lines.as_str().len())?;
                 if !here.quoted {
-                    for run in here::run_among(&lines, &mut seen.reading) {
-                        seen_run(&lines, run, depth, seen)?;
+                    for run in here::run_among(lines.as_str(), &mut seen.reading) {
+                        seen_run(lines.as_str(), run, depth, seen)?;
                     }
                 }
-                seen.inputs.push((Input::Text(lines), depth));
+                seen.inputs.push((Input::Text(lines.clone()), depth));
             }
         }
     }
-    seen_call(source, &words, depth, seen)
+    seen_call(source, &words, input.map(Text::new), depth, seen)
 }
 
 /// The calls of a text inside another that the shell would run.
@@ -1589,18 +1747,26 @@ fn seen_inside(source: &str, word: &Word, depth: u32, seen: &mut Seen<'_>) -> Fa
 }
 
 /// One call of a text, and the calls that it holds.
-fn seen_call(source: &str, words: &[Word], depth: u32, seen: &mut Seen<'_>) -> Fallible<()> {
+fn seen_call(
+    source: &str,
+    words: &[Word],
+    input: Option<Text>,
+    depth: u32,
+    seen: &mut Seen<'_>,
+) -> Fallible<()> {
     for word in words {
         seen_inside(source, word, depth, seen)?;
     }
-    seen_program(source, words, depth, 0, seen)
+    seen_program(source, words, input.as_ref(), depth, 0, seen)
 }
 
 /// The call of a program, and what the program runs. What its words hold was looked into.
-/// `before` is how many programs of the same command stand before it.
+/// `before` is how many programs of the same command stand before it. Each of them has the
+/// input that is written for the first.
 fn seen_program(
     source: &str,
     words: &[Word],
+    input: Option<&Text>,
     depth: u32,
     before: u32,
     seen: &mut Seen<'_>,
@@ -1624,7 +1790,7 @@ fn seen_program(
     seen.words += words.len();
     seen.work.list_fits(seen.words)?;
     seen.work.count(1)?;
-    let call = Call::of(source, words);
+    let call = Call::of(source, words, input.cloned());
     let is_new = match &mut seen.found {
         Some(found) => found.insert(call.clone()),
         None => true,
@@ -1685,14 +1851,14 @@ fn seen_program(
                         .iter()
                         .position(|word| matches!(word.text.as_str(), ";" | "+"))
                         .unwrap_or(command.len());
-                    seen_program(source, &command[..length], depth, before + 1, seen)?;
+                    seen_program(source, &command[..length], input, depth, before + 1, seen)?;
                     at += length;
                 }
             }
         }
         _ => {
             if let Some(runner) = RUNNERS.iter().find(|runner| runner.name == program) {
-                seen_command(source, runner, rest, depth, before + 1, seen)?;
+                seen_command(source, runner, rest, input, depth, before + 1, seen)?;
             }
         }
     }
@@ -1705,6 +1871,7 @@ fn seen_command(
     source: &str,
     runner: &Runner,
     words: &[Word],
+    input: Option<&Text>,
     depth: u32,
     before: u32,
     seen: &mut Seen<'_>,
@@ -1732,7 +1899,7 @@ fn seen_command(
             for word in &words {
                 seen_inside(&text, word, depth + 1, seen)?;
             }
-            return seen_command(&text, runner, &words, depth + 1, before, seen);
+            return seen_command(&text, runner, &words, input, depth + 1, before, seen);
         }
         // A dash alone, which is `-i`, and variables that are set for the command stand
         // before it.
@@ -1747,7 +1914,7 @@ fn seen_command(
         // Without `-x`, `watch` hands its words to a shell as one text.
         return seen_calls(&said::joined(command), false, depth + 1, seen);
     }
-    seen_program(source, command, depth, before, seen)
+    seen_program(source, command, input, depth, before, seen)
 }
 
 /// `shell.words`: one call as its words, with the quotes and the backslashes read.
@@ -1808,7 +1975,7 @@ pub(super) fn words(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
     Ok(Value::list(words))
 }
 
-/// `shell.calls`: a command line as a list of `{program, words, text}`, where it is
+/// `shell.calls`: a command line as a list of `{program, words, text, input}`, where it is
 /// plain calls joined by `&&`, `||`, `;` and `|`.
 pub(super) fn calls(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let text = given.text(0)?;
@@ -1819,9 +1986,9 @@ pub(super) fn calls(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
             &format!("the text is more than plain calls: {why}"),
         )
     })?;
-    let mut list = Vec::new();
+    let (names, mut list) = (Call::names(), Vec::with_capacity(calls.len()));
     for call in calls {
-        let call = call.value(work)?;
+        let call = call.value(&names, work)?;
         push(&mut list, call, work)?;
     }
     Ok(Value::list(list))
@@ -1833,13 +2000,17 @@ pub(super) fn seen(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible
     let text = given.text(0)?;
     let (mut calls, reading) = seen_as(text.as_str(), false, work)?;
     if reading.met {
+        #[expect(
+            clippy::mutable_key_type,
+            reason = "what changes in a `Text` is its hash, once it is worked out"
+        )]
         let found: HashSet<Call> = calls.iter().cloned().collect();
         let (more, _) = seen_as(text.as_str(), true, work)?;
         calls.extend(more.into_iter().filter(|call| !found.contains(call)));
     }
-    let mut list = Vec::with_capacity(calls.len());
+    let (names, mut list) = (Call::names(), Vec::with_capacity(calls.len()));
     for call in calls {
-        list.push(call.value(work)?);
+        list.push(call.value(&names, work)?);
     }
     Ok(Value::list(list))
 }
@@ -1852,7 +2023,10 @@ fn seen_as(text: &str, plain: bool, work: &mut Work) -> Fallible<(Vec<Call>, Rea
         inputs: Vec::new(),
         runs_input: false,
         found: None,
-        reading: Reading { plain, met: false },
+        reading: Reading {
+            plain,
+            ..Reading::default()
+        },
         work,
     };
     seen_calls(text, false, 0, &mut seen)?;

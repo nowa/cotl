@@ -7,6 +7,24 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.11
+
+30 December 2026.
+
+### New in the language
+
+- **`shell.calls` and `shell.seen` give the `input` of a call** that the command line itself writes: the lines of a here-document, or the word behind `<<<`. `shell.calls` gives what the program gets, and fails where the text does not say all of it. `shell.seen` gives it as it is written. A rule can so judge the code of `cotl run - <<'E'`, and not its words alone. See [Functions](../reference/functions.md).
+
+### Changed
+
+- **`shell.calls` takes a here-document and `<<<`** whose whole text is written. It failed on every one. A rule that looks at the program and the words alone now lets such a call through, as it has always let through `echo … | sh`.
+- **A carriage return outside quotes is a part of its word** for `shell.calls`, as for a shell: `ls` with one behind it is another program. It was read as a blank. On the character 0 the function fails.
+
+### Mended
+
+- **`shell.seen` finds the calls behind `$[1 << 2]` and `a[1 << 2]=x`.** It took the `<<` for the beginning of a here-document, and bash reads arithmetic there.
+- **`shell.seen` finds a call behind a carriage return within a line.** Where one stood in the word behind `<<<` or `>`, its rest was taken for the program, and the program for an argument.
+
 ## 0.2.0-alpha.10
 
 30 December 2026.

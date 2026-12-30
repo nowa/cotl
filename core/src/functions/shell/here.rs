@@ -10,6 +10,14 @@ use crate::tables::HashMap;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 
+/// The characters that bash keeps for itself in its own texts. It does not hand all of
+/// them over as they are written: it finds no line that is a quoted WORD with one of them,
+/// and takes the second away behind a backslash.
+pub(super) const OF_BASH: [char; 2] = ['\u{1}', '\u{7f}'];
+
+/// Why an input with one of them is none of a plain call.
+pub(super) const OWN_CHARACTER: &str = "an input holds a character that bash reads in its own way";
+
 /// A here-document whose lines are still to come: what stands behind `<<`.
 #[derive(Debug)]
 pub(super) struct Here {
@@ -20,12 +28,28 @@ pub(super) struct Here {
     pub(super) quoted: bool,
     /// Whether it is `<<-`: the tabs at the head of its lines are no part of them.
     tabs: bool,
+    /// Whether WORD holds a `$`, a backtick or a character of `OF_BASH`. The shells do not
+    /// agree on such a word.
+    unsure: bool,
+    /// Whether no line ends it, as it is read here.
+    endless: bool,
+    /// Which one of its text it is, by which its lines are known.
+    pub(super) number: usize,
+    /// Whether the line that ends it is there.
+    ended: bool,
+    /// Whether a backslash joins that line from two. Not every shell takes such a line for
+    /// the end.
+    joined: bool,
 }
 
 impl Here {
     /// Reads what stands behind `<<`: the here-document that it begins and where its
     /// WORD ends, or nothing where no WORD stands there.
-    pub(super) fn read(source: &str, behind: usize) -> Option<(Self, usize)> {
+    pub(super) fn read(
+        source: &str,
+        behind: usize,
+        reading: &mut Reading,
+    ) -> Option<(Self, usize)> {
         let bytes = source.as_bytes();
         let mut at = past_joins(bytes, behind);
         let tabs = bytes.get(at) == Some(&b'-');
@@ -95,8 +119,62 @@ impl Here {
                 }
             }
         }
-        let here = Self { word, quoted, tabs };
+        let of_bash = word.contains(OF_BASH);
+        // Another shell finds the line that ends it.
+        reading.met |= of_bash && quoted;
+        let here = Self {
+            word,
+            quoted,
+            tabs,
+            unsure: of_bash || source[begins..at].contains(['$', '`']),
+            endless: of_bash && quoted && !reading.plain,
+            number: 0,
+            ended: true,
+            joined: false,
+        };
         (at > begins).then_some((here, at))
+    }
+
+    /// Its lines as the program gets them, or why the text does not say that.
+    pub(super) fn plain(&self, written: &str) -> Result<String, &'static str> {
+        if self.unsure {
+            return Err("the word behind `<<` holds a `$`, a backtick or a control character");
+        }
+        if !self.ended {
+            return Err("the line that ends a here-document is missing");
+        }
+        let lines = self.lines(written);
+        if self.quoted {
+            return Ok(lines);
+        }
+        if self.joined {
+            return Err("a backslash joins the line that ends a here-document from two");
+        }
+        if lines.contains(OF_BASH) {
+            return Err(OWN_CHARACTER);
+        }
+        let mut read = String::with_capacity(lines.len());
+        let mut rest = lines.chars().peekable();
+        while let Some(next) = rest.next() {
+            match next {
+                '\\' => match rest.peek() {
+                    // The shells do not agree on the tabs beside such a place.
+                    Some('\n') if self.tabs => {
+                        return Err("a backslash joins two lines of a here-document with `<<-`");
+                    }
+                    Some('\n') => {
+                        rest.next();
+                    }
+                    Some('\\' | '$' | '`') => read.extend(rest.next()),
+                    _ => read.push('\\'),
+                },
+                '$' | '`' => {
+                    return Err("the shell computes a part of the lines of a here-document");
+                }
+                next => read.push(next),
+            }
+        }
+        Ok(read)
     }
 
     /// Its lines as the call gets them.
@@ -295,14 +373,21 @@ impl<'a> Lines<'a> {
         mut each: impl FnMut(Here, usize, usize),
     ) -> usize {
         let mut at = from;
-        while let Some(here) = begun.pop_front() {
-            if let Some((begins, goes_on)) = self.end(&here, at, inside) {
+        while let Some(mut here) = begun.pop_front() {
+            let end = if here.endless {
+                None
+            } else {
+                self.end(&here, at, inside)
+            };
+            if let Some((begins, goes_on)) = end {
+                here.joined = self.source[begins..goes_on].contains("\\\n");
                 each(here, at, begins);
                 at = goes_on;
                 if goes_on == begins || self.source.as_bytes()[goes_on - 1] != b'\n' {
                     break;
                 }
             } else if !std::mem::replace(&mut self.endless, true) {
+                here.ended = false;
                 each(here, at, self.source.len());
             }
         }

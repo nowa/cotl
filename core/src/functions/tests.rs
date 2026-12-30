@@ -1128,6 +1128,11 @@ fn the_plain_calls_of_a_command_line() {
         "git commit -m a && b; $(c) d > e"
     );
     assert_eq!(calls("shell.calls", "echo a\\ b \\$HOME"), "echo a b $HOME");
+    // A carriage return is a part of its word, as for a shell.
+    assert_eq!(
+        calls("shell.calls", "ls a\rb\r\nls \r"),
+        "ls a\rb\r | ls \r"
+    );
     assert_eq!(
         calls("shell.calls", "/usr/bin/env python3 x.py"),
         "/usr/bin/env python3 x.py"
@@ -1177,7 +1182,7 @@ fn the_plain_calls_of_a_command_line() {
         "echo 'a",
         "echo \"a",
         "ls\\",
-        "cat <<EOF\nx\nEOF",
+        "cat <<EOF\n$x\nEOF",
         "diff <(ls a) <(ls b)",
         "tee >(wc -l)",
         "cat a<(ls)",
@@ -1197,7 +1202,7 @@ fn the_plain_calls_of_a_command_line() {
     };
     assert_eq!(
         written(&list.as_slice()[0]),
-        r#"{"program": "cd", "words": ["cd", "my web"], "text": "cd  'my web'"}"#
+        r#"{"program": "cd", "words": ["cd", "my web"], "text": "cd  'my web'", "input": null}"#
     );
 }
 
@@ -2831,8 +2836,212 @@ fn the_lines_of_a_here_document_are_no_calls() {
     ] {
         assert_eq!(seen_but(text), wanted, "{text}");
     }
-    assert_eq!(calls("shell.calls", "cat <<EOF\na\nEOF"), "bad_input");
-    assert_eq!(calls("shell.calls", "cat <<<a"), "bad_input");
+}
+
+/// The inputs of the calls that a function finds, each as a file writes it, or its code.
+fn inputs(name: &str, text: &str) -> String {
+    match call(name, &[Value::text(text)]) {
+        Ok(Value::List(calls)) => {
+            let input = |call: &Value| match call {
+                Value::Record(call) => match call.get_str("input") {
+                    Some(Value::Text(input)) => format!("{:?}", input.as_str()),
+                    Some(Value::None) => "none".to_owned(),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            calls.iter().map(input).collect::<Vec<_>>().join(" | ")
+        }
+        Ok(other) => panic!("{other:?}"),
+        Err(failure) => failure.code.as_str().to_owned(),
+    }
+}
+
+/// `shell.calls` gives what the program reads, and fails where the text does not say it.
+#[test]
+fn a_plain_call_has_the_input_that_is_written_for_it() {
+    for (text, wanted) in [
+        ("ls", "none"),
+        ("sh <<'E'\nls\nE", r#""ls\n""#),
+        ("sh <<'E'\nls\nE\n", r#""ls\n""#),
+        ("cat <<E\nE", r#""""#),
+        ("cat <<< x", r#""x\n""#),
+        ("cat <<< 'a  $b' -n", r#""a  $b\n""#),
+        ("cat <<< ''", r#""\n""#),
+        ("cat <<<a=1", r#""a=1\n""#),
+        // It may stand before the words, and what follows it on its line goes on.
+        ("<<E cat -n\nx\nE", r#""x\n""#),
+        ("cat <<E && ls\nx\nE\npwd", r#""x\n" | none | none"#),
+        ("cat <<E | sh\nx\nE", r#""x\n" | none"#),
+        ("cat <<E &&\nx\nE\nls", r#""x\n" | none"#),
+        (
+            "cat <<A; cat <<B\na\nA\nb\nB\nls",
+            r#""a\n" | "b\n" | none"#,
+        ),
+        ("ls | cat; cat <<< x", r#"none | none | "x\n""#),
+        ("cat <<\\\nE\nx\nE", r#""x\n""#),
+        // A quote in the lines opens nothing, and a call in them is none.
+        ("cat <<E\nit's && rm x\nE\nls", r#""it's && rm x\n" | none"#),
+        // Where the word is quoted, the lines are as they are written.
+        (
+            "cat <<'E'\n$X `y` \\$ \\\\ \\\nz\nE",
+            r#""$X `y` \\$ \\\\ \\\nz\n""#,
+        ),
+        ("cat <<\\E\n$X\nE", r#""$X\n""#),
+        ("cat <<E''\n$X\nE", r#""$X\n""#),
+        // Where it is not, the shell reads a backslash before three characters.
+        ("cat <<E\n\\$X \\\\ \\n\nE", r#""$X \\ \\n\n""#),
+        ("cat <<E\n\\`a\\` \\\" \\'\nE", r#""`a` \\\" \\'\n""#),
+        ("cat <<E\na \\\nb\nE", r#""a b\n""#),
+        ("cat <<E\na\\\nE\nE", r#""aE\n""#),
+        ("cat <<E\na\\\\\nE", r#""a\\\n""#),
+        // The tabs that `<<-` takes away, at the head of a line alone.
+        ("cat <<-E\n\t\ta\tb\n\tE", r#""a\tb\n""#),
+        ("cat <<-'E'\n\ta\\\n\tb\n\tE", r#""a\\\nb\n""#),
+        ("cat <<E\n\ta\\\n\tb\nE", r#""\ta\tb\n""#),
+        // The characters that bash keeps for itself are as others where it reads nothing.
+        ("cat <<'E'\n\u{1}\\\u{7f}\nE", r#""\u{1}\\\u{7f}\n""#),
+        ("cat '\r' <<E\nx\r\nE", r#""x\r\n""#),
+        ("cat <<E\r\nx\r\nE\r\nls", r#""x\r\n" | none"#),
+        // A carriage return is a part of the word.
+        ("cat <<< x\r\n", r#""x\r\n""#),
+        ("cat <<< a\rb", r#""a\rb\n""#),
+        ("echo exec <<< x; exec ls", r#""x\n" | none"#),
+    ] {
+        assert_eq!(inputs("shell.calls", text), wanted, "{text}");
+    }
+    for more in [
+        // The shell computes a part.
+        "cat <<E\n$X\nE",
+        "cat <<E\n$(ls)\nE",
+        "cat <<E\n`ls`\nE",
+        "cat <<E\n5$\nE",
+        "cat <<E\n\\\\$X\nE",
+        "cat <<< $X",
+        "cat <<< \"$X\"",
+        "cat <<< ~",
+        "cat <<< *",
+        "cat <<< $'a'",
+        // The end is missing, or the word.
+        "cat <<E\nx",
+        "cat <<'E'\nx",
+        "cat <<E",
+        "cat <<E\nx\nE ",
+        "cat <<E\nx\n E",
+        "cat <<E\nx\\\nE",
+        "cat <<A <<B\nx\nA",
+        "cat <<",
+        "cat <<<",
+        "cat <<<\nls",
+        "cat <<<; ls",
+        "cat <<< && ls",
+        // The shells do not agree on what the word is, or on what the call reads.
+        "cat <<$'E'\nx\nE",
+        "cat <<$E\nx\n$E",
+        "cat <<`E`\nx\n`E`",
+        "cat <<A <<B\na\nA\nb\nB",
+        "cat <<A <<< b\na\nA",
+        "cat <<< a <<A\na\nA",
+        "cat <<< a <<< b",
+        "cat 3<<E\nx\nE",
+        "cat 0<<E\nx\nE",
+        "cat 1\\\n2<<E\nx\nE",
+        "cat 3<<< x",
+        "cat {fd}<<E\nx\nE",
+        "ls | sh <<E\nx\nE",
+        "ls | <<E sh\nx\nE",
+        "ls |\nsh <<< x",
+        "ls || a | sh <<< x",
+        "cat <<-E\na\\\n\tb\nE",
+        "cat <<-E\n\\\n\tb\nE",
+        "cat <<-E\n\ta\\\nb\n\tE",
+        "cat <<-E\n\t\\\nb\n\tE",
+        "cat <<-E\nx\n\t\\\n\tE\n",
+        "cat <<-EOF\nx\nEO\\\n\tF\nEOF",
+        // Not every shell takes a line that is joined from two for the end.
+        "cat <<EOF\nx\nEO\\\nF\nEOF",
+        "cat <<E\nx\nE\\\n\nE",
+        "cat <<E\n\\\nE\nls",
+        // bash hands these over in its own way, or does not find the end.
+        "cat <<'\u{1}E'\nx\n\u{1}E\nls",
+        "cat <<\\E\u{7f}\nx\nE\u{7f}\nls",
+        "cat <<\u{1}\nx\n\u{1}",
+        "cat <<E\n\\\u{7f}\nE",
+        "cat <<E\n\u{1}\nE",
+        "cat <<< \"\\\u{7f}\"",
+        "cat <<< \u{1}",
+        // The calls behind it read it too.
+        "exec <<< x; cat",
+        "exec <<'E'\nx\nE\ncotl run -",
+        "command -p -- exec <<< x",
+        "'exec' -a b <<< x",
+        // A shell may leave this out, and then the line is the end.
+        "cat <<'E'\nx\nE\0\nls\nE",
+        // It stands beside no call, or beside a file.
+        "<<E\nx\nE",
+        "ls; <<< x",
+        "cat <<E > f\nx\nE",
+        "cat <<< x < f",
+        "{ cat; } <<E\nx\nE",
+        "(cat) <<< x",
+        "X=1 cat <<< x",
+        "cat <<E # x\nx\nE",
+    ] {
+        assert_eq!(inputs("shell.calls", more), "bad_input", "{more}");
+    }
+}
+
+/// `shell.seen` gives the input as it is written, for a rule that refuses.
+#[test]
+fn a_call_that_is_seen_has_the_input_that_is_written_for_it() {
+    for (text, wanted) in [
+        ("ls", "none"),
+        ("cat <<E\n$X\nE", r#""$X\n""#),
+        ("cat <<E\n\\$X \\\\ a\\\nb\nE", r#""\\$X \\\\ a\\\nb\n""#),
+        ("cat <<< $X", r#""$X\n""#),
+        ("cat <<-E\n\ta\n\tE", r#""a\n""#),
+        // Several follow one another, and `0` is the input too.
+        ("cat <<A <<< b 0<<C\na\nA\nc\nC", r#""a\nb\nc\n""#),
+        ("cat 3<<A <<B 4<<< c\na\nA\nb\nB", r#""b\n""#),
+        // The command behind a program that runs one reads it too.
+        ("sudo -u a timeout 5 cat <<< x", r#""x\n" | "x\n" | "x\n""#),
+        ("find . -exec cat {} + <<< x", r#""x\n" | "x\n""#),
+        ("env -S 'cat -n' <<< x", r#""x\n" | "x\n""#),
+        ("ls | cat <<< x", r#"none | "x\n""#),
+        // What stands at a group or a loop is given to no call, nor to the next.
+        ("{ cat; } <<E\nx\nE\nls", "none | none"),
+        ("while read a; do ls; done <<< x; ls", "none | none | none"),
+        ("cat $(ls) <<< x", r#"none | "x\n""#),
+        // Where its end is missing, the lines are the rest of the text, for the first.
+        ("cat <<A; cat <<B\nx", r#""x" | none | none"#),
+        // bash does not find this end, and the others do.
+        (
+            "cat <<'\u{1}E'\nx\n\u{1}E\nls",
+            r#""x\n\u{1}E\nls" | none | none | none | "x\n""#,
+        ),
+        ("cat <<\u{1}E\nx\n\u{1}E\nls", r#""x\n" | none"#),
+        // No stream has such a number.
+        ("cat 2147483648<<E\nx\nE", r#""x\n""#),
+        ("cat 2147483647<<E\nx\nE", "none"),
+        ("cat <<< x\r\n", r#""x\n""#),
+        ("cat <<< a\rb", r#""a\rb\n" | "a\n""#),
+    ] {
+        assert_eq!(inputs("shell.seen", text), wanted, "{text}");
+    }
+    // One call with two inputs is two, also where a shell reads the text of the first.
+    let twice = "sh <<'E'\ncat <<< a\nE\ncat <<< b; cat <<< a";
+    // The last two are `b` and `a`, which the shell might read as calls.
+    let wanted = r#""cat <<< a\n" | "b\n" | "a\n" | none | none"#;
+    assert_eq!(inputs("shell.seen", twice), wanted);
+}
+
+/// No `$` and no backtick stands in these lines, and yet the shell changes them: read as
+/// they are written, the call is inside a text.
+#[test]
+fn the_input_of_a_plain_call_is_what_the_shell_hands_over() {
+    let text = "cotl run - <<E\nlet a = \"hello\\\\\\\"\nfile.remove 'x'\n# \"\nE";
+    let wanted = r##""let a = \"hello\\\\\"\nfile.remove 'x'\n# \"\n""##;
+    assert_eq!(inputs("shell.calls", text), wanted);
 }
 
 /// A backslash before the end of a line joins two lines, wherever a shell reads it.
@@ -2953,8 +3162,28 @@ fn a_here_document_ends_at_its_whole_word() {
         // The end of a line of Windows is a part of the word and of the line.
         ("cat <<EOF\r\nit's\r\nEOF\r\ngit push\r\n", "git push"),
         ("cat <<EOF\nEOF\r\nit's\nEOF\ngit push", "git push"),
-        // A blank ends a bracket that a word opened.
-        ("echo a[b <<EOF\nit's\nEOF\ngit push", "git push"),
+        // Within a line it is a part of the word for a shell, and may be meant as a blank.
+        ("echo a\r\ngit push\r", "git push"),
+        ("<<< a\rb git push -f", "git push -f | b git push -f"),
+        ("git push\r-f", "git push\r-f | git push -f"),
+        // For some a blank ends a bracket that a word opened, and for bash not everywhere.
+        (
+            "echo a[b <<EOF\nit's\nEOF\ngit push",
+            "its\nEOF\ngit push | git push",
+        ),
+        ("a[1 <<E]=x\ngit push\nE", "a[1 | git push | E | a[1"),
+        ("a=([1 <<E]=x)\ngit push\nE", "[1 | git push | E | [1"),
+        ("echo $[ 1 <<E ]\ngit push\nE", "git push | E"),
+        // Inside `$(…)` too: read as a here-document alone, the quote goes on over the push.
+        (
+            "echo \"$(echo a[1 <<E]\n)\"; git push; echo \"\nE]\n)\"",
+            "git push",
+        ),
+        // One that is closed again says nothing of what stands behind it.
+        (
+            "ls [a b]; [ x ] && cat <<E\nit's\nE\ngit push",
+            "ls [a b] | [ x ] | git push",
+        ),
     ] {
         assert_eq!(seen_but(text), wanted, "{text}");
     }

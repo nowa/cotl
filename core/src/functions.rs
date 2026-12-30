@@ -768,14 +768,14 @@ pub static FUNCTIONS: &[Function] = &[
         Plain(shell::calls),
         &[needs("t", TEXT)],
         "list",
-        "A command line as a list of `{program, words, text}`. It fails unless the text is plain calls joined by `&&`, `||`, `;` and `|`.",
+        "A command line as a list of `{program, words, text, input}`, where `input` is the text that `<<` or `<<<` gives the call, or `none`. It fails unless the text is plain calls joined by `&&`, `||`, `;` and `|`.",
     ),
     function(
         "shell.seen",
         Plain(shell::seen),
         &[needs("t", TEXT)],
         "list",
-        "Every call whose words are written in a text, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
+        "Every call whose words are written in a text, as a list of `{program, words, text, input}`, however the text is built. The lines of a here-document, and what `echo` and `printf` write, are no calls, unless a shell may run them. It fails with `limit` alone, and it can miss a call that the text computes.",
     ),
     function(
         "shell.flag",
