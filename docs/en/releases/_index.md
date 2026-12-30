@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.2
+
+31 December 2026.
+
+### New in the language
+
+- **`find(x, what, from?)`** gives the place where `what` stands first: a part of a text or of bytes, or an element of a list. `from` says from where on it is sought, and the place is counted from the start of `x`. It fails with `not_there` where there is none, and `find(x, what) ?? none` gives `none`. A place had to be worked out as `len(split(t, mark, max=2)[0])` before. A file that has a `find` of its own keeps it. See [Functions](../reference/functions.md).
+
 ## 0.2.1-alpha.1
 
 31 December 2026.

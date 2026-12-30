@@ -165,6 +165,8 @@ enum Stands {
     Among,
     /// Before `in`.
     Before,
+    /// As the `what` of `find` in a list.
+    Sought,
 }
 
 /// Where the names of a unit are written, and the rules by the parameter that has their event.
@@ -262,10 +264,27 @@ impl<'l> Look<'l, '_, '_> {
             }
         } else if let Some(value) = before {
             // A text is asked for a part of it, and a record for a name.
-            let element = self.origin(right).and_then(Known::element);
-            if let Some(never) = element.and_then(|known| known.never(&value, &mut self.never.0)) {
-                self.never_equal(left, &value, &never, Stands::Before, negated);
-            }
+            self.no_element(left, &value, right, Stands::Before, negated);
+        }
+    }
+
+    /// `find(list, what)`, which looks for an element as `what in list` does. Of a list that is
+    /// written no type says what its elements are, so nothing is told of them: they have their
+    /// places whether they are found or not.
+    pub(super) fn sought_in_list(&mut self, what: At, list: At) {
+        let (kinds, element) = (self.kinds(what), self.element(list).kinds);
+        if !self.bytes_beside(what, kinds, list, element, Stands::Sought, false)
+            && let Some(value) = self.written(what)
+        {
+            self.no_element(what, &value, list, Stands::Sought, false);
+        }
+    }
+
+    /// Tells of a written value that no element of a list can be equal to.
+    fn no_element(&mut self, at: At, value: &Value, list: At, stands: Stands, negated: bool) {
+        let element = self.origin(list).and_then(Known::element);
+        if let Some(never) = element.and_then(|known| known.never(value, &mut self.never.0)) {
+            self.never_equal(at, value, &never, stands, negated);
         }
     }
 
@@ -289,6 +308,7 @@ impl<'l> Look<'l, '_, '_> {
         let holds = match (stands, negated) {
             (Stands::Beside, false) => "`==` never holds here",
             (Stands::Beside, true) => "`!=` always holds here",
+            (Stands::Sought, _) => "`find` finds nothing here",
             (_, false) => "`in` never holds here",
             (_, true) => "`not in` always holds here",
         };
@@ -301,23 +321,13 @@ impl<'l> Look<'l, '_, '_> {
         let message = format!("{holds}: one side is {one}, and {among} is {other}");
         // What is no bytes is what may be written in another way.
         let at = if one == BYTES { right } else { left };
-        let text = match &self.form.nodes[at as usize] {
-            Node::Constant(Value::Text(text)) => Some(text.as_str()),
-            _ => None,
-        };
-        let hint = match text {
-            Some(text) if text.len() <= SHORT => {
-                let mut said = String::from("the bytes of the text are ");
-                ops::write(&Value::bytes(text.as_bytes()), &mut said);
-                said.push_str(", or utf8.encode(");
-                ops::write(&Value::text(text), &mut said);
-                said.push_str("); `hex.encode(b)` gives the hexadecimal digits of bytes");
-                Some(said)
-            }
-            _ if other.meets(TEXT) || one.meets(TEXT) => Some(
-                "`hex.encode(b)` gives the hexadecimal digits of bytes as a text, and `utf8.encode(t)` the bytes of a text".to_owned(),
-            ),
-            _ => None,
+        let digits = "`hex.encode(b)` gives the hexadecimal digits of bytes";
+        let hint = match self.written_as_bytes(at) {
+            Some(written) => Some(format!("{written}; {digits}")),
+            None if other.meets(TEXT) || one.meets(TEXT) => Some(format!(
+                "{digits} as a text, and `utf8.encode(t)` the bytes of a text"
+            )),
+            None => None,
         };
         let span = self.span(at);
         let found = Found::warning(Code::NeverEqual, span, message);
@@ -326,6 +336,17 @@ impl<'l> Look<'l, '_, '_> {
             None => found,
         });
         true
+    }
+
+    /// How the bytes of a short text that is written here are written.
+    pub(super) fn written_as_bytes(&self, at: At) -> Option<String> {
+        let text = written_text(self.form, at).filter(|text| text.len() <= SHORT)?;
+        let mut said = String::from("the bytes of the text are ");
+        ops::write(&Value::bytes(text.as_bytes()), &mut said);
+        said.push_str(", or utf8.encode(");
+        ops::write(&Value::text(text), &mut said);
+        said.push(')');
+        Some(said)
     }
 
     /// Tells of a signature that is compared by an operator: that stops at the first
@@ -446,6 +467,7 @@ impl<'l> Look<'l, '_, '_> {
             (Stands::Among, _) => "this element is never met: the value before `in`",
             (Stands::Before, false) => "`in` never holds here: an element of the list",
             (Stands::Before, true) => "`not in` always holds here: an element of the list",
+            (Stands::Sought, _) => "`find` finds nothing here: an element of the list",
         };
         let message = match never {
             Never::IsThere => format!("{side} always has a value"),

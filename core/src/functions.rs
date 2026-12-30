@@ -472,6 +472,13 @@ pub static FUNCTIONS: &[Function] = &[
         "A text with every `old` replaced by `new`. With `exactly` it fails with `bad_input` unless there are just so many of them.",
     ),
     function(
+        "find",
+        Plain(texts::find),
+        &[needs("x", SLICED), needs("what", ANY), may("from", INT)],
+        "int",
+        "The place where `what` stands first in a text, in bytes or in a list, from the place `from` on, counted from the start of `x`. It fails with `not_there` without one.",
+    ),
+    function(
         "slice",
         Plain(texts::slice),
         &[needs("x", SLICED), needs("from", INT), may("to", INT)],
@@ -1085,12 +1092,17 @@ pub(crate) fn hint_of(
 ) -> Option<&'static str> {
     match (function, param) {
         _ if given == BYTES && takes.has(Kind::Text) => Some(TEXTS_OF_BYTES),
+        ("find", "x") if given == RECORD => Some(FIELDS_HAVE_NO_PLACE),
         ("pad", "left") => Some(
             "`pad(t, width, left=true)` puts spaces before the text, and spaces alone. Zeros before a number are `text(n, whole=3)`",
         ),
         _ => None,
     }
 }
+
+/// Why `find` takes no record.
+pub(crate) const FIELDS_HAVE_NO_PLACE: &str =
+    "`\"a\" in r` asks whether a record has a field, and `keys(r)` gives the names of its fields";
 
 /// The least `max` of `split`. Python counts the cuts where this counts the parts, so its
 /// 1 is a 2 here, and would give the whole text.
@@ -1265,7 +1277,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 91);
+        assert_eq!(FUNCTIONS.len(), 92);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

@@ -40,7 +40,7 @@ const fn function(name: &'static str) -> Here {
 }
 
 /// The names, and what each of them is here.
-const NAMES: [(&[&str], Here); 16] = [
+const NAMES: [(&[&str], Here); 17] = [
     (
         &[
             "starts_with",
@@ -62,6 +62,16 @@ const NAMES: [(&[&str], Here); 16] = [
         Here::Compared("ends", false),
     ),
     (&["contains", "includes", "has"], Here::Compared("in", true)),
+    (
+        // There a -1 says that nothing is found, or an error. So what is written there does
+        // not mean the same here, and is never put in its place unseen.
+        &["index", "index_of", "indexOf"],
+        Here::Function {
+            name: "find",
+            by_place: 1,
+            more: " gives the first place, and fails where there is none: `find(x, what) ?? none` is `none` there",
+        },
+    ),
     (&["map"], Here::Made { of_values: true }),
     (&["filter"], Here::Made { of_values: false }),
     (&["push", "append"], Here::More),

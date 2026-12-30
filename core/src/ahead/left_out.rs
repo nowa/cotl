@@ -10,7 +10,7 @@
 //! A chain of operations is as long as a file is, so what is still to come lies in a
 //! list, and nothing here calls itself for a value inside another.
 
-use super::{BYTES, Look, NONE, Pairs, TEXT, elements_of};
+use super::{Look, NONE, Pairs, elements_of};
 use crate::about::{Spot, Why};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found};
@@ -233,10 +233,8 @@ impl<'l> Look<'l, '_, '_> {
             Node::In { left, right, .. } => {
                 // A list and a record are asked for any value, a text for a text and bytes for
                 // bytes.
-                let (among, whole) = (self.kinds(*right).without(NONE), TEXT.with(BYTES));
-                let parts = among.meets(whole) && among.without(whole) == KindSet::EMPTY;
                 let place = Place::says(Pairs::In.says());
-                then(*left, if parts { place } else { takes });
+                then(*left, if self.has_parts(*right) { place } else { takes });
                 then(*right, place);
             }
             Node::Starts {
@@ -355,12 +353,20 @@ impl<'l> Look<'l, '_, '_> {
             Node::Call { function, args, by } => {
                 let function = &FUNCTIONS[*function as usize];
                 let kinds_at = |at: usize| args.get(at).map_or(NONE, |arg| self.kinds(*arg));
+                let in_parts =
+                    function.name == "find" && args.first().is_some_and(|of| self.has_parts(*of));
                 for (at, (param, arg)) in function.params.iter().zip(args).enumerate() {
+                    // `find` takes any value where it looks through a list, and a part where it
+                    // looks through a text or bytes.
+                    let kinds = match param.name {
+                        "what" if in_parts => kinds_at(0).without(NONE),
+                        _ => param.kinds,
+                    };
                     // One that may be left out is, with `none`.
-                    let refuses = !param.optional && !param.kinds.has(Kind::None);
+                    let refuses = !param.optional && !kinds.has(Kind::None);
                     let elements =
                         elements_of(function, kinds_at).filter(|(place, ..)| at == *place);
-                    let refused = Refuses::Function(function.name, param.name, param.kinds);
+                    let refused = Refuses::Function(function.name, param.name, kinds);
                     let place = Place {
                         refuses: refuses.then_some(refused),
                         inside: elements.map_or(Inside::Nothing, |(.., says)| Inside::Says(says)),

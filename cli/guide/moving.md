@@ -206,6 +206,7 @@ action serve(port: int = 8000) {
 | `s.ljust(20)`, `s.rjust(6)` | `pad(t, 20)`, `pad(t, 6, left=true)` |
 | `any(…)`, `all(…)`, `sum(1 for …)`, `next(…)` | `any x in xs where x == a`, `all x in xs where x != a`, `count x in xs where x == a`, `first x in xs where x == a` |
 | `",".join(xs)`, `s.split(",")`, `s.strip()` | `join(xs, ",")`, `split(t, ",")`, `trim(t)` |
+| `s.find(x)`, `s.index(x)`, `xs.index(x)`, and `s.indexOf(x)` of JavaScript | `find(t, a) ?? none`, which is `none` and not -1 where there is none, or `find(t, a)`, which fails there |
 | `re.search(r"\d+", s)`, `re.sub` | `re.find(t, re"\d+")`, `re.replace(t, re"\d+", "n")` |
 | `(?!…)`, `(?=…)`, `(?<=…)`, `(?<!…)` and `\1` in a pattern | Not in a pattern: match more widely and test, `[m.text for m in re.all(t, re"\w+") where not (m.text matches re"^tmp")]`, or take a group, `re.find(t, re"(\w+)=").groups[0]` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
