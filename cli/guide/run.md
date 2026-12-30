@@ -229,7 +229,7 @@ action out.error text [end=]
 action out.write data
 action script.fail [message] [status=]
 action ask.confirm title
-action ask.text title [initial=]
+action ask.text title [initial=] [lines=]
 ```
 
 ### Programs
@@ -344,7 +344,9 @@ code. Hand the value over as an argument of its own,
 `ask.confirm "Delete it?"` shows `Delete it? [y/N] ` at the terminal of the script, and goes on
 for `y` or `yes`. A no, an empty line and Ctrl+D fail with `cancelled`, which `retry` does not
 repeat. `ask.text "Name" initial="main" as name` gives the line that the person types, and the
-`initial` for an empty one. Neither reads the standard input or writes the standard output.
+`initial` for an empty one. With `lines=true` the answer may have several lines: Ctrl+D at the
+beginning of a line ends it, and before anything was typed takes it back. In cotty a client may
+still ask for one line alone, so do not count on several. Neither reads the standard input or writes the standard output.
 Without a terminal, as in CI or in most tools in which an agent runs commands, both fail with
 `not_there`. Where such a tool gives a terminal, the question waits there. Give the script a
 parameter that leaves the question out, as `action main(yes: bool = false)` with

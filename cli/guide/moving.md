@@ -213,6 +213,7 @@ action serve(port: int = 8000) {
 | `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
 | `input("Name: ")`, `click.confirm("Go?", abort=True)` | `ask.text "Name" as name`, `ask.confirm "Go?"` |
+| `sys.stdin.read()` where a person types it, `message=$(cat)` of a shell | `ask.text "Message" lines=true as message` |
 | `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |
 
 ## What cannot be carried over

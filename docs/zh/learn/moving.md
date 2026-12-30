@@ -174,6 +174,7 @@ action serve(port: int = 8000) {
 | 对文件字节流计算 `hashlib.sha256(…)` | `file.sha256(path)` |
 | `open(p, "rb").read()`、`open(p, "wb").write(b)` | `file.bytes(path)`、`file.write path text=b` |
 | `sys.stdin.buffer.read()`、`sys.stdout.buffer.write(b)` | `script.bytes`、`out.write b` |
+| 由用户在终端输入的 `sys.stdin.read()`，以及 shell 的 `message=$(cat)` | `ask.text "Message" lines=true as message` |
 | `subprocess.check_output([…])`，输出不是文本时 | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(slice(b, 0, 4), order="big")` |
 | 用 `@dataclass`、`TypedDict` 或 pydantic 模型写明读入数据的字段 | `record item { name: text, size: int = 0 }`，再用 `item(json.parse(t))` 读取 |

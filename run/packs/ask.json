@@ -20,12 +20,13 @@
       "name": "ask.text",
       "main": "title",
       "of_run": true,
-      "description": "Asks the person at the terminal for a line, and gives it without its line end. What is typed is shown. Ctrl+D fails with cancelled, which is final. Without a terminal it fails with not_there.",
+      "description": "Asks the person at the terminal for a line, or with lines=true for several, and gives the text without its last line end. What is typed is shown. Ctrl+D before anything was typed fails with cancelled, which is final. Without a terminal it fails with not_there.",
       "params": {
         "type": "object",
         "properties": {
           "title": {"type": "string", "description": "What is asked for, on one line: a line feed or another control character in it is shown as an escape."},
-          "initial": {"type": "string", "description": "What an empty line stands for. It is shown behind the title. Without it an empty line gives an empty text."}
+          "initial": {"type": "string", "description": "What an empty line stands for. It is shown behind the title. Without it an empty line gives an empty text."},
+          "lines": {"type": "boolean", "default": false, "description": "Whether the answer may have several lines. Enter begins a new line, and Ctrl+D at the beginning of a line ends the answer."}
         },
         "required": ["title"]
       },

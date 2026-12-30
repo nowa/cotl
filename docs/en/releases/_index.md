@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.3
+
+31 December 2026.
+
+### New in the tool
+
+- **`ask.text` takes several lines** with `lines=true`. Ctrl+D at the beginning of a line ends the answer, and before anything was typed it takes the question back. With a question for one line, the rest of a pasted text answered the questions that came next. See [The standard packs](../reference/standard-packs.md).
+
 ## 0.2.1-alpha.2
 
 31 December 2026.

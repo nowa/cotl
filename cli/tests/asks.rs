@@ -386,6 +386,47 @@ fn a_dry_run_reads_nothing_at_a_terminal() {
     assert!(out.contains("out.print 0"), "{out}");
 }
 
+/// A message of several lines, as it is typed or pasted: what stands behind its end answers the
+/// next question, the recording has it as it is, and nothing is left on the line of an end that
+/// was typed at the beginning of one.
+#[test]
+fn an_answer_may_have_several_lines() {
+    let folder = Folder::new("several");
+    folder.steps(
+        "s.cotl",
+        "  ask.text \"Message\" initial=\"wip\" lines=true as message\n  ask.text \"Name\" as name\n  out.print json.text([message, name])",
+    );
+    let prompt = "Message [wip] (Ctrl+D ends):\r\n";
+    let mut person = folder.at_a_terminal(&["run", "--record", "rec", "s.cotl"], |_, _| {});
+    person.types(prompt, "Mend it\n\nIt was broken.\n\u{4}Ada\n");
+    let ended = person.ended();
+    let printed = "[\"Mend it\\n\\nIt was broken.\", \"Ada\"]\n";
+    assert_eq!(ended, (Some(0), printed.to_owned(), String::new()));
+    assert_eq!(folder.alone(&["run", "--replay", "rec", "s.cotl"]), ended);
+    let assumed = "ask.text=\"a\\nb\"";
+    let (status, out, err) = folder.alone(&["run", "--dry-run", "--assume", assumed, "s.cotl"]);
+    assert_eq!(status, Some(0), "{err}");
+    assert!(format!("{out}{err}").contains("\\nb"), "{out}{err}");
+    // Before anything was typed the key takes the question back, and at an empty line it is
+    // what is there already.
+    let mut person = folder.at_a_terminal(&["run", "s.cotl"], |_, _| {});
+    person.types(prompt, "\u{4}");
+    let (status, _, err) = person.ended();
+    assert_eq!(status, Some(1));
+    assert_eq!(err, "s.cotl:2: cancelled: the question was not answered\n");
+    let mut person = folder.at_a_terminal(&["run", "s.cotl"], |_, _| {});
+    person.types(prompt, "\n\u{4}");
+    person.types("Name: ", "Ada\n");
+    let (status, out, _) = person.ended();
+    assert_eq!((status, &*out), (Some(0), "[\"wip\", \"Ada\"]\n"));
+    // A script that is ended begins a line of its own behind the key.
+    let mut person = folder.at_a_terminal(&["run", "s.cotl"], |_, _| {});
+    person.types(prompt, "one\n");
+    person.types("one\r\n", "\u{3}");
+    person.sees("\r\n");
+    assert_eq!(person.ended().0, Some(130));
+}
+
 /// Nobody is there while a host of rules runs, and two questions do not stand side by side.
 #[test]
 fn rules_and_steps_side_by_side_cannot_ask() {
