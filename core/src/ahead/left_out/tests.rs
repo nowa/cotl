@@ -60,7 +60,7 @@ fn host() -> Host {
 
 /// A file with an action `_a` of these steps, of which every argument may be left out.
 fn file(steps: &str) -> String {
-    let head = "x: text = none, n: int = none, xs: list = none, r: record = none, t: duration = none, v: any = none";
+    let head = "x: text = none, n: int = none, xs: list = none, r: record = none, t: duration = none, v: any = none, b: bytes = none";
     format!("action _a({head}) {{\n{steps}\n}}\n{REST}")
 }
 
@@ -113,6 +113,9 @@ const FAILS: &[(&str, &str)] = &[
     ("n", "let a = 3 >= n"),
     ("xs", "let a = \"a\" in xs"),
     ("x", "let a = x in \"abc\""),
+    ("b", "let a = b in x\"41\""),
+    ("b", "let a = b in (if 1 == 1 then \"a\" else x\"41\")"),
+    ("b", "let a = x\"41\" in b"),
     ("x", "let a = x starts \"a\""),
     ("x", "let a = \"a\" ends x"),
     ("x", "let a = x matches \"a*\""),
@@ -184,6 +187,7 @@ const TAKEN: &[&str] = &[
     "let a = x == \"a\"",
     "let a = x in [none]",
     "let a = x in {a: 1}",
+    "let a = b in [none]",
     "let a = kind(x)",
     "let a = json.text(x)",
     "let a = split(\"a b\", x)",
@@ -390,6 +394,7 @@ fn a_function_fails_with_none_as_its_table_says() {
         Kind::Duration => Value::Duration(crate::value::Duration(1_000_000)),
         Kind::Time => Value::Time(crate::value::Time(1_000_000)),
         Kind::Text => Value::text("a"),
+        Kind::Bytes => Value::bytes([1]),
         Kind::List => Value::list(vec![Value::Int(1)]),
         Kind::Record => Value::Record(Record::default()),
     };

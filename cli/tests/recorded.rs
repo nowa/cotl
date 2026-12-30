@@ -558,6 +558,48 @@ event ', "event": 4' "[1]"; read call
     );
 }
 
+/// What a host was given may look like a word of a recording, and may be more than the pack
+/// says of it. A play gives it as it was: it is not read a second time, nor held to the pack.
+#[test]
+fn what_looks_like_a_word_of_a_recording_is_played_as_it_was() {
+    let folder = Folder::new("looks");
+    folder.file(
+        "desk.json",
+        r#"{"pack": "desk", "version": 1,
+ "events": [{"name": "desk.came",
+   "fields": {"type": "object", "properties": {"said": {}}}}],
+ "actions": [{"name": "desk.look", "main": "at", "effect": ["reads"],
+   "params": {"type": "object", "properties": {"at": {}}}, "gives": {"type": "string"}}]}"#,
+    );
+    folder.file(
+        "rules.cotl",
+        r#"place serve pack "desk.json"
+
+on desk.came {
+  out.print f"{json.text(event.said)} {json.text(event.more ?? 0)}"
+  desk.look event.said as seen
+  out.print json.text(seen)
+}
+"#,
+    );
+    let source = r#"echo '{"kind": "hello", "protocol": 0, "pack": "desk", "version": 1}'
+read watches
+echo '{"kind": "event", "name": "desk.came", "watches": [1], "fields": {"said": {"$bytes": "no"}, "more": {"$time": "/w=="}}}'
+read call; echo '{"kind": "done", "call": 1, "gives": {"$record": {"$bytes": "/w=="}}}'
+"#;
+    folder.file("source.sh", source);
+    let ended = folder.serves(&["rules.cotl", "--", "sh", "source.sh"]);
+    let said = text(&ended.stdout);
+    assert_eq!(ended.status.code(), Some(0), "{}", text(&ended.stderr));
+    assert!(
+        said.contains(r#"{"$record": {"$bytes": "/w=="}}"#),
+        "{said}"
+    );
+    let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
+    assert_eq!(status, Some(0), "{play}");
+    assert_eq!(printed(&play), said, "{play}");
+}
+
 /// A play knows by its number which of the events that wait for an answer was cancelled.
 #[test]
 fn a_cancel_is_recorded_and_played() {

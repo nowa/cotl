@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -977,17 +978,17 @@ impl Rules {
         Ok(made)
     }
 
-    /// The rules that name an event, as `named` has them.
-    fn naming(&self, name: &str) -> &[(usize, usize)] {
+    /// Which of `named` are for the rules that name an event.
+    fn naming(&self, name: &str) -> Range<usize> {
         let of = |at: &(usize, usize)| &*self.told_of[at.0].head.events[at.1].event;
         // One of them first, and then how far they go to each side of it: where a host has
         // one rule for an event, the name is compared once.
         let Ok(one) = self.named.binary_search_by(|at| of(at).cmp(name)) else {
-            return &[];
+            return 0..0;
         };
         let from = self.named[..one].partition_point(|at| of(at) < name);
         let behind = &self.named[one + 1..];
-        &self.named[from..=one + behind.partition_point(|at| of(at) == name)]
+        from..one + 1 + behind.partition_point(|at| of(at) == name)
     }
 
     /// Notes the events of the clock that a rule names, which is the next in the row.
@@ -1469,6 +1470,20 @@ impl Rules {
         });
         // An action has no events, so none is for it.
         let named = self.naming(&came.name);
+        let event = Pending {
+            name: came.name,
+            fields: came.fields,
+            id: came.id,
+            asked: number,
+        };
+        if came.rules.is_none() && self.ending.is_none() {
+            // What was due before the event is done before it.
+            self.todo.push_back(Todo::Due);
+            let rules = self.named[named].iter().map(|at| at.0);
+            self.todo.extend(Self::sets_off(rules, event));
+            return Ok(number.is_some());
+        }
+        let named = &self.named[named];
         let mut rules: Vec<usize> = match came.rules {
             Some(mut rules) => {
                 rules.retain(|rule| named.binary_search_by_key(rule, |at| at.0).is_ok());
@@ -1483,15 +1498,8 @@ impl Rules {
                 self.misses(number, rule, Why::Late);
             }
         }
-        // What was due before the event is done before it.
         self.todo.push_back(Todo::Due);
-        let event = Pending {
-            name: came.name,
-            fields: came.fields,
-            id: came.id,
-            asked: number,
-        };
-        self.todo.extend(Self::sets_off(&rules, event));
+        self.todo.extend(Self::sets_off(rules.into_iter(), event));
         Ok(number.is_some())
     }
 
@@ -1520,15 +1528,12 @@ impl Rules {
         let Some(file) = self.files.iter().position(|file| file.name == name) else {
             return Err(NotStarted::NoFile(name));
         };
-        let Some(mut run) = self.files[file].loaded.start(&action, args) else {
+        let Some(run) = self.files[file].loaded.start(&action, args) else {
             return Err(NotStarted::NoAction { file: name, action });
         };
         let Some(rule) = self.place_of(file, &action) else {
             return Err(NotStarted::NoAction { file: name, action });
         };
-        if let Some(word) = &self.stop {
-            run.stop_at(word.clone());
-        }
         self.tells(now);
         let id = self.joins(rule, run, called, Value::None, None);
         // What was due before is done before its first step.
@@ -1961,7 +1966,7 @@ impl Rules {
                     id: Value::None,
                     asked: None,
                 };
-                let looks = Self::sets_off(rules, event);
+                let looks: Vec<Todo> = Self::sets_off(rules.iter().copied(), event).collect();
                 self.stands_first(looks);
             }
             Todo::Late(number) => self.settles(number),
@@ -2123,14 +2128,14 @@ impl Rules {
 
     /// What sets rules off by an event: a look at each, in the order of the files and of
     /// the lines.
-    fn sets_off(rules: &[usize], event: Pending) -> Vec<Todo> {
+    fn sets_off(rules: impl Iterator<Item = usize>, event: Pending) -> impl Iterator<Item = Todo> {
         let asked = event.asked;
         let event = Rc::new(event);
-        let looks = rules.iter().map(|rule| Todo::Look {
-            rule: *rule,
+        let looks = rules.map(move |rule| Todo::Look {
+            rule,
             event: event.clone(),
         });
-        looks.chain([Todo::Looked(asked)]).collect()
+        looks.chain([Todo::Looked(asked)])
     }
 
     /// Sets a rule off by an event where its condition holds, as its `mode` says.
@@ -2372,19 +2377,16 @@ impl Rules {
     /// Begins the run of a rule, which goes on before anything else. Gives its number.
     fn begins(&mut self, at: usize, event: &Pending) -> Option<u64> {
         let Ruled { file, of, .. } = self.rules[at];
+        self.opens(event.asked, at);
         let loaded = &self.files[file].loaded;
         let run = match of {
             Of::Rule(rule) => loaded.set_off(rule, Some(&event.name), event.fields.clone()),
             Of::Action => None,
         };
-        self.opens(event.asked, at);
-        let Some(mut run) = run else {
+        let Some(run) = run else {
             self.closes(event.asked, at, Ok(None));
             return None;
         };
-        if let Some(word) = &self.stop {
-            run.stop_at(word.clone());
-        }
         let id = self.joins(at, run, Value::None, event.id.clone(), event.asked);
         self.has_its_turn(id);
         Some(id)
@@ -2414,7 +2416,7 @@ impl Rules {
             goes_on: false,
             id: called.clone(),
         });
-        self.going.push(Box::new(Going {
+        let mut going = Box::new(Going {
             id,
             rule,
             called,
@@ -2431,7 +2433,12 @@ impl Rules {
             turn: true,
             holds: false,
             looked: 0,
-        }));
+        });
+        // A run is large. What is done to it is done here, where it stays, so it is moved once.
+        if let Some(word) = &self.stop {
+            going.run.stop_at(word.clone());
+        }
+        self.going.push(going);
         id
     }
 

@@ -14,9 +14,10 @@ function  = "fn" word "(" [ param { "," param } [ "," ] ] ")" ( "=" body | block
 kept      = "keep" word "=" value
 action    = "action" word "(" [ param { "," param } [ "," ] ] ")" block
 param     = word [ ":" type ] [ "=" value ]
-type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }
+type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes"
+          | "list" | "words" | "record" | "any" | text { "|" text }
 rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )
-trigger   = name [ text | number | duration ]
+trigger   = name [ text | number | duration | bytes ]
 modifier  = "held" duration | "every" duration
           | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
 example   = "example" value [ "given" value ] expected
@@ -53,7 +54,7 @@ unary     = [ "-" ] piece
 piece     = atom { "." word | "[" value "]" }
 atom      = name
           | name "(" [ argument { "," argument } [ "," ] ] ")"
-          | text | ftext | pattern | number | duration | "true" | "false" | "none"
+          | text | ftext | pattern | bytes | number | duration | "true" | "false" | "none"
           | "[" [ value { "," value } [ "," ] ] "]"
           | "[" value "for" word "in" value [ "where" value ] [ "take" value ] "]"
           | "{" [ field { "," field } [ "," ] ] "}"
@@ -76,6 +77,7 @@ duration  = digits [ "." digits ] ( "ms" | "s" | "m" | "h" | "d" )
 text      = '"' characters '"' | "'" characters "'"
 ftext     = "f" '"' characters '"'
 pattern   = "re" text
+bytes     = "x" '"' { sixteen sixteen } '"'
 ```
 
 ## Lines
@@ -90,7 +92,8 @@ pattern   = "re" text
 - **A text with values** is `f` with a text in double quotes directly after it. It reads the same escapes, and reads `{VALUE}` as the value written as text. `{{` and `}}` are the braces themselves. Between the braces a value is read as anywhere, a text in quotes of either kind included. A list, a record or `none` inside braces fails; `json.text` writes them.
 - **A pattern** is `re` with a text directly after it. That text is taken as it is, in either kind of quotes, and a backslash in it keeps the character after it: `\"` does not end `re"…"`, nor `\'` a pattern in single quotes, and the pattern reads each as the quote. Nothing is lost by it, since no pattern ends with a single backslash.
 - **A text over several lines.** A text in double or in single quotes, and a text with values, may go on over lines, and then holds the ends of those lines as they are written. A pattern ends on the line on which it begins. A text or a pattern that is not closed is `syntax`, at its first quote.
-- **A word that touches a quote.** Only `f`, before double quotes, and `re` stand directly before a quote. Any other word there is `syntax`. For a word of the grammar, as in `then"a"`, the finding carries the `fix` that puts a space between the two, since nothing else can be meant. Any other word may be the action of a step whose space is missing, or the beginning of a kind of text that another language has. So `b"hello"` and `r"\d+"` carry no `fix`, and the `hint` names both ways: the space, and single quotes or `re`. `f'…'` carries no `fix` either, and its `hint` names the double quotes. With this, a word that a later version reads before a quote, as it reads `f`, changes no file.
+- **Bytes (`x"…"`)** are written in hexadecimal digits, two for each byte, in either case: `x"89 50 4e 47"`. White space may stand around the bytes, and not between the two digits of one: spaces, tabs and line ends, `\n` or `\r\n`. `x""` is no bytes, and so is one with nothing but white space between the quotes. Any other character between the quotes is `syntax`, and so is a byte of one digit. `cotl fmt` leaves what stands between the quotes as it is.
+- **A word that touches a quote.** Only `f` and `x`, each before a double quote, and `re` stand directly before a quote. Any other word there is `syntax`. For a word of the grammar, as in `then"a"`, the finding carries the `fix` that puts a space between the two, since nothing else can be meant. Any other word may be the action of a step whose space is missing, or the beginning of a kind of text that another language has. So `b"hello"` and `r"\d+"` carry no `fix`, and the `hint` names what may have been meant: the space, and `utf8.encode("…")` or `x"…"` for `b"…"`, and single quotes or `re` for `r"…"`. `f'…'` and `x'…'` carry no `fix` either, and their `hint` names the double quotes. With this, a word that a later version reads before a quote, as it reads `f`, changes no file.
 
 ## Names and numbers
 

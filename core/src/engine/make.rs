@@ -188,13 +188,7 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         return Program::default();
     }
     let reaches: Vec<Vec<bool>> = forms.iter().map(reaches).collect();
-    let mut program = Program {
-        runs: crate::functions::FUNCTIONS
-            .iter()
-            .map(|function| function.run())
-            .collect(),
-        ..Program::default()
-    };
+    let mut program = Program::default();
     // Where every name lies is worked out first: a use of a function computes its
     // arguments into the places of the function.
     for form in forms {

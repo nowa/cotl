@@ -97,7 +97,7 @@ impl Parser<'_> {
                 Kind::Mark(Mark::Plus | Mark::Star | Mark::Slash | Mark::Percent | Mark::Default) => {
                     found.hint("an operator at the head of a line goes on with the value above, and there is none")
                 }
-                Kind::Text(_) | Kind::Int | Kind::Num | Kind::Mark(Mark::RoundOpen | Mark::SquareOpen) => {
+                Kind::Text(_) | Kind::Bytes(_) | Kind::Int | Kind::Num | Kind::Mark(Mark::RoundOpen | Mark::SquareOpen) => {
                     found.hint("a step uses an action by its name; a value alone does nothing")
                 }
                 // The step above was complete at the end of its line.
@@ -706,6 +706,7 @@ impl Parser<'_> {
             | Kind::Num
             | Kind::Duration
             | Kind::Text(_)
+            | Kind::Bytes(_)
             | Kind::Pattern(_)
             | Kind::TextOpen
             | Kind::Mark(

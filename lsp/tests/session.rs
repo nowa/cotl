@@ -558,7 +558,7 @@ fn a_hover_tells_of_a_name_and_a_completion_offers_names() {
     assert_eq!(
         hover(&mut session, 8, 15).as_deref(),
         Some(
-            r"```text\nlen(x) gives int\n```\nThe number of characters of a text, of elements of a list, or of fields of a record."
+            r"```text\nlen(x) gives int\n```\nThe number of characters of a text, of bytes, of elements of a list, or of fields of a record."
         )
     );
     // What the file gives: its head and the comment above it, where it is used and

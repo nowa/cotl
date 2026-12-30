@@ -27,7 +27,7 @@ fn main() -> ExitCode {
     let number = |word: &str| word.parse::<u32>().ok();
     match words[..] {
         [] => {
-            for of in measures() {
+            for of in measures(None) {
                 println!("{} {} {}", of.name, of.rounds, of.things);
             }
         }
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
             println!("{:.0}", least(once, timings.max(1)));
         }
         [name, rounds, ref rest @ ..] if rest.len() < 2 => {
-            let of = measures().into_iter().find(|of| of.name == name);
+            let of = measures(Some(name)).pop();
             let timings = rest.first().map(|word| number(word));
             let (Some(of), Some(rounds), None | Some(Some(_))) = (of, number(rounds), timings)
             else {

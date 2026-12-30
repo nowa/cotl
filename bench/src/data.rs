@@ -98,9 +98,35 @@ pub(crate) fn facts() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The facts as one record of JSON, for the programs in other languages.
+/// The kibibytes of [`stream`].
+pub(crate) const STREAM: u32 = 512;
+
+/// The frames of [`stream`]: four in each kibibyte.
+pub(crate) const FRAMES: u32 = 4 * STREAM;
+
+/// Bytes as a program sends them: frames of 1 to 503 bytes, before each its length in four.
+pub(crate) fn stream() -> Vec<u8> {
+    let mut numbers = Numbers(1);
+    let mut stream = Vec::with_capacity(STREAM as usize * 1024);
+    for _ in 0..FRAMES / 2 {
+        // Two frames have 512 bytes together.
+        let first = numbers.below(503) as u32 + 1;
+        for length in [first, 504 - first] {
+            stream.extend(length.to_be_bytes());
+            stream.extend((0..length).map(|_| numbers.below(256) as u8));
+        }
+    }
+    stream
+}
+
+/// The facts as one record of JSON, for the programs in other languages. The stream is a
+/// text in base64.
 pub(crate) fn as_json() -> String {
-    json(&record(&facts()))
+    let mut facts = facts();
+    let mut written = String::new();
+    cotl_core::tools::write_base64(&stream(), &mut written);
+    facts.push(("stream", Value::text(written)));
+    json(&record(&facts))
 }
 
 /// A value of texts and numbers as JSON.

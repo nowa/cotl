@@ -27,10 +27,11 @@ A value never uses an action, and a step never stands inside a value. Run the st
 "a text, with \n \t \" \\ \u{1F600}"     'raw text: no backslash escapes'
 f"a text with {name} and {len(xs) + 1} inside"     # {{ and }} write literal braces
 re"^git\s+push"                                    # RE2 pattern for matches and re.*
+x"89 50 4e 47"                                     # bytes, two hexadecimal digits for each
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
 1_000_000   0xff   0o755   0b1010          # whole numbers; 0755 is 755, with a warning
 [1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
-a + b   a - b   a * b   a / b   a % b      # + also joins two texts or two lists; / gives a num
+a + b   a - b   a * b   a / b   a % b      # + also joins two texts, two lists or bytes; / gives a num
 a == b   a != b   a < b   a <= b   a > b   a >= b
 a and b   a or b   not a                   # `a or b` evaluates to a when a holds, else b
 x in xs   x not in xs                      # list membership, record key, or substring
@@ -94,6 +95,10 @@ example sort([{n: 2}, {n: 1}], by=x => x.n) gives [{n: 1}, {n: 2}]
 example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 ```
 
+### Bytes
+
+What is no UTF-8 is a value of the kind `bytes`, and neither it nor a `text` becomes the other by itself: `utf8.decode`, `hex.encode` and `base64.encode` lead from one to the other.
+
 ## Built-in functions
 
 ```text
@@ -117,6 +122,9 @@ json.parse(t)  json.text(x, indent?)
 csv.parse(t, sep?)  csv.rows(t, sep?)  csv.text(list, columns?, sep?)
 toml.parse(t)  toml.text(record)
 re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new)
+utf8.encode(t)  utf8.decode(b, invalid?)  hex.encode(b)  hex.decode(t)  base64.encode(b, url?)  base64.decode(t, url?)
+hash.sha256(b)  hash.hmac_sha256(b, key)  hash.same(a, b)
+bytes.list(b)  bytes.of(list)  bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
 time.parse(t)  time.text(time)
 ```
 
@@ -140,6 +148,9 @@ example url.encode("a b/c") gives "a%20b%2Fc"
 example bit.and(0o755, 0o111) != 0 gives true
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example re.find("v12", re"v(\d+)").groups gives ["12"]
+example split(x"61 00 62", x"00") gives [x"61", x"62"]
+example bytes.int(x"0102", order="big") gives 258
+example hex.encode(utf8.encode("é")) gives "c3a9"
 ```
 
 ## Steps, retries, cleanup, and batching
@@ -201,7 +212,7 @@ on EVENT [when VALUE] => VALUE
 
 `only` after a `use` holds the other file to the facts and the actions of the list. When what you take from it reaches another, `cotl check` says which, and where it stands: [Files](../reference/files.md#only).
 
-A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. A function and an action whose name begins with `_` may take `any`, which is every value. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
+A parameter may have a type after its name: `text`, `int`, `num`, `duration`, `time`, `bytes`, `bool`, `list`, `words` (a list of texts, as a command is), `record`, or the texts that it takes, as `"x" | "y"`. A function and an action whose name begins with `_` may take `any`, which is every value. `cotl check` follows the kinds of values through names, functions, loops, facts, and results, and reports a use that cannot work, such as `wait 5` for `wait 5s`, before anything runs.
 
 ```cotl
 # Counts word frequencies in pure computation.

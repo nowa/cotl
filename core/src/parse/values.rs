@@ -514,6 +514,13 @@ impl Parser<'_> {
                     double,
                 }
             }
+            Kind::Bytes(digits) => {
+                self.bump();
+                let digits = self.texts[digits as usize].as_bytes();
+                let bits = |digit: u8| crate::functions::bits(digit).unwrap_or(0);
+                let bytes = digits.as_chunks::<2>().0.iter();
+                ValueKind::Bytes(bytes.map(|[a, b]| bits(*a) << 4 | bits(*b)).collect())
+            }
             Kind::Pattern(text) => {
                 self.bump();
                 ValueKind::Pattern(self.text_at(text))

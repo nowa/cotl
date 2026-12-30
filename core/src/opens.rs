@@ -429,7 +429,8 @@ fn may_open(kind: &ParamType) -> bool {
         | ParamType::Int
         | ParamType::Num
         | ParamType::Duration
-        | ParamType::Time => false,
+        | ParamType::Time
+        | ParamType::Bytes => false,
         ParamType::OneOf(texts) => texts.iter().any(|text| text.starts_with('-')),
         ParamType::Any
         | ParamType::Text

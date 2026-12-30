@@ -116,7 +116,7 @@ fn a_value_that_the_type_does_not_name_is_told() {
     tells(
         r#"kind(unsaid) == "string""#,
         &[
-            r#"1:25 `==` never holds here: the other side is "none", "bool", "int", "num", "duration", "time", "text", "list" or "record""#,
+            r#"1:25 `==` never holds here: the other side is "none", "bool", "int", "num", "duration", "time", "text", "bytes", "list" or "record""#,
         ],
     );
     quiet(&[

@@ -112,6 +112,10 @@
         "named": true
       },
       {
+        "type": "bytes",
+        "named": true
+      },
+      {
         "type": "conditional",
         "named": true
       },
@@ -266,6 +270,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "default",
             "named": true
           },
@@ -365,6 +373,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -659,6 +671,11 @@
     }
   },
   {
+    "type": "bytes",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "call",
     "named": true,
     "fields": {
@@ -768,6 +785,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "default",
             "named": true
           },
@@ -859,6 +880,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -1154,6 +1179,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -1478,6 +1507,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "duration",
             "named": true
           },
@@ -1685,6 +1718,10 @@
           "named": true
         },
         {
+          "type": "bytes",
+          "named": true
+        },
+        {
           "type": "duration",
           "named": true
         },
@@ -1765,6 +1802,10 @@
         },
         {
           "type": "built_record",
+          "named": true
+        },
+        {
+          "type": "bytes",
           "named": true
         },
         {
@@ -1894,6 +1935,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "default",
             "named": true
           },
@@ -2001,6 +2046,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -2228,6 +2277,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "duration",
             "named": true
           },
@@ -2311,6 +2364,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -2542,6 +2599,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "default",
             "named": true
           },
@@ -2729,6 +2790,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "duration",
             "named": true
           },
@@ -2816,6 +2881,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -2976,6 +3045,10 @@
             "named": true
           },
           {
+            "type": "bytes",
+            "named": true
+          },
+          {
             "type": "default",
             "named": true
           },
@@ -3067,6 +3140,10 @@
           },
           {
             "type": "built_record",
+            "named": true
+          },
+          {
+            "type": "bytes",
             "named": true
           },
           {
@@ -3195,6 +3272,10 @@
         "multiple": false,
         "required": false,
         "types": [
+          {
+            "type": "bytes",
+            "named": true
+          },
           {
             "type": "duration",
             "named": true
@@ -3503,6 +3584,10 @@
     "named": false
   },
   {
+    "type": "bytes",
+    "named": false
+  },
+  {
     "type": "comment",
     "named": true,
     "extra": true
@@ -3785,6 +3870,10 @@
   },
   {
     "type": "words",
+    "named": false
+  },
+  {
+    "type": "x\"",
     "named": false
   },
   {

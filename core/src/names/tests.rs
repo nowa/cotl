@@ -663,11 +663,11 @@ fn the_kind_of_an_argument_that_shows_in_the_text() {
     let message = |source: &str| one("rules", source).message;
     assert_eq!(
         message("let a = len(12)\n"),
-        "`x` of `len` takes a text, a list or a record, and this is an int"
+        "`x` of `len` takes a text, bytes, a list or a record, and this is an int"
     );
     assert_eq!(
         message("let a = split(folder, 1)\n"),
-        "`sep` of `split` takes a text, and this is an int"
+        "`sep` of `split` takes a text or bytes, and this is an int"
     );
     assert_eq!(
         message("let a = upper([folder])\n"),
@@ -687,7 +687,7 @@ fn the_kind_of_an_argument_that_shows_in_the_text() {
     );
     assert_eq!(
         message("let a = join([folder], sep=-1)\n"),
-        "`sep` of `join` takes a text, and this is an int"
+        "`sep` of `join` takes a text or bytes, and this is an int"
     );
     assert_eq!(
         message("let a = sort([folder], by=2)\n"),

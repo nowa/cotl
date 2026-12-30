@@ -210,6 +210,7 @@ Rules
 
 on key "ctrl+a" { open }
 on timer 5m, timer 1h { tick }
+on cam.seen x"ff d8" { keep_it }
 on agent.said, line when event.text starts "hi" => {reply: "yo"}
 on temperature held 10s every 1m mode single when event.value > 30 {
   warn
@@ -243,6 +244,16 @@ on line
       event: (name
         (word))
       asked: (duration))
+    steps: (block
+      (call
+        action: (name
+          (word)))))
+  (rule
+    (trigger
+      event: (name
+        (word)
+        (word))
+      asked: (bytes))
     steps: (block
       (call
         action: (name

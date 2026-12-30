@@ -175,6 +175,7 @@ pub(crate) enum Type {
     Num,
     Duration,
     Time,
+    Bytes,
     Bool,
     List,
     /// A list whose elements are all texts.
@@ -360,6 +361,8 @@ pub(crate) enum ValueKind {
         text: Box<str>,
         double: bool,
     },
+    /// Bytes in hexadecimal digits, `x"…"`.
+    Bytes(Box<[u8]>),
     /// A text with values, `f"…"`.
     TextWith(Vec<TextPart>),
     Pattern(Box<str>),

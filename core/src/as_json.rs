@@ -37,10 +37,11 @@ impl Value {
     ///
     /// `limit` where the text would be longer than `limits` let a text be. The writing ends
     /// there, so a value that holds one list many times over does not fill the memory.
+    /// `wrong_kind` where it holds bytes, which JSON has not.
     pub fn to_json(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String> {
         let mut work = Work::new(None, limits);
         let mut out = String::new();
-        write_json(self, None, zone, &mut out, &mut work)?;
+        write_json(self, None, false, zone, &mut out, &mut work)?;
         work.text_fits(out.len())?;
         Ok(out)
     }

@@ -92,7 +92,7 @@
           },
           "patterns": [
             {
-              "match": ":[ \\t]*(text|int|num|duration|time|bool|list|words|record|any)(?![A-Za-z0-9_])",
+              "match": ":[ \\t]*(text|int|num|duration|time|bytes|bool|list|words|record|any)(?![A-Za-z0-9_])",
               "captures": {
                 "1": {
                   "name": "support.type.cotl"
@@ -299,6 +299,12 @@
               "match": "\\\\."
             }
           ]
+        },
+        {
+          "comment": "Bytes, in hexadecimal digits.",
+          "name": "string.quoted.other.bytes.cotl",
+          "begin": "(?<![A-Za-z0-9_])x\"",
+          "end": "\""
         },
         {
           "comment": "A text with values.",

@@ -28,7 +28,7 @@ impl Maker<'_> {
             let kept = ["k0", "len(k1)", "(k0 + 1)", "k1"];
             return kept[self.choices.below(kept.len())].to_owned();
         }
-        let choice = self.choices.below(if room == 0 { 9 } else { 36 });
+        let choice = self.choices.below(if room == 0 { 9 } else { 40 });
         let inner = |maker: &mut Self| maker.value(names, room.saturating_sub(1));
         // What stands in a hole of a text: a name, or a number where there is none.
         let hole = |maker: &mut Self| match names.len() {
@@ -39,7 +39,16 @@ impl Maker<'_> {
             0..=2 => self.choices.below(6).to_string(),
             3 => ["0.5", "2.0", "1.5"][self.choices.below(3)].to_owned(),
             4 => {
-                let written = ["true", "false", "none", "\"t\"", "\"a b c\"", "\"b\""];
+                let written = [
+                    "true",
+                    "false",
+                    "none",
+                    "\"t\"",
+                    "\"a b c\"",
+                    "\"b\"",
+                    "x\"62\"",
+                    "x\"\"",
+                ];
                 written[self.choices.below(written.len())].to_owned()
             }
             5..=8 if !names.is_empty() => names[self.choices.below(names.len())].clone(),
@@ -154,6 +163,7 @@ impl Maker<'_> {
                     ),
                 }
             }
+            35..=37 => self.of_bytes(names, room - 1),
             _ => match self.choices.below(5) {
                 0 => format!("kind({})", inner(self)),
                 3 => {
@@ -180,13 +190,97 @@ impl Maker<'_> {
         }
     }
 
+    /// A value that is bytes, as a rule: with a value of another kind inside it fails, and
+    /// a name may stand for any. Some are longer than what a part of them copies.
+    fn bytes(&mut self, names: &[String], room: usize) -> String {
+        if room == 0 || self.choices.chance(6) {
+            let written = [
+                "x\"\"",
+                "x\"61\"",
+                "x\"62 20 63\"",
+                "x\"00 ff 80 41 42 43 44 45 46\"",
+                "utf8.encode(\"a b \u{e9} \u{4e16}\")",
+                "utf8.encode(pad(\"a b\", 90))",
+                "bytes.of([97, 32, 255])",
+            ];
+            return written[self.choices.below(written.len())].to_owned();
+        }
+        let inner = |maker: &mut Self| maker.bytes(names, room - 1);
+        match self.choices.below(12) {
+            0 | 1 => {
+                let from = self.choices.below(9) as i64 - 3;
+                match self.choices.below(3) {
+                    0 => format!("slice({}, {from})", inner(self)),
+                    1 => format!("slice({}, {from}, {})", inner(self), self.choices.below(90)),
+                    _ => format!("slice({}, 1, -{})", inner(self), self.choices.below(4)),
+                }
+            }
+            2 | 3 => format!("({} + {})", inner(self), inner(self)),
+            4 => format!("join([{}, {}], {})", inner(self), inner(self), inner(self)),
+            5 => format!("split({}, {})[0]", inner(self), inner(self)),
+            6 => format!("hash.sha256({})", inner(self)),
+            7 => format!("hash.hmac_sha256({}, {})", inner(self), inner(self)),
+            8 => format!("hex.decode(hex.encode({}))", inner(self)),
+            9 => {
+                let url = ["", ", url=true"][self.choices.below(2)];
+                format!("base64.decode(base64.encode({}{url}){url})", inner(self))
+            }
+            10 => format!(
+                "bytes.of_int(0 + {}, 0 + {}, \"{}\", signed={})",
+                self.value(names, 0),
+                self.choices.below(10),
+                ["big", "little"][self.choices.below(2)],
+                ["true", "false"][self.choices.below(2)]
+            ),
+            // What is written is held to the kind of an argument where the file is read, and
+            // what is computed where it is used.
+            _ => format!("(if 1 < 2 then {} else x\"\")", self.value(names, room - 1)),
+        }
+    }
+
+    /// A value that is made of bytes.
+    fn of_bytes(&mut self, names: &[String], room: usize) -> String {
+        let inner = |maker: &mut Self| maker.bytes(names, room);
+        match self.choices.below(12) {
+            0 | 1 => inner(self),
+            2 => format!("len({})", inner(self)),
+            3 => format!("{}[{}]", inner(self), self.choices.below(5) as i64 - 2),
+            4 | 5 => {
+                let how = ["==", "!=", "<", ">=", "in", "starts", "ends"];
+                let how = how[self.choices.below(how.len())];
+                format!("({} {how} {})", inner(self), inner(self))
+            }
+            6 => {
+                let most = ["", ", max=2", ", max=3"][self.choices.below(3)];
+                format!(
+                    "[bytes.list(b) for b in split({}, {}{most})]",
+                    inner(self),
+                    inner(self)
+                )
+            }
+            7 => {
+                let invalid = ["", ", invalid=\"replace\""][self.choices.below(2)];
+                format!("utf8.decode({}{invalid})", inner(self))
+            }
+            8 => format!("hex.encode({})", inner(self)),
+            9 => format!("hash.same({}, {})", inner(self), inner(self)),
+            10 => format!(
+                "bytes.int({}, \"{}\", signed={})",
+                inner(self),
+                ["big", "little"][self.choices.below(2)],
+                ["true", "false"][self.choices.below(2)]
+            ),
+            _ => format!("(let b = {}; [b, slice(b, 1), len(b)])", inner(self)),
+        }
+    }
+
     /// Steps of a shape that the engine has an instruction of its own for: a field
     /// counted up, an element put at the end of a list, a text added to, and a part
     /// of a text or a field of a record compared where it lies. Each gives a name.
     fn shape(&mut self, out: &mut String, names: &mut Vec<String>, lets: &[String]) {
         let number = self.fresh();
         let changed = lets[self.choices.below(lets.len())].clone();
-        match self.choices.below(6) {
+        match self.choices.below(7) {
             0 => {
                 let key = ["\"c\"", "\"a\"", "1"][self.choices.below(3)];
                 let default = ["0", "0", "0.5", "\"x\"", "none"][self.choices.below(5)];
@@ -224,6 +318,18 @@ impl Maker<'_> {
                     "  if p{number}[{at}] {same} {word} {{ set {changed} = 1 }}"
                 );
                 names.push(format!("p{number}"));
+            }
+            5 => {
+                let last = ["x\"63\"", "slice(whole, 2)", "\"c\""][self.choices.below(3)];
+                let _ = writeln!(out, "  let b{number} = x\"\"");
+                let _ = writeln!(
+                    out,
+                    "  for w in [x\"61\", utf8.encode(pad(\"b\", 70)), {}] {{ set b{number} += w }}",
+                    last.replace("whole", "utf8.encode(pad(\"c\", 80))")
+                );
+                let _ = writeln!(out, "  let h{number} = slice(b{number}, 3)");
+                names.push(format!("b{number}"));
+                names.push(format!("h{number}"));
             }
             4 => {
                 let kind = ["\"k\"", "n", "none"][self.choices.below(3)];

@@ -398,7 +398,7 @@ impl Parser<'_> {
         Ok(params)
     }
 
-    /// `type = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }`
+    /// `type = "text" | "int" | "num" | "duration" | "time" | "bytes" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }`
     fn kind(&mut self) -> Read<(Type, Span)> {
         let token = self.peek();
         if let Kind::Text(_) = token.kind {
@@ -423,6 +423,7 @@ impl Parser<'_> {
             Some("num") => Type::Num,
             Some("duration") => Type::Duration,
             Some("time") => Type::Time,
+            Some("bytes") => Type::Bytes,
             Some("bool") => Type::Bool,
             Some("list") => Type::List,
             Some("words") => Type::Words,
@@ -436,10 +437,11 @@ impl Parser<'_> {
                     Some("boolean") => found.fix("bool"),
                     Some("datetime" | "timestamp") => found.fix("time"),
                     Some("timedelta") => found.fix("duration"),
+                    Some("bytearray" | "blob" | "binary") => found.fix("bytes"),
                     Some("array") => found.fix("list"),
                     Some("dict" | "map" | "object") => found.fix("record"),
                     _ => found.hint(
-                        "the types are text, int, num, duration, time, bool, list, words, record and any, and texts with `|` between them: \"a\" | \"b\"",
+                        "the types are text, int, num, duration, time, bytes, bool, list, words, record and any, and texts with `|` between them: \"a\" | \"b\"",
                     ),
                 };
                 return self.stop(found);
@@ -455,9 +457,11 @@ impl Parser<'_> {
         let mut triggers = Vec::new();
         loop {
             let name = self.name("the name of an event")?;
-            // `trigger = name [ text | number | duration ]`
+            // `trigger = name [ text | number | duration | bytes ]`
             let asked = match self.peek().kind {
-                Kind::Text(_) | Kind::Int | Kind::Num | Kind::Duration if self.here() => {
+                Kind::Text(_) | Kind::Int | Kind::Num | Kind::Duration | Kind::Bytes(_)
+                    if self.here() =>
+                {
                     Some(self.atom()?)
                 }
                 _ => None,

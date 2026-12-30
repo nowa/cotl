@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.6
+
+30 December 2026.
+
+### New in the language
+
+- **`bytes`, a kind of value beside `text`** ([Values](../reference/values.md)). `x"89 50 4e 47"` writes four of them, `b[0]` is an `int`, and `slice`, `split`, `join`, `in`, `starts`, `ends` and `+` take them as they take texts. Bytes and a text are never the same and neither becomes the other by itself: `utf8.encode` and `utf8.decode` go from one to the other. A parameter may have the type `bytes`.
+- **Thirteen functions for them** ([Functions](../reference/functions.md)): `utf8.encode` and `utf8.decode`, `hex.encode` and `hex.decode`, `base64.encode` and `base64.decode`, `hash.sha256`, `hash.hmac_sha256` and `hash.same`, `bytes.list` and `bytes.of`, `bytes.int` and `bytes.of_int`. So a rule can hold the signature of a webhook against its body with no other program.
+- **The checker warns of a signature that is compared with `==`,** `compared_signature` ([Checks before a run](../reference/types.md)): `hash.same` takes the same time wherever the two differ, and `==` does not. And it warns of bytes that are compared with a text, `never_equal`.
+
+### New in the hosts
+
+- **`cotl-core` has the kind `bytes` for a program with the language in it** ([The language in your own program](../design/embedding.md)): `Value::Bytes`, `Kind::Bytes`, `ParamType::Bytes` and `Kinds::BYTES`. A program that matches every case of `Value` or `Kind` needs one more.
+
 ## 0.2.0-alpha.5
 
 30 December 2026.

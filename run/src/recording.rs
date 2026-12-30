@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use cotl_core::tools::ops;
+use cotl_core::tools::{ops, read_base64, write_base64};
 use cotl_core::{
     Ahead, Failure, FailureCode, Fallible, Num, Origin, Record, RecordIter, Reply, Time, Value,
 };
@@ -160,6 +160,18 @@ fn put_one<'v>(value: &'v Value, left: &mut Vec<Left<'v>>, out: &mut String, mos
             put_shown(value, out);
             out.push_str("\"}");
         }
+        Value::Bytes(bytes) => {
+            // What they take as base64 and beside it, so what cannot fit is not written.
+            let written = (bytes.len().div_ceil(3))
+                .saturating_mul(4)
+                .saturating_add(14);
+            if out.len().saturating_add(written) > most {
+                return false;
+            }
+            out.push_str("{\"$bytes\": \"");
+            write_base64(bytes.as_slice(), out);
+            out.push_str("\"}");
+        }
         Value::List(list) => {
             out.push('[');
             left.extend([Left::Sign("]"), Left::List(list.iter(), true)]);
@@ -211,8 +223,9 @@ pub fn alike(one: &Value, other: &Value) -> bool {
                 fields().all(|((one, _), (other, _))| one == other)
             }
             (Value::Text(one), Value::Text(other)) => one == other,
-            (Value::List(_) | Value::Record(_) | Value::Text(_), _)
-            | (_, Value::List(_) | Value::Record(_) | Value::Text(_)) => false,
+            (Value::Bytes(one), Value::Bytes(other)) => one == other,
+            (Value::List(_) | Value::Record(_) | Value::Text(_) | Value::Bytes(_), _)
+            | (_, Value::List(_) | Value::Record(_) | Value::Text(_) | Value::Bytes(_)) => false,
             // `3` and `3.0` are equal, and no such answer is the other.
             (one, other) => written(one) == written(other),
         };
@@ -306,6 +319,7 @@ fn kind_of(fields: Record) -> Option<Value> {
             matches!(read, Value::Duration(_)).then_some(read)
         }
         ("$time", Value::Text(text)) => Time::parse(text.as_str()).ok().map(Value::Time),
+        ("$bytes", Value::Text(text)) => read_base64(text.as_str()).map(Value::bytes),
         // How a fact failed, in the recording of a host of rules.
         ("$fails", Value::Record(_)) => Some(Value::Record(fields.clone())),
         ("$record", Value::List(pairs)) => {
@@ -1453,6 +1467,11 @@ mod tests {
             record(&[("b", b())]),
             record(&[("a", num(1.0))]),
             record(&[("$a", b()), ("b", Value::list(vec![a()]))]),
+            Value::bytes([]),
+            Value::bytes([0xff]),
+            Value::bytes([0; 200]),
+            Value::text("/w=="),
+            record(&[("$bytes", Value::text("/w=="))]),
         ]
     }
 

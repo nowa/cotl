@@ -50,6 +50,18 @@ cotl_core::By: const fn as_str(self) -> &'static str
 cotl_core::By: enum, may grow
 cotl_core::By: impl fmt::Display for By
 cotl_core::By: is Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Bytes: fn as_slice(&self) -> &[u8]
+cotl_core::Bytes: fn is_empty(&self) -> bool
+cotl_core::Bytes: fn len(&self) -> usize
+cotl_core::Bytes: fn new(bytes: impl Into<Vec<u8>>) -> Self
+cotl_core::Bytes: fn push(&mut self, more: &[u8])
+cotl_core::Bytes: impl Drop for Bytes
+cotl_core::Bytes: impl Eq for Bytes
+cotl_core::Bytes: impl PartialEq for Bytes
+cotl_core::Bytes: impl fmt::Debug for Bytes
+cotl_core::Bytes: impl std::hash::Hash for Bytes
+cotl_core::Bytes: is Clone, Default
+cotl_core::Bytes: struct
 cotl_core::Call: action: String
 cotl_core::Call: args: Record
 cotl_core::Call: at: Origin
@@ -76,6 +88,7 @@ cotl_core::Code: BadAnswer
 cotl_core::Code: BadArguments
 cotl_core::Code: BadExample
 cotl_core::Code: BadKind
+cotl_core::Code: ComparedSignature
 cotl_core::Code: Cycle
 cotl_core::Code: DeferLast
 cotl_core::Code: EventField
@@ -245,6 +258,7 @@ cotl_core::Host: fn written_use(&self, name: &str, with: &Record, computed: &[St
 cotl_core::Host: is Clone, Debug, Send, Sync
 cotl_core::Host: struct
 cotl_core::Kind: Bool
+cotl_core::Kind: Bytes
 cotl_core::Kind: Duration
 cotl_core::Kind: Int
 cotl_core::Kind: List
@@ -253,7 +267,7 @@ cotl_core::Kind: Num
 cotl_core::Kind: Record
 cotl_core::Kind: Text
 cotl_core::Kind: Time
-cotl_core::Kind: const ALL: [Self; 9] = [ Self::None, Self::Bool, Self::Int, Self::Num, Self::Duration, Self::Time, Self::Text, Self::List, Self::Record, ]
+cotl_core::Kind: const ALL: [Self; 10] = [ Self::None, Self::Bool, Self::Int, Self::Num, Self::Duration, Self::Time, Self::Text, Self::Bytes, Self::List, Self::Record, ]
 cotl_core::Kind: const fn as_str(self) -> &'static str
 cotl_core::Kind: const fn with_article(self) -> &'static str
 cotl_core::Kind: enum
@@ -265,9 +279,10 @@ cotl_core::KindSet: fn kinds(self) -> impl Iterator<Item = Kind>
 cotl_core::KindSet: impl fmt::Display for KindSet
 cotl_core::KindSet: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
 cotl_core::KindSet: struct
-cotl_core::Kinds: const ANY: Self = Self(0x1ff)
+cotl_core::Kinds: const ANY: Self = Self(0x3ff)
 cotl_core::Kinds: const ARRAY: Self = Self(1 << 5)
 cotl_core::Kinds: const BOOLEAN: Self = Self(1 << 1)
+cotl_core::Kinds: const BYTES: Self = Self(1 << 9)
 cotl_core::Kinds: const INTEGER: Self = Self(1 << 2)
 cotl_core::Kinds: const NONE: Self = Self(0)
 cotl_core::Kinds: const NULL: Self = Self(1)
@@ -418,6 +433,7 @@ cotl_core::Pack: is Clone, Debug, PartialEq, Send, Sync
 cotl_core::Pack: struct
 cotl_core::ParamType: Any
 cotl_core::ParamType: Bool
+cotl_core::ParamType: Bytes
 cotl_core::ParamType: Duration
 cotl_core::ParamType: Int
 cotl_core::ParamType: List
@@ -678,6 +694,7 @@ cotl_core::Used: name: String
 cotl_core::Used: struct
 cotl_core::Used: text: String
 cotl_core::Value: Bool(Truth)
+cotl_core::Value: Bytes(Bytes)
 cotl_core::Value: Duration(Duration)
 cotl_core::Value: Int(i64)
 cotl_core::Value: List(List)
@@ -689,6 +706,7 @@ cotl_core::Value: Time(Time)
 cotl_core::Value: const fn bool(truth: bool) -> Self
 cotl_core::Value: const fn kind(&self) -> Kind
 cotl_core::Value: enum
+cotl_core::Value: fn bytes(bytes: impl Into<Vec<u8>>) -> Self
 cotl_core::Value: fn equals(&self, other: &Self) -> bool
 cotl_core::Value: fn from_json(text: &str, limits: Limits) -> Fallible<Self>
 cotl_core::Value: fn holds(&self) -> bool

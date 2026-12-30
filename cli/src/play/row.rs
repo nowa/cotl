@@ -1205,7 +1205,7 @@ pub(super) fn as_written(value: &Value) -> String {
 }
 
 /// A value of a line with the types that JSON has not, as a recording writes them:
-/// `{"$time": …}`, `{"$duration": …}`, and `{"$record": …}` for a record with a name that
+/// `{"$time": …}`, `{"$duration": …}`, `{"$bytes": …}`, and `{"$record": …}` for a record with a name that
 /// begins with `$`. The JSON that was read is 64 deep at most.
 fn typed(value: Value) -> Result<Value, Bad> {
     match value {
@@ -1219,6 +1219,7 @@ fn typed(value: Value) -> Result<Value, Bad> {
                 match name.as_str() {
                     "$time" => return Ok(Value::Time(time_of("$time", value)?)),
                     "$duration" => return length_of(value),
+                    "$bytes" => return bytes_of(value),
                     "$record" => return pairs_of(value),
                     _ => {}
                 }
@@ -1231,6 +1232,15 @@ fn typed(value: Value) -> Result<Value, Bad> {
         }
         value => Ok(value),
     }
+}
+
+/// The bytes of `$bytes`.
+fn bytes_of(said: &Value) -> Result<Value, Bad> {
+    let read = match said {
+        Value::Text(text) => tools::read_base64(text.as_str()),
+        _ => None,
+    };
+    (read.map(Value::bytes)).ok_or_else(|| "`$bytes` is bytes in base64, as \"iVBORw==\"".into())
 }
 
 /// The duration of `$duration`, which may be less than nothing.

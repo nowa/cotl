@@ -35,7 +35,7 @@ For a script that `cotl run` starts, three more rules hold:
 
 A new version of the three crates may need a newer Rust, which the `rust-version` of its manifest names.
 
-The repository holds this with programs. A host that is written for 0.1.0 and is never changed is built and run with each version ([`compat`](https://github.com/nowa/cotl/tree/main/compat)), and each public name stands in a list, so that a pull request shows what it adds.
+The repository holds this with programs ([`compat`](https://github.com/nowa/cotl/tree/main/compat)). Each line of versions has hosts of its own, which are built and run with each version of the line. On the branch `0.1` they are written for 0.1.0 and 0.1.1, and nobody changes them. On `main` they are the same hosts, with what 0.2.0 asks for changed in them and marked there. Each public name stands in a list, so that a pull request shows what it adds.
 
 ## The formats
 

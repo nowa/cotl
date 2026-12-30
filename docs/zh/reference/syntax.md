@@ -14,9 +14,10 @@ function  = "fn" word "(" [ param { "," param } [ "," ] ] ")" ( "=" body | block
 kept      = "keep" word "=" value
 action    = "action" word "(" [ param { "," param } [ "," ] ] ")" block
 param     = word [ ":" type ] [ "=" value ]
-type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "list" | "words" | "record" | "any" | text { "|" text }
+type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes"
+          | "list" | "words" | "record" | "any" | text { "|" text }
 rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block | "=>" value )
-trigger   = name [ text | number | duration ]
+trigger   = name [ text | number | duration | bytes ]
 modifier  = "held" duration | "every" duration
           | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
 example   = "example" value [ "given" value ] expected
@@ -53,7 +54,7 @@ unary     = [ "-" ] piece
 piece     = atom { "." word | "[" value "]" }
 atom      = name
           | name "(" [ argument { "," argument } [ "," ] ] ")"
-          | text | ftext | pattern | number | duration | "true" | "false" | "none"
+          | text | ftext | pattern | bytes | number | duration | "true" | "false" | "none"
           | "[" [ value { "," value } [ "," ] ] "]"
           | "[" value "for" word "in" value [ "where" value ] [ "take" value ] "]"
           | "{" [ field { "," field } [ "," ] ] "}"
@@ -76,6 +77,7 @@ duration  = digits [ "." digits ] ( "ms" | "s" | "m" | "h" | "d" )
 text      = '"' characters '"' | "'" characters "'"
 ftext     = "f" '"' characters '"'
 pattern   = "re" text
+bytes     = "x" '"' { sixteen sixteen } '"'
 ```
 
 ## 行与换行
@@ -90,7 +92,8 @@ pattern   = "re" text
 - **插值字符串（`f"..."`）** 由前缀字母 `f` 紧贴双引号字符串构成，支持与普通双引号字符串相同的转义序列，并将 `{VALUE}` 展开为表达式对应的文本形式；字面花括号写作 `{{` 与 `}}`。花括号内部按完整值表达式语法解析，可自由嵌套单双引号字符串。若花括号内求值结果为列表、记录或 `none`，运行时将报错失败（需序列化复合结构时应显式调用 `json.text`）。
 - **正则字面量（`re"..."` / `re'...'`）** 由前缀 `re` 紧贴单引号或双引号字符串构成。引号内文本按原样交给正则引擎，仅用反斜杠保护紧随其后的引号字符：`\"` 不会提前闭合 `re"…"`，`\'` 也不会提前闭合单引号正则，二者在正则引擎中均还原为对应引号字符本身。由于合法正则表达式不可能以孤立反斜杠结尾，这一规则不会损失任何表达能力。
 - **多行字符串。** 普通单双引号字符串与 `f"..."` 插值字符串均允许直接跨越多行，行尾换行符按源码原样保留；正则字面量则必须在起始行内闭合。未闭合的字符串或正则字面量在起始引号处报 `syntax` 错误。
-- **单词与引号之间须留空格。** 只有 `f`（后接双引号）与 `re` 可以紧贴引号，其他单词紧贴引号时一律报 `syntax`。语言自身的关键字紧贴引号只可能是漏了空格，因此附带补一个空格的 `fix`，如 `then"a"` 改为 `then "a"`。其余单词有两种可能：调用动作时漏了空格，或者误用了其他语言的字符串前缀。因此 `b"hello"` 与 `r"\d+"` 没有 `fix`，由 `hint` 列出两种改法：补一个空格，或者改用单引号与 `re`。`f'…'` 也没有 `fix`，由 `hint` 提示改用双引号。这样，日后的版本若让新的前缀像 `f` 一样紧贴引号，不会影响任何已有文件。
+- **字节字面量（`x"…"`）** 用十六进制数字写出字节，两位一个字节，大小写均可：`x"89 50 4e 47"`。字节前后与字节之间都可以有空白，即空格、制表符与换行（`\n` 或 `\r\n`），同一字节的两位数字之间不可以。`x""` 是空的字节序列，引号内只有空白时也是。引号内有其他字符，或某个字节只有一位数字时，报 `syntax` 错误。`cotl fmt` 不改动引号内的内容。
+- **单词与引号之间须留空格。** 只有 `f` 与 `x`（都后接双引号）以及 `re` 可以紧贴引号，其他单词紧贴引号时一律报 `syntax`。语言自身的关键字紧贴引号只可能是漏了空格，因此附带补一个空格的 `fix`，如 `then"a"` 改为 `then "a"`。其余单词有两种可能：调用动作时漏了空格，或者误用了其他语言的字符串前缀。因此 `b"hello"` 与 `r"\d+"` 没有 `fix`，由 `hint` 列出改法：补一个空格；`b"…"` 还可以写成 `utf8.encode("…")` 或 `x"…"`，`r"…"` 可以改用单引号或 `re`。`f'…'` 与 `x'…'` 也没有 `fix`，由 `hint` 提示改用双引号。这样，日后的版本若让新的前缀像 `f` 一样紧贴引号，不会影响任何已有文件。
 
 ## 名称与数字
 

@@ -8,6 +8,8 @@ shorter way that the cotl does not take, the longer one stands here on purpose.
 
 # ruff: noqa: D103, FURB192, PERF402
 
+import base64
+import hashlib
 import json
 import math
 import re
@@ -116,6 +118,25 @@ def axis(files):
     return sum([math.log(f["size"] + 1, 10) for f in files])
 
 
+def frames(stream):
+    left = memoryview(stream)
+    count = 0
+    while left:
+        size = int.from_bytes(left[:4], "big")
+        if left[4 : 4 + size][:1] == b"\x01":
+            count += 1
+        left = left[4 + size :]
+    return count
+
+
+def digest(stream):
+    return hashlib.sha256(stream).digest()
+
+
+def base64_both(stream):
+    return len(base64.b64decode(base64.b64encode(stream)))
+
+
 def least(done, things, rounds, *given):
     best = float("inf")
     for _ in range(TIMINGS):
@@ -127,6 +148,7 @@ def least(done, things, rounds, *given):
 
 
 items, log, files = GIVEN["items"], GIVEN["log"], GIVEN["files"]
+stream = base64.b64decode(GIVEN["stream"])
 for of, things, rounds, *given in [
     (cond, 1, 10_000, GIVEN["folder"], GIVEN["job"], GIVEN["mode"]),
     (sum_of, 100_000, 4, 100_000),
@@ -143,5 +165,8 @@ for of, things, rounds, *given in [
     (json_write, len(files), 10, files),
     (times, len(GIVEN["dates"]), 10, GIVEN["dates"]),
     (axis, len(files), 10, files),
+    (frames, 2_048, 10, stream),
+    (digest, 512, 4, stream),
+    (base64_both, 512, 4, stream),
 ]:
     print(of.__name__, f"{least(of, things, rounds, *given):.3f}")

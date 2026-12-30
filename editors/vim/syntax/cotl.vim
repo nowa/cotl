@@ -44,7 +44,7 @@ syn match cotlNumber /\v%([A-Za-z0-9_])@1<!%(0x\x+%(_\x+)*|0o\o+%(_\o+)*|0b[01]+
 " between the two. It is taken with its dot, so that no rule of a word finds it.
 syn match cotlDotted /\.[ \t]\+[A-Za-z_][A-Za-z0-9_]*/
 
-" Texts, with the values that stand in one, and patterns.
+" Texts, with the values that stand in one, patterns and bytes.
 syn match cotlEscapeWrong /\\./ contained
 syn match cotlEscape /\\\%(["\\nrt]\|u{[0-9a-fA-F]\{1,6}}\)/ contained
 syn region cotlText start=/'/ end=/'/
@@ -56,12 +56,13 @@ syn match cotlBraceEscape /{{\|}}/ contained
 syn region cotlTextWithValues start=/\v%([A-Za-z0-9_])@1<!f"/ skip=/\\./ end=/"/ contains=cotlValueInText,cotlBraceEscape,cotlEscapeWrong,cotlEscape
 syn region cotlPattern start=/\v%([A-Za-z0-9_])@1<!re'/ skip=/\\./ end=/'/ excludenl end=/$/
 syn region cotlPattern start=/\v%([A-Za-z0-9_])@1<!re"/ skip=/\\./ end=/"/ excludenl end=/$/
+syn region cotlBytes start=/\v%([A-Za-z0-9_])@1<!x"/ end=/"/
 
 " A comment ends before the end of its line, of which a carriage return is a part
 " where Vim reads the file with the ends of lines of another system.
 syn match cotlComment /#[^\r]*/ contains=@Spell
 
-syn cluster cotlValues contains=cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlComment
+syn cluster cotlValues contains=cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlBytes,cotlComment
 
 " Words that are read by their place in a step.
 " `given`, `fails` and `keeps` are words of an example from `example` at the beginning
@@ -94,7 +95,7 @@ syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=on%([ \t]+[A-Za-z_])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=keep%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=use%([ \t]*["'])@=/
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*use[ \t]*%("%(\\.|[^"\\])*"|'[^']*')[ \t]*as[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+)@<=only%([ \t]*\[)@=/
-syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|duration|time|bool|list|words|record|any)%([A-Za-z0-9_])@!/ contained
+syn match cotlType /\v%(:[ \t]*)@<=%(text|int|num|duration|time|bytes|bool|list|words|record|any)%([A-Za-z0-9_])@!/ contained
 syn region cotlParameters matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlType,cotlBraces,cotlRound,@cotlValues
 syn match cotlItemName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlParameters skipwhite
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=%(fn|action)%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\()@=/ nextgroup=cotlItemName skipwhite
@@ -106,6 +107,7 @@ syn region cotlPlace matchgroup=cotlItemWord start=/\v%(^%ufeff?[ \t]*)@<=place%
 
 hi def link cotlComment Comment
 hi def link cotlText String
+hi def link cotlBytes String
 hi def link cotlTextWithValues String
 hi def link cotlPattern String
 hi def link cotlEscape SpecialChar

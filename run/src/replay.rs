@@ -321,6 +321,7 @@ fn does_not_take(entry: &ActionHead, arguments: &Record) -> Option<String> {
         | (ParamType::Num, Value::Num(_) | Value::Int(_))
         | (ParamType::Duration, Value::Duration(_))
         | (ParamType::Time, Value::Time(_))
+        | (ParamType::Bytes, Value::Bytes(_))
         | (ParamType::Bool, Value::Bool(_))
         | (ParamType::List, Value::List(_))
         | (ParamType::Record, Value::Record(_))

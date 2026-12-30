@@ -13,8 +13,9 @@ use std::cmp::Ordering;
 use std::fmt::Write as _;
 
 use crate::about::About;
+use crate::bytes::{Bytes, Sought};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short, wrong_kind_of};
-use crate::functions::KindSet;
+use crate::functions::{KindSet, write_hex};
 use crate::time::{self, Ahead, Zone};
 use crate::value::{Duration, Kind, List, Record, RecordIter, Time, Value};
 
@@ -112,6 +113,7 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
                 None => Err(not_there(format!("the text has no character at {at}"))),
             }
         }
+        (Value::Bytes(bytes), Value::Int(at)) => byte_at(bytes, *at),
         (Value::Time(moment), Value::Text(name)) => match time::field(*moment, name.as_str(), zone)
         {
             Some(field) => Ok(Value::Int(field)),
@@ -125,11 +127,11 @@ pub fn index(base: &Value, key: &Value, zone: &dyn Zone, work: &mut Work) -> Fal
         _ => Err(wrong_kind(
             &[base, key],
             format!(
-                "a record has fields by their names, and a list and a text have places by whole numbers: {} was asked for {}{}",
+                "a record has fields by their names, and a list, a text and bytes have places by whole numbers: {} was asked for {}{}",
                 base.kind().with_article(),
                 key.kind().with_article(),
                 match (base, key) {
-                    (Value::List(_) | Value::Text(_), Value::Text(name))
+                    (Value::List(_) | Value::Text(_) | Value::Bytes(_), Value::Text(name))
                         if matches!(name.as_str(), "length" | "size" | "count") =>
                     {
                         ", and `len(x)` gives how many it has"
@@ -158,11 +160,71 @@ pub fn equal(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
             work.through_text(a.len().min(b.len()))?;
             Ok(a == b)
         }
+        (Value::Bytes(a), Value::Bytes(b)) => equal_bytes(a, b, work),
         (Value::List(_), Value::List(_)) | (Value::Record(_), Value::Record(_)) => {
             equal_inside(a, b, work)
         }
         _ => Ok(a.same_plain(b)),
     }
+}
+
+// What the operators do with bytes is a function of its own for each. Inside the others it
+// would make them larger, and each `a + b` of two texts would take more instructions.
+
+/// `a == b` for bytes, which count as two texts do.
+#[inline(never)]
+fn equal_bytes(a: &Bytes, b: &Bytes, work: &mut Work) -> Fallible<bool> {
+    work.through_text(a.len().min(b.len()))?;
+    Ok(a == b)
+}
+
+/// `bytes[at]`: the byte as a number.
+#[inline(never)]
+fn byte_at(bytes: &Bytes, at: i64) -> Fallible<Value> {
+    match place(at, bytes.len()) {
+        Some(at) => Ok(Value::Int(bytes.reading()[at].into())),
+        None => Err(not_there(format!(
+            "there are {} bytes, and none at {at}",
+            bytes.len()
+        ))),
+    }
+}
+
+/// `part in bytes`.
+#[inline(never)]
+fn within_bytes(part: &Bytes, bytes: &Bytes, work: &mut Work) -> Fallible<bool> {
+    work.through_text(bytes.len())?;
+    let (part, bytes) = (part.reading(), bytes.reading());
+    // What is longer cannot stand there, and is not gone through.
+    Ok(part.len() <= bytes.len() && Sought::new(&part).first_in(&bytes, 0).is_some())
+}
+
+/// `bytes starts part`, and `bytes ends part` with `at_end`.
+#[inline(never)]
+fn starts_bytes(bytes: &Bytes, part: &Bytes, at_end: bool, work: &mut Work) -> Fallible<bool> {
+    let Some(from) = bytes.len().checked_sub(part.len()) else {
+        return Ok(false);
+    };
+    work.through_text(part.len())?;
+    let from = if at_end { from } else { 0 };
+    Ok(bytes.reading()[from..from + part.len()] == *part.reading())
+}
+
+/// `a + b` of bytes.
+#[inline(never)]
+fn add_bytes(a: &Bytes, b: &Bytes, work: &mut Work) -> Fallible<Value> {
+    work.make_text(a.len() + b.len())?;
+    Ok(Value::bytes([&*a.reading(), &*b.reading()].concat()))
+}
+
+/// `set bytes += more`.
+#[inline(never)]
+fn push_bytes(bytes: &mut Bytes, more: &Bytes, work: &mut Work) -> Fallible<()> {
+    let whole = bytes.len() + more.len();
+    work.text_fits(whole)?;
+    work.through_text(if bytes.is_alone() { more.len() } else { whole })?;
+    bytes.push(&more.reading());
+    Ok(())
 }
 
 /// `a == b` for two lists or two records, with what they hold.
@@ -178,6 +240,11 @@ fn equal_inside(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
             (Value::Text(a), Value::Text(b)) => {
                 work.through_text(a.len().min(b.len()))?;
                 if a != b {
+                    return Ok(false);
+                }
+            }
+            (Value::Bytes(a), Value::Bytes(b)) => {
+                if !equal_bytes(a, b, work)? {
                     return Ok(false);
                 }
             }
@@ -306,10 +373,11 @@ pub fn within(a: &Value, b: &Value, work: &mut Work) -> Fallible<bool> {
             work.through_text(text.len())?;
             Ok(text.as_str().contains(part.as_str()))
         }
+        (Value::Bytes(part), Value::Bytes(bytes)) => within_bytes(part, bytes, work),
         _ => Err(wrong_kind(
             &[a, b],
             format!(
-                "`in` asks a list for an element, a record for a key, and a text for a part of it: {} was asked for {}",
+                "`in` asks a list for an element, a record for a key, and a text or bytes for a part of them: {} was asked for {}",
                 b.kind().with_article(),
                 a.kind().with_article()
             ),
@@ -329,6 +397,7 @@ pub fn starts(a: &Value, b: &Value, at_end: bool, work: &mut Work) -> Fallible<b
                 text.as_str().starts_with(part.as_str())
             })
         }
+        (Value::Bytes(bytes), Value::Bytes(part)) => starts_bytes(bytes, part, at_end, work),
         (Value::List(list), Value::List(part)) => {
             let Some(from) = list.len().checked_sub(part.len()) else {
                 return Ok(false);
@@ -351,7 +420,7 @@ pub fn starts(a: &Value, b: &Value, at_end: bool, work: &mut Work) -> Fallible<b
             Err(wrong_kind(
                 &[a, b],
                 format!(
-                    "`{word}` takes two texts or two lists, and these are {}",
+                    "`{word}` takes two texts, two lists or bytes on both sides, and these are {}",
                     kinds(a, b)
                 ),
             ))
@@ -485,7 +554,7 @@ fn moment(micros: Option<i64>) -> Fallible<Value> {
         .ok_or_else(|| out_of_range("the time is before the year 0000 or after the year 9999"))
 }
 
-/// `a + b`: the sum of two numbers; two texts or two lists joined; a time or a duration
+/// `a + b`: the sum of two numbers; two texts, bytes or two lists joined; a time or a duration
 /// moved by a duration.
 pub fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value> {
     match (a, b) {
@@ -503,6 +572,7 @@ pub fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value> {
             joined.push_str(b.as_str());
             Ok(Value::text(joined))
         }
+        (Value::Bytes(a), Value::Bytes(b)) => add_bytes(a, b, work),
         (Value::List(a), Value::List(b)) => {
             work.make_list(a.len() + b.len())?;
             let mut joined = Vec::with_capacity(a.len() + b.len());
@@ -517,14 +587,14 @@ pub fn add(a: &Value, b: &Value, work: &mut Work) -> Fallible<Value> {
         _ => Err(wrong_kind(
             &[a, b],
             format!(
-                "`+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are {}",
+                "`+` takes two numbers, two texts, two lists or bytes on both sides, or a time or a duration and a duration: these are {}",
                 kinds(a, b)
             ),
         )),
     }
 }
 
-/// `set NAME += VALUE`: the value with something put at its end. A text and a list are
+/// `set NAME += VALUE`: the value with something put at its end. A text, bytes and a list are
 /// changed in place where the name is their only holder. What is added is counted, and
 /// the rest of the value only where something else still holds it.
 pub fn add_to(target: &mut Value, more: &Value, work: &mut Work) -> Fallible<()> {
@@ -535,6 +605,7 @@ pub fn add_to(target: &mut Value, more: &Value, work: &mut Work) -> Fallible<()>
             work.through_text(if text.is_alone() { more.len() } else { whole })?;
             text.push_str(more.as_str());
         }
+        (Value::Bytes(bytes), Value::Bytes(more)) => push_bytes(bytes, more, work)?,
         (Value::List(list), Value::List(more)) => {
             let whole = list.len() + more.len();
             work.list_fits(whole)?;
@@ -712,22 +783,29 @@ pub fn divide(a: &Value, b: &Value) -> Fallible<Value> {
     }
 }
 
+/// `a % b` of two ints, and none where `b` is 0.
+#[inline]
+pub(crate) fn rest_of_ints(a: i64, b: i64) -> Option<i64> {
+    if b == 0 {
+        return None;
+    }
+    // The least `int` divided by -1 leaves nothing.
+    let rest = a.checked_rem(b).unwrap_or(0);
+    Some(if rest != 0 && (rest < 0) != (b < 0) {
+        rest + b
+    } else {
+        rest
+    })
+}
+
 /// `a % b`: what a division leaves, with the sign of what divides: `-1 % 5` is 4, so
 /// that a place in a ring is found for a number below 0 as for one above.
 pub fn remainder(a: &Value, b: &Value) -> Fallible<Value> {
     match (a, b) {
-        (Value::Int(a), Value::Int(b)) => {
-            if *b == 0 {
-                return Err(out_of_range("a division by 0"));
-            }
-            // The least `int` divided by -1 leaves nothing.
-            let rest = a.checked_rem(*b).unwrap_or(0);
-            Ok(Value::Int(if rest != 0 && (rest < 0) != (*b < 0) {
-                rest + b
-            } else {
-                rest
-            }))
-        }
+        (Value::Int(a), Value::Int(b)) => match rest_of_ints(*a, *b) {
+            Some(rest) => Ok(Value::Int(rest)),
+            None => Err(out_of_range("a division by 0")),
+        },
         (Value::Int(_) | Value::Num(_), Value::Int(_) | Value::Num(_)) => {
             let (a, b) = (as_num(a), as_num(b));
             if b == 0.0 {
@@ -932,7 +1010,7 @@ pub(crate) fn write_int(int: i64, out: &mut String) {
 /// Writes a value as text, as `f"{x}"` and `text(x)` give it: a text as it is, a
 /// number in decimal, `true` and `false`, a duration as the language writes one, and a
 /// time as RFC 3339 writes it in the zone of the host. A list, a record and `none`
-/// fail: `json.text` writes them.
+/// fail: `json.text` writes them. Bytes fail too: what writes them says how.
 pub fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()> {
     match value {
         Value::Text(text) => out.push_str(text.as_str()),
@@ -941,6 +1019,14 @@ pub fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()> {
         Value::Bool(_) => out.push_str(if value.holds() { "true" } else { "false" }),
         Value::Duration(given) => write_duration(*given, out),
         Value::Time(moment) => time::write(*moment, zone, out),
+        // The same bytes are written in several ways, and the author says which.
+        Value::Bytes(_) => {
+            return Err(wrong_kind_of(
+                value,
+                KindSet::SHOWN,
+                "bytes are not written as text: `utf8.decode`, `hex.encode` or `base64.encode` gives a text of them".to_owned(),
+            ));
+        }
         Value::None | Value::List(_) | Value::Record(_) => {
             return Err(wrong_kind_of(
                 value,
@@ -996,6 +1082,8 @@ pub fn write_most(value: &Value, out: &mut String, most: usize) -> bool {
                 out.push('{');
                 open.push(Writing::Record(record, 0));
             }
+            // No more is written of bytes than is looked at.
+            Value::Bytes(bytes) => write_bytes(bytes, most, out),
             plain => write_plain(plain, out),
         }
         // The next value to write: of the innermost that still has some.
@@ -1079,8 +1167,18 @@ fn write_plain(value: &Value, out: &mut String) {
             out.push_str("\")");
         }
         Value::Text(text) => write_text(text.as_str(), out),
+        Value::Bytes(bytes) => write_bytes(bytes, usize::MAX, out),
         Value::List(_) | Value::Record(_) => {}
     }
+}
+
+/// Bytes in hexadecimal digits, as `x"89504e47"`: more than `most` of them where there are
+/// more, and then not all.
+fn write_bytes(bytes: &Bytes, most: usize, out: &mut String) {
+    let bytes = bytes.reading();
+    out.push_str("x\"");
+    write_hex(&bytes[..bytes.len().min((most / 2).saturating_add(1))], out);
+    out.push('"');
 }
 
 /// The name of a field, in quotes where it is no plain word.

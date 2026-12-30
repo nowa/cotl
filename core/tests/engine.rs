@@ -203,7 +203,7 @@ let want_nums = {x: 2.5}
     // A key of a kind that a record does not take is no key that is not there.
     assert_eq!(
         all[5],
-        "WrongKind: a record has fields by their names, and a list and a text have places by whole numbers: a record was asked for an int"
+        "WrongKind: a record has fields by their names, and a list, a text and bytes have places by whole numbers: a record was asked for an int"
     );
     assert_eq!(all[6], all[9]);
 }
@@ -261,7 +261,7 @@ let want_two = [[1, 2, 3], [1, 2]]
     // Nor a kind that an operation does not take.
     assert_eq!(
         all[4],
-        "WrongKind: `+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are a text and a list"
+        "WrongKind: `+` takes two numbers, two texts, two lists or bytes on both sides, or a time or a duration and a duration: these are a text and a list"
     );
 }
 

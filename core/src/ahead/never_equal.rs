@@ -9,12 +9,12 @@
 //! followed has no type here, and nothing is told of it. A name that is given a value in
 //! two places is not followed, nor is what a function or an action does in steps.
 
-use super::{DURATION, INT, LIST, Look, NONE, NUMBER, TEXT, kinds_of, written_text};
+use super::{BYTES, DURATION, INT, LIST, Look, NONE, NUMBER, TEXT, kinds_of, written_text};
 use crate::about::value as value_of;
 use crate::finding::{Code, Found};
 use crate::fits::is_one_of;
 use crate::flow::{Var, Write};
-use crate::form::{At, Body, Callee, Form, Node, Rule};
+use crate::form::{At, Body, Callee, Form, Node, Part, Rule};
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::host::{Mounted, nearest_within};
 use crate::json::Json;
@@ -26,6 +26,8 @@ use crate::value::{Kind, Value};
 
 /// How many nodes, names and events are gone through for the type of one value.
 const MOST: usize = 64;
+/// The most bytes of a written text whose bytes a hint writes.
+const SHORT: usize = 16;
 /// How many of the values that a type names stand in the message.
 const SHOWN: usize = 12;
 /// The most bytes of each of them there.
@@ -199,6 +201,17 @@ impl Default for Left {
 impl<'l> Look<'l, '_, '_> {
     /// `left == right`, and `!=`.
     pub(super) fn equal(&mut self, left: At, right: At, negated: bool) {
+        self.signature(left, right, if negated { "!=" } else { "==" });
+        if self.bytes_beside(
+            left,
+            self.kinds(left),
+            right,
+            self.kinds(right),
+            Stands::Beside,
+            negated,
+        ) {
+            return;
+        }
         for (one, other) in [(left, right), (right, left)] {
             let Some(value) = self.written(one) else {
                 continue;
@@ -215,6 +228,20 @@ impl<'l> Look<'l, '_, '_> {
 
     /// `left in right`, and `not in`.
     pub(super) fn within(&mut self, left: At, right: At, negated: bool) {
+        self.signature(left, right, if negated { "not in" } else { "in" });
+        let (list, element) = (self.kinds(right), self.of[right as usize].element().kinds);
+        if list.without(NONE) == LIST
+            && self.bytes_beside(
+                left,
+                self.kinds(left),
+                right,
+                element,
+                Stands::Before,
+                negated,
+            )
+        {
+            return;
+        }
         let form = self.form;
         let before = self.written(left);
         if let Node::List(elements) = &form.nodes[right as usize] {
@@ -247,11 +274,160 @@ impl<'l> Look<'l, '_, '_> {
         }
     }
 
+    /// Whether one side is bytes and the other is known to be something else, however the two
+    /// are written, which is told. What may be `none` on both sides may be equal so.
+    fn bytes_beside(
+        &mut self,
+        left: At,
+        one: KindSet,
+        right: At,
+        other: KindSet,
+        stands: Stands,
+        negated: bool,
+    ) -> bool {
+        let no_bytes =
+            |kinds: KindSet| kinds.without(NONE) != KindSet::EMPTY && !kinds.has(Kind::Bytes);
+        let bytes = |kinds: KindSet| kinds.without(NONE) == BYTES;
+        if one.meets(other) || !(bytes(one) && no_bytes(other) || bytes(other) && no_bytes(one)) {
+            return false;
+        }
+        let holds = match (stands, negated) {
+            (Stands::Beside, false) => "`==` never holds here",
+            (Stands::Beside, true) => "`!=` always holds here",
+            (_, false) => "`in` never holds here",
+            (_, true) => "`not in` always holds here",
+        };
+        let among = if matches!(stands, Stands::Beside) {
+            "the other side"
+        } else {
+            "an element of the list"
+        };
+        let (one, other) = (one.without(NONE), other.without(NONE));
+        let message = format!("{holds}: one side is {one}, and {among} is {other}");
+        // What is no bytes is what may be written in another way.
+        let at = if one == BYTES { right } else { left };
+        let text = match &self.form.nodes[at as usize] {
+            Node::Constant(Value::Text(text)) => Some(text.as_str()),
+            _ => None,
+        };
+        let hint = match text {
+            Some(text) if text.len() <= SHORT => {
+                let mut said = String::from("the bytes of the text are ");
+                ops::write(&Value::bytes(text.as_bytes()), &mut said);
+                said.push_str(", or utf8.encode(");
+                ops::write(&Value::text(text), &mut said);
+                said.push_str("); `hex.encode(b)` gives the hexadecimal digits of bytes");
+                Some(said)
+            }
+            _ if other.meets(TEXT) || one.meets(TEXT) => Some(
+                "`hex.encode(b)` gives the hexadecimal digits of bytes as a text, and `utf8.encode(t)` the bytes of a text".to_owned(),
+            ),
+            _ => None,
+        };
+        let span = self.span(at);
+        let found = Found::warning(Code::NeverEqual, span, message);
+        self.tell_once(match hint {
+            Some(hint) => found.hint(hint),
+            None => found,
+        });
+        true
+    }
+
+    /// Tells of a signature that is compared by an operator: that stops at the first
+    /// difference, and whoever sends one guess after another sees by the time how far it went.
+    pub(super) fn signature(&mut self, left: At, right: At, operator: &str) {
+        if !*self
+            .signs
+            .get_or_init(|| !self.forms.is_empty() || self.form.nodes.iter().any(signs))
+        {
+            return;
+        }
+        let Some(at) = [left, right].into_iter().find(|at| self.is_signature(*at)) else {
+            return;
+        };
+        let message = format!(
+            "a signature of `hash.hmac_sha256` is compared with `{operator}`, which takes longer the more of a guess is right"
+        );
+        let hint = "`hash.same(a, b)` compares bytes in a time that says nothing of them: `hex.decode(strip_prefix(header, \"sha256=\"))` gives those of a header that begins so";
+        let span = self.span(at);
+        self.tell_once(Found::warning(Code::ComparedSignature, span, message).hint(hint));
+    }
+
+    /// Whether a value comes from `hash.hmac_sha256`: by names, by an encoding, by `+` and in
+    /// an `f"…"`.
+    fn is_signature(&self, at: At) -> bool {
+        let mut open = vec![(self.form, at)];
+        for _ in 0..MOST {
+            let Some((form, at)) = open.pop() else {
+                return false;
+            };
+            let own = std::ptr::eq(form, self.form);
+            let node = &form.nodes[at as usize];
+            if signs(node) {
+                return true;
+            }
+            match node {
+                Node::Slot(slot) if own => {
+                    let once = self.flow.name(at, *slot);
+                    let once = once.map(|name| self.origins().once[name as usize]);
+                    if let Some(Once::This(written)) = once
+                        && let Write::Value(value) = self.flow.written[written as usize].write
+                    {
+                        open.push((form, value));
+                    }
+                }
+                Node::FileLet { form: of, number } => {
+                    let of = self.file_of(*of);
+                    let row = of.and_then(|of| Some((of, of.lets.get(*number as usize)?)));
+                    open.extend(row.map(|(of, (_, row))| (of, row.value)));
+                }
+                Node::CallFile {
+                    form: of, function, ..
+                } => {
+                    let of = self.file_of(*of);
+                    let body = of.and_then(|of| Some((of, of.functions.get(*function as usize)?)));
+                    if let Some((of, function)) = body
+                        && let Body::Value(value) = function.body
+                    {
+                        open.push((of, value));
+                    }
+                }
+                Node::Call { function, args, .. }
+                    if matches!(
+                        FUNCTIONS[*function as usize].name,
+                        "hex.encode" | "base64.encode" | "lower" | "upper" | "slice"
+                    ) =>
+                {
+                    open.extend(args.first().map(|at| (form, *at)));
+                }
+                Node::Arithmetic { left, right, .. }
+                | Node::Default {
+                    first: left,
+                    second: right,
+                    ..
+                } => open.extend([(form, *right), (form, *left)]),
+                Node::If {
+                    then, otherwise, ..
+                } => open.extend([(form, *otherwise), (form, *then)]),
+                Node::Let { then, .. } => open.push((form, *then)),
+                Node::TextWith(parts) => {
+                    open.extend(parts.iter().rev().filter_map(|part| match part {
+                        Part::Value(value) => Some((form, *value)),
+                        Part::Text(_) => None,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// A text, a number, a duration, a bool or `none` that is written.
     fn written(&self, at: At) -> Option<Value> {
         let nodes = &self.form.nodes;
         match &nodes[at as usize] {
-            Node::Constant(Value::List(_) | Value::Record(_)) => None,
+            // Bytes are looked at before, against whatever stands beside them.
+            Node::Constant(Value::List(_) | Value::Record(_) | Value::Bytes(_)) => None,
             Node::Constant(value) => Some(value.clone()),
             Node::Negative(inside) => match &nodes[*inside as usize] {
                 Node::Constant(value) => ops::negative(value).ok(),
@@ -517,6 +693,11 @@ impl<'l> Look<'l, '_, '_> {
             Origins { once }
         })
     }
+}
+
+/// Whether a node is a use of `hash.hmac_sha256`.
+fn signs(node: &Node) -> bool {
+    matches!(node, Node::Call { function, .. } if FUNCTIONS[*function as usize].name == "hash.hmac_sha256")
 }
 
 /// The names that `kind` gives.

@@ -2,6 +2,7 @@
 //! with `none` for one that was left out.
 
 use crate::about::Spot;
+use crate::bytes::Bytes;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{Function, KindSet};
 use crate::value::{List, Record, Text, Value};
@@ -55,6 +56,13 @@ impl<'a> Given<'a> {
         match self.value(at) {
             Value::Text(text) => Ok(text),
             _ => Err(self.wrong(at, "a text")),
+        }
+    }
+
+    pub(super) fn bytes(&self, at: usize) -> Fallible<&'a Bytes> {
+        match self.value(at) {
+            Value::Bytes(bytes) => Ok(bytes),
+            _ => Err(self.wrong(at, "bytes")),
         }
     }
 

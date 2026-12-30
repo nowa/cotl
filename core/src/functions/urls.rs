@@ -4,22 +4,13 @@
 //! `%` and two digits. A `+` is nothing but itself: only the text of a form has it for a
 //! space, and nothing in the text says that it is of one.
 
+use super::bytes::bits;
 use super::given::Given;
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::time::Zone;
 use crate::value::Value;
 
 const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-
-/// The four bits that a hexadecimal digit says, in either case.
-fn bits(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
-    }
-}
 
 /// Whether a byte stands in a part of an address as it is.
 fn stands(byte: u8) -> bool {

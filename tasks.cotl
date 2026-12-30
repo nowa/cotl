@@ -12,6 +12,7 @@ let repo_scripts = [
   "bench/bench.cotl",
   "bench/src/numbers.cotl",
   "bench/src/programs.cotl",
+  "bench/src/bytes.cotl",
   "bench/start/empty.cotl",
   "bench/start/ten.cotl",
   "bench/start/lines.cotl"

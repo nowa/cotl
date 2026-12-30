@@ -27,7 +27,7 @@ use crate::ops::{self, Stars};
 use crate::run::Reply;
 use crate::time::Zone;
 use crate::tree::{Operator, Quantity};
-use crate::value::{List, Names, Record, Text, Value};
+use crate::value::{self, List, Names, Record, Text, Value};
 
 /// What a host gives to a value that is computed: the facts of its place.
 ///
@@ -176,7 +176,7 @@ impl Reference<'_> {
             };
             return engine.unit(files, of.unit, depth);
         }
-        let mut slots = vec![Value::None; row.slots as usize];
+        let mut slots = value::places(row.slots as usize);
         self.inside(|reference| reference.value(row.value, &mut slots))
     }
 
@@ -557,7 +557,7 @@ impl Reference<'_> {
             }
             Node::Fact { fact, args } => {
                 let args = self.values(args, slots)?;
-                args.iter().for_each(Value::hand_over);
+                value::hand_out(args.iter(), self.work)?;
                 let given = self.facts.fact(&form.facts[*fact as usize], &args)?;
                 // A fact that is read counts as a function that made what it gives.
                 given.hand_over();

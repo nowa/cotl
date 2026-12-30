@@ -4,7 +4,7 @@
 //! number or a pointer: a value is then a pair of words to the compiler, which reads and
 //! writes it as two words and hands it on in two registers. One byte in one kind, or a
 //! number with a point held as such, would make every value a block of memory. So a
-//! `bool` takes a word, and a `num` is held as the bits of its number. A text, a list
+//! `bool` takes a word, and a `num` is held as the bits of its number. A text, bytes, a list
 //! and a record are shared by a count of their holders, which is not safe between
 //! threads, and are changed in place while they have one holder.
 //!
@@ -21,6 +21,7 @@ use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
 use std::iter::{FusedIterator, Zip};
 use std::rc::Rc;
 
+use crate::bytes::Bytes;
 use crate::failure::{Failure, FailureCode, Work};
 use crate::json::Json;
 use crate::pack::Limits;
@@ -43,6 +44,8 @@ pub enum Value {
     Time(Time),
     /// A sequence of Unicode characters.
     Text(Text),
+    /// A sequence of bytes.
+    Bytes(Bytes),
     /// Values in an order.
     List(List),
     /// Fields with names, in the order in which they were written.
@@ -141,6 +144,8 @@ pub enum Kind {
     Time,
     /// `text`
     Text,
+    /// `bytes`
+    Bytes,
     /// `list`
     List,
     /// `record`
@@ -149,7 +154,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::None,
         Self::Bool,
         Self::Int,
@@ -157,6 +162,7 @@ impl Kind {
         Self::Duration,
         Self::Time,
         Self::Text,
+        Self::Bytes,
         Self::List,
         Self::Record,
     ];
@@ -171,12 +177,13 @@ impl Kind {
             Self::Duration => "duration",
             Self::Time => "time",
             Self::Text => "text",
+            Self::Bytes => "bytes",
             Self::List => "list",
             Self::Record => "record",
         }
     }
 
-    /// The name of the kind as a message says it: `a text`, `an int`, and `none`.
+    /// The name of the kind as a message says it: `a text`, `an int`, `bytes`, and `none`.
     pub const fn with_article(self) -> &'static str {
         match self {
             Self::None => "`none`",
@@ -186,6 +193,7 @@ impl Kind {
             Self::Duration => "a duration",
             Self::Time => "a time",
             Self::Text => "a text",
+            Self::Bytes => "bytes",
             Self::List => "a list",
             Self::Record => "a record",
         }
@@ -215,6 +223,11 @@ impl Value {
         Self::Text(Text::new(text))
     }
 
+    /// Bytes as a value.
+    pub fn bytes(bytes: impl Into<Vec<u8>>) -> Self {
+        Self::Bytes(Bytes::new(bytes))
+    }
+
     /// A list as a value.
     pub fn list(values: Vec<Self>) -> Self {
         Self::List(List::new(values))
@@ -230,13 +243,14 @@ impl Value {
             Self::Duration(_) => Kind::Duration,
             Self::Time(_) => Kind::Time,
             Self::Text(_) => Kind::Text,
+            Self::Bytes(_) => Kind::Bytes,
             Self::List(_) => Kind::List,
             Self::Record(_) => Kind::Record,
         }
     }
 
     /// Whether the value holds, as a condition: it does unless it is `none`, `false`,
-    /// 0, an empty text, an empty list or an empty record.
+    /// 0, an empty text, no bytes, an empty list or an empty record.
     pub fn holds(&self) -> bool {
         match self {
             Self::None => false,
@@ -245,6 +259,7 @@ impl Value {
             Self::Num(num) => num.get() != 0.0,
             Self::Duration(_) | Self::Time(_) => true,
             Self::Text(text) => !text.is_empty(),
+            Self::Bytes(bytes) => !bytes.is_empty(),
             Self::List(list) => !list.is_empty(),
             Self::Record(record) => !record.is_empty(),
         }
@@ -271,6 +286,7 @@ impl Value {
             (Self::Duration(a), Self::Duration(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
             (Self::Text(a), Self::Text(b)) => a == b,
+            (Self::Bytes(a), Self::Bytes(b)) => a == b,
             _ => false,
         }
     }
@@ -355,7 +371,7 @@ enum Hashed<'a> {
 impl Value {
     /// A hash of the value and of all that it holds: two values that are equal have
     /// one hash, and it differs from one run of a program to the next. It counts each
-    /// element and each field that it goes through, and the bytes of each text.
+    /// element and each field that it goes through, and the bytes of each text and of bytes.
     // Each of its two uses holds it: a call takes 20 instructions more for each element of
     // `unique` and `group`.
     #[inline(always)]
@@ -388,6 +404,10 @@ impl Value {
                 Self::Text(text) => {
                     work.through_text(text.len())?;
                     Some(mixed(6, text.hash()))
+                }
+                Self::Bytes(bytes) => {
+                    work.through_text(bytes.len())?;
+                    Some(mixed(9, KEY.with(|key| key.hash_one(bytes))))
                 }
                 Self::List(list) => {
                     open.push(Hashed::List(list.iter(), mixed(7, list.len() as u64)));
@@ -450,7 +470,7 @@ impl Value {
     pub(crate) fn count_made(&self, work: &mut Work) -> crate::failure::Fallible<()> {
         match self {
             Self::Text(text) => work.make_text(text.len()),
-            Self::List(_) | Self::Record(_) => self.count_inside(work),
+            Self::Bytes(_) | Self::List(_) | Self::Record(_) => self.count_inside(work),
             _ => Ok(()),
         }
     }
@@ -461,6 +481,7 @@ impl Value {
     pub(crate) fn shared_place(&self) -> Option<usize> {
         match self {
             Self::Text(text) => text.shared_place(),
+            Self::Bytes(bytes) => bytes.shared_place(),
             Self::List(list) => list.shared_place(),
             Self::Record(record) => record.shared_place(),
             _ => None,
@@ -482,10 +503,15 @@ impl Value {
             {
                 continue;
             }
-            let holds =
-                |inside: &&Self| matches!(inside, Self::Text(_) | Self::List(_) | Self::Record(_));
+            let holds = |inside: &&Self| {
+                matches!(
+                    inside,
+                    Self::Text(_) | Self::Bytes(_) | Self::List(_) | Self::Record(_)
+                )
+            };
             match value {
                 Self::Text(text) => work.make_text(text.len())?,
+                Self::Bytes(bytes) => work.make_text(bytes.len())?,
                 Self::List(list) => {
                     work.make_list(list.len())?;
                     pending.extend(list.iter().filter(holds));
@@ -508,6 +534,7 @@ impl Value {
     pub(crate) fn hand_over(&self) {
         match self {
             Self::Text(text) => text.0.handed.0.set(true),
+            Self::Bytes(bytes) => bytes.hand_over(),
             Self::List(list) if list.0.handed.0.get() => {}
             Self::Record(record) if record.0.handed.0.get() => {}
             Self::List(_) | Self::Record(_) => self.hand_over_inside(),
@@ -541,6 +568,7 @@ impl Value {
             for value in held.unwrap_or_default() {
                 match value {
                     Self::Text(text) => text.0.handed.0.set(true),
+                    Self::Bytes(bytes) => bytes.hand_over(),
                     Self::List(_) | Self::Record(_) => pending.push(value),
                     _ => {}
                 }
@@ -575,12 +603,14 @@ impl Value {
         let mut longest = Longest::default();
         loop {
             match value {
-                Self::Text(text) => longest.text(text, work)?,
+                Self::Text(text) => longest.text(text.len(), work)?,
+                Self::Bytes(bytes) => longest.text(bytes.len(), work)?,
                 Self::List(list) => {
                     longest.list(list.len(), work)?;
                     for element in list {
                         match element {
-                            Self::Text(text) => longest.text(text, work)?,
+                            Self::Text(text) => longest.text(text.len(), work)?,
+                            Self::Bytes(bytes) => longest.text(bytes.len(), work)?,
                             Self::List(_) | Self::Record(_) => pending.push(element),
                             _ => {}
                         }
@@ -590,7 +620,8 @@ impl Value {
                     longest.list(record.len(), work)?;
                     for (_, field) in record.iter() {
                         match field {
-                            Self::Text(text) => longest.text(text, work)?,
+                            Self::Text(text) => longest.text(text.len(), work)?,
+                            Self::Bytes(bytes) => longest.text(bytes.len(), work)?,
                             Self::List(_) | Self::Record(_) => pending.push(field),
                             _ => {}
                         }
@@ -606,24 +637,72 @@ impl Value {
     }
 }
 
+/// Puts a value into a place, and lets go of the one that was there.
+#[inline(always)]
+pub(crate) fn put(place: &mut Value, value: Value) {
+    let_go(std::mem::replace(place, value));
+}
+
+/// Empties a place. It is a call, for where the place seldom holds something: so what lets
+/// a value go is not written out inside the loop of the engine.
+#[inline(never)]
+pub(crate) fn empty(place: &mut Value) {
+    put(place, Value::None);
+}
+
+/// Lets a value go: a word that holds nothing, or one holder less of what others may hold.
+///
+/// The compiler makes the same of a value that is dropped, and puts it inside what drops one
+/// for as long as it is short. With `bytes` it is not, and each value that is put into a place
+/// would take a call. Where many values are let go, it is written out here, with the call for
+/// `bytes` alone.
+#[inline(always)]
+pub(crate) fn let_go(value: Value) {
+    match value {
+        Value::Text(text) => drop(text),
+        Value::List(list) => drop(list),
+        Value::Record(record) => drop(record),
+        Value::Bytes(bytes) => drop(bytes),
+        plain => std::mem::forget(plain),
+    }
+}
+
+/// Lets each of some values go. The room that they had stays.
+pub(crate) fn let_all_go(values: &mut Vec<Value>) {
+    values.drain(..).for_each(let_go);
+}
+
+/// So many places that hold nothing yet. `vec![Value::None; count]` goes through the copy of a
+/// value for each of them.
+pub(crate) fn places(count: usize) -> Vec<Value> {
+    std::iter::repeat_with(|| Value::None).take(count).collect()
+}
+
 /// Lets values go without a call inside a call for each level of them: what a value
 /// held alone is put on the same list, and what something else still holds stays.
 fn release(pending: &mut Vec<Value>) {
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::List(list) => {
+    loop {
+        // Texts are the most common in a list, and stand one behind another there.
+        while let Some(text @ Value::Text(_)) =
+            pending.pop_if(|value| matches!(value, Value::Text(_)))
+        {
+            let_go(text);
+        }
+        match pending.pop() {
+            Some(Value::List(list)) => {
                 if let Ok(mut elements) = Rc::try_unwrap(list.0)
                     && let Some(values) = elements.values.get_mut()
                 {
                     pending.append(values);
                 }
             }
-            Value::Record(record) => {
+            Some(Value::Record(record)) => {
                 if let Ok(mut fields) = Rc::try_unwrap(record.0) {
                     pending.append(&mut fields.values);
                 }
             }
-            _ => {}
+            Some(other) => let_go(other),
+            None => return,
         }
     }
 }
@@ -660,7 +739,8 @@ impl Clone for Handed {
     }
 }
 
-/// How long the longest text of a value is, and its longest list or record.
+/// How long the longest text of a value is, or the longest bytes, and its longest list or
+/// record.
 #[derive(Clone, Copy, Default)]
 struct Longest {
     text: usize,
@@ -669,9 +749,9 @@ struct Longest {
 
 impl Longest {
     #[inline]
-    fn text(&mut self, text: &Text, work: &mut Work) -> crate::failure::Fallible<()> {
-        self.text = self.text.max(text.len());
-        work.make_text(text.len())
+    fn text(&mut self, bytes: usize, work: &mut Work) -> crate::failure::Fallible<()> {
+        self.text = self.text.max(bytes);
+        work.make_text(bytes)
     }
 
     #[inline]
@@ -1474,12 +1554,84 @@ impl Fields {
     }
 }
 
-impl List {
-    /// Says of the list, with all that it holds, that it was handed over between the run
-    /// and its host: see [`Handed`].
-    pub(crate) fn hand_over(&self) {
-        Value::List(self.clone()).hand_over();
+/// Hands values out of a run to its host, together. Bytes in them that are a part of others
+/// are copied for that, and count as a text that is made: `slice` counted one unit for them,
+/// however many they are. All of them are counted before any is copied. So what passes the
+/// limit is not made, and stays in the run as it was: a deferred step may still use it.
+#[inline]
+pub(crate) fn hand_out<'v>(
+    values: impl Iterator<Item = &'v Value> + Clone,
+    work: &mut Work,
+) -> crate::failure::Fallible<()> {
+    if work.has_parts() {
+        let mut leaving = Leaving::default();
+        (values.clone()).try_for_each(|value| leaving.count(value, work))?;
     }
+    values.for_each(Value::hand_over);
+    Ok(())
+}
+
+/// The values that leave a run together, while the parts of bytes in them are counted: each
+/// part once, however often it stands there.
+#[derive(Default)]
+pub(crate) struct Leaving {
+    /// Where that lies which has more holders than one, and was gone through.
+    seen: HashSet<usize>,
+}
+
+impl Leaving {
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn count(&mut self, value: &Value, work: &mut Work) -> crate::failure::Fallible<()> {
+        let mut pending: Vec<&Value> = Vec::new();
+        let mut next = Some(value);
+        while let Some(value) = next {
+            let held: &[Value] = match value {
+                Value::Bytes(bytes) if bytes.is_part() && self.is_new(value) => {
+                    work.through_text(bytes.len())?;
+                    &[]
+                }
+                // What was handed over before holds no part any more. A list whose values
+                // are not made yet is one of texts.
+                Value::List(list) if !list.0.handed.0.get() && self.is_new(value) => {
+                    list.0.values.get().map_or(&[], Vec::as_slice)
+                }
+                Value::Record(record) if !record.0.handed.0.get() && self.is_new(value) => {
+                    &record.0.values
+                }
+                _ => &[],
+            };
+            pending.extend(held.iter().filter(|value| match value {
+                Value::Bytes(bytes) => bytes.is_part(),
+                other => matches!(other, Value::List(_) | Value::Record(_)),
+            }));
+            next = pending.pop();
+        }
+        Ok(())
+    }
+
+    fn is_new(&mut self, value: &Value) -> bool {
+        let place = value.shared_place();
+        place.is_none_or(|place| self.seen.insert(place))
+    }
+}
+
+/// What a run came to, as its host takes it: bytes in it that are a part of others are
+/// copied, and count, so that they hold nothing but their own.
+#[inline]
+pub(crate) fn out_of_a_run(
+    came: crate::failure::Fallible<Value>,
+    work: &mut Work,
+) -> crate::failure::Fallible<Value> {
+    if !work.has_parts() {
+        return came;
+    }
+    let held = match &came {
+        Ok(value) => value,
+        Err(failure) => &failure.result,
+    };
+    hand_out(std::iter::once(held), work)?;
+    came
 }
 
 impl Record {
@@ -1517,6 +1669,12 @@ impl Record {
     /// [`Handed`].
     pub(crate) fn hand_over(&self) {
         self.0.values.iter().for_each(Value::hand_over);
+    }
+
+    /// The same of what goes from the run to its host: see [`hand_out`].
+    #[inline]
+    pub(crate) fn hand_out(&self, work: &mut Work) -> crate::failure::Fallible<()> {
+        hand_out(self.0.values.iter(), work)
     }
 
     /// How many fields it has.

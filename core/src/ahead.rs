@@ -22,7 +22,7 @@ use crate::flow::{Domain, Flow, Var, Write};
 use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
 use crate::form::{Step, Tries};
 use crate::functions::{
-    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, Takes, brackets_missing, hint_of,
+    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, TEXTS_OF_BYTES, Takes, brackets_missing, hint_of,
 };
 use crate::host::{Host, Mounted};
 use crate::names::{kinds_taken, taken};
@@ -40,6 +40,7 @@ const NUMBER: KindSet = INT.with(KindSet::one(Kind::Num));
 const DURATION: KindSet = KindSet::one(Kind::Duration);
 const TEXT: KindSet = KindSet::one(Kind::Text);
 const TIME: KindSet = KindSet::one(Kind::Time);
+const BYTES: KindSet = KindSet::one(Kind::Bytes);
 const LIST: KindSet = KindSet::one(Kind::List);
 const RECORD: KindSet = KindSet::one(Kind::Record);
 /// What is written as text inside another.
@@ -175,6 +176,9 @@ impl<'h> Said<'h> {
             if self.kinds.has(Kind::Text) {
                 found = found.or(Self::of(TEXT));
             }
+            if self.kinds.has(Kind::Bytes) {
+                found = found.or(Self::of(INT));
+            }
         }
         if key.kinds.has(Kind::Text) {
             if self.kinds.has(Kind::Record) {
@@ -193,7 +197,7 @@ impl<'h> Said<'h> {
 }
 
 /// The kinds of value that a type of JSON Schema takes. Between a value and JSON a
-/// duration is a number and a time is a text, as [`crate::fits`] has it.
+/// duration is a number, and a time and bytes are texts, as [`crate::fits`] has it.
 pub(crate) fn kinds_of(types: Kinds) -> KindSet {
     let mut kinds = KindSet::EMPTY;
     for kind in Kind::ALL {
@@ -205,6 +209,7 @@ pub(crate) fn kinds_of(types: Kinds) -> KindSet {
             Kind::Duration => Kinds::DURATION,
             Kind::Text => Kinds::TEXT,
             Kind::Time => Kinds::TIME,
+            Kind::Bytes => Kinds::BYTES,
             Kind::List => Kinds::ARRAY,
             Kind::Record => Kinds::OBJECT,
         };
@@ -226,17 +231,37 @@ enum Elements {
     Of(KindSet),
     /// Those of the list that it is given first.
     Same,
+    /// Of `split`: each is of the kind that it is given first, which is its list of parts.
+    Parts,
+    /// Of `join`, which gives what its `sep` is, and a text without one.
+    BySep,
     Unknown,
 }
 
 /// Which argument of a function is a list whose elements it takes only of some kinds, with
 /// those kinds, where the table of the functions says in words alone what it does with
-/// them.
-fn elements_of(function: &Function) -> Option<(usize, KindSet, &'static str)> {
+/// them. `kinds_at` gives the kinds of one of its arguments: `join` goes by its `sep`.
+fn elements_of(
+    function: &Function,
+    kinds_at: impl Fn(usize) -> KindSet,
+) -> Option<(usize, KindSet, &'static str)> {
     match function.name {
-        "join" => Some((0, SHOWN, "`join` writes each element of its list as text")),
+        "join" => {
+            let sep = kinds_at(1);
+            if sep == BYTES {
+                let what = "`join` with bytes as its `sep` takes bytes in its list";
+                return Some((0, BYTES, what));
+            }
+            let takes = if sep.has(Kind::Bytes) {
+                SHOWN.with(BYTES)
+            } else {
+                SHOWN
+            };
+            Some((0, takes, "`join` writes each element of its list as text"))
+        }
         "path.join" => Some((0, TEXT, "an element of `p` of `path.join` takes a text")),
         "sum" => Some((0, NUMBER, "`sum` adds numbers")),
+        "bytes.of" => Some((0, INT, "`bytes.of` takes a list of ints")),
         "csv.text" => Some((
             0,
             RECORD.with(LIST),
@@ -253,10 +278,12 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
     GIVEN.get_or_init(|| {
         let given = FUNCTIONS.iter().map(|function| {
             let elements = match function.name {
-                "range" | "random.numbers" => Elements::Of(INT),
-                "split" | "lines" | "keys" | "path.ancestors" | "shell.words" | "shell.options" => {
+                "range" | "random.numbers" | "bytes.list" => Elements::Of(INT),
+                "lines" | "keys" | "path.ancestors" | "shell.words" | "shell.options" => {
                     Elements::Of(TEXT)
                 }
+                "split" => Elements::Parts,
+                "join" => Elements::BySep,
                 "entries" | "group" | "re.all" | "shell.calls" | "shell.seen" | "csv.parse" => {
                     Elements::Of(RECORD)
                 }
@@ -302,7 +329,7 @@ impl Pairs {
     /// The kind that it gives for two kinds, or nothing where it does not take them.
     /// What gives a part of a value gives no kind that the two say: `bool` stands for it.
     fn gives(self, left: Kind, right: Kind) -> Option<Kind> {
-        use Kind::{Bool, Duration, Int, List, Num, Record, Text, Time};
+        use Kind::{Bool, Bytes, Duration, Int, List, Num, Record, Text, Time};
         use Operator::{Add, Divide, Multiply, Remainder, Subtract};
         let number = |kind| matches!(kind, Int | Num);
         Some(match (self, left, right) {
@@ -310,6 +337,7 @@ impl Pairs {
             (Self::Arithmetic(_), Int, Int) => Int,
             (Self::Arithmetic(_), left, right) if number(left) && number(right) => Num,
             (Self::Arithmetic(Add), Text, Text) => Text,
+            (Self::Arithmetic(Add), Bytes, Bytes) => Bytes,
             (Self::Arithmetic(Add), List, List) => List,
             (Self::Arithmetic(Add), Time, Duration) | (Self::Arithmetic(Add), Duration, Time) => {
                 Time
@@ -325,11 +353,13 @@ impl Pairs {
             (Self::Order, Text, Text)
             | (Self::Order, Duration, Duration)
             | (Self::Order, Time, Time) => Bool,
-            (Self::In, _, List | Record) | (Self::In, Text, Text) => Bool,
-            (Self::Starts | Self::Ends, Text, Text) | (Self::Starts | Self::Ends, List, List) => {
+            (Self::In, _, List | Record) | (Self::In, Text, Text) | (Self::In, Bytes, Bytes) => {
                 Bool
             }
-            (Self::Part, Record | Time, Text) | (Self::Part, List | Text, Int) => Bool,
+            (Self::Starts | Self::Ends, Text, Text)
+            | (Self::Starts | Self::Ends, Bytes, Bytes)
+            | (Self::Starts | Self::Ends, List, List) => Bool,
+            (Self::Part, Record | Time, Text) | (Self::Part, List | Text | Bytes, Int) => Bool,
             (Self::Put, Record, Text) | (Self::Put, List, Int) => Bool,
             _ => return None,
         })
@@ -339,7 +369,7 @@ impl Pairs {
     const fn says(self) -> &'static str {
         match self {
             Self::Arithmetic(Operator::Add) => {
-                "`+` takes two numbers, two texts or two lists, or a time or a duration and a duration"
+                "`+` takes two numbers, two texts, two lists or bytes on both sides, or a time or a duration and a duration"
             }
             Self::Arithmetic(Operator::Subtract) => {
                 "`-` takes two numbers, two times, or a time or a duration and a duration"
@@ -353,12 +383,12 @@ impl Pairs {
             Self::Arithmetic(Operator::Remainder) => "`%` takes two numbers",
             Self::Order => "two numbers, two texts, two durations or two times have an order",
             Self::In => {
-                "`in` asks a list for an element, a record for a key, and a text for a part of it"
+                "`in` asks a list for an element, a record for a key, and a text or bytes for a part of them"
             }
-            Self::Starts => "`starts` takes two texts or two lists",
-            Self::Ends => "`ends` takes two texts or two lists",
+            Self::Starts => "`starts` takes two texts, two lists or bytes on both sides",
+            Self::Ends => "`ends` takes two texts, two lists or bytes on both sides",
             Self::Part => {
-                "a record has fields by their names, and a list and a text have places by whole numbers"
+                "a record has fields by their names, and a list, a text and bytes have places by whole numbers"
             }
             Self::Put => {
                 "`set` changes a field of a record by its name, or an element of a list by its place"
@@ -562,6 +592,15 @@ impl<'h> Domain for Ahead<'h, '_> {
                         kinds,
                         within: Within::Elements(elements),
                     },
+                    Elements::Parts => Said::list(first.kinds.and(TEXT.with(BYTES))),
+                    Elements::BySep => {
+                        let sep = args.get(1).map_or(NONE, |sep| said(sep).kinds);
+                        let mut gives = KindSet::EMPTY;
+                        if sep.meets(NONE.with(TEXT)) {
+                            gives = TEXT;
+                        }
+                        Said::of(gives.with(sep.and(BYTES)))
+                    }
                     // A part of a text is a text, and a part of a list a list.
                     Elements::Same => Said {
                         kinds: first.kinds.and(kinds),
@@ -674,6 +713,7 @@ pub(crate) fn look<'h>(
         once: OnceCell::new(),
         origins: OnceCell::new(),
         never: never_equal::Left::default(),
+        signs: OnceCell::new(),
         unfit: HashMap::default(),
         told: HashSet::default(),
         untyped: Untyped::default(),
@@ -761,6 +801,8 @@ struct Look<'l, 'h, 'e> {
     /// that is written.
     origins: OnceCell<never_equal::Origins>,
     never: never_equal::Left,
+    /// Whether the file may have a signature of `hash.hmac_sha256`.
+    signs: OnceCell<bool>,
     /// The first element of a written list that is of no kind of a set, by the list and
     /// the set: many uses may name one long list.
     unfit: HashMap<(At, KindSet), Option<Unfit>>,
@@ -1075,6 +1117,8 @@ impl<'h> Look<'_, 'h, '_> {
             Some("`entries(r)` gives the fields of a record as a list of `{key, value}`")
         } else if kinds == LIST && is == TEXT {
             Some("`lines(t)` and `split(t)` give the parts of a text as a list")
+        } else if kinds == LIST && is == BYTES {
+            Some("`bytes.list(b)` gives the bytes as a list of ints from 0 to 255")
         } else {
             None
         };
@@ -1093,8 +1137,18 @@ impl<'h> Look<'_, 'h, '_> {
         let message = does.refuses(&self.shown(left), &self.shown(right));
         let (one, other) = (self.said(left), self.said(right));
         let hint = match does {
+            Pairs::Arithmetic(Operator::Add) if one == BYTES || other == BYTES => Some(
+                "`utf8.encode(t)` gives the bytes of a text, and `utf8.decode(b)` the text of bytes",
+            ),
             Pairs::Arithmetic(Operator::Add) if one == TEXT || other == TEXT => Some(
                 "`f\"…{VALUE}…\"` writes a value into a text, and `int(t)` reads a number from one",
+            ),
+            Pairs::In if other == BYTES && one == INT => {
+                Some("one byte is sought as bytes: `x\"0a\" in b`")
+            }
+            Pairs::In if other == BYTES => Some("`utf8.encode(t)` gives the bytes of a text"),
+            Pairs::Order if one == BYTES && other == BYTES => Some(
+                "bytes have no order; `bytes.int(b, \"big\")` gives the number that 1 to 8 of them are",
             ),
             Pairs::Part
                 if matches!(
@@ -1219,6 +1273,7 @@ impl<'h> Look<'_, 'h, '_> {
             } => {
                 let does = if *at_end { Pairs::Ends } else { Pairs::Starts };
                 self.pair(does, *left, *right, span);
+                self.signature(*left, *right, if *at_end { "ends" } else { "starts" });
             }
             Node::Arithmetic {
                 operator,
@@ -1268,12 +1323,16 @@ impl<'h> Look<'_, 'h, '_> {
                     return;
                 }
                 self.with_more(function, args);
-                if let Some((place, takes, what)) = elements_of(function)
+                let kinds_at = |at: usize| args.get(at).map_or(NONE, |arg| self.kinds(*arg));
+                if let Some((place, takes, what)) = elements_of(function, kinds_at)
                     && let (Some(list), Some(param)) = (args.get(place), function.params.get(place))
                 {
                     let of = Spot::Named(function.name);
                     let what = || what.to_owned();
-                    self.elements(*list, takes, &what, &Spot::Of(param.name, &of), None);
+                    let parts = self.of[*list as usize].element().kinds.without(NONE) == BYTES;
+                    let hint = "`join(parts, x\"\")` puts bytes one after another";
+                    let hint = (function.name == "join" && parts).then_some(hint);
+                    self.elements(*list, takes, &what, &Spot::Of(param.name, &of), hint);
                 }
                 for (param, at) in function.params.iter().zip(args) {
                     self.of_language(*at, function.name, param);
@@ -1396,7 +1455,7 @@ impl<'h> Look<'_, 'h, '_> {
             param.name,
             self.shown(at)
         );
-        let hint = hint_of(name, param.name).map(str::to_owned);
+        let hint = hint_of(name, param.name, param.kinds, self.said(at)).map(str::to_owned);
         let about = Spot::Of(param.name, &Spot::Named(name)).takes(param.kinds, self.said(at));
         let found = Found::error(Code::BadArguments, self.span(at), message);
         self.tell_of(found, hint, about);
@@ -1411,7 +1470,11 @@ impl<'h> Look<'_, 'h, '_> {
             "a text with values takes none that is not written as text, and this is {}",
             self.shown(at)
         );
-        let hint = "`json.text(x)` writes a list or a record, and `join(xs, \", \")` the elements of a list";
+        let hint = if self.said(at) == BYTES {
+            TEXTS_OF_BYTES
+        } else {
+            "`json.text(x)` writes a list or a record, and `join(xs, \", \")` the elements of a list"
+        };
         let about = About::kinds(SHOWN, self.said(at));
         let found = Found::error(Code::BadKind, self.span(at), message);
         self.tell_of(found, Some(hint.to_owned()), about);

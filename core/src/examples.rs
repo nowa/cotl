@@ -337,6 +337,8 @@ pub(crate) fn on_one_line(text: &str) -> String {
                 let read = lexed.texts.get(index as usize).map_or("", String::as_str);
                 ops::write(&Value::text(read), &mut said);
             }
+            // A line may end between two bytes, where a space may stand too.
+            Kind::Bytes(_) => said.push_str(&written.replace('\n', " ")),
             Kind::Text(_) | Kind::TextPiece(_) => {
                 for c in written.chars() {
                     match c {

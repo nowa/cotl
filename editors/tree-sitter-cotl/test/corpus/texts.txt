@@ -265,3 +265,47 @@ let a = 1 # after a value
     value: (number))
   (comment)
   (comment))
+
+==================
+Bytes, and the word x
+==================
+
+let a = x"89 50 4e 47"
+let b = x"
+  00 FF
+"
+let x = 1
+let c = [x, x"", x + 1]
+fn d(x: bytes) = x starts x"0d0a"
+---
+
+(file
+  (let
+    name: (word)
+    value: (bytes))
+  (let
+    name: (word)
+    value: (bytes))
+  (let
+    name: (word)
+    value: (number))
+  (let
+    name: (word)
+    value: (list
+      (name
+        (word))
+      (bytes)
+      (sum
+        left: (name
+          (word))
+        right: (number))))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type)))
+    value: (test
+      left: (name
+        (word))
+      right: (bytes))))

@@ -231,7 +231,7 @@ fn a_finding_has_the_parts_of_its_sentence() {
         ),
         (
             "action a() { let x = len(3) }",
-            r#"bad_arguments {"why": "kind", "name": "x", "in": "len", "takes": ["text", "list", "record"], "given": ["int"]}"#,
+            r#"bad_arguments {"why": "kind", "name": "x", "in": "len", "takes": ["text", "bytes", "list", "record"], "given": ["int"]}"#,
         ),
         ("action a() { let x = 1 + \"a\" }", "bad_kind nothing"),
         (
@@ -337,7 +337,7 @@ fn a_failure_has_the_parts_of_its_sentence_and_nothing_of_the_data() {
         ),
         (
             "let x = len(d.n)",
-            r#"wrong_kind language {"name": "x", "in": "len", "takes": ["text", "list", "record"], "given": ["int"]}"#,
+            r#"wrong_kind language {"name": "x", "in": "len", "takes": ["text", "bytes", "list", "record"], "given": ["int"]}"#,
         ),
         (
             "let x = split(d.text, d.n)",

@@ -47,14 +47,21 @@ pub(super) struct Slot<'s> {
 
 impl<'s> Slot<'s> {
     pub(super) fn of_function(param: &'s functions::Param) -> Self {
+        let words = param.words.map(|words| {
+            Cow::Owned(Schema {
+                one_of: Some(words.map(|word| Json::Text(word.to_owned())).to_vec()),
+                ..only(Kinds::TEXT)
+            })
+        });
         Self {
             name: param.name,
             needed: !param.optional,
             takes: param.takes,
-            schema: None,
+            // A schema says of the kind as well.
+            kinds: words.is_none().then_some(param.kinds),
+            schema: words,
             untyped: false,
             at: None,
-            kinds: Some(param.kinds),
             least: param.least,
         }
     }
@@ -136,6 +143,7 @@ fn schema_of(kind: &Type) -> Schema {
         Type::Num => only(Kinds::NUM),
         Type::Duration => only(Kinds::DURATION),
         Type::Time => only(Kinds::TIME),
+        Type::Bytes => only(Kinds::BYTES),
         Type::Bool => only(Kinds::BOOLEAN),
         Type::List => only(Kinds::ARRAY),
         Type::Words => Schema {
@@ -562,7 +570,8 @@ impl<'a> Finder<'a> {
                         format!("{at} takes {taken}, and this is {}", kind.with_article());
                     let mut found = Found::error(Code::BadArguments, value.span, message)
                         .about(at.takes(kinds, KindSet::one(kind)));
-                    if let Some(hint) = functions::hint_of(of, slot.name) {
+                    if let Some(hint) = functions::hint_of(of, slot.name, kinds, KindSet::one(kind))
+                    {
                         found = found.hint(hint);
                     }
                     self.report(found);
@@ -904,6 +913,7 @@ fn written(value: &Value) -> Option<(Kinds, &'static str)> {
         ValueKind::Num(_) => (Kinds::FRACTION, "a num"),
         ValueKind::Duration(..) => (Kinds::DURATION, "a duration"),
         ValueKind::Text { .. } | ValueKind::TextWith(_) => (Kinds::TEXT, "a text"),
+        ValueKind::Bytes(_) => (Kinds::BYTES, "bytes"),
         ValueKind::Build(build) if build.key.is_some() => (Kinds::OBJECT, "a record"),
         ValueKind::List(_) | ValueKind::Build(_) => (Kinds::ARRAY, "a list"),
         ValueKind::Record(_) => (Kinds::OBJECT, "a record"),
@@ -942,6 +952,7 @@ fn written_kind(value: &Value) -> Option<Kind> {
         ValueKind::Num(_) => Kind::Num,
         ValueKind::Duration(..) => Kind::Duration,
         ValueKind::Text { .. } | ValueKind::TextWith(_) => Kind::Text,
+        ValueKind::Bytes(_) => Kind::Bytes,
         ValueKind::Build(build) if build.key.is_some() => Kind::Record,
         ValueKind::List(_) | ValueKind::Build(_) => Kind::List,
         ValueKind::Record(_) => Kind::Record,

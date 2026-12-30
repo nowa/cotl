@@ -11,7 +11,7 @@ use cotl_core::{
 use cotl_lsp::{Server, Tool};
 use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
 
-use crate::data::{self, COMMANDS, FILES, ITEMS, LINES};
+use crate::data::{self, COMMANDS, FILES, FRAMES, ITEMS, LINES, STREAM};
 
 /// One round of a measure, made ready.
 pub(crate) type Round = Box<dyn FnMut()>;
@@ -31,15 +31,19 @@ const BLOCKS: u32 = 100;
 const LINES_OF_A_BLOCK: u32 = 18;
 const READ: u32 = BLOCKS * LINES_OF_A_BLOCK;
 
-pub(crate) fn measures() -> Vec<Measure> {
+/// The measures, or the one of a name. What is not asked for is not held, so that a measure
+/// more adds nothing to the heap of the others.
+pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
     let mut all = Vec::new();
     let mut add = |name, rounds, things, ready: Box<dyn Fn() -> Round>| {
-        all.push(Measure {
-            name,
-            rounds,
-            things,
-            ready,
-        });
+        if only.is_none_or(|only| only == name) {
+            all.push(Measure {
+                name,
+                rounds,
+                things,
+                ready,
+            });
+        }
     };
     // The `let`s of programs.cotl.
     for (name, rounds, things) in [
@@ -63,10 +67,18 @@ pub(crate) fn measures() -> Vec<Measure> {
     }
     // The `let` of numbers.cotl.
     add("axis", 10, FILES, Box::new(|| of_numbers("axis")));
+    // The `let`s of bytes.cotl.
+    for (name, rounds, things) in [
+        ("frames", 10, FRAMES),
+        ("digest", 4, STREAM),
+        ("base64_both", 4, STREAM),
+    ] {
+        add(name, rounds, things, Box::new(move || of_bytes(name)));
+    }
     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
     add(
         "host",
-        20,
+        1_000,
         1,
         Box::new(|| Box::new(|| drop(black_box(cotl_run::host())))),
     );
@@ -132,7 +144,11 @@ const RULES: &str = include_str!("rules.place.json");
 
 /// The host of a place, with the pack of what the programs and the rules read and do.
 fn desk(place: &str) -> Host {
-    let pack = Pack::from_json(include_str!("desk.json")).expect("the pack");
+    host_of(place, include_str!("desk.json"))
+}
+
+fn host_of(place: &str, pack: &str) -> Host {
+    let pack = Pack::from_json(pack).expect("the pack");
     let place = Place::from_json(place).expect("the place");
     Host::new(place, vec![pack]).expect("the host")
 }
@@ -179,6 +195,18 @@ fn of_numbers(name: &'static str) -> Round {
         name,
         loaded(include_str!("numbers.cotl"), &host),
         data::facts(),
+    )
+}
+
+/// A `let` of bytes.cotl. Its facts are apart, so that no other measure holds a stream.
+fn of_bytes(name: &'static str) -> Round {
+    let place = include_str!("programs.place.json");
+    let host = host_of(place, include_str!("bytes.json"));
+    let programs = loaded(include_str!("bytes.cotl"), &host);
+    a_let(
+        name,
+        programs,
+        vec![("stream", Value::bytes(data::stream()))],
     )
 }
 
@@ -371,7 +399,7 @@ fn an_edit(complete: bool) -> Round {
 mod tests {
     #[test]
     fn each_measure_does_two_rounds() {
-        for of in super::measures() {
+        for of in super::measures(None) {
             let mut round = (of.ready)();
             round();
             round();

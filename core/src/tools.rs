@@ -65,6 +65,18 @@ pub fn closing_brace(text: &str) -> Option<usize> {
     token::closes(text)
 }
 
+/// Writes bytes as the text in base64 that stands for them in JSON, with `=`, `+` and `/`,
+/// after what `out` holds.
+pub fn write_base64(bytes: &[u8], out: &mut String) {
+    functions::write_base64(bytes, false, out);
+}
+
+/// The bytes that such a text says, and nothing where it says none.
+#[must_use]
+pub fn read_base64(text: &str) -> Option<Vec<u8>> {
+    functions::read_base64(text, false).ok()
+}
+
 /// Whether two values are the same: of one kind, and equal, with the fields of each record in
 /// one order. An `int` and a `num` of the same size are equal to `==`, and are not the same
 /// here. What the two hold in one place is not looked at, so a value that was changed in one

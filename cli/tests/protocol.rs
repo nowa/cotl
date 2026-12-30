@@ -1278,7 +1278,7 @@ rest
         [
             "1: failed: wrong_kind: `upper` takes a text, and this is an int",
             "1: failed: not_there: the record has no field `tool`",
-            "3: failed: wrong_kind: `+` takes two numbers, two texts or two lists, or a time or a duration and a duration: these are a text and an int",
+            "3: failed: wrong_kind: `+` takes two numbers, two texts, two lists or bytes on both sides, or a time or a duration and a duration: these are a text and an int",
         ]
     );
 }

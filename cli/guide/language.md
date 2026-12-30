@@ -42,10 +42,11 @@ use that name.
 "a text, with \n \t \" \\ \u{1F600}"     'taken as it is: no backslash is read'
 f"a text with {name} and {len(xs) + 1} inside"     # only a text with f before it reads { }; {{ is a brace
 re"^git\s+push"                                    # a pattern, for matches and the functions re.*
+x"89 50 4e 47"                                    # bytes, two hexadecimal digits for each
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
 1_000_000   0xff   0o755   0b1010            # whole numbers; 0755 is 755, with a warning
 [1, 2, 3]   {name: "a", "a key": 2, (computed_key): 3}   r.name   r["a key"]   xs[0]   xs[-1]
-a + b   a - b   a * b   a / b   a % b      # + also joins two texts or two lists; / gives a num
+a + b   a - b   a * b   a / b   a % b      # + also joins two texts, two lists or bytes; / gives a num
 a == b   a != b   a < b   a <= b   a > b   a >= b
 a and b   a or b   not a                   # `a or b` is a when a holds, else b
 x in xs   x not in xs    # an element of a list, a key of a record, a part of a text
@@ -71,6 +72,9 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
   one. `%` has the sign of what it divides by.
 - A time less a time is a duration. A time or a duration may be moved by a duration, and a
   duration multiplied or divided by a number.
+- Bytes and a text are two kinds, and neither becomes the other by itself: `x"41" == "A"` is
+  `false`, with the warning `never_equal`. `utf8.encode(t)` gives the bytes of a text and
+  `utf8.decode(b)` the text of bytes. `b[0]` is an `int` from 0 to 255.
 - A text in braces of an `f"…"`, `text(x)` and `join` write a value in one way: a whole `num`
   with its point, `3.0`, a duration as `90m`, a time as RFC 3339. A list, a record and `none`
   are not written so: `json.text(x)` writes them.
@@ -193,7 +197,7 @@ bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
-slice(x, from, to?)      # a part of a text or a list; a place past an end is that end
+slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
@@ -219,6 +223,15 @@ shell.options(call, long, short?)  # every value of an option that is given seve
 shell.quote(t)           # t as one word for a shell: "it's" is 'it'\''s'
 url.encode(t)            # t as one part of an address: "a b/c" is a%20b%2Fc
 url.decode(t)            # and back; a `+` stays a `+`
+utf8.encode(t)  utf8.decode(b, invalid?)    # a text as bytes, and back; invalid="replace"
+                         # has U+FFFD for what is no UTF-8, which fails otherwise
+hex.encode(b)  hex.decode(t)       # bytes as lower-case hexadecimal digits, and back
+base64.encode(b, url?)  base64.decode(t, url?)      # url=true has - and _, and writes no =
+hash.sha256(b)  hash.hmac_sha256(b, key)    # 32 bytes, from bytes
+hash.same(a, b)          # whether two signatures are the same; never compare them with ==
+bytes.list(b)  bytes.of(list)      # bytes as a list of ints from 0 to 255, and back
+bytes.int(b, order, signed?)       # 1 to 8 bytes as an int; order is "big" or "little"
+bytes.of_int(n, size, order, signed?)       # and back, as so many bytes
 json.parse(t)  json.text(x, indent?)
 csv.parse(t, sep?)       # the rows as records, with the names of the first row; all are texts
 csv.rows(t, sep?)        # the rows as lists, the first row as every other
@@ -235,8 +248,8 @@ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
   first and by the greater one last.
 - An argument marked `?` may be left out. Each may be given by its name but a first one that
   must be given, which stands first: `sort(xs, down=true)`, `replace(t, old="-", new="+")`.
-- `kind(x)` is `"none"`, `"bool"`, `"int"`, `"num"`, `"text"`, `"duration"`, `"time"`, `"list"`
-  or `"record"`.
+- `kind(x)` is `"none"`, `"bool"`, `"int"`, `"num"`, `"text"`, `"duration"`, `"time"`, `"bytes"`,
+  `"list"` or `"record"`.
 - `text(x)` takes no `none`, no list and no record. `int` and `num` fail with `bad_input` on a
   text that is no number, and `int` cuts a `num` at its point.
 - With a `base` from 2 to 36, `text` writes an `int` in the digits of that base and `int` reads
@@ -249,6 +262,10 @@ time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
   `int` where the power is not below 0. Below 0, and for a `num`, it is a `num`.
 - `split(t)` without `sep` splits at runs of white space. `lines("")` is `[]`. `max` is the
   most parts, and the last has the rest: `split(line, "=", max=2)` cuts at the first `=`.
+- `len`, `slice`, `split`, `join`, `in`, `starts`, `ends` and `+` take bytes too, and then all
+  that stands beside them is bytes: `split(b, x"0d0a")`, `join(parts, x"")`. `split` of bytes
+  and `join` with bytes need their `sep`. To go through bytes there is `bytes.list(b)`.
+- `json.text` fails on bytes, since JSON has none: give it `base64.encode(b)`.
 - `min` and `max` fail on an empty list, and `first` when it finds nothing: both with
   `not_there`, which `??` takes. `sum([])` is 0.
 - A time has the fields `year`, `month`, `day`, `hour`, `minute`, `second` and `weekday`, 1
@@ -280,6 +297,9 @@ example path.join(["a", "b", "c.txt"]) gives "a/b/c.txt"
 example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
+example hex.encode(hash.sha256(utf8.encode("abc"))) starts "ba7816bf" gives true
+example bytes.int(slice(x"89 00 00 01 02", 1, 5), "big") gives 258
+example split(x"61 00 62", x"00") gives [x"61", x"62"]
 example json.text({a: [1, none]}) gives "{\"a\": [1, null]}"
 example csv.parse("name,size\n\"a, b\",12\n") gives [{name: "a, b", size: "12"}]
 example csv.text([{a: 1, b: none}], columns=["b", "a"]) gives "b,a\n,1\n"
@@ -460,7 +480,7 @@ example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts give
   file's own: nothing outside the file can use it. The comment lines directly above an action
   are its description. It gives what `return` gives.
 - The types of a parameter are `text` (for an action, when none is written), `int`, `num`,
-  `duration`, `time`, `bool`, `list`, `words`, `record`, or texts with `|` between them. Each
+  `duration`, `time`, `bytes`, `bool`, `list`, `words`, `record`, or texts with `|` between them. Each
   takes its own kind alone, but `num` takes an `int` too: `5m` is no `num`, and a time is no
   `text`. `any` takes every value, in a `fn` and in an action whose name begins with `_`.
   `words` is a list whose elements are all texts, as a command is. One
@@ -623,5 +643,6 @@ any(x > 0 for x in xs)   any x in xs where x > 0
 {...r, b: 2}         merge(r, {b: 2})
 error.message        failed.message     # in the block after `else`
 try / catch          else { } after the step, and defer { }
+b"hello"             utf8.encode("hello")
 "{name}"             f"{name}"          # a text reads { } only with f before it
 ```

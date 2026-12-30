@@ -59,6 +59,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
         Value::Duration(_) => Kinds::DURATION,
         Value::Text(_) => Kinds::TEXT,
         Value::Time(_) => Kinds::TIME,
+        Value::Bytes(_) => Kinds::BYTES,
         Value::List(_) => Kinds::ARRAY,
         Value::Record(_) => Kinds::OBJECT,
     };

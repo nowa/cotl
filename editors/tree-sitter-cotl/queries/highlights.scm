@@ -43,6 +43,7 @@
     "num"
     "duration"
     "time"
+    "bytes"
     "bool"
     "list"
     "words"
@@ -54,6 +55,7 @@
 
 (text) @string
 (text_with_values) @string
+(bytes) @string
 (value_in_text
   "{" @punctuation.special
   "}" @punctuation.special)

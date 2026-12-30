@@ -20,7 +20,7 @@ use crate::failure::{Failure, FailureCode, Fallible};
 use crate::form::{Call, Callee, Each, Form, Step};
 use crate::reference::{Reference, wrong_kind};
 use crate::run::{Counts, Needs, Reply};
-use crate::value::Value;
+use crate::value::{self, Value};
 
 /// What a use that goes on waits for.
 #[derive(Debug)]
@@ -444,8 +444,10 @@ impl Beside {
                 if let Err(failure) = counts.call() {
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
+                if let Err(failure) = args.hand_out(cx.work) {
+                    return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                }
                 let id = counts.ask();
-                args.hand_over();
                 let needs = Needs::Call {
                     id,
                     action: around.form.pack_actions[*action as usize].name.to_string(),
@@ -475,6 +477,11 @@ impl Beside {
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
                 if around.hands_out(counts) {
+                    if cx.work.has_parts()
+                        && let Err(failure) = value::hand_out(given.iter(), cx.work)
+                    {
+                        return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                    }
                     let Callee::OfFile { action, .. } = &around.call.action else {
                         return self.ended(around, cx, counts, at, Err(Fell::Misled));
                     };
@@ -494,7 +501,7 @@ impl Beside {
                     self.uses[at].going = Going::Apart(id);
                     return Turned::Asks(Needs::Use { id, of });
                 }
-                let mut slots = vec![Value::None; action.slots as usize];
+                let mut slots = value::places(action.slots as usize);
                 slots[..given.len()].clone_from_slice(given);
                 let mut machine = Machine::new(*of, action.block, slots, around.depth + 1)
                     .put_off(around.deferred);
@@ -685,6 +692,15 @@ impl Beside {
     }
 }
 
+/// Whether a run that asks this waits for a time, after which its units begin anew.
+fn rests(needs: &Needs) -> bool {
+    match needs {
+        Needs::Wait { time, .. } => time.0 > 0,
+        Needs::Until { .. } => true,
+        _ => false,
+    }
+}
+
 impl Machine {
     /// A call whose uses go on beside one another: it goes on until the host is asked
     /// something, until every use waits, or until its uses are over.
@@ -721,7 +737,24 @@ impl Machine {
             deferred,
         };
         match beside.go(&mut around, cx, counts, answer) {
-            Went::Asks(needs) => Some(needs),
+            Went::Asks(needs) => {
+                // One of the uses waits for a time. It has handed over what it holds itself,
+                // and what the steps around the call hold goes with that. Where this passes
+                // the limit of the run, that one still waits, as it does where another use
+                // reaches the limit: no use begins any more, and the step fails once they
+                // are over.
+                if rests(&needs)
+                    && let Err(failure) = self.hand_out(cx.work)
+                {
+                    counts.tenth(cx.work);
+                    if let Some(Doing::Call(calling)) = self.last()
+                        && let Some(beside) = &mut calling.beside
+                    {
+                        beside.fall(0, Fell::Failed(failure));
+                    }
+                }
+                Some(needs)
+            }
             Went::Waits => Some(Needs::Answers),
             Went::Over => self.beside_over(cx, counts),
         }
