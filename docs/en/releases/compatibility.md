@@ -26,11 +26,11 @@ For a script that `cotl run` starts, three more rules hold:
 
 ## The Rust interface
 
-**From version 0.1.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.1.x` as well, without a change to it. Its manifest says `cotl-core = "0.1"`.
+**From version 0.2.0 on,** a program that is built with `cotl-core`, `cotl-rules` or `cotl-std` is built with every later `0.2.x` as well, without a change to it. Its manifest says `cotl-core = "0.2"`. A program whose manifest says `"0.1"` stays with 0.1.x, which takes repairs only.
 
-- **A public name stays.** While versions begin with `0.1`, a function, a type, a field or a trait is added, and none is taken away or changed. What has to change waits for 0.2.0, and [Releases](_index.md) then says what to write in its place.
+- **A public name stays.** While versions begin with `0.2`, a function, a type, a field or a trait is added, and none is taken away or changed. What has to change waits for 0.3.0, and [Releases](_index.md) then says what to write in its place.
 - **What may grow says so.** The structs that a host reads, such as `Finding`, `Failure` and `Effect`, and the enums that may gain a case, such as `FailureCode`, are marked `#[non_exhaustive]`. A `match` on such an enum has an arm for the rest. So are `Level`, `By` and `Step`, which say how much a finding weighs, who gave a failure, and the way to the value that an error is about. The requests of a run may gain fields, so match them with `..`, as in `Needs::Call { id, action, args, .. }`.
-- **What a host has to handle does not grow.** `Needs`, `Reply`, `Waiting`, `Value` and `Kind` gain no case: a run that asked for something that its host does not know would wait for ever. The compiler names each place that has to change with 0.2.0.
+- **What a host has to handle does not grow.** `Needs`, `Reply`, `Waiting`, `Value` and `Kind` gain no case: a run that asked for something that its host does not know would wait for ever. The compiler names each place that has to change with 0.3.0.
 - **Threads.** `Host`, `Pack`, `Place` and `Finding` go to other threads and are read in several, with every name and every place in a file that the interface gives. A file that is loaded, its runs, its rules and their values stay in the thread that made them. So does what holds such a value: a `Failure`, a use in a list of effects, and the `State` of a file of rules, whose `bytes()` go anywhere. A flag that ends a run, `StopWord`, is set from any thread.
 
 A new version of the three crates may need a newer Rust, which the `rust-version` of its manifest names.

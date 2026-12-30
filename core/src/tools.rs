@@ -6,9 +6,9 @@
 //! of them, it can move to the root of the crate, which adds a name there and takes none
 //! away.
 //!
-//! The one bound is within cotl itself: from 0.1.0 on, `cotl-rules` and `cotl-std` ask for
+//! The one bound is within cotl itself: from 0.2.0 on, `cotl-rules` and `cotl-std` ask for
 //! a compatible version of this crate and not for the same one, so what these two take from
-//! here stays as it is while the version begins with `0.1`.
+//! here stays as it is while the version begins with `0.2`.
 
 use crate::host::Mounted;
 use crate::{

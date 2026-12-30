@@ -92,4 +92,4 @@ assert_eq!(greeted, ["door.greet Ada"]);
 
 [The language in your own program](https://cotl.dev/design/embedding/) describes the engine, the packs and the place.
 
-The interface stays while versions begin with 0.1: [Compatibility](https://cotl.dev/releases/compatibility/) says what that covers.
+The interface stays while versions begin with 0.2: [Compatibility](https://cotl.dev/releases/compatibility/) says what that covers.

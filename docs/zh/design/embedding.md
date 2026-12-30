@@ -122,7 +122,7 @@ for change in &changes.fails {
 
 ### 版本
 
-本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。它们的接口在 `0.1.x` 期间保持兼容，manifest 中写 `cotl-core = "0.1"` 即可，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。
+本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。它们的接口在 `0.2.x` 期间保持兼容，manifest 中写 `cotl-core = "0.2"` 即可，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。
 
 ## 现有的宿主
 
