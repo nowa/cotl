@@ -355,5 +355,7 @@ host    {"kind": "answer", "event": 9, "failed": 1}
   action gives something, or `failed`, with `code`, `message` and `final`.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, a time as its text.
   Where the pack says `"format": "date-time"` of a text in an event or in what an action gives,
-  the rule has a time: `event.at.hour`.
+  the rule has a time: `event.at.hour`. Bytes are a text in base64: where the pack says
+  `"contentEncoding": "base64"`, the rule has the bytes and gives bytes. A text there that is
+  no base64 fails the call with `bad_input`, and an event with one is refused.
 - When the host ends it closes the source's input, and sends TERM after 5 s.

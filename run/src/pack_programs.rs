@@ -140,7 +140,8 @@ impl PackProgram {
             return Err(over.clone());
         }
         self.called += 1;
-        let line = protocol::call(self.called, action, args, None, limits)?;
+        let params = self.pack.params(action);
+        let line = protocol::call(self.called, (action, params), args, None, limits)?;
         let mut call = Called {
             ask: id,
             action: action.into(),
@@ -333,14 +334,15 @@ impl PackProgram {
     fn heard(&mut self, line: &str, now: Instant, limits: Limits, answers: &mut Vec<(u32, Reply)>) {
         match protocol::read(line, limits) {
             Ok(Said::Done { call, gives }) => {
-                // A time comes as its text, and is one by what the pack says.
+                // A time and bytes come as their text, and are that by what the pack says.
                 let called = self.calls.get(&call);
                 let schema = called.and_then(|called| self.pack.gives(&called.action));
                 let gives = match schema {
-                    Some(schema) => schema.with_times(gives),
-                    None => gives,
+                    Some(schema) => schema.read_wire(gives),
+                    None => Ok(gives),
                 };
-                self.call_is_over(call, Reply::Gave(gives), now, answers);
+                let reply = gives.map_or_else(Reply::Failed, Reply::Gave);
+                self.call_is_over(call, reply, now, answers);
             }
             Ok(Said::Failed { call, failure }) => {
                 self.call_is_over(call, Reply::Failed(failure), now, answers);

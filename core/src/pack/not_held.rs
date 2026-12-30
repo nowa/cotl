@@ -80,11 +80,13 @@ fn of_schema(schema: &Node<'_, '_>, with_effect: bool, of_params: bool, all: &mu
                 }
             }
             "items" => of_schema(&inside, false, false, all),
-            // Only the types of alternatives are read, and only those of one word.
+            // Of alternatives only the types are read, with those that are bytes, and only
+            // those of one word.
             "anyOf" | "oneOf" if read == Some(word) => of_alternatives(&inside, all),
             "const" if schema.get("enum").is_none() => {}
             "additionalProperties" if takes_all_or_nothing(inside.value) => {}
             "format" if *inside.value == Json::Text("date-time".to_owned()) => {}
+            "contentEncoding" if is_base64(inside.value) => {}
             "effect" if with_effect => {}
             _ if forbids_nothing(word) => {}
             _ => all.push(NotHeld {
@@ -103,6 +105,7 @@ fn of_alternatives(alternatives: &Node<'_, '_>, all: &mut Vec<NotHeld>) {
         for (word, inside) in alternative.members() {
             match word {
                 "type" => {}
+                "contentEncoding" if is_base64(inside.value) => {}
                 "anyOf" | "oneOf" if read == Some(word) => of_alternatives(&inside, all),
                 _ if forbids_nothing(word) => {}
                 _ => all.push(NotHeld {
@@ -129,6 +132,11 @@ fn takes_all_or_nothing(schema: &Json) -> bool {
         Json::Object(words) => words.is_empty(),
         _ => false,
     }
+}
+
+/// Whether a `contentEncoding` is the one by which a text stands for bytes.
+pub(super) fn is_base64(encoding: &Json) -> bool {
+    matches!(encoding, Json::Text(encoding) if &**encoding == "base64")
 }
 
 /// Whether a word of JSON Schema only tells of a value.

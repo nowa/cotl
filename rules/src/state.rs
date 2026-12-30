@@ -16,11 +16,18 @@ use cotl_core::{Failure, FailureCode, Fallible, Record, Sent, Value};
 /// The form in which the kept values are written. A version that writes another still
 /// reads this one.
 const KEPT: u32 = 0;
-/// The form with the count of the tickets before the kept values. A state that never
-/// gave one is written in the form before it, which every version reads.
-const KEPT_WITH_TICKETS: u32 = 1;
+/// What the form has more where the count of the tickets stands before the kept values. A
+/// state that never gave one is written without it, as every version reads it.
+const WITH_TICKETS: u32 = 1;
+/// What the form has more where a kept value holds bytes, which no version before 0.2
+/// reads. It would take the state for none, and says so that a later version wrote it.
+const WITH_BYTES: u32 = 2;
+/// The last form that this version reads.
+const KEPT_MOST: u32 = KEPT + WITH_TICKETS + WITH_BYTES;
 /// The form in which the runs are written.
 const RUNS: u32 = 1;
+/// The form of runs that hold bytes: a version before 0.2 lets them go.
+const RUNS_WITH_BYTES: u32 = 2;
 /// What a state begins with, before the two numbers.
 const MARK: &str = "cotl state ";
 
@@ -95,7 +102,7 @@ impl fmt::Display for Unread {
         match self {
             Self::Later(form) => write!(
                 f,
-                "the kept values are in the form {form} of a later version, and this version reads the forms up to {KEPT_WITH_TICKETS}"
+                "the kept values are in the form {form} of a later version, and this version reads the forms up to {KEPT_MOST}"
             ),
             Self::NoState => f.write_str("it is no state, or not all of one"),
             Self::ByTheHost(why) => f.write_str(why),
@@ -123,13 +130,19 @@ impl State {
     /// The state written out, which the `states` of [`crate::Setup::new`] give again.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
-        let form = self.tickets.map_or(KEPT, |_| KEPT_WITH_TICKETS);
-        let mut bytes = format!("{MARK}{form} {RUNS}\n").into_bytes();
+        // Whether there are bytes in it is known once it is written. Either form is one digit.
+        let mut bytes = format!("{MARK}{KEPT} {RUNS}\n").into_bytes();
+        let (of_kept, of_runs) = (MARK.len(), MARK.len() + 2);
         if let Some(tickets) = self.tickets {
             write_sent(&Value::Record(tickets.written()), &mut bytes);
+            bytes[of_kept] += WITH_TICKETS as u8;
         }
-        write_sent(&Value::Record(self.values.clone()), &mut bytes);
-        write_sent(&Value::list(self.runs.clone()), &mut bytes);
+        if write_sent(&Value::Record(self.values.clone()), &mut bytes) {
+            bytes[of_kept] += WITH_BYTES as u8;
+        }
+        if write_sent(&Value::list(self.runs.clone()), &mut bytes) {
+            bytes[of_runs] += (RUNS_WITH_BYTES - RUNS) as u8;
+        }
         bytes
     }
 
@@ -253,12 +266,12 @@ impl State {
         let (kept, runs) = forms.ok_or(Unread::NoState)?;
         let form = |text: &str| text.parse::<u32>().map_err(|_| Unread::NoState);
         let (kept, runs) = (form(kept)?, form(runs)?);
-        if kept > KEPT_WITH_TICKETS {
+        if kept > KEPT_MOST {
             return Err(Unread::Later(kept));
         }
         let mut rest = &bytes[end + 1..];
         let mut tickets = None;
-        if kept == KEPT_WITH_TICKETS {
+        if kept & WITH_TICKETS != 0 {
             let read = Sent::read(&mut rest).map(Sent::into_value);
             let Some(Value::Record(read)) = read else {
                 return Err(Unread::NoState);
@@ -268,7 +281,7 @@ impl State {
         let Some(Value::Record(values)) = Sent::read(&mut rest).map(Sent::into_value) else {
             return Err(Unread::NoState);
         };
-        if runs != RUNS {
+        if ![RUNS, RUNS_WITH_BYTES].contains(&runs) {
             return Ok(StateRead {
                 tickets,
                 values,

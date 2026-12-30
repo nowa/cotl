@@ -53,7 +53,7 @@ cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn without_name(pack: &mut Pack, name: &str)
 cotl_core::tools: fn without_pack(place: Place, pack: &Pack, why: &str) -> Place
 cotl_core::tools: fn write_base64(bytes: &[u8], out: &mut String)
-cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>)
+cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>) -> bool
 cotl_core::tools: static FUNCTIONS: &[Function]
 cotl_core::tools::Fixed: found: Vec<Finding>
 cotl_core::tools::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync

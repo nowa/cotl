@@ -615,7 +615,7 @@ fn host_of_serve(at: Where<'_>) -> Result<Host, Unbuilt> {
             cotl_run::lines_pack(name)
                 .map_err(|why| Unbuilt::Other(format!("--lines {name}: {why}")))?,
         ),
-        (None, [path]) => Some(pack_at(path, at.read, Pack::from_json)?),
+        (None, [path]) => Some(pack_at(path, at.read, cotl_run::pack_of_source)?),
         _ => {
             return Err(Unbuilt::Other(format!(
                 "the place `{SERVE}` takes one source: the event of --lines, or the one pack of --pack"
@@ -1457,9 +1457,18 @@ fn not_read_line(path: &str, of: &UnreadField, json: bool) -> String {
 /// `cotl check --pack FILE`, without a file of cotl: what the author of a pack is told
 /// of it. Every pack is read before a line is printed.
 fn check_packs(reading: &Reading<'_>) -> Result<ExitCode, Failed> {
+    // The pack of a program is read as its host reads it. Of any other the author knows
+    // whether it goes through JSON.
+    let read = |text: &str| {
+        let pack = Pack::from_json(text)?;
+        if pack.program().is_some() {
+            pack.for_wire()?;
+        }
+        Ok(pack)
+    };
     let mut packs = Vec::new();
     for path in &reading.packs {
-        packs.push((path, pack_at(path, &reading.read, Pack::from_json)?));
+        packs.push((path, pack_at(path, &reading.read, read)?));
     }
     let json = reading.json.get();
     let (mut unread, mut count, mut unsaid) = (0usize, 0usize, 0usize);
@@ -1980,7 +1989,7 @@ fn json_most(value: &Value) -> Option<String> {
     // writes, and the writing ends there.
     let mut limits = Limits::default();
     limits.text = cotl_run::WRITTEN as u64;
-    value.to_json(&Ahead(0), limits).ok()
+    value.to_json_marked(&Ahead(0), limits).ok()
 }
 
 /// What the object of a failure says of it: its code, its message, who gave it, and what
@@ -2131,12 +2140,14 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             if let Some(message) = tools::no_event_on(&loaded, *line, &given) {
                 return Err(words.wrong(message));
             }
-            // JSON has no times: a text is one where the pack says so of the field.
+            // JSON has no times and no bytes: a text is one where the pack says so.
             if as_json_given {
                 let of = tools::event_on(&loaded, *line, &given);
                 let of = of.and_then(|name| host.event_named(name));
                 if let (Some(of), Some(Value::Record(event))) = (of, given.get_str("event")) {
-                    let event = of.with_times(event.clone());
+                    let event = of.read_wire(event.clone()).map_err(|failure| {
+                        words.wrong(format!("cotl try: --event: {}", failure.message))
+                    })?;
                     given.set("event".into(), Value::Record(event));
                 }
             }

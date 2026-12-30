@@ -156,6 +156,70 @@ rest"#;
     assert_eq!(out(&ran), "9 2026-12-27T09:06:00Z 2026-12-27T09:05:00Z\n");
 }
 
+/// Bytes are a text in base64 to the program, both ways, and bytes in the script.
+#[test]
+fn bytes_go_to_the_program_and_come_back() {
+    let scratch = Scratch::new("bytes-both-ways");
+    let bytes = r#"{"type": "string", "contentEncoding": "base64"}"#;
+    let pack = |steps: &str| {
+        db(steps)
+            .replacen(
+                r#""effect": ["reads"]"#,
+                &format!(r#""effect": ["reads"], "gives": {bytes}"#),
+                1,
+            )
+            .replacen(
+                r#""properties": {"#,
+                &format!(r#""properties": {{"key": {bytes}, "#),
+                1,
+            )
+    };
+    let steps = "  db.query \"q\" key=x\"00 ff\" as got\n  out.print hex.encode(got)\n";
+    scratch.file("s.cotl", &script(steps));
+    let answer = |gives: &str| {
+        format!(
+            "hello; hear; hear\nsay '{{\"kind\": \"done\", \"call\": 1, \"gives\": {gives}}}'\nrest"
+        )
+    };
+    scratch.file("db.json", &pack(&answer("\"iVBORw==\"")));
+    let ran = cotl(&scratch, &["run", "s.cotl"]);
+    assert_eq!(err(&ran), "");
+    assert_eq!(out(&ran), "89504e47\n");
+    assert!(
+        scratch.heard().contains(r#""key": "AP8=""#),
+        "{}",
+        scratch.heard()
+    );
+
+    scratch.file("db.json", &pack(&answer("\"iVBORw\"")));
+    let ran = cotl(&scratch, &["run", "s.cotl"]);
+    assert_eq!((out(&ran).as_str(), ran.status.code()), ("", Some(1)));
+    assert!(
+        err(&ran).contains("bad_input: what came is a text that is no base64"),
+        "{}",
+        err(&ran)
+    );
+
+    // A program could not tell the two apart where one place takes both.
+    let both = db("rest").replacen(
+        r#""properties": {"#,
+        &format!(r#""properties": {{"key": {{"anyOf": [{{"type": "string"}}, {bytes}]}}, "#),
+        1,
+    );
+    scratch.file("db.json", &both);
+    for words in [&["run", "s.cotl"][..], &["check", "--pack", "db.json"]] {
+        let ran = cotl(&scratch, words);
+        assert_ne!(ran.status.code(), Some(0), "{words:?}");
+        let why = "actions[0].params.properties.key: it takes both a text and bytes";
+        assert!(
+            err(&ran).contains(why) || out(&ran).contains(why),
+            "{words:?}: {}{}",
+            out(&ran),
+            err(&ran)
+        );
+    }
+}
+
 #[test]
 fn the_example_of_the_page_runs_from_every_folder() {
     let scratch = Scratch::new("page");

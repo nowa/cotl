@@ -163,13 +163,14 @@ cotl_core::Entry: Fact
 cotl_core::Entry: const fn as_str(self) -> &'static str
 cotl_core::Entry: enum, may grow
 cotl_core::Entry: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::Event: fn answer_to_wire(&self, answer: &Record) -> Record
 cotl_core::Event: fn decides(&self, answer: &Record) -> bool
 cotl_core::Event: fn gathers(&self) -> Option<&str>
 cotl_core::Event: fn joined<'a>(&self, answers: impl IntoIterator<Item = (usize, &'a Record)>) -> Option<usize>
 cotl_core::Event: fn name(&self) -> &str
+cotl_core::Event: fn read_wire(&self, fields: Record) -> Fallible<Record>
 cotl_core::Event: fn takes_answers(&self) -> bool
 cotl_core::Event: fn takes_the_first(&self) -> bool
-cotl_core::Event: fn with_times(&self, fields: Record) -> Record
 cotl_core::Event: fn within(&self) -> Option<f64>
 cotl_core::Event: is Clone, Debug, PartialEq, Send, Sync
 cotl_core::Event: struct
@@ -421,11 +422,13 @@ cotl_core::Outside: Fact(String)
 cotl_core::Outside: Param { action: String, param: String }
 cotl_core::Outside: enum, may grow
 cotl_core::Outside: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Pack: fn for_wire(&self) -> Result<(), DataError>
 cotl_core::Pack: fn from_json(text: &str) -> Result<Self, DataError>
 cotl_core::Pack: fn gives(&self, action: &str) -> Option<&Schema>
 cotl_core::Pack: fn name(&self) -> &str
 cotl_core::Pack: fn not_held(&self) -> Vec<NotHeld>
 cotl_core::Pack: fn not_read(&self) -> Vec<UnreadField>
+cotl_core::Pack: fn params(&self, action: &str) -> Option<&Schema>
 cotl_core::Pack: fn program(&self) -> Option<&[String]>
 cotl_core::Pack: fn version(&self) -> i64
 cotl_core::Pack: fn without_effect(&self) -> Vec<&str>
@@ -543,12 +546,14 @@ cotl_core::SaidPlace: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::Schema: const fn is_closed(&self) -> bool
 cotl_core::Schema: const fn kinds(&self) -> Kinds
 cotl_core::Schema: fn empty(&self) -> Value
+cotl_core::Schema: fn is_bytes(&self) -> bool
 cotl_core::Schema: fn is_time(&self) -> bool
 cotl_core::Schema: fn properties(&self) -> impl ExactSizeIterator<Item = &str>
 cotl_core::Schema: fn property(&self, name: &str) -> Option<&Self>
+cotl_core::Schema: fn read_wire(&self, mut value: Value) -> Fallible<Value>
 cotl_core::Schema: fn refuses(&self, value: &Value, taker: Taker<'_>) -> Option<Misfit>
 cotl_core::Schema: fn required(&self) -> &[String]
-cotl_core::Schema: fn with_times(&self, mut value: Value) -> Value
+cotl_core::Schema: fn to_wire(&self, value: &Value) -> Value
 cotl_core::Schema: is Clone, Debug, PartialEq, Send, Sync
 cotl_core::Schema: struct
 cotl_core::Sent: fn into_value(self) -> Value
@@ -715,6 +720,7 @@ cotl_core::Value: fn num(number: f64) -> Option<Self>
 cotl_core::Value: fn shown(&self, zone: &dyn Zone) -> Fallible<String>
 cotl_core::Value: fn text(text: impl Into<String>) -> Self
 cotl_core::Value: fn to_json(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String>
+cotl_core::Value: fn to_json_marked(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String>
 cotl_core::Value: fn written(&self) -> String
 cotl_core::Value: fn written_most(&self, most: usize) -> Option<String>
 cotl_core::Value: impl From<&Value> for Sent

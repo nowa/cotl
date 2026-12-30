@@ -1,24 +1,22 @@
 //! What a host reads and writes as text (the page Compatibility, "The Rust interface"): a
-//! value from JSON and as JSON, as a file writes it and as `f"{x}"` shows it, a moment from
-//! a text, as one and by its fields, and the times that a value of JSON has lost.
+//! value from JSON and as JSON, as a file writes it and as `f"{x}"` shows it, and a moment
+//! from a text, as one and by its fields.
 //!
-//! JSON has no times: a time is written as its text of RFC 3339. The schema of a pack says
-//! with the `format` `date-time` where a text is one, so a host that is told an event or
-//! the answer of a call as JSON has the times back by it. Every host does that here, so
-//! that a rule reads `event.time.hour` wherever it runs.
+//! JSON has no times and no bytes. The schema of a pack says which text is one of them, and
+//! a host has them back by it: [`crate::wire`].
 
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{read_json, write_json};
 use crate::host::{Host, Mounted};
 use crate::ops;
-use crate::pack::{Event, Limits, Pack, Schema};
+use crate::pack::{Limits, Pack, Schema};
 use crate::time::{self, Zone};
 use crate::value::{Record, Time, Value};
 
 impl Value {
     /// The value that a text of JSON is, as `json.parse` reads it: an object is a record,
-    /// an array a list, and `null` is `none`. A text that is a time stays a text:
-    /// [`Schema::with_times`] makes one of it.
+    /// an array a list, and `null` is `none`. A text that is a time or bytes stays a text:
+    /// [`Schema::read_wire`] makes one of it.
     ///
     /// # Errors
     ///
@@ -37,11 +35,28 @@ impl Value {
     ///
     /// `limit` where the text would be longer than `limits` let a text be. The writing ends
     /// there, so a value that holds one list many times over does not fill the memory.
-    /// `wrong_kind` where it holds bytes, which JSON has not.
+    /// `wrong_kind` where it holds bytes, which JSON has not: [`Schema::to_wire`] gives
+    /// another program their text, and [`Value::to_json_marked`] marks them.
     pub fn to_json(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String> {
         let mut work = Work::new(None, limits);
         let mut out = String::new();
         write_json(self, None, false, zone, &mut out, &mut work)?;
+        work.text_fits(out.len())?;
+        Ok(out)
+    }
+
+    /// The value as [`Value::to_json`] writes it, for a reader who does not have to know
+    /// what is said to be bytes: they are `{"$bytes": "iVBORw=="}`, in base64. So that
+    /// nothing else can be taken for them, a record with a name that begins with `$` is
+    /// `{"$record": [["$a", 1]]}`, each field a pair of its name and its value.
+    ///
+    /// # Errors
+    ///
+    /// `limit` where the text would be longer than `limits` let a text be.
+    pub fn to_json_marked(&self, zone: &dyn Zone, limits: Limits) -> Fallible<String> {
+        let mut work = Work::new(None, limits);
+        let mut out = String::new();
+        write_json(self, None, true, zone, &mut out, &mut work)?;
         work.text_fits(out.len())?;
         Ok(out)
     }
@@ -165,80 +180,13 @@ pub struct TimeFields {
     pub weekday: i64,
 }
 
-impl Schema {
-    /// A value that was read from JSON, with a time in the place of each text that this
-    /// schema says is one, with the `format` `date-time`: in the members that it names and
-    /// in the elements of a list too. A text that says no moment stays as it is.
-    ///
-    /// The types of the arguments that a host is handed are the language's own already, so
-    /// this is for what comes from outside: the fields of an event ([`Event::with_times`]),
-    /// what an action gave ([`Host::gives`]) and the value of a fact
-    /// ([`Host::fact_type`]).
-    #[must_use]
-    pub fn with_times(&self, mut value: Value) -> Value {
-        if self.has_times() {
-            self.puts_times(&mut value);
-        }
-        value
-    }
-
-    /// Whether it says of a text in it that it is a time.
-    fn has_times(&self) -> bool {
-        self.is_time()
-            || self.properties.iter().any(|(_, of)| of.has_times())
-            || self.items.as_ref().is_some_and(|of| of.has_times())
-    }
-
-    /// Whether it says anything of a value by which that, or something in it, may be a time.
-    fn may_have_times(&self) -> bool {
-        self.is_time() || !self.properties.is_empty() || self.items.is_some()
-    }
-
-    /// Goes through the value and asks the schema for what stands in it: so the work is that
-    /// of the value, however much more the schema names.
-    fn puts_times(&self, value: &mut Value) {
-        match value {
-            // A text is read as `time.parse` reads it, with the space round it.
-            Value::Text(text) if self.is_time() => {
-                if let Some(moment) = time::read(text.as_str().trim()) {
-                    *value = Value::Time(moment);
-                }
-            }
-            Value::List(list) => {
-                let items = self.items.as_ref();
-                if let Some(items) = items.filter(|items| items.may_have_times()) {
-                    for element in list.change() {
-                        items.puts_times(element);
-                    }
-                }
-            }
-            Value::Record(record) => {
-                for at in 0..record.len() {
-                    let member = record.field(at);
-                    let member = member.and_then(|(name, _)| self.property(name.as_str()));
-                    if let Some(member) = member.filter(|member| member.may_have_times()) {
-                        member.puts_times(record.value_mut(at));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-impl Event {
-    /// The fields of an event that were read from JSON, with their times:
-    /// [`Schema::with_times`] by what its pack says of them.
-    #[must_use]
-    pub fn with_times(&self, fields: Record) -> Record {
-        match self.fields.with_times(Value::Record(fields)) {
-            Value::Record(fields) => fields,
-            _ => unreachable!("a record stays one"),
-        }
-    }
-}
-
 impl Pack {
+    /// What the arguments of an action of the pack are: an object with a member for each.
+    pub fn params(&self, action: &str) -> Option<&Schema> {
+        let mut actions = self.actions.iter();
+        actions.find(|of| of.name == action).map(|of| &of.params)
+    }
+
     /// What an action of the pack gives, by the name of the action.
     pub fn gives(&self, action: &str) -> Option<&Schema> {
         let mut actions = self.actions.iter();
@@ -385,7 +333,7 @@ mod tests {
         let gives = pack.gives("p.a").expect("it gives a list");
         let all = Value::list(vec![read(&value); 40_000]);
         let began = std::time::Instant::now();
-        let Value::List(all) = gives.with_times(all) else {
+        let Value::List(all) = gives.read_wire(all).unwrap() else {
             panic!("a list stays one");
         };
         assert!(began.elapsed() < std::time::Duration::from_secs(20));
@@ -431,7 +379,7 @@ mod tests {
           "steps": [" 2026-12-27T01:00:01Z\n", "soon", 3], "by": {"since": "2026-12-27T01:00:02Z"},
           "more": "2026-12-27T01:00:00Z"}"#;
         let fields = Record::from_json(text, Limits::default()).unwrap();
-        let fields = event.with_times(fields);
+        let fields = event.read_wire(fields).unwrap();
         let is = |name: &str, value: &Value| {
             let found = fields.get_str(name).expect(name);
             assert!(found.equals(value), "{name}: {found:?}");
@@ -451,7 +399,10 @@ mod tests {
         by.set("since".into(), at("2026-12-27T01:00:02Z"));
         is("by", &Value::Record(by));
         // None at all, and a value of another type.
-        let of = |text: &str| event.with_times(Record::from_json(text, Limits::default()).unwrap());
+        let of = |text: &str| {
+            let fields = Record::from_json(text, Limits::default()).unwrap();
+            event.read_wire(fields).unwrap()
+        };
         assert!(
             of(r#"{"at": null}"#)
                 .get_str("at")
@@ -471,7 +422,9 @@ mod tests {
 
         // What an action gives, and what a fact is.
         let gives = host.gives("build.start").expect("the action");
-        let gave = gives.with_times(read(r#"[{"at": "2026-12-27T01:00:00Z", "of": "a"}]"#));
+        let gave = gives
+            .read_wire(read(r#"[{"at": "2026-12-27T01:00:00Z", "of": "a"}]"#))
+            .unwrap();
         let Value::List(gave) = &gave else {
             panic!("{gave:?}");
         };
@@ -483,7 +436,7 @@ mod tests {
         assert_eq!(host.packs()[0].gives("build.start"), Some(gives));
         assert!(host.gives("build.stop").is_none() && host.gives("build.last").is_none());
         let last = host.fact_type("build.last").expect("the fact");
-        let last = last.with_times(Value::text("2026-12-27T01:00:00Z"));
+        let last = last.read_wire(Value::text("2026-12-27T01:00:00Z")).unwrap();
         assert!(last.equals(&at("2026-12-27T01:00:00Z")));
     }
 
@@ -494,7 +447,7 @@ mod tests {
         let gives = host.gives("build.start").expect("the action");
         let given = read(r#"[{"at": "2026-12-27T01:00:00Z"}]"#);
         let kept = given.clone();
-        let made = gives.with_times(given);
+        let made = gives.read_wire(given).unwrap();
         assert!(!made.equals(&kept));
         assert!(kept.equals(&read(r#"[{"at": "2026-12-27T01:00:00Z"}]"#)));
     }

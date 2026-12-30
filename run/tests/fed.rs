@@ -147,3 +147,102 @@ fn rules_with_an_error_are_told_and_a_host_that_is_fed_uses_nothing_else() {
     assert_eq!(fed.said.len(), 1);
     assert!(fed.told.is_empty());
 }
+
+/// The pack of a camera: what it says and what it is told has bytes, which are a text in
+/// base64 on the lines.
+const CAMERA: &str = r#"{
+  "pack": "cam",
+  "version": 1,
+  "actions": [
+    {"name": "cam.show", "main": "picture", "effect": ["writes"],
+     "gives": {"type": "string", "contentEncoding": "base64"},
+     "params": {"type": "object", "required": ["picture"], "properties": {
+       "picture": {"type": "string", "contentEncoding": "base64"}, "more": {}}}}
+  ],
+  "events": [
+    {"name": "cam.seen", "within": 3,
+     "asked_for": {"type": "string", "contentEncoding": "base64"},
+     "fields": {"type": "object", "properties": {
+       "data": {"type": ["string", "null"], "contentEncoding": "base64"},
+       "parts": {"type": "array", "items": {"type": "string", "contentEncoding": "base64"}}}},
+     "answers": [{"name": "keep", "main": "head",
+       "params": {"type": "object", "properties": {"head": {"type": "string", "contentEncoding": "base64"}}}}],
+     "combine": "first"}
+  ]
+}"#;
+
+#[test]
+fn bytes_are_a_text_in_base64_on_the_lines_and_bytes_in_the_rules() {
+    let pack = Pack::from_json(CAMERA).expect("the pack");
+    let rules = r#"on cam.seen x"ff d8" when event.data != none and event.data starts x"89 50" {
+  cam.show event.data + x"00" as shown
+  return keep(slice(shown, 0, 1))
+}
+"#;
+    let event = |id: u32, fields: &str| {
+        format!(
+            r#"{{"kind": "event", "event": {id}, "name": "cam.seen", "watches": [1], "fields": {fields}}}"#
+        )
+    };
+    let lines = [
+        event(1, r#"{"data": "iVBORw=="}"#),
+        r#"{"kind": "done", "call": 1, "gives": "+/8="}"#.to_owned(),
+        // What a call gives is no base64: the call fails.
+        event(2, r#"{"data": "iVBORw=="}"#),
+        r#"{"kind": "done", "call": 2, "gives": "no"}"#.to_owned(),
+        // A field of an event is none: no rule has the event.
+        event(3, r#"{"data": "iVBORw"}"#),
+        event(4, r#"{"data": null, "parts": ["AA==", "A"]}"#),
+        event(5, r#"{"data": null, "parts": ["AA=="]}"#),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let fed = fed(rules, &pack, &lines).expect("the rules are read");
+    assert_eq!(
+        fed.said,
+        [
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.seen", "asked": "/9g="}]}"#,
+            r#"{"kind": "call", "call": 1, "do": "cam.show", "with": {"picture": "iVBORwA="}, "event": 1}"#,
+            r#"{"kind": "answer", "event": 1, "answer": "keep", "with": {"head": "+w=="}}"#,
+            r#"{"kind": "call", "call": 2, "do": "cam.show", "with": {"picture": "iVBORwA="}, "event": 2}"#,
+            r#"{"kind": "answer", "event": 2, "failed": 1}"#,
+            r#"{"kind": "answer", "event": 3, "refused": true}"#,
+            r#"{"kind": "answer", "event": 4, "refused": true}"#,
+            r#"{"kind": "answer", "event": 5}"#,
+        ],
+        "{:#?}",
+        fed.said
+    );
+    let of = "and the pack says that it is bytes, a text in base64";
+    let is = "is a text that is no base64";
+    let event = "an event `cam.seen` of the source is refused:";
+    assert_eq!(fed.told.len(), 2, "{:#?}", fed.told);
+    assert!(
+        fed.told[0].contains(&format!(
+            r#""code": "bad_input", "message": "what came {is}, {of}""#
+        )),
+        "{}",
+        fed.told[0]
+    );
+    // The second of an event of that name comes once in a while.
+    assert_eq!(
+        fed.told[1],
+        format!(r#"{{"kind": "host", "message": "{event} `data` {is}, {of}"}}"#)
+    );
+}
+
+/// Bytes where the pack says nothing of them have no place in JSON.
+#[test]
+fn bytes_that_the_pack_does_not_speak_of_are_not_told() {
+    let pack = Pack::from_json(CAMERA).expect("the pack");
+    let rules = "on cam.seen {\n  cam.show x\"01\" more=[x\"02\"] else { return keep(utf8.encode(failed.code)) }\n}\n";
+    let line = r#"{"kind": "event", "event": 1, "name": "cam.seen", "fields": {}}"#;
+    let fed = fed(rules, &pack, &[line]).expect("the rules are read");
+    assert_eq!(
+        fed.said[1..],
+        [
+            r#"{"kind": "answer", "event": 1, "answer": "keep", "with": {"head": "d3Jvbmdfa2luZA=="}}"#
+        ],
+        "{:#?}",
+        fed.said
+    );
+}

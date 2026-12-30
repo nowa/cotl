@@ -57,7 +57,7 @@ cotl_rules::Occurrence: fn id(mut self, id: Value) -> Self
 cotl_rules::Occurrence: fn new(name: impl Into<String>, fields: Record) -> Self
 cotl_rules::Occurrence: is Clone, Debug
 cotl_rules::Occurrence: struct
-cotl_rules::Output: Answer { event: Value, number: u64, answer: Option<Record>, missed: Missed }
+cotl_rules::Output: Answer { event: Value, name: String, number: u64, answer: Option<Record>, missed: Missed }
 cotl_rules::Output: Awaits { number: u64, run: u64, action: String, args: Record, at: Origin, ticket: String }
 cotl_rules::Output: Began { run: u64, rule: usize, event: Value, goes_on: bool, id: Value }
 cotl_rules::Output: Call { number: u64, run: u64, action: String, args: Record, at: Origin, deferred: bool, ticket: Option<String> }

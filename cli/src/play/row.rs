@@ -708,7 +708,7 @@ impl Reader<'_> {
                     let element = match schema {
                         None => said.clone(),
                         Some(schema) => {
-                            let element = schema.with_times(typed(said.clone())?);
+                            let element = came(schema, typed(said.clone())?)?;
                             fits(schema, &element, Taker::Named("element"))?;
                             element
                         }
@@ -768,7 +768,9 @@ impl Reader<'_> {
             None => Record::default(),
             Some(Value::Record(fields)) if self.is_recorded => fields.clone(),
             Some(fields) => match typed(fields.clone())? {
-                Value::Record(fields) => event.with_times(fields),
+                Value::Record(fields) => event
+                    .read_wire(fields)
+                    .map_err(|failure| no_bytes(&failure))?,
                 _ => return Err("`fields` is an object".into()),
             },
         };
@@ -861,7 +863,7 @@ impl Reader<'_> {
                 let Some(schema) = schema else {
                     return Ok(Ok(gives.clone()));
                 };
-                let gives = schema.with_times(typed(gives.clone())?);
+                let gives = came(schema, typed(gives.clone())?)?;
                 fits(schema, &gives, Taker::Named("gives"))?;
                 Ok(Ok(gives))
             }
@@ -1280,18 +1282,25 @@ fn asked_of(event: &str, asks: Option<&Schema>, of: &Record) -> Result<Asked, Ba
         (Some(_), Some(_)) => Err("a line has one of `asked` and `asks`".into()),
         (None, None) => Ok(Asked::Nothing),
         (Some(asked), None) => {
-            let asked = typed(asked.clone())?;
-            fits(asks.ok_or_else(of_no_rule)?, &asked, Taker::Named("asked"))?;
+            let asks = asks.ok_or_else(of_no_rule)?;
+            let asked = came(asks, typed(asked.clone())?)?;
+            fits(asks, &asked, Taker::Named("asked"))?;
             Ok(Asked::For(asked))
         }
         (None, Some(all)) => {
             let Value::List(all) = typed(all.clone())? else {
                 return Err("`asks` is a list of what rules ask the event for".into());
             };
-            for asked in all.iter().filter(|asked| !matches!(asked, Value::None)) {
-                fits(asks.ok_or_else(of_no_rule)?, asked, Taker::Named("asks"))?;
-            }
-            Ok(Asked::One(all.iter().cloned().collect()))
+            let each = all.iter().map(|asked| {
+                if matches!(asked, Value::None) {
+                    return Ok(Value::None);
+                }
+                let asks = asks.ok_or_else(of_no_rule)?;
+                let asked = came(asks, asked.clone())?;
+                fits(asks, &asked, Taker::Named("asks"))?;
+                Ok(asked)
+            });
+            Ok(Asked::One(each.collect::<Result<_, Bad>>()?))
         }
     }
 }
@@ -1356,10 +1365,22 @@ fn fails_of(value: &Value) -> Option<&Value> {
     }
 }
 
+/// A value of a line with the times and the bytes that its schema says are in it. Bytes may
+/// stand there as `{"$bytes": …}` too, and are bytes by now.
+fn came(schema: &Schema, value: Value) -> Result<Value, Bad> {
+    schema
+        .read_wire(value)
+        .map_err(|failure| no_bytes(&failure))
+}
+
+fn no_bytes(failure: &Failure) -> Bad {
+    failure.message.to_string().into()
+}
+
 /// The value of a fact, held to its type. The type of a stream is that of its elements.
 fn value_of_fact(name: &str, value: Value, schema: &Schema, host: &Host) -> Result<Value, Bad> {
     if !tools::is_stream(host, name) {
-        let value = schema.with_times(value);
+        let value = came(schema, value)?;
         fits(schema, &value, Taker::Fact(name))?;
         return Ok(value);
     }
@@ -1367,7 +1388,7 @@ fn value_of_fact(name: &str, value: Value, schema: &Schema, host: &Host) -> Resu
         return Err(format!("`{name}` is a stream, and what it gives is a list").into());
     };
     let elements = elements.iter().map(|element| {
-        let element = schema.with_times(element.clone());
+        let element = came(schema, element.clone())?;
         fits(schema, &element, Taker::Fact(name)).map(|()| element)
     });
     Ok(Value::list(elements.collect::<Result<_, _>>()?))

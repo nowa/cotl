@@ -387,6 +387,9 @@ fn takes(schema: &Schema) -> String {
         let is_time = schema.format.as_deref() == Some("date-time");
         words.push(if is_time { "a time" } else { "a text" }.to_owned());
     }
+    if kinds.has(Kinds::BYTES) {
+        words.push("bytes".to_owned());
+    }
     let number = if kinds.has(Kinds::NUMBER) {
         Some("a number")
     } else if kinds.has(Kinds::INTEGER) {
@@ -470,6 +473,9 @@ fn several(schema: &Schema) -> String {
         "times".to_owned()
     } else if one(Kinds::STRING) {
         "texts".to_owned()
+    } else if one(Kinds::BYTES) {
+        // `a list of bytes` would be read as one of numbers.
+        "values that are each bytes".to_owned()
     } else if one(Kinds::INTEGER) {
         in_range("ints", schema)
     } else if one(Kinds::NUMBER) {

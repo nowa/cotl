@@ -74,16 +74,20 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 `Value::from_json` 与 `Record::from_json` 读取 JSON 文本，规则与 `json.parse` 相同；`to_json` 写出 JSON，规则与 `json.text` 相同。两者都要传入上限：一个值可以多次引用同一个列表，在内存中很小，写成文本却极长。`from_json` 的上限针对其中每个文本、名称、列表和对象，不针对整段文本，而整段文本会先读完：读取他人发来的文本之前，请先检查它的长度。
 
-JSON 没有时间类型。能力包用 `date-time` 格式声明某处是时间时，用 `with_times` 把文本还原为时间，`cotl serve` 处理事件源的内容时也是这样做的：
+JSON 没有时间和字节类型。能力包会声明某处文本是哪一种：`format` 为 `date-time` 时是时间，`contentEncoding` 为 `base64` 时是用 base64 写成的字节。`read_wire` 把它们还原，`cotl serve` 处理事件源的内容时也是这样做的：
 
 ```rust
 let limits = host.place().limits();
 let fields = Record::from_json(text, limits)?;
 let event = host.event_named("build.done").expect("an event of the place");
-let fields = event.with_times(fields);
+let fields = event.read_wire(fields)?;
 ```
 
-动作的返回值用 `host.gives("build.start")` 取得 Schema，事实用 `host.fact_type("build.last")`，再调用 `schema.with_times(value)` 即可。时长在 JSON 中是秒数，读回后仍是数字。单个时间用 `Time::parse` 读取，用 `Time::text` 写出；`Time::fields` 给出它在某个时区下的年份、小时等字段。
+动作的返回值用 `host.gives("build.start")` 取得 Schema，事实用 `host.fact_type("build.last")`，再调用 `schema.read_wire(value)` 即可。无法识别为时间的文本仍是文本；不是合法 base64 的文本则以 `bad_input` 失败，由你的程序拒收事件或让调用失败，因为接受字节的地方几乎都接受文本，放过它，规则就会带着错误的内容继续执行。时长在 JSON 中是秒数，读回后仍是数字。单个时间用 `Time::parse` 读取，用 `Time::text` 写出；`Time::fields` 给出它在某个时区下的年份、小时等字段。
+
+反方向时，用 `host.params("cam.show")` 取得参数的 Schema，再用 `schema.to_wire(&value)` 把其中的字节换成 base64 文本。应答用 `event.answer_to_wire(&answer)`，事件名在 `Output::Answer` 中。Schema 没有声明的位置含有字节时，`to_json` 失败。`to_json_marked` 则写成 `{"$bytes": "iVBORw=="}`，适合给人或工具阅读的清单与日志。你自己实现的动作直接收到 `Value::Bytes`，不需要这些转换。
+
+文本与字节在 JSON 中都是文本，因此通过 JSON 通信的能力包要为两者各设一个参数。`pack.for_wire()` 指出哪一处同时接受两者，`cotl` 不读取由外部程序提供的这种能力包。
 
 向用户展示一个值时，`value.written()` 给出它在文件中的写法，`value.shown(&zone)` 给出它在 `f"{x}"` 中的显示形式。对文件计算得出的值，可以用 `written_most` 限制写出的字节数。`read_literal` 读取写全的字面值，不做任何计算，适合读取设置里的默认值；需要求值的表达式用 `read_value`。
 

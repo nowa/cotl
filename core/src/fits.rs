@@ -5,7 +5,7 @@
 
 use crate::about::{About, Spot, Why};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
-use crate::functions::KindSet;
+use crate::functions::{KindSet, read_base64};
 use crate::json::Json;
 use crate::names::{kinds_taken, taken};
 use crate::ops;
@@ -51,19 +51,7 @@ impl Misfit {
 /// Why a value does not fit a schema, as far as the checker reads schemas, or nothing
 /// where it fits. `at` names what takes the value.
 pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<Misfit> {
-    let kind = match value {
-        Value::None => Kinds::NULL,
-        Value::Bool(_) => Kinds::BOOLEAN,
-        Value::Int(_) => Kinds::INTEGER,
-        Value::Num(_) => Kinds::FRACTION,
-        Value::Duration(_) => Kinds::DURATION,
-        Value::Text(_) => Kinds::TEXT,
-        Value::Time(_) => Kinds::TIME,
-        Value::Bytes(_) => Kinds::BYTES,
-        Value::List(_) => Kinds::ARRAY,
-        Value::Record(_) => Kinds::OBJECT,
-    };
-    if !schema.kinds.meets(kind) {
+    if !schema.kinds.meets(Kinds::of_value(value)) {
         return Some(Misfit {
             about: at.takes(kinds_taken(schema.kinds), KindSet::one(value.kind())),
             message: format!(
@@ -116,8 +104,14 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
 }
 
 /// Whether a value is one of those that a schema names: numbers are the same by their
-/// size, `1` and `1.0` as well.
+/// size, `1` and `1.0` as well. Bytes are named by their text in base64.
 pub(crate) fn is_one_of(values: &[Json], value: &Value) -> bool {
+    if let Value::Bytes(bytes) = value {
+        return values.iter().any(|json| match json {
+            Json::Text(text) => read_base64(text, false).is_ok_and(|one| one == *bytes.reading()),
+            _ => false,
+        });
+    }
     let mut free = Work::new(None, Limits::default());
     values
         .iter()

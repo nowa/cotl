@@ -377,6 +377,8 @@ pub enum Output {
     Answer {
         /// What the host calls the event.
         event: Value,
+        /// The name of the event, by which its pack says what the answer holds.
+        name: String,
         /// Which of the events that [`Rules::event`] said are answered it is, from 1 on in
         /// the order in which they came. It tells those apart that the host calls alike.
         number: u64,
@@ -1589,9 +1591,11 @@ impl Rules {
             return false;
         };
         self.tells(now);
-        let number = self.asked.remove(at).number;
+        let asked = self.asked.remove(at);
+        let number = asked.number;
         self.out.push_back(Output::Answer {
             event: event.clone(),
+            name: asked.name().to_owned(),
             number,
             answer: None,
             missed: Missed::default(),
@@ -2874,10 +2878,13 @@ impl Rules {
                 if is_late { Why::Late } else { Why::Busy },
             );
         }
-        let (event, answer, missed) = self.asked.remove(at).answer();
+        let asked = self.asked.remove(at);
+        let name = asked.name().to_owned();
+        let (event, answer, missed) = asked.answer();
         self.gives_states();
         self.out.push_back(Output::Answer {
             event,
+            name,
             number,
             answer,
             missed,

@@ -86,9 +86,10 @@ pub fn same(one: &Value, other: &Value) -> bool {
 }
 
 /// Writes a value after what `out` holds, to the bytes that [`crate::Sent::write`] writes of
-/// what [`crate::Sent::of`] makes of it. No text of the value is copied between.
-pub fn write_sent(value: &Value, out: &mut Vec<u8>) {
-    crate::Sent::write_of(value, out);
+/// what [`crate::Sent::of`] makes of it. No text of the value is copied between. Whether it
+/// holds bytes, which no version before 0.2 reads.
+pub fn write_sent(value: &Value, out: &mut Vec<u8>) -> bool {
+    crate::Sent::write_of(value, out)
 }
 
 /// What a value counts as where a place keeps it (RFC 0017, "The language: limits"):

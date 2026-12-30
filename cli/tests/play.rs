@@ -1207,3 +1207,155 @@ fn an_event_may_be_for_the_rules_that_ask_for_one_of_a_list() {
 "#;
     assert_eq!(said, expected);
 }
+
+/// The pack of a camera, whose events, answers and calls have bytes.
+const CAMERA: &str = r#"{"pack": "cam", "version": 0,
+ "events": [{"name": "cam.seen",
+   "fields": {"type": "object", "properties": {"data": {"type": "string", "contentEncoding": "base64"}, "note": {"type": "string"}}},
+   "answers": [{"name": "keep", "main": "head",
+    "params": {"type": "object", "properties": {"head": {"type": "string", "contentEncoding": "base64"}}}}]}],
+ "actions": [{"name": "cam.show", "main": "picture", "effect": ["writes"],
+  "params": {"type": "object", "properties": {"picture": {"type": "string", "contentEncoding": "base64"}, "of": {"type": "object"}}},
+  "gives": {"type": "string", "contentEncoding": "base64"}}]}
+"#;
+
+/// Bytes stand in a line as the source writes them, in base64, or marked as what they are.
+#[test]
+fn bytes_are_played_and_told_as_bytes() {
+    let folder = Folder::new("bytes");
+    folder.file("cam.json", CAMERA);
+    folder.file(
+        "cam.cotl",
+        "on cam.seen {\n  cam.show event.data of={\"$bytes\": \"no\"} as shown\n  return keep(shown + x\"00\")\n}\n",
+    );
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "action": "cam.show", "gives": "+/8="}
+{"at": 1, "event": "cam.seen", "fields": {"data": "iVBORw=="}}
+{"at": 2, "event": "cam.seen", "fields": {"data": {"$bytes": "AQI="}}}
+{"at": 2, "action": "cam.show", "gives": {"$bytes": ""}}
+{"at": 3, "event": "cam.seen", "fields": {"data": "AA=="}}
+"#,
+    );
+    let mut words = vec!["--place", "serve", "--pack", "cam.json"];
+    words.extend(["--events", "row.jsonl", "cam.cotl"]);
+    let said = folder.plays(0, &words);
+    for line in [
+        "1s: cam.seen {data: x\"89504e47\"}",
+        "1s: cam.seen is answered with {answer: \"keep\", head: x\"fbff00\"}",
+        "2s: cam.seen {data: x\"0102\"}",
+        "3s: cam.seen is answered with {answer: \"keep\", head: x\"00\"}",
+    ] {
+        assert!(
+            said.lines().any(|of| of == line),
+            "{line}\nis not in\n{said}"
+        );
+    }
+    words.push("--json");
+    let json = folder.plays(0, &words);
+    // What the tool writes marks them, and so is no record of a file taken for them.
+    for part in [
+        r#""with": {"picture": {"$bytes": "iVBORw=="}, "of": {"$record": [["$bytes", "no"]]}}"#,
+        r#""answer": {"answer": "keep", "head": {"$bytes": "+/8A"}}"#,
+    ] {
+        assert!(json.contains(part), "{part}\nis not in\n{json}");
+    }
+    words.pop();
+
+    // What is none is an error of its line, before anything is played.
+    for (line, why) in [
+        (
+            r#"{"at": 1, "event": "cam.seen", "fields": {"data": "iVBORw"}}"#,
+            "`data` is a text that is no base64, and the pack says that it is bytes",
+        ),
+        (
+            r#"{"at": 1, "event": "cam.seen", "fields": {"data": {"$bytes": "?"}}}"#,
+            "`$bytes` is bytes in base64",
+        ),
+        (
+            r#"{"at": 1, "event": "cam.seen", "fields": {"data": "", "note": {"$bytes": ""}}}"#,
+            "takes a text, and this is bytes",
+        ),
+        (
+            r#"{"at": 1, "action": "cam.show", "gives": 5}"#,
+            "what came is an int, and the pack says that it is bytes",
+        ),
+    ] {
+        folder.file("row.jsonl", &format!("{line}\n"));
+        let said = folder.plays(2, &words);
+        assert!(said.contains(why), "{line}\n{said}");
+    }
+}
+
+/// The event that a rule is tried with has its bytes in base64, as the source sends them.
+#[test]
+fn a_rule_is_tried_with_an_event_that_has_bytes() {
+    let folder = Folder::new("bytes-one");
+    folder.file("cam.json", CAMERA);
+    folder.file("cam.cotl", "on cam.seen {\n  cam.show event.data\n}\n");
+    let tries = |event: &str| {
+        let mut words = vec!["--place", "serve", "--pack", "cam.json", "--event", event];
+        words.push("cam.cotl:1");
+        folder.tries(&words)
+    };
+    let tried = tries(r#"{"data": "iVBORw=="}"#);
+    let said = text(&tried.stdout);
+    assert_eq!(text(&tried.stderr), "");
+    assert!(said.contains("cam.show x\"89504e47\""), "{said}");
+    let refused = tries(r#"{"data": "iVBORw"}"#);
+    assert_eq!(refused.status.code(), Some(2));
+    let why = "cotl try: --event: `data` is a text that is no base64";
+    assert!(
+        text(&refused.stderr).contains(why),
+        "{}",
+        text(&refused.stderr)
+    );
+}
+
+/// What rules ask an event for stands in a line as the source has it, too.
+#[test]
+fn a_line_says_in_base64_which_bytes_rules_ask_for() {
+    let folder = Folder::new("asked-bytes");
+    folder.file(
+        "cam.json",
+        r#"{"pack": "cam", "version": 0,
+ "events": [{"name": "cam.seen", "asked_for": {"type": "string", "contentEncoding": "base64"}}]}
+"#,
+    );
+    folder.file(
+        "cam.cotl",
+        "on cam.seen x\"ff d8\" { out.print \"seen\" }\n",
+    );
+    let words = [
+        "--place",
+        "serve",
+        "--pack",
+        "cam.json",
+        "--events",
+        "row.jsonl",
+        "cam.cotl",
+    ];
+    let seen = |line: &str| {
+        folder.file("row.jsonl", &format!("{line}\n"));
+        folder.plays(0, &words).contains("out.print \"seen\"")
+    };
+    for (which, is_seen) in [
+        (r#""asked": "/9g=""#, true),
+        (r#""asked": {"$bytes": "/9g="}"#, true),
+        (r#""asked": "AA==""#, false),
+        (r#""asks": ["AA==", null, "/9g="]"#, true),
+        (r#""asks": ["AA==", null]"#, false),
+    ] {
+        let line = format!(r#"{{"at": 1, "event": "cam.seen", {which}}}"#);
+        assert_eq!(seen(&line), is_seen, "{which}");
+    }
+    for which in [r#""asked": "/9g""#, r#""asks": ["/9g"]"#] {
+        let line = format!(r#"{{"at": 1, "event": "cam.seen", {which}}}"#);
+        folder.file("row.jsonl", &format!("{line}\n"));
+        let said = folder.plays(2, &words);
+        assert!(
+            said.contains("is a text that is no base64"),
+            "{which}\n{said}"
+        );
+    }
+}
