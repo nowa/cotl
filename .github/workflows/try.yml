@@ -5,11 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
-  changes:
+  shells:
     runs-on: macos-15
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install 1.100.1 --profile minimal
-      - run: rustup run 1.100.1 cargo test --locked -p cotl-run --lib planted_the_cause || true
-        timeout-minutes: 9
+      - run: bash try/ask.sh
+      - run: chmod +x try/p; for s in "zsh -f" /bin/sh /bin/dash /bin/ksh; do python3 -I try/hold.py "$s" try/lines.json try/calls.jsonl 6; done
