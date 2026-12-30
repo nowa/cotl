@@ -97,6 +97,12 @@ function of.texts(files)
   return n
 end
 
+function of.axis(files)
+  local s = 0
+  for _, f in ipairs(files) do s = s + math.log(f.size + 1, 10) end
+  return s
+end
+
 local function least(name, things, rounds, ...)
   local best = math.huge
   for _ = 1, timings do
@@ -117,3 +123,4 @@ least("fields", #given.log, 10, given.log)
 least("records", #given.files, 10, given.files)
 least("order", #given.files, 10, given.files)
 least("texts", #given.files, 10, given.files)
+least("axis", #given.files, 10, given.files)

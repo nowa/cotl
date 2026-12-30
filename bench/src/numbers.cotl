@@ -1,0 +1,10 @@
+# The programs of the mathematics, in a file of their own: the file of the others is loaded
+# for each of their measures, and what is added here changes none of their counts.
+# reference.py and reference.lua write each of them in the same way.
+
+place "programs.place.json" pack "desk.json"
+
+# Where each size stands on an axis with a logarithmic scale.
+fn on_an_axis(list: list) = sum([math.log(f.size + 1, 10) for f in list])
+
+let axis = on_an_axis(files)

@@ -61,6 +61,8 @@ pub(crate) fn measures() -> Vec<Measure> {
     ] {
         add(name, rounds, things, Box::new(move || a_program(name)));
     }
+    // The `let` of numbers.cotl.
+    add("axis", 10, FILES, Box::new(|| of_numbers("axis")));
     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
     add(
         "host",
@@ -163,7 +165,21 @@ fn programs() -> Loaded {
 
 /// A `let` of programs.cotl, computed as a host computes it.
 fn a_program(name: &'static str) -> Round {
-    let (programs, mut desk) = (programs(), Desk(data::facts()));
+    a_let(name, programs(), data::facts())
+}
+
+/// A `let` of numbers.cotl.
+fn of_numbers(name: &'static str) -> Round {
+    let host = desk(include_str!("programs.place.json"));
+    a_let(
+        name,
+        loaded(include_str!("numbers.cotl"), &host),
+        data::facts(),
+    )
+}
+
+fn a_let(name: &'static str, programs: Loaded, facts: Vec<(&'static str, Value)>) -> Round {
+    let mut desk = Desk(facts);
     Box::new(move || {
         let computed = programs.compute(black_box(name), &mut desk, &Ahead(0));
         black_box(computed.expect("the `let`").value.expect("a value"));

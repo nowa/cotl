@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.4
+
+2026 年 12 月 30 日。
+
+### 变更
+
+- **`math.log` 快了约四十倍，** 结果逐位不变（[内置函数](../reference/functions.md)）。一次对数仍计 100 个步数单位。
+
 ## 0.1.2
 
 2026 年 12 月 30 日。

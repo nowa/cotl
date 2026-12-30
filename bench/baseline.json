@@ -73,6 +73,10 @@
       "instructions": 1263.8,
       "heap": 1440999
     },
+    "axis": {
+      "instructions": 1939.0,
+      "heap": 1419541
+    },
     "action": {
       "instructions": 3413.8,
       "heap": 135578
