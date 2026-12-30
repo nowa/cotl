@@ -168,6 +168,57 @@ pub(super) fn least(
     }
 }
 
+/// `clamp`: a value where it lies from `low` to `high`, and else the nearer of the two.
+///
+/// The three are compared as they are, and what is given is made a `num` behind that, where
+/// one of them is: an `int` past 2^53 may be nearest to a `num` that is another number.
+pub(super) fn clamp(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let takes = "a number, a text, a duration or a time";
+    let of = [0, 1, 2].map(|at| given.value(at));
+    for (at, value) in of.iter().enumerate() {
+        if ordered(value).is_none() {
+            return Err(given.wrong(at, takes));
+        }
+    }
+    let [x, low, high] = of;
+    for other in [low, high] {
+        if ordered(x) != ordered(other) {
+            return Err(given.fail(
+                FailureCode::WrongKind,
+                &format!(
+                    "{} and {} have no order with one another",
+                    x.kind().with_article(),
+                    other.kind().with_article()
+                ),
+            ));
+        }
+    }
+    if let (Value::Text(x), Value::Text(low), Value::Text(high)) = (x, low, high) {
+        work.through_text(x.len().max(low.len()).max(high.len()))?;
+    }
+    if before(low, high) == Ordering::Greater {
+        return Err(given.fail(
+            FailureCode::OutOfRange,
+            "`low` is above `high`, so nothing lies between them",
+        ));
+    }
+    let nearest = if before(x, low) == Ordering::Less {
+        low
+    } else if before(x, high) == Ordering::Greater {
+        high
+    } else {
+        x
+    };
+    match nearest {
+        Value::Int(int) if of.iter().any(|value| matches!(value, Value::Num(_))) => {
+            // Each `int` is in the range of a `num`.
+            Value::num(*int as f64)
+                .ok_or_else(|| given.fail(FailureCode::OutOfRange, "the number is past its range"))
+        }
+        nearest => Ok(nearest.clone()),
+    }
+}
+
 pub(super) fn sum(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let list = given.list(0)?;
     let mut sum = Value::Int(0);

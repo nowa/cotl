@@ -201,6 +201,7 @@ replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, a
                                    # `bad_input` where there is none or more than one
 slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
+clamp(x, low, high)      # x, and `low` or `high` where it is past one of them
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
 unique(list, by?)  flat(list)  range(to)  range(from, to, step?)
 random.numbers(count, bound, seed)  # ints from 0 up to bound; the same seed gives the same

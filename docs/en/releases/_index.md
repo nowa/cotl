@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.13
+
+30 December 2026.
+
+### New in the language
+
+- **`clamp(x, low, high)`** gives `x` where it is from `low` to `high`, and else the nearer of the two. It takes numbers, texts, durations and times. `min([high, max([low, x])])` did the same, and was easily written the wrong way round, which gives one of the ends for every `x` and does not fail. `clamp(x, 3, 2)` is an error when the file is read. A file that has a `clamp` of its own keeps it.
+
 ## 0.2.0-alpha.12
 
 30 December 2026.

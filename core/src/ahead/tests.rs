@@ -281,6 +281,89 @@ fn a_value_with_a_base_is_an_int_that_is_written_or_a_text_that_is_read() {
     }
 }
 
+/// The ends of `clamp` in the wrong order, where both are written. Ends that are computed, and
+/// ends of two kinds, are left to the run and to what is told of the kinds.
+#[test]
+fn ends_with_nothing_between_them_are_told_when_the_file_is_read() {
+    let above = |at: &str| {
+        format!(
+            "1:{at} bad_arguments `low` of `clamp` is above its `high`, so nothing lies between them"
+        )
+    };
+    for value in [
+        "clamp(size, 3, 2)",
+        "clamp(size, 3, -2)",
+        "clamp(size, 0.5, 0)",
+        "clamp(size, 9007199254740993, 9007199254740992.0)",
+    ] {
+        assert_eq!(of_value(value), [above("21")], "{value}");
+    }
+    assert_eq!(of_value("clamp(size, high=2, low=3)").len(), 1);
+    assert_eq!(of_value("clamp(cwd, \"b\", \"a\")"), [above("20")]);
+    // By their names they stand in any order, and both are marked.
+    let source = "let a = clamp(size, high=2, low=3)\n";
+    let of_both = findings(source);
+    let (from, to) = of_both[0].bytes;
+    assert_eq!(&source[from as usize..to as usize], "2, low=3");
+    for value in [
+        "clamp(size, 2, 3)",
+        "clamp(size, 3, 3)",
+        "clamp(size, 3, len(cwd))",
+        "clamp(size, len(cwd), 3)",
+    ] {
+        assert_eq!(of_value(value), [""; 0], "{value}");
+    }
+}
+
+/// What `clamp` is given has one kind, with an `int` and a `num` together as numbers, and
+/// so has what it gives.
+#[test]
+fn a_value_and_its_ends_are_of_one_kind() {
+    for (value, told) in [
+        (
+            "clamp(1, 0, \"a\")",
+            "1:21 bad_arguments `high` of `clamp` is a text, and `x` is an int, which have no order with one another",
+        ),
+        (
+            "clamp(1s, 0, 10)",
+            "1:19 bad_arguments `low` of `clamp` is an int, and `x` is a duration, which have no order with one another",
+        ),
+        (
+            "clamp([1], 0, 10)",
+            "1:15 bad_arguments `x` of `clamp` takes a number, a duration, a time or a text, and this is a list",
+        ),
+        // The ends are told of by themselves only where the value could be right.
+        (
+            "clamp(tags, 0, \"a\")",
+            "1:15 bad_arguments `x` of `clamp` takes a number, a duration, a time or a text, and this is a list",
+        ),
+        // Of `x` nothing is known, and the ends are held to each other.
+        (
+            "clamp(front.a, 0, \"a\")",
+            "1:27 bad_arguments `high` of `clamp` is a text, and `low` is an int, which have no order with one another",
+        ),
+    ] {
+        assert_eq!(of_value(value), [told], "{value}");
+    }
+    // What it gives, by what may be done with it.
+    for (value, whole) in [
+        ("clamp(len(cwd), 0, 10)", true),
+        ("clamp(len(cwd), 0, 10.0)", false),
+        ("clamp(2.5, 0, 10)", false),
+    ] {
+        let told = of_value(&format!("bit.not({value})"));
+        assert_eq!(told.is_empty(), whole, "{value}: {told:?}");
+    }
+    assert_eq!(of_value("upper(clamp(cwd, \"a\", \"b\"))"), [""; 0]);
+    assert_eq!(
+        of_value("upper(clamp(len(cwd), 0, 9))"),
+        ["1:15 bad_arguments `t` of `upper` takes a text, and this is an int"]
+    );
+    // What is only `none` is left to the run.
+    assert_eq!(found("let n = none\nlet a = clamp(n, 0, 1)\n"), [""; 0]);
+    assert_eq!(of_value("clamp(front.a, front.b, front.c) + 1"), [""; 0]);
+}
+
 /// With `digits` and with `whole`, `text` takes a number, and `digits` goes with no
 /// `base`. What `pad` is not made for is told with what does it.
 #[test]

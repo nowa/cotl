@@ -488,6 +488,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 | `bit.and(x, with)`、`bit.or(x, with)`、`bit.xor(x, with)`、`bit.not(x)` | 对 `int` 的 64 个二进制位做按位与、或、异或和取反。负数的最高位为 1，因此 `bit.not(0)` 得 `-1`。 |
 | `bit.left(x, places)`、`bit.right(x, places)` | 将 `int` 的二进制位左移或右移 `places` 位，见表后的说明。 |
 | `min(list, by?)`、`max(list, by?)`、`sum(list)` | 求最小值、最大值与总和。`min` 与 `max` 除数值外还支持字符串、时长与时刻，传入空列表时报错失败；指定 `by`（字段名字符串或 `by=x => VALUE`）时返回比较键最小或最大的原元素（并列时取最靠前者）。`min(a, b)` 是错误，提示改写为 `min([a, b])`。空列表的 `sum` 返回 `0`。 |
+| `clamp(x, low, high)` | 把 `x` 限制在 `low` 到 `high` 之间：小于 `low` 时返回 `low`，大于 `high` 时返回 `high`，否则返回 `x`。支持的类型与 `min` 相同（数值、字符串、时长、时刻），三个参数须为同一类型，`int` 与 `num` 可以混用。三个都是 `int` 时返回 `int`；其中任一个是 `num` 时，无论返回哪一个都是 `num`。`low` 大于 `high` 时，两者都直接写出的会报 `bad_arguments`，运行时才算出的以 `out_of_range` 失败。 |
 | `sort(list, by?, down?)`、`reverse(list)`、`unique(list, by?)`、`flat(list)` | 列表变换：`sort` 按元素自身、`by` 指定的字段路径（如 `"user.id"`）或 `by=x => VALUE` 计算的键值排序（`down=true` 为降序），键值相等的元素保持原有先后顺序，降序时也一样；`reverse` 反转列表；`unique` 去重并保留首次出现顺序（指定 `by` 时按对应字段或映射值去重）；`flat` 将嵌套子列表展开一层。 |
 | `range(to)`、`range(from, to, step?)` | 生成半开区间 `[0, to)` 或 `[from, to)` 内的整数序列（不含终点 `to`）。没有给出 `to` 时，给出的那个数就是终点，序列从 0 开始，指定步长时也一样：`range(6, step=2)` 得 `[0, 2, 4]`。 |
 | `random.numbers(count, bound, seed)`、`random.order(list, seed)` | 由种子决定的随机抽取：`count` 个 `int`，每个都不小于 0 且小于 `bound`；以及同一批元素换一个次序后的列表。种子是 `int`，必须写明。实参相同，结果就相同，与宿主、系统和版本无关。规则见下文。 |
@@ -575,7 +576,7 @@ fn inline_code(line) {
 
 检查器在加载文件时沿着文件推导每个值的类型，运行之前就能指出必然失败的用法。
 
-- **推导的结果**是一个值可能具有的类型集合。字面量就是它自身的类型；运算符与内置函数的结果类型以各自的表格为准；形参取其声明所接受的类型，函数形参未声明类型时可以是任意类型；文件自定义的函数与动作，结果取各个 `return` 的类型，若步骤可能执行到末尾而没有 `return`，再加上 `none`；事实取能力包声明的类型，能力包动作的返回值取 `gives` 声明的类型。`keep` 保留值可能由旧版文件写入，视为任意类型；类型无从得知的值同样视为任意类型。
+- **推导的结果**是一个值可能具有的类型集合。字面量就是它自身的类型；运算符与内置函数的结果类型以各自的表格为准；`clamp` 的结果取三个参数共同的类型，三个都是 `int` 时为 `int`，数值中含有 `num` 时为 `num`，三者之间不可能有大小顺序时报 `bad_arguments`；形参取其声明所接受的类型，函数形参未声明类型时可以是任意类型；文件自定义的函数与动作，结果取各个 `return` 的类型，若步骤可能执行到末尾而没有 `return`，再加上 `none`；事实取能力包声明的类型，能力包动作的返回值取 `gives` 声明的类型。`keep` 保留值可能由旧版文件写入，视为任意类型；类型无从得知的值同样视为任意类型。
 - **能力包声明的类型**对应序列化为该 JSON 类型的 cotl 值类型：`string` 对应 `text` 与 `time`，带 `"format": "date-time"` 时只对应 `time`，带 `"contentEncoding": "base64"` 时只对应 `bytes`；`integer` 对应 `int`；`number` 对应 `int`、`num` 与 `duration`。检查器以声明为准；宿主给出的值与声明不符属于宿主的错误，相应的用法在运行时失败。实现只能把这类声明用于诊断，不得当作已证实的类型去执行文件。
 - **元素与字段的类型。** 字面量列表的元素取所写各个值的类型，`[VALUE for …]` 的元素取 `VALUE` 的类型。`range`、`random.numbers` 与 `bytes.list` 的元素是 `int`；`split` 用于文本时元素是 `text`，用于字节序列时是 `bytes`；`lines`、`keys`、`path.ancestors`、`shell.words`、`shell.options` 的元素是 `text`；`entries`、`group`、`re.all`、`shell.calls`、`shell.seen` 的元素是 `record`；类型为 `words` 的形参，其元素是 `text`；`sort`、`reverse`、`unique`、`slice`、`random.order` 的结果沿用传入列表的元素类型。能力包类型中的 `items` 与 `properties` 分别给出列表元素与记录字段的类型。其余元素与字段一律视为任意类型；用 `set` 修改过名称内部的某个位置之后，该名称的所有元素与字段也都视为任意类型。
 - **字节序列。** `x"…"` 的类型是 `bytes`。`slice` 与 `+` 的结果和传入的值类型相同；`join` 的结果取 `sep` 的类型，省略 `sep` 时是 `text`。
@@ -1247,6 +1248,12 @@ example {event: {command: "cargo test > out"}} gives none
 | `strip_suffix("a.rs.rs", ".rs")` | `"a.rs"` |
 | `strip_prefix("1.2", "v")` | `"1.2"` |
 | `max([{n: 1}, {n: 3}], by="n").n` | `3` |
+| `clamp(5, 0, 3)` | `3` |
+| `clamp(2, 0, 3.0)` | `2.0` |
+| `clamp(200ms, 1s, 30s)` | `1s` |
+| `clamp("m", "a", "f")` | `"f"` |
+| `clamp(1, 3, 2)` | 错误 `bad_arguments` |
+| `clamp(1, len("abc"), 2)` | 以 `out_of_range` 失败 |
 | `path.join(["/srv", "app", "Cargo.toml"])` | `"/srv/app/Cargo.toml"` |
 | `path.parent("a")` | `"."` |
 | `path.relative("/srv/app", "/srv/web/api")` | `"../../app"` |
@@ -1742,3 +1749,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-30：`shell.calls` 能够读取内容完全写明的 here-document 与 `<<<`，它和 `shell.seen` 都以 `input` 给出这段文本（见[内置函数](#内置函数)）。此前 `shell.calls` 遇到它们一律失败，规则能判断 `cotl run -` 的参数词，却看不到代码。只检查程序名和参数词的规则，现在也会放行这样的调用，正如它一直放行 `echo … | sh` 一样。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-31：以下情况 `shell.calls` 失败：`exec` 带有输入，bash 不会原样交出的字符 U+0001 与 U+007F，字符 0。它把回车符算作词的一部分。方括号中的 `<<` 前面有空格时，以及行内有回车符时，`shell.seen` 按两种读法各读一遍（见[内置函数](#内置函数)）。在这些情况下，shell 交给程序的输入或实际执行的调用，与函数此前给出的不同。从 0.2.0 开始提供。本次修订尚未经维护者确认。
 - 2026-12-30：`replace` 与 `re.replace` 新增参数 `exactly`，写明必须有几处（见[内置函数](#内置函数)）。此前，只改文件中一处的程序需要自己先数处数；如果没有数，没改到或改多了都不会有任何提示。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
+- 2026-12-30：新增函数 `clamp`（见[内置函数](#内置函数)）。用 `min` 和 `max` 限制上下界，要写成 `min([high, max([low, x])])`，很容易写反；写反后无论 `x` 是多少都得到同一个边界，而且不会报错。文件自己定义了 `clamp` 时，仍使用文件的定义。维护者已于 2026-12-30 确认本次修订。

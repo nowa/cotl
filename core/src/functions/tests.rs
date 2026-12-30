@@ -787,6 +787,53 @@ fn what_is_refused_with_a_base_says_why() {
 }
 
 #[test]
+fn a_value_is_held_between_two_ends() {
+    let clamp = |x: &str, low: &str, high: &str| gives("clamp", &[x, low, high]);
+    assert_eq!(clamp("5", "0", "3"), "3");
+    assert_eq!(clamp("-1", "0", "3"), "0");
+    assert_eq!(clamp("2", "0", "3"), "2");
+    assert_eq!(clamp("7", "3", "3"), "3");
+    assert_eq!(clamp(r#""m""#, r#""a""#, r#""f""#), r#""f""#);
+    // A `num` among the three makes the result one, whichever it is.
+    assert_eq!(clamp("2", "0", "3.0"), "2.0");
+    assert_eq!(clamp("2.5", "0", "2"), "2.0");
+    assert_eq!(clamp("2", "0.5", "3"), "2.0");
+    assert_eq!(clamp("0", "1", "3.0"), "1.0");
+    assert_eq!(clamp("1", "3", "2"), "out_of_range");
+    // 2^53 + 1 is above 2^53, and the `num` nearest to it is 2^53.
+    assert_eq!(
+        clamp("0", "9007199254740993", "9007199254740992.0"),
+        "out_of_range"
+    );
+    assert_eq!(
+        clamp("9007199254740993", "0", "9007199254740992.0"),
+        "9007199254740992.0"
+    );
+    // The kinds of all three are looked at before the ends.
+    assert_eq!(clamp(r#""a""#, "3", "2"), "wrong_kind");
+    assert_eq!(clamp("1", "3", r#""a""#), "wrong_kind");
+    assert_eq!(clamp("1", "null", "2"), "not_there");
+    assert_eq!(clamp("null", "3", "2"), "not_there");
+    assert_eq!(clamp("[1]", "0", "2"), "wrong_kind");
+    // Texts are read as far as the longest of the three goes: a unit for 64 bytes.
+    let units = |of: [&Value; 3]| {
+        let mut work = free();
+        let gave = function_named("clamp")
+            .expect("clamp")
+            .call(&of.map(Clone::clone), None, &Ahead(0), &mut work)
+            .expect("the three are in order");
+        assert!(gave.equals(of[0]));
+        work.units()
+    };
+    let of = |character: &str, count: usize| Value::text(character.repeat(count));
+    let (low, x, high) = (of("a", 1), of("b", 1), of("c", 1));
+    let few = units([&x, &low, &high]);
+    assert_eq!(units([&of("b", 6_400), &low, &high]) - few, 99);
+    assert_eq!(units([&x, &of("a", 6_400), &high]) - few, 99);
+    assert_eq!(units([&x, &low, &of("c", 6_400)]) - few, 99);
+}
+
+#[test]
 fn the_least_the_greatest_and_the_sum() {
     assert_eq!(gives("min", &["[3, 1.5, 2]"]), "1.5");
     assert_eq!(gives("max", &["[3, 1.5, 2]"]), "3");
@@ -2033,6 +2080,10 @@ fn each_function_takes_the_kinds_that_the_table_says() {
                 // Bytes are split at bytes, and a text at a text: one says what the other is.
                 if function.name == "split" && at < 2 && kind == Kind::Bytes {
                     args[1 - at] = sample(kind);
+                }
+                // A value is held between two ends of its own kind.
+                if function.name == "clamp" {
+                    args.fill(sample(kind));
                 }
                 let taken = param.kinds.has(kind) || (param.optional && kind == Kind::None);
                 let refused = code(&args).as_deref() == Some("wrong_kind");

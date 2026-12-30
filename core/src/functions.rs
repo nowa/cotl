@@ -181,6 +181,9 @@ const INT: KindSet = KindSet::of(&[Kind::Int]);
 const BOOL: KindSet = KindSet::of(&[Kind::Bool]);
 const NUMBER: KindSet = KindSet::of(&[Kind::Int, Kind::Num]);
 const LIST: KindSet = KindSet::of(&[Kind::List]);
+/// What has an order among its own.
+pub(crate) const ORDERED: KindSet =
+    KindSet::of(&[Kind::Int, Kind::Num, Kind::Text, Kind::Duration, Kind::Time]);
 const RECORD: KindSet = KindSet::of(&[Kind::Record]);
 const TIME: KindSet = KindSet::of(&[Kind::Time]);
 const BYTES: KindSet = KindSet::of(&[Kind::Bytes]);
@@ -617,6 +620,17 @@ pub static FUNCTIONS: &[Function] = &[
             "any",
             "The greatest element; with `by`, the element for which the field that it names, or the value that `by=x => VALUE` gives, is the greatest. Of several, the first. It fails on an empty list.",
         ),
+    ),
+    function(
+        "clamp",
+        Plain(lists::clamp),
+        &[
+            needs("x", ORDERED),
+            needs("low", ORDERED),
+            needs("high", ORDERED),
+        ],
+        "int, num, text, duration or time",
+        "`x` where it is from `low` to `high`, and else the nearer of the two. All three are of one kind, with int and num together as numbers; where any of them is a num, so is the result. It fails where `low` is above `high`.",
     ),
     function(
         "sum",
@@ -1222,7 +1236,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 89);
+        assert_eq!(FUNCTIONS.len(), 90);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]
