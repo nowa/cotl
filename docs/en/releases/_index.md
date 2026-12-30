@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.17
+
+30 December 2026.
+
+### New in the tool
+
+- **A `defer` without its brackets is given them.** `defer file.remove p` is refused as before, and the finding now shows `defer { STEP }`. `cotl check --fix` puts the brackets in.
+
 ## 0.2.0-alpha.16
 
 30 December 2026.

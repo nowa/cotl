@@ -405,10 +405,24 @@ impl Parser<'_> {
         }
         let loops = std::mem::replace(&mut self.loops, 0);
         self.in_defer = true;
-        let block = self.block();
+        // Other languages put a step off without brackets. What `block` says of `then` and
+        // `do` stands for a `defer` too.
+        let block = match self.word_ahead(0) {
+            Some(word) if !self.at_end() && !matches!(word, "then" | "do") => {
+                self.without_brackets()
+            }
+            _ => self.block(),
+        };
         self.in_defer = false;
         self.loops = loops;
         Ok(StepKind::Defer(block?))
+    }
+
+    /// A step where a block stands, which is refused with its brackets as the fix.
+    fn without_brackets(&mut self) -> Read<Block> {
+        let span = self.step()?.span;
+        let fix = format!("{{ {} }}", span.of(self.source));
+        self.stop(Found::syntax(span, "`defer` takes a block, `defer { STEP }`").fix(fix))
     }
 
     fn return_step(&mut self) -> Read<StepKind> {
