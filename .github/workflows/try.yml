@@ -20,7 +20,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/try" && cp try/functions.py "$RUNNER_TEMP/try/"
           rustup toolchain install "$RUST" --profile minimal
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind
-          for strip in symbols none; do
+          for strip in symbols; do
             export CARGO_PROFILE_RELEASE_STRIP=$strip
             for at in d0260b11bfb66e8ab40fb95d278ab300bae6f204 82ddb4d6ded52cf2c8c60dcd35ce1db38c3b6890; do
               git checkout -q --detach "$at"

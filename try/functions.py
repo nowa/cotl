@@ -18,17 +18,22 @@ def counted(name, rounds):
         if m and "PROGRAM" not in line and "events annotated" not in line:
             found[re.sub(r"^\S*?:(?=[^:])", "", m[2], count=1)[:140]] += int(m[1].replace(",", ""))
     return found
-for strip in ["symbols", "none"]:
+for strip in ["symbols"]:
     for name in names:
         n = f"./{name}.{strip}"
         rows = [total(n, r) for r in (0, 1, 2, 3, 4)]
         print("total", strip, name[:8], *rows, "of a round", *[b - a for a, b in zip(rows, rows[1:])], flush=True)
 all = []
 for name in names:
-    four, none = counted(f"./{name}.none", 4), counted(f"./{name}.none", 0)
+    four, none = counted(f"./{name}.symbols", 4), counted(f"./{name}.symbols", 0)
     all.append(collections.Counter({k: four[k] - none.get(k, 0) for k in four}))
 one, other = all
 print("total by function", sum(one.values()), sum(other.values()))
 rows = sorted(((other.get(k, 0) - one.get(k, 0), one.get(k, 0), other.get(k, 0), k) for k in {*one, *other}), key=lambda row: -abs(row[0]))
-for row in rows[:20]:
+for row in rows[:12]:
     print("total of", *row)
+
+# Where a text of the program lies that is compared more often than others: the calls into the C library.
+subprocess.run(["readelf", "-SW", f"{folder}/{names[0]}.symbols"], check=True)
+subprocess.run(["readelf", "-SW", f"{folder}/{names[1]}.symbols"], check=True)
+print("total", subprocess.run(["ldd", "--version"], capture_output=True, text=True).stdout.split("\n")[0])
