@@ -931,12 +931,16 @@ impl<'t, 'a> Walk<'t, 'a> {
                 args,
             } => self.unit(Unit::Function(*form, *function), args, by, now),
             Node::Pattern {
-                text, new, each, ..
+                text,
+                new,
+                exactly,
+                each,
+                ..
             } => {
                 let mut whole = self.all_of(&[*text], by, now);
-                if let Some(new) = new {
-                    let new = self.value(*new, by, now);
-                    whole.take_in(&new);
+                for given in [new, exactly].into_iter().flatten() {
+                    let given = self.value(*given, by, now);
+                    whole.take_in(&given);
                 }
                 if let Some(each) = each {
                     now.name(each.slot, whole.clone(), 0);

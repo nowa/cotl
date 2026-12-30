@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use super::texts::{just_so_many, places};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::pattern::{Found, Pattern};
@@ -88,6 +89,21 @@ impl Matches {
         pattern.all_in(text, true, work).map(Self)
     }
 
+    /// Every match that `re.replace` replaces: as many as `exactly` says, where it is no
+    /// `none`.
+    pub fn to_replace(
+        text: &Value,
+        pattern: &Pattern,
+        exactly: &Value,
+        work: &mut Work,
+    ) -> Fallible<Self> {
+        text_of(text, "`re.replace`")?;
+        let exactly = places_of(exactly)?;
+        let matches = Self::of(text, pattern, work)?;
+        just_so_many(matches.0.len(), exactly, OF_THE_PATTERN)?;
+        Ok(matches)
+    }
+
     /// The matches as a list of `{text, groups}`. The text and the pattern are those
     /// that the matches were found with.
     pub fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
@@ -134,9 +150,37 @@ fn replaced(
     Ok(Value::text(made))
 }
 
-/// `re.replace(t, pattern, new)` with a text: the text with every match replaced by it, as
-/// it is. What a group took is put in with a function: `m => m.groups[0]`.
-pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value> {
+/// What is told where the matches are not as many as they must be.
+const OF_THE_PATTERN: &str = "`re.replace`: the pattern";
+
+/// The `exactly` of `re.replace`: a whole number, or `none`.
+fn places_of(exactly: &Value) -> Fallible<Option<u64>> {
+    let exactly = match exactly {
+        Value::None => None,
+        Value::Int(exactly) => Some(*exactly),
+        other => {
+            return Err(crate::failure::wrong_kind(
+                &[other],
+                format!(
+                    "`re.replace` takes an int as `exactly`, and this is {}",
+                    other.kind().with_article()
+                ),
+            ));
+        }
+    };
+    places(exactly, "`re.replace`")
+}
+
+/// `re.replace(t, pattern, new, exactly?)` with a text: the text with every match replaced
+/// by it, as it is. What a group took is put in with a function: `m => m.groups[0]`.
+/// `exactly` is `none` where it is not given.
+pub fn replace(
+    text: &Value,
+    pattern: &Pattern,
+    new: &Value,
+    exactly: &Value,
+    work: &mut Work,
+) -> Fallible<Value> {
     let text = text_of(text, "`re.replace`")?.as_str();
     let Value::Text(new) = new else {
         return Err(crate::failure::wrong_kind(
@@ -147,7 +191,9 @@ pub fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) ->
             ),
         ));
     };
+    let exactly = places_of(exactly)?;
     let matches = pattern.all_in(text, false, work)?;
+    just_so_many(matches.len(), exactly, OF_THE_PATTERN)?;
     replaced(text, &matches, work, |_, made| {
         made.push_str(new.as_str());
         Ok(())

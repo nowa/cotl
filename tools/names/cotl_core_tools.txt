@@ -298,10 +298,11 @@ cotl_core::tools::functions::Takes: is Clone, Copy, Debug, Eq, Hash, PartialEq, 
 cotl_core::tools::functions::patterns: fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<bool>
-cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, exactly: &Value, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: fn replace_each(text: &Value, matches: &Matches, new: &List, zone: &dyn Zone, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: module
 cotl_core::tools::functions::patterns::Matches: fn of(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Self>
+cotl_core::tools::functions::patterns::Matches: fn to_replace(text: &Value, pattern: &Pattern, exactly: &Value, work: &mut Work) -> Fallible<Self>
 cotl_core::tools::functions::patterns::Matches: fn values(&self, text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns::Matches: is Debug
 cotl_core::tools::functions::patterns::Matches: struct

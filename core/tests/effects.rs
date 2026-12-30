@@ -114,6 +114,9 @@ const VALUES: &[&str] = &[
     "re.replace(@, re\"x\", \"y\")",
     "re.replace(s, re\"x\", @)",
     "re.replace(s, re\"x\", m => @)",
+    "re.replace(s, re\"x\", \"y\", exactly=@)",
+    "re.replace(s, re\"x\", m => \"y\", exactly=@)",
+    "replace(s, \"x\", \"y\", exactly=@)",
     "one(@)",
     "one(1, y=@)",
 ];

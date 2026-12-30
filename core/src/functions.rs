@@ -237,6 +237,9 @@ pub(crate) struct Least {
     pub(crate) why: &'static str,
     /// What is likely meant by one below it.
     pub(crate) hint: &'static str,
+    /// Whether one less than it says the same in another way to count, so that the least
+    /// is what is meant.
+    pub(crate) is_off_by_one: bool,
 }
 
 /// A function of the language.
@@ -327,6 +330,19 @@ const fn from(least: Least, param: Param) -> Param {
         least: Some(least),
         ..param
     }
+}
+
+/// How many places `replace` and `re.replace` must find. The hint is for a number below 1.
+const fn exactly(hint: &'static str) -> Param {
+    from(
+        Least {
+            number: 1,
+            why: "`exactly` is 1 or more",
+            hint,
+            is_off_by_one: false,
+        },
+        may("exactly", INT),
+    )
 }
 
 const fn function(
@@ -433,9 +449,16 @@ pub static FUNCTIONS: &[Function] = &[
     function(
         "replace",
         Plain(texts::replace),
-        &[needs("t", TEXT), needs("old", TEXT), needs("new", TEXT)],
+        &[
+            needs("t", TEXT),
+            needs("old", TEXT),
+            needs("new", TEXT),
+            exactly(
+                "it is how many places there must be, and `old in t` says whether there is one",
+            ),
+        ],
         "text",
-        "A text with every `old` replaced by `new`.",
+        "A text with every `old` replaced by `new`. With `exactly` it fails with `bad_input` unless there are just so many of them.",
     ),
     function(
         "slice",
@@ -988,9 +1011,16 @@ pub static FUNCTIONS: &[Function] = &[
     function(
         "re.replace",
         Run::Pattern,
-        &[needs("t", TEXT), pattern("pattern"), by("new", false)],
+        &[
+            needs("t", TEXT),
+            pattern("pattern"),
+            by("new", false),
+            exactly(
+                "it is how many places there must be, and `re.all(t, pattern)` gives those there are",
+            ),
+        ],
         "text",
-        "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`.",
+        "A text with every match replaced by `new`: a text, which is put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them.",
     ),
     function(
         "time.parse",
@@ -1039,6 +1069,7 @@ pub(crate) const PARTS: Least = Least {
     number: 2,
     why: "`max` counts the parts and not the cuts, so it is from 2",
     hint: "`split(t, \"=\", max=2)` cuts a text once, at the first `=`",
+    is_off_by_one: true,
 };
 
 /// The finding on the values that a function of one list is given without the brackets of

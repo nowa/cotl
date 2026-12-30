@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.12
+
+2026 年 12 月 30 日。
+
+### 语言新增
+
+- **`replace` 与 `re.replace` 新增参数 `exactly`**，写明必须有几处：`replace(t, old, new, exactly=1)` 替换唯一的一处；一处也没有或不止一处时，以 `bad_input` 失败，并在信息中写明实际有几处。见[内置函数](../reference/functions.md)。
+
 ## 0.2.0-alpha.11
 
 2026 年 12 月 30 日。

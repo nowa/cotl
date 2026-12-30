@@ -725,9 +725,14 @@ impl Walk<'_, '_> {
                     self.enter(Unit::Function(*of, *function), around);
                 }
                 Node::Pattern {
-                    text, new, each, ..
+                    text,
+                    new,
+                    exactly,
+                    each,
+                    ..
                 } => {
                     then(each.as_ref().map(|each| each.value).as_slice(), unknown);
+                    then(exactly.as_slice(), around);
                     then(new.as_slice(), around);
                     then(&[*text], around);
                 }

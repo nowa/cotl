@@ -386,6 +386,7 @@ impl<'l> Look<'l, '_, '_> {
                 which,
                 text,
                 new,
+                exactly,
                 each,
                 ..
             } => {
@@ -401,6 +402,9 @@ impl<'l> Look<'l, '_, '_> {
                 then(*text, text_of("t"));
                 if let Some(new) = new {
                     then(*new, text_of("new"));
+                }
+                if let Some(exactly) = exactly {
+                    then(*exactly, takes);
                 }
                 if let Some(each) = each {
                     then(each.value, takes);

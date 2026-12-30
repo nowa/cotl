@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.12
+
+30 December 2026.
+
+### New in the language
+
+- **`replace` and `re.replace` take `exactly`**, the number of places that there must be: `replace(t, old, new, exactly=1)` changes the one place there is, and fails with `bad_input` where there is none or more than one. The message says how many there are. See [Functions](../reference/functions.md).
+
 ## 0.2.0-alpha.11
 
 30 December 2026.

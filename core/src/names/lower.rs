@@ -1575,11 +1575,17 @@ impl<'a> Lower<'a> {
                     _ => PatternUse::Replace,
                 };
                 let new = (which == PatternUse::Replace && by.is_none()).then(|| args[2]);
+                // One that is left out, or `none`, is no number to hold the matches to.
+                let exactly = args.get(3).copied().filter(|exactly| {
+                    let node = &self.form.nodes[*exactly as usize];
+                    !matches!(node, Node::Constant(Value::None))
+                });
                 Node::Pattern {
                     which,
                     text: args[0],
                     pattern,
                     new,
+                    exactly,
                     each: by,
                 }
             }

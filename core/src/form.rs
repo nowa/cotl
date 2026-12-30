@@ -173,6 +173,8 @@ pub(crate) enum Node {
         text: At,
         pattern: u32,
         new: Option<At>,
+        /// How many matches there must be, where `re.replace` is given that.
+        exactly: Option<At>,
         each: Option<Given>,
     },
     /// What is not built yet: it fails where it is reached, and says what it is.
