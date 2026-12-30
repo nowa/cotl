@@ -541,9 +541,9 @@ pub static FUNCTIONS: &[Function] = &[
     function(
         "pow",
         Plain(numbers::pow),
-        &[needs("x", NUMBER), needs("power", INT)],
+        &[needs("x", NUMBER), needs("power", NUMBER)],
         "int or num",
-        "A number at a whole power. An int at a power that is not below 0 gives an int. A num gives a num, multiplied out by squares, and at a power below 0 a number gives 1 divided by its power without the sign, as a num.",
+        "A number at a power. Two ints give an int where the power is not below 0. Everything else gives the num that is nearest to the result: pow(2, -1) is 0.5, and pow(2, 0.5) is 1.4142135623730951. A number below 0 needs a power that is whole.",
     ),
     function(
         "math.sqrt",
@@ -551,6 +551,13 @@ pub static FUNCTIONS: &[Function] = &[
         &[needs("x", NUMBER)],
         "num",
         "The square root of a number that is not below 0: the num that is nearest to it.",
+    ),
+    function(
+        "math.exp",
+        Plain(roots::exp),
+        &[needs("x", NUMBER)],
+        "num",
+        "e at a power, which is what undoes a natural logarithm: the num that is nearest to it. math.exp(1) is 2.718281828459045.",
     ),
     function(
         "math.log",
@@ -1236,7 +1243,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 90);
+        assert_eq!(FUNCTIONS.len(), 91);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

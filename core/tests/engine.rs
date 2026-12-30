@@ -913,13 +913,27 @@ fn a_seed_counts_its_elements() {
     }
 }
 
-/// The text says what a logarithm counts, whatever it is of. A root counts as one use.
+/// The text says what a logarithm and a power that is a `num` count, whatever they are of. A
+/// root and a power of whole numbers count as one use.
 #[test]
-fn a_logarithm_counts_100_units() {
+fn a_logarithm_and_a_power_count_100_units() {
     let units = |used: &str| computed(&format!("let x = {used}"), "x", None, None).units;
     let one = units("math.sqrt(2.5)");
-    for used in ["math.log(2.5)", "math.log(2.5, 10)", "math.log(1)"] {
+    assert_eq!(units("pow(2, 3)"), one);
+    for used in [
+        "math.log(2.5)",
+        "math.log(2.5, 10)",
+        "math.log(1)",
+        "math.exp(2.5)",
+        "math.exp(0)",
+        "pow(2.5, 2.5)",
+        "pow(2.5, 2)",
+        "pow(2, 0.5)",
+        "pow(2, 0.0)",
+    ] {
         assert_eq!(units(used) - one, 99, "{used}");
         at_every_limit(&format!("let x = {used}"), &["x"], None);
     }
+    // The minus before the 1 is an operation of its own.
+    assert_eq!(units("pow(2, -1)") - one, 100);
 }

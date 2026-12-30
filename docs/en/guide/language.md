@@ -103,7 +103,7 @@ What is no UTF-8 is a value of the kind `bytes`, and neither it nor a `text` bec
 
 ```text
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
-round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.log(x, base?)
+round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.exp(x)  math.log(x, base?)
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new, exactly?)
@@ -143,6 +143,7 @@ example text(255, 16) gives "ff"
 example pad("ab", 4) + "|" gives "ab  |"
 example floor(-2.5) gives -3
 example pow(2, 10) gives 1024
+example round(pow(64, 1 / 3), 9) gives 4
 example math.log(1000, 10) gives 3
 example url.encode("a b/c") gives "a%20b%2Fc"
 example bit.and(0o755, 0o111) != 0 gives true

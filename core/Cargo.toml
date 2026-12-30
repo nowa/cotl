@@ -12,7 +12,7 @@ keywords = ["language", "scripting", "embedded", "interpreter", "rules"]
 categories = ["compilers", "parser-implementations"]
 # The tests read the pages of the repository, which a package has not.
 # The tests of the modules read three files of cases, so these go with them.
-exclude = ["/tests/*", "!/tests/logs.jsonl", "!/tests/nums.jsonl", "!/tests/patterns.jsonl", "!/tests/shell.jsonl"]
+exclude = ["/tests/*", "!/tests/logs.jsonl", "!/tests/nums.jsonl", "!/tests/patterns.jsonl", "!/tests/powers.jsonl", "!/tests/shell.jsonl"]
 
 [features]
 # The crate checks what it computes a second time, and ends the program at a difference. It

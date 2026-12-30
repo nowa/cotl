@@ -1,6 +1,7 @@
-//! `math.sqrt` and `math.log`: each gives the `num` that is nearest to the exact result,
-//! so that every machine and every host gives the same bits. What a system has for a
-//! logarithm does not promise that.
+//! `math.sqrt`, `math.exp`, `math.log`, and `pow` where it gives a `num`: each gives the one
+//! that is nearest to the exact result, so that every machine and every host gives the same
+//! bits. What a system has for a logarithm or a power does not promise that. How the powers
+//! are worked out is in [`powers`].
 //!
 //! IEEE 754 asks as much of a square root, and the processor gives it. A logarithm is
 //! worked out here with whole numbers, to far more places than a `num` has, together with
@@ -19,6 +20,7 @@
 //!   that is 1, x and the base are powers of 2, with exponents below 1,100, and m is no
 //!   more than those. If it is 3 or more, x is past any `num`.
 
+mod powers;
 mod quick;
 
 use std::iter;
@@ -37,6 +39,27 @@ pub(super) fn sqrt(given: &Given<'_>, _: &dyn Zone, _: &mut Work) -> Fallible<Va
     Ok(Value::num(x.sqrt()).expect("the root of a `num` that is not below 0 is one"))
 }
 
+pub(super) fn exp(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let x = given.num(0)?;
+    work.count(LOG_UNITS)?;
+    Value::num(powers::exp(x)).ok_or_else(|| {
+        let message = "the power of *e* is past the range of a num";
+        given.fail(FailureCode::OutOfRange, message)
+    })
+}
+
+/// A number at a power, as the nearest `num`: infinite where it is past the range. A number
+/// below 0 has a power that is whole, and 0 one that is not below 0.
+pub(super) fn power(x: f64, power: f64) -> f64 {
+    if x == 0.0 {
+        return if power == 0.0 { 1.0 } else { 0.0 };
+    }
+    let size = powers::power(x.abs(), power);
+    // Each `num` of 2^53 and more is even.
+    let is_odd = x < 0.0 && power.abs() < 9_007_199_254_740_992.0 && power as i64 & 1 == 1;
+    if is_odd { -size } else { size }
+}
+
 pub(super) fn log(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let x = given.num(0)?;
     let base = given.may_num(1)?;
@@ -53,9 +76,9 @@ pub(super) fn log(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
     Ok(Value::num(nearest).expect("the logarithm of a `num` is in the range of one"))
 }
 
-/// What a logarithm counts beside its use, for about as many units take its time. The
+/// What a logarithm counts beside its use, and a power as well, for about as many units take its time. The
 /// text of the language says it, so it is the same wherever the logarithm is worked out.
-const LOG_UNITS: u64 = 99;
+pub(super) const LOG_UNITS: u64 = 99;
 
 /// A number that is not below 0, with 64 bits before its point and the others behind it.
 /// The lowest limb is the first.
@@ -149,11 +172,7 @@ impl Log {
                 size: left,
             };
         }
-        let mut size = if limbs == LIMBS {
-            [&LOG_OF_2[..], &[0]].concat()
-        } else {
-            twice_atanh(1, 3, limbs)
-        };
+        let mut size = log_of_2(limbs);
         times(&mut size, halved.unsigned_abs());
         let below = halved < 0;
         if below == left_below {
@@ -163,6 +182,32 @@ impl Log {
         }
         Self { below, size }
     }
+}
+
+fn log_of_2(limbs: usize) -> Fixed {
+    if limbs == LIMBS {
+        [&LOG_OF_2[..], &[0]].concat()
+    } else {
+        twice_atanh(1, 3, limbs)
+    }
+}
+
+/// The size of a number that is not 0, as a whole number below 2^53 times 2 at a power.
+fn parts(x: f64) -> (u64, i32) {
+    const HIDDEN: u64 = 1 << 52;
+    let bits = x.abs().to_bits();
+    match (bits >> 52) as i32 {
+        0 => (bits, -1074),
+        exponent => (bits & (HIDDEN - 1) | HIDDEN, exponent - 1075),
+    }
+}
+
+/// 2 at a power from -1074 to 1023.
+fn two_to(power: i32) -> f64 {
+    f64::from_bits(match power {
+        -1022.. => ((power + 1023) as u64) << 52,
+        _ => 1 << (power + 1074),
+    })
 }
 
 /// `2 * atanh(n / d)`, which is the logarithm of `(d + n) / (d - n)`, for an `n / d` of no

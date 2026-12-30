@@ -364,20 +364,21 @@ fn a_number_at_a_power() {
         ("-1", "9223372036854775807", "-1"),
         ("-1", "9223372036854775806", "1"),
         ("-1", "4294967297", "-1"),
-        // Below 0 it is a num: 1 divided by the power without its sign.
+        // Below 0 it is a num.
         ("2", "-1", "0.5"),
         ("10", "-2", "0.01"),
         ("10", "-3", "0.001"),
-        // One division, where the power without its sign is a num: two lose a digit.
         ("3", "-5", "0.00411522633744856"),
         ("1", "-5", "1.0"),
         ("-2", "-3", "-0.125"),
         ("10", "-400", "0.0"),
         ("1", "-9223372036854775808", "1.0"),
-        ("-1", "-9223372036854775807", "-1.0"),
+        ("-1", "-9007199254740991", "-1.0"),
+        // The nums are even from 2^53 on, and this int is taken as the nearest.
+        ("-1", "-9223372036854775807", "1.0"),
         ("-1", "-9223372036854775808", "1.0"),
         ("2", "-9223372036854775808", "0.0"),
-        // A num is a num, multiplied out by squares.
+        // A num is a num.
         ("1.5", "2", "2.25"),
         ("-1.5", "3", "-3.375"),
         ("2.0", "10", "1024.0"),
@@ -390,20 +391,19 @@ fn a_number_at_a_power() {
         ("1.1", "3", "1.3310000000000004"),
         ("1.0000001", "5", "1.0000005000001002"),
         ("0.1", "3", "0.0010000000000000002"),
-        ("0.1", "-3", "999.9999999999998"),
+        ("0.1", "-3", "999.9999999999999"),
         ("2.5", "7", "610.3515625"),
         ("3.0", "40", "12157665459056929000.0"),
         ("3.0", "-40", "8.225263339969959e-20"),
-        // The order of the products shows in the last digits: the squares whose bit is
-        // set, the lowest first. From the highest bit down these end in 047, 929 and
-        // 41, and the nearest num to each power ends in 04, 933 and 38.
-        ("1.1", "13", "3.452271214393103"),
-        ("1.7", "13", "990.4578032905931"),
-        ("1.1", "100", "13780.612339822364"),
+        // Multiplied out by squares, each of these is off by some last digits.
+        ("1.1", "10", "2.5937424601000023"),
+        ("1.1", "13", "3.452271214393104"),
+        ("1.7", "13", "990.4578032905933"),
+        ("1.1", "100", "13780.61233982238"),
+        ("1.05", "20", "2.653297705144422"),
         ("10.0", "-400", "0.0"),
         ("1e-200", "2", "0.0"),
-        // The number at the power without its sign is past the range of a num, and 1
-        // divided by it is not: the least num above 0 is 2.0 at -1074.
+        // The least num above 0 is 2.0 at -1074.
         ("2.0", "-1023", "1.1125369292536007e-308"),
         ("2.0", "-1024", "5.562684646268003e-309"),
         ("2", "-1024", "5.562684646268003e-309"),
@@ -412,6 +412,24 @@ fn a_number_at_a_power() {
         ("-2.0", "-1073", "-1e-323"),
         ("10.0", "-320", "1e-320"),
         ("1e200", "-3", "0.0"),
+        // A power that is a num gives a num, for ints as well.
+        ("2", "2.0", "4.0"),
+        ("2", "0.5", "1.4142135623730951"),
+        ("2.0", "-0.5", "0.7071067811865476"),
+        ("8", "1.5", "22.627416997969522"),
+        ("1.5", "2.5", "2.7556759606310752"),
+        ("1000", "-0.3333333333333333", "0.10000000000000002"),
+        ("-1.5", "3.0", "-3.375"),
+        ("-2", "2.0", "4.0"),
+        ("0", "0.5", "0.0"),
+        ("0", "0.0", "1.0"),
+        ("-7.5", "0.0", "1.0"),
+        ("1", "1e300", "1.0"),
+        ("-1", "1e300", "1.0"),
+        ("0.5", "1e300", "0.0"),
+        // Just between two nums, and the last bit of what is given is 0.
+        ("1.5874099731445312", "3", "4.000067440246113"),
+        ("2.5198704228387214", "1.5", "4.000067440246113"),
     ] {
         assert_eq!(gives("pow", &[x, y]), power, "{x} at {y}");
     }
@@ -425,17 +443,16 @@ fn a_number_at_a_power() {
         // 1 divided by 0.
         ("0", "-1"),
         ("0.0", "-1"),
+        ("0", "-0.5"),
         ("1e-200", "-2"),
+        ("2", "1e300"),
+        // The root of a number below 0, and what is no whole power of one.
+        ("-8", "1.5"),
+        ("-2.0", "0.5"),
     ] {
         assert_eq!(gives("pow", &[x, y]), "out_of_range", "{x} at {y}");
     }
-    for (x, y) in [
-        (r#""2""#, "2"),
-        ("true", "2"),
-        ("2", "2.0"),
-        ("2", "0.5"),
-        ("2.0", r#""2""#),
-    ] {
+    for (x, y) in [(r#""2""#, "2"), ("true", "2"), ("2.0", r#""2""#)] {
         assert_eq!(gives("pow", &[x, y]), "wrong_kind", "{x} at {y}");
     }
 }
@@ -4431,7 +4448,7 @@ fn what_is_no_part_of_an_address_is_refused() {
 }
 
 #[test]
-fn roots_and_logarithms() {
+fn roots_logarithms_and_powers_of_e() {
     for (name, args, result) in [
         ("math.sqrt", &["16"][..], "4.0"),
         ("math.sqrt", &["2"], "1.4142135623730951"),
@@ -4448,6 +4465,16 @@ fn roots_and_logarithms() {
         // Past 2^53 an int is the num nearest to it: these two are one num.
         ("math.log", &["9007199254740993", "2"], "53.0"),
         ("math.log", &["9223372036854775807", "2"], "63.0"),
+        ("math.exp", &["0"], "1.0"),
+        ("math.exp", &["1"], "2.718281828459045"),
+        ("math.exp", &["-1"], "0.36787944117144233"),
+        ("math.exp", &["0.5"], "1.6487212707001282"),
+        ("math.exp", &["1e-17"], "1.0"),
+        ("math.exp", &["2.302585092994046"], "10.000000000000002"),
+        ("math.exp", &["709.782712893384"], "1.7976931348622732e+308"),
+        ("math.exp", &["-745.1332191019411"], "5e-324"),
+        ("math.exp", &["-745.1332191019412"], "0.0"),
+        ("math.exp", &["-1000"], "0.0"),
     ] {
         assert_eq!(gives(name, args), result, "{name} {args:?}");
     }
@@ -4459,11 +4486,15 @@ fn roots_and_logarithms() {
         ("math.log", &["2", "1"]),
         ("math.log", &["2", "0"]),
         ("math.log", &["2", "-3"]),
+        ("math.exp", &["1000"]),
+        ("math.exp", &["709.7827128933841"]),
+        ("math.exp", &["9223372036854775807"]),
     ] {
         assert_eq!(gives(name, args), "out_of_range", "{name} {args:?}");
     }
     assert_eq!(gives("math.sqrt", &[r#""4""#]), "wrong_kind");
     assert_eq!(gives("math.log", &["4", r#""2""#]), "wrong_kind");
+    assert_eq!(gives("math.exp", &[r#""1""#]), "wrong_kind");
 }
 
 /// What the text of RFC 0017 says beside its table of values, which `rfcs.rs` goes through.

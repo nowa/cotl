@@ -118,6 +118,10 @@ def axis(files):
     return sum([math.log(f["size"] + 1, 10) for f in files])
 
 
+def halved(files):
+    return sum([0.5 ** (f["size"] / 100000) for f in files])
+
+
 def frames(stream):
     left = memoryview(stream)
     count = 0
@@ -165,6 +169,7 @@ for of, things, rounds, *given in [
     (json_write, len(files), 10, files),
     (times, len(GIVEN["dates"]), 10, GIVEN["dates"]),
     (axis, len(files), 10, files),
+    (halved, len(files), 10, files),
     (frames, 2_048, 10, stream),
     (digest, 512, 4, stream),
     (base64_both, 512, 4, stream),

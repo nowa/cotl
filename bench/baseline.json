@@ -66,7 +66,7 @@
       "heap": 1441004
     },
     "shell_seen": {
-      "instructions": 28851.5,
+      "instructions": 26385.6,
       "heap": 1441004
     },
     "times": {
@@ -77,8 +77,12 @@
       "instructions": 1916.5,
       "heap": 1418379
     },
+    "halved": {
+      "instructions": 1627.2,
+      "heap": 1420581
+    },
     "frames": {
-      "instructions": 3113.5,
+      "instructions": 3112.5,
       "heap": 541790
     },
     "digest": {
@@ -114,15 +118,15 @@
       "heap": 4767968
     },
     "rules_1": {
-      "instructions": 14216.2,
+      "instructions": 14214.2,
       "heap": 39188
     },
     "rules_100": {
-      "instructions": 145297.2,
+      "instructions": 145295.2,
       "heap": 891508
     },
     "rules_1000": {
-      "instructions": 1325717.8,
+      "instructions": 1325715.8,
       "heap": 8232377
     },
     "rules_load": {
