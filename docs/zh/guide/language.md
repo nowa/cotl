@@ -97,7 +97,7 @@ example re.replace("v1 v2", re"\d+", m => text(int(m.text) + 1)) gives "v2 v3"
 
 ### 字节
 
-不是 UTF-8 的内容属于 `bytes` 类型，它与 `text` 不会自动互相转换，要用 `utf8.decode`、`hex.encode` 或 `base64.encode` 等函数转换。
+不是 UTF-8 的内容属于 `bytes` 类型，它与 `text` 不会自动互相转换，要用 `utf8.decode`、`hex.encode` 或 `base64.encode` 等函数转换。签名、图片与二进制格式的写法见[处理二进制数据](bytes.md)。
 
 ## 标准内置函数全集
 

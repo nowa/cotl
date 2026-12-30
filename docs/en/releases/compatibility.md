@@ -45,7 +45,7 @@ A program in any language may write and read these. From version 0.1.0 on, this 
 |---|---|---|
 | A pack and a place, in JSON | None. The `version` in a pack is the number of that pack | A field keeps its meaning, and a new field may be left out |
 | [The protocol](../reference/serve.md#the-protocol) of `cotl serve` with a source, and of `cotl run` with [the program of a pack](../reference/run.md#packs-from-a-program) | 0, in `hello` | The number stays. A line may gain a field, and a reader ignores one that it does not know |
-| [The folder of `--state`](../reference/serve.md#state) | 1, in its file `cotl-state` | A version reads what any version before it wrote. One that finds a later number ends, and says so |
+| [The folder of `--state`](../reference/serve.md#state) | 2, in its file `cotl-state` | A version reads what any version before it wrote. One that finds a later number ends, and says so |
 | [A recording](../reference/run.md#a-recording-and-its-replay) of `cotl run` | 1, in its first line | A version replays what any version before it wrote. With another version of the tool, the script is held to the recording as one that was changed |
 | The lines of `--json` | None | A field and a `code` keep their meaning. A line may gain a field, and an output may gain lines of another `kind`: a program passes over what it does not know |
 
@@ -54,6 +54,21 @@ A program in any language may write and read these. From version 0.1.0 on, this 
 - **The layout of `cotl fmt`.** A file that was in the layout may then be written once more ([Formatting rules](../reference/formatting.md)).
 - **The names of the nodes of the tree-sitter grammar.** The capture names of its queries and the scope names of the TextMate grammar are the conventional ones, and stay.
 - **The numbers that a host sets for its place,** and the times that `cotl serve` waits ([`cotl run`](../reference/run.md#the-place), [`cotl serve`](../reference/serve.md#the-place)). They are provisional.
+
+## From 0.1 to 0.2
+
+Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that ran with 0.1 is not changed for it: a name of the file, as `bytes` or `hash`, stays the file's own, and a pack that you give keeps an action that has one of the new names.
+
+- **A pack that says `"contentEncoding": "base64"` of a string** gives `bytes` there, where 0.1 gave the text of the base64. Take the word out of the pack where a file is to have that text as before.
+- **The folder of `--state`** is written in the form 2. An older `cotl serve` does not read it, and says so.
+- **A host in Rust** has these to change, and the compiler points at each:
+
+| In 0.1 | In 0.2 |
+|---|---|
+| A `match` on every case of `Value` or `Kind` | One case more, `Bytes` |
+| `schema.with_times(value)`, `event.with_times(fields)` | `schema.read_wire(value)?`, `event.read_wire(fields)?`: a text that is no base64 is an error where the pack says bytes |
+| A value or an answer that is written with `to_json` | `schema.to_wire(&value)` or `event.answer_to_wire(&answer)` first, where a pack says that something is bytes: `to_json` fails on them |
+| `Output::Answer { … }` without `..` | The field `name` beside the others |
 
 ## What is not covered
 

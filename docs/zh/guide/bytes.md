@@ -1,0 +1,121 @@
+---
+title: "处理二进制数据"
+linkTitle: "处理二进制数据"
+weight: 47
+description: "怎样读取、校验和写出不是文本的内容：签名、图片、二进制格式，以及程序的原始输出。"
+---
+
+`text` 一定是 UTF-8 文本。图片、压缩包、签名和二进制协议的消息不是文本，它们是另一种值：`bytes`。在文件里写作 `x"89 50 4e 47"`，每个字节两位十六进制数字，可以随意用空格分组。
+
+## 文本还是字节
+
+用哪个名称读取，就得到哪种值，不会因内容不同而改变：
+
+| 来源 | 得到文本 | 得到字节 |
+|---|---|---|
+| 文件 | `file.read(path)` | `file.bytes(path)`；加 `from=` 与 `count=` 只读其中一段 |
+| 程序 | `proc.read ["cmd"] as t` | `proc.bytes ["cmd"] as b` |
+| 标准输入 | `script.input` | `script.bytes` |
+
+写出时两种都接受：`file.write path text=b`、启动程序时的 `input=b`、`proc.write p text=b`。`out.print` 只写文本，`out.write b` 把字节原样写出。
+
+两种值不会自动互相转换，因为只有你知道用的是哪种编码。转换时要写明：
+
+| 字节与什么转换 | 转过去 | 转回来 |
+|---|---|---|
+| 它所表示的文本 | `utf8.decode(b)` | `utf8.encode(t)` |
+| 十六进制数字 | `hex.encode(b)` | `hex.decode(t)` |
+| Base64 | `base64.encode(b)`；网址中的写法加 `url=true` | `base64.decode(t)`，同样可加 `url=true` |
+| 整数 | `bytes.int(b, order="big")` | `bytes.of_int(n, 4, order="big")` |
+| 由 0 到 255 的整数组成的列表 | `bytes.list(b)` | `bytes.of(list)` |
+
+解码时内容不符合该编码，以 `bad_input` 失败，因此可以用 `?? x""` 给出替代值。
+
+## 校验签名
+
+对方用双方都知道的密钥为它发送的内容签名。签名针对收到的原始字节，所以要在把正文解析为 JSON 之前计算：
+
+```cotl
+# Whether the header, as `sha256=…`, is the signature of the body under this secret.
+fn is_signed(body: bytes, header: text, secret: text) =
+  header starts "sha256=" and hash.same(
+    hash.hmac_sha256(body, key=utf8.encode(secret)),
+    hex.decode(strip_prefix(header, "sha256=")) ?? x"",
+  )
+
+let BODY = utf8.encode("{\"id\": 7}")
+
+example is_signed(BODY, "sha256=562bbf422ae72a60078c14ec5b216efa4bc1708051c2af4bd495ed3b0c2009c6", "secret") gives true
+example is_signed(BODY, "562bbf422ae72a60078c14ec5b216efa4bc1708051c2af4bd495ed3b0c2009c6", "secret") gives false
+example is_signed(BODY, "sha256=00", "secret") gives false
+example is_signed(BODY, "", "secret") gives false
+```
+
+比较签名要用 `hash.same`，不要用 `==`。普通比较在第一个不同的字节处停止，攻击者反复尝试，就能从耗时得知猜对了多少。`cotl check` 发现签名出现在 `==` 一侧时，给出告警 `compared_signature`。校验下载文件的哈希时用 `==` 没有问题，因为它不是机密。
+
+## 解析二进制格式
+
+二进制格式规定每个字段的位置和长度。用 `slice` 取出一段，用 `bytes.int` 读取其中的整数；字节序必须写明：
+
+```cotl
+let PNG = x"89504e47 0d0a1a0a"
+
+# The width and the height of a picture, by the first 24 bytes of its file.
+fn size_of(head: bytes) {
+  if not (head starts PNG) or len(head) < 24 { fail "this is no PNG" }
+  return {
+    width: bytes.int(slice(head, 16, 20), order="big"),
+    height: bytes.int(slice(head, 20, 24), order="big"),
+  }
+}
+
+action main(files: list) {
+  for f in files {
+    let size = size_of(file.bytes(f, count=24))
+    out.print f"{f}: {size.width} x {size.height}"
+  }
+}
+```
+
+`count=24` 只读取需要的部分，与图片大小无关。要取文件末尾的内容，用 `from`：`file.bytes(f, from=-12)` 返回最后 12 个字节。
+
+如果每一段前面写着这一段的长度，就反复处理剩余部分：
+
+```cotl
+# Prints the parts of a file in which each has its length before it, in four bytes.
+action main(path: text) {
+  let rest = file.bytes(path)
+  while len(rest) > 0 {
+    if len(rest) < 4 { fail "the last length is cut off" }
+    let end = 4 + bytes.int(slice(rest, 0, 4), order="big")
+    if len(rest) < end { fail "the last part is cut off" }
+    out.print hex.encode(slice(rest, 4, end))
+    set rest = slice(rest, end)
+  }
+}
+```
+
+对字节使用 `slice` 固定计 1 步，也基本不复制内容，因此即使分成很多段，这个循环的耗时也只与文件大小成正比。
+
+## 拼接字节
+
+`+` 连接两段字节，`join` 配合 `x""` 连接一个列表。上例读取的文件可以这样写出：
+
+```cotl
+fn framed(part: bytes) = bytes.of_int(len(part), 4, order="big") + part
+
+example framed(x"0a0b") gives x"00000002 0a0b"
+
+action main(out: text, files: list) {
+  file.write out text=join([framed(file.bytes(f)) for f in files], x"")
+}
+```
+
+## 把字节交给别人
+
+- **JSON、TOML 与 CSV 没有字节类型。** `json.text` 遇到字节以 `wrong_kind` 失败，因为读取 JSON 的一方必须知道那里是什么编码。请写 `base64.encode(b)` 或 `hex.encode(b)`，读回时用对应的函数。
+- **能力包的程序与 `cotl serve` 的事件源**也用 JSON 通信。在能力包中用 `{"type": "string", "contentEncoding": "base64"}` 声明某个字段或参数是字节，协议行里就是 base64 文本，而文件里得到的是字节，见[交互协议](../reference/serve.md#交互协议)。
+- **`main` 的参数**不能是 `bytes`，因为命令行上的词可能是十六进制数字、base64 或路径。请用文本接收路径，再用 `file.bytes` 读取。
+- **流只产出文本行。** 大到一个值放不下的内容，可以用 `pipe` 在程序之间传递，可以写入文件，也可以用 `file.bytes(path, from=at, count=1048576)` 分段读取。
+
+一个字节值的长度上限与文本相同：在 `cotl run` 与 `cotl serve` 中为 64 MiB。
