@@ -30,34 +30,35 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 |---|---|---|
 | `proc.run` | 动作；主参数为 `command` | `{exit_status}`；使用 `"keep"` 时另有 `output`、`errors` 或两者 |
 | `proc.read` | 动作；主参数为 `command` | 子进程写入标准输出的文本内容 |
+| `proc.bytes` | 动作；主参数为 `command` | 子进程写入标准输出的字节，原样返回 |
 | `proc.start` | 动作；主参数为 `command` | 后台子进程句柄：包含 `pid` 字段的记录 |
-| `proc.write` | 动作；主参数为 `program` | 无返回值。向后台子进程的标准输入写入文本 |
+| `proc.write` | 动作；主参数为 `program` | 无返回值。向后台子进程的标准输入写入文本或字节 |
 | `proc.wait` | 动作；主参数为 `program` | 后台子进程退出后的 `{exit_status}`；指定 `output="keep"` 时还有 `output` |
 | `proc.stop` | 动作；主参数为 `program` | `{exit_status}`；若由信号终止则返回 `{signal}`；指定 `output="keep"` 时还有 `output` |
 | `proc.stop_pid` | 动作；主参数为 `pid`，整数 | `{}` |
 | `proc.which(name)` | 事实 | 执行同名命令时将会启动的可执行文件路径；未找到时为 `none` |
 | `proc.lines(program, idle?, raw?)` | 事实（流） | 后台子进程写入标准输出的文本行流，随写随读、逐行产出，不含行尾；指定 `raw=true` 时带行尾；指定 `idle` 时还会产出 `none` |
 
-前三个动作的副作用标记（effect）为 `starts`，`proc.write` 为 `feeds`，`proc.stop` 与 `proc.stop_pid` 为 `signals`，`proc.which` 与 `proc.lines` 为 `reads`。指定文件的参数另有自己的标记：`from` 为 `reads`，`to` 与 `errors_to` 为 `writes`。
+前四个动作的副作用标记（effect）为 `starts`，`proc.write` 为 `feeds`，`proc.stop` 与 `proc.stop_pid` 为 `signals`，`proc.which` 与 `proc.lines` 为 `reads`。指定文件的参数另有自己的标记：`from` 为 `reads`，`to` 与 `errors_to` 为 `writes`。
 
 | 参数 | 适用接口 | 类型 | 含义 |
 |---|---|---|---|
-| `command` | `run`、`read`、`start` | 非空字符串列表 | 目标程序及其参数列表。程序名不含 `/` 时，在传给该子进程的 `PATH` 环境变量中查找；程序名含 `/` 但不以 `/` 开头（相对路径）时，以该子进程的启动目录为基准解析（与 shell 执行 `cd` 后再运行 `./build.sh` 的行为一致，宿主会在启动前将其补全为完整路径）。由操作系统内核直接装载执行的二进制程序，其 `argv[0]` 仍保持调用处书写的原样；而通过首行 shebang（如 `#!/bin/sh`）启动的解释型脚本，则会收到补全后的完整路径，与从 `PATH` 中查找到时一致。 |
-| `folder` | `run`、`read`、`start` | 字符串 | 子进程的工作目录；省略时默认为 `script.cwd`。 |
-| `env` | `run`、`read`、`start` | 记录（`record`） | 在继承脚本当前环境变量基础上叠加或覆盖的变量；将某键的值设为 `none` 可从子进程环境中移除该变量。 |
-| `inherit_env` | `run`、`read`、`start` | 布尔值 | 设为 `false` 时，子进程只得到 `env` 中列出的变量。省略时为 `true`。 |
-| `mask` | `run`、`read`、`start` | 字符串 | 当前步骤新建文件时的权限掩码（umask），写为不超过 `"777"` 的八进制数字字符串（如 `"077"`），表示新建文件需屏蔽掉的权限位——同时作用于重定向参数 `to` 与 `errors_to` 创建的文件，以及该步骤子进程（及其派生进程）自行创建的文件。若 `to` 或 `errors_to` 指向的文件原本已存在，则保留原有权限。省略时沿用脚本自身的掩码。 |
-| `input` | `run`、`read`、`start` | 字符串 | 作为子进程标准输入传入的文本。省略时：`run` 默认继承脚本自身的标准输入，`read` 与 `start` 默认不提供标准输入；但若脚本源码中任意位置引用了 `script.input` 或 `script.lines`，则 `run` 也默认不提供标准输入。 |
-| `from` | `run`、`read`、`start` | 字符串 | 用作标准输入的文件（替代 `input`）。文件不存在时，步骤在启动任何程序之前以 `no_file` 失败。 |
+| `command` | `run`、`read`、`bytes`、`start` | 非空字符串列表 | 目标程序及其参数列表。程序名不含 `/` 时，在传给该子进程的 `PATH` 环境变量中查找；程序名含 `/` 但不以 `/` 开头（相对路径）时，以该子进程的启动目录为基准解析（与 shell 执行 `cd` 后再运行 `./build.sh` 的行为一致，宿主会在启动前将其补全为完整路径）。由操作系统内核直接装载执行的二进制程序，其 `argv[0]` 仍保持调用处书写的原样；而通过首行 shebang（如 `#!/bin/sh`）启动的解释型脚本，则会收到补全后的完整路径，与从 `PATH` 中查找到时一致。 |
+| `folder` | `run`、`read`、`bytes`、`start` | 字符串 | 子进程的工作目录；省略时默认为 `script.cwd`。 |
+| `env` | `run`、`read`、`bytes`、`start` | 记录（`record`） | 在继承脚本当前环境变量基础上叠加或覆盖的变量；将某键的值设为 `none` 可从子进程环境中移除该变量。 |
+| `inherit_env` | `run`、`read`、`bytes`、`start` | 布尔值 | 设为 `false` 时，子进程只得到 `env` 中列出的变量。省略时为 `true`。 |
+| `mask` | `run`、`read`、`bytes`、`start` | 字符串 | 当前步骤新建文件时的权限掩码（umask），写为不超过 `"777"` 的八进制数字字符串（如 `"077"`），表示新建文件需屏蔽掉的权限位——同时作用于重定向参数 `to` 与 `errors_to` 创建的文件，以及该步骤子进程（及其派生进程）自行创建的文件。若 `to` 或 `errors_to` 指向的文件原本已存在，则保留原有权限。省略时沿用脚本自身的掩码。 |
+| `input` | `run`、`read`、`bytes`、`start` | 字符串，或原样写入的字节 | 传给子进程标准输入的内容。省略时：`run` 默认继承脚本自身的标准输入，其余动作默认不提供标准输入；但若脚本源码中任意位置引用了 `script.input`、`script.bytes` 或 `script.lines`，则 `run` 也默认不提供标准输入。 |
+| `from` | `run`、`read`、`bytes`、`start` | 字符串 | 用作标准输入的文件（替代 `input`）。文件不存在时，步骤在启动任何程序之前以 `no_file` 失败。 |
 | `input_open` | `start` | 布尔值 | 设为 `true` 时标准输入保持打开，由脚本通过 `proc.write` 写入（替代 `input` 与 `from`）。 |
-| `pipe` | `run`、`read`、`start` | 命令列表 | 串联在后的管道程序列表：每个程序依次读取前一个程序的标准输出。当前步骤最终显示、捕获或重定向写入文件的输出均取自管道最后一个程序。 |
-| `ok` | `run`、`read`、`wait` | 整数列表 | 视为正常结束、不触发失败的退出状态码列表；省略时默认为 `[0]`。 |
-| `within` | `run`、`read`、`write`、`wait`、`stop`、`stop_pid` | 时长（`duration`） | 当前步骤的最长等待时间，详见下文说明。 |
+| `pipe` | `run`、`read`、`bytes`、`start` | 命令列表 | 串联在后的管道程序列表：每个程序依次读取前一个程序的标准输出。当前步骤最终显示、捕获或重定向写入文件的输出均取自管道最后一个程序。 |
+| `ok` | `run`、`read`、`bytes`、`wait` | 整数列表 | 视为正常结束、不触发失败的退出状态码列表；省略时默认为 `[0]`。 |
+| `within` | `run`、`read`、`bytes`、`write`、`wait`、`stop`、`stop_pid` | 时长（`duration`） | 当前步骤的最长等待时间，详见下文说明。 |
 | `output` | `run`、`start`、`wait`、`stop` | `"show"` 或 `"drop"`（`run` 还支持 `"keep"`，`start` 还支持 `"read"`）；`wait` 与 `stop` 只支持 `"keep"` | 标准输出的去向：直接输出到脚本标准输出（`"show"`）、丢弃（`"drop"`）、放进步骤的返回值（`"keep"`），或交由宿主管道缓存供 `proc.lines` 按行读取（`"read"`）。省略时默认为 `"show"`。用于 `wait` 与 `stop` 时的含义见下文。 |
 | `to` | `run`、`start` | 字符串 | 将标准输出重定向到指定文件（替代 `output`）。默认覆盖新建文件；指定 `append=true` 时改为追加写入。 |
-| `errors_to` | `run`、`read`、`start` | 字符串 | 将标准错误重定向到指定文件（替代 `errors`），新建与追加的规则与 `to` 相同。 |
-| `append` | `run`、`read`、`start` | 布尔值 | 设为 `true` 时，向 `to` 与 `errors_to` 指定的文件追加写入，而不是覆盖新建。 |
-| `errors` | `run`、`read`、`start` | `"show"`、`"drop"`、`"output"` 或 `"pipe"`（`run` 与 `read` 还支持 `"keep"`） | 标准错误的去向。`"output"` 将标准错误按写入先后合并到标准输出流；`"keep"` 不显示标准错误，而是交给脚本，详见下文；`"pipe"` 仅用于带 `pipe` 的步骤，将最后一个程序之前各程序的标准错误一并送入下一个程序的标准输入。省略时默认为 `"show"`。 |
+| `errors_to` | `run`、`read`、`bytes`、`start` | 字符串 | 将标准错误重定向到指定文件（替代 `errors`），新建与追加的规则与 `to` 相同。 |
+| `append` | `run`、`read`、`bytes`、`start` | 布尔值 | 设为 `true` 时，向 `to` 与 `errors_to` 指定的文件追加写入，而不是覆盖新建。 |
+| `errors` | `run`、`read`、`bytes`、`start` | `"show"`、`"drop"`、`"output"` 或 `"pipe"`（`run`、`read` 与 `bytes` 还支持 `"keep"`） | 标准错误的去向。`"output"` 将标准错误按写入先后合并到标准输出流；`"keep"` 不显示标准错误，而是交给脚本，详见下文；`"pipe"` 仅用于带 `pipe` 的步骤，将最后一个程序之前各程序的标准错误一并送入下一个程序的标准输入。省略时默认为 `"show"`。 |
 | `invalid` | `run`、`read`、`start` | `"fail"` 或 `"replace"` | 输出中含有不是 UTF-8 的字节时如何处理，默认为 `"fail"`。`run` 只有在指定 `output="keep"` 时、`start` 只有在指定 `output="read"` 时才接受该参数。 |
 | `raw` | `run`、`read`、`wait`、`stop` | 布尔值 | 设为 `true` 时，步骤返回的文本均保持子进程写出的原样，保留末尾换行符。`run`、`wait` 与 `stop` 只有在使用 `"keep"` 时才接受该参数。 |
 | `stay` | `start` | 布尔值 | 设为 `true` 时，后台子进程在整次脚本运行结束后继续保留，不被自动终止。 |
@@ -69,6 +70,7 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 
 - **`proc.run`**：当子进程退出状态码不在 `ok` 列表中时，以错误码 `exit` 失败，失败对象的 `result` 为 `{exit_status}`。
 - **`proc.read`**：退出码不在 `ok` 中时同样以 `exit` 失败，且 `result` 中还会附带 `output` 字段保存已捕获的输出文本。子进程输出必须是合法 UTF-8 文本，否则步骤以 `not_text` 失败；若输出体积超出单字符串上限，宿主将终止该子进程并以 `limit` 失败。
+- **`proc.bytes`**：参数与 `proc.read` 相同，但没有 `raw` 与 `invalid`：输出不去掉末尾换行，也不要求是文本。失败时 `result` 中的 `output` 是已读到的字节；`errors="keep"` 保留的标准错误仍是文本。
 - **保留输出**：指定 `output="keep"` 时，`proc.run` 的返回值中除 `exit_status` 外还有 `output`，即标准输出的文本；指定 `errors="keep"` 时还有 `errors`，即标准错误的文本。没有要求保留的字段不会出现在返回值中。两段文本都与 `proc.read` 一样去掉末尾换行符，除非指定 `raw=true`。`output` 必须是合法 UTF-8 文本，否则步骤以 `not_text` 失败，除非指定了 `invalid="replace"`；`errors` 中不合法的字节按 `invalid="replace"` 的规则换成 U+FFFD，因为这段文本是给人看的，程序正常完成工作后，不应因此让步骤失败。任一文本超出单字符串上限时，宿主会终止该程序，步骤以 `limit` 失败。步骤失败时，已经保留的内容以同样的字段名放进失败对象的 `result`，以 `signal` 或 `late` 失败时也是如此。与 `errors="output"` 同时使用时，`output` 包含两者的内容。
 - **不是 UTF-8 的字节。** 指定 `invalid="replace"` 时，不合法的字节以 U+FFFD 代替，步骤或事实不再因此失败：一个开了头却不完整的字符换成一个，其余每个坏字节各换成一个。因此字节 `61 ff ff 62` 得到 `a`、两个 U+FFFD 和 `b`，`61 e4 b8 62` 得到 `a`、一个 U+FFFD 和 `b`。结果与字节分几段到达无关。可以使用它的有 `proc.read`、指定了 `output="keep"` 的 `proc.run`、指定了 `output="read"` 的 `proc.start`、`file.read` 与 `file.lines`。文本长度上限按替换后的文本计算。省略它，或写 `invalid="fail"` 时，按各处所述失败。`script.input` 与 `script.lines` 没有这个参数，仍按原样失败。
 - **`proc.read` 使用 `errors="keep"`**：与 `proc.run` 一致，不显示标准错误。步骤失败时，标准错误的文本以 `errors` 字段放进失败对象的 `result`，与 `output` 并列；步骤成功时只返回标准输出的文本，标准错误的内容不再保留。成功时也需要这部分内容的脚本，应改用 `proc.run` 并同时保留两者。
@@ -101,8 +103,9 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `file.stat(path, follow?)` | 事实 | 返回 `{kind, size, modified, mode}`；路径不存在时返回 `none`。其中 `kind` 为 `"file"`、`"dir"` 或 `"link"`，`modified` 为时间戳，`mode` 为 `"644"` 形式的八进制权限字符串。路径是符号链接时，返回链接自身的信息；指定 `follow=true` 时，返回链接最终指向的目标的信息，目标不存在则返回 `none`。 |
 | `file.glob(pattern)` | 事实 | 按字典序返回所有匹配的路径列表。`*` 与 `?` 仅在单个路径段内匹配，`**` 可跨多级目录匹配；以 `.` 开头的隐藏文件或目录仅在模式对应段同样显式以 `.` 开头时才会匹配。`**` 不会跟随符号链接，也不会进入以 `.` 开头的隐藏目录；写在模式末尾的 `**` 等价于 `**/*`，匹配其下所有非隐藏条目。 |
 | `file.lines(path, invalid?, raw?)` | 事实（流） | 逐行流式读取文件内容，不含行尾；指定 `raw=true` 时带行尾。失败错误码与 `file.read` 一致，区别仅在于单字符串长度上限按单行独立计算，而非限制整个文件大小。 |
+| `file.bytes(path, from?, count?)` | 事实 | 文件的字节。`from` 是起始位置，规则与 `slice` 相同：负数从末尾倒数，超出文件的位置取文件的端点，因此 `from` 在文件末尾之后时得到 `x""`。`count` 是最多读取的字节数，文件不够长时得到剩余部分；负数以 `bad_arguments` 失败。上限只计实际读取的字节数，因此可以从很大的文件里读取一小段。`from` 只能用于普通文件，否则以 `bad_input` 失败。其余失败与 `file.read` 相同。 |
 | `file.sha256(path)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串；文件不存在时以 `not_there` 失败。 |
-| `file.write` | 动作；主参数为 `path`，另有 `text`、`append`、`mode` | 无返回值，将文本写入目标文件。未指定 `append` 时，先写入同目录下的临时文件再原子重命名替换目标路径，确保任何并发读取方都不会读到写了一半的残缺文件。指定 `mode` 时，文件最终拥有该权限位，且在写入任何正文之前权限就已收紧到位：新建文件会先以仅当前用户可访问的最小权限创建，设置好目标 `mode` 后再写入内容。未指定 `mode` 时，覆盖已有文件保留原权限，新建文件遵循系统默认权限。若 `path` 是符号链接，则写入其指向的真实目标文件。 |
+| `file.write` | 动作；主参数为 `path`，另有 `text`、`append`、`mode` | 无返回值，将文本写入目标文件。`text` 也接受字节，原样写入。未指定 `append` 时，先写入同目录下的临时文件再原子重命名替换目标路径，确保任何并发读取方都不会读到写了一半的残缺文件。指定 `mode` 时，文件最终拥有该权限位，且在写入任何正文之前权限就已收紧到位：新建文件会先以仅当前用户可访问的最小权限创建，设置好目标 `mode` 后再写入内容。未指定 `mode` 时，覆盖已有文件保留原权限，新建文件遵循系统默认权限。若 `path` 是符号链接，则写入其指向的真实目标文件。 |
 | `file.copy`、`file.move` | 动作；主参数为 `from`，另有 `to` | 无返回值。`to` 必须是复制或移动后的完整目标路径本身，绝不会把已存在的目录自动当作存放容器拼接文件名。当源与目标均为普通文件时，直接替换 `to` 处的已有文件；其他任何 `to` 已存在的情形均以 `io` 失败。复制目录时会递归复制其全部内容，其中的符号链接仍复制为符号链接。`from` 本身是符号链接时，`file.copy` 跟随链接，复制它指向的文件或目录；`file.move` 移动的则是链接本身。文件不能复制或移动到它自身（同一路径，或同一文件的另一个硬链接），目录不能复制到它自身内部的路径：这些情形均以 `io` 失败，且不改动任何文件。 |
 | `file.remove` | 动作；主参数为 `path`，另有 `recursive` | 无返回值。目标路径原本不存在时不视为失败；删除非空目录必须显式指定 `recursive=true`。 |
 | `file.mkdir` | 动作；主参数为 `path`，另有 `mode` | 无返回值。自动递归创建缺失的上级目录，目录已存在时不视为失败。指定 `mode`（如 `"700"`）时，本次新建的目标目录具有该权限，且创建瞬间即不超过该权限；本次一并新建的上级目录同样不超过该 `mode` 的开放程度，同时确保当前用户本人拥有写入和进入权限。对于原本就已存在的目录，无论是否传入 `mode` 均保留原有权限不变（因为已有目录中可能存放着非本步骤管理的其他文件，不同于 `file.write` 整文件重建的场景）。未指定 `mode` 时，新建目录遵循系统默认权限。 |
@@ -116,17 +119,19 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 |---|---|---|
 | `out.print` | 动作；主参数为 `text`，另有 `end` | 无返回值。向标准输出写出文本内容，随后写出结尾字符串 `end`（省略时默认为单个换行符）。 |
 | `out.error` | 动作；参数同上 | 无返回值。行为同上，目标流改为标准错误。 |
+| `out.write` | 动作；主参数为 `data`，只接受字节 | 无返回值。把字节原样写到标准输出，不加换行。 |
 | `script.fail` | 动作；主参数为 `message`，另有 `status` | 无返回值：该动作必定触发失败，其能力包元数据声明 `gives: false`。失败错误码固定为 `failed`，附带传入的错误消息（省略时为空字符串），且 `result` 为 `{exit_status}`——取值即 `status`（`1`–`255` 的整数，省略时默认为 `1`）。该失败标记为不可重试（final），因此外层 `retry` 不会重复执行它；若无 `else` 分支接住该失败，脚本即以该状态码退出。传入范围外的 `status` 会触发 `bad_arguments`。 |
 | `script.path`、`script.dir` | 事实 | 当前入口脚本文件的路径，以及它所在的目录路径。 |
 | `script.tool` | 事实 | 运行该脚本的程序（即 `cotl`）的路径，取运行开始时的值。`[script.tool, "run", PATH]` 可用同一个 `cotl` 启动另一个脚本，不受 `PATH` 环境变量影响。 |
 | `script.cwd` | 事实 | 启动脚本时所在的初始工作目录。 |
 | `script.os`、`script.arch` | 事实 | 操作系统名称（`"linux"` 或 `"macos"`）与 CPU 架构（`"x86_64"` 或 `"aarch64"`）。 |
 | `script.terminal` | 事实 | 当前脚本的标准输出是否连接在交互式终端上。 |
-| `script.input` | 事实 | 读取直至末尾的完整标准输入文本。宿主在首次求值时一次性读入并缓存，后续再次访问始终返回同一份字符串（但在此之前已被 `script.lines` 消费掉的行不包含在内）。只要脚本源码中出现了 `script.input` 或 `script.lines`，无论实际求值先后，凡是没有用 `input`、`from` 或 `input_open=true` 指定输入的子进程，一律不继承标准输入。 |
-| `script.lines(idle?, raw?)` | 事实（流） | 标准输入中尚未读取的行，随到随读、逐行产出，不含行尾；`idle` 与 `raw` 的含义与 `proc.lines` 相同。一旦读取过 `script.input`，该流将不再产出任何行。 |
+| `script.input` | 事实 | 读取直至末尾的完整标准输入文本。宿主在首次求值时一次性读入并缓存，后续再次访问始终返回同一份字符串（但在此之前已被 `script.lines` 消费掉的行不包含在内）。只要脚本源码中出现了 `script.input`、`script.bytes` 或 `script.lines`，无论实际求值先后，凡是没有用 `input`、`from` 或 `input_open=true` 指定输入的子进程，一律不继承标准输入。 |
+| `script.bytes` | 事实 | 整个标准输入的字节。与 `script.input` 读取同一份输入，两者都可以使用；`script.input` 因输入不是 UTF-8 而失败后，仍可以用它取得字节。此前由 `script.lines` 取走的内容不包含在内。 |
+| `script.lines(idle?, raw?)` | 事实（流） | 标准输入中尚未读取的行，随到随读、逐行产出，不含行尾；`idle` 与 `raw` 的含义与 `proc.lines` 相同。一旦读取过 `script.input` 或 `script.bytes`，该流将不再产出任何行。 |
 
-- `out.print` 与 `out.error` 可直接接收任意可放入插值字符串中的值类型，并按相同的格式化规则输出。
-- `out.print` 与 `out.error` 的副作用标记为 `prints`，`script.input` 与 `script.lines` 为 `reads`，`script.fail` 无外部副作用标记。
+- `out.print` 与 `out.error` 可直接接收任意可放入插值字符串中的值类型，并按相同的格式化规则输出。字节不在其中，要用 `out.write` 写出。
+- `out.print`、`out.error` 与 `out.write` 的副作用标记为 `prints`，`script.input`、`script.bytes` 与 `script.lines` 为 `reads`，`script.fail` 无外部副作用标记。
 - 当本宿主的事实在读取时发生异常，按与 `file.read` 相同的[求值错误码](values.md)机制失败：标准输入包含非法 UTF-8 字节时，`script.input` 以 `bad_input` 失败；总体积超出单字符串上限时以 `limit` 失败。`script.lines` 在读到非法 UTF-8 行或超长单行时按同样规则失败。
 
 ## ask 能力包

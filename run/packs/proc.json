@@ -46,7 +46,7 @@
           "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
           "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
-          "input": {"type": "string", "description": "Its standard input. Without it, the script's, and none in a script that names script.input or script.lines."},
+          "input": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "Its standard input: a text, or bytes, which are written as they are. Without it, the script's, and none in a script that names script.input or script.lines."},
           "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What the step shows or writes to a file is of the last."},
           "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
@@ -83,7 +83,7 @@
           "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `errors_to` or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
           "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
-          "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "input": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "Its standard input: a text, or bytes, which are written as they are. Without it, none."},
           "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. The text is what the last wrote."},
           "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
@@ -100,6 +100,32 @@
       "effect": ["starts"]
     },
     {
+      "name": "proc.bytes",
+      "description": "Runs a program and gives the bytes that it wrote to its standard output, as they are. It fails as proc.run does, and then the failure's result also has `output`, the bytes up to there. More of them than the limit of a text ends the program and fails with limit.",
+      "main": "command",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The program and its arguments. Each element reaches the program as one argument, as it is: no shell reads it."},
+          "folder": {"type": "string", "description": "Where the program starts. Without it, script.cwd."},
+          "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `errors_to` or one that a program of the step makes. Without it, the script's."},
+          "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
+          "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
+          "input": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "Its standard input: a text, or bytes, which are written as they are. Without it, none."},
+          "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
+          "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. The bytes are what the last wrote."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure. Without it, [0]."},
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds. Past it the programs are ended, and the step fails with late."},
+          "errors_to": {"type": "string", "effect": ["writes"], "description": "A file for the standard error, in place of `errors`."},
+          "append": {"type": "boolean", "description": "With true, the file of `errors_to` is added to, and not made anew."},
+          "errors": {"enum": ["show", "drop", "output", "keep", "pipe"], "description": "Where the standard error goes: to the script's, nowhere, or into the bytes in the order of writing. With \"keep\" it is shown nowhere, and the result of the step's failure has it as `errors`, a text in which U+FFFD stands for what is no UTF-8. With \"pipe\", which takes a `pipe`, that of each program before the last goes into the program after it, with its output. Without it, \"show\"."}
+        },
+        "required": ["command"]
+      },
+      "gives": {"type": "string", "contentEncoding": "base64"},
+      "effect": ["starts"]
+    },
+    {
       "name": "proc.start",
       "of_run": true,
       "description": "Starts a program that runs beside the run, in a process group of its own, and gives it as a record with `pid`. It is ended when the run ends, unless stay is true.",
@@ -112,7 +138,7 @@
           "mask": {"type": "string", "description": "The mask of the step for the files that are made, in octal digits, as \"077\": the bits of a mode that a new file does not get, be it the file of `to` or of `errors_to`, or one that a program of the step makes. Without it, the script's."},
           "env": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Variables beside those of the script's environment, each a text. A value that is none takes the variable away."},
           "inherit_env": {"type": "boolean", "description": "With false, the program gets the variables of `env` and no other. Without it, true."},
-          "input": {"type": "string", "description": "Its standard input. Without it, none."},
+          "input": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "Its standard input: a text, or bytes, which are written as they are. Without it, none."},
           "from": {"type": "string", "effect": ["reads"], "description": "A file for the standard input, in place of `input`. One that is not there fails the step with no_file."},
           "input_open": {"type": "boolean", "description": "With true, the standard input stays open and the run writes to it with proc.write, in place of `input` and `from`."},
           "pipe": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "description": "Commands that follow: each reads what the one before it wrote. What is shown, read or written to a file is of the last."},
@@ -137,13 +163,13 @@
     {
       "name": "proc.write",
       "of_run": true,
-      "description": "Writes a text to the standard input of a program that proc.start began with input_open=true, as it is and without a line end behind it. It is done when the system has taken the whole text. A program that has ended or reads no more fails it with io, and past `within` it fails with late, when a part may have been written.",
+      "description": "Writes a text, or bytes, to the standard input of a program that proc.start began with input_open=true, as it is and without a line end behind it. It is done when the system has taken all of it. A program that has ended or reads no more fails it with io, and past `within` it fails with late, when a part may have been written.",
       "main": "program",
       "params": {
         "type": "object",
         "properties": {
           "program": {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"], "description": "What proc.start gave in this run."},
-          "text": {"type": "string", "description": "What is written. A step without it says close=true."},
+          "text": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "What is written: a text, or bytes. A step without it says close=true."},
           "close": {"type": "boolean", "description": "With true, the input is closed after the text, and the program reads its end there. proc.wait and proc.stop close it as well."},
           "within": {"type": "number", "description": "The longest that the step waits for the program to read: a duration, as 30s, or its seconds."}
         },

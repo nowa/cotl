@@ -33,6 +33,21 @@
       "gives": {"type": "null"},
       "effect": ["prints"],
       "waits": false
+    },
+    {
+      "name": "out.write",
+      "description": "Writes bytes to the standard output, as they are and without a line end behind them.",
+      "main": "data",
+      "params": {
+        "type": "object",
+        "properties": {
+          "data": {"type": "string", "contentEncoding": "base64", "description": "The bytes that are written. A text is written by out.print."}
+        },
+        "required": ["data"]
+      },
+      "gives": {"type": "null"},
+      "effect": ["prints"],
+      "waits": false
     }
   ]
 }

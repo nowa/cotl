@@ -126,7 +126,7 @@ entry and its arguments are those of the recording. The unchanged script prints 
 ends with the same status.
 
 The script may be changed meanwhile, to look at a value or to mend it. `out.print`,
-`out.error` and `script.fail` are its own. Every other call has to be the next call of the
+`out.error`, `out.write` and `script.fail` are its own. Every other call has to be the next call of the
 recording, with the same arguments, and a fact has to be one that the run read before that
 call. Where the script asks for something else, the replay ends with status 2 and a line
 `FILE:LINE: not_recorded: ...` that says what the script asks and what the recording has:
@@ -159,6 +159,7 @@ fact script.arch gives "x86_64" or "aarch64"
 fact script.tool gives a text            # the path of the cotl that runs the script
 fact script.terminal gives a bool        # whether the standard output is a terminal
 fact script.input gives a text           # the text of the standard input, to its end
+fact script.bytes gives bytes            # the same input as bytes; a script may use both
 fact script.lines(idle, raw) gives a stream of texts or none      # the lines of the standard input, each without its line end;
                                          # `script.lines` alone where nothing is given to it
 fact env(name) gives a text or none      # a variable of the environment
@@ -175,6 +176,8 @@ fact file.glob(pattern) gives a list of texts        # the paths that fit: * and
 fact file.stat(path, follow) gives a record with kind, size, modified and mode, or none
                                          # kind is "file", "dir" or "link"; modified is a time; mode a text as "644".
                                          # with follow=true, what a link leads to at last, or none
+fact file.bytes(path, from, count) gives bytes    # `from` is a place as in slice, below 0 from the end;
+                                         # `count` is the most that are read, so a large file can be read in parts
 fact file.sha256(path) gives a text      # of the bytes of a file, as 64 hexadecimal digits
 fact proc.which(name) gives a text or none           # the path of the program that the name would start
 fact proc.lines(program, idle, raw) gives a stream of texts or none     # the lines that a started program writes, as it writes them;
@@ -189,6 +192,7 @@ The first argument is written without its name. One in square brackets may be le
 ```text
 action proc.run command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [output=] [to=] [errors_to=] [append=] [errors=] [invalid=] [raw=]
 action proc.read command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=] [invalid=] [raw=]
+action proc.bytes command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [pipe=] [ok=] [within=] [errors_to=] [append=] [errors=]
 action proc.start command [folder=] [mask=] [env=] [inherit_env=] [input=] [from=] [input_open=] [pipe=] [output=] [to=] [errors_to=] [append=] [errors=] [invalid=] [stay=]
 action proc.write program [text=] [close=] [within=]
 action proc.wait program [ok=] [within=] [output=] [raw=]
@@ -202,6 +206,7 @@ action file.mkdir path [mode=]
 action file.temp [dir=] [prefix=] [under=] [keep=]
 action out.print text [end=]
 action out.error text [end=]
+action out.write data
 action script.fail [message] [status=]
 action ask.confirm title
 action ask.text title [initial=]
@@ -221,6 +226,8 @@ action ask.text title [initial=]
   text without the line ends at its end; `raw=true` keeps them, and `invalid="replace"` gives
   U+FFFD for bytes that are no UTF-8, which fail the step otherwise. A `proc.run` with
   `output="keep"` and a `proc.start` with `output="read"` take it too.
+- `proc.bytes` gives the bytes of the standard output as they are, for what is no text. `input`
+  of each of the four, and `text` of `proc.write`, may be bytes too.
 - `output="keep"` and `errors="keep"` of a `proc.run` put what the program wrote into what the
   step gives, beside the status, and show it nowhere:
   `proc.run cmd output="keep" errors="keep" ok=[0, 1] as r` gives
@@ -294,7 +301,7 @@ action ask.text title [initial=]
 A step of a program fails with one of these codes, which `failed.code` is in its `else`:
 
 ```text
-exit          the status is not in ok; failed.result is {exit_status}, with output for proc.read, and
+exit          the status is not in ok; failed.result is {exit_status}, with output for proc.read and proc.bytes, and
               with what was kept, output or errors
 signal        a signal ended the program; failed.result is {signal}, and the same texts
 late          the step took longer than its within
@@ -325,7 +332,7 @@ parameter that leaves the question out, as `action main(yes: bool = false)` with
 
 ### Files, and what is printed
 
-- `file.write` makes a file hold a text, and no reader sees half of it. `mode` is a text as
+- `file.write` makes a file hold a text, or bytes, and no reader sees half of it. `mode` is a text as
   `"755"`, and the file has it before it holds the text.
 - `to` of `file.copy` and `file.move` is the path itself, and never a folder to put it in. A
   file that is there is replaced, and a folder is copied with what it holds. `file.copy`
@@ -341,7 +348,7 @@ parameter that leaves the question out, as `action main(yes: bool = false)` with
   chooses, and it lies in the folder `under`, or in the system's folder for such files. It is
   removed when the run ends.
 - `out.print` and `out.error` write a value as a text with values does, and then a line end,
-  or `end`.
+  or `end`. `out.write` writes bytes as they are, with nothing behind them.
 
 An action of a file fails with one of these codes. A fact of a file, as `file.read`, fails
 with `not_there` where nothing is at its path:
@@ -359,7 +366,7 @@ unless `input=` or `from=` gives it one. `proc.read`, or `to=` with a file for e
 write apart. A run has 64 uses going on at most.
 
 With `parallel`, a use of an action of the file is done on a thread of its own. Such an action
-reaches none of `script.input`, `script.lines`, `proc.start`, `proc.write`, `proc.wait`,
+reaches none of `script.input`, `script.bytes`, `script.lines`, `proc.start`, `proc.write`, `proc.wait`,
 `proc.stop`, `proc.lines`, `ask.confirm` and `ask.text`: hand the use what it needs as an
 argument, or say `concurrent`.
 

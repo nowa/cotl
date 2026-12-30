@@ -30,7 +30,7 @@ use crate::asks::{self, Question};
 use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
-use crate::programs::{self, Asked, Errors, GRACE, How, Input, Job, To, Which};
+use crate::programs::{self, Asked, Errors, GRACE, Gives, How, Input, Job, To, Which};
 use crate::recording::{self, Head, Recorder, Rows, SourceFile, plain};
 use crate::started::{self, HELD, Started, Wrote};
 use crate::step_files::{Opened, Opening, StepFiles};
@@ -845,11 +845,12 @@ enum Waits {
         stream: u32,
         idle_at: Option<Instant>,
     },
-    /// `proc.write`: until the system has taken the whole text for the standard input
+    /// `proc.write`: until the system has taken all that is given for the standard input
     /// of a started program, of which it has `wrote` bytes by now.
     Write {
         program: usize,
-        text: Value,
+        /// A text or bytes.
+        given: Value,
         wrote: usize,
         close: bool,
         late_at: Option<Instant>,
@@ -947,7 +948,16 @@ fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallibl
 enum Starts {
     Run,
     Read,
+    Bytes,
     Start,
+}
+
+impl Starts {
+    /// Whether the step gives what its programs write to their standard output, and
+    /// nothing beside it.
+    fn gives_output(self) -> bool {
+        matches!(self, Self::Read | Self::Bytes)
+    }
 }
 
 /// What can be read once a wait has ended.
@@ -970,6 +980,14 @@ pub(crate) enum Reads {
     Pack(usize),
 }
 
+/// The standard input that was read to its end, as bytes and as a text: each once it was
+/// asked for, or why it is not to be had.
+#[derive(Debug, Default)]
+struct InputRead {
+    bytes: Option<Fallible<Value>>,
+    text: Option<Fallible<Value>>,
+}
+
 /// The state of the host while a script runs.
 pub(crate) struct Script<'a> {
     options: Options,
@@ -982,11 +1000,11 @@ pub(crate) struct Script<'a> {
     cwd: PathBuf,
     limits: Limits,
     standard: Standard,
-    /// Whether the script names `script.input` or `script.lines`: a program that is
+    /// Whether the script names `script.input`, `script.bytes` or `script.lines`: a program that is
     /// started without `input` has no standard input then.
     reads_input: bool,
     /// The text of the standard input, once it was read.
-    input: Option<Fallible<Value>>,
+    input: InputRead,
     /// What was read of the standard input and not given as a line yet.
     stdin: Lines,
     /// The signals of the thread, which the loop that made this host took.
@@ -1073,6 +1091,15 @@ pub(crate) fn assumes_nothing(host: &Host, assume: &[(String, Value)]) -> Option
 fn text<'r>(args: &'r Record, name: &str) -> Option<&'r str> {
     match args.get_str(name) {
         Some(Value::Text(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+/// The bytes of an argument that is a text or bytes.
+fn given_bytes<'r>(args: &'r Record, name: &str) -> Option<&'r [u8]> {
+    match args.get_str(name) {
+        Some(Value::Text(text)) => Some(text.as_str().as_bytes()),
+        Some(Value::Bytes(bytes)) => Some(bytes.as_slice()),
         _ => None,
     }
 }
@@ -1307,8 +1334,8 @@ impl<'a> Script<'a> {
             limits,
             reads_input: loaded
                 .facts()
-                .any(|fact| matches!(fact, "script.input" | "script.lines")),
-            input: None,
+                .any(|fact| matches!(fact, "script.input" | "script.bytes" | "script.lines")),
+            input: InputRead::default(),
             stdin: Lines::new(limits.text, false),
             signals,
             early: Vec::new(),
@@ -1945,7 +1972,8 @@ impl<'a> Script<'a> {
         if self.recorder.is_some() {
             let told = recording::at(self.told(&at.file), &at);
             if let Some(recorder) = &mut self.recorder {
-                recorder.call(id, &action, &args, &told, units);
+                let is_free = recording::is_free(self.host, &action);
+                recorder.call((id, is_free), &action, &args, &told, units);
             }
         }
         let did = if self.options.is_dry() {
@@ -2431,10 +2459,11 @@ impl<'a> Script<'a> {
         let path = |name: &str| text(args, name).unwrap_or("");
         match action {
             "out.print" | "out.error" => print(action == "out.error", args, self.zone),
+            "out.write" if !self.is_given(action) => write_out(args),
             "script.fail" => Did::Gave(Reply::Failed(script_fail(args))),
             "file.write" => done(files::write(
                 path("path"),
-                path("text"),
+                given_bytes(args, "text").unwrap_or_default(),
                 flag(args, "append"),
                 text(args, "mode"),
             )),
@@ -2456,6 +2485,13 @@ impl<'a> Script<'a> {
                         }
                         Did::Gave(Reply::Gave(Value::text(told)))
                     }
+                    Err(failure) => Did::Gave(Reply::Failed(failure)),
+                }
+            }
+            // A given pack may have had this name before the host had it.
+            "proc.bytes" if !self.is_given(action) => {
+                match self.asked(Starts::Bytes, args, beside) {
+                    Ok(asked) => self.starts(id, Then::Job(asked)),
                     Err(failure) => Did::Gave(Reply::Failed(failure)),
                 }
             }
@@ -2658,9 +2694,9 @@ impl<'a> Script<'a> {
         let program = self.program_of(args)?;
         let within = duration(args.get_str("within"), "within")?;
         let close = flag(args, "close");
-        let text = match args.get_str("text") {
+        let given = match args.get_str("text") {
             // A text that holds nothing is one: a loop may come to it.
-            Some(text @ Value::Text(_)) => text.clone(),
+            Some(given @ (Value::Text(_) | Value::Bytes(_))) => given.clone(),
             _ if close => Value::text(""),
             _ => {
                 return Err(bad(
@@ -2677,7 +2713,7 @@ impl<'a> Script<'a> {
         }
         Ok(Waits::Write {
             program,
-            text,
+            given,
             wrote: 0,
             close,
             late_at: within.map(|within| Instant::now() + within),
@@ -2701,7 +2737,7 @@ impl<'a> Script<'a> {
         }
     }
 
-    /// What `proc.run` or `proc.read` was asked for, from its arguments.
+    /// What `proc.run`, `proc.read` or `proc.bytes` was asked for, from its arguments.
     fn asked(&self, starts: Starts, args: &Record, beside: bool) -> Fallible<Asked> {
         let how = self.how(starts, args, beside)?;
         let keeps = matches!(how.output, To::Take) || how.errors == Errors::Keep;
@@ -2717,7 +2753,11 @@ impl<'a> Script<'a> {
             how,
             ok: statuses(args),
             late_at: within.map(|within| Instant::now() + within),
-            gives_text: starts == Starts::Read,
+            gives: match starts {
+                Starts::Read => Gives::Text,
+                Starts::Bytes => Gives::Bytes,
+                Starts::Run | Starts::Start => Gives::Record,
+            },
             raw: flag(args, "raw"),
             limit: self.limits.text,
         })
@@ -2759,7 +2799,7 @@ impl<'a> Script<'a> {
             }
         }
         let output = match (text(args, "to"), text(args, "output")) {
-            _ if starts == Starts::Read => To::Take,
+            _ if starts.gives_output() => To::Take,
             (Some(_), None) => To::File,
             (Some(_), Some(_)) => {
                 return Err(bad(
@@ -2806,11 +2846,11 @@ impl<'a> Script<'a> {
             (None, _) => Errors::Show,
         };
         let input = match (
-            text(args, "input"),
+            given_bytes(args, "input"),
             text(args, "from"),
             flag(args, "input_open"),
         ) {
-            (Some(text), None, false) => Input::Text(text.to_owned()),
+            (Some(bytes), None, false) => Input::Given(bytes.to_vec()),
             (None, Some(_), false) => Input::File,
             (None, None, true) => Input::Open,
             // The script's own, for a program that is run and shown: unless the script
@@ -3272,11 +3312,16 @@ impl<'a> Script<'a> {
             }
             Waits::Write {
                 program,
-                text: Value::Text(text),
+                given,
                 wrote,
                 close,
                 late_at,
             } => {
+                let given = match given {
+                    Value::Text(text) => text.as_str().as_bytes(),
+                    Value::Bytes(bytes) => bytes.as_slice(),
+                    _ => &[],
+                };
                 let started = &mut self.started[*program];
                 let gone = |started: &Started, why: &str| {
                     let name = started.name();
@@ -3286,7 +3331,7 @@ impl<'a> Script<'a> {
                     return Some(gone(started, "another step has closed it"));
                 }
                 if turn {
-                    match started.write(&text.as_str().as_bytes()[*wrote..]) {
+                    match started.write(&given[*wrote..]) {
                         Ok(Wrote::All) => {
                             if *close {
                                 started.close_input();
@@ -3304,7 +3349,7 @@ impl<'a> Script<'a> {
             // The programs of the step are started once its files are open, and the
             // loop above this host answers what it was asked.
             Waits::Answer(question) => turn.then(|| question.turn()).flatten(),
-            Waits::Write { .. } | Waits::Files { .. } | Waits::Outside => None,
+            Waits::Files { .. } | Waits::Outside => None,
         }
     }
 
@@ -3470,12 +3515,41 @@ impl<'a> Script<'a> {
         let _ = io::stdout().flush();
     }
 
-    /// The text of the standard input, to its end: read at the first use, and kept.
-    /// The lines that a `for` took before are not in it, and after it there are none.
+    /// The text of the standard input, to its end.
     fn input(&mut self) -> Fallible<Value> {
-        if let Some(read) = &self.input {
-            return read.clone();
+        if let Some(text) = &self.input.text {
+            return text.clone();
         }
+        let given = match self.input.bytes.clone() {
+            Some(read) => read,
+            None => self.whole_input(),
+        };
+        // Bytes that are a text are that text from here on. Of others both are asked for.
+        let text = given.and_then(|bytes| match bytes {
+            Value::Bytes(bytes) => match std::str::from_utf8(bytes.as_slice()) {
+                Ok(text) => Ok(Value::text(text)),
+                Err(_) => Err(Failure::new(
+                    FailureCode::BadInput,
+                    "the standard input is not UTF-8",
+                )),
+            },
+            other => Ok(other),
+        });
+        self.input.text = Some(text.clone());
+        text
+    }
+
+    /// The bytes of the standard input, to its end.
+    fn input_bytes(&mut self) -> Fallible<Value> {
+        match self.input.bytes.clone() {
+            Some(read) => read,
+            None => self.whole_input(),
+        }
+    }
+
+    /// Reads the standard input to its end: at the first use, and what it gives is kept.
+    /// The lines that a `for` took before are not in it, and after it there are none.
+    fn whole_input(&mut self) -> Fallible<Value> {
         let limit = self.limits.text;
         let mut bytes = self.stdin.rest();
         let stdin = io::stdin();
@@ -3487,9 +3561,7 @@ impl<'a> Script<'a> {
                 ));
             }
             if self.stdin.has_ended() {
-                break String::from_utf8(bytes).map(Value::text).map_err(|_| {
-                    Failure::new(FailureCode::BadInput, "the standard input is not UTF-8")
-                });
+                break Ok(Value::bytes(bytes));
             }
             // The input is waited for together with the signals, so that a person
             // can end a script that waits for what they type.
@@ -3528,7 +3600,7 @@ impl<'a> Script<'a> {
         };
         // Whatever it gave, the input is over: a `for` after this has no line.
         self.stdin.end();
-        self.input = Some(given.clone());
+        self.input.bytes = Some(given.clone());
         given
     }
 }
@@ -3781,6 +3853,17 @@ enum Woke {
 pub(crate) fn print(to_errors: bool, args: &Record, zone: Shows) -> Did {
     let mut written = String::new();
     let value = args.get_str("text").unwrap_or(&Value::None);
+    if let Value::Bytes(_) = value {
+        return Did::Gave(Reply::Failed(Failure::new(
+            FailureCode::WrongKind,
+            if to_errors {
+                "out.error writes a text, and these are bytes: `hex.encode` gives a text of them"
+            } else {
+                "out.print writes a text, and these are bytes: `out.write` writes them as they \
+                 are, and `hex.encode` gives a text of them"
+            },
+        )));
+    }
     if let Err(failure) = ops::show(value, &zone, &mut written) {
         return Did::Gave(Reply::Failed(failure));
     }
@@ -3797,6 +3880,19 @@ pub(crate) fn print(to_errors: bool, args: &Record, zone: Shows) -> Did {
         Err(error) => Did::Gave(Reply::Failed(files::io_failure(format!(
             "the standard {}: {error}",
             if to_errors { "error" } else { "output" }
+        )))),
+    }
+}
+
+/// `out.write`: the bytes as they are, on the standard output.
+pub(crate) fn write_out(args: &Record) -> Did {
+    let mut out = io::stdout().lock();
+    let bytes = given_bytes(args, "data").unwrap_or_default();
+    match out.write_all(bytes).and_then(|()| out.flush()) {
+        Ok(()) => Did::Gave(Reply::Gave(Value::None)),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Did::Broken,
+        Err(error) => Did::Gave(Reply::Failed(files::io_failure(format!(
+            "the standard output: {error}"
         )))),
     }
 }
@@ -3940,8 +4036,12 @@ impl Script<'_> {
         if let Some(assumed) = self.assumed(name) {
             return Ok(assumed.clone());
         }
-        if name == "script.input" && self.no_input() {
-            return Ok(Value::text(""));
+        if self.no_input() {
+            match name {
+                "script.input" => return Ok(Value::text("")),
+                "script.bytes" => return Ok(Value::bytes(Vec::new())),
+                _ => {}
+            }
         }
         if let Some(given) = self.standard.fact(name, args) {
             return given;
@@ -3964,6 +4064,13 @@ impl Script<'_> {
             },
             "file.glob" => files::glob(one()?, self.limits)?,
             "file.sha256" => files::sha256(one()?)?,
+            "file.bytes" => match args {
+                [Value::Text(path), part @ ..] => {
+                    let file = self.standard.open(path.as_str())?;
+                    files::bytes(path.as_str(), file, part, self.limits)?
+                }
+                _ => return one().map(|_| Value::None),
+            },
             "proc.which" => which(one()?),
             "script.path" => path(&self.path),
             "script.dir" => path(self.path.parent().unwrap_or(Path::new("/"))),
@@ -3988,6 +4095,7 @@ impl Script<'_> {
             },
             "script.terminal" => Value::bool(io::stdout().is_terminal()),
             "script.input" => self.input()?,
+            "script.bytes" => self.input_bytes()?,
             other => {
                 return Err(Failure::new(
                     FailureCode::NotThere,

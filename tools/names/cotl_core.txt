@@ -669,9 +669,11 @@ cotl_core::Truth: Yes = 1
 cotl_core::Truth: enum
 cotl_core::Truth: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
 cotl_core::UnfitHead: action: usize
+cotl_core::UnfitHead: fn as_error(mut self) -> Self
 cotl_core::UnfitHead: fn new(action: usize, param: usize, message: impl Into<String>, hint: impl Into<String>) -> Self
 cotl_core::UnfitHead: hint: String
 cotl_core::UnfitHead: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::UnfitHead: is_error: bool
 cotl_core::UnfitHead: message: String
 cotl_core::UnfitHead: param: usize
 cotl_core::UnfitHead: struct, may grow

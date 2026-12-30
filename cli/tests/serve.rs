@@ -1230,7 +1230,7 @@ fn the_place_is_of_level_2_and_a_file_gives_one_of_level_3() {
     assert_eq!(ended.status.code(), Some(2));
     assert!(
         err(&ended).contains(
-            "the place has more than the place `serve` may have: it mounts `script.input`"
+            "the place has more than the place `serve` may have: it mounts `script.bytes`"
         ),
         "{}",
         err(&ended)

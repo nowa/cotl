@@ -61,6 +61,9 @@ pub struct UnfitHead {
     pub message: String,
     /// What to write in its place.
     pub hint: String,
+    /// Whether the file is in error by it, so that it is not begun at all. Without that it is
+    /// a warning.
+    pub is_error: bool,
 }
 
 impl UnfitHead {
@@ -77,7 +80,16 @@ impl UnfitHead {
             param,
             message: message.into(),
             hint: hint.into(),
+            is_error: false,
         }
+    }
+
+    /// The same as an error of the file: for an action that is begun by its head and by
+    /// nothing else.
+    #[must_use]
+    pub fn as_error(mut self) -> Self {
+        self.is_error = true;
+        self
     }
 }
 
@@ -289,8 +301,8 @@ impl Host {
 
     /// The same host with a rule for the heads of a file's actions, for a host that begins
     /// actions by their heads. The rule is given the actions of a file in their order, and
-    /// gives those that the host could not begin. Each is the warning `unfit_head` of the
-    /// checker. A file is read in whichever thread the host is used, and so is the rule.
+    /// gives those that the host could not begin. Each is an `unfit_head` of the checker: a
+    /// warning, or an error where the rule says so. A file is read in whichever thread the host is used, and so is the rule.
     #[must_use]
     pub fn with_head_rule(
         mut self,

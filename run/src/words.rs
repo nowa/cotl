@@ -135,12 +135,27 @@ fn read(param: &HeadParam, word: &str) -> Result<Value, String> {
 }
 
 /// The parameter that keeps a command line from starting an action by its head, with
-/// why and with what to write (rule 9). A parameter of type `words` takes every word
-/// from the one at which the parameters before it have their values. So nothing may
-/// stand behind it, and of those before it each takes one word and needs it: of any
-/// other, nothing would say whether a word is still for it.
+/// why and with what to write (rules 9 and 10). No word is bytes. A parameter of type
+/// `words` takes every word from the one at which the parameters before it have their
+/// values. So nothing may stand behind it, and of those before it each takes one word and
+/// needs it: of any other, nothing would say whether a word is still for it.
 fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
     let params = &head.params;
+    if let Some(at) = params
+        .iter()
+        .position(|param| param.kind == ParamType::Bytes)
+    {
+        let name = &params[at].name;
+        return Some((
+            at,
+            format!(
+                "`{name}` is of type `bytes`, and a word may be meant as digits, as base64 or as a path"
+            ),
+            format!(
+                "`{name}: text` takes the path of a file, and `file.bytes({name})` its bytes; `hex.decode` and `base64.decode` read a text"
+            ),
+        ));
+    }
     let of = params
         .iter()
         .position(|param| param.kind == ParamType::Words)?;
@@ -175,8 +190,10 @@ fn unfit(head: &ActionHead) -> Option<(usize, String, String)> {
     ))
 }
 
-/// The entries of a file that no command line could start (rule 9): of `main` alone
-/// where the file has it, and else of each action whose name does not begin with `_`.
+/// The entries of a file that no command line could start (rules 9 and 10): of `main`
+/// alone where the file has it, and else of each action whose name does not begin with `_`.
+/// `main` with a parameter of bytes is an error. Another action may be one that only files
+/// that use this one call.
 pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
     let has_main = heads.iter().any(|head| head.name == "main");
     let is_entry = |head: &ActionHead| {
@@ -191,7 +208,9 @@ pub(crate) fn unfit_heads(heads: &[ActionHead]) -> Vec<UnfitHead> {
         .filter_map(|(action, head)| {
             let (param, why, hint) = unfit(head)?;
             let message = format!("no command line can start `{}`: {why}", head.name);
-            Some(UnfitHead::new(action, param, message, hint))
+            let unfit = UnfitHead::new(action, param, message, hint);
+            let is_error = has_main && head.params[param].kind == ParamType::Bytes;
+            Some(if is_error { unfit.as_error() } else { unfit })
         })
         .collect()
 }

@@ -40,7 +40,8 @@ pub(crate) enum To {
     Drop,
     /// Into the file of `to`.
     File,
-    /// To the step, which gives it as a text, or to the run, which takes its lines.
+    /// To the step, which gives it as a text or as bytes, or to the run, which takes its
+    /// lines.
     Take,
 }
 
@@ -67,8 +68,8 @@ pub(crate) enum Input {
     Script,
     /// None: the program reads the end at once.
     None,
-    /// A text.
-    Text(String),
+    /// A text, or bytes as they are.
+    Given(Vec<u8>),
     /// What the host writes, a piece at a time: the end of a pipe that is read, whose
     /// other end the host holds.
     From(io::PipeReader),
@@ -108,6 +109,17 @@ impl How {
     }
 }
 
+/// What a step gives that runs programs and waits for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gives {
+    /// A record of the status, and of the texts that the step takes.
+    Record,
+    /// The text that it takes, as `proc.read` does.
+    Text,
+    /// What it takes as bytes, as `proc.bytes` does.
+    Bytes,
+}
+
 /// What a step that runs programs and waits for them was asked for.
 #[derive(Debug)]
 pub(crate) struct Asked {
@@ -116,9 +128,7 @@ pub(crate) struct Asked {
     pub(crate) ok: Vec<i64>,
     /// When the step has waited as long as its `within` lets it.
     pub(crate) late_at: Option<Instant>,
-    /// Whether the text that the step takes is what it gives, as `proc.read` does, and
-    /// no field beside the status.
-    pub(crate) gives_text: bool,
+    pub(crate) gives: Gives,
     /// Whether a text that is taken keeps the line ends at its end.
     pub(crate) raw: bool,
     /// The most bytes of a text that is taken.
@@ -266,7 +276,7 @@ pub(crate) struct Job {
     pub(crate) id: u32,
     programs: Vec<Program>,
     ok: Vec<i64>,
-    gives_text: bool,
+    gives: Gives,
     /// What the last program writes, where the step takes it.
     taken: Option<Taken>,
     /// What the programs write to their standard error, where the step keeps it.
@@ -408,10 +418,10 @@ fn io_failure(what: &str, error: &io::Error) -> Box<Failure> {
     Failure::new(FailureCode::Other("io".into()), format!("{what}: {error}"))
 }
 
-/// A file that holds a text and has no name: the standard input of a program. A pipe
+/// A file that holds these bytes and has no name: the standard input of a program. A pipe
 /// would have to be written while the program runs; a file is read at the program's
 /// own pace, and is gone with the last that holds it.
-fn text_as_file(text: &str) -> io::Result<File> {
+fn as_file(bytes: &[u8]) -> io::Result<File> {
     let folder = std::env::temp_dir();
     for attempt in 0..64u32 {
         let name = format!("cotl-input-{}-{attempt}-{}", std::process::id(), nonce());
@@ -427,7 +437,7 @@ fn text_as_file(text: &str) -> io::Result<File> {
             Ok(mut file) => {
                 // The name is taken away at once: only this file's holders reach it.
                 std::fs::remove_file(&path)?;
-                file.write_all(text.as_bytes())?;
+                file.write_all(bytes)?;
                 file.rewind()?;
                 return Ok(file);
             }
@@ -594,8 +604,8 @@ pub(crate) fn spawn(how: &How, opened: Opened, own_group: bool) -> Fallible<Spaw
             (Some(before), _) => before,
             (None, Input::Script) => Stdio::inherit(),
             (None, Input::None | Input::File | Input::Open) => Stdio::null(),
-            (None, Input::Text(text)) => Stdio::from(
-                text_as_file(text).map_err(|error| failed("the input of the program", &error))?,
+            (None, Input::Given(bytes)) => Stdio::from(
+                as_file(bytes).map_err(|error| failed("the input of the program", &error))?,
             ),
             (None, Input::From(pipe)) => Stdio::from(
                 pipe.try_clone()
@@ -708,7 +718,7 @@ impl Job {
             id,
             programs: spawned.programs,
             ok: asked.ok,
-            gives_text: asked.gives_text,
+            gives: asked.gives,
             taken: (spawned.output).map(|from| Taken::new(from, replaces, limit)),
             errors: (spawned.errors).map(|from| Taken::new(from, true, limit)),
             raw: asked.raw,
@@ -869,6 +879,10 @@ impl Job {
             Ok(status) => status,
             Err(failure) => return Reply::Failed(self.with_what_was_kept(failure)),
         };
+        if self.gives == Gives::Bytes {
+            let taken = self.taken.take().map(|taken| taken.bytes);
+            return Reply::Gave(Value::bytes(taken.unwrap_or_default()));
+        }
         let output = match self
             .taken
             .take()
@@ -885,7 +899,7 @@ impl Job {
                 return Reply::Failed(self.with_what_was_kept(failure));
             }
         };
-        if let (true, Some(output)) = (self.gives_text, &output) {
+        if let (Gives::Text, Some(output)) = (self.gives, &output) {
             return Reply::Gave(Value::text(output));
         }
         let errors = self.errors.take().and_then(|taken| taken.text(self.raw));
@@ -899,11 +913,17 @@ impl Job {
         Reply::Gave(Value::Record(gave))
     }
 
-    /// A failure of a step that takes texts has in its `result` what was taken up to
-    /// there, as `output` where that is a text, and as `errors`.
+    /// A failure of a step that takes what its programs write has in its `result` what was
+    /// taken up to there: as `output`, where that is a text or the step gives bytes, and as
+    /// `errors`.
     fn with_what_was_kept(&mut self, mut failure: Box<Failure>) -> Box<Failure> {
-        let output = self.taken.take().and_then(|taken| taken.text(self.raw));
+        let as_bytes = self.gives == Gives::Bytes;
+        let output = self.taken.take().and_then(|taken| match as_bytes {
+            true => Some(Value::bytes(taken.bytes)),
+            false => taken.text(self.raw).map(Value::text),
+        });
         let errors = self.errors.take().and_then(|taken| taken.text(self.raw));
+        let errors = errors.map(Value::text);
         if output.is_none() && errors.is_none() {
             return failure;
         }
@@ -911,9 +931,9 @@ impl Job {
             Value::Record(result) => result,
             _ => Record::default(),
         };
-        for (field, text) in [("output", output), ("errors", errors)] {
-            if let Some(text) = text {
-                result.set(field.into(), Value::text(text));
+        for (field, kept) in [("output", output), ("errors", errors)] {
+            if let Some(kept) = kept {
+                result.set(field.into(), kept);
             }
         }
         failure.result = Value::Record(result);
@@ -1140,7 +1160,7 @@ mod tests {
             how: how(&["sleep", "30"]),
             ok: vec![0],
             late_at: within.map(|within| Instant::now() + within),
-            gives_text: false,
+            gives: Gives::Record,
             raw: false,
             limit: 1 << 20,
         };

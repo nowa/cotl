@@ -5,7 +5,7 @@
 //! started in, which is the folder of the host's process: the host never leaves it.
 
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -146,6 +146,73 @@ pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
 }
 
 const LET_GO: &str = "the run is being ended by a signal";
+
+/// `file.bytes(path, from?, count?)`: the bytes of a file, or some of them. The limit is of
+/// those that are read, so a part of a file of any size can be had.
+pub(crate) fn bytes(path: &str, mut file: File, part: &[Value], limits: Limits) -> Fallible<Value> {
+    let whole = |at: usize, name: &str| match part.get(at) {
+        None | Some(Value::None) => Ok(None),
+        Some(Value::Int(number)) => Ok(Some(*number)),
+        Some(_) => Err(Failure::new(
+            FailureCode::BadArguments,
+            format!("`{name}` is a whole number"),
+        )),
+    };
+    let (from, count) = (whole(0, "from")?, whole(1, "count")?);
+    let count = match count.map(u64::try_from) {
+        None => None,
+        Some(Ok(count)) => Some(count),
+        Some(Err(_)) => {
+            return Err(Failure::new(
+                FailureCode::BadArguments,
+                "`count` is how many bytes are read, and none is below 0",
+            ));
+        }
+    };
+    let refused = |error: io::Error| unread(path, &error);
+    let about = file.metadata().map_err(refused)?;
+    let mut there = about.is_file().then_some(about.len());
+    if let Some(from) = from {
+        if !about.is_file() {
+            return Err(Failure::new(
+                FailureCode::BadInput,
+                format!("{path} is no regular file, and `from` is a place in one"),
+            ));
+        }
+        let at = match u64::try_from(from) {
+            Ok(from) => from,
+            // The system says where the end is: a file that it makes as it is read, as
+            // those of `/proc`, has a size of 0 and no end to count from.
+            Err(_) => {
+                let end = file.seek(SeekFrom::End(0)).map_err(refused)?;
+                end.saturating_sub(from.unsigned_abs())
+            }
+        };
+        // The system refuses a place that no file of this folder could have, here or when it
+        // is read. Nothing is there.
+        if file.seek(SeekFrom::Start(at)).is_err() {
+            return Ok(Value::bytes(Vec::new()));
+        }
+        there = there.map(|size| size.saturating_sub(at));
+    }
+    let most = limits.text;
+    // One byte past the limit is enough to know that there are more.
+    let asked = count.unwrap_or(u64::MAX).min(most.saturating_add(1));
+    let mut read = Vec::with_capacity(there.unwrap_or(0).min(asked) as usize);
+    match file.take(asked).read_to_end(&mut read) {
+        Err(error) if from.is_some() && error.kind() == ErrorKind::InvalidInput => {}
+        done => _ = done.map_err(refused)?,
+    }
+    if read.len() as u64 > most {
+        return Err(Failure::new(
+            FailureCode::Limit,
+            format!(
+                "{path} holds more than bytes may be here, {most}: `count` says how many are read"
+            ),
+        ));
+    }
+    Ok(Value::bytes(read))
+}
 
 /// `file.sha256(path)`: the hash of the bytes of a file, as 64 hexadecimal digits.
 pub(crate) fn sha256(path: &str) -> Fallible<Value> {
@@ -512,9 +579,9 @@ fn beside(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.{:016x}.cotl", nonce()))
 }
 
-/// `file.write`: the file holds the text. Without `append`, it is written beside the
+/// `file.write`: the file holds the text, or the bytes. Without `append`, it is written beside the
 /// file and put in its place, so that no reader sees half of it.
-pub(crate) fn write(path: &str, text: &str, append: bool, mode: Option<&str>) -> Fallible<()> {
+pub(crate) fn write(path: &str, bytes: &[u8], append: bool, mode: Option<&str>) -> Fallible<()> {
     let mode = mode.map(mode_of).transpose()?;
     // Where the path is a link, the file that it leads to is the one written.
     let target = match fs::symlink_metadata(path) {
@@ -538,7 +605,7 @@ pub(crate) fn write(path: &str, text: &str, append: bool, mode: Option<&str>) ->
             if let Some(mode) = mode {
                 exact(&file, mode)?;
             }
-            file.write_all(text.as_bytes())
+            file.write_all(bytes)
         })();
         return written.map_err(|error| unmade(path, &error));
     }
@@ -562,7 +629,7 @@ pub(crate) fn write(path: &str, text: &str, append: bool, mode: Option<&str>) ->
         if let Some(mode) = wanted {
             exact(&file, mode)?;
         }
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         drop(file);
         fs::rename(&whole, &target)
     })();

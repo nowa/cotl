@@ -35,6 +35,9 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `export K=V`、`cd dir`、`umask 077` | 在具体调用上传 `env={K: V}`、`folder=dir`、`mask="077"`（无隐式全局污染） |
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
+| `head -c 8 file`、`tail -c 8 file` | `file.bytes(path, count=8)`、`file.bytes(path, from=-8)` |
+| `xxd -p file`、`base64 file`、`base64 -d` | `hex.encode(file.bytes(path))`、`base64.encode(file.bytes(path))`、`base64.decode(t)` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(path), key=utf8.encode(secret)))` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
 | `cut -d, -f2 file.csv`、`awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`，带引号的字段也能正确读取 |
 | `cmd < file`、`cmd 2> file` | `from=file`；`errors_to=file` |
@@ -168,5 +171,9 @@ action serve(port: int = 8000) {
 | `ThreadPoolExecutor(8).map(fetch, urls)`、`asyncio.gather(…)` | `fetch u each u in urls concurrent 8 as pages` |
 | `sys.path.insert(…)` 配合 `import lib` | `use "../lib/lib.cotl" as lib` |
 | 对文件字节流计算 `hashlib.sha256(…)` | `file.sha256(path)` |
+| `open(p, "rb").read()`、`open(p, "wb").write(b)` | `file.bytes(path)`、`file.write path text=b` |
+| `sys.stdin.buffer.read()`、`sys.stdout.buffer.write(b)` | `script.bytes`、`out.write b` |
+| `subprocess.check_output([…])`，输出不是文本时 | `proc.bytes […] as b` |
+| `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(slice(b, 0, 4), order="big")` |
 | `class` 类定义，以及把函数赋给变量传递 | 不支持：用 `record` 表示结构化数据，直接调用文件顶层定义的函数 |
 | `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |

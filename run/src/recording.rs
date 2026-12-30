@@ -12,9 +12,10 @@ use std::io::{self, BufRead, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use cotl_core::tools::{ops, read_base64, write_base64};
+use cotl_core::tools::{self, ops, read_base64, write_base64};
 use cotl_core::{
-    Ahead, Failure, FailureCode, Fallible, Num, Origin, Record, RecordIter, Reply, Time, Value,
+    Ahead, Failure, FailureCode, Fallible, Host, Num, Origin, Record, RecordIter, Reply, Time,
+    Value,
 };
 
 /// The number of the format.
@@ -26,9 +27,16 @@ pub(crate) const LINE: usize = 256 << 20;
 const TOO_LONG: &str = "a line of a recording takes 256 MiB at most, and this one takes more";
 
 /// Whether an action uses nothing that a recording holds a changed script to: it
-/// prints, or it fails by what it was given.
-pub fn is_free(action: &str) -> bool {
-    matches!(action, "out.print" | "out.error" | "script.fail")
+/// prints, or it fails by what it was given. `out.write` is one unless a given pack has
+/// that name, which was anybody's before this host had it.
+pub fn is_free(host: &Host, action: &str) -> bool {
+    match action {
+        "out.print" | "out.error" | "script.fail" => true,
+        "out.write" => {
+            tools::from_program(host, action).is_none() && !tools::of_source(host, action)
+        }
+        _ => false,
+    }
 }
 
 /// Writes a text as JSON does. Every control character is escaped, so that a line of a
@@ -714,7 +722,15 @@ impl Recorder {
     }
 
     /// A call that is about to be done: the system has its line before that.
-    pub(crate) fn call(&mut self, id: u32, action: &str, args: &Record, at: &str, units: u64) {
+    /// `is_free` is what [`is_free`] says of it.
+    pub(crate) fn call(
+        &mut self,
+        (id, is_free): (u32, bool),
+        action: &str,
+        args: &Record,
+        at: &str,
+        units: u64,
+    ) {
         let line = self
             .line()
             .number("call", id)
@@ -723,7 +739,7 @@ impl Recorder {
             .with("at", &Value::text(at));
         self.add(line);
         self.flush();
-        if is_free(action) {
+        if is_free {
             self.asked.push((id, Asked::Free));
         } else {
             self.asked.push((id, Asked::Call));

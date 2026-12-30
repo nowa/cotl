@@ -244,6 +244,11 @@ fn a_head_that_no_command_line_can_start_is_told() {
             "7",
             "nothing says whether a word is for `as_who`, which may be left out, or for `args` of type `words`",
         ),
+        (
+            "host, key: bytes",
+            "7",
+            "`key` is of type `bytes`, and a word may be meant as digits, as base64 or as a path",
+        ),
     ] {
         let column = "action test(".len() + name.parse::<usize>().unwrap();
         assert_eq!(
