@@ -423,7 +423,7 @@ impl<'l> Look<'l, '_, '_> {
     }
 
     /// A text, a number, a duration, a bool or `none` that is written.
-    fn written(&self, at: At) -> Option<Value> {
+    pub(super) fn written(&self, at: At) -> Option<Value> {
         let nodes = &self.form.nodes;
         match &nodes[at as usize] {
             // Bytes are looked at before, against whatever stands beside them.

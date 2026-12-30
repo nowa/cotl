@@ -13,6 +13,7 @@
 //! one value to the next is [`crate::flow`], for both.
 
 use std::cell::OnceCell;
+use std::cmp::Ordering;
 use std::sync::OnceLock;
 
 use crate::about::{About, Spot};
@@ -22,10 +23,12 @@ use crate::flow::{Domain, Flow, Var, Write};
 use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
 use crate::form::{Step, Tries};
 use crate::functions::{
-    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, TEXTS_OF_BYTES, Takes, brackets_missing, hint_of,
+    BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, ORDERED, TEXTS_OF_BYTES, Takes,
+    brackets_missing, hint_of,
 };
 use crate::host::{Host, Mounted};
 use crate::names::{kinds_taken, taken};
+use crate::ops;
 use crate::pack::{Action, Fact, Kinds, Schema};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
@@ -36,7 +39,8 @@ use crate::value::{Kind, Value};
 const NONE: KindSet = KindSet::one(Kind::None);
 const BOOL: KindSet = KindSet::one(Kind::Bool);
 const INT: KindSet = KindSet::one(Kind::Int);
-const NUMBER: KindSet = INT.with(KindSet::one(Kind::Num));
+const NUM: KindSet = KindSet::one(Kind::Num);
+const NUMBER: KindSet = INT.with(NUM);
 const DURATION: KindSet = KindSet::one(Kind::Duration);
 const TEXT: KindSet = KindSet::one(Kind::Text);
 const TIME: KindSet = KindSet::one(Kind::Time);
@@ -235,6 +239,8 @@ enum Elements {
     Parts,
     /// Of `join`, which gives what its `sep` is, and a text without one.
     BySep,
+    /// Of `clamp`: it gives one of what it is given, whose kinds have an order together.
+    OneOf,
     Unknown,
 }
 
@@ -272,6 +278,26 @@ fn elements_of(
     }
 }
 
+/// The kinds, and every number where a number is among them: an `int` and a `num` have an
+/// order with one another.
+fn with_every_number(kinds: KindSet) -> KindSet {
+    if kinds.meets(NUMBER) {
+        kinds.with(NUMBER)
+    } else {
+        kinds
+    }
+}
+
+/// The kinds of a value that is one of several which have an order with one another, as
+/// `clamp` gives it. A `num` among them makes every number a `num`, so it is an `int` where
+/// each of them is one.
+fn in_common(given: &[KindSet]) -> KindSet {
+    let all = given.iter().fold(ORDERED, |all, kinds| all.and(*kinds));
+    let numbers = given.iter().all(|kinds| kinds.meets(NUMBER));
+    let with_num = numbers && given.iter().any(|kinds| kinds.has(Kind::Num));
+    if with_num { all.with(NUM) } else { all }
+}
+
 /// What each function of the language gives, in the order of the table.
 fn given_by_functions() -> &'static [(KindSet, Elements)] {
     static GIVEN: OnceLock<Vec<(KindSet, Elements)>> = OnceLock::new();
@@ -289,6 +315,7 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
                 }
                 "csv.rows" => Elements::Of(LIST),
                 "sort" | "reverse" | "unique" | "slice" | "random.order" => Elements::Same,
+                "clamp" => Elements::OneOf,
                 _ => Elements::Unknown,
             };
             (kinds_named(function.gives), elements)
@@ -592,6 +619,10 @@ impl<'h> Domain for Ahead<'h, '_> {
                         kinds,
                         within: Within::Elements(elements),
                     },
+                    Elements::OneOf => {
+                        let kinds: Vec<KindSet> = args.iter().map(|at| said(at).kinds).collect();
+                        Said::of(in_common(&kinds))
+                    }
                     Elements::Parts => Said::list(first.kinds.and(TEXT.with(BYTES))),
                     Elements::BySep => {
                         let sep = args.get(1).map_or(NONE, |sep| said(sep).kinds);
@@ -1431,6 +1462,12 @@ impl<'h> Look<'_, 'h, '_> {
             ("text", &[value, _, digits, _]) if given(digits) => (value, "`digits`", NUMBER),
             ("text", &[value, .., whole]) if given(whole) => (value, "`whole`", NUMBER),
             ("int", &[value, base]) if given(base) => (value, "a `base`", TEXT),
+            ("clamp", &[x, low, high]) => {
+                if !self.no_order([("x", x), ("low", low), ("high", high)]) {
+                    self.nothing_between(low, high);
+                }
+                return;
+            }
             _ => return,
         };
         // A value that the function never takes is told as it always is.
@@ -1444,6 +1481,55 @@ impl<'h> Look<'_, 'h, '_> {
         let about = Spot::Of("x", &Spot::Named(name)).takes(takes, self.said(value));
         let found = Found::error(Code::BadArguments, self.span(value), message);
         self.tell_of(found, None, about);
+    }
+
+    /// Tells of the first two of what `clamp` is given that have no order with one another,
+    /// whatever kinds they have in the run. An argument that has an order with nothing is
+    /// told of by itself.
+    fn no_order(&mut self, given: [(&'static str, At); 3]) -> bool {
+        if !given.iter().all(|(_, at)| self.may(*at, ORDERED)) {
+            return false;
+        }
+        for (one, with) in [(1, 0), (2, 0), (2, 1)] {
+            let ((name, at), (other, beside)) = (given[one], given[with]);
+            let (kinds, takes) = (self.kinds(at), with_every_number(self.kinds(beside)));
+            // Of what nothing gives a value, and of what is only `none`, nothing is known.
+            if !kinds.meets(ORDERED) || !takes.meets(ORDERED) || kinds.meets(takes.and(ORDERED)) {
+                continue;
+            }
+            let message = format!(
+                "`{name}` of `clamp` is {}, and `{other}` is {}, which have no order with one another",
+                self.shown(at),
+                self.shown(beside)
+            );
+            let about = Spot::Of(name, &Spot::Named("clamp")).takes(takes, self.said(at));
+            let found = Found::error(Code::BadArguments, self.span(at), message);
+            self.tell_of(found, None, about);
+            return true;
+        }
+        false
+    }
+
+    /// `clamp` with a `low` above its `high`, where both are written.
+    fn nothing_between(&mut self, low: At, high: At) {
+        let (Some(least), Some(greatest)) = (self.written(low), self.written(high)) else {
+            return;
+        };
+        if ops::compare(&least, &greatest) != Some(Ordering::Greater) {
+            return;
+        }
+        // By their names the two may stand in any order.
+        let (mut first, mut last) = (self.span(low), self.span(high));
+        if last.start < first.start {
+            (first, last) = (last, first);
+        }
+        let message = "`low` of `clamp` is above its `high`, so nothing lies between them";
+        let found = Found::error(Code::BadArguments, first.to(last), message);
+        self.tell_of(
+            found,
+            Some("`clamp(x, low, high)` has the lesser of the two first".to_owned()),
+            Spot::Of("low", &Spot::Named("clamp")).about(),
+        );
     }
 
     /// An argument of a function of the language. One that may be left out and is
