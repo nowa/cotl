@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.20
+
+31 December 2026.
+
+### New in the tool
+
+- **`cotl check` knows the fields of a declared record.** `r.tagname`, where `r` was read as a `release`, is the error `no_field` and names the nearest field, before any run and also where a `??` stands behind it. A `??` behind a field that is always there is the warning `never_none`. A record that is written out for such a parameter is held to the declaration field by field. See [Kinds that are known ahead](../reference/types.md).
+
+### Changed
+
+- **More is known of some values, so more is told.** What `json.parse` gives holds no time, no duration and no bytes, at any depth. `min(xs)`, `max(xs)` and the parameter of a function in `by=` are elements of their list. A file whose value never could fit has an error now where it failed at each run.
+
 ## 0.2.0-alpha.19
 
 31 December 2026.

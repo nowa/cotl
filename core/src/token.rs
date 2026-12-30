@@ -185,6 +185,40 @@ fn closes_of(source: &str, most: usize) -> Option<usize> {
     lexer.tokens(true).then_some(lexer.at)
 }
 
+impl Token {
+    /// Whether what stands behind it is inside it, up to a token that ends that, or whether it
+    /// is such an end.
+    pub(crate) const fn opens(&self) -> Option<bool> {
+        match self.kind {
+            Kind::Mark(Mark::RoundOpen | Mark::SquareOpen | Mark::CurlyOpen)
+            | Kind::TextOpen
+            | Kind::ValueOpen => Some(true),
+            Kind::Mark(Mark::RoundClose | Mark::SquareClose | Mark::CurlyClose)
+            | Kind::TextClose
+            | Kind::ValueClose => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// Where a mark stands between two values, with the comments between them passed over.
+pub(crate) fn mark_between(source: &str, before: Span, after: Span, mark: &str) -> Option<Span> {
+    let between = source.get(before.end as usize..after.start as usize)?;
+    let mut at = 0;
+    while at < between.len() {
+        let rest = &between[at..];
+        if rest.starts_with('#') {
+            at += rest.find('\n').unwrap_or(rest.len());
+        } else if rest.starts_with(mark) {
+            let start = before.end as usize + at;
+            return Some(Span::new(start, start + mark.len()));
+        } else {
+            at += rest.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    None
+}
+
 /// The tokens of a text. Of a text that has more bytes than a span tells
 /// ([`Span::MOST`]) nothing is read: a finding says so, and the one token is the
 /// end.

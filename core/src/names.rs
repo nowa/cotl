@@ -17,6 +17,7 @@ mod stops;
 #[cfg(test)]
 mod tests;
 mod values;
+pub(crate) use values::never_taken;
 
 use crate::tables::{HashMap, HashSet};
 use std::collections::VecDeque;
@@ -264,7 +265,8 @@ enum Unit<'a> {
 /// What a name in a value is.
 #[derive(Clone, Debug)]
 enum Lookup<'a> {
-    Local,
+    /// A name of the value or of the steps, with its slot.
+    Local(u32),
     /// A `let` of the file.
     Let(&'a str),
     /// A `let` of the file that names a pattern, with the text of the pattern.
@@ -652,8 +654,8 @@ impl<'a> Finder<'a> {
         let Some(&first) = words.first() else {
             return Lookup::Nothing;
         };
-        if self.local(first).is_some() {
-            return Lookup::Local;
+        if let Some(slot) = self.slot_of(first) {
+            return Lookup::Local(slot);
         }
         if let Some(name) = self.lets.get(first) {
             return Lookup::Let(name);

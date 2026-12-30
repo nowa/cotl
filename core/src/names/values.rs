@@ -12,7 +12,7 @@ use crate::pack::{Answer, Kinds};
 use crate::parse::NEVER;
 use crate::pattern::Pattern;
 use crate::span::Span;
-use crate::token::is_word;
+use crate::token::{self, is_word};
 use crate::tree::{
     Argument, Body, Compare, Given, Key, Name, Place, Quantity, TextPart, Value, ValueKind,
 };
@@ -344,7 +344,7 @@ impl<'a> Finder<'a> {
         if beside.compared || beside.first.is_some() {
             return self.never_taken(value, after, beside, &shown, hint);
         }
-        let Some(mark) = self.mark_between(value.span, after.span, "??") else {
+        let Some(mark) = token::mark_between(self.source, value.span, after.span, "??") else {
             return;
         };
         let message = never_taken(&shown);
@@ -380,7 +380,7 @@ impl<'a> Finder<'a> {
             );
             return;
         }
-        let Some(mark) = self.mark_between(value.span, after.span, "??") else {
+        let Some(mark) = token::mark_between(self.source, value.span, after.span, "??") else {
             return;
         };
         let hint = if beside.compared {
@@ -389,24 +389,6 @@ impl<'a> Finder<'a> {
             hint
         };
         self.report(Found::warning(Code::NeverNone, mark, message).hint(hint));
-    }
-
-    /// Where a mark stands between two values, with the comments between them passed over.
-    fn mark_between(&self, before: Span, after: Span, mark: &str) -> Option<Span> {
-        let between = self.source.get(before.end as usize..after.start as usize)?;
-        let mut at = 0;
-        while at < between.len() {
-            let rest = &between[at..];
-            if rest.starts_with('#') {
-                at += rest.find('\n').unwrap_or(rest.len());
-            } else if rest.starts_with(mark) {
-                let start = before.end as usize + at;
-                return Some(Span::new(start, start + mark.len()));
-            } else {
-                at += rest.chars().next().map_or(1, char::len_utf8);
-            }
-        }
-        None
     }
 
     fn name(&mut self, name: &'a Name, after_in: bool) {
@@ -425,7 +407,7 @@ impl<'a> Finder<'a> {
             return;
         }
         match found {
-            Lookup::Local | Lookup::EventName | Lookup::Failed => {}
+            Lookup::Local(_) | Lookup::EventName | Lookup::Failed => {}
             Lookup::Event => self.event_field(name),
             // A kept value is of the run that reads it.
             Lookup::Keep => self.binds(|| format!("the kept value `{}`", words[0])),
@@ -1202,6 +1184,6 @@ pub(crate) fn taken(kinds: Kinds) -> String {
 }
 
 /// What the warning `never_none` says of a value.
-fn never_taken(shown: &str) -> String {
+pub(crate) fn never_taken(shown: &str) -> String {
     format!("{shown} always has a value, so what stands after `??` is never taken")
 }

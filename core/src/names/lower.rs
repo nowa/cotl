@@ -1367,7 +1367,7 @@ impl<'a> Lower<'a> {
     fn name(&mut self, name: &'a Name) -> At {
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
         let (node, taken) = match self.finder.lookup(&words) {
-            Lookup::Local => (Node::Slot(self.finder.slot_of(words[0]).unwrap_or(0)), 1),
+            Lookup::Local(slot) => (Node::Slot(slot), 1),
             Lookup::Let(target) => (
                 Node::FileLet {
                     form: self.own,

@@ -66,6 +66,7 @@ pub(crate) enum Refused {
 }
 
 /// What of a value does not fit, and where that lies in it.
+#[derive(Debug)]
 pub(crate) struct Misfit {
     /// The way to it, the innermost part first.
     way: Vec<Part>,
@@ -73,11 +74,13 @@ pub(crate) struct Misfit {
 }
 
 /// A part of the way to a value inside another.
-enum Part {
+#[derive(Clone, Debug)]
+pub(crate) enum Part {
     Field(Text),
     At(usize),
 }
 
+#[derive(Clone, Debug)]
 enum Why {
     /// It is of another kind than those that are taken.
     Kind(Kinds, KindSet),
@@ -118,6 +121,16 @@ impl Refused {
 }
 
 impl Reads {
+    /// The kinds that it takes, whatever stands in the value.
+    pub(crate) const fn kinds(&self) -> Kinds {
+        match self {
+            Self::Of(kinds) => *kinds,
+            Self::OneOf(_) => Kinds::TEXT,
+            Self::List(_) => Kinds::ARRAY,
+            Self::Record(_) => Kinds::OBJECT,
+        }
+    }
+
     /// How many fields the declared records in it have.
     pub(crate) fn size(&self) -> u64 {
         match self {
@@ -267,7 +280,7 @@ impl Declaration {
     }
 
     pub(crate) fn field(&self, name: &str) -> Option<&Field> {
-        self.fields.iter().find(|field| field.name.as_str() == name)
+        self.names.place_of(name).map(|at| &self.fields[at])
     }
 
     pub(crate) fn size(&self) -> u64 {
@@ -355,6 +368,45 @@ impl Field {
 }
 
 impl Misfit {
+    /// A value of kinds that a type does not take. `way` leads to it, its innermost part last.
+    pub(crate) fn of_kind(mut way: Vec<Part>, takes: Kinds, given: KindSet) -> Self {
+        way.reverse();
+        let why = Why::Kind(takes, given);
+        Self { way, why }
+    }
+
+    /// A text that is none of those that a type takes.
+    pub(crate) fn of_one(mut way: Vec<Part>, texts: &Rc<[Text]>) -> Self {
+        way.reverse();
+        let why = Why::OneOf(texts.clone());
+        Self { way, why }
+    }
+
+    /// A record that has not got a field that is needed.
+    pub(crate) fn lacks(mut way: Vec<Part>, name: Text) -> Self {
+        way.reverse();
+        let why = Why::Lacks(name);
+        Self { way, why }
+    }
+
+    /// The same of a value that lies further in, at the end of a way.
+    pub(crate) fn after(&self, way: &[Part]) -> Self {
+        let mut all = self.way.clone();
+        all.extend(way.iter().rev().cloned());
+        Self {
+            way: all,
+            why: self.why.clone(),
+        }
+    }
+
+    /// The kinds that are taken there, where the kind is the matter.
+    pub(crate) const fn takes(&self) -> Option<Kinds> {
+        match self.why {
+            Why::Kind(takes, _) => Some(takes),
+            Why::OneOf(_) | Why::Lacks(_) => None,
+        }
+    }
+
     #[cold]
     fn failure(&self, at: &Spot<'_>, code: FailureCode) -> Box<Failure> {
         let (message, about) = self.said(at, &code);

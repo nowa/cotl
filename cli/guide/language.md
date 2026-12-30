@@ -560,6 +560,8 @@ example release(json.parse("[1, 2]")) ?? none gives none
   `time.parse(r.at)`.
 - The name is a type too: `r: release` in a head reads the argument, so what is inside has
   every field. A file that has a `use` of this one writes `lib.release`.
+- `cotl check` knows the fields then. One that is not declared is an error where it is read,
+  `no_field`, also before a `??`. `??` behind a field that is always there is `never_none`.
 - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
   ask for a range with an `if` and `fail`.
 
