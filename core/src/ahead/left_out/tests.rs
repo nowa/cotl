@@ -129,6 +129,14 @@ const FAILS: &[(&str, &str)] = &[
     ("x", "let a = re.find(x, re\"a\")"),
     ("x", "let a = re.replace(x, re\"a\", \"b\")"),
     ("x", "let a = re.replace(\"a\", re\"a\", x)"),
+    (
+        "x",
+        "let a = re.replace(\"a\", re\"a\", \"b\", exactly=len(x))",
+    ),
+    (
+        "x",
+        "let a = re.replace(\"a\", re\"a\", m => \"b\", exactly=len(x))",
+    ),
     // What goes through a list, and how far.
     ("xs", "for y in xs { say \"a\" }"),
     ("n", "for y in [1] take n { say \"a\" }"),

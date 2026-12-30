@@ -188,6 +188,53 @@ fn a_parameter_of_any_type_takes_every_value() {
     );
 }
 
+/// How many places there must be is told where it is written, or where its kind is known.
+#[test]
+fn a_number_of_places_below_one_is_told_and_left_as_it_is() {
+    let folder = Folder::new("exactly");
+    let found = |exactly: &str| {
+        let calls = ["replace(t, \"a\", ", "re.replace(t, re\"a\", "].map(|call| {
+            let text = format!("fn f(t) = {call}\"b\", exactly={exactly})\n");
+            folder.file("places.cotl", &text);
+            folder.cotl(&["check", "--fix", "places.cotl"]);
+            let now = fs::read_to_string(folder.0.join("places.cotl")).expect("the file");
+            assert_eq!(now, text, "no fix for {exactly}");
+            let found = folder.found(&text);
+            let message = |one: &String| one.split_once(": ").expect("a place").1.to_owned();
+            found.iter().map(message).collect::<Vec<_>>()
+        });
+        let of_a_text = |one: &String| one.replace("`re.replace`", "`replace`");
+        assert_eq!(
+            calls[0],
+            calls[1].iter().map(of_a_text).collect::<Vec<_>>(),
+            "{exactly}"
+        );
+        calls[0].clone()
+    };
+    for exactly in ["1", "12", "none", "len(t)", "t.places"] {
+        assert_eq!(found(exactly), [""; 0], "{exactly}");
+    }
+    for exactly in ["0", "-1"] {
+        let told = format!("error bad_arguments: `exactly` is 1 or more, and this is {exactly}");
+        assert_eq!(found(exactly), [told]);
+    }
+    // The hint names what says it for each of the two.
+    let both = "fn a(t) = replace(t, \"a\", \"b\", exactly=0)\n\
+                fn b(t) = re.replace(t, re\"a\", \"b\", exactly=0)\n";
+    folder.file("places.cotl", both);
+    let said = folder.cotl(&["check", "places.cotl"]).stdout;
+    let said = String::from_utf8(said).expect("text");
+    for hint in ["`old in t` says", "`re.all(t, pattern)` gives"] {
+        assert_eq!(said.matches(hint).count(), 1, "{said}");
+    }
+    for (exactly, kind) in [("\"1\"", "text"), ("1.0", "num"), ("upper(t)", "text")] {
+        let told = format!(
+            "error bad_arguments: `exactly` of `replace` takes an int, and this is a {kind}"
+        );
+        assert_eq!(found(exactly), [told]);
+    }
+}
+
 #[test]
 fn one_part_is_mended_into_two_and_none_is_told_alone() {
     let folder = Folder::new("parts");

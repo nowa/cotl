@@ -20,7 +20,9 @@
 
 use std::mem::take;
 
-use super::code::{ENDS_B, ENDS_C, ENDS_D, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit};
+use super::code::{
+    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, Op, Program, Unit,
+};
 use super::make::WHATS;
 use crate::about::Spot;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -1357,9 +1359,19 @@ impl Doing<'_> {
         let given = match ins.op {
             Op::PatFind => patterns::find(text, pattern, self.work)?,
             Op::PatAll => patterns::all(text, pattern, self.work)?,
-            Op::PatReplace => patterns::replace(text, pattern, self.v.get(ins.c), self.work)?,
+            Op::PatReplace if ins.ends & EXACTLY != 0 => {
+                let (new, exactly) = (self.v.get(ins.c), self.v.get(ins.c + 1));
+                let given = patterns::replace(text, pattern, new, exactly, self.work);
+                self.v.empty(ins.c, 2);
+                given?
+            }
+            Op::PatReplace => {
+                let new = self.v.get(ins.c);
+                patterns::replace(text, pattern, new, &Value::None, self.work)?
+            }
             Op::PatBegin => {
-                let matches = patterns::Matches::of(text, pattern, self.work)?;
+                let exactly = self.v.get(ins.c);
+                let matches = patterns::Matches::to_replace(text, pattern, exactly, self.work)?;
                 let found = matches.values(text, pattern, self.work)?;
                 self.held.push(matches);
                 self.v.put(ins.a, found);

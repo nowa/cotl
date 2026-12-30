@@ -15,7 +15,8 @@ mod steps;
 use crate::tables::HashMap;
 
 use super::code::{
-    ENDS_B, ENDS_C, ENDS_D, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place, Program, Unit,
+    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place,
+    Program, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -1578,6 +1579,7 @@ impl<'a> Maker<'a> {
                 text,
                 pattern,
                 new,
+                exactly,
                 each,
             } => {
                 self.owe += 1;
@@ -1593,6 +1595,15 @@ impl<'a> Maker<'a> {
                         };
                         self.op(op, v, true, [Some(text), None, None], pattern);
                     }
+                    (PatternUse::Replace, Some(new), _) if exactly.is_some() => {
+                        let text = self.operand(*text);
+                        let mut ins = Ins::new(Op::PatReplace);
+                        ins.ends = EXACTLY | (u8::from(text.temp) * ENDS_B);
+                        let given: Vec<At> = std::iter::once(*new).chain(*exactly).collect();
+                        (ins.a, ins.b) = (v, text.at);
+                        (ins.c, ins.d) = (self.arguments(&given), pattern);
+                        self.emit(ins);
+                    }
                     (PatternUse::Replace, Some(new), _) => {
                         let (text, new) = self.pair(*text, *new);
                         self.op(
@@ -1604,7 +1615,7 @@ impl<'a> Maker<'a> {
                         );
                     }
                     (PatternUse::Replace, None, Some(each)) => {
-                        self.replace_each(*text, pattern, *each, v);
+                        self.replace_each((*text, pattern, *exactly), *each, v);
                     }
                     (PatternUse::Replace, None, None) => {
                         self.operand(*text);
@@ -2140,12 +2151,25 @@ impl<'a> Maker<'a> {
 
     /// `re.replace` with a function: the function is given each match, and what it
     /// gives replaces it.
-    fn replace_each(&mut self, text: At, pattern: u32, each: Given, into: u32) {
+    fn replace_each(
+        &mut self,
+        (text, pattern, exactly): (At, u32, Option<At>),
+        each: Given,
+        into: u32,
+    ) {
         let held = self.val_temp();
         self.value_into(text, held);
         let found = self.val_temp();
         let mut ins = Ins::new(Op::PatBegin);
         (ins.a, ins.b, ins.d) = (found, held, pattern);
+        // It lies in the place that the matches get, so that no other is kept for it.
+        ins.c = match exactly {
+            Some(exactly) => {
+                self.value_into(exactly, found);
+                found
+            }
+            None => self.constant(&Value::None).at,
+        };
         self.emit(ins);
         let index = self.list_check(found, WHAT_REPLACE);
         let new = self.val_temp();

@@ -547,8 +547,7 @@ impl<'a> Finder<'a> {
                     let mut found = Found::error(Code::BadArguments, value.span, message)
                         .hint(least.hint)
                         .about(at.at_least(least.number));
-                    // One less is what a count from 0, or of the cuts, comes to.
-                    if given == least.number - 1 {
+                    if least.is_off_by_one && given == least.number - 1 {
                         found = found.fix(least.number.to_string());
                     }
                     self.report(found);

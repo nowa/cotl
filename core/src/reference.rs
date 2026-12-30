@@ -206,6 +206,11 @@ impl Reference<'_> {
         given
     }
 
+    /// An argument that may be left out, which is `none` then.
+    fn given_or_none(&mut self, at: Option<At>, slots: &mut [Value]) -> Fallible<Value> {
+        at.map_or(Ok(Value::None), |at| self.value(at, slots))
+    }
+
     /// The value of a node among the names of what is under way. Where a run is done
     /// with the rows of the engine, the row of the value computes it.
     fn value(&mut self, at: At, slots: &mut [Value]) -> Fallible<Value> {
@@ -808,6 +813,7 @@ impl Reference<'_> {
                 text,
                 pattern,
                 new,
+                exactly,
                 each,
             } => {
                 let text = self.value(*text, slots)?;
@@ -817,12 +823,15 @@ impl Reference<'_> {
                     (PatternUse::All, ..) => patterns::all(&text, pattern, self.work),
                     (PatternUse::Replace, Some(new), _) => {
                         let new = self.value(*new, slots)?;
-                        patterns::replace(&text, pattern, &new, self.work)
+                        let exactly = self.given_or_none(*exactly, slots)?;
+                        patterns::replace(&text, pattern, &new, &exactly, self.work)
                     }
                     (PatternUse::Replace, None, Some(each)) => {
                         // The function is given each match, and what it gives replaces
                         // it: the text is gone through once for both.
-                        let matches = patterns::Matches::of(&text, pattern, self.work)?;
+                        let exactly = self.given_or_none(*exactly, slots)?;
+                        let matches =
+                            patterns::Matches::to_replace(&text, pattern, &exactly, self.work)?;
                         let found = matches.values(&text, pattern, self.work)?;
                         let mut new = Vec::new();
                         for found in ops::elements(&found, "`re.replace`")? {

@@ -2104,6 +2104,7 @@ fn what_is_done_with_a_pattern() {
             &Value::text("a  b \n c"),
             &spaces,
             &Value::text("$1"),
+            &Value::None,
             &mut free()
         )),
         r#""a$1b$1c""#
@@ -2113,6 +2114,7 @@ fn what_is_done_with_a_pattern() {
             &Value::text("abc"),
             &spaces,
             &Value::text("-"),
+            &Value::None,
             &mut free()
         )),
         r#""abc""#
@@ -2122,6 +2124,7 @@ fn what_is_done_with_a_pattern() {
             &Value::text("ab"),
             &pattern(""),
             &Value::text("-"),
+            &Value::None,
             &mut free()
         )),
         r#""-a-b-""#
@@ -2131,6 +2134,7 @@ fn what_is_done_with_a_pattern() {
             &Value::text("abc"),
             &spaces,
             &Value::Int(1),
+            &Value::None,
             &mut free()
         )),
         "wrong_kind"
@@ -2163,7 +2167,8 @@ fn what_is_done_with_a_pattern() {
         run(&mut work).unwrap();
         work.units()
     };
-    let with_text = units(&|work| patterns::replace(&long, &digits, &Value::text("2"), work));
+    let with_text =
+        units(&|work| patterns::replace(&long, &digits, &Value::text("2"), &Value::None, work));
     let found = units(&|work| patterns::all(&long, &digits, work));
     let Value::List(twos) = Value::list(vec![Value::Int(2); 640]) else {
         panic!()
@@ -2189,6 +2194,7 @@ fn what_is_done_with_a_pattern() {
             &Value::text("a b c"),
             &spaces,
             &Value::text("----"),
+            &Value::None,
             &mut small
         )),
         "limit"

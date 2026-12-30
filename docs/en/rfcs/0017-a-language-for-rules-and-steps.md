@@ -462,8 +462,8 @@ A value that fails has one of these codes, or the code that a `fail` in a functi
 |---|---|
 | `not_there` | A field, a place or an element that was asked for is not there, or a part of `none` was asked for, or an operation or a function was given `none` where it takes none, or a file that a fact was to read is not there. |
 | `wrong_kind` | An operation or a function got a kind of value that it does not take, and that is not `none`. |
-| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. |
-| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; or a `digits` of less than 0 or a `whole` of less than 1, for `text`. |
+| `bad_input` | A function could not read its text: as a number, as JSON, CSV or TOML, as a time or as a command line. A text whose number is past the range of an `int` is no `int`. Or what a fact read is not UTF-8. Or a text has not as many places as `exactly` says. |
+| `out_of_range` | A division by 0; an `int`, a `num`, a duration or a time past its range; a `concurrent` or a `parallel` of less than 1; a `retry` of less than 0; a base that is not from 2 to 36; a `digits` of less than 0 or a `whole` of less than 1, for `text`; or an `exactly` of less than 1. |
 | `refused` | The host refused this use of a fact, or the system refused it to the host. |
 | `limit` | A limit of [The language: limits](#the-language-limits) was reached. |
 
@@ -478,7 +478,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
 | `lower(t)`, `upper(t)`, `trim(t)` | The text in lower case, in upper case, without white space at its ends. |
 | `strip_prefix(t, prefix)`, `strip_suffix(t, suffix)` | The text without `prefix` at its start, or without `suffix` at its end, once. A text that has not got it there is given as it is. |
 | `split(t, sep?, max?)`, `join(list, sep?)`, `lines(t)` | The parts of a text between `sep`, or between runs of white space, and its characters where `sep` is empty. With `max` there are no more than so many parts, and the last one is the rest of the text. It counts the parts and not the cuts, so it is from 2: one below that is `bad_arguments` where it is written, and else fails with `out_of_range`. `join` gives the elements of a list joined, each written as `text` writes it; the lines of a text, of which an empty text has none. For bytes see [below](#the-language-functions). |
-| `replace(t, old, new)` | The text with every `old` replaced. |
+| `replace(t, old, new, exactly?)` | The text with every `old` replaced. With `exactly` it fails with `bad_input` unless there are just so many of them. |
 | `slice(x, from, to?)` | The part of a text, of bytes or of a list from the place `from` up to the place `to`, which is left out, or to the end without `to`. Places are counted as for `a[2]`, from the end when negative. A place past either end is taken as that end, and the part is empty where `from` is not before `to`. So `slice` does not fail with `not_there`: `slice(xs, 0, 20)` of a list of fewer than 20 is the whole list. |
 | `pad(t, width, left?)` | The text with spaces behind it until it has `width` characters, or before it where `left` is `true`. A text of so many characters or more is given as it is. `pad(name, 20)` makes a column of names, and `pad(text(n), 6, left=true)` one of numbers. Characters are counted as `len` counts them, so one that a terminal shows in two cells counts as one. `left` takes a `bool` and nothing else: `pad(t, 3, "0")` is refused, with a `hint` that names `text(n, whole=3)`. |
 | `text(x, base?, digits?, whole?)`, `int(x, base?)`, `num(x)`, `bool(x)` | The value as a text or as a number; whether the value holds. `int` cuts a `num` at its point. `int` and `num` fail on a text that is no number. With `base`, which is from 2 to 36, `text` writes an `int` in the digits of that base, with `a` to `z` for 10 to 35, and `int` reads a text of such digits, the letters in either case, with a sign before them or not, and white space around it all is passed over, as without a `base`: `text(255, 16)` is `"ff"`, and `int("ff", 16)` is 255. Nothing else is read: `int("0xff", 16)` fails as a text that is no number does. A base that is not from 2 to 36 fails with `out_of_range`. How `text` sets the digits of a number is said under this table. |
@@ -515,7 +515,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
 | `csv.parse(t, sep?)`, `csv.rows(t, sep?)` | The rows of a text of CSV: as records, with the names that the first row has, or as lists, the first row as every other. Every field is a text. |
 | `csv.text(list, columns?, sep?)` | CSV from a list of records or from a list of lists. |
 | `toml.parse(t)`, `toml.text(record)` | A record from a text of TOML 1.1.0, and TOML from a record. |
-| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. |
+| `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new, exactly?)` | `{text, groups}` of the first match, failing without one; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them. |
 | `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
 
 - A function reaches nothing: it reads no file, no clock and nothing of the host.
@@ -532,6 +532,7 @@ A condition that fails does not hold, whatever `not` stands before it, and the h
   - **Units.** Beside the use of the function, each element of the result counts one unit. A draw that is passed over counts none.
   - Two uses with one seed begin with the same draws. Where they are to have nothing to do with each other, each takes a seed of its own, as `seed` and `seed + 1`.
   - Whoever knows the seed knows the result, so neither function is for a password, a key or a token.
+- **A place that must be there.** `replace` gives a text without `old` as it is, so a change that found nothing is not seen. `replace(t, old, new, exactly=1)` changes the one place there is, and fails where there is none or more than one; the message says how many there are. It is not the `count` of other languages, which changes the first ones and passes over the rest. A number below 1 is `bad_arguments` where it is written, and else fails with `out_of_range`. `??` takes the failure for another number of places, so `replace(t, old, new, exactly=1) ?? t` gives the text as it is and says nothing.
 - **Bytes in the functions of a text.** The function that is given bytes gives bytes, and what stands beside them is bytes too.
   - In `split(b, sep, max?)`, `sep` is bytes and must be given: bytes have no white space, and without it the call fails with `wrong_kind`. `split(b, x"")` gives each byte as bytes of its own.
   - With bytes as `sep` the elements of `join` are bytes too, and so is what it gives: `join(parts, x"")` puts them one after another, and `join([], x"")` is `x""`. Without `sep`, or with a text, bytes among the elements fail with `wrong_kind`, and the message names `x""`.
@@ -1219,6 +1220,10 @@ Values in cotty's place `condition`, with `cwd` as `/srv/app/api`, `job` as `zsh
 | `pad("ab", 4) + pad("7", 3, left=true)` | `"ab    7"` |
 | `pad("7", 3, "0")` | an error, `bad_arguments`, with a hint that names `whole` |
 | `replace("a-b", old="-", new="+")` | `"a+b"` |
+| `replace("a-b", "-", "+", exactly=1)` | `"a+b"` |
+| `replace("a-b-c", "-", "+", exactly=1)` | fails with `bad_input` |
+| `replace("abc", "-", "+", exactly=1)` | fails with `bad_input` |
+| `re.replace("a1b22", re"\d+", "#", exactly=2)` | `"a#b#"` |
 | `range(6, step=2)` | `[0, 2, 4]` |
 | `range(from=5)` | an error, `bad_arguments`, with the fix `range(5)` |
 | `merge({a: 1, b: 1}, with={b: 2})` | `{a: 1, b: 2}` |
@@ -1736,3 +1741,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-30: `cotl check` and `cotl effects` take a text in the place of a file, with `-` and `-e CODE`, so what is to run without a file can be looked at in the same way. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-30: `shell.calls` reads a here-document and `<<<` whose whole text is written, and it and `shell.seen` give that text as `input` ([The language: functions](#the-language-functions)). Until then `shell.calls` failed on every one, so a rule could judge the words of `cotl run -` and not the code. A rule that looks at the program and the words alone now lets through such a call as well, as it has always let through `echo … | sh`. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-31: `shell.calls` fails on an `exec` with an input, on the characters U+0001 and U+007F where bash does not hand them over as they are written, and on the character 0, and has a carriage return as a part of its word; `shell.seen` reads `<<` behind a blank in square brackets, and a carriage return within a line, in both ways ([The language: functions](#the-language-functions)). In each of these a shell gave a program another input, or ran another call, than the function said. From 0.2.0. The maintainer has not confirmed this revision.
+- 2026-12-30: `replace` and `re.replace` take `exactly`, the number of places that there must be ([The language: functions](#the-language-functions)). A program that changes one place of a file had to count the places first, and where it did not, a change that found nothing or too much was not seen. From 0.2.0. The maintainer confirmed this revision on 2026-12-30.

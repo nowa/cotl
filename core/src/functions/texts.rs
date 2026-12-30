@@ -3,7 +3,7 @@
 
 use super::given::Given;
 use super::{PARTS, bytes};
-use crate::failure::{FailureCode, Fallible, Work};
+use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::ops;
 use crate::time::Zone;
 use crate::value::{List, Part, Text, Value};
@@ -241,6 +241,7 @@ pub(super) fn lines(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallibl
 
 pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
     let (text, old, new) = (given.text(0)?, given.text(1)?, given.text(2)?);
+    let exactly = places(given.may_int(3)?, "`replace`")?;
     if old.is_empty() {
         return Err(given.fail(
             FailureCode::BadInput,
@@ -250,6 +251,7 @@ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
     work.through_text(text.len())?;
     // How long the text gets is known before it is made.
     let found = text.as_str().matches(old.as_str()).count();
+    just_so_many(found, exactly, "`replace`: `old`")?;
     if found == 0 {
         return Ok(Value::Text(text.clone()));
     }
@@ -258,6 +260,36 @@ pub(super) fn replace(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Falli
     Ok(Value::text(
         text.as_str().replace(old.as_str(), new.as_str()),
     ))
+}
+
+/// The `exactly` of `replace` and `re.replace`, as a count.
+pub(super) fn places(exactly: Option<i64>, of: &str) -> Fallible<Option<u64>> {
+    match exactly.map(u64::try_from) {
+        None => Ok(None),
+        Some(Ok(count)) if count > 0 => Ok(Some(count)),
+        Some(_) => Err(Failure::by_language(
+            FailureCode::OutOfRange,
+            format!("{of}: `exactly` is 1 or more"),
+        )),
+    }
+}
+
+/// Fails where a text has not as many places as `exactly` says. `what` is looked for.
+pub(super) fn just_so_many(found: usize, exactly: Option<u64>, what: &str) -> Fallible<()> {
+    match exactly {
+        Some(exactly) if found as u64 != exactly => {
+            let places = match found {
+                0 => "nowhere in".to_owned(),
+                1 => "in 1 place of".to_owned(),
+                more => format!("in {more} places of"),
+            };
+            Err(Failure::by_language(
+                FailureCode::BadInput,
+                format!("{what} is {places} the text, and `exactly` is {exactly}"),
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A place of `slice`: from the end when negative, and an end where it is past one.

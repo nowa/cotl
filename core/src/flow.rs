@@ -634,10 +634,15 @@ pub(crate) fn parts(node: &Node, into: &mut Vec<At>) {
         }
         Node::CallFile { args, .. } => into.extend(args.iter().flatten()),
         Node::Pattern {
-            text, new, each, ..
+            text,
+            new,
+            exactly,
+            each,
+            ..
         } => {
             into.push(*text);
             into.extend(new);
+            into.extend(exactly);
             into.extend(each.map(|given| given.value));
         }
     }

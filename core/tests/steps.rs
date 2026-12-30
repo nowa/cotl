@@ -1342,6 +1342,21 @@ action main(list: list, n: int) {
     assert_eq!(more(3), more(2));
 }
 
+/// The engine holds itself to it, after each step, that no place has a value that was read.
+#[test]
+fn what_a_replacement_of_so_many_is_given_is_let_go() {
+    let source = r#"
+action main(t: text) {
+  let one = re.replace(t + "-b", re"-", pad("", len(t)) + ".", exactly=len(t))
+  let two = re.replace(t + "-c", re"-", m => m.text + ">", exactly=len(t))
+  let three = re.replace(t + "-b", re"-", ".", exactly=len(t) + 1) ?? "none"
+  return join([one, two, three, replace(t + "-d", "-", "+", exactly=1)], " ")
+}
+"#;
+    let ran = ran(source, "main", &[("t", Value::text("a"))]);
+    assert_ran(&ran, &[], "done \"a .b a->c none a+d\"");
+}
+
 #[test]
 fn a_run_at_the_limit_of_its_units() {
     let source = r#"

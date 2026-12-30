@@ -196,7 +196,9 @@ bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)     # of the 64 
 bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
-split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new)
+split(t, sep?, max?)  join(list, sep?)  lines(t)
+replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, and fails with
+                                   # `bad_input` where there is none or more than one
 slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end
 pad(t, width, left?)     # t with spaces behind it to so many characters, or before it
 min(list, by?)  max(list, by?)  sum(list)  sort(list, by?, down?)  reverse(list)
@@ -242,7 +244,7 @@ toml.parse(t)  toml.text(record)   # a record from TOML, and back, without its c
 re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none,
                          # and `re.find(t, pattern) ?? none` gives `none`
 re.all(t, pattern)       # a list of those
-re.replace(t, pattern, new)        # new is a text, or m => VALUE, with m as {text, groups}
+re.replace(t, pattern, new, exactly?)   # new is a text, or m => VALUE, with m as {text, groups}
 time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
 ```
 

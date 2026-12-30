@@ -238,6 +238,35 @@ fn a_value_gives_what_it_says() {
             r#"re.replace("a1b22", re"(\d)\d?", m => m.groups[0])"#,
             r#""a1b2""#,
         ),
+        // As many places as there must be.
+        (r#"replace("a-b", "-", "+", exactly=1)"#, r#""a+b""#),
+        (r#"replace("a-b-c", "-", "+", exactly=2)"#, r#""a+b+c""#),
+        (r#"replace("abc", "-", "+", exactly=none)"#, r#""abc""#),
+        (r#"replace("aaaa", "aa", "b", exactly=2)"#, r#""bb""#),
+        (
+            r##"re.replace("a1b22", re"\d+", "#", exactly=len([n * 2 for n in [1, 2]]))"##,
+            r##""a#b#""##,
+        ),
+        (
+            r##"re.replace("a1b22", re"\d+", "#", exactly=2)"##,
+            r##""a#b#""##,
+        ),
+        (
+            r#"re.replace("a1b22", re"\d+", m => f"<{m.text}>", exactly=len("ab"))"#,
+            r#""a<1>b<22>""#,
+        ),
+        (
+            r#"re.replace("a1", exactly=1, new=m => m.text + "!", pattern=re"\d")"#,
+            r#""a1!""#,
+        ),
+        (
+            r#"re.replace("a1b22", re"\d+", m => m.text, exactly=none)"#,
+            r#""a1b22""#,
+        ),
+        (
+            r#"[re.replace(t, re"x", m => "y", exactly=1) ?? t for t in ["x", "", "xx", "ax"]]"#,
+            r#"["y", "", "xx", "ay"]"#,
+        ),
         (
             r#"re.find("v1.20", re"v(\d+)\.(\d+)").groups"#,
             r#"["1", "20"]"#,
@@ -440,6 +469,57 @@ fn a_value_that_fails_has_its_code() {
         ("{(x): 1 / 0 for x in [\"a\"]}", "out_of_range"),
         ("text(\"a\", digits=1)", "wrong_kind"),
         ("text(1, digits=-1)", "out_of_range"),
+        (r#"replace("a-b-c", "-", "+", exactly=1)"#, "bad_input"),
+        (r#"replace("abc", "-", "+", exactly=1)"#, "bad_input"),
+        (r#"replace("a", "a", "b", exactly=len(""))"#, "out_of_range"),
+        (
+            r#"replace("a", "a", "b", exactly=len("") - 1)"#,
+            "out_of_range",
+        ),
+        (r#"replace("a", "", "b", exactly=1)"#, "bad_input"),
+        (
+            r#"re.replace("a1b22", re"\d+", "x", exactly=1)"#,
+            "bad_input",
+        ),
+        (r#"re.replace("ab", re"\d+", "x", exactly=1)"#, "bad_input"),
+        (
+            r#"re.replace("a1", re"\d+", "x", exactly=len(""))"#,
+            "out_of_range",
+        ),
+        // Where there are others than so many, no value is computed for a match.
+        (
+            r#"re.replace("a1b22", re"\d+", m => 1 / 0, exactly=1)"#,
+            "bad_input",
+        ),
+        (
+            r#"re.replace("a1b22", re"\d+", m => 1 / 0, exactly=2)"#,
+            "out_of_range",
+        ),
+        (
+            r#"re.replace("a1", re"\d+", m => "x", exactly=len(""))"#,
+            "out_of_range",
+        ),
+        // The kinds of all that is given are looked at before what it is.
+        (
+            r#"replace("a", "", "b", exactly=json.parse("\"1\""))"#,
+            "wrong_kind",
+        ),
+        (
+            r#"re.replace("a", re"b", "c", exactly=json.parse("1.0"))"#,
+            "wrong_kind",
+        ),
+        (
+            r#"re.replace("a", re"b", m => "c", exactly=json.parse("true"))"#,
+            "wrong_kind",
+        ),
+        (
+            r#"re.replace(json.parse("1"), re"b", m => "c", exactly=len(""))"#,
+            "wrong_kind",
+        ),
+        (
+            r#"re.replace(json.parse("1"), re"b", "c", exactly=len(""))"#,
+            "wrong_kind",
+        ),
         ("text(1, whole=0)", "out_of_range"),
         ("text(1, 16, digits=1)", "bad_arguments"),
         ("pad(\"a\", 3, lower(\"0\"))", "wrong_kind"),
@@ -485,12 +565,48 @@ fn a_value_that_fails_has_its_code() {
         let told: Vec<_> = told.iter().map(|finding| finding.code.as_str()).collect();
         let of_a_function = value.starts_with("text(") || value.starts_with("pad(");
         let wanted: &[_] = match *code {
+            // What a value is that JSON gives is not known before.
+            "wrong_kind" if value.contains("json.parse") => &[],
             "wrong_kind" if of_a_function => &["bad_arguments"],
             "wrong_kind" => &["bad_kind"],
             "bad_arguments" => &["bad_arguments"],
             _ => &[],
         };
         assert_eq!(told, wanted, "{value}");
+    }
+}
+
+#[test]
+fn a_change_of_so_many_places_says_how_many_there_are() {
+    for (value, says) in [
+        (
+            r#"replace("a-b-c", "-", "+", exactly=1)"#,
+            "`replace`: `old` is in 2 places of the text, and `exactly` is 1",
+        ),
+        (
+            r#"replace("a-b", "-", "+", exactly=2)"#,
+            "`replace`: `old` is in 1 place of the text, and `exactly` is 2",
+        ),
+        (
+            r#"replace("a-b", "-", "+", exactly=5000000000)"#,
+            "`replace`: `old` is in 1 place of the text, and `exactly` is 5000000000",
+        ),
+        (
+            r#"re.replace("ab", re"\d", m => m.text, exactly=1)"#,
+            "`re.replace`: the pattern is nowhere in the text, and `exactly` is 1",
+        ),
+        (
+            r#"re.replace("a1", re"\d", "", exactly=len(""))"#,
+            "`re.replace`: `exactly` is 1 or more",
+        ),
+        (
+            r#"re.replace("a1", re"\d", "", exactly=json.parse("true"))"#,
+            "`re.replace` takes an int as `exactly`, and this is a bool",
+        ),
+    ] {
+        let all = computed_of_any_kinds(&format!("let a = {value}\n"), None);
+        let failure = all[0].value.as_ref().expect_err(value);
+        assert_eq!(failure.message, says, "{value}");
     }
 }
 
@@ -533,6 +649,14 @@ fn the_units_of_a_value() {
         (r#"re.replace("a1b22", re"\d+", m => "x")"#, 6 + 2 + 2),
         (r#"re.replace("abc", re"\d+", m => "x")"#, 1 + 2 + 1),
         (r#"re.replace("abc", re"\d+", "x")"#, 1 + 2 + 1),
+        // How many there must be costs nothing more.
+        (r#"re.replace("a1b22", re"\d+", "x", exactly=2)"#, 6),
+        (r#"replace("a-b", "-", "+")"#, 1 + 1 + 1),
+        (r#"replace("a-b", "-", "+", exactly=1)"#, 3),
+        (
+            r#"re.replace("a1b22", re"\d+", m => "x", exactly=2)"#,
+            6 + 2 + 2,
+        ),
     ];
     let mut source = FUNCTIONS.to_owned();
     for (at, (value, _)) in rows.iter().enumerate() {

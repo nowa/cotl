@@ -1339,7 +1339,11 @@ impl<'h> Look<'_, 'h, '_> {
                 }
             }
             Node::Pattern {
-                which, text, new, ..
+                which,
+                text,
+                new,
+                exactly,
+                ..
             } => {
                 let name = match which {
                     PatternUse::Find => "re.find",
@@ -1348,7 +1352,12 @@ impl<'h> Look<'_, 'h, '_> {
                 };
                 let function = FUNCTIONS.iter().find(|function| function.name == name);
                 let params = function.map_or(&[][..], |function| function.params);
-                for (at, param) in [(Some(*text), params.first()), (*new, params.get(2))] {
+                let given = [
+                    (Some(*text), params.first()),
+                    (*new, params.get(2)),
+                    (*exactly, params.get(3)),
+                ];
+                for (at, param) in given {
                     if let (Some(at), Some(param)) = (at, param) {
                         self.of_language(at, name, param);
                     }

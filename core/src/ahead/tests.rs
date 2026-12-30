@@ -21,6 +21,20 @@ fn samples() -> [(Kind, Value); 9] {
 
 /// The table of what is taken together says the same as the operations themselves: for
 /// every pair of kinds, what an operation gives, and the words of its failure.
+/// What stands in the number of places is gone through as every other argument is.
+#[test]
+fn a_name_that_is_made_in_the_number_of_places_has_its_kind() {
+    for call in [
+        "re.replace(\"a\", re\"a\", \"b\", exactly=len([-t for t in [\"x\"]]))",
+        "re.replace(\"a\", re\"a\", m => \"b\", exactly=len([-t for t in [\"x\"]]))",
+        "replace(\"a\", \"a\", \"b\", exactly=len([-t for t in [\"x\"]]))",
+    ] {
+        let found = of_value(call);
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        assert!(found[0].contains("bad_kind"), "{call}: {found:?}");
+    }
+}
+
 #[test]
 fn the_pairs_are_those_of_the_operations() {
     use Operator::{Add, Divide, Multiply, Remainder, Subtract};

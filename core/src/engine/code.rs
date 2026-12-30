@@ -23,6 +23,9 @@ pub(crate) const ENDS_C: u8 = 4;
 pub(crate) const ENDS_D: u8 = 8;
 /// The next instruction jumps by the plain number that this one gives.
 pub(crate) const JUMPS: u8 = 16;
+/// Of [`Op::PatReplace`]: `v[c + 1]` says how many matches there must be, and it is emptied
+/// with `v[c]`.
+pub(crate) const EXACTLY: u8 = 32;
 
 /// What an instruction does. Its parts are `a`, `b`, `c` and `d`; `i` stands for a
 /// place of the file of plain numbers, `v` for a value, which lies in a place of the
@@ -176,10 +179,10 @@ pub(crate) enum Op {
     /// `v[a]` is what `re.find`, and `re.all`, give for `v[b]` and the pattern `d`.
     PatFind,
     PatAll,
-    /// `v[a]` is `v[b]` with what the pattern `d` matches replaced by `v[c]`.
+    /// `v[a]` is `v[b]` with what the pattern `d` matches replaced by `v[c]`: see [`EXACTLY`].
     PatReplace,
-    /// `v[a]` is the list of what the pattern `d` matches in `v[b]`. The matches are
-    /// kept for [`Op::PatEnd`].
+    /// `v[a]` is the list of what the pattern `d` matches in `v[b]`, as many as `v[c]`
+    /// says where it is no `none`. The matches are kept for [`Op::PatEnd`].
     PatBegin,
     /// `v[a]` is `v[b]` with each kept match replaced by its element of the list `v[c]`.
     PatEnd,

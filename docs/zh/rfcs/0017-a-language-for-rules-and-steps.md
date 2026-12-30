@@ -462,8 +462,8 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 |---|---|
 | `not_there` | 访问的字段、下标或检索目标不存在；尝试取 `none` 的字段或下标；向不接受 `none` 的运算符或函数传入了 `none`；或宿主事实尝试读取的文件不存在。 |
 | `wrong_kind` | 运算符或函数收到了类型不匹配且非 `none` 的操作数。 |
-| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。 |
-| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；或 `text` 的 `digits` 小于 `0`、`whole` 小于 `1`。 |
+| `bad_input` | 函数无法按目标格式解析输入文本（如解析数值、JSON、CSV、TOML、时间戳或 shell 命令行失败；超出 `int` 范围的数字文本也归入此类），或宿主事实读取到的字节流不是合法 UTF-8。或者文本中的处数与 `exactly` 不符。 |
+| `out_of_range` | 除以 `0`；`int`、`num`、`duration` 或 `time` 计算越界；`concurrent` 或 `parallel` 并发度小于 `1`；`retry` 重试次数小于 `0`；`base` 指定的进制不在 2 到 36 之间；`text` 的 `digits` 小于 `0`、`whole` 小于 `1`；或 `exactly` 小于 `1`。 |
 | `refused` | 宿主根据安全策略拒绝了本次事实读取，或底层操作系统拒绝了宿主的访问请求。 |
 | `limit` | 触及[资源与执行上限](#资源与执行上限)规定的任一配额上限。 |
 
@@ -478,7 +478,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
 | `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
 | `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见[下文](#内置函数)。 |
-| `replace(t, old, new)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。 |
+| `replace(t, old, new, exactly?)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
 | `slice(x, from, to?)` | 截取字符串、字节序列或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串、空的字节序列或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |
 | `pad(t, width, left?)` | 在文本后面补空格，直到共有 `width` 个字符；`left` 为 `true` 时补在前面。文本已达到或超过该长度时原样返回。`pad(name, 20)` 用于排名称列，`pad(text(n), 6, left=true)` 用于排数字列。字符数的算法与 `len` 相同，因此终端中占两格的字符只算一个。`left` 只接受 `bool`：`pad(t, 3, "0")` 会被拒绝，并在 `hint` 中指出应写 `text(n, whole=3)`。 |
 | `text(x, base?, digits?, whole?)`、`int(x, base?)`、`num(x)`、`bool(x)` | 类型转换：`text` 转为字符串；`int` / `num` 将数值或数字文本转为对应数值类型（`int` 对浮点数直接向零截断小数部分，遇到非数字文本报错失败）；`bool` 返回值是否成立。指定 `base`（2 到 36）时按该进制读写整数：`text` 把 `int` 写成该进制的数字串，10 到 35 用小写字母 `a` 到 `z` 表示；`int` 按该进制解析文本，字母不区分大小写，前面可带正负号，首尾空白与不指定 `base` 时一样会被忽略。例如 `text(255, 16)` 得 `"ff"`，`int("ff", 16)` 得 `255`。其他写法一律不识别：`int("0xff", 16)` 与非数字文本一样报错失败。`base` 不在 2 到 36 之间时以 `out_of_range` 失败。`text` 如何控制数字的位数，见表后的说明。 |
@@ -515,7 +515,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
 | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
-| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。 |
+| `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new, exactly?)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
 | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
 
 - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。
@@ -532,6 +532,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
   - **步数。** 除函数调用本身外，结果中每个元素计 1 个步数单位；丢弃的抽取不计。
   - 种子相同的两次调用从同样的抽取开始。需要互不相关时，各用各的种子，例如 `seed` 与 `seed + 1`。
   - 知道种子就能算出结果，因此这两个函数不能用来生成密码、密钥或 token。
+- **必须存在的位置。** 文本中没有 `old` 时，`replace` 原样返回，因此没有改到任何内容也不会被察觉。`replace(t, old, new, exactly=1)` 替换唯一的一处；一处也没有或不止一处时失败，并在信息中写明实际有几处。它与其他语言的 `count` 不同，后者只替换前几处，其余保持原样。直接写出小于 1 的数会报 `bad_arguments`，运行时算出这样的数则以 `out_of_range` 失败。处数不符属于 `bad_input`，会被 `??` 接住，因此 `replace(t, old, new, exactly=1) ?? t` 在处数不符时原样返回，不作任何提示。
 - **处理文本的函数用于字节。** 传入字节序列时，结果也是字节序列，与它配合的参数同样要写成字节序列。
   - `split(b, sep, max?)` 的 `sep` 是字节序列，而且不能省略：字节没有空白字符，省略时以 `wrong_kind` 失败。`split(b, x"")` 拆成单个字节的序列。
   - `join` 的 `sep` 是字节序列时，元素也必须都是字节序列，结果是字节序列：直接相连写 `join(parts, x"")`，`join([], x"")` 得 `x""`。没有写 `sep` 或 `sep` 是文本时，遇到字节以 `wrong_kind` 失败，消息会指出 `x""`。
@@ -1219,6 +1220,10 @@ example {event: {command: "cargo test > out"}} gives none
 | `pad("ab", 4) + pad("7", 3, left=true)` | `"ab    7"` |
 | `pad("7", 3, "0")` | 报 `bad_arguments` 错误，`hint` 指出 `whole` |
 | `replace("a-b", old="-", new="+")` | `"a+b"` |
+| `replace("a-b", "-", "+", exactly=1)` | `"a+b"` |
+| `replace("a-b-c", "-", "+", exactly=1)` | 以 `bad_input` 失败 |
+| `replace("abc", "-", "+", exactly=1)` | 以 `bad_input` 失败 |
+| `re.replace("a1b22", re"\d+", "#", exactly=2)` | `"a#b#"` |
 | `range(6, step=2)` | `[0, 2, 4]` |
 | `range(from=5)` | 报 `bad_arguments` 错误，附带改为 `range(5)` 的 `fix` |
 | `merge({a: 1, b: 1}, with={b: 2})` | `{a: 1, b: 2}` |
@@ -1736,3 +1741,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-30：`cotl check` 与 `cotl effects` 可以用 `-` 和 `-e CODE` 直接接收文本，因此不经文件运行的脚本也能以同样的方式先行检查。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-30：`shell.calls` 能够读取内容完全写明的 here-document 与 `<<<`，它和 `shell.seen` 都以 `input` 给出这段文本（见[内置函数](#内置函数)）。此前 `shell.calls` 遇到它们一律失败，规则能判断 `cotl run -` 的参数词，却看不到代码。只检查程序名和参数词的规则，现在也会放行这样的调用，正如它一直放行 `echo … | sh` 一样。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-31：以下情况 `shell.calls` 失败：`exec` 带有输入，bash 不会原样交出的字符 U+0001 与 U+007F，字符 0。它把回车符算作词的一部分。方括号中的 `<<` 前面有空格时，以及行内有回车符时，`shell.seen` 按两种读法各读一遍（见[内置函数](#内置函数)）。在这些情况下，shell 交给程序的输入或实际执行的调用，与函数此前给出的不同。从 0.2.0 开始提供。本次修订尚未经维护者确认。
+- 2026-12-30：`replace` 与 `re.replace` 新增参数 `exactly`，写明必须有几处（见[内置函数](#内置函数)）。此前，只改文件中一处的程序需要自己先数处数；如果没有数，没改到或改多了都不会有任何提示。从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。

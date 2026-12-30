@@ -550,6 +550,19 @@ fn elements_are_compared_by_the_field_of_a_field() {
     }
 }
 
+/// How many places there must be is asked of `replace` and of `re.replace` in the same way.
+#[test]
+fn a_changed_text_comes_from_how_many_places_there_must_be_as_well() {
+    for value in [
+        r#"replace("a", "a", "b", exactly=len(p))"#,
+        r#"re.replace("a", re"a", "b", exactly=len(p))"#,
+        r#"re.replace("a", re"a", m => "b", exactly=len(p))"#,
+    ] {
+        let said = said_last(&format!("act {value} id=1"));
+        assert_eq!(said, "act: value from the argument p", "{value}");
+    }
+}
+
 /// A seed decides which element stands where, and is no part of any of them.
 #[test]
 fn a_seed_decides_about_the_order() {
