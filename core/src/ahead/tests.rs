@@ -196,6 +196,21 @@ fn of_value(value: &str) -> Vec<String> {
     found(&format!("let a = {value}\n"))
 }
 
+/// Where one of two is a fact of a pack, the other may still be a time, and is said to be one:
+/// the type of the fact says nothing of it.
+#[test]
+fn the_type_of_a_fact_says_nothing_of_what_stands_in_its_place() {
+    for value in [
+        "(if size > 1 then time.parse(cwd) else cwd) * 2",
+        "(if size > 1 then cwd else time.parse(cwd)) * 2",
+    ] {
+        let told = of_value(value);
+        assert_eq!(told.len(), 1, "{value}");
+        assert!(told[0].contains("a time or a text and an int"), "{told:?}");
+    }
+    assert!(of_value("cwd * 2")[0].contains(" a text and an int"));
+}
+
 /// What is found in the steps of an action.
 fn of_steps(steps: &str) -> Vec<String> {
     found(&format!(

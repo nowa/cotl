@@ -202,10 +202,14 @@ impl Domain for Counted<'_> {
             }
             // A `set` of a place leaves the name a list or a record, which it was.
             Write::Inside => None,
-            // The end of steps without a `return` gives `none`.
-            Write::End | Write::Stream(_) | Write::Gave(_) | Write::Failed | Write::Any => {
-                Some(Known::Any)
-            }
+            // The end of steps without a `return` gives `none`. What a function that is
+            // written is given is not followed here.
+            Write::End
+            | Write::Handed(_)
+            | Write::Stream(_)
+            | Write::Gave(_)
+            | Write::Failed
+            | Write::Any => Some(Known::Any),
         }
     }
 }

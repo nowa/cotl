@@ -26,6 +26,9 @@ pub(crate) enum Write<'a> {
     Value(At),
     /// An element of the list that a node gives.
     Element(At),
+    /// What a function of the language gives to a function that is written for it: an element
+    /// of the list that a node gives.
+    Handed(At),
     /// An element of the stream that a fact is, by its number in the form.
     Stream(u32),
     /// What the head of a function or of an action lets through.
@@ -249,11 +252,16 @@ impl<'a> Flow<'a> {
             Node::Search { slot, list, .. } | Node::Build { slot, list, .. } => {
                 self.put(names + slot, Write::Element(*list), None);
             }
-            // What a function that is written is given is not followed.
+            // Each function that takes one goes through the list that it is given first.
             Node::Call {
-                by: Some(given), ..
+                by: Some(given),
+                args,
+                ..
+            } => {
+                let list = args.first().map_or(Write::Any, |list| Write::Handed(*list));
+                self.put(names + given.slot, list, None);
             }
-            | Node::Pattern {
+            Node::Pattern {
                 each: Some(given), ..
             } => self.put(names + given.slot, Write::Any, None),
             _ => {}
@@ -396,6 +404,7 @@ impl<'a> Flow<'a> {
     fn read_by_write(&self, write: Write<'_>, into: &mut Vec<Var>) {
         match write {
             Write::Value(value) => into.push(value),
+            Write::Handed(list) => into.push(list),
             Write::Element(list) => {
                 into.push(list);
                 // The elements of a list that is written are read one by one.
@@ -456,8 +465,10 @@ impl<'a> Flow<'a> {
 
         let mut of = vec![D::NOTHING; self.count];
         let mut waits = vec![true; rules];
-        let mut open: VecDeque<u32> = (0..rules as u32).collect();
-        while let Some(rule) = open.pop_front() {
+        // Each has its turn once, in their order, and then those of which something changed.
+        let mut open: VecDeque<u32> = VecDeque::new();
+        let mut first = 0..rules as u32;
+        while let Some(rule) = first.next().or_else(|| open.pop_front()) {
             waits[rule as usize] = false;
             let (to, found) = match (rule as usize).checked_sub(nodes) {
                 None => (rule, domain.node(self, &of, rule)),

@@ -16,6 +16,8 @@ use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::sync::OnceLock;
 
+use self::declared::Parts;
+pub(crate) use self::declared::Shapes;
 use crate::about::{About, Spot};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found, Kept};
@@ -47,6 +49,8 @@ const TIME: KindSet = KindSet::one(Kind::Time);
 const BYTES: KindSet = KindSet::one(Kind::Bytes);
 const LIST: KindSet = KindSet::one(Kind::List);
 const RECORD: KindSet = KindSet::one(Kind::Record);
+/// The kinds that have no parts, but for `none`.
+const SCALAR: KindSet = KindSet::ANY.without(LIST).without(RECORD).without(NONE);
 /// What is written as text inside another.
 const SHOWN: KindSet = KindSet::SHOWN;
 
@@ -63,8 +67,10 @@ pub(crate) struct Said<'h> {
 enum Within<'h> {
     /// It has none that were written yet.
     Nothing,
-    /// The kinds of the elements of a list.
-    Elements(KindSet),
+    /// The kinds of the elements of a list, and the parts of those that have some.
+    Elements(KindSet, Parts),
+    /// The parts of a value that a type of a file has read, or that came from JSON.
+    Parts(Parts),
     /// The type that a pack gives the value.
     Of(&'h Schema),
     /// Any.
@@ -75,7 +81,10 @@ impl PartialEq for Within<'_> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Nothing, Self::Nothing) | (Self::Any, Self::Any) => true,
-            (Self::Elements(one), Self::Elements(other)) => one == other,
+            (Self::Elements(one, parts), Self::Elements(other, others)) => {
+                one == other && parts == others
+            }
+            (Self::Parts(one), Self::Parts(other)) => one == other,
             (Self::Of(one), Self::Of(other)) => std::ptr::eq(*one, *other),
             _ => false,
         }
@@ -86,7 +95,16 @@ impl Within<'_> {
     fn or(self, other: Self) -> Self {
         match (self, other) {
             (Self::Nothing, one) | (one, Self::Nothing) => one,
-            (Self::Elements(one), Self::Elements(other)) => Self::Elements(one.with(other)),
+            (Self::Elements(one, parts), Self::Elements(other, others)) => {
+                Self::Elements(one.with(other), parts.or(others))
+            }
+            (Self::Parts(one), Self::Parts(other)) => match one.or(other) {
+                all if all.is_any() => Self::Any,
+                all => Self::Parts(all),
+            },
+            // An empty list has nothing that the other has not.
+            (Self::Elements(KindSet::EMPTY, _), one @ Self::Parts(_))
+            | (one @ Self::Parts(_), Self::Elements(KindSet::EMPTY, _)) => one,
             (one, other) if one == other => one,
             _ => Self::Any,
         }
@@ -100,25 +118,68 @@ impl<'h> Said<'h> {
     };
     const ANY: Self = Self::of(KindSet::ANY);
 
-    /// A value of these kinds, of whose parts nothing is known.
+    /// A value of these kinds, of whose parts nothing is known, where it can have some.
     const fn of(kinds: KindSet) -> Self {
+        let has_none = !kinds.meets(LIST.with(RECORD)) && kinds.meets(KindSet::ANY);
         Self {
             kinds,
-            within: Within::Any,
+            within: if has_none {
+                Within::Nothing
+            } else {
+                Within::Any
+            },
         }
     }
 
+    /// A list whose elements have these kinds.
     const fn list(elements: KindSet) -> Self {
+        let has_none = !elements.meets(LIST.with(RECORD));
+        let parts = if has_none { Parts::NONE } else { Parts::ANY };
         Self {
             kinds: LIST,
-            within: Within::Elements(elements),
+            within: Within::Elements(elements, parts),
         }
     }
 
+    /// A list of such elements. Of what stands in a list inside it nothing is known.
+    const fn list_of(element: Self) -> Self {
+        Self {
+            kinds: LIST,
+            within: Within::Elements(element.kinds, element.parts()),
+        }
+    }
+
+    /// The parts of the value as an element of a list.
+    const fn parts(self) -> Parts {
+        match self.within {
+            Within::Nothing => Parts::NONE,
+            Within::Parts(parts) => parts,
+            Within::Elements(..) | Within::Of(_) | Within::Any => Parts::ANY,
+        }
+    }
+
+    #[inline]
     fn or(self, other: Self) -> Self {
+        let kinds = self.kinds.with(other.kinds);
+        match (self.within, other.within) {
+            (Within::Nothing, Within::Nothing) | (Within::Any, Within::Any) => {
+                Self { kinds, ..self }
+            }
+            (Within::Nothing, _) if self.kinds == KindSet::EMPTY => other,
+            _ => self.or_with_parts(other),
+        }
+    }
+
+    fn or_with_parts(self, other: Self) -> Self {
+        // The type of a pack says what the value is, and not what one of two may be.
+        let within = match (self.within, other.within) {
+            (Within::Nothing, Within::Of(_)) if self.kinds.meets(SCALAR) => Within::Any,
+            (Within::Of(_), Within::Nothing) if other.kinds.meets(SCALAR) => Within::Any,
+            (one, other) => one.or(other),
+        };
         Self {
             kinds: self.kinds.with(other.kinds),
-            within: self.within.or(other.within),
+            within,
         }
     }
 
@@ -157,13 +218,14 @@ impl<'h> Said<'h> {
     }
 
     /// An element of the value, where it is a list.
-    fn element(self) -> Self {
+    fn element(self, shapes: &Shapes) -> Self {
         if !self.kinds.has(Kind::List) {
             return Self::NOTHING;
         }
         match self.within {
             Within::Nothing => Self::NOTHING,
-            Within::Elements(kinds) => Self::of(kinds),
+            Within::Elements(kinds, parts) => shapes.with_parts(kinds, parts),
+            Within::Parts(parts) => shapes.element(parts),
             Within::Of(schema) => schema.items.as_deref().map_or(Self::ANY, Self::typed),
             Within::Any => Self::ANY,
         }
@@ -171,11 +233,11 @@ impl<'h> Said<'h> {
 
     /// What stands in the value at a key: `xs[0]`, `r.name`. `name` is the key where it
     /// is written.
-    fn part(self, key: Self, name: Option<&str>) -> Self {
+    fn part(self, key: Self, name: Option<&str>, shapes: &Shapes) -> Self {
         let mut found = Self::NOTHING;
         if key.kinds.has(Kind::Int) {
             if self.kinds.has(Kind::List) {
-                found = found.or(self.element());
+                found = found.or(self.element(shapes));
             }
             if self.kinds.has(Kind::Text) {
                 found = found.or(Self::of(TEXT));
@@ -186,11 +248,13 @@ impl<'h> Said<'h> {
         }
         if key.kinds.has(Kind::Text) {
             if self.kinds.has(Kind::Record) {
-                let field = match (self.within, name) {
-                    (Within::Of(schema), Some(name)) => schema.property(name),
-                    _ => None,
-                };
-                found = found.or(field.map_or(Self::ANY, Self::typed));
+                found = found.or(match (self.within, name) {
+                    (Within::Parts(parts), name) => shapes.field(parts, name),
+                    (Within::Of(schema), Some(name)) => {
+                        schema.property(name).map_or(Self::ANY, Self::typed)
+                    }
+                    _ => Self::ANY,
+                });
             }
             if self.kinds.has(Kind::Time) {
                 found = found.or(Self::of(INT));
@@ -235,6 +299,10 @@ enum Elements {
     Of(KindSet),
     /// Those of the list that it is given first.
     Same,
+    /// Of `min` and `max`, which give an element of the list that they are given first.
+    One,
+    /// Of `json.parse`: what no text of JSON says is in no part of it.
+    Json,
     /// Of `split`: each is of the kind that it is given first, which is its list of parts.
     Parts,
     /// Of `join`, which gives what its `sep` is, and a text without one.
@@ -315,6 +383,8 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
                 }
                 "csv.rows" => Elements::Of(LIST),
                 "sort" | "reverse" | "unique" | "slice" | "random.order" => Elements::Same,
+                "min" | "max" => Elements::One,
+                "json.parse" => Elements::Json,
                 "clamp" => Elements::OneOf,
                 _ => Elements::Unknown,
             };
@@ -470,6 +540,8 @@ struct Ahead<'h, 'e> {
     /// What the files that this one uses give, by the numbers of their forms. What is
     /// not here may give any value.
     earlier: &'e [Gives<'h>],
+    /// The types that the files write.
+    shapes: &'e Shapes,
     /// The facts and the actions of packs that the form names, by their numbers in it.
     facts: Vec<Option<&'h Fact>>,
     actions: Vec<Option<&'h Action>>,
@@ -497,7 +569,7 @@ impl<'h, 'e> Ahead<'h, 'e> {
     }
 
     /// What arithmetic gives.
-    fn arithmetic(operator: Operator, left: Said<'h>, right: Said<'h>) -> Said<'h> {
+    fn arithmetic(&self, operator: Operator, left: Said<'h>, right: Said<'h>) -> Said<'h> {
         let mut kinds = KindSet::EMPTY;
         for one in left.kinds.kinds() {
             for other in right.kinds.kinds() {
@@ -510,10 +582,10 @@ impl<'h, 'e> Ahead<'h, 'e> {
             return Said::of(kinds);
         }
         // Two lists as one have the elements of both.
-        let elements = left.element().kinds.with(right.element().kinds);
+        let elements = (left.element(self.shapes)).or(right.element(self.shapes));
         Said {
             kinds,
-            within: Within::Elements(elements),
+            ..Said::list_of(elements)
         }
     }
 
@@ -529,7 +601,7 @@ impl<'h, 'e> Ahead<'h, 'e> {
             },
         };
         let all = match &call.each {
-            Some(_) => Said::list(one.kinds),
+            Some(_) => Said::list_of(one),
             None => one,
         };
         let goes_on = match call.otherwise {
@@ -573,7 +645,9 @@ impl<'h> Domain for Ahead<'h, '_> {
             Node::Fact { fact, .. } => self.fact(*fact),
             // An earlier form of the file may have written what is kept.
             Node::Kept { .. } | Node::Unbuilt(_) => Said::ANY,
-            Node::Index { base, key } => said(base).part(said(key), written_text(form, *key)),
+            Node::Index { base, key } => {
+                said(base).part(said(key), written_text(form, *key), self.shapes)
+            }
             // The second value stands in the place of `none`.
             Node::Default { first, second, .. } | Node::Or { first, second } => {
                 said(first).without_none().or(said(second))
@@ -595,30 +669,36 @@ impl<'h> Domain for Ahead<'h, '_> {
                 operator,
                 left,
                 right,
-            } => Self::arithmetic(*operator, said(left), said(right)),
+            } => self.arithmetic(*operator, said(left), said(right)),
             Node::Negative(value) => Said::of(said(value).kinds.and(NEGATIVE)),
-            Node::List(elements) => Said::list(
-                elements
-                    .iter()
-                    .fold(KindSet::EMPTY, |all, at| all.with(said(at).kinds)),
-            ),
+            Node::List(elements) => {
+                let all = elements.iter().map(|at| &of[*at as usize]);
+                let have_parts = |one: &Said<'_>| !matches!(one.within, Within::Nothing);
+                if all.clone().any(have_parts) {
+                    Said::list_of(all.copied().fold(Said::NOTHING, Said::or))
+                } else {
+                    Said::list(all.fold(KindSet::EMPTY, |kinds, one| kinds.with(one.kinds)))
+                }
+            }
             Node::Record(_) => Said::of(RECORD),
             Node::TextWith(_) => Said::of(TEXT),
             Node::Search { quantity, list, .. } => match quantity {
                 Quantity::Any | Quantity::All => Said::of(BOOL),
                 Quantity::Count => Said::of(INT),
-                Quantity::First => said(list).element(),
+                Quantity::First => said(list).element(self.shapes),
             },
             Node::Build { key: Some(_), .. } => Said::of(RECORD),
-            Node::Build { value, .. } => Said::list(said(value).kinds),
+            Node::Build { value, .. } => Said::list_of(said(value)),
             Node::Call { function, args, .. } => {
                 let (kinds, elements) = given_by_functions()[*function as usize];
                 let first = args.first().map_or(Said::NOTHING, said);
                 match elements {
                     Elements::Of(elements) => Said {
                         kinds,
-                        within: Within::Elements(elements),
+                        ..Said::list(elements)
                     },
+                    Elements::One => first.element(self.shapes),
+                    Elements::Json => self.shapes.of_json(),
                     Elements::OneOf => {
                         let kinds: Vec<KindSet> = args.iter().map(|at| said(at).kinds).collect();
                         Said::of(in_common(&kinds))
@@ -649,7 +729,7 @@ impl<'h> Domain for Ahead<'h, '_> {
                 OfFile::Used(earlier) => earlier.functions[*function as usize],
                 OfFile::Unread => Said::ANY,
             },
-            Node::Read { .. } => Said::of(RECORD),
+            Node::Read { record, .. } => self.shapes.record(&form.records[*record as usize]),
             Node::Pattern { which, .. } => match which {
                 PatternUse::Find => Said::of(RECORD),
                 PatternUse::All => Said::list(RECORD),
@@ -661,21 +741,27 @@ impl<'h> Domain for Ahead<'h, '_> {
     fn write(&self, flow: &Flow<'_>, of: &[Said<'h>], write: Write<'_>) -> Said<'h> {
         match write {
             Write::Value(value) => of[value as usize],
-            Write::Element(list) => of[list as usize].element(),
+            Write::Element(list) | Write::Handed(list) => of[list as usize].element(self.shapes),
             Write::Stream(fact) => self.fact(fact),
             Write::Param(param) => {
                 let schema = param.schema.as_ref();
                 let kinds = schema.map_or(KindSet::ANY, |schema| kinds_of(schema.kinds));
+                if let Some(reads) = &param.reads {
+                    return Said {
+                        kinds,
+                        ..self.shapes.read(reads)
+                    };
+                }
                 match schema.and_then(|schema| schema.items.as_deref()) {
                     Some(items) => Said {
                         kinds,
-                        within: Within::Elements(kinds_of(items.kinds)),
+                        ..Said::list(kinds_of(items.kinds))
                     },
                     None => Said::of(kinds),
                 }
             }
             Write::Add { held, value } => {
-                Self::arithmetic(Operator::Add, of[held as usize], of[value as usize])
+                self.arithmetic(Operator::Add, of[held as usize], of[value as usize])
             }
             // The name stays the list or the record that it was, with other parts.
             Write::Inside => Said::of(KindSet::EMPTY),
@@ -710,6 +796,7 @@ pub(crate) fn look<'h>(
     host: &'h Host,
     forms: &[Form],
     earlier: &[Gives<'h>],
+    shapes: &Shapes,
     source: &str,
     found: Vec<Found>,
 ) -> (Vec<Found>, Gives<'h>) {
@@ -725,6 +812,7 @@ pub(crate) fn look<'h>(
         host: Some(host),
         own: forms.len() as u32,
         earlier,
+        shapes,
         facts: form.facts.iter().map(|name| fact(name)).collect(),
         actions: form
             .pack_actions
@@ -781,8 +869,9 @@ pub(crate) struct GivenKinds {
 /// stands after those that it uses.
 pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
     let mut gives: Vec<Gives<'_>> = Vec::with_capacity(forms.len());
+    let shapes = Shapes::default();
     for (at, form) in forms.iter().enumerate() {
-        let (_, own) = look(form, host, &forms[..at], &gives, "", Vec::new());
+        let (_, own) = look(form, host, &forms[..at], &gives, &shapes, "", Vec::new());
         gives.push(own);
     }
     let own = gives.pop().unwrap_or_default();
@@ -799,10 +888,12 @@ pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
 /// part, whatever a host gives. The reference holds what it computes against them where
 /// a build checks itself.
 pub(crate) fn of_nodes(form: &Form, own: u32) -> Vec<KindSet> {
+    let shapes = Shapes::default();
     let ahead = Ahead {
         host: None,
         own,
         earlier: &[],
+        shapes: &shapes,
         facts: vec![None; form.facts.len()],
         actions: vec![None; form.pack_actions.len()],
     };
@@ -893,6 +984,11 @@ impl<'h> Look<'_, 'h, '_> {
 
     fn kinds(&self, at: At) -> KindSet {
         self.of[at as usize].kinds
+    }
+
+    /// What is known of an element of a value.
+    fn element(&self, at: At) -> Said<'h> {
+        self.of[at as usize].element(self.ahead.shapes)
     }
 
     /// Whether a use of a value may go well: it may have a kind that is taken, or
@@ -1084,7 +1180,7 @@ impl<'h> Look<'_, 'h, '_> {
         let element = Spot::Element(of);
         // A list of which every element that it may have is of a kind that is not
         // taken. An empty one has none.
-        let kinds = self.of[at as usize].element().kinds.without(NONE);
+        let kinds = self.element(at).kinds.without(NONE);
         if kinds != KindSet::EMPTY && !kinds.meets(takes) {
             let message = format!("{}, and one of this list is {kinds}", what());
             return self.tell_of(
@@ -1235,6 +1331,15 @@ impl<'h> Look<'_, 'h, '_> {
             self.without_a_type(at, param.at, before);
         }
         self.elements_of(at, items_of(schema), &what);
+        // One that may be left out takes `none`, which its type does not read.
+        let is_left_out = schema.kinds.has(Kinds::NULL)
+            && matches!(self.form.nodes[at as usize], Node::Constant(Value::None));
+        if let Some(reads) = &param.reads
+            && self.found.len() == before
+            && !is_left_out
+        {
+            self.reads(at, reads, &what, &mut Vec::new());
+        }
     }
 
     /// A value that is given for a parameter of the file without a type, for which what
@@ -1282,7 +1387,10 @@ impl<'h> Look<'_, 'h, '_> {
         let form = self.form;
         let span = self.span(at);
         match &form.nodes[at as usize] {
-            Node::Index { base, key } => self.pair(Pairs::Part, *base, *key, span),
+            Node::Index { base, key } => {
+                self.pair(Pairs::Part, *base, *key, span);
+                self.declared_field(*base, *key);
+            }
             Node::Order { left, right, .. } => self.pair(Pairs::Order, *left, *right, span),
             Node::In {
                 left,
@@ -1360,7 +1468,7 @@ impl<'h> Look<'_, 'h, '_> {
                 {
                     let of = Spot::Named(function.name);
                     let what = || what.to_owned();
-                    let parts = self.of[*list as usize].element().kinds.without(NONE) == BYTES;
+                    let parts = self.element(*list).kinds.without(NONE) == BYTES;
                     let hint = "`join(parts, x\"\")` puts bytes one after another";
                     let hint = (function.name == "join" && parts).then_some(hint);
                     self.elements(*list, takes, &what, &Spot::Of(param.name, &of), hint);
@@ -1413,15 +1521,16 @@ impl<'h> Look<'_, 'h, '_> {
             | Node::Slot(_)
             | Node::FileLet { .. }
             | Node::Kept { .. }
-            | Node::Default { .. }
+            | Node::Default { all: true, .. }
             | Node::And { .. }
             | Node::Or { .. }
             | Node::Not { .. }
             | Node::If { .. }
             | Node::List(_)
             | Node::Let { .. }
-            | Node::Read { .. }
             | Node::Unbuilt(_) => {}
+            Node::Default { first, second, .. } => self.never_none(*first, *second),
+            Node::Read { record, value } => self.read(&form.records[*record as usize], *value),
         }
     }
 
@@ -1656,7 +1765,7 @@ impl<'h> Look<'_, 'h, '_> {
                 self.tell(Code::BadKind, span, message, None);
                 return;
             }
-            there = there.part(key, written_text(self.form, *place));
+            there = there.part(key, written_text(self.form, *place), self.ahead.shapes);
         }
         let does = Pairs::Arithmetic(Operator::Add);
         if add && !does.takes(there.kinds, self.kinds(value)) {
@@ -1719,6 +1828,7 @@ impl<'h> Look<'_, 'h, '_> {
     }
 }
 
+mod declared;
 mod held;
 mod left_out;
 mod never_equal;

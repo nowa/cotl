@@ -229,7 +229,7 @@ impl<'l> Look<'l, '_, '_> {
     /// `left in right`, and `not in`.
     pub(super) fn within(&mut self, left: At, right: At, negated: bool) {
         self.signature(left, right, if negated { "not in" } else { "in" });
-        let (list, element) = (self.kinds(right), self.of[right as usize].element().kinds);
+        let (list, element) = (self.kinds(right), self.element(right).kinds);
         if list.without(NONE) == LIST
             && self.bytes_beside(
                 left,
@@ -609,7 +609,9 @@ impl<'l> Look<'l, '_, '_> {
         };
         match self.flow.written[written as usize].write {
             Write::Value(value) => self.follow(self.form, value, left),
-            Write::Element(list) => self.follow(self.form, list, left)?.element(),
+            Write::Element(list) | Write::Handed(list) => {
+                self.follow(self.form, list, left)?.element()
+            }
             Write::Stream(fact) => {
                 let fact = self.ahead.facts[fact as usize]?;
                 Some(Known::of(Type::Of(&fact.kind)))

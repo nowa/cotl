@@ -624,6 +624,13 @@ fn inline_code(line) {
 - **推导的结果**是一个值可能具有的类型集合。字面量就是它自身的类型；运算符与内置函数的结果类型以各自的表格为准；`clamp` 的结果取三个参数共同的类型，三个都是 `int` 时为 `int`，数值中含有 `num` 时为 `num`，三者之间不可能有大小顺序时报 `bad_arguments`；形参取其声明所接受的类型，函数形参未声明类型时可以是任意类型；文件自定义的函数与动作，结果取各个 `return` 的类型，若步骤可能执行到末尾而没有 `return`，再加上 `none`；事实取能力包声明的类型，能力包动作的返回值取 `gives` 声明的类型。`keep` 保留值可能由旧版文件写入，视为任意类型；类型无从得知的值同样视为任意类型。
 - **能力包声明的类型**对应序列化为该 JSON 类型的 cotl 值类型：`string` 对应 `text` 与 `time`，带 `"format": "date-time"` 时只对应 `time`，带 `"contentEncoding": "base64"` 时只对应 `bytes`；`integer` 对应 `int`；`number` 对应 `int`、`num` 与 `duration`。检查器以声明为准；宿主给出的值与声明不符属于宿主的错误，相应的用法在运行时失败。实现只能把这类声明用于诊断，不得当作已证实的类型去执行文件。
 - **元素与字段的类型。** 字面量列表的元素取所写各个值的类型，`[VALUE for …]` 的元素取 `VALUE` 的类型。`range`、`random.numbers` 与 `bytes.list` 的元素是 `int`；`split` 用于文本时元素是 `text`，用于字节序列时是 `bytes`；`lines`、`keys`、`path.ancestors`、`shell.words`、`shell.options` 的元素是 `text`；`entries`、`group`、`re.all`、`shell.calls`、`shell.seen` 的元素是 `record`；类型为 `words` 的形参，其元素是 `text`；`sort`、`reverse`、`unique`、`slice`、`random.order` 的结果沿用传入列表的元素类型。能力包类型中的 `items` 与 `properties` 分别给出列表元素与记录字段的类型。其余元素与字段一律视为任意类型；用 `set` 修改过名称内部的某个位置之后，该名称的所有元素与字段也都视为任意类型。
+- **由声明读取的记录是确定的，** 因为它由语言构造，不来自宿主。`release(x)` 的结果与这种类型的形参都具有声明的全部字段，类型确定且一定存在；`[TYPE]` 的元素在任意深度都具有该类型。名称像携带类型一样携带这些信息。
+  - **读取没有声明的字段**报错误 `no_field`，附带 `nearest`；有相近的名称时附带 `fix`。之后写有 `??` 时同样报错，否则结果每次都是 `??` 右侧的值，拼错的名称不会被发现。
+  - **类型不接受 `none` 的字段之后的 `??`** 报警告 `never_none`，前提是字段名直接写出，且记录本身不可能是 `none`。`let r = release(x) ?? none` 之后，`r` 可能是 `none`，因此 `r.tag_name ?? "unknown"` 是正确的写法，不报。
+  - **直接写出的记录**交给声明读取时，逐个字段核对。缺少字段或类型不符报 `bad_arguments`；多出没有声明的字段报警告 `no_field`，因为读取时会去掉它。
+  - **`json.parse` 的结果**在任意深度都不含时间、时长与字节序列。如果声明中有这三种类型的必填字段，`release(json.parse(t))` 报 `bad_arguments`，`hint` 说明字段应怎样声明和读取。直接传入文本（如 `release(got)`）也报 `bad_arguments`，`hint` 为 `release(json.parse(got))`。
+  - **信息的保留与丢失。** 文件自定义函数的结果沿用其 `return` 的信息；`sort`、`reverse`、`unique`、用于列表的 `slice`、`min` 与 `max` 原样给出传入的元素，信息不变。`without`、`merge` 等构造新记录的函数，其结果的字段不再确定；`set` 修改过内部某处的名称也是如此。
+  - **值可能是几个值之一时**（如 `if … then … else` 或 `??` 的结果），如果其中可能的记录都由声明读取，且都没有该字段，就报 `no_field`。`none` 不计入判断，因此 `(release(x) ?? none).tagname ?? ""` 会报出。
 - **字节序列。** `x"…"` 的类型是 `bytes`。`slice` 与 `+` 的结果和传入的值类型相同；`join` 的结果取 `sep` 的类型，省略 `sep` 时是 `text`。
 - **类型随名称传递。** 由 `let` 或 `as` 绑定的名称，类型与绑定的值相同。`for`、`each`、列表推导、记录推导以及 `any`、`all`、`count`、`first` 绑定的名称，取所遍历列表的元素类型；流事实在能力包中声明的就是单个元素的类型，遍历它的 `for` 直接取该类型。被 `set` 改写过的名称，在每一处读取时都取所有写入值的类型之并集。步骤的 `else` 处理失败后继续往下执行时，`as` 绑定的名称还可能是 `none`；调用带有 `each` 时，它是列表。
 - **何时报错。** 如果值可能的类型中没有一种能被接受，加载文件时就报错；对运算符而言，则是两侧可能的类型无论怎样组合都不被接受，例如 `"a" < 1`。函数、事实、应答与动作的实参，以及形参 `=` 之后的默认值，报 `bad_arguments`；带 `base` 时，`text` 的值不是 `int`、`int` 的值不是文本，或者带 `digits` 或 `whole` 时，`text` 的值不是数字，也报 `bad_arguments`。以下情形报 `bad_kind`：
@@ -1163,7 +1170,8 @@ example {event: {command: "cargo test > out"}} gives none
 | `bad_answer` | 当前监听的事件不支持该名称的应答。 | `78` |
 | `bad_example` | 内联示例断言未通过，附带 `expected` 与 `found`。 | `78` |
 | `bad_kind` | 加载时即可判定：运算符、步骤或文本内插得到的值，类型不可能被接受。同样的失败若发生在运行时，错误码是 `wrong_kind`。 | `78` |
-| `plain_braces`、`never_none`、`may_be_none`、`never_equal`、`raw_escape`、`leading_zero`、`defer_last`、`loose_allow`、`polling`、`stops_caller`、`held_fixed`、`step_word`、`hides_function`、`hides_action`、`event_field`、`unfit_head`、`compared_signature`、`no_field` | 静态检查器发出的各类告警，均附带对应的 `fix` 或 `hint`。 | |
+| `no_field` | 读取了 `record` 声明中没有的字段。直接写出的记录里有声明会去掉的字段时是警告，不影响退出码。 | `78` |
+| `plain_braces`、`never_none`、`may_be_none`、`never_equal`、`raw_escape`、`leading_zero`、`defer_last`、`loose_allow`、`polling`、`stops_caller`、`held_fixed`、`step_word`、`hides_function`、`hides_action`、`event_field`、`unfit_head`、`compared_signature` | 静态检查器发出的各类告警，均附带对应的 `fix` 或 `hint`。 | |
 | `not_there`、`wrong_kind`、`bad_input`、`out_of_range` | 运行时求值发生对应错误，且未被外层捕获处理。文件传给 `fail` 的自定义错误码同样如此。 | `12` |
 | `refused`、`limit` | 运行时求值发生对应错误，且未被外层捕获处理；内核也使用这两个错误码，同一个错误码无论由谁给出，退出状态码都相同。 | `4`、`8` |
 | `timeout` | `wait until` 等待满上限超时，且未被后续 `else` 分支处理。 | `12` |

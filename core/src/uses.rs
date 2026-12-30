@@ -115,6 +115,8 @@ pub(crate) struct Reader<'h, 'f> {
     forms: Vec<Form>,
     /// Which kinds of value each of those files gives, by the number of its form.
     gives: Vec<Gives<'h>>,
+    /// The types that those files write.
+    shapes: ahead::Shapes,
     /// What the patterns of all these files hold.
     patterns: Together,
     /// Whether a file is loaded whatever kinds its values have.
@@ -133,6 +135,7 @@ impl<'h, 'f> Reader<'h, 'f> {
             read: HashMap::default(),
             forms: Vec::new(),
             gives: Vec::new(),
+            shapes: ahead::Shapes::default(),
             patterns: Together::default(),
             any_kinds: false,
             near: None,
@@ -257,8 +260,15 @@ impl<'h, 'f> Reader<'h, 'f> {
             let mut gives = Gives::default();
             if names::were_read(&used) {
                 let told;
-                (told, gives) =
-                    ahead::look(&made, self.host, &self.forms, &self.gives, source, found);
+                (told, gives) = ahead::look(
+                    &made,
+                    self.host,
+                    &self.forms,
+                    &self.gives,
+                    &self.shapes,
+                    source,
+                    found,
+                );
                 found = told;
             }
             if self.any_kinds {

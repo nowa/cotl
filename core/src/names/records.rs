@@ -16,8 +16,9 @@ use crate::host::nearest;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits};
 use crate::reads::{Declaration, Field, Reads, Refused};
+use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
-use crate::tree::{Declared, File, ItemKind, Key, Member, Name, Type, Value, ValueKind, Word};
+use crate::tree::{Declared, File, ItemKind, Key, Member, Name, Type, Value, ValueKind};
 use crate::value::{List, Record, Text, Value as Data};
 
 /// The most fields that a declared record has, with those of the records that it names,
@@ -175,19 +176,16 @@ pub(crate) fn declared(file: &File, used: &[Used<'_>]) -> (Records, Vec<Found>) 
 
 /// The warning of a field that is written where a declaration reads the record, which has
 /// none of that name and so drops it.
-fn no_field(name: &Word, of: &Declaration) -> Found {
+pub(crate) fn no_field(name: &str, span: Span, of: &Declaration) -> Found {
     let message = format!(
         "`{}` declares no field `{}`, and drops it",
         of.name.as_str(),
-        name.text
+        name
     );
-    let near = nearest(
-        &name.text,
-        of.fields.iter().map(|field| field.name.as_str()),
-    );
-    Found::warning(Code::NoField, name.span, message)
+    let near = nearest(name, of.fields.iter().map(|field| field.name.as_str()));
+    Found::warning(Code::NoField, span, message)
         .nearest(near)
-        .about(About::named_in(&name.text, of.name.as_str()))
+        .about(About::named_in(name, of.name.as_str()))
 }
 
 struct Making<'a> {
@@ -319,7 +317,7 @@ impl<'a> Making<'a> {
                     };
                     match of.field(&name.text) {
                         Some(declared) => self.undeclared(&field.value, &declared.reads),
-                        None => self.found.push(no_field(name, of)),
+                        None => self.found.push(no_field(&name.text, name.span, of)),
                     }
                 }
             }

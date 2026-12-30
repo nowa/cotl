@@ -1051,7 +1051,7 @@ fn describe_prints_what_a_file_gives() {
 
 library.cotl:6: let found gives bool
 
-library.cotl:12: fn width(column, least: int = 0) gives any
+library.cotl:12: fn width(column, least: int = 0) gives int
     The width of a column.
       As many characters as its longest text has.
 
@@ -1079,7 +1079,7 @@ library.cotl:30: action clean()
     );
     assert_eq!(
         lines[2],
-        r#"{"kind": "function", "file": "library.cotl", "line": 12, "name": "width", "params": [{"name": "column", "optional": false}, {"name": "least", "optional": true, "type": "int", "default": "0"}], "gives": "any", "description": "The width of a column.\n  As many characters as its longest text has."}"#
+        r#"{"kind": "function", "file": "library.cotl", "line": 12, "name": "width", "params": [{"name": "column", "optional": false}, {"name": "least", "optional": true, "type": "int", "default": "0"}], "gives": "int", "description": "The width of a column.\n  As many characters as its longest text has."}"#
     );
     assert_eq!(
         lines[5],
