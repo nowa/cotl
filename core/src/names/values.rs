@@ -214,6 +214,13 @@ impl<'a> Finder<'a> {
                 }
                 self.value_at(otherwise, inside);
             }
+            ValueKind::Match(of) => {
+                self.value_at(&of.of, inside);
+                self.cases(of);
+                for part in &of.parts {
+                    self.value_at(&part.then, inside);
+                }
+            }
         }
     }
 

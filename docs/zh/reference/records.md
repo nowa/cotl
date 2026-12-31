@@ -42,9 +42,9 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - **名称**与函数名一样属于文件，可以在声明之前使用。其他文件在 `use` 之后以 `lib.release(x)` 与 `r: lib.release` 使用它；以 `_` 开头的仅供本文件使用。名称不能是内置的类型名。后面带点的词不按内置类型名解析：写了 `use "time.cotl" as time` 之后，`time.window` 就是那个文件中的声明。它可以与内置函数同名，此时本文件不再能使用那个函数，与自定义函数同名时的规则相同，因此语言新增内置函数不会使已有文件失效。以后新增的类型名排在文件自身的名称之后查找，也是这个原因。
 - **说明**取自声明正上方的注释；字段的说明取自该字段正上方的注释。
 
-## 几种记录之一
+## 几种记录之一与 match
 
-外来数据常常是几种情形之一：一次变更可能是新增、删除或改名文件。带 `=` 的 `record` 写明一共有哪几种。
+外来数据常常是几种情形之一：一次变更可能是新增、删除或改名文件。带 `=` 的 `record` 写明一共有哪几种，`match` 为每一种各写一支。
 
 ```cotl
 record added { kind: "added", path: text, lines: int = 0 }
@@ -52,10 +52,14 @@ record removed { kind: "removed", path: text }
 record renamed { kind: "renamed", from: text, to: text }
 record change = added | removed | renamed
 
-fn kinds(all: [change]) = [c.kind for c in all]
+fn said(c: change) = match c {
+  added => f"+ {c.path} ({c.lines})"
+  removed => f"- {c.path}"
+  renamed => f"{c.from} -> {c.to}"
+}
 
 example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
-example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example said({kind: "removed", path: "a.txt"}) gives "- a.txt"
 example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 ```
 
@@ -64,4 +68,20 @@ example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 - **收下尚未认识的种类。** 最后一种的标签类型可以写成 `text`：`record other { kind: text }`。标签不属于其他各种的值都按它读取，因此服务可以增加种类；不写它，新的种类会被拒绝。写在它之后的记录永远读不到，在其名称处报警告 `never_equal`。
 - **`change(x)`** 先看标签，再按对应的记录读取 `x`，结果与 `added(x)` 相同，除声明的字段外没有别的内容。`change(none)` 以 `not_there` 失败。值不是记录、没有标签、标签不在其中，或字段不符时，以 `bad_input` 失败，信息只针对那一种：`` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``。
 - **用作类型。** 凡是能写其他 `record` 名称的位置都能写它：`c: change`、`[change]`、字段。
-- **对这样的值知道什么：** 它是其中一种。可以读取各种都有的字段；读取只有一部分才有的字段报 `no_field`，`hint` 提示先按有该字段的一种读取，如 `renamed(c).to`；读取哪一种都没有的字段同样报 `no_field`。
+- **对这样的值知道什么：** 它是其中一种。在 `match` 之外，可以读取各种都有的字段；读取只有一部分才有的字段报 `no_field`，`hint` 提示改用 `match`；读取哪一种都没有的字段同样报 `no_field`。
+
+**`match`** 计算一个值，执行第一个相符的分支。用作值时，每一支写 `=> 值`，结果就是该支的值；用作步骤时，每一支写一个块或 `pass`。分支有三种写法：
+
+- **记录：** `added`，或并列几种 `added | renamed`。在这一支里，已知该值是其中之一，因此可以读取它们都有的字段，不能读取别的字段。这要求被判断的是一个名称或它的字段，例如 `c`、`e.change`；在步骤中，`set` 给该名称赋了新值之后不再成立。各支可以按任意次序书写：`other` 一支只接收标签不属于其他各种的值。
+- **写明的值：** `"open" | "closed"`、`1 | 28`、`x"01" | x"02"`、`1s`、`true`、`none`，按 `==` 比较，因此 `1` 与 `1.0` 相符。有一支写了 `none` 时，在其他各支里已知该值不是 `none`。写列表、记录、带值的文本或正则报 `syntax`，`hint` 提示改用 `if`。
+- **`else`，** 接收前面各支都不相符的值，只能写在最后。
+
+加载时核对以下几点：
+
+- **每个可能的值都有对应的分支。** 缺少时报错误 `missing_case`，`hint` 写明缺哪些值，以及对应的分支怎样开头。它不附带 `fix`：缺的那种怎样处理要由作者决定，自动填入一支只会掩盖问题。以下情况可以不写 `else`，因为取值是封闭的：已知是某个声明的几种记录之一；`bool`；形参或声明字段的类型是写明的几个文本，字段可能为 `none` 时也要写出 `none`。其他情况必须写 `else`。
+- **能力包声明的取值**在这里也只用于诊断，不当作已经证实，因此要写 `else`。
+- **永远不会执行的分支**报警告 `never_equal`：类型中没有的值、前面已经写过的值，以及各种取值都已写出之后的 `else`。
+- **按记录名写分支时，** 被判断的值必须已知是用包含该名称的声明读取的，否则报 `bad_kind`，`hint` 提示先读取：`let c = change(c)`。用 `set` 改过名称内部的某处之后也是如此。
+- **两种位置的写法用反时**报 `syntax`。在步骤位置写 `added => index.put c.path`，`fix` 改为 `added { index.put c.path }`；在值的位置写 `added { c.path }`，花括号内是一个值时，`fix` 改为 `added => c.path`，是步骤时只给 `hint`。
+
+`match` 的步数按找到相符分支之前所做的比较计算，被判断的值只计算一次。

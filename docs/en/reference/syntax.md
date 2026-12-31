@@ -35,6 +35,7 @@ step      = call
           | "set" word { "[" value "]" | "." word } ( "=" | "+=" ) value
           | "if" value block { "else" "if" value block } [ "else" block ]
           | "for" word "in" value [ "where" value ] [ "take" value ] block
+          | "match" value "{" { arms ( block | "pass" ) end } "}"
           | "while" value block
           | "wait" value
           | "wait" "until" value "up" "to" value [ "else" ( block | "pass" ) ]
@@ -47,7 +48,8 @@ each      = "each" word "in" value [ "where" value ] [ "take" value ]
 end       = line-end | ";"
 
 body      = { "let" word "=" value end } value
-value     = "if" value "then" value "else" value | or
+value     = "if" value "then" value "else" value | "match" value "{" { arms "=>" value end } "}" | or
+arms      = "else" | name { "|" name } | written { "|" written }
 or        = and { "or" and }
 and       = not { "and" not }
 not       = "not" not | test
@@ -109,7 +111,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 ## Reserved words
 
 - **Words that are never names:** `and`, `or`, `not`, `in`, `if`, `then`, `else`, `for`, `where`, `let`, `as`, `when`, `gives`, `starts`, `ends`, `matches`, `true`, `false`, `none` and `retry`. After a dot, any word is a name: `event.as`.
-- **Words that are read by their place.** Every other word of the grammar is a word of the language only where the grammar puts it, and a name elsewhere: an argument may be named `to`, `set` or `on`, and a fact `mode`. Three places need a rule. At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` and `defer` are the language's, so an action with one of those names cannot be used in a step. A file may still give an action such a name: a key or a command line uses it, and a step of the same file that begins with the word is the language's, with the warning `step_word`. After the arguments of a call, `each` with a name and `in` after it is the language's, and a line that begins so goes on the call above it: nothing else begins so, since `in` is never a name. At the start of a value, `any`, `all`, `count` and `first` begin a search of a list when a word and `in` follow them. `fails` is a word of the language only after the first value of an `example` or after its `given` record, and a name everywhere else. `keeps` is one only where it may stand in an `example`.
+- **Words that are read by their place.** Every other word of the grammar is a word of the language only where the grammar puts it, and a name elsewhere: an argument may be named `to`, `set` or `on`, and a fact `mode`. Four places need a rule. At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail` and `defer` are the language's, so an action with one of those names cannot be used in a step. A file may still give an action such a name: a key or a command line uses it, and a step of the same file that begins with the word is the language's, with the warning `step_word`. After the arguments of a call, `each` with a name and `in` after it is the language's, and a line that begins so goes on the call above it: nothing else begins so, since `in` is never a name. At the start of a value, `any`, `all`, `count` and `first` begin a search of a list when a word and `in` follow them. `match` is the language's where a name or a written value stands directly behind it, and a `{` behind that value. Where that value is `given`, `fails` or `keeps` and the brackets hold a record, those are the words of an `example`, and `match` is a name: `example match keeps {n: 1}` is an example of an action called `match`. Where `(`, `[`, `{`, `.` or an operator stands directly behind it, or a word that may go on after a value there, as `take`, it is a name. So a function, an action or a name of a file that is called `match` stays what it is. `fails` is a word of the language only after the first value of an `example` or after its `given` record, and a name everywhere else. `keeps` is one only where it may stand in an `example`.
 
 ## What is refused, and its fix
 

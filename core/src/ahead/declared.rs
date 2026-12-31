@@ -39,10 +39,12 @@ const OF_JSON: Part = 1;
 
 /// What a value may be that has parts, each by its number, in their order, with zeros behind
 /// them. Of a value that may be one of more than these nothing is known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Parts([Part; 3]);
 
 impl Parts {
+    /// How many are held apart.
+    pub(super) const MOST: usize = 3;
     /// Of a value that has no parts.
     pub(super) const NONE: Self = Self([0; 3]);
     /// Of one of which nothing is known.
@@ -336,6 +338,25 @@ impl Shapes {
         (!all.is_empty()).then_some((all, have))
     }
 
+    /// The declared records that a value may be, where each that is a record is one.
+    pub(super) fn records(&self, parts: Parts) -> Option<Vec<Rc<Declaration>>> {
+        let table = self.0.borrow();
+        let mut all = Vec::new();
+        for part in parts.all() {
+            match table.get(part)? {
+                Shape::Json => return None,
+                Shape::List(..) => {}
+                Shape::Record(of) => all.push(of.clone()),
+            }
+        }
+        (!all.is_empty()).then_some(all)
+    }
+
+    /// The parts of a value that a declared record has read.
+    pub(super) fn parts_of(&self, of: &Rc<Declaration>) -> Parts {
+        Parts::one(self.0.borrow_mut().record(of))
+    }
+
     /// What of a declared record no text of JSON has: the first field that it needs and that
     /// is of a kind which JSON lacks.
     fn not_in_json(&self, of: &Rc<Declaration>) -> Option<Rc<Misfit>> {
@@ -390,21 +411,25 @@ fn lacks_in_json(of: &Declaration, way: &mut Vec<Way>) -> Option<Kinds> {
 }
 
 /// The names in backticks, with `and` before the last. Of many the first of them.
-fn listed(names: &[&str]) -> String {
+pub(super) fn listed(names: &[&str]) -> String {
+    listed_of(names.len(), names.iter())
+}
+
+/// So many names, of which no more are made than are shown.
+pub(super) fn listed_of(count: usize, names: impl Iterator<Item = impl AsRef<str>>) -> String {
     let mut all = String::new();
-    for (at, name) in names.iter().enumerate() {
-        if at == MOST_NAMES {
-            all.push_str(&format!(" and {} more", names.len() - MOST_NAMES));
-            break;
-        }
+    for (at, name) in names.take(MOST_NAMES).enumerate() {
         all.push_str(match at {
             0 => "",
-            at if at + 1 == names.len() => " and ",
+            at if at + 1 == count => " and ",
             _ => ", ",
         });
         all.push('`');
-        all.push_str(name);
+        all.push_str(name.as_ref());
         all.push('`');
+    }
+    if count > MOST_NAMES {
+        all.push_str(&format!(" and {} more", count - MOST_NAMES));
     }
     all
 }
@@ -436,18 +461,23 @@ impl<'h> Look<'_, 'h, '_> {
         };
         if let Some(with) = each().find(has) {
             let without = each().filter(|of| !has(of));
-            let without: Vec<&str> = without.map(|of| of.name.as_str()).collect();
+            let without: Vec<String> = without.map(|of| self.called(of)).collect();
+            let without: Vec<&str> = without.iter().map(String::as_str).collect();
             let message = format!(
                 "{} may be a record without a field `{name}`: {}",
                 listed(&records),
                 listed(&without)
             );
             let of = self.span(base).of(self.source);
-            let of = if of.len() < 60 { of } else { "x" };
-            let hint = format!(
-                "`{}({of}).{name}` reads it as one that has it",
-                with.name.as_str()
-            );
+            let of = if of.len() < 60 { of } else { "VALUE" };
+            let with = self.called(with);
+            let hint = if !self.ahead.are_of_one(&all) {
+                format!("`{with}({of}).{name}` reads it as one that has it")
+            } else if of.split('.').all(token::is_word) {
+                format!("a part `{with}` of `match {of}` can read it")
+            } else {
+                format!("a part `{with}` of `match x` can read it, with `let x = {of}` before that")
+            };
             let about = About::named_in(name, records[0]);
             let found = Found::error(Code::NoField, span, message).about(about);
             return self.tell_once(found.hint(hint));

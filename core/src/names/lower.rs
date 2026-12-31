@@ -4,10 +4,13 @@
 //! the part that finds what is wrong, so that a name is read here as it was there. A
 //! name of a value or of the steps becomes the number of its slot.
 
+mod matches;
+
 use crate::tables::HashMap;
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use self::matches::{Narrowed, Root};
 use super::arguments::Slot;
 use super::records::Records;
 use super::{Called, Finder, Local, Lookup, Used};
@@ -27,7 +30,7 @@ use crate::rules::MODE_OF_A_QUESTION;
 use crate::span::Span;
 use crate::tree::{
     self, Argument, Compare, File, FunctionBody, ItemKind, Key, ModifierKind, Name, Place,
-    StepKind, TextPart, Then, ValueKind,
+    StepKind, TextPart, Then, ValueKind, Word,
 };
 use crate::value::{Names, Text, Value};
 
@@ -58,6 +61,7 @@ pub(crate) fn lower<'a>(
         record_at: HashMap::default(),
         pattern_at: HashMap::default(),
         failed: Vec::new(),
+        known: Vec::new(),
     };
     for item in &file.items {
         if let ItemKind::Record(declared) = &item.kind
@@ -66,6 +70,7 @@ pub(crate) fn lower<'a>(
             lower.record(record.clone());
         }
     }
+    lower.names_of_records();
     // The `let`s, the functions and the actions have their numbers before any of them
     // is read: one may be used above the line that writes it.
     for item in &file.items {
@@ -276,6 +281,8 @@ struct Lower<'a> {
     /// The slots of `failed` in the blocks after `else` that are open, the innermost
     /// last.
     failed: Vec<u32>,
+    /// The values that the parts of the `match`es which are open fit, the innermost last.
+    known: Vec<Narrowed<'a>>,
 }
 
 /// The arguments of a use, each at the place of the parameter that takes it: those
@@ -768,8 +775,15 @@ impl<'a> Lower<'a> {
     fn block(&mut self, block: &'a tree::Block) -> BlockAt {
         self.finder.open();
         let mut made = Block::default();
+        let mut before = Vec::new();
         for step in &block.steps {
-            let lowered = self.step(step);
+            let lowered = self.step(step, &mut before);
+            if !before.is_empty() {
+                for (step, span) in before.drain(..) {
+                    made.steps.push(step);
+                    made.spans.push(span);
+                }
+            }
             made.steps.push(lowered);
             made.spans.push(step.span);
         }
@@ -778,8 +792,10 @@ impl<'a> Lower<'a> {
         self.form.blocks.len() as BlockAt - 1
     }
 
-    fn step(&mut self, step: &'a tree::Step) -> Step {
+    /// A step, with the steps that it needs `before` it.
+    fn step(&mut self, step: &'a tree::Step, before: &mut Vec<(Step, Span)>) -> Step {
         match &step.kind {
+            StepKind::Match(of) => self.match_step(of, step.span, before),
             StepKind::Call(call) => self.call_step(call),
             StepKind::Let { name, value } => {
                 let value = self.value(value);
@@ -815,12 +831,15 @@ impl<'a> Lower<'a> {
                 };
                 let value = self.value(value);
                 match self.finder.slot_of(&name.text) {
-                    Some(slot) => Step::Set {
-                        slot,
-                        places,
-                        add,
-                        value,
-                    },
+                    Some(slot) => {
+                        self.is_set(slot);
+                        Step::Set {
+                            slot,
+                            places,
+                            add,
+                            value,
+                        }
+                    }
                     None => match self.keep_at.get(&*name.text) {
                         Some(keep) => Step::Keep {
                             keep: *keep,
@@ -832,13 +851,16 @@ impl<'a> Lower<'a> {
                     },
                 }
             }
-            StepKind::If { arms, otherwise } => Step::If {
-                arms: arms
-                    .iter()
-                    .map(|(test, block)| (self.value(test), self.block(block)))
-                    .collect(),
-                otherwise: otherwise.as_ref().map(|block| self.block(block)),
-            },
+            StepKind::If { arms, otherwise } => {
+                let mut ways = self.ways();
+                let arms = arms.iter();
+                let arms = arms.map(|(test, block)| (self.value(test), self.way(&mut ways, block)));
+                let arms = arms.collect();
+                let otherwise = otherwise.as_ref();
+                let otherwise = otherwise.map(|block| self.way(&mut ways, block));
+                self.behind(ways);
+                Step::If { arms, otherwise }
+            }
             StepKind::For {
                 name,
                 list,
@@ -850,6 +872,7 @@ impl<'a> Lower<'a> {
                 let list = self.value(list);
                 let stream = self.stream(list);
                 let take = take.as_ref().map(|take| self.value(take));
+                self.is_done_again(block);
                 self.finder.open();
                 let slot = self.finder.declare(name, Local::Element);
                 let filter = filter.as_ref().map(|filter| self.value(filter));
@@ -873,10 +896,13 @@ impl<'a> Lower<'a> {
                     block,
                 }
             }
-            StepKind::While { test, block } => Step::While {
-                test: self.value(test),
-                block: self.block(block),
-            },
+            StepKind::While { test, block } => {
+                self.is_done_again(block);
+                Step::While {
+                    test: self.value(test),
+                    block: self.block(block),
+                }
+            }
             StepKind::Wait(value) => Step::Wait(self.value(value)),
             StepKind::WaitUntil {
                 test,
@@ -887,7 +913,7 @@ impl<'a> Lower<'a> {
                 limit: self.value(limit),
                 otherwise: self.otherwise(otherwise.as_ref()),
             },
-            StepKind::Defer(block) => Step::Defer(self.block(block)),
+            StepKind::Defer(block) => Step::Defer(self.deferred(block)),
             StepKind::Return(value) => Step::Return(self.value(value)),
             StepKind::Stop => Step::Stop,
             StepKind::Break => Step::Break,
@@ -918,7 +944,9 @@ impl<'a> Lower<'a> {
                 self.finder.named.push((failed, "failed", block.span));
                 self.failed.push(failed);
                 let outside = std::mem::replace(&mut self.finder.failed, true);
-                let block = self.block(block);
+                let mut ways = self.ways();
+                let block = self.way(&mut ways, block);
+                self.behind(ways);
                 self.finder.failed = outside;
                 self.failed.pop();
                 Some(Else::Steps { block, failed })
@@ -1192,6 +1220,7 @@ impl<'a> Lower<'a> {
                 }
             }
             ValueKind::Body(body) => return self.body(body, span),
+            ValueKind::Match(of) => return self.match_value(of, span),
             ValueKind::Piece { base, places } => {
                 let mut at = self.value(base);
                 for (number, place) in places.iter().enumerate() {
@@ -1373,6 +1402,25 @@ impl<'a> Lower<'a> {
     /// A name: what it is, and the words after that as fields of its value.
     fn name(&mut self, name: &'a Name) -> At {
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
+        // What a part of a `match` fits, which its value is known to be there.
+        let root = if self.known.is_empty() {
+            None
+        } else {
+            self.root(&words)
+        };
+        if let Some((root, taken)) = root {
+            for fields in (0..=words.len() - taken).rev() {
+                let place = &name.words[taken..taken + fields];
+                let Some((slot, of)) = self.slot_of_part(root, place) else {
+                    continue;
+                };
+                let first = name.words[0].span;
+                let end = name.words[taken + fields - 1].span;
+                let at = self.form.node(Node::Slot(slot), first.to(end));
+                self.form.matches_mut().in_part.insert(at, of);
+                return self.fields_of(at, first, &name.words[taken + fields..], None);
+            }
+        }
         let (node, taken) = match self.finder.lookup(&words) {
             Lookup::Local(slot) => (Node::Slot(slot), 1),
             Lookup::Let(target) => (
@@ -1428,16 +1476,30 @@ impl<'a> Lower<'a> {
             }
         };
         let first = name.words[0].span;
-        let mut at = self
-            .form
-            .node(node, first.to(name.words[taken.max(1) - 1].span));
-        for word in &name.words[taken.max(1)..] {
-            let key = self
-                .form
-                .node(Node::Constant(Value::text(&*word.text)), word.span);
-            at = self
-                .form
-                .node(Node::Index { base: at, key }, first.to(word.span));
+        let taken = taken.max(1);
+        let at = self.form.node(node, first.to(name.words[taken - 1].span));
+        let fields = &name.words[taken..];
+        if fields.is_empty() && root.is_none() {
+            return at;
+        }
+        self.fields_of(at, first, fields, root.map(|(root, _)| root))
+    }
+
+    /// The fields of a value, one in the other. Where a part of a `match` that is open may fit
+    /// the value or one of them, the value is that of `root`.
+    #[inline]
+    fn fields_of(&mut self, mut at: At, first: Span, names: &[Word], root: Option<Root>) -> At {
+        if let Some(root) = root {
+            self.is_of_part(at, root, &[]);
+        }
+        for (before, word) in names.iter().enumerate() {
+            let key = Node::Constant(Value::text(&*word.text));
+            let key = self.form.node(key, word.span);
+            let whole = first.to(word.span);
+            at = self.form.node(Node::Index { base: at, key }, whole);
+            if let Some(root) = root {
+                self.is_of_part(at, root, &names[..=before]);
+            }
         }
         at
     }

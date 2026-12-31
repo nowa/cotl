@@ -11,7 +11,7 @@
 //! is known goes on from one value to the next is [`crate::flow`].
 
 use crate::flow::{Domain, Flow, Write};
-use crate::form::{At, Form, Node, Param};
+use crate::form::{At, Form, NO_PART, Node, Param};
 use crate::functions::FUNCTIONS;
 use crate::pack::Kinds as Types;
 use crate::tree::{Operator, Quantity};
@@ -178,6 +178,8 @@ impl Domain for Counted<'_> {
                 }
                 None => Some(Known::Any),
             },
+            // It fails, and gives nothing.
+            Node::Unbuilt(what) if *what == NO_PART => None,
             // A kept value is what a run set, of whatever kind.
             Node::Kept { .. } => Some(Known::Any),
             Node::Fact { .. }

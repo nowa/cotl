@@ -10,6 +10,7 @@
 
 mod arguments;
 pub(crate) mod lower;
+mod matches;
 mod only;
 pub(crate) mod records;
 mod steps;
@@ -108,6 +109,16 @@ pub(crate) struct Head {
 /// A file's name for a file that it uses, with what that file gives, or nothing where
 /// it was not read.
 pub(crate) type Used<'a> = (&'a str, Option<Rc<Exports>>);
+
+impl Exports {
+    /// The records that the file declares for others, in the order of their names.
+    fn records_in_order(&self) -> Vec<(&str, &Rc<Declaration>)> {
+        let all = self.records.iter();
+        let mut all: Vec<_> = all.map(|(name, of)| (name.as_str(), of)).collect();
+        all.sort_unstable_by_key(|(name, _)| *name);
+        all
+    }
+}
 
 /// What a file gives to one that uses it.
 pub(crate) fn exports(file: &File, records: &Records) -> Exports {
@@ -332,8 +343,8 @@ struct Finder<'a> {
     /// How many names were given in the function, the action, the rule or the value
     /// that is being read. Each has the next number, which is that of its slot.
     slots: u32,
-    /// The slots that a name of the text has, each with that name: those that were
-    /// given since this was last taken.
+    /// The slots that a name of the text has, each with that name, and those of a `match` that
+    /// its parts read: those that were given since this was last taken.
     named: Vec<(u32, &'a str, Span)>,
     /// The names that each open block gave, to take them back when it ends.
     scopes: Vec<Vec<&'a str>>,

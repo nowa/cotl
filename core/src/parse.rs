@@ -8,6 +8,7 @@
 //! fix had been made.
 
 mod items;
+mod matches;
 mod reserved;
 mod steps;
 #[cfg(test)]
@@ -159,6 +160,7 @@ impl<'a> Parser<'a> {
         self.word_ahead(by) == Some(word)
     }
 
+    #[inline]
     fn is_mark(&self, by: usize, mark: Mark) -> bool {
         self.ahead(by).kind == Kind::Mark(mark)
     }
@@ -466,8 +468,11 @@ pub(crate) fn other_language(word: &str) -> Option<&'static str> {
         "pass" => "`pass` stands only after `else`",
         "until" => "`wait until VALUE up to DURATION` waits, and a `for` with `break` ends early",
         "do" | "done" | "then" | "fi" | "end" | "begin" => "a block stands in `{` and `}`",
-        "switch" | "case" | "match" => {
-            "a choice among several is `if … { } else if … { } else { }`"
+        "switch" | "case" => {
+            "a choice among several is `match VALUE { … }`, with a part for each, or `if … { } else if … { } else { }`"
+        }
+        "match" => {
+            "`match` stands before a name or a value that is written, and then `{`: `let` gives any other value a name"
         }
         "echo" | "print" | "println" | "printf" | "puts" => {
             "writing is an action of the host: its page names it"

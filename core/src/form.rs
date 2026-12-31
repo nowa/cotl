@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use crate::failure::{Failure, FailureCode};
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::head::ActionHead;
 use crate::kinds::Known;
@@ -16,6 +17,7 @@ use crate::pack::{Answer, Schema};
 use crate::pattern::Pattern;
 use crate::reads::{Declaration, Reads};
 use crate::span::{Origin, Position, Span};
+use crate::tables::{HashMap, HashSet};
 use crate::tree::{Mode, Operator, Quantity};
 use crate::value::{Names, Text, Value};
 
@@ -234,6 +236,71 @@ pub(crate) struct Row {
     pub(crate) kinds: Vec<Known>,
 }
 
+/// What an [`Node::Unbuilt`] is where no part of a `match` fits. The kinds of its value have
+/// said that one does, so nothing comes here: a value that did would go on as another.
+pub(crate) const NO_PART: &str = "a value that no part of a `match` fits";
+
+/// What a node is whose `match` waits for the declaration that its value was read by.
+pub(crate) const OPEN: &str = "a `match` on a value of which nothing is known";
+
+/// A `match` as the text has it. What runs is made of the tests of an `if`; this is what the
+/// file is held to, and what those tests of records are made of that are left open.
+#[derive(Debug)]
+pub(crate) struct Matched {
+    /// The value, or nothing where no test reads one.
+    pub(crate) of: Option<At>,
+    /// From the word to the end of the value.
+    pub(crate) head: Span,
+    pub(crate) among_steps: bool,
+    /// Where a part has records: the slot of the text that says which one the value is, and
+    /// the node that gives it.
+    pub(crate) tag: Option<(u32, At)>,
+    pub(crate) parts: Vec<MatchedPart>,
+    /// The part that has the value `none`: the first that names it, or the `else`, which is
+    /// the last.
+    pub(crate) none: Option<u32>,
+}
+
+#[derive(Debug)]
+pub(crate) struct MatchedPart {
+    pub(crate) cases: Vec<(Span, CaseOf)>,
+    pub(crate) is_else: bool,
+    pub(crate) head: Span,
+    /// The test of its records, which is left open.
+    pub(crate) by_tag: Option<At>,
+}
+
+/// What a part fits.
+#[derive(Debug)]
+pub(crate) enum CaseOf {
+    Record(Rc<Declaration>),
+    Written(Value),
+}
+
+/// What tells the records of a `match` apart.
+#[derive(Debug)]
+pub(crate) struct Told {
+    /// The number of the `match`.
+    pub(crate) number: u32,
+    pub(crate) tag: Text,
+    /// Whether the value may be `none`, of which no field is read.
+    pub(crate) may_be_none: bool,
+    /// For each part the texts of its records, and whether it takes all texts but these.
+    pub(crate) parts: Vec<(Vec<Value>, bool)>,
+}
+
+/// The failure of what was not made into something that runs.
+#[cold]
+pub(crate) fn not_built(what: &'static str) -> Box<Failure> {
+    if [NO_PART, OPEN].contains(&what) {
+        return Failure::by_language(FailureCode::WrongKind, what);
+    }
+    Failure::by_language(
+        FailureCode::Other("not_built".into()),
+        format!("{what} is not built yet"),
+    )
+}
+
 /// The number of a block of steps.
 pub(crate) type BlockAt = u32;
 
@@ -242,6 +309,14 @@ pub(crate) type BlockAt = u32;
 pub(crate) struct Block {
     pub(crate) steps: Vec<Step>,
     pub(crate) spans: Vec<Span>,
+}
+
+impl Block {
+    /// Puts a step before all others.
+    pub(crate) fn begin_with(&mut self, step: Step, span: Span) {
+        self.steps.insert(0, step);
+        self.spans.insert(0, span);
+    }
 }
 
 /// A step.
@@ -314,6 +389,9 @@ pub(crate) enum Step {
     Break,
     Continue,
     Fail(At),
+    /// A slot has no value from here on, so that what it had has a holder less: no text writes
+    /// it, and it counts nothing. A `match` lets its value go before the steps that change it.
+    Free(u32),
     /// What is not built yet: the step fails where it is reached, and says what it is.
     Unbuilt(&'static str),
 }
@@ -466,8 +544,8 @@ pub(crate) struct Action {
     pub(crate) block: BlockAt,
     pub(crate) slots: u32,
     /// The name that each slot has in the text, and where that name is given: a
-    /// parameter, the name of a `let`, of an `as` or of a `for`. A slot without one
-    /// is none that a text names. What a host writes down of a run that waits names
+    /// parameter, the name of a `let`, of an `as` or of a `for`, and `match` for a value of
+    /// one that its parts read. A slot without one is none that the steps read later. What a host writes down of a run that waits names
     /// its values so, and by no number.
     pub(crate) names: Vec<Option<(Box<str>, Span)>>,
     /// What is known of each slot, once the kinds are worked out.
@@ -678,6 +756,22 @@ pub(crate) struct Form {
     pub(crate) records: Vec<Rc<Declaration>>,
     pub(crate) patterns: Vec<Pattern>,
     pub(crate) stars: Vec<Stars>,
+    /// What is known of its `match`es. Most files have none, and hold no table for them.
+    pub(crate) matches: Option<Box<Matches>>,
+}
+
+/// What a file is held to that has a `match`, or a record that is one of several.
+#[derive(Debug, Default)]
+pub(crate) struct Matches {
+    /// In the order in which their values are read.
+    pub(crate) all: Vec<Matched>,
+    /// The nodes that a `match` makes, of which nothing is told as of a value of the text.
+    pub(crate) nodes: HashSet<At>,
+    /// The nodes that read the value of a `match` inside one of its parts, with the number of
+    /// the `match` and that of the part.
+    pub(crate) in_part: HashMap<At, (u32, u32)>,
+    /// What the file calls the declared records that a part may name.
+    pub(crate) called: HashMap<*const Declaration, Box<str>>,
 }
 
 /// Whether the text writes a name of the form. The action of a rule, the value of a `keep`
@@ -772,6 +866,7 @@ impl Form {
                     | Step::Break
                     | Step::Continue
                     | Step::Fail(_)
+                    | Step::Free(_)
                     | Step::Unbuilt(_) => {}
                 }
             }
@@ -810,5 +905,56 @@ impl Form {
         self.nodes.push(node);
         self.spans.push(span);
         self.nodes.len() as At - 1
+    }
+
+    /// Writes the tests that a `match` has left open, once it is known by which declaration
+    /// its value was read: a field of the record says which one it is.
+    pub(crate) fn settle(&mut self, all: Vec<Told>) {
+        let Some(matches) = self.matches.take() else {
+            return;
+        };
+        for told in all {
+            let matched = &matches.all[told.number as usize];
+            let Some((slot, tag)) = matched.tag else {
+                continue;
+            };
+            let open = matched
+                .parts
+                .iter()
+                .map(|part| part.by_tag)
+                .collect::<Vec<_>>();
+            if let Node::If { otherwise, .. } = self.nodes[tag as usize]
+                && let Node::Index { base, key } = self.nodes[otherwise as usize]
+            {
+                self.nodes[key as usize] = Node::Constant(Value::Text(told.tag));
+                if !told.may_be_none {
+                    self.nodes[tag as usize] = Node::Index { base, key };
+                }
+            }
+            for (at, (mut texts, are_others)) in open.into_iter().zip(told.parts) {
+                let Some(at) = at else { continue };
+                let span = self.spans[at as usize];
+                let left = self.node(Node::Slot(slot), span);
+                let test = match texts.len() {
+                    0 => Node::Constant(Value::bool(are_others)),
+                    1 => Node::Equal {
+                        left,
+                        right: self.node(Node::Constant(texts.remove(0)), span),
+                        negated: are_others,
+                    },
+                    _ => Node::In {
+                        left,
+                        right: self.node(Node::Constant(Value::list(texts)), span),
+                        negated: are_others,
+                    },
+                };
+                self.nodes[at as usize] = test;
+            }
+        }
+        self.matches = Some(matches);
+    }
+
+    pub(crate) fn matches_mut(&mut self) -> &mut Matches {
+        self.matches.get_or_insert_default()
     }
 }

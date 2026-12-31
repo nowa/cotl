@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.8
+
+31 December 2026.
+
+### New in the language
+
+- **`match` has a part for each of the values that there may be** ([One of several records](../reference/records.md#one-of-several-records)). In the part `added => …` of `match c { … }` the fields of `added` can be read, and in no other. `cotl check` names a kind that has no part, so data that gains a kind is no longer taken for the one of a last `else`. A part may also have written values, as `"open" | "closed"` or `1 | 28`. A name `match` that a file has stays what it is.
+
+### Changed
+
+- **Where a value is one of several records, `no_field` names `match`** for a field that only some of them have.
+
 ## 0.2.1-alpha.6
 
 31 December 2026.

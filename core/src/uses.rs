@@ -256,15 +256,12 @@ impl<'h, 'f> Reader<'h, 'f> {
             for pattern in &mut made.patterns {
                 pattern.hold_within(&self.patterns);
             }
-            if CHECKS {
-                made.ahead = ahead::of_nodes(&made, own);
-            }
             // Which kinds a value may have is looked at once every name is something:
             // not where a file that is used was not read.
             let mut gives = Gives::default();
             if names::were_read(&used) {
-                let told;
-                (told, gives) = ahead::look(
+                let (told, apart);
+                (told, gives, apart) = ahead::look(
                     &made,
                     self.host,
                     &self.forms,
@@ -274,6 +271,10 @@ impl<'h, 'f> Reader<'h, 'f> {
                     found,
                 );
                 found = told;
+                made.settle(apart);
+            }
+            if CHECKS {
+                made.ahead = ahead::of_nodes(&made, own);
             }
             if self.any_kinds {
                 found.retain(|found| found.level != Level::Error);

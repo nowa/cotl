@@ -577,15 +577,30 @@ record removed { kind: "removed", path: text }
 record renamed { kind: "renamed", from: text, to: text }
 record change = added | removed | renamed
 
-example change(json.parse('{"kind": "removed", "path": "a.txt"}')) gives {kind: "removed", path: "a.txt"}
+fn said(c: change) = match c {
+  added => f"+ {c.path}"
+  removed => f"- {c.path}"
+  renamed => f"{c.from} -> {c.to}"
+}
+
+example said(json.parse('{"kind": "removed", "path": "a.txt"}')) gives "- a.txt"
 example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 ```
 
 - A field that each has, whose type is a text written out, says which one it is. The value is
   read as that record. A text that none has fails, so a new kind is not taken for another.
 - As the last one, `record other { kind: text }` takes every text that the others do not have.
-- Outside, only the fields that all have can be read: `c.kind`. For the others, read it as the
-  one that has them: `if c.kind == "renamed" { out.print renamed(c).to }`.
+- `match` takes the first part that fits. In a part the fields of its record can be read, and
+  outside only those that all have, as `c.kind`. `added | removed => c.path` is one part for two.
+- Among steps a part has a block, or `pass`: `match c { added { index.put c.path }; else pass }`.
+- `cotl check` says `missing_case` where a kind has no part. Name the kinds, and leave `else`
+  out: then a kind that is added later is told at every `match`.
+- A part may have written values too: `match n { 0 => "none"; 1 | 2 => "few"; else => "many" }`.
+  They are held against the value as with `==`. A `bool`, and a parameter or a field whose type
+  is texts as `"open" | "closed"`, need no `else` where each value has its part. For a pattern
+  or a range write `if`.
+- A part names a record only where the value was read by the declaration: `match change(x) { … }`,
+  or `let c = change(x)` before it.
 
 ### Examples
 

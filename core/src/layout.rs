@@ -21,8 +21,8 @@ use crate::parse;
 use crate::span::{Lines, Span};
 use crate::token::{self, Kind, Lexed, Mark, Token};
 use crate::tree::{
-    Argument, Block, Body, Call, DeclaredOf, Else, File, FunctionBody, Given, ItemKind, Key,
-    ModifierKind, Param, Place, Step, StepKind, Then, Value, ValueKind,
+    Argument, Block, Body, Call, Case, DeclaredOf, Else, File, FunctionBody, Given, ItemKind, Key,
+    Match, ModifierKind, Param, Place, Step, StepKind, Then, Value, ValueKind,
 };
 use crate::{CHECKS, FILE_LIMIT};
 
@@ -447,6 +447,10 @@ impl Walk<'_> {
                     self.block(block);
                 }
             }
+            StepKind::Match(of) => self.matched(of, |walk, then| match then {
+                Else::Pass(_) => {}
+                Else::Steps(block) => walk.block(block),
+            }),
             StepKind::For {
                 list,
                 filter,
@@ -603,6 +607,23 @@ impl Walk<'_> {
                     self.value(value);
                 }
                 self.value(otherwise);
+            }
+            ValueKind::Match(of) => self.matched(of, Self::value),
+        }
+    }
+
+    /// The parts of a `match` stand as the steps of a block do.
+    fn matched<T>(&mut self, of: &Match<T>, then: impl Fn(&mut Self, &T)) {
+        self.value(&of.of);
+        let Span { start, end } = of.braces;
+        self.roles.blocks.extend([start, end.saturating_sub(1)]);
+        for part in &of.parts {
+            self.roles.begun.push(part.head.start);
+            then(self, &part.then);
+        }
+        for case in of.cases() {
+            if let Case::Written(value) = case {
+                self.value(value);
             }
         }
     }
@@ -1023,6 +1044,60 @@ mod tests {
             "record added { kind: \"added\" }\n",
             "record removed { kind: \"removed\" }\n",
             "record renamed { kind: \"renamed\" }\n",
+        );
+        assert_eq!(anew(source), wanted);
+    }
+
+    /// The parts of a `match` stand as the steps of a block do, wherever the `match` stands:
+    /// each begins a line of its own level, and what goes on with one is a level further in.
+    #[test]
+    fn the_parts_of_a_match_have_the_one_layout() {
+        let source = concat!(
+            "fn f( c )=match   c{one=>1 ;two|lib . three=>- 2;\"x\"|-1=>{a:1};else=>[ 3 ]}\n",
+            "fn g(c) = [match c {\n",
+            "one => 1 # One.\n",
+            "      # Of the next.\n",
+            "    two\n",
+            "| three =>\n",
+            "c.x\n",
+            "  else => [ 1,\n",
+            "2 ]\n",
+            "   }, 4]\n",
+            "action main( ) {\n",
+            "match c {\n",
+            "one pass\n",
+            "    two{ stop }\n",
+            "\n",
+            "\n",
+            "else {\n",
+            "match d { }\n",
+            "}\n",
+            "}\n",
+            "match(c)\n",
+            "}\n",
+        );
+        let wanted = concat!(
+            "fn f(c) = match c { one => 1; two | lib.three => -2; \"x\" | -1 => {a: 1}; else => [3] }\n",
+            "fn g(c) = [match c {\n",
+            "  one => 1 # One.\n",
+            "  # Of the next.\n",
+            "  two\n",
+            "    | three =>\n",
+            "    c.x\n",
+            "  else => [1,\n",
+            "    2]\n",
+            "}, 4]\n",
+            "action main() {\n",
+            "  match c {\n",
+            "    one pass\n",
+            "    two { stop }\n",
+            "\n",
+            "    else {\n",
+            "      match d {}\n",
+            "    }\n",
+            "  }\n",
+            "  match (c)\n",
+            "}\n",
         );
         assert_eq!(anew(source), wanted);
     }

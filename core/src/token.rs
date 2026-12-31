@@ -1125,7 +1125,7 @@ pub(crate) const WORDS: [&str; 56] = [
 ];
 
 /// The other words of the language, which stand where a value does.
-pub(crate) const VALUE_WORDS: [&str; 5] = ["none", "any", "all", "count", "first"];
+pub(crate) const VALUE_WORDS: [&str; 6] = ["none", "any", "all", "count", "first", "match"];
 
 /// The base that the first two characters of a number say, and its digits.
 fn split_base(written: &str) -> Option<(u32, &str)> {

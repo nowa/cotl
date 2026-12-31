@@ -26,9 +26,9 @@ cotl fmt [--check] FILE … | -
 
 - **A token** is a word, a number, a duration, a mark, a text in quotes or a pattern, as [Syntax](syntax.md) has them. **A text in quotes** is on this page a text in double or single quotes, a pattern, and a text with values as a whole, from its `f"` to its closing quote, with the values in it.
 - **A comment** is from a `#` outside a text in quotes to the end of its line.
-- **A bracket** is `(`, `[` or `{`, and the mark that closes it. A `{` is **of a block** where the grammar reads a block, and of a record otherwise.
+- **A bracket** is `(`, `[` or `{`, and the mark that closes it. A `{` is **of a block** where the grammar reads a block or the parts of a `match`, and of a record otherwise.
 - **A level** is two spaces.
-- **A line begins a step** where its first token is the first token of an item of the file or of a step of a block. A line that begins no step, begins with no `;`, and stands in no bracket of a value, **goes on** with the step above it.
+- **A line begins a step** where its first token is the first token of an item of the file, of a step of a block or of a part of a `match`. A line that begins no step, begins with no `;`, and stands in no bracket of a value, **goes on** with the step above it.
 - **An error of the grammar** is an error that the reader finds in the text of a file alone, before a name is looked for. `cotl check` shows other errors under the code `syntax`, which it finds among the names of a file: a name that is given twice is one. They refuse no layout.
 
 ## How a line ends

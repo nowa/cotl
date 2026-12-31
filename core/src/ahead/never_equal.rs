@@ -20,6 +20,7 @@ use crate::names::NEAR_WORK;
 use crate::one_of::{OneOf, listed};
 use crate::ops;
 use crate::pack::Schema;
+use crate::span::Span;
 use crate::tree::Quantity;
 use crate::value::{Kind, Value};
 
@@ -48,7 +49,7 @@ enum Type<'t> {
 /// The type of a value, and whether the value is there for certain, as far as the type
 /// says so: a fact, or a field that its pack requires.
 #[derive(Clone, Copy)]
-struct Known<'t> {
+pub(super) struct Known<'t> {
     of: Type<'t>,
     certain: bool,
 }
@@ -95,7 +96,7 @@ impl<'t> Known<'t> {
 
     /// What says that the value is never equal to a written one, or nothing.
     /// `left` is the work that is left for going through the values that types name.
-    fn never(self, value: &Value, left: &mut u64) -> Option<Never<'t>> {
+    pub(super) fn never(self, value: &Value, left: &mut u64) -> Option<Never<'t>> {
         match self.of {
             Type::Of(schema) => {
                 if matches!(value, Value::None) {
@@ -145,7 +146,7 @@ fn only_a_list(schema: &Schema) -> bool {
 }
 
 /// Why two sides are never equal: what the side is that is not written.
-enum Never<'t> {
+pub(super) enum Never<'t> {
     /// One of these values.
     OneOf(&'t OneOf),
     /// The name of a kind.
@@ -158,7 +159,7 @@ enum Never<'t> {
 
 /// Where the written value stands.
 #[derive(Clone, Copy)]
-enum Stands {
+pub(super) enum Stands {
     /// On a side of `==` and `!=`.
     Beside,
     /// Among the elements that are written after `in`.
@@ -167,17 +168,19 @@ enum Stands {
     Before,
     /// As the `what` of `find` in a list.
     Sought,
+    /// In a part of a `match`.
+    Part,
 }
 
 /// Where the names of a unit are written, and the rules by the parameter that has their event.
 pub(super) struct Origins {
     /// For each name, the number of what is written into it, among all writings.
-    once: Vec<Once>,
+    pub(super) once: Vec<Once>,
 }
 
 /// What is written into a name.
 #[derive(Clone, Copy)]
-enum Once {
+pub(super) enum Once {
     Nothing,
     This(u32),
     /// The event of a rule, by its number.
@@ -187,7 +190,7 @@ enum Once {
 }
 
 /// The work that is left for the values that types name, of all comparisons of a file.
-pub(super) struct Left(u64);
+pub(super) struct Left(pub(super) u64);
 
 impl Default for Left {
     fn default() -> Self {
@@ -218,7 +221,8 @@ impl<'l> Look<'l, '_, '_> {
             }
             let known = self.origin(other);
             if let Some(never) = known.and_then(|known| known.never(&value, &mut self.never.0)) {
-                self.never_equal(one, &value, &never, Stands::Beside, negated);
+                let span = self.span(one);
+                self.never_equal(span, &value, &never, Stands::Beside, negated);
             }
         }
     }
@@ -259,7 +263,8 @@ impl<'l> Look<'l, '_, '_> {
             };
             for (at, value) in elements {
                 if let Some(never) = known.never(&value, &mut self.never.0) {
-                    self.never_equal(at, &value, &never, Stands::Among, negated);
+                    let span = self.span(at);
+                    self.never_equal(span, &value, &never, Stands::Among, negated);
                 }
             }
         } else if let Some(value) = before {
@@ -284,7 +289,8 @@ impl<'l> Look<'l, '_, '_> {
     fn no_element(&mut self, at: At, value: &Value, list: At, stands: Stands, negated: bool) {
         let element = self.origin(list).and_then(Known::element);
         if let Some(never) = element.and_then(|known| known.never(value, &mut self.never.0)) {
-            self.never_equal(at, value, &never, stands, negated);
+            let span = self.span(at);
+            self.never_equal(span, value, &never, stands, negated);
         }
     }
 
@@ -452,9 +458,9 @@ impl<'l> Look<'l, '_, '_> {
         }
     }
 
-    fn never_equal(
+    pub(super) fn never_equal(
         &mut self,
-        at: At,
+        span: Span,
         value: &Value,
         never: &Never<'_>,
         stands: Stands,
@@ -467,6 +473,7 @@ impl<'l> Look<'l, '_, '_> {
             (Stands::Before, false) => "`in` never holds here: an element of the list",
             (Stands::Before, true) => "`not in` always holds here: an element of the list",
             (Stands::Sought, _) => "`find` finds nothing here: an element of the list",
+            (Stands::Part, _) => "this is never met here: the value of the `match`",
         };
         let message = match never {
             Never::IsThere => format!("{side} always has a value"),
@@ -481,7 +488,7 @@ impl<'l> Look<'l, '_, '_> {
             }
             Never::KindName => format!("{side} is {}", listed(Kind::ALL.len(), kind_names())),
         };
-        let mut found = Found::warning(Code::NeverEqual, self.span(at), message);
+        let mut found = Found::warning(Code::NeverEqual, span, message);
         match (never, value) {
             (Never::OneOf(_) | Never::KindName, Value::Text(text)) => {
                 let left = &mut self.never.0;
@@ -525,7 +532,7 @@ impl<'l> Look<'l, '_, '_> {
     }
 
     /// The type of a value of the file, from where it comes.
-    fn origin(&self, at: At) -> Option<Known<'l>> {
+    pub(super) fn origin(&self, at: At) -> Option<Known<'l>> {
         self.follow(self.form, at, &mut { MOST })
     }
 
@@ -680,7 +687,7 @@ impl<'l> Look<'l, '_, '_> {
         })
     }
 
-    fn origins(&self) -> &Origins {
+    pub(super) fn origins(&self) -> &Origins {
         self.origins.get_or_init(|| {
             let form: &'l Form = self.form;
             let mut once = vec![Once::Nothing; self.flow.count];

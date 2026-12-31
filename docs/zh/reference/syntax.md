@@ -35,6 +35,7 @@ step      = call
           | "set" word { "[" value "]" | "." word } ( "=" | "+=" ) value
           | "if" value block { "else" "if" value block } [ "else" block ]
           | "for" word "in" value [ "where" value ] [ "take" value ] block
+          | "match" value "{" { arms ( block | "pass" ) end } "}"
           | "while" value block
           | "wait" value
           | "wait" "until" value "up" "to" value [ "else" ( block | "pass" ) ]
@@ -47,7 +48,8 @@ each      = "each" word "in" value [ "where" value ] [ "take" value ]
 end       = line-end | ";"
 
 body      = { "let" word "=" value end } value
-value     = "if" value "then" value "else" value | or
+value     = "if" value "then" value "else" value | "match" value "{" { arms "=>" value end } "}" | or
+arms      = "else" | name { "|" name } | written { "|" written }
 or        = and { "or" and }
 and       = not { "and" not }
 not       = "not" not | test
@@ -109,7 +111,7 @@ bytes     = "x" '"' { sixteen sixteen } '"'
 ## 保留字
 
 - **全局保留字（绝不可用作标识符）：** `and`、`or`、`not`、`in`、`if`、`then`、`else`、`for`、`where`、`let`、`as`、`when`、`gives`、`starts`、`ends`、`matches`、`true`、`false`、`none` 与 `retry`。但紧跟在点号 `.` 之后的任何词都视为字段名（如 `event.as`）。
-- **上下文关键字（按语法位置识别）。** 语法中的其余词汇仅在对应语法槽位充当关键字，在其他位置均可正常用作标识符（例如参数可命名为 `to`、`set` 或 `on`，宿主事实可命名为 `mode`）。有三处上下文边界由以下消歧规则固定：第一，在步骤起始位置，`set`、`wait`、`while`、`return`、`stop`、`break`、`continue`、`fail` 与 `defer` 固定识别为语言内置步骤关键字，因此同名的自定义动作无法在步骤中直接调用；不过文件仍可定义这些名称的动作供快捷键绑定或命令行调用，若同一文件内出现了以该词开头的步骤，则按语言关键字解析并触发 `step_word` 警告。第二，在动作调用的参数列表之后，若出现 `each` 后跟标识符与 `in`，则固定识别为该调用的逐元素批量子句（即使另起一行也会续接到上一行的调用上；由于 `in` 是全局保留字，不存在其他语法结构会以此打头）。第三，在值表达式起始位置，若 `any`、`all`、`count` 或 `first` 后紧跟标识符与 `in`，则固定识别为列表检索表达式。`fails` 只在 `example` 的第一个值或 `given` 的记录之后是关键字，`keeps` 只在 `example` 中它可以出现的位置上是关键字，二者在其他位置都可以用作名称。
+- **上下文关键字（按语法位置识别）。** 语法中的其余词汇仅在对应语法槽位充当关键字，在其他位置均可正常用作标识符（例如参数可命名为 `to`、`set` 或 `on`，宿主事实可命名为 `mode`）。有四处上下文边界由以下消歧规则固定：第一，在步骤起始位置，`set`、`wait`、`while`、`return`、`stop`、`break`、`continue`、`fail` 与 `defer` 固定识别为语言内置步骤关键字，因此同名的自定义动作无法在步骤中直接调用；不过文件仍可定义这些名称的动作供快捷键绑定或命令行调用，若同一文件内出现了以该词开头的步骤，则按语言关键字解析并触发 `step_word` 警告。第二，在动作调用的参数列表之后，若出现 `each` 后跟标识符与 `in`，则固定识别为该调用的逐元素批量子句（即使另起一行也会续接到上一行的调用上；由于 `in` 是全局保留字，不存在其他语法结构会以此打头）。第三，在值表达式起始位置，若 `any`、`all`、`count` 或 `first` 后紧跟标识符与 `in`，则固定识别为列表检索表达式。第四，`match` 之后紧接一个名称或写明的值，且该值之后是 `{` 时，它才是关键字。若这个值写作 `given`、`fails` 或 `keeps`，花括号里又是一条记录，那么它们是 `example` 的关键字，`match` 是名称：`example match keeps {n: 1}` 是动作 `match` 的一条示例。紧接着的是 `(`、`[`、`{`、`.`、运算符，或该位置上可以跟在值之后的词（例如 `take`）时，它是名称。因此文件里名叫 `match` 的函数、动作或名称不受影响。`fails` 只在 `example` 的第一个值或 `given` 的记录之后是关键字，`keeps` 只在 `example` 中它可以出现的位置上是关键字，二者在其他位置都可以用作名称。
 
 ## 被拒绝的写法与修复建议
 

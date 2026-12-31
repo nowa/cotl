@@ -45,6 +45,7 @@ impl Deref for Words {
 }
 
 impl Name {
+    #[inline]
     pub(crate) fn span(&self) -> Span {
         match (self.words.first(), self.words.last()) {
             (Some(first), Some(last)) => first.span.to(last.span),
@@ -321,6 +322,8 @@ pub(crate) enum StepKind {
         arms: Vec<(Value, Block)>,
         otherwise: Option<Block>,
     },
+    /// `match`, whose parts have a block or `pass`.
+    Match(Box<Match<Else>>),
     For {
         name: Word,
         list: Value,
@@ -386,6 +389,50 @@ pub(crate) struct Each {
     /// from the run.
     pub(crate) apart: Option<Span>,
     pub(crate) span: Span,
+}
+
+/// `match VALUE { PART … }`: a value, and the parts of which the first that it fits is taken.
+/// What each has is a value, or steps.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Match<T> {
+    pub(crate) of: Value,
+    /// From the `{` before the parts to the `}` behind them.
+    pub(crate) braces: Span,
+    pub(crate) parts: Vec<MatchPart<T>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct MatchPart<T> {
+    pub(crate) cases: Cases,
+    /// Where they stand.
+    pub(crate) head: Span,
+    pub(crate) then: T,
+}
+
+/// What a part fits.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Cases {
+    /// Whatever no part before it does.
+    Else(Span),
+    These(Vec<Case>),
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Case {
+    /// The name of a declared record.
+    Record(Name),
+    /// A value that is written.
+    Written(Value),
+}
+
+impl<T> Match<T> {
+    /// The names of records and the written values of its parts, in the order of the text.
+    pub(crate) fn cases(&self) -> impl Iterator<Item = &Case> {
+        self.parts.iter().flat_map(|part| match &part.cases {
+            Cases::Else(_) => &[][..],
+            Cases::These(all) => all,
+        })
+    }
 }
 
 /// What follows `else` after a step.
@@ -463,6 +510,8 @@ pub(crate) enum ValueKind {
         arms: Vec<(Value, Value)>,
         otherwise: Box<Value>,
     },
+    /// `match`, whose parts have a value.
+    Match(Box<Match<Value>>),
 }
 
 #[derive(Debug, PartialEq)]

@@ -11,6 +11,7 @@ description: "How much a file, a value and a run may take at each level."
 | Values, steps and brackets inside one another | 64 deep | The file is not read: `syntax`. |
 | The fields of a declared record, with those of the records that it names, or of which it is one, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
 | The records that the declarations with `=` of a file name, counted wherever they are named: their fields, and the texts that the types of these name | 100,000, together | The declaration that passes it has an error with the code `limit`, and the file is not loaded. |
+| The records and the written texts that the `match`es of a file go through: for each `match` the records of the declaration by which its value was read, or the texts of the type of its value where one of them has no part, and for each part the texts by which it is told from the others. A text counts one for each 64 bytes, or part of them | 1,000,000, together | The `match` that passes it has an error with the code `limit`, and the file is not loaded. |
 | The values after `=` in the declared records of a file, as their types read them | 1,000,000 elements and fields, together | The value that passes it has an error with the code `limit`, and the file is not loaded. |
 | A file | 1 MiB | The file is not read: `syntax`. |
 | Functions, actions and `let`s of a file inside one another, at every level | 64 deep | The value or the run fails with `limit`. |

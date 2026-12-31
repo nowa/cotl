@@ -553,7 +553,7 @@ impl Walk<'_, '_> {
                     };
                     self.block(form_at, *block, deferred);
                 }
-                Step::Stop | Step::Break | Step::Continue | Step::Unbuilt(_) => {}
+                Step::Stop | Step::Break | Step::Continue | Step::Free(_) | Step::Unbuilt(_) => {}
             }
         }
     }

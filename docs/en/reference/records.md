@@ -44,7 +44,7 @@ example release(json.parse("[1, 2]")) ?? none gives none
 
 ## One of several records
 
-Data from outside is often one of several things: a change adds, removes or renames a file. A `record` with `=` names the kinds that there are.
+Data from outside is often one of several things: a change adds, removes or renames a file. A `record` with `=` names the kinds that there are, and `match` has a part for each.
 
 ```cotl
 record added { kind: "added", path: text, lines: int = 0 }
@@ -52,10 +52,14 @@ record removed { kind: "removed", path: text }
 record renamed { kind: "renamed", from: text, to: text }
 record change = added | removed | renamed
 
-fn kinds(all: [change]) = [c.kind for c in all]
+fn said(c: change) = match c {
+  added => f"+ {c.path} ({c.lines})"
+  removed => f"- {c.path}"
+  renamed => f"{c.from} -> {c.to}"
+}
 
 example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
-example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example said({kind: "removed", path: "a.txt"}) gives "- a.txt"
 example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 ```
 
@@ -64,4 +68,20 @@ example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 - **A kind for what is not known yet.** The last record may have `text` as the type of the tag: `record other { kind: text }`. Every value whose tag is none of the others is read as it, so a service may add a kind. Without it a new kind is refused. A record behind such a one is never read: that is the warning `never_equal`, at its name.
 - **`change(x)`** looks at the tag and reads `x` as that record. It gives what `added(x)` gives, a record with nothing beside its fields. `change(none)` fails with `not_there`. A value that is no record, one without the tag, a tag that is not among them, and a field that does not fit fail with `bad_input`. The message is about that one kind: `` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``.
 - **As a type** the name stands wherever that of another record does: `c: change`, `[change]`, a field.
-- **What is known of such a value** is that it is one of the kinds. A field that each of them has can be read. One that some have not is `no_field`, with a `hint` that reads the value as one that has it, `renamed(c).to`, and so is one that none has.
+- **What is known of such a value** is that it is one of the kinds. Outside a `match` a field that each of them has can be read. One that some have not is `no_field`, with a `hint` that names `match`, and so is one that none has.
+
+**`match`** computes one value, and takes the first part that fits. In a value each part is `=> VALUE`, and the `match` is what that gives. Among steps each part has a block, or `pass`. A part names one of three things:
+
+- **Records:** `added`, or several, `added | renamed`. In the part the value is known to be one of these, so the fields that all of them have can be read, and no others. This holds for a value that is a name or a field of one, as `c` and `e.change`, and among steps as long as no `set` has given that name another value. The parts may stand in any order: that of `other` takes what has none of the other tags.
+- **Written values:** `"open" | "closed"`, `1 | 28`, `x"01" | x"02"`, `1s`, `true`, `none`. They are held against the value as with `==`, so `1` fits `1.0`. Where a part has `none`, the value is known not to be `none` in the others. A list, a record, a text with values and a pattern are `syntax`, with a `hint` that names `if`.
+- **`else`,** which fits what no part before it does. It is the last part.
+
+What the reader holds a `match` to:
+
+- **Every value has its part.** Where one has none, that is the error `missing_case`. Its `hint` names what is missing and how such a part begins. There is no `fix`: what is to be done with a kind is for the author to say, and a part that is made up would hide the question. Without an `else` all values are named where the value is known to be one of the kinds of a declaration, a `bool`, or one of the written texts of the type of a parameter or of a declared field, with `none` where the field may be that. Anywhere else an `else` is needed.
+- **What a pack says of its values** is taken at its word for findings alone, as elsewhere, and so it needs an `else`.
+- **A part that is never taken** is the warning `never_equal`: a value that the type has not, one that a part before it has, and an `else` where all are named.
+- **A part with the name of a record** needs a value that is known to have been read by a declaration that names it. For any other it is `bad_kind`, and the `hint` is to read it first: `let c = change(c)`. So it is after a `set` of a place inside the name.
+- **A part in the form of the other place** is `syntax`. Among steps, `added => index.put c.path` has the `fix` `added { index.put c.path }`. In a value, `added { c.path }` has the `fix` `added => c.path` where the braces hold one value, and a `hint` where they hold steps.
+
+A `match` is counted as the tests that are made until a part fits, and its value is computed once.

@@ -129,6 +129,21 @@ def ranged(n):
     return s
 
 
+def kinds(files):
+    s = 0
+    for f in files:
+        match f:
+            case {"kind": "file", "size": int(size)}:
+                s += size // 4096 + 1
+            case {"kind": "folder"}:
+                s += 1
+            case {"kind": "link"}:
+                pass
+            case _:
+                raise ValueError(f)
+    return s
+
+
 def frames(stream):
     left = memoryview(stream)
     count = 0
@@ -178,6 +193,7 @@ for of, things, rounds, *given in [
     (axis, len(files), 10, files),
     (halved, len(files), 10, files),
     (ranged, 100_000, 4, 100_000),
+    (kinds, len(files), 10, files),
     (frames, 2_048, 10, stream),
     (digest, 512, 4, stream),
     (base64_both, 512, 4, stream),

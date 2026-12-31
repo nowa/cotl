@@ -209,7 +209,7 @@ impl<'a> Maker<'a> {
         if names.keeps && self.choices.chance(15) {
             return self.kept_step(depth, number, names);
         }
-        let choice = self.choices.below(if room == 0 { 8 } else { 19 });
+        let choice = self.choices.below(if room == 0 { 8 } else { 20 });
         match choice {
             0 => {
                 let int = self.int(names);
@@ -398,6 +398,22 @@ impl<'a> Maker<'a> {
                 );
                 self.line(depth, &format!("echo q{number} as e{number}"));
                 names.ints.push(format!("e{number}"));
+            }
+            // Several blocks of which one is done, and a value that they may set.
+            19 => {
+                let int = self.int(names);
+                self.line(depth, &format!("let m{number} = {int}"));
+                names.ints.push(format!("m{number}"));
+                names.lets.push(format!("m{number}"));
+                self.line(depth, &format!("match m{number} {{"));
+                self.inner(depth + 1, room, "0 | 3", names);
+                self.inner(depth + 1, room, "1", names);
+                if self.choices.chance(50) {
+                    self.inner(depth + 1, room, "else", names);
+                } else {
+                    self.line(depth + 1, "else pass");
+                }
+                self.line(depth, "}");
             }
             _ => {
                 let element = format!("x{number}");

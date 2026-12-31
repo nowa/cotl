@@ -12,8 +12,9 @@
 //! where a host gives something else than its pack says. How what is known goes on from
 //! one value to the next is [`crate::flow`], for both.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use self::declared::Parts;
@@ -22,8 +23,8 @@ use crate::about::{About, Spot};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found, Kept};
 use crate::flow::{Domain, Flow, Var, Write};
-use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, Node, Param, Part, PatternUse};
-use crate::form::{Step, Tries};
+use crate::form::{At, BlockAt, Call, Callee, Else, FieldKey, Form, NO_PART, Node, Param, Part};
+use crate::form::{PatternUse, Step, Told, Tries};
 use crate::functions::{
     BASE_AND_DIGITS, FUNCTIONS, Function, KindSet, ORDERED, TEXTS_OF_BYTES, Takes,
     brackets_missing, hint_of,
@@ -32,6 +33,7 @@ use crate::host::{Host, Mounted};
 use crate::names::{NEAR_WORK, kinds_taken, taken};
 use crate::ops;
 use crate::pack::{Action, Fact, Kinds, Schema};
+use crate::reads::Declaration;
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
 use crate::tree::{Operator, Quantity};
@@ -544,6 +546,10 @@ struct Ahead<'h, 'e> {
     earlier: &'e [Gives<'h>],
     /// The types that the files write.
     shapes: &'e Shapes,
+    /// The declared records that the form names.
+    records: &'e [Rc<Declaration>],
+    /// What was found of the values of its `match`es.
+    matches: RefCell<matches::Matches>,
     /// The facts and the actions of packs that the form names, by their numbers in it.
     facts: Vec<Option<&'h Fact>>,
     actions: Vec<Option<&'h Action>>,
@@ -622,21 +628,55 @@ impl<'h, 'e> Ahead<'h, 'e> {
     }
 }
 
+impl<'h> Ahead<'h, '_> {
+    /// One or the other of two values that have parts of their own.
+    #[cold]
+    #[inline(never)]
+    fn either_record(&self, one: Said<'h>, other: Said<'h>) -> Said<'h> {
+        let mut all = one.or(other);
+        if let Some(parts) = self.joined(one.parts(), other.parts()) {
+            all.within = Within::Parts(parts);
+        }
+        all
+    }
+}
+
 impl<'h> Domain for Ahead<'h, '_> {
     type Of = Said<'h>;
     const NOTHING: Said<'h> = Said::NOTHING;
 
+    #[inline]
     fn either(&self, one: Said<'h>, other: Said<'h>) -> Said<'h> {
+        // The most of them by far: nothing was known up to now.
+        if one.kinds == KindSet::EMPTY && matches!(one.within, Within::Nothing) {
+            return other;
+        }
+        if let Within::Parts(of_one) = one.within
+            && let Within::Parts(of_other) = other.within
+            && of_one != of_other
+        {
+            return self.either_record(one, other);
+        }
         one.or(other)
     }
 
     fn node(&self, flow: &Flow<'_>, of: &[Said<'h>], at: At) -> Said<'h> {
         let form = flow.form;
+        // Where a part of a `match` reads its value, more is known of it.
+        let in_part = |said: Said<'h>| {
+            let Some(matches) = &form.matches else {
+                return said;
+            };
+            match matches.in_part.get(&at) {
+                Some(of) => self.in_part(&matches.all, *of, said),
+                None => said,
+            }
+        };
         let said = |at: &At| of[*at as usize];
         match &form.nodes[at as usize] {
             Node::Constant(value) => Said::written(value),
             Node::Slot(slot) => match flow.name(at, *slot) {
-                Some(name) => of[name as usize],
+                Some(name) => in_part(of[name as usize]),
                 None => Said::ANY,
             },
             Node::FileLet { form: file, number } => match self.file(*file) {
@@ -645,19 +685,21 @@ impl<'h> Domain for Ahead<'h, '_> {
                 OfFile::Unread => Said::ANY,
             },
             Node::Fact { fact, .. } => self.fact(*fact),
+            // It fails, and gives nothing.
+            Node::Unbuilt(what) if *what == NO_PART => Said::NOTHING,
             // An earlier form of the file may have written what is kept.
             Node::Kept { .. } | Node::Unbuilt(_) => Said::ANY,
             Node::Index { base, key } => {
-                said(base).part(said(key), written_text(form, *key), self.shapes)
+                in_part(said(base).part(said(key), written_text(form, *key), self.shapes))
             }
             // The second value stands in the place of `none`.
             Node::Default { first, second, .. } | Node::Or { first, second } => {
-                said(first).without_none().or(said(second))
+                self.either(said(first).without_none(), said(second))
             }
-            Node::And { first, second } => said(first).or(said(second)),
+            Node::And { first, second } => self.either(said(first), said(second)),
             Node::If {
                 then, otherwise, ..
-            } => said(then).or(said(otherwise)),
+            } => self.either(said(then), said(otherwise)),
             Node::Let { then, .. } => said(then),
             Node::Not { .. }
             | Node::Equal { .. }
@@ -677,7 +719,8 @@ impl<'h> Domain for Ahead<'h, '_> {
                 let all = elements.iter().map(|at| &of[*at as usize]);
                 let have_parts = |one: &Said<'_>| !matches!(one.within, Within::Nothing);
                 if all.clone().any(have_parts) {
-                    Said::list_of(all.copied().fold(Said::NOTHING, Said::or))
+                    let either = |all, one| self.either(all, one);
+                    Said::list_of(all.copied().fold(Said::NOTHING, either))
                 } else {
                     Said::list(all.fold(KindSet::EMPTY, |kinds, one| kinds.with(one.kinds)))
                 }
@@ -791,8 +834,9 @@ fn written_text(form: &Form, at: At) -> Option<&str> {
 
 /// Works out the kinds of a file that has no other error, and tells of each use that
 /// cannot go well. `earlier` is what the files that it uses give, by the numbers of
-/// their forms, which `forms` has. What the file itself gives comes with the findings.
-/// `source` is the text of the file, of which a fix is made.
+/// their forms, which `forms` has. What the file itself gives comes with the findings, and
+/// with that what tells the records of its `match`es apart. `source` is the text of the file,
+/// of which a fix is made.
 pub(crate) fn look<'h>(
     form: &Form,
     host: &'h Host,
@@ -801,7 +845,7 @@ pub(crate) fn look<'h>(
     shapes: &Shapes,
     source: &str,
     found: Vec<Found>,
-) -> (Vec<Found>, Gives<'h>) {
+) -> (Vec<Found>, Gives<'h>, Vec<Told>) {
     let fact = |name: &str| match host.fact(name) {
         Mounted::Here(fact) => Some(fact),
         _ => None,
@@ -815,6 +859,8 @@ pub(crate) fn look<'h>(
         own: forms.len() as u32,
         earlier,
         shapes,
+        records: &form.records,
+        matches: RefCell::default(),
         facts: form.facts.iter().map(|name| fact(name)).collect(),
         actions: form
             .pack_actions
@@ -843,6 +889,10 @@ pub(crate) fn look<'h>(
         found: Kept::of(found),
     };
     look.file();
+    let told = match &form.matches {
+        Some(matches) => look.matches(&matches.all),
+        None => Vec::new(),
+    };
     let found = look.found.in_order();
     let gives = Gives {
         lets: form
@@ -857,7 +907,7 @@ pub(crate) fn look<'h>(
             .map(|at| of[flow.action(at) as usize])
             .collect(),
     };
-    (found, gives)
+    (found, gives, told)
 }
 
 /// The kinds that the `let`s, the functions and the actions of a file may give, each by
@@ -874,7 +924,7 @@ pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
     let mut gives: Vec<Gives<'_>> = Vec::with_capacity(forms.len());
     let shapes = Shapes::default();
     for (at, form) in forms.iter().enumerate() {
-        let (_, own) = look(form, host, &forms[..at], &gives, &shapes, "", Vec::new());
+        let (_, own, _) = look(form, host, &forms[..at], &gives, &shapes, "", Vec::new());
         gives.push(own);
     }
     let own = gives.pop().unwrap_or_default();
@@ -897,6 +947,8 @@ pub(crate) fn of_nodes(form: &Form, own: u32) -> Vec<KindSet> {
         own,
         earlier: &[],
         shapes: &shapes,
+        records: &form.records,
+        matches: RefCell::default(),
         facts: vec![None; form.facts.len()],
         actions: vec![None; form.pack_actions.len()],
     };
@@ -1388,6 +1440,12 @@ impl<'h> Look<'_, 'h, '_> {
 
     fn node(&mut self, at: At) {
         let form = self.form;
+        // Of the tests of a `match` it is told as of its parts.
+        if let Some(matches) = &form.matches
+            && matches.nodes.contains(&at)
+        {
+            return;
+        }
         let span = self.span(at);
         match &form.nodes[at as usize] {
             Node::Index { base, key } => {
@@ -1799,6 +1857,7 @@ impl<'h> Look<'_, 'h, '_> {
                 | Step::Stop
                 | Step::Break
                 | Step::Continue
+                | Step::Free(_)
                 | Step::Unbuilt(_) => {}
             }
         }
@@ -1881,6 +1940,7 @@ impl<'h> Look<'_, 'h, '_> {
 mod declared;
 mod held;
 mod left_out;
+mod matches;
 mod never_equal;
 
 #[cfg(test)]

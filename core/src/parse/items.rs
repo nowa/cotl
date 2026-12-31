@@ -79,9 +79,10 @@ impl Parser<'_> {
                     if !self.at_end() {
                         let token = self.peek();
                         let message = format!("{} after the end of an item", self.shown(token));
+                        let hint = self.match_before();
                         self.found(
                             Found::syntax(token.span, message)
-                                .hint("an item ends with its line, or at `;`"),
+                                .hint(hint.unwrap_or("an item ends with its line, or at `;`")),
                         );
                         self.skip(from);
                     }
