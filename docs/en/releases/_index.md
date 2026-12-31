@@ -7,6 +7,51 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1
+
+1 January 2027.
+
+Data of several kinds is handled kind by kind with `match`, and loops and actions take much less. Scripts written for 0.2.0 need no change, and neither do hosts in Rust.
+
+### New in the language
+
+- **`record NAME = A | B` names the records that a value may be, and `match` has a part for each** ([Handle data of several kinds](../guide/kinds.md)). In `added => …` the fields of `added` can be read, and in no other part. `cotl check` names a kind that has no part. A part may also have written values, as `"open" | "closed"`. A name `match` that a file has stays what it is.
+- **`find(x, what, from?)`** gives the place where a part of a text or of bytes, or an element of a list, stands first ([Built-in functions](../reference/functions.md)).
+- **`math.sin`, `math.cos`, `math.atan2` and `math.pi`.** Each result is the `num` nearest to the exact one, so it is the same at every host.
+
+### New in the tool
+
+- **An editor begins the parts that a `match` has not** ([Language server](../reference/language-server.md#fixes)), and colours both new forms. `cotl check --json` names what is missing in `lacks`.
+- **`cotl describe FILE` shows which records a value may be.**
+- **`cotl check` knows how other languages write a calculation,** as `Math.floor(x)`, and says what to write here.
+- **The guide has two pages more:** [Handle data of several kinds](../guide/kinds.md) and [Calculate with numbers](../guide/numbers.md).
+
+### New in the hosts
+
+- **`ask.text` takes several lines** with `lines=true` ([Standard packs](../reference/standard-packs.md)).
+- **`file.hmac_sha256(path, key, from?, count?)`** signs a file of any size, or a part of it. `file.sha256` takes `from` and `count` too.
+
+### Changed
+
+- **Loops and actions take less.** These are the instructions for a turn of a loop that does only what is named:
+
+  | In the loop | 0.2.0 | 0.2.1 |
+  |---|---:|---:|
+  | One addition, over a `range` | 193 | 66 |
+  | Three uses of a function whose head names no type | 1,489 | 738 |
+  | An action of the file that never waits | 4,668 | 463 |
+  | An action of the host | 2,987 | 1,159 |
+
+  The entries below say when each holds. What a loop gives, counts and fails with is as before.
+- **A file takes 6% to 13% less memory while it is read.**
+
+### Mended
+
+- **A deferred step that is done after a run has reached its limit of units reads each name as it was at the step that reached it.** It could read what one more `set` had given.
+- **What a host writes down of a run that waits has the names that the steps after the wait may read, and no others.** A name of a block that has ended was written too, and a host that takes up a run with a changed text was refused where the text had lost such a name.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.1-alpha.16
 
 1 January 2027.
