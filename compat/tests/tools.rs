@@ -1,6 +1,6 @@
 //! What `cotl-rules` and `cotl-std` take of `cotl_core::tools`, as they take it: the two ask
 //! for a compatible version of `cotl-core`, so these stay as they are while versions begin
-//! with 0.1. A name that one of the two takes anew is added here.
+//! with 0.2. A name that one of the two takes anew is added here.
 
 use cotl_core::tools::{Noting, action_as_a_rule, kept_size, sha256};
 use cotl_core::{Facts, Loaded, RuleHead, Value, Zone};
