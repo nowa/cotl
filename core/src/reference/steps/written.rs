@@ -19,7 +19,9 @@
 
 use crate::tables::HashMap;
 
-use super::{Awaiting, Calling, Doing, Frame, Given, Looping, Machine, Open, StepAt, Waits};
+use super::{
+    Awaiting, Calling, Doing, Frame, Given, Looping, Machine, Open, StepAt, Through, Waits,
+};
 use crate::about::Spot;
 use crate::fits;
 use crate::form::{Action, BlockAt, Callee, Else, Form, PackAction, Step};
@@ -99,7 +101,7 @@ fn entry(step: &str, form: &Form, at: StepAt) -> Option<Record> {
 }
 
 fn of_loop(entry: &mut Record, looping: &Looping) {
-    entry.set("list".into(), Value::List(looping.list.clone()));
+    entry.set("list".into(), looping.through.listed());
     entry.set("next".into(), Value::Int(looping.next as i64));
     entry.set("done".into(), Value::Int(looping.done));
     entry.set("take".into(), looping.take.map_or(Value::None, Value::Int));
@@ -435,7 +437,7 @@ fn loop_of(of: &Record, at: StepAt) -> Result<Looping, String> {
     }
     Ok(Looping {
         at,
-        list,
+        through: Through::Value(Value::List(list)),
         next,
         done,
         take,

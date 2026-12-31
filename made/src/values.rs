@@ -98,7 +98,8 @@ impl Maker<'_> {
                 let mut with: Vec<String> = names.to_vec();
                 with.push(name.clone());
                 let filter = self.value(&with, room.saturating_sub(1));
-                format!("({quantity} {name} in range(3) where {filter})")
+                let numbers = self.range();
+                format!("({quantity} {name} in {numbers} where {filter})")
             }
             25 if self.functions > 0 => {
                 let function = self.choices.below(self.functions);
@@ -140,7 +141,8 @@ impl Maker<'_> {
             // names in their order.
             33 | 34 => {
                 let name = format!("e{}", self.fresh());
-                let list = ["range(3)", "[2, \"a\", 2]", "split(\"a b a\", \" \")"];
+                let numbers = self.range();
+                let list = [&numbers, "[2, \"a\", 2]", "split(\"a b a\", \" \")"];
                 let list = list[self.choices.below(list.len())];
                 let mut with: Vec<String> = names.to_vec();
                 with.push(name.clone());
@@ -352,6 +354,20 @@ impl Maker<'_> {
 
     /// A function with steps: names that are set to values of any kind, in loops and
     /// behind tests.
+    /// A few whole numbers, which a loop counts where they stand: up and down, none, and at
+    /// the ends of what an `int` holds.
+    fn range(&mut self) -> String {
+        let most = self.choices.below(4);
+        match self.choices.below(10) {
+            0..5 => format!("range({most})"),
+            5 => format!("range({}, {most})", self.choices.below(4) as i64 - 2),
+            6 => format!("range({most}, -2, {})", -1 - self.choices.below(3) as i64),
+            7 => format!("range(0, {most}, {})", self.choices.below(3)),
+            8 => format!("range({most}, 9223372036854775807, 4611686018427387904)"),
+            _ => format!("range(9223372036854775804, 9223372036854775807, 1 + {most})"),
+        }
+    }
+
     fn steps(&mut self, out: &mut String) {
         let mut names = vec!["n".to_owned()];
         let mut lets = Vec::new();
@@ -369,7 +385,7 @@ impl Maker<'_> {
             let how = ["=", "+="][self.choices.below(2)];
             let set = format!("set {name} {how} {}", self.value(&names, 1));
             let line = match self.choices.below(5) {
-                0 => format!("  for i in range({}) {{ {set} }}\n", self.choices.below(4)),
+                0 => format!("  for i in {} {{ {set} }}\n", self.range()),
                 1 => format!("  if {} {{ {set} }}\n", self.value(&names, 1)),
                 2 => format!(
                     "  if {} {{ return {} }}\n",

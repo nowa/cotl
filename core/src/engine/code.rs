@@ -29,6 +29,14 @@ pub(crate) const EXACTLY: u8 = 32;
 /// Of [`Op::Fits`]: `v[a]` is `v[b]` as the declared record `d` reads it. It is no instruction
 /// of its own, since one more makes each other one dearer.
 pub(crate) const READS: u8 = 64;
+/// Of [`Op::CallFn`]: `range` is called, and no list of its numbers is made: `i[a]` is the
+/// first of them, `i[a + 1]` the step, and `i[a + 2]` how many there are. Of
+/// [`Op::NextPlain`]: the next element is the next of the numbers that lie so from `i[b]` on.
+/// Where `a` is 1, `i[b + 2]` is the number after the last from there on, as
+/// [`Op::AgainPlain`] asks for it.
+pub(crate) const NUMBERS: u8 = 128;
+/// Of [`Op::NextPlain`]: it stands at the end of the steps of a loop, as [`Op::Again`] does.
+pub(crate) const BACK: u8 = 1;
 
 /// What an instruction does. Its parts are `a`, `b`, `c` and `d`; `i` stands for a
 /// place of the file of plain numbers, `v` for a value, which lies in a place of the
@@ -228,7 +236,8 @@ pub(crate) enum Op {
     /// The same as `Next` at the end of the steps of a loop: → `d` where the list has
     /// one more, and on with the instruction after this one where it has none.
     Again,
-    /// The same with the element in `i[c]`.
+    /// `i[c]` is the next of the numbers of a `range`, at the end of the steps of a loop: the
+    /// next is `i[b]`, the step `i[b + 1]`, and the number after the last `i[b + 2]`.
     AgainPlain,
 
     /// `set v[a][v[b]] = v[c]`, and `+=` where `d` is 1.

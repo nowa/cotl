@@ -21,7 +21,8 @@
 use std::mem::take;
 
 use super::code::{
-    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, Op, Program, READS, Unit,
+    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, NUMBERS, Op, Program,
+    READS, Unit,
 };
 use super::make::WHATS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -350,6 +351,25 @@ fn begins_with(text: &Text, part: &Text) -> bool {
     text.get(..part.len()).is_some_and(|text| same(text, part))
 }
 
+/// [`Op::AgainPlain`], where there is one more number and the units of the turn are within the
+/// limit. Else nothing is done.
+#[inline(always)]
+fn again_plain(ints: &mut [i64], ins: &Ins, work: &mut Work) -> bool {
+    let first = ins.b as usize;
+    let Some([number, step, end]) = ints.get_mut(first..first + 3) else {
+        return false;
+    };
+    // What is owed, and one for the number that is gone through, in one count.
+    if *number == *end || !work.count_within(u64::from(ins.units) + 1) {
+        return false;
+    }
+    let element = *number;
+    // The one after the last may be past an `int`, and is not gone through.
+    *number = element.wrapping_add(*step);
+    ints[ins.c as usize] = element;
+    true
+}
+
 /// A plain number of a value that is known to be an `int` or a `bool`.
 #[inline]
 fn plain_of(value: &Value) -> Fallible<i64> {
@@ -613,7 +633,7 @@ impl Engine<'_> {
                     Op::TextNew | Op::TextPut | Op::TextShow | Op::TextDone => {
                         tried!(doing.text(ins))
                     }
-                    Op::CallFn => tried!(doing.call_fn(ins)),
+                    Op::CallFn => tried!(doing.call_fn(ints, ins)),
                     Op::CallFn1 | Op::CallFn2 => tried!(doing.call_few(ins)),
                     Op::KeysBegin => pc = tried!(doing.keys_begin(ints, ins, pc)),
                     Op::Fact => tried!(doing.fact(ins)),
@@ -629,6 +649,7 @@ impl Engine<'_> {
                     }
                     Op::ForBegin => tried!(doing.for_begin(ints, ins)),
                     Op::Again => pc = tried!(doing.again(ints, ins, pc)),
+                    Op::AgainPlain if again_plain(ints, ins, doing.work) => pc = ins.d as usize,
                     Op::Next | Op::NextPlain | Op::AgainPlain => {
                         pc = tried!(doing.next(ints, ins, pc));
                     }
@@ -1216,12 +1237,24 @@ impl Doing<'_> {
 
     /// A use of a function of the language.
     #[inline(never)]
-    fn call_fn(&mut self, ins: &Ins) -> Fallible<()> {
+    fn call_fn(&mut self, ints: &mut [i64], ins: &Ins) -> Fallible<()> {
         self.work.count_entered(u64::from(ins.units))?;
         let (number, count) = ((ins.d & 0xffff) as usize, (ins.d >> 16) as usize);
         let Some(function) = FUNCTIONS.get(number) else {
             return Err(broken("a function that the language does not have"));
         };
+        if ins.ends & NUMBERS != 0 {
+            let numbers = function.numbers(self.v.some(ins.b, count), self.work);
+            self.v.empty(ins.b, count);
+            let numbers = numbers?;
+            let first = ins.a as usize;
+            ints[first..first + 3].copy_from_slice(&[
+                numbers.from,
+                numbers.step,
+                numbers.count as i64,
+            ]);
+            return Ok(());
+        }
         let args = self.v.some(ins.b, count);
         let keys = match self.v.file.get(self.v.base + ins.c as usize) {
             Some(Value::List(keys)) if ins.c != NOTHING => Some(keys),
@@ -1486,8 +1519,11 @@ impl Doing<'_> {
     #[inline(never)]
     fn next(&mut self, ints: &mut [i64], ins: &Ins, next: usize) -> Fallible<usize> {
         let units = u64::from(ins.units);
+        if ins.ends & NUMBERS != 0 || ins.op == Op::AgainPlain {
+            return self.next_number(ints, ins, next);
+        }
+        let again = ins.op == Op::Again || ins.ends & BACK != 0;
         let place = ints[ins.b as usize];
-        let again = matches!(ins.op, Op::Again | Op::AgainPlain);
         let element = match self.v.at(ins.a) {
             Value::List(list) => usize::try_from(place)
                 .ok()
@@ -1518,6 +1554,35 @@ impl Doing<'_> {
                 }
             };
         }
+        Ok(if again { ins.d as usize } else { next })
+    }
+
+    /// [`Self::next`] for the numbers of a `range`.
+    fn next_number(&mut self, ints: &mut [i64], ins: &Ins, next: usize) -> Fallible<usize> {
+        let units = u64::from(ins.units);
+        // At the end of the steps the number after the last is held, and at their head how many
+        // are left.
+        let again = ins.op == Op::AgainPlain;
+        let first = ins.b as usize;
+        let Some([number, step, end]) = ints.get_mut(first..first + 3) else {
+            return Err(broken("the numbers of a `range`"));
+        };
+        if *end == if again { *number } else { 0 } {
+            self.work.count_entered(units)?;
+            return Ok(if again { next } else { ins.d as usize });
+        }
+        self.work.count_entered(units + 1)?;
+        let element = *number;
+        // The one after the last may be past an `int`, and is not gone through. It is the
+        // next one only where none is left: that many steps stay below 2 to the 64.
+        *number = element.wrapping_add(*step);
+        if !again {
+            *end -= 1;
+            if ins.a == 1 {
+                *end = number.wrapping_add(step.wrapping_mul(*end));
+            }
+        }
+        ints[ins.c as usize] = element;
         Ok(if again { ins.d as usize } else { next })
     }
 

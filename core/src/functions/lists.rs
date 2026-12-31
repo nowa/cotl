@@ -370,29 +370,53 @@ pub(super) fn flat(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible
     Ok(Value::list(opened))
 }
 
+/// The whole numbers that `range` gives. A loop that is written over a `range` counts them
+/// itself, and no list of them is made.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Numbers {
+    pub(crate) from: i64,
+    pub(crate) step: i64,
+    pub(crate) count: usize,
+}
+
+impl Numbers {
+    /// What `range` is given, held to what it takes. It counts what the list of them counts,
+    /// and fails where that has more elements than a list may have.
+    pub(super) fn of(given: &Given<'_>, work: &mut Work) -> Fallible<Self> {
+        let (from, to) = match given.may_int(1)? {
+            Some(to) => (given.int(0)?, to),
+            None => (0, given.int(0)?),
+        };
+        let step = given.may_int(2)?.unwrap_or(1);
+        if step == 0 {
+            return Err(given.fail(FailureCode::OutOfRange, "a step of 0 comes nowhere"));
+        }
+        let count = if (from < to) == (step > 0) {
+            from.abs_diff(to).div_ceil(step.unsigned_abs())
+        } else {
+            0
+        };
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        work.make_list(count)?;
+        Ok(Self { from, step, count })
+    }
+
+    /// The number at a place that is less than their count: it is an `int`, though what is
+    /// computed on the way to it may be past one.
+    pub(crate) const fn at(&self, place: usize) -> i64 {
+        self.from.wrapping_add(self.step.wrapping_mul(place as i64))
+    }
+
+    /// The list of them.
+    pub(crate) fn listed(&self) -> List {
+        List::new((0..self.count).map(|at| Value::Int(self.at(at))).collect())
+    }
+}
+
 /// `range(to)` and `range(from, to, step?)`: the whole numbers from one up to another,
 /// or down to it with a step below 0, the last left out.
 pub(super) fn range(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
-    let (from, to) = match given.may_int(1)? {
-        Some(to) => (given.int(0)?, to),
-        None => (0, given.int(0)?),
-    };
-    let step = given.may_int(2)?.unwrap_or(1);
-    if step == 0 {
-        return Err(given.fail(FailureCode::OutOfRange, "a step of 0 comes nowhere"));
-    }
-    // In 128 bits, the distance of two ints is no more than they hold.
-    let (distance, step_wide) = (i128::from(to) - i128::from(from), i128::from(step));
-    let count = if (distance > 0) == (step > 0) {
-        (distance.abs() + step_wide.abs() - 1) / step_wide.abs()
-    } else {
-        0
-    };
-    let count = usize::try_from(count).unwrap_or(usize::MAX);
-    work.make_list(count)?;
-    let numbers =
-        (0..count as i128).map(|at| Value::Int((i128::from(from) + at * step_wide) as i64));
-    Ok(Value::list(numbers.collect()))
+    Ok(Value::List(Numbers::of(given, work)?.listed()))
 }
 
 pub(super) fn keys(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {

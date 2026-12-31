@@ -8,8 +8,8 @@
 //! run does them one at a time, and asks for the row of each value that they compute.
 
 use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
-use super::{Loop, Maker, Making, Val, WHAT_FOR, is_plain};
-use crate::form::{Action, At, BlockAt, Body, Callee, Else, Function, Node, Step, Tries};
+use super::{Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
+use crate::form::{Action, At, BlockAt, Body, Callee, Else, Form, Function, Node, Step, Tries};
 use crate::kinds::Known;
 use crate::tree::Operator;
 use crate::value::Value;
@@ -45,6 +45,15 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
         | Step::Every(_)
         | Step::WaitUntil { .. }
         | Step::Defer(_) => false,
+    }
+}
+
+/// What is computed before a loop whose steps are done one at a time: its list, or what the
+/// `range` that is written there is given, whose numbers are counted.
+fn gone_through(form: &Form, list: At) -> Vec<At> {
+    match form.range(list) {
+        Some((_, args)) => args.to_vec(),
+        None => vec![list],
     }
 }
 
@@ -121,7 +130,7 @@ impl Maker<'_> {
                     block,
                     ..
                 } => {
-                    values.push(*list);
+                    values.extend(gone_through(form, *list));
                     values.extend(filter);
                     values.extend(take);
                     blocks.push(*block);
@@ -166,7 +175,7 @@ impl Maker<'_> {
                         values.extend(retry.wait);
                     }
                     if let Some(each) = &call.each {
-                        values.push(each.list);
+                        values.extend(gone_through(form, each.list));
                         values.extend(each.filter);
                         values.extend(each.take);
                         values.extend(each.most);
@@ -266,12 +275,11 @@ impl Maker<'_> {
                 take,
                 block,
             } => {
-                let held = self.val_temp();
-                self.value_into(*list, held);
+                let through = self.loop_through(*list, *slot);
                 // The number of `take` is computed before the list is looked at, and
                 // looked at after it.
                 let take = take.map(|take| self.operand(take));
-                let index = self.list_check(held, WHAT_FOR);
+                let through = self.checked(through, WHAT_FOR);
                 let take = take.map(|take| {
                     let take = self.take_int(take);
                     let done = self.int_temp();
@@ -286,8 +294,9 @@ impl Maker<'_> {
                     (ins.b, ins.c) = (take, done);
                     self.jump(ins, end);
                 }
-                self.next(held, index, *slot, end);
                 let straight = take.is_none();
+                let turn = if straight { Turn::First } else { Turn::Each };
+                self.next(through, *slot, turn, end);
                 let (body, next) = (self.label(), self.label());
                 if straight {
                     self.here(body);
@@ -307,12 +316,12 @@ impl Maker<'_> {
                 self.loops.pop();
                 self.here_if_met(next);
                 if straight {
-                    self.again(held, index, *slot, body);
+                    self.next(through, *slot, Turn::Again, body);
                 } else {
                     self.jump(Ins::new(Op::Jump), head);
                 }
                 self.here(end);
-                self.free(held, held + 1);
+                self.gone_through(through);
             }
             Step::While { test, block } => {
                 // The test stands twice: before the first turn, and after each, where

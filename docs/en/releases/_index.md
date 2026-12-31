@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.1
+
+31 December 2026.
+
+### Changed
+
+- **A loop over a `range` counts its numbers, and makes no list of them.** That holds for `for`, for lists and records that are built, for `any`, `all`, `count` and `first`, and for `each`, where the `range` is written at the loop. A turn of `for i in range(n)` that adds to a sum takes 66 instructions instead of 193, as many as the same loop with `while`. What a loop gives, what it counts and its limits are as before: more numbers than a list may have are still a failure.
+
 ## 0.2.0
 
 31 December 2026.

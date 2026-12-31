@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use crate::functions::KindSet;
+use crate::functions::{FUNCTIONS, KindSet};
 use crate::head::ActionHead;
 use crate::kinds::Known;
 use crate::ops::Stars;
@@ -695,6 +695,20 @@ impl Action {
 }
 
 impl Form {
+    /// The `range` that is written at a node, by its number among the functions of the
+    /// language, and what it is given. A loop over it goes through its numbers, and no list
+    /// of them is made.
+    pub(crate) fn range(&self, at: At) -> Option<(u32, &[At])> {
+        match &self.nodes[at as usize] {
+            Node::Call {
+                function,
+                args,
+                by: None,
+            } if FUNCTIONS[*function as usize].is_range() => Some((*function, args)),
+            _ => None,
+        }
+    }
+
     /// Whether an argument of a fact is one that the use leaves out.
     pub(crate) fn leaves_out(&self, argument: At) -> bool {
         self.left_out.binary_search(&argument).is_ok()

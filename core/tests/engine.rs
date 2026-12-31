@@ -469,6 +469,118 @@ let j = loose("no list") ?? "a text is gone through by no `for`"
     );
 }
 
+/// The numbers of a `range` that is written at a loop are counted, and no list of them is
+/// made. What the loop gives, what it counts and where it fails is as with the list.
+#[test]
+fn the_numbers_of_a_range_are_counted() {
+    let source = r#"
+fn sum(from: int, to: int, step: int) {
+  let n = 0
+  for x in range(from, to, step) {
+    set n += x
+  }
+  return n
+}
+fn listed(from: int, to: int, step: int) = [x for x in range(from, to, step)]
+fn beside(from: int, to: int, step: int) = (let all = range(from, to, step); [x for x in all])
+fn some(n: int) {
+  let out = []
+  for x in range(n) where x % 2 == 1 take 2 {
+    set out += [x]
+  }
+  return out
+}
+fn up_to(n) = [x for x in range(n)]
+fn taken(n) = [x for x in range(3) take n]
+fn pairs(n: int) {
+  let out = []
+  for x in range(n) {
+    for y in range(x, n) {
+      if y == 1 { continue }
+      if y == 3 { break }
+      set out += [[x, y]]
+    }
+  }
+  return out
+}
+fn early(n: int) {
+  for x in range(n) {
+    if x == 2 { return x }
+  }
+}
+let least = -9223372036854775807 - 1
+let most = 9223372036854775807
+let a = sum(0, 5, 1)
+let b = sum(5, 0, -2)
+let c = sum(3, 3, 1)
+let d = sum(0, 5, -1)
+let e = listed(10, most, most)
+let f = listed(least, most, 4611686018427387904)
+let g = listed(most, least, least)
+let h = [listed(least, most, 4611686018427387904) == beside(least, most, 4611686018427387904), listed(most - 2, most, 1)]
+let i = some(9)
+let l = pairs(4)
+let m = early(5)
+let n = [count x in range(5) where x > 1, any x in range(3) where x == 2, all x in range(0) where x == 2]
+let o = first x in range(4) where x * x > 3
+let p = first x in range(4) where x > 9
+let q = {(text(x)): x for x in range(5) take 2}
+let r = listed(0, 5, 0) ?? "a step of 0 comes nowhere"
+let s = sum(0, 5, 0)
+let t = up_to(words[0])
+let u = up_to(len(words) / (len(words) - 5))
+let v = taken(words[0])
+"#;
+    let wanted = [
+        ("a", "10"),
+        ("b", "9"),
+        ("c", "0"),
+        ("d", "0"),
+        ("e", "[10]"),
+        (
+            "f",
+            "[-9223372036854775808, -4611686018427387904, 0, 4611686018427387904]",
+        ),
+        ("g", "[9223372036854775807, -1]"),
+        ("h", "[true, [9223372036854775805, 9223372036854775806]]"),
+        ("i", "[1, 3]"),
+        ("l", "[[0, 0], [0, 2], [1, 2], [2, 2]]"),
+        ("m", "2"),
+        ("n", "[3, true, true]"),
+        ("o", "2"),
+        ("p", "NotThere: `first` found no such element in the list"),
+        ("q", "{\"0\": 0, \"1\": 1}"),
+        ("r", "OutOfRange: `range`: a step of 0 comes nowhere"),
+        ("s", "OutOfRange: `range`: a step of 0 comes nowhere"),
+        (
+            "t",
+            "WrongKind: `range` takes an int as `from`, and this is a text",
+        ),
+        ("u", "OutOfRange: a division by 0"),
+        ("v", "WrongKind: `take` takes an int, and this is a text"),
+    ];
+    let names: Vec<&str> = wanted.iter().map(|(name, _)| *name).collect();
+    let all = at_every_limit(source, &names, None);
+    for (at, (name, value)) in wanted.iter().enumerate() {
+        let of = computed(source, name, None, None).value;
+        let of = of.map_or_else(|_| all[at].clone(), |value| value.written());
+        assert_eq!(of, *value, "{name}");
+    }
+}
+
+/// A loop over a `range` is held to the limit of a list, though none is made.
+#[test]
+fn a_range_with_more_numbers_than_a_list_may_have() {
+    let source = "fn sum(n: int) {\n  let s = 0\n  for x in range(n) { set s += x }\n  return s\n}\nlet a = sum(4)\nlet b = sum(5)\nlet c = [x for x in range(-3, 9223372036854775807)]\n";
+    let all = at_every_limit(source, &["a", "b", "c"], Some(4));
+    assert_eq!(all[0], "Int(6)");
+    assert_eq!(all[1], "Limit: 5 elements are over the limit of 4");
+    assert_eq!(
+        all[2],
+        "Limit: 9223372036854775810 elements are over the limit of 4"
+    );
+}
+
 #[test]
 fn a_turn_of_a_loop_that_ends_at_continue() {
     // The loops of a function are made as one row: `continue` goes on with the next
