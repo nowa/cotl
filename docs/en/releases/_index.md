@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.26
+
+31 December 2026.
+
+### Changed
+
+- **A word of a command line for an `int` is a whole number.** `1.9` became `1`, and `-0.5` became `0`, without a word. Each is now an error with the usage, and the script ends with status 2. `2.0` and `1e3` are whole, and are taken. See [From 0.1 to 0.2](compatibility.md#from-01-to-02).
+
+### Mended
+
+- **`int(text)` goes by the digits of the text.** Where a text has a point or an exponent, it was read as a `num` first: `int("9007199254740993.0")` gave `9007199254740992`, and `int("-9223372036854775809")` the least `int`. The first gives what is written now, and the second fails with `bad_input`, as a number past the greatest `int` does.
+
 ## 0.2.0-alpha.25
 
 31 December 2026.

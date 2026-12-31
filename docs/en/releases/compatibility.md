@@ -64,6 +64,7 @@ Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that r
 - **`shell.calls` takes a here-document and `<<<`** whose whole text is written, and 0.1 failed on every one. A rule that lets a call through by its program and its words alone now lets such a call through too. Have it look at `input` as well, or refuse where that is not `none`. A carriage return outside quotes is now a part of its word, and 0.1 read it as a blank.
 - **`pow` of a `num`** gives the nearest `num`. The last digits may be others than those of 0.1.
 - **A rule for an event with answers that names no `mode`** has `parallel 64`, and had `single`. `cotl check` of 0.1.1 and later names these rules, with `no_mode`. Write `mode single` where events are meant to be passed over.
+- **A word for an `int` is no longer cut.** `1.9` became `1`, and now the usage is printed and the script ends with status 2. For what was done before, declare the parameter `num` and cut it with `int(n)`.
 - **A host in Rust** has these to change, and the compiler points at each:
 
 | In 0.1 | In 0.2 |

@@ -33,6 +33,7 @@ pub(crate) use bytes::{bits, read_base64, write_base64, write_hex};
 pub(crate) use data::{json_bytes, json_line, read_json, write_json};
 use given::Given;
 pub(crate) use numbers::BASE_AND_DIGITS;
+pub use numbers::whole_number;
 use std::fmt::{self, Write as _};
 
 /// How a function of the language is run.
