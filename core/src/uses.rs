@@ -226,9 +226,13 @@ impl<'h, 'f> Reader<'h, 'f> {
             used.push((&word.text, exports));
         }
         self.open.pop();
-        let near = self.near.as_deref_mut();
-        let (records, told) = names::records::declared(&parsed.file, source, &used);
-        found.extend(told);
+        // The work for the nearest names is that of the text, or what is left of the work
+        // that a host has for several texts.
+        let mut of_the_text = names::NEAR_WORK;
+        let near = self.near.as_deref_mut().unwrap_or(&mut of_the_text);
+        let limits = self.host.place().limits();
+        let (records, found) =
+            names::records::declared(&parsed.file, source, limits, &used, found, near);
         let (mut found, held, of_run, reach) = names::find(
             &parsed.file,
             source,

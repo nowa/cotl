@@ -87,7 +87,7 @@ fn describe_prints_the_records_of_a_file() {
     Not to be shown yet.
       Never on the front page.
   at: time = none
-  content-type: "a" | "b" = none
+  "content-type": "a" | "b" = none
   took: duration = 3s
   sum: bytes = x"00 ff"
   assets: [asset] = []
@@ -227,4 +227,118 @@ fn a_run_with_a_declared_record_is_played_again() {
         "{}",
         text(&refused.stderr)
     );
+}
+
+/// The value behind a `=` stands in a schema at each place that names its record. So a few
+/// lines may say one of any size, and one that has too much is `null`, with those behind it.
+#[test]
+fn the_schemas_of_a_file_have_a_bound() {
+    let forty = vec!["{}"; 40].join(", ");
+    let level = |at: usize| format!("record l{at} {{ x: [l{}] = [{forty}] }}\n", at - 1);
+    let long = "a".repeat(1_000);
+    let file = format!(
+        "record l0 {{ a: text = \"{long}\" }}\n{}{}record small {{ a: int }}\n{}{}record last {{ a: int }}\naction act(a: l3) {{ out.print 1 }}\nfn f() = 1\n",
+        level(1),
+        level(2),
+        level(3),
+        level(4)
+    );
+    let folder = Scratch::new("bound", &[("a.cotl", &file)]);
+    let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+    assert_eq!(told.status.code(), Some(0), "{}", text(&told.stderr));
+    let lines: Vec<&str> = text(&told.stdout).lines().collect();
+    let has = |line: &&str| {
+        let schema = line.find("\"schema\": ").map(|at| &line[at + 10..]);
+        schema.map(|schema| !schema.starts_with("null"))
+    };
+    let some = Some(true);
+    let none = Some(false);
+    assert_eq!(
+        lines.iter().map(has).collect::<Vec<_>>(),
+        [some, some, some, some, none, none, none, none, None, None]
+    );
+    assert!(lines.iter().map(|line| line.len()).sum::<usize>() < 17 << 20);
+    // A line whose schema is `null` is JSON all the same.
+    assert!(
+        Value::from_json(lines[4], Limits::default()).is_ok(),
+        "{}",
+        lines[4]
+    );
+}
+
+/// A schema stands no deeper than a line which has it as a member can be read as JSON.
+#[test]
+fn a_schema_is_read_by_the_language_itself() {
+    // Each record that is named stands two levels further in, and each list one: also that of
+    // the kinds of what may be `none`, and that of the texts that a field may have.
+    let kinds = [
+        "int",
+        "int = none",
+        "[int]",
+        "[int] = [1]",
+        "record = {}",
+        "\"x\" | \"y\"",
+        "\"x\" | \"y\" = none",
+    ];
+    for kind in kinds {
+        let mut file: String = (0..40)
+            .map(|at| format!("record r{at} {{ a: r{} = none }}\n", at + 1))
+            .collect();
+        file.push_str(&format!("record r40 {{ a: {kind} }}\n"));
+        let folder = Scratch::new("deep", &[("a.cotl", &file)]);
+        let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+        let lines: Vec<&str> = text(&told.stdout).lines().collect();
+        for line in &lines {
+            assert!(Value::from_json(line, Limits::default()).is_ok(), "{line}");
+        }
+        let without = |line: &&&str| line.contains("\"schema\": null");
+        let deep = lines.iter().filter(without).count();
+        assert!(deep > 0 && lines[..deep].iter().all(|line| without(&line)));
+        // That of the record before it would not be read.
+        let inner = lines[deep].split_once("\"schema\": ").expect("a schema").1;
+        let inner = inner.strip_suffix(", \"description\": \"\"}");
+        let inner = inner.expect("a line of a record");
+        let more = format!("{{\"schema\": {{\"properties\": {{\"a\": {inner}}}}}}}");
+        assert!(Value::from_json(&more, Limits::default()).is_err());
+    }
+}
+
+/// A record of a used file may have the name of one of the file.
+#[test]
+fn a_record_of_the_file_is_told_of_by_its_own_fields() {
+    let lib = "record size { w: int }\n";
+    let file = "use \"lib.cotl\" as lib\nrecord size { h: lib.size }\naction size_of(s: size, t: lib.size) { out.print s.h.w + t.w }\nfn width(x) = lib.size(x).w\n";
+    let folder = Scratch::new("same", &[("lib.cotl", lib), ("a.cotl", file)]);
+    let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+    assert_eq!(told.status.code(), Some(0), "{}", text(&told.stderr));
+    let of_lib =
+        r#"{"type": "object", "properties": {"w": {"type": "integer"}}, "required": ["w"]}"#;
+    let own =
+        format!(r#"{{"type": "object", "properties": {{"h": {of_lib}}}, "required": ["h"]}}"#);
+    let lines: Vec<&str> = text(&told.stdout).lines().collect();
+    assert!(
+        lines[0].contains(&format!("\"schema\": {own}")),
+        "{}",
+        lines[0]
+    );
+    let both = format!(r#""properties": {{"s": {own}, "t": {of_lib}}}"#);
+    assert!(lines[1].contains(&both), "{}", lines[1]);
+}
+
+/// The name of a field that is no word stands in quotes, as the declaration has it, so each
+/// field is one line.
+#[test]
+fn describe_writes_the_name_of_a_field_as_the_file_does() {
+    let file = r#"record r { "a\"b": int, "new\nline": text = "x\ny", "": int = 1, "content-type": text, plain: int }
+"#;
+    let folder = Scratch::new("quotes", &[("a.cotl", file)]);
+    let told = folder.cotl(&["describe", "a.cotl"]);
+    let wanted = r#"a.cotl:1: record r
+  "a\"b": int
+  "new\nline": text = "x\ny"
+  "": int = 1
+  "content-type": text
+  plain: int
+"#;
+    assert_eq!(text(&told.stdout), wanted);
 }

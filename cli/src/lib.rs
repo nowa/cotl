@@ -2756,7 +2756,8 @@ fn public_json(file: &str, name: &PublicName) -> String {
     {
         let _ = write!(line, ", \"gives\": {}", text(&gives));
     }
-    if let Some(schema) = &name.schema {
+    if matches!(name.kind, PublicKind::Action | PublicKind::Record) {
+        let schema = name.schema.as_deref().unwrap_or("null");
         let _ = write!(line, ", \"schema\": {schema}");
     }
     let _ = write!(

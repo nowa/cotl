@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.25
+
+31 December 2026.
+
+### Changed
+
+- **The values after `=` in the declared records of a file have a bound together:** 1,000,000 elements and fields, as their types read them. Each is also held to the limit of a list and of a record, as the same value in a `let` is, and what passes one is told with `limit` at the value. See [Limits](../reference/limits.md).
+- **`cotl describe --json` writes at most 16 MiB of JSON Schemas for a file.** A record or an action whose schema would pass that, or stands deeper than JSON is read, has `null` in its place.
+
+### Mended
+
+- **`cotl check` no longer refuses some programs that are right:** a value that may be `none`, for a field that takes `none`, and a written record in which a field stands twice or beside one with a computed name.
+- **A file with more than 65,000 different types is checked.** `cotl check` ended with an error of its own there.
+- **`cotl check --fix` mends a field that is written wrongly in two ways.** `x: int?` at the end of a line without its comma becomes `x: int = none,`.
+- **`cotl describe FILE` puts the name of a field in quotes where the file needs them,** and is quick for a file of thousands of records.
+
 ## 0.2.0-alpha.22
 
 31 December 2026.

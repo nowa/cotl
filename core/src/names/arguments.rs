@@ -17,7 +17,7 @@ use crate::failure::Work;
 use crate::finding::{Code, Found};
 use crate::fits::is_one_of;
 use crate::functions::{self, Function, KindSet, Takes};
-use crate::host::{Mounted, nearest};
+use crate::host::{Mounted, nearest_within};
 use crate::json::Json;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits, Schema, Words};
@@ -383,7 +383,11 @@ impl<'a> Finder<'a> {
                 }
                 Some(name) => match callee.position(&name.text) {
                     None => {
-                        let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
+                        let near = nearest_within(
+                            &name.text,
+                            slots.iter().map(|slot| slot.name),
+                            &mut self.near,
+                        );
                         let message = format!("{what} has no parameter `{}`", name.text);
                         let found = Found::error(Code::BadArguments, name.span, message)
                             .about(Spot::Of(&name.text, &what).is(Why::Unknown));
@@ -651,7 +655,11 @@ impl<'a> Finder<'a> {
             match callee.position(&name.text) {
                 Some(slot) => self.fits_slot(value, &slots[slot], taker),
                 None if taker.closed => {
-                    let near = nearest(&name.text, slots.iter().map(|slot| slot.name));
+                    let near = nearest_within(
+                        &name.text,
+                        slots.iter().map(|slot| slot.name),
+                        &mut self.near,
+                    );
                     let message = format!("{what} has no parameter `{}`", name.text);
                     let found = Found::error(Code::BadArguments, name.span, message)
                         .about(Spot::Of(&name.text, &what).is(Why::Unknown));
@@ -818,7 +826,7 @@ impl<'a> Finder<'a> {
                 _ => None,
             });
             let near = match &json {
-                Json::Text(text) => nearest(text, texts),
+                Json::Text(text) => nearest_within(text, texts, &mut self.near),
                 _ => Vec::new(),
             };
             self.report(
@@ -868,7 +876,7 @@ impl<'a> Finder<'a> {
                         }
                         None if schema.closed => {
                             let known = schema.properties.iter().map(|(name, _)| &**name);
-                            let near = nearest(&name.text, known);
+                            let near = nearest_within(&name.text, known, &mut self.near);
                             let message = format!("{at} has no field `{}`", name.text);
                             let about = Spot::Of(&name.text, at).is(Why::Unknown);
                             let found = Found::error(Code::BadArguments, name.span, message);

@@ -675,3 +675,143 @@ fn a_declaration_has_a_bound() {
         ["2:9 syntax types stand more than 64 deep inside one another"]
     );
 }
+
+/// What stands behind a `=` in a declaration is held to the limits of the place, as the same
+/// value in a `let` is while a file runs, and is told of at the value.
+#[test]
+fn the_values_of_a_declaration_are_held_to_the_limits() {
+    let host = place(3, ", \"units\": 100000, \"limits\": {\"list\": 3}");
+    let told = |source: &str| {
+        let found = check_file("records.cotl", source, &host, &mut Disk::default());
+        let shown = found.iter().map(|found| {
+            let (line, column) = (found.start.line, found.start.column);
+            format!("{line}:{column} {} {}", found.code.as_str(), found.message)
+        });
+        shown.collect::<Vec<_>>()
+    };
+    let four = "4 elements are over the limit of 3";
+    let rows = [
+        ("record a { b: list = [1, 2, 3] }", None),
+        ("record a { b: list = [1, 2, 3, 4] }", Some(22)),
+        ("record a { b: any = [[], [1, 2, 3, 4]] }", Some(21)),
+        (
+            "record a { b: record = {c: 1, d: 2, e: 3, f: 4} }",
+            Some(24),
+        ),
+        (
+            "record e { x: int = 0 }\nrecord a { b: [e] = [{}, {}, {}, {}] }",
+            Some(21),
+        ),
+    ];
+    for (source, column) in rows {
+        // The field has a value, and is not told of where the record is used.
+        let source = format!("{source}\nrecord c {{ d: a = {{}} }}\nlet v = a({{}}).b\n");
+        let line = source.lines().count() - 2;
+        let wanted = column.map(|column| {
+            format!("{line}:{column} limit the value after `=` of `b` of `a`: {four}")
+        });
+        assert_eq!(told(&source), Vec::from_iter(wanted), "{source}");
+    }
+}
+
+/// A few bytes of a text say a record of hundreds of fields. So what the values of the
+/// declarations read has a bound for a file, and the first that passes it says so.
+#[test]
+fn what_the_values_of_the_declarations_read_has_a_bound() {
+    let fields: Vec<String> = (0..300).map(|at| format!("f{at}: int = 0")).collect();
+    let source = |of: usize| {
+        let all = vec!["{}"; of].join(", ");
+        format!(
+            "record e {{ {} }}\nrecord a {{ b: [e] = [{all}], c: [e] = [{{}}, {{}}] }}\nrecord d {{ c: [e] = [{{}}, {{}}], d: int = \"\" }}\n",
+            fields.join(", ")
+        )
+    };
+    let misfit = "3:40 bad_arguments `d` of `d` takes an int, and this is a text";
+    assert_eq!(told(&source(3_300)), [misfit]);
+    assert_eq!(
+        told(&source(3_330)),
+        [
+            "2:21 limit the values after `=` in the declarations of a file have at most 1000000 elements and fields, as their types read them, and with that of `b` of `a` these have more",
+            misfit
+        ]
+    );
+}
+
+/// The nearest names of the fields that are not declared are looked for with the work that a
+/// file has for that, and no more findings are made than a file may have.
+#[test]
+fn many_fields_that_nothing_declares_are_told_soon() {
+    let long = |at: usize| format!("{}{at:04}", "abcdefgh".repeat(7));
+    let fields: Vec<String> = (0..999)
+        .map(|at| format!("{}: int = 0", long(at)))
+        .collect();
+    let keys: Vec<String> = (0..400)
+        .map(|at| format!("{}x: 1", long(at + 5_000)))
+        .collect();
+    let read: Vec<String> = (0..1_500)
+        .map(|at| format!("x.{}x", long(at + 5_000)))
+        .collect();
+    let source = format!(
+        "record e {{ {} }}\nrecord a {{ b: e = {{{}}} }}\nfn f() = e({{{}}})\nfn g(x: e) = [{}]\n",
+        fields.join(", "),
+        keys.join(", "),
+        keys.join(", "),
+        read.join(", ")
+    );
+    let began = Instant::now();
+    let found = told(&source);
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        began.elapsed()
+    );
+    // So many of each level, the error and the warning.
+    assert_eq!(found.len(), 200);
+    assert!(found.iter().all(|found| found.contains(" no_field ")));
+}
+
+/// A text with the fix of each of its findings put in, the last of them first.
+fn fixed(source: &str) -> String {
+    let mut found = check_file("a.cotl", source, &host(), &mut Disk::default());
+    found.sort_by_key(|found| std::cmp::Reverse(found.bytes));
+    let mut text = source.to_owned();
+    for found in found {
+        if let Some(fix) = found.fix {
+            text.replace_range(found.bytes.0 as usize..found.bytes.1 as usize, &fix);
+        }
+    }
+    text
+}
+
+/// Where a field or a parameter is written wrongly in two ways, what mends the one leaves
+/// what mends the other.
+#[test]
+fn two_mends_of_one_field_go_together() {
+    let rows = [
+        (
+            "record a { x: int?\n  y: int }",
+            "record a { x: int = none,\n  y: int }",
+        ),
+        (
+            "record a { x?: int\n  y: int }",
+            "record a { x: int = none,\n  y: int }",
+        ),
+        (
+            "record a { x: int | none\n  y: int }",
+            "record a { x: int = none,\n  y: int }",
+        ),
+        ("record a { x?: int | none }", "record a { x: int = none }"),
+        ("record a { x: int? | none }", "record a { x: int = none }"),
+        ("record a { x?: int | none = 1 }", "record a { x: int = 1 }"),
+        (
+            "record a { x?: int | none\n y: int }",
+            "record a { x: int = none,\n y: int }",
+        ),
+        ("fn f(x?: int | none) = x", "fn f(x: int = none) = x"),
+    ];
+    for (source, wanted) in rows {
+        let text = fixed(source);
+        assert_eq!(text, wanted, "{source}");
+        assert_eq!(told(&text), [""; 0], "{source}");
+    }
+}

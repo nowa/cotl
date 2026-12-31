@@ -7,7 +7,7 @@ use crate::about::{About, Spot};
 use crate::elsewhere::{Here, here};
 use crate::finding::{Code, Found};
 use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, function_named};
-use crate::host::{Mounted, nearest, nearest_within};
+use crate::host::{Mounted, nearest_within};
 use crate::pack::{Answer, Kinds};
 use crate::parse::NEVER;
 use crate::pattern::Pattern;
@@ -521,7 +521,7 @@ impl<'a> Finder<'a> {
             }
             known.extend(event.fields.properties());
         }
-        let near = nearest(&field.text, known.iter().copied());
+        let near = nearest_within(&field.text, known.iter().copied(), &mut self.near);
         let message = format!("{} not have the field `{}`", self.heard(), field.text);
         let hint = "a rule fails where it reads a field that is not there, and a `when` then does not hold";
         // Of several events no one alone has it not.

@@ -4,7 +4,8 @@ use crate::tables::HashSet;
 
 use super::{Parser, Read};
 use crate::finding::Found;
-use crate::host::nearest;
+use crate::host::nearest_within;
+use crate::names::NEAR_WORK;
 use crate::span::Span;
 use crate::token::{Kind, Mark};
 use crate::tree::{Declared, ItemKind, Key, Member, Type, Value, ValueKind, Word};
@@ -198,8 +199,21 @@ impl Parser<'_> {
             return false;
         }
         let last = self.last();
-        let fix = format!("{},", last.of(self.source));
-        self.found(Found::syntax(last, message).fix(fix));
+        // Where the text up to here is mended already, the comma stands behind that: two
+        // that do not know of each other would leave it in the middle.
+        let mended = self.findings.iter_mut().find_map(|found| {
+            let (start, end) = (found.span.start, found.span.end);
+            let is_here = start <= last.end && last.end <= end;
+            found.fix.as_mut().filter(|_| is_here)
+        });
+        let found = Found::syntax(last, message);
+        match mended {
+            Some(fix) => {
+                fix.push(',');
+                self.found(found);
+            }
+            None => self.found(found.fix(format!("{},", last.of(self.source)))),
+        }
         true
     }
 
@@ -221,7 +235,8 @@ impl Parser<'_> {
                 self.bump();
                 let word = self.bump();
                 nothing = Some(Span {
-                    start: span.end,
+                    // Behind a `?` of the type, which has a mend of its own.
+                    start: question.map_or(span.end, |at| at.end.max(span.end)),
                     end: word.span.end,
                 });
             }
@@ -239,7 +254,9 @@ impl Parser<'_> {
             )
         };
         if let Some(span) = nothing {
-            self.found(Found::syntax(span, message()).fix(behind));
+            // Where a `?` was told of, that says the value.
+            let fix = if question.is_some() { "" } else { behind };
+            self.found(Found::syntax(span, message()).fix(fix));
         }
         if let (Some(at), Some((_, of))) = (question, &kind) {
             // What stands between the `?` and the end of the type stays as it is written.
@@ -394,6 +411,7 @@ impl Parser<'_> {
     /// Tells of each word that stands for a type and names none: neither the language has
     /// it, nor is it a record that the file declares.
     pub(super) fn unknown_types(&mut self) {
+        let mut left = NEAR_WORK;
         for word in std::mem::take(&mut self.types) {
             if self.declared.contains(&word.text) || self.findings.full() {
                 continue;
@@ -403,7 +421,7 @@ impl Parser<'_> {
                 Some(other) => found.fix(other),
                 None => {
                     let known = self.declared.iter().map(|name| &**name);
-                    let near = nearest(&word.text, known.chain(NAMES));
+                    let near = nearest_within(&word.text, known.chain(NAMES), &mut left);
                     // Where one is near, what else there is helps nobody.
                     match near.is_empty() {
                         true => found.hint(TYPES),

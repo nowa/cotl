@@ -246,7 +246,7 @@ example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives
 example release(json.parse("[1, 2]")) ?? none gives none
 ```
 
-A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it: [Records that a file declares](../reference/records.md).
+A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it ([Checks before a run](../reference/types.md)). How a declaration is written and read: [Records that a file declares](../reference/records.md).
 
 Action and rule examples verify control-flow traces without executing external commands:
 

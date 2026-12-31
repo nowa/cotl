@@ -107,7 +107,7 @@ A place is a JSON object:
 | `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
 | `units`, `calls` | The limits of work of [The language: limits](limits.md). A place of level 3 may leave either out, and then has no such limit. |
 | `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
-| `limits` | The first four limits, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
+| `limits` | The limits of a text, a file, a list and of values inside one another, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
 
 - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
 - **Level 2** takes steps as well: everything but what is of level 3.

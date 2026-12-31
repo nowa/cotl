@@ -16,7 +16,8 @@ use crate::failure::FailureCode;
 use crate::finding::{Code, Found};
 use crate::form::{At, FieldKey, Node};
 use crate::functions::KindSet;
-use crate::host::nearest;
+use crate::host::nearest_within;
+use crate::names::records::no_field;
 use crate::pack::Kinds;
 use crate::reads::{Declaration, Misfit, Part as Way, Reads, json_has_none};
 use crate::span::Span;
@@ -136,8 +137,9 @@ impl Table {
         self.all.len() as Part
     }
 
-    fn get(&self, part: Part) -> &Shape {
-        &self.all[part as usize - 1]
+    /// The shape of a number, or nothing for one of which nothing is known.
+    fn get(&self, part: Part) -> Option<&Shape> {
+        self.all.get(usize::from(part).checked_sub(1)?)
     }
 
     fn record(&mut self, of: &Rc<Declaration>) -> Part {
@@ -179,10 +181,19 @@ impl Table {
                     within: Within::Elements(element.kinds, parts),
                 }
             }
-            Reads::Record(of) => Said {
-                kinds: RECORD,
-                within: Within::Parts(Parts::one(self.record(of))),
-            },
+            Reads::Record(of) => self.of_record(of),
+        }
+    }
+
+    /// What a value is that a declared record has read.
+    fn of_record<'h>(&mut self, of: &Rc<Declaration>) -> Said<'h> {
+        let within = match self.record(of) {
+            Part::MAX => Within::Any,
+            part => Within::Parts(Parts::one(part)),
+        };
+        Said {
+            kinds: RECORD,
+            within,
         }
     }
 }
@@ -193,7 +204,7 @@ fn with_parts<'h>(kinds: KindSet, parts: Parts, table: &Table) -> Said<'h> {
         [0, ..] => Within::Nothing,
         [Part::MAX, ..] => Within::Any,
         [one, 0, _] => match table.get(one) {
-            Shape::List(kinds, parts) => Within::Elements(*kinds, *parts),
+            Some(Shape::List(kinds, parts)) => Within::Elements(*kinds, *parts),
             _ => Within::Parts(parts),
         },
         _ => Within::Parts(parts),
@@ -209,10 +220,7 @@ impl Shapes {
 
     /// What a value is that a declared record has read.
     pub(super) fn record<'h>(&self, of: &Rc<Declaration>) -> Said<'h> {
-        Said {
-            kinds: RECORD,
-            within: Within::Parts(Parts::one(self.0.borrow_mut().record(of))),
-        }
+        self.0.borrow_mut().of_record(of)
     }
 
     /// What `json.parse` gives.
@@ -233,9 +241,10 @@ impl Shapes {
         let table = self.0.borrow();
         parts.all().fold(Said::NOTHING, |all, part| {
             all.or(match table.get(part) {
-                Shape::Json => with_parts(JSON, Parts::JSON, &table),
-                Shape::List(kinds, parts) => with_parts(*kinds, *parts, &table),
-                Shape::Record(_) => Said::NOTHING,
+                None => Said::ANY,
+                Some(Shape::Json) => with_parts(JSON, Parts::JSON, &table),
+                Some(Shape::List(kinds, parts)) => with_parts(*kinds, *parts, &table),
+                Some(Shape::Record(_)) => Said::NOTHING,
             })
         })
     }
@@ -246,9 +255,10 @@ impl Shapes {
         let mut table = self.0.borrow_mut();
         parts.all().fold(Said::NOTHING, |all, part| {
             let of = match table.get(part) {
-                Shape::Json => return all.or(with_parts(JSON, Parts::JSON, &table)),
-                Shape::List(..) => return all,
-                Shape::Record(of) => of.clone(),
+                None => return all.or(Said::ANY),
+                Some(Shape::Json) => return all.or(with_parts(JSON, Parts::JSON, &table)),
+                Some(Shape::List(..)) => return all,
+                Some(Shape::Record(of)) => of.clone(),
             };
             let Some(name) = name else {
                 return all.or(Said::ANY);
@@ -269,16 +279,13 @@ impl Shapes {
 
     /// The declared records among these, where each that is a record is one.
     fn declared(&self, parts: Parts) -> Option<Vec<Rc<Declaration>>> {
-        if parts.is_any() {
-            return None;
-        }
         let table = self.0.borrow();
         let mut all = Vec::new();
         for part in parts.all() {
             match table.get(part) {
-                Shape::Json => return None,
-                Shape::List(..) => {}
-                Shape::Record(of) => all.push(of.clone()),
+                None | Some(Shape::Json) => return None,
+                Some(Shape::List(..)) => {}
+                Some(Shape::Record(of)) => all.push(of.clone()),
             }
         }
         (!all.is_empty()).then_some(all)
@@ -366,7 +373,7 @@ impl<'h> Look<'_, 'h, '_> {
                 .flat_map(|of| &of.fields)
                 .map(|field| &field.name)
         };
-        let near = nearest(name, known().map(Text::as_str));
+        let near = nearest_within(name, known().map(Text::as_str), &mut self.near);
         let mut found = Found::error(Code::NoField, span, message).about(match &records[..] {
             [one] => About::named_in(name, one),
             _ => About::named(name),
@@ -481,14 +488,27 @@ impl<'h> Look<'_, 'h, '_> {
         self.reads(
             value,
             &Reads::Record(of.clone()),
+            false,
             &Spot::Named(name),
             &mut Vec::new(),
         );
     }
 
     /// A value that a type of the file reads: one that is written is held to it part by part,
-    /// and of another its kinds. `way` leads to it from what `at` names.
-    pub(super) fn reads(&mut self, value: At, reads: &Reads, at: &Spot<'_>, way: &mut Vec<Way>) {
+    /// and of another its kinds. `way` leads to it from what `at` names. `or_none` says that
+    /// `none` is taken there beside the type.
+    pub(super) fn reads(
+        &mut self,
+        value: At,
+        reads: &Reads,
+        or_none: bool,
+        at: &Spot<'_>,
+        way: &mut Vec<Way>,
+    ) {
+        // What may be `none`, and fits then, is told of nowhere.
+        if or_none && self.kinds(value).has(Kind::None) {
+            return;
+        }
         let form = self.form;
         match (&form.nodes[value as usize], reads) {
             (Node::Record(fields), Reads::Record(of)) => {
@@ -497,7 +517,7 @@ impl<'h> Look<'_, 'h, '_> {
             (Node::List(elements), Reads::List(of)) => {
                 for (place, element) in elements.iter().enumerate() {
                     way.push(Way::At(place));
-                    self.reads(*element, of, at, way);
+                    self.reads(*element, of, false, at, way);
                     way.pop();
                 }
                 return;
@@ -543,41 +563,46 @@ impl<'h> Look<'_, 'h, '_> {
         at: &Spot<'_>,
         way: &mut Vec<Way>,
     ) {
-        let mut names = HashSet::default();
-        // One whose name is computed may be any of them.
-        let mut may_have_more = false;
+        // Of two fields with one name the record has the last, and one whose name is computed
+        // may be any of them.
+        let is_computed = |(key, _): &(FieldKey, At)| !matches!(key, FieldKey::Name(_));
+        let computed = fields.iter().rposition(is_computed);
+        let mut last: HashMap<&str, usize> = HashMap::default();
+        for (place, (key, _)) in fields.iter().enumerate() {
+            if let FieldKey::Name(name) = key {
+                last.insert(name.as_str(), place);
+            }
+        }
         // Where the names stand is looked for once, however many of them are not declared.
         let mut keys: Option<Vec<Span>> = None;
         for (place, (key, value)) in fields.iter().enumerate() {
             let FieldKey::Name(name) = key else {
-                may_have_more = true;
                 continue;
             };
-            names.insert(name.as_str());
             let Some(field) = of.field(name.as_str()) else {
                 let whole = self.span(record);
                 let keys = keys.get_or_insert_with(|| self.keys_of(whole));
                 let span = keys.get(place).copied().unwrap_or(whole);
-                self.tell_once(crate::names::records::no_field(name.as_str(), span, of));
+                let found = no_field(name.as_str(), span, of, &mut self.near);
+                self.tell_once(found);
                 continue;
             };
-            // One that is `none` is as one that is left out.
-            let is_none = matches!(
-                self.form.nodes[*value as usize],
-                Node::Constant(Value::None)
-            );
-            if is_none && field.default.is_some() {
+            let is_replaced = last.get(name.as_str()) != Some(&place)
+                || computed.is_some_and(|computed| computed > place);
+            if is_replaced {
                 continue;
             }
+            // One that is `none` is as one that is left out.
+            let or_none = field.default.is_some();
             way.push(Way::Field(name.clone()));
-            self.reads(*value, &field.reads, at, way);
+            self.reads(*value, &field.reads, or_none, at, way);
             way.pop();
         }
-        if may_have_more {
+        if computed.is_some() {
             return;
         }
         let lacks = |field: &&crate::reads::Field| {
-            field.default.is_none() && !names.contains(field.name.as_str())
+            field.default.is_none() && !last.contains_key(field.name.as_str())
         };
         if let Some(field) = of.fields.iter().find(lacks) {
             let misfit = Misfit::lacks(way.clone(), field.name.clone());
@@ -617,6 +642,7 @@ impl<'h> Look<'_, 'h, '_> {
 mod tests {
     use super::super::INT;
     use super::*;
+    use crate::reads::Field;
 
     #[test]
     fn the_parts_of_several_values_are_in_one_order() {
@@ -651,6 +677,22 @@ mod tests {
         });
         assert!(!unknown(first.element(&known)));
         assert!(unknown(others.element(&known)));
+        // So is a declared record, by itself and as an element.
+        let field = Field {
+            name: Text::new("a"),
+            reads: Reads::Of(Kinds::INTEGER),
+            default: None,
+            description: Vec::new(),
+        };
+        let of = Declaration::new(Text::new("r"), Vec::new(), vec![field]);
+        let of = Rc::new(of);
+        assert!(unknown(known.record(&of)) && unknown(known.read(&Reads::Record(of.clone()))));
+        let all = known.read(&list(Reads::Record(of.clone())));
+        assert!(unknown(all.element(&known)));
+        assert!(known.not_in_json(&of).is_none());
+        let parts = Parts::one(Part::MAX);
+        assert!(unknown(known.element(parts)) && unknown(known.field(parts, Some("a"))));
+        assert!(known.declared(parts).is_none());
     }
 
     #[test]

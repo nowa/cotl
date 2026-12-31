@@ -1663,18 +1663,27 @@ fn a_declared_record_is_known_to_an_editor() {
         said.contains(r"```cotl\nrecord size { w: int = 80 }\n```"),
         "{said}"
     );
+    // Any white space may stand behind the word `record`.
+    for (version, between) in [(10, "  "), (11, "\n  ")] {
+        let of = format!("record{between}size {{ w: int = 80 }}\nfn all(xs: [size]) = xs\n");
+        session.change(A, version, &of);
+        session.0.settle();
+        let line = of.lines().count() as u32 - 1;
+        let said = session.ask("hover", A, line, 13);
+        assert!(said.contains("size { w: int = 80 }"), "{between:?} {said}");
+    }
     // A type of the language tells nothing, also where a function has its name.
-    session.change(A, 2, "fn text(x: text) = x\n");
+    session.change(A, 12, "fn text(x: text) = x\n");
     session.0.settle();
     let nothing = r#"{"jsonrpc": "2.0", "id": 7, "result": null}"#;
     assert_eq!(session.ask("hover", A, 0, 12), nothing);
-    session.change(A, 3, text);
+    session.change(A, 13, text);
     session.0.settle();
     let said = session.ask("completion", A, 6, 23);
-    assert!(
-        said.contains(r#"{"label": "release", "kind": 3, "detail": "record release"}"#),
-        "{said}"
-    );
+    for name in ["release", "size"] {
+        let offered = format!(r#"{{"label": "{name}", "kind": 3, "detail": "record {name}"}}"#);
+        assert!(said.contains(&offered), "{said}");
+    }
 }
 
 /// A type that names a record of another file leads there, and is written anew with it.

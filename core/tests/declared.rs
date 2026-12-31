@@ -540,6 +540,46 @@ const CASES: &[(&str, &[&str])] = &[
     ("(if x then r else json.parse(t)).tagname", &[]),
     ("(if x then r else time.parse(t)).year", &[]),
     ("late(json.parse(t))", &[]),
+    // What may be `none` fits where `none` is taken beside the type, and is told of nowhere
+    // else than where nothing of it fits.
+    ("maybe(if x then 1 else none)", &[]),
+    (
+        "maybe(if x then 1 else \"a\")",
+        &[
+            "bad_arguments at `if x then 1 else \"a\"`: `r` of `maybe` takes a record or none, and this is an int or a text",
+        ],
+    ),
+    (
+        "release({tag_name: \"v\", draft: true, body: if x then 1 else none})",
+        &[],
+    ),
+    (
+        "release({draft: true, tag_name: if x then 1 else none})",
+        &[
+            "bad_arguments at `if x then 1 else none`: `release`: `tag_name` is an int, and takes a text",
+        ],
+    ),
+    ("late({at: json.parse(t)})", &[]),
+    ("late({at: none, of: none})", &[]),
+    // Of two fields with one name the record has the last, and one whose name is computed may
+    // be either.
+    ("asset({name: 1, size: 1, name: \"a\"})", &[]),
+    (
+        "asset({name: \"a\", size: 1, name: 1})",
+        &["bad_arguments at `1`: `asset`: `name` is an int, and takes a text"],
+    ),
+    ("asset({name: 1, size: 1, (t): \"a\"})", &[]),
+    ("asset({(t): 1, name: 1, size: 1, (t): \"a\"})", &[]),
+    (
+        "newest(if x then 1 else none)",
+        &[
+            "bad_arguments at `if x then 1 else none`: `rs` of `newest` takes a list, and this is an int",
+        ],
+    ),
+    (
+        "asset({(t): \"a\", size: 1, name: 1})",
+        &["bad_arguments at `1`: `asset`: `name` is an int, and takes a text"],
+    ),
     (
         "stamped(json.parse(t))",
         &[
