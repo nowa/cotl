@@ -1464,6 +1464,10 @@ impl<'a> Lower<'a> {
                 let unread = Node::Unbuilt("a name of a file that was not read");
                 (found.unwrap_or(unread), 2.min(words.len()))
             }
+            Lookup::Pi => {
+                let pi = Value::num(std::f64::consts::PI).expect("pi is in the range");
+                (Node::Constant(pi), 2)
+            }
             Lookup::Event => (Node::Slot(0), 1),
             Lookup::EventName => (Node::Slot(1), 1),
             Lookup::Failed => match self.failed.last() {

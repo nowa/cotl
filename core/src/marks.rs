@@ -51,7 +51,7 @@ pub enum What {
     ActionOfHost,
     /// An action of the file or of a file that it uses.
     Action,
-    /// A fact of the host, and `event` and `failed` where they are.
+    /// A fact of the host, `event` and `failed` where they are, and `math.pi`.
     Fact,
     /// A `let` of the file.
     Let,
@@ -1277,6 +1277,12 @@ impl<'a> Marker<'a> {
                     self.mark(words[0].span.to(words[count - 1].span), What::Fact);
                     return self.fields(&words[count..]);
                 }
+            }
+            if let [math, pi, fields @ ..] = &words[..]
+                && (&*math.text, &*pi.text) == ("math", "pi")
+            {
+                self.mark(math.span.to(pi.span), What::Fact);
+                return self.fields(fields);
             }
             return self.nothing(name.span());
         };

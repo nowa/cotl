@@ -109,6 +109,13 @@ function of.halved(files)
   return s
 end
 
+-- Lua has the angle of a point in the function that the others call `atan2`.
+function of.circle(files)
+  local s = 0
+  for _, f in ipairs(files) do s = s + math.atan(math.sin(f.size), math.cos(f.size)) end
+  return s
+end
+
 function of.ranged(n)
   local s = 0
   for i = 0, n - 1 do s = s + i end
@@ -174,6 +181,7 @@ least("order", #given.files, 10, given.files)
 least("texts", #given.files, 10, given.files)
 least("axis", #given.files, 10, given.files)
 least("halved", #given.files, 10, given.files)
+least("circle", #given.files, 10, given.files)
 least("ranged", 100000, 4, 100000)
 least("kinds", #given.files, 10, given.files)
 least("frames", 2048, 10, decoded(given.stream))

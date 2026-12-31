@@ -512,6 +512,29 @@ fn a_hover_at_a_part_of_a_name_tells_of_the_name() {
     assert!(said.contains(r#""result": null"#), "{said}");
 }
 
+/// The one value that the language has a name for is told and offered beside its functions, and
+/// a name of the file goes before it.
+#[test]
+fn the_name_of_pi_is_told_and_offered() {
+    let mut session = Session::ready(&[]);
+    session.open(A, 1, "let a = math.pi\nlet b = math.sin(1)\n");
+    let ask = r#"{"jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///w/a.cotl"}, "position": {"line": 0, "character": 13}}}"#;
+    let said = session.say(ask);
+    assert!(!published(&said[0], A).contains(r#""code""#), "{}", said[0]);
+    let shown = r#""value": "```text\nmath.pi gives num\n```\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.""#;
+    assert!(said[1].contains(shown), "{}", said[1]);
+    let said = session.ask("completion", A, 0, 13);
+    for offered in [
+        r#"{"label": "pi", "kind": 21, "detail": "math.pi gives num"}"#,
+        r#"{"label": "sin", "kind": 3, "detail": "math.sin(x) gives num"}"#,
+    ] {
+        assert_eq!(said.matches(offered).count(), 1, "{said}");
+    }
+    session.change(A, 2, "let math = {pi: 3}\nlet a = math.pi\n");
+    let said = session.ask("hover", A, 1, 13);
+    assert!(!said.contains("nearest"), "{said}");
+}
+
 #[test]
 fn a_hover_tells_of_a_name_and_a_completion_offers_names() {
     let mut session = Session::ready(&[]);

@@ -45,6 +45,8 @@
 //!
 //! *e* at a power is less far off, for there is no logarithm.
 
+pub(super) mod angles;
+
 use super::{parts, two_to};
 
 /// The most that a result is off, as a power of 2.
@@ -164,14 +166,20 @@ pub(super) fn nearest_log(x: f64, base: Option<f64>) -> Option<f64> {
         let bits = quotient(size.bits >> u32::from(more), base.bits);
         size = Size::new(bits, size.exponent - base.exponent + i32::from(more));
     }
+    let nearest = told(&size)?;
+    Some(if below { -nearest } else { nearest })
+}
+
+/// The `num` nearest to a size that is off by no more than [`OFF`] says, where that is sure.
+/// It is neither too small nor too large for a `num` with all its bits.
+fn told(size: &Size) -> Option<f64> {
     let (whole, rest) = (size.bits >> 75, size.bits & ((1 << 75) - 1));
     if rest.abs_diff(1 << 74) < 1 << OFF {
         return None;
     }
     let whole = whole as u64 + u64::from(rest >> 74 != 0);
     let scale = f64::from_bits(((size.exponent - 53 + 1023) as u64) << 52);
-    let nearest = whole as f64 * scale;
-    Some(if below { -nearest } else { nearest })
+    Some(whole as f64 * scale)
 }
 
 /// The natural logarithm of a number above 0 other than 1: whether it is below 0, and its
@@ -518,8 +526,8 @@ mod tests {
     }
 
     /// How far a size is off from the one with many more places, in its own last ones.
-    fn off(size: &Size, exact: &Log) -> u128 {
-        let mut limbs = exact.size.clone();
+    pub(super) fn off(size: &Size, exact: &[u64]) -> u128 {
+        let mut limbs = exact.to_vec();
         // The first limb of the exact one is before the point.
         let exponent = 64 - shift_up(&mut limbs) as i32;
         let bits = u128::from(limbs[LIMBS]) << 64 | u128::from(limbs[LIMBS - 1]);
@@ -559,7 +567,7 @@ mod tests {
             assert_eq!(below, exact.below, "{x:e}");
             let next_to_1 = (1.0 - 1.0 / 128.0..1.0 + 1.0 / 64.0).contains(&x);
             let most = if next_to_1 { 8 } else { (21 << 19) / 10 };
-            let off = off(&size, &exact);
+            let off = off(&size, &exact.size);
             assert!(off < most, "{x:e}: {off}");
         }
     }

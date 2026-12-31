@@ -81,6 +81,10 @@
       "instructions": 1627.2,
       "heap": 1420581
     },
+    "circle": {
+      "instructions": 3121.5,
+      "heap": 1422576
+    },
     "ranged": {
       "instructions": 64.0,
       "heap": 1417892
@@ -274,6 +278,11 @@
       "version": "0.2.1-alpha.8",
       "count": "shell_seen instructions",
       "why": "The code does no more work: built with the names of its functions kept, the two versions take 4,378,497 and 4,378,545 a round. The rest is in the allocator of the C library, by how the heap lies: over 16 rounds the two differ by 0.14% and over 4 by 0.49%. The count is 0.03% over its floor."
+    },
+    {
+      "version": "0.2.1-alpha.10",
+      "count": "shell_seen instructions",
+      "why": "The code does no more work: with `glibc.malloc.mxfast=0` the two versions take 4,368,948 and 4,369,007 a round. The count is again the one of 0.2.1-alpha.8, 26,393.0; that of 0.2.1-alpha.9 lay 0.48% under it, by how the heap lies. It is 0.03% over its floor."
     }
   ],
   "raised": [],

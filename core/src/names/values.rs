@@ -6,7 +6,7 @@ use super::{Called, Finder, Local, Lookup, Unit, listed};
 use crate::about::{About, Spot};
 use crate::elsewhere::{Here, here};
 use crate::finding::{Code, Found};
-use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, function_named};
+use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, PI, function_named};
 use crate::host::{Mounted, nearest_within};
 use crate::pack::{Answer, Kinds};
 use crate::parse::NEVER;
@@ -414,7 +414,7 @@ impl<'a> Finder<'a> {
             return;
         }
         match found {
-            Lookup::Local(_) | Lookup::EventName | Lookup::Failed => {}
+            Lookup::Local(_) | Lookup::EventName | Lookup::Failed | Lookup::Pi => {}
             Lookup::Event => self.event_field(name),
             // A kept value is of the run that reads it.
             Lookup::Keep => self.binds(|| format!("the kept value `{}`", words[0])),
@@ -548,12 +548,14 @@ impl<'a> Finder<'a> {
     fn no_name(&mut self, name: &'a Name, words: &[&str]) {
         let text = name.text();
         let span = name.span();
-        if let [word] = words
-            && let Some(ours) = written_otherwise(word)
-        {
-            self.report(
-                Found::error(Code::NoFact, span, format!("`{word}` is written `{ours}`")).fix(ours),
-            );
+        if let Some(ours) = written_otherwise(&text) {
+            let message = format!("`{text}` is written `{ours}`");
+            // It may stand behind a `/`.
+            let fix = match ours.contains(' ') {
+                true => format!("({ours})"),
+                false => ours.to_owned(),
+            };
+            self.report(Found::error(Code::NoFact, span, message).fix(fix));
             return;
         }
         if self.is_action(&text) {
@@ -595,7 +597,8 @@ impl<'a> Finder<'a> {
         let of_file = of_file.chain(self.patterns.keys().copied());
         // A family among the facts stands for its names: `var.file` for `vars.file`.
         let facts = host.facts().map(|fact| fact.name.as_str());
-        let known: Vec<&str> = locals.chain(of_file).chain(facts).collect();
+        let known = locals.chain(of_file).chain(facts).chain([PI.0]);
+        let known: Vec<&str> = known.collect();
         let mut near = nearest_within(&text, known.iter().copied(), &mut self.near);
         if near.is_empty() && words.len() > 1 {
             // The first word may be the name, and the others fields of its value.
@@ -1001,6 +1004,15 @@ impl<'a> Finder<'a> {
             .as_ref()
             .is_some_and(|(here, _)| here.takes_function());
         self.unchecked_of(arguments, takes_function);
+        if text == PI.0 {
+            let message = "`math.pi` is a value, and stands without brackets";
+            let found = Found::error(Code::NoFunction, span, message);
+            self.report(match arguments {
+                [] => found.fix(PI.0),
+                _ => found,
+            });
+            return;
+        }
         // A function after a value and a dot: `folder.split("/")`. The name of a function
         // has few words, so only the last ones can be one.
         let from = words.len().saturating_sub(LONGEST_NAME).max(1);
@@ -1078,6 +1090,19 @@ impl<'a> Finder<'a> {
         if let Some((here, before)) = elsewhere {
             let found = |message| Found::error(Code::NoFunction, name.span(), message);
             self.report(match (here, before) {
+                (Here::Written { same: true, .. }, None) => {
+                    match here.written(self.source, arguments) {
+                        Some(ours) => {
+                            let message = format!("`{text}(…)` is written `{ours}`");
+                            Found::error(Code::NoFunction, span, message).fix(ours)
+                        }
+                        None => found(format!("no function is named `{text}`")).hint(here.hint(
+                            self.source,
+                            None,
+                            arguments,
+                        )),
+                    }
+                }
                 (Here::Function { name: ours, .. }, None) => {
                     let found = found(format!("`{text}` is written `{ours}`"));
                     match here.renamed(arguments) {
@@ -1134,6 +1159,9 @@ fn written_otherwise(word: &str) -> Option<&'static str> {
         "null" | "nil" | "None" | "undefined" | "NULL" | "Nil" => "none",
         "True" | "TRUE" => "true",
         "False" | "FALSE" => "false",
+        "Math.PI" => "math.pi",
+        "math.e" | "Math.E" => "math.exp(1)",
+        "math.tau" => "2 * math.pi",
         _ => return None,
     })
 }

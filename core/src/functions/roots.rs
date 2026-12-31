@@ -1,7 +1,7 @@
-//! `math.sqrt`, `math.exp`, `math.log`, and `pow` where it gives a `num`: each gives the one
-//! that is nearest to the exact result, so that every machine and every host gives the same
-//! bits. What a system has for a logarithm or a power does not promise that. How the powers
-//! are worked out is in [`powers`].
+//! `math.sqrt`, `math.exp`, `math.log`, `math.sin`, `math.cos`, `math.atan2`, and `pow` where
+//! it gives a `num`: each gives the one that is nearest to the exact result, so that every
+//! machine and every host gives the same bits. What a system has for these does not promise
+//! that. How the powers are worked out is in [`powers`], and the angles in [`angles`].
 //!
 //! IEEE 754 asks as much of a square root, and the processor gives it. A logarithm is
 //! worked out here with whole numbers, to far more places than a `num` has, together with
@@ -20,6 +20,7 @@
 //!   that is 1, x and the base are powers of 2, with exponents below 1,100, and m is no
 //!   more than those. If it is 3 or more, x is past any `num`.
 
+mod angles;
 mod powers;
 mod quick;
 
@@ -76,8 +77,26 @@ pub(super) fn log(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
     Ok(Value::num(nearest).expect("the logarithm of a `num` is in the range of one"))
 }
 
-/// What a logarithm counts beside its use, and a power as well, for about as many units take its time. The
-/// text of the language says it, so it is the same wherever the logarithm is worked out.
+pub(super) fn sin(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    of_angles(angles::sin(given.num(0)?), work)
+}
+
+pub(super) fn cos(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    of_angles(angles::cos(given.num(0)?), work)
+}
+
+pub(super) fn atan2(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    of_angles(angles::atan2(given.num(0)?, given.num(1)?), work)
+}
+
+fn of_angles(nearest: f64, work: &mut Work) -> Fallible<Value> {
+    work.count(LOG_UNITS)?;
+    Ok(Value::num(nearest).expect("none of them is past 4"))
+}
+
+/// What a logarithm counts beside its use, and a power and what is worked out of angles as
+/// well, for about as many units take its time. The text of the language says it, so it is
+/// the same wherever they are worked out.
 pub(super) const LOG_UNITS: u64 = 99;
 
 /// A number that is not below 0, with 64 bits before its point and the others behind it.
@@ -211,14 +230,22 @@ fn two_to(power: i32) -> f64 {
 }
 
 /// `2 * atanh(n / d)`, which is the logarithm of `(d + n) / (d - n)`, for an `n / d` of no
-/// more than 1/3: twice the sum of z, z^3/3, z^5/5 and so on.
+/// more than 1/3.
+fn twice_atanh(n: u64, d: u64, limbs: usize) -> Fixed {
+    let mut z = one(limbs);
+    times(&mut z, n);
+    over(&mut z, d);
+    let mut sum = odd_powers(z, limbs, false);
+    times(&mut sum, 2);
+    sum
+}
+
+/// The sum of z, z^3/3, z^5/5 and so on, which is `atanh(z)`, for a `z` of no more than 1/2.
+/// Where every second part is taken away, it is `atan(z)`.
 ///
 /// The powers get smaller with each step, and their highest limbs are 0 soon. Those are
 /// left out from then on.
-fn twice_atanh(n: u64, d: u64, limbs: usize) -> Fixed {
-    let mut power = one(limbs);
-    times(&mut power, n);
-    over(&mut power, d);
+fn odd_powers(mut power: Fixed, limbs: usize, by_turns: bool) -> Fixed {
     let mut square = product(&power, &power, limbs);
     let mut sum = power.clone();
     trim(&mut power);
@@ -232,9 +259,12 @@ fn twice_atanh(n: u64, d: u64, limbs: usize) -> Fixed {
         }
         step.clone_from(&power);
         over(&mut step, odd);
-        add(&mut sum, &step);
+        if by_turns && odd % 4 == 3 {
+            take(&mut sum, &step);
+        } else {
+            add(&mut sum, &step);
+        }
     }
-    times(&mut sum, 2);
     sum
 }
 
@@ -279,10 +309,10 @@ fn add(number: &mut Fixed, other: &Fixed) {
     }
 }
 
-/// Takes a number away from one that is not below it.
+/// Takes a number away from one that is not below it. It may have fewer limbs.
 fn take(number: &mut Fixed, other: &Fixed) {
     let mut lent = false;
-    for (limb, other) in number.iter_mut().zip(other) {
+    for (limb, other) in number.iter_mut().zip(other.iter().chain(iter::repeat(&0))) {
         let (once, first) = limb.overflowing_sub(*other);
         let (twice, second) = once.overflowing_sub(u64::from(lent));
         (*limb, lent) = (twice, first || second);

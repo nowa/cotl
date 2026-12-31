@@ -66,7 +66,7 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
         add(name, rounds, things, Box::new(move || a_program(name)));
     }
     // The `let`s of numbers.cotl.
-    for name in ["axis", "halved"] {
+    for name in ["axis", "halved", "circle"] {
         add(name, 10, FILES, Box::new(move || of_numbers(name)));
     }
     // The `let` of loops.cotl.

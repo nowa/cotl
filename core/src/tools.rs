@@ -23,7 +23,7 @@ pub use crate::examples::Noting;
 pub use crate::failure::{NOT_ASKED, Work};
 pub use crate::finding::Fixed;
 pub use crate::functions::{
-    FUNCTIONS, Function, Param, Takes, function_named, functions_near, whole_number,
+    FUNCTIONS, Function, PI, Param, Takes, function_named, functions_near, whole_number,
 };
 pub use crate::gathered::Gathered;
 pub use crate::host::nearest_line;

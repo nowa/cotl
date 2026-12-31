@@ -122,6 +122,10 @@ def halved(files):
     return sum([0.5 ** (f["size"] / 100000) for f in files])
 
 
+def circle(files):
+    return sum([math.atan2(math.sin(f["size"]), math.cos(f["size"])) for f in files])
+
+
 def ranged(n):
     s = 0
     for i in range(n):
@@ -192,6 +196,7 @@ for of, things, rounds, *given in [
     (times, len(GIVEN["dates"]), 10, GIVEN["dates"]),
     (axis, len(files), 10, files),
     (halved, len(files), 10, files),
+    (circle, len(files), 10, files),
     (ranged, 100_000, 4, 100_000),
     (kinds, len(files), 10, files),
     (frames, 2_048, 10, stream),

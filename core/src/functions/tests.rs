@@ -4691,7 +4691,7 @@ fn what_is_no_part_of_an_address_is_refused() {
 }
 
 #[test]
-fn roots_logarithms_and_powers_of_e() {
+fn roots_logarithms_powers_of_e_and_angles() {
     for (name, args, result) in [
         ("math.sqrt", &["16"][..], "4.0"),
         ("math.sqrt", &["2"], "1.4142135623730951"),
@@ -4718,6 +4718,20 @@ fn roots_logarithms_and_powers_of_e() {
         ("math.exp", &["-745.1332191019411"], "5e-324"),
         ("math.exp", &["-745.1332191019412"], "0.0"),
         ("math.exp", &["-1000"], "0.0"),
+        // An int is the num nearest to it here too, and the least nums are their own sines.
+        ("math.sin", &["1"], "0.8414709848078965"),
+        ("math.sin", &["9007199254740993"], "-0.848925964814655"),
+        ("math.sin", &["5e-324"], "5e-324"),
+        ("math.sin", &["0"], "0.0"),
+        ("math.cos", &["0"], "1.0"),
+        ("math.cos", &["1"], "0.5403023058681398"),
+        ("math.cos", &["1.5707963267948966"], "6.123233995736766e-17"),
+        ("math.atan2", &["1", "1"], "0.7853981633974483"),
+        ("math.atan2", &["1", "-1"], "2.356194490192345"),
+        ("math.atan2", &["-1", "-1"], "-2.356194490192345"),
+        ("math.atan2", &["0", "0"], "0.0"),
+        ("math.atan2", &["0", "-3"], "3.141592653589793"),
+        ("math.atan2", &["5", "0"], "1.5707963267948966"),
     ] {
         assert_eq!(gives(name, args), result, "{name} {args:?}");
     }
@@ -4736,8 +4750,19 @@ fn roots_logarithms_and_powers_of_e() {
         assert_eq!(gives(name, args), "out_of_range", "{name} {args:?}");
     }
     assert_eq!(gives("math.sqrt", &[r#""4""#]), "wrong_kind");
+    for name in ["math.sqrt", "math.sin", "math.cos"] {
+        assert_eq!(gives(name, &["null"]), "not_there", "{name}");
+    }
     assert_eq!(gives("math.log", &["4", r#""2""#]), "wrong_kind");
-    assert_eq!(gives("math.exp", &[r#""1""#]), "wrong_kind");
+    for (name, args) in [
+        ("math.exp", &[r#""1""#][..]),
+        ("math.sin", &["[1]"]),
+        ("math.cos", &["true"]),
+        ("math.atan2", &["1", r#""1""#]),
+        ("math.atan2", &[r#""1""#, "1"]),
+    ] {
+        assert_eq!(gives(name, args), "wrong_kind", "{name} {args:?}");
+    }
 }
 
 /// What the text of RFC 0017 says beside its table of values, which `rfcs.rs` goes through.
