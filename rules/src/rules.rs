@@ -295,7 +295,7 @@ pub enum Output {
         /// The run that makes it.
         run: u64,
         /// The name of the action.
-        action: String,
+        action: Arc<str>,
         /// Its arguments, by their names.
         args: Record,
         /// The step that makes it.
@@ -328,7 +328,7 @@ pub enum Output {
         /// The run that made it.
         run: u64,
         /// The name of the action.
-        action: String,
+        action: Arc<str>,
         /// Its arguments, by their names, as they were when the call was asked for.
         args: Record,
         /// The step that makes it.

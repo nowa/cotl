@@ -530,7 +530,8 @@ pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
 /// An action of a pack that the file uses.
 #[derive(Debug)]
 pub(crate) struct PackAction {
-    pub(crate) name: Box<str>,
+    /// Each call that a run asks of its host names it so.
+    pub(crate) name: std::sync::Arc<str>,
     /// The pack that has it.
     pub(crate) pack: Box<str>,
     /// What it takes: arguments that do not fit are `bad_arguments` at use.

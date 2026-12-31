@@ -47,7 +47,7 @@ let mut run = loaded.start("main", arguments).unwrap();
 let mut opened = Vec::new();
 let mut needs = run.go(None, &mut Desk, &Ahead(0));
 while let Needs::Call { id, action, args, .. } = needs {
-    assert_eq!(action, "desk.open");
+    assert_eq!(&*action, "desk.open");
     let Some(Value::Text(app)) = args.get_str("app") else { unreachable!() };
     opened.push(app.as_str().to_owned());
     needs = run.go(Some((id, Reply::Gave(Value::None))), &mut Desk, &Ahead(0));

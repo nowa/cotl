@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use cotl_core::tools::{self, nearest_line, ops};
@@ -887,7 +887,7 @@ pub(crate) enum Did {
 struct Wanted {
     /// The number that the run gave the call.
     id: u32,
-    action: String,
+    action: Arc<str>,
     args: Record,
     /// The step that uses it.
     at: Origin,
@@ -1571,7 +1571,7 @@ impl<'a> Script<'a> {
     pub(crate) fn does_for_a_rule(
         &mut self,
         id: u32,
-        action: String,
+        action: Arc<str>,
         args: Record,
         at: Origin,
     ) -> Did {

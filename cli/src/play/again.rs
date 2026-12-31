@@ -33,7 +33,7 @@ pub(super) struct Again {
 pub(super) struct Made {
     pub(super) number: u64,
     pub(super) run: u64,
-    pub(super) action: String,
+    pub(super) action: std::sync::Arc<str>,
     pub(super) args: Record,
     pub(super) at: Origin,
     pub(super) deferred: bool,
@@ -285,7 +285,7 @@ impl<'a> Play<'a> {
                 let call = self
                     .host
                     .written_most(&made.action, &made.args, cotl_run::WRITTEN);
-                let call = call.unwrap_or_else(|| made.action.clone());
+                let call = call.unwrap_or_else(|| made.action.to_string());
                 self.differs(format!(
                     "the rules make the call {call} here, and the recording has {}",
                     self.next_said()

@@ -133,7 +133,7 @@ struct File<'a> {
 struct Calling {
     number: u64,
     run: u64,
-    action: String,
+    action: Arc<str>,
     args: Record,
     at: Origin,
     /// When it ends. `None` where only a line of the row ends it, or nothing does.
@@ -939,7 +939,7 @@ impl<'a> Play<'a> {
         let mut waiting: Vec<&Record> = self
             .calls
             .iter()
-            .filter(|call| call.waits_for_a_line && call.action == action)
+            .filter(|call| call.waits_for_a_line && *call.action == *action)
             .map(|call| &call.args)
             .collect();
         for named in row.ends_named(action, self.next) {

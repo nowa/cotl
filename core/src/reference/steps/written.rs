@@ -61,7 +61,7 @@ pub enum Waiting {
         /// The number of what is asked.
         id: u32,
         /// The name of the action.
-        action: String,
+        action: std::sync::Arc<str>,
         /// Its arguments, as they were computed when the call was asked for.
         args: Record,
         /// The step that uses it.
@@ -235,7 +235,7 @@ impl Machine {
                 args.hand_over();
                 Some(Waiting::Call {
                     id: *id,
-                    action: pack_action(form, *at)?.name.to_string(),
+                    action: pack_action(form, *at)?.name.clone(),
                     args: args.clone(),
                     at: form.origin(*at),
                 })

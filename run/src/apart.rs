@@ -95,7 +95,7 @@ pub(crate) enum Handed {
     Use(UseApart),
     /// A use of an action of a pack that is done at once and may take a while, with
     /// its arguments written out.
-    Call { action: String, args: Sent },
+    Call { action: Arc<str>, args: Sent },
     /// Nothing more comes: the one that does uses ends. A thread is told so when the
     /// host is done with the run, and a process when its host is gone.
     Quit,

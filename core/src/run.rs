@@ -34,7 +34,7 @@ pub enum Needs {
         /// The number of what is asked.
         id: u32,
         /// The name of the action.
-        action: String,
+        action: std::sync::Arc<str>,
         /// Its arguments.
         args: Record,
         /// The step that uses it.

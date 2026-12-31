@@ -707,7 +707,8 @@ fn a_call_of_a_rule_that_outlasts_the_host_is_found_by_its_ticket() {
                 ticket,
                 ..
             } => {
-                assert_eq!((action.as_str(), at.line), ("desk.open", 2));
+                // Of 0.2.0: the name of an action is shared, and is no text of its own.
+                assert_eq!((&*action, at.line), ("desk.open", 2));
                 open = Some((number, noted.remove(&ticket).expect("it was noted")));
             }
             Output::Began { goes_on: true, .. } => {}

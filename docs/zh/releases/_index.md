@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.0-alpha.29
+
+2026 年 12 月 31 日。
+
+### 变更
+
+- **用 Rust 编写的宿主拿到的动作名改为 `Arc<str>`，** 涉及 `Call`、`Needs::Call`、`Waiting::Call`、`Output::Call` 和 `Output::Awaits`。原来是每次调用都新建一份的 `String`。只有一个参数的动作，每次调用执行的指令减少约 9%。原来写 `action.as_str()` 的地方改写 `&*action`（见[从 0.1 升级到 0.2](compatibility.md#从-01-升级到-02)）。
+
 ## 0.2.0-alpha.28
 
 2026 年 12 月 31 日。

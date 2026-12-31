@@ -62,7 +62,7 @@ cotl_core::Bytes: impl fmt::Debug for Bytes
 cotl_core::Bytes: impl std::hash::Hash for Bytes
 cotl_core::Bytes: is Clone, Default
 cotl_core::Bytes: struct
-cotl_core::Call: action: String
+cotl_core::Call: action: std::sync::Arc<str>
 cotl_core::Call: args: Record
 cotl_core::Call: at: Origin
 cotl_core::Call: deferred: bool
@@ -380,7 +380,7 @@ cotl_core::Nearest: impl Default for Nearest
 cotl_core::Nearest: is Clone, Debug, Send, Sync
 cotl_core::Nearest: struct
 cotl_core::Needs: Answers
-cotl_core::Needs: Call { id: u32, action: String, args: Record, at: Origin, apart: bool, deferred: bool }
+cotl_core::Needs: Call { id: u32, action: std::sync::Arc<str>, args: Record, at: Origin, apart: bool, deferred: bool }
 cotl_core::Needs: Close { id: u32, stream: u32 }
 cotl_core::Needs: Done(Value)
 cotl_core::Needs: Failed(Box<Failure>)
@@ -736,7 +736,7 @@ cotl_core::ValueError: enum, may grow
 cotl_core::ValueError: impl fmt::Display for ValueError
 cotl_core::ValueError: impl std::error::Error for ValueError
 cotl_core::ValueError: is Clone, Debug
-cotl_core::Waiting: Call { id: u32, action: String, args: Record, at: Origin }
+cotl_core::Waiting: Call { id: u32, action: std::sync::Arc<str>, args: Record, at: Origin }
 cotl_core::Waiting: Time { id: u32, again: bool }
 cotl_core::Waiting: Until { id: u32, limit: Duration }
 cotl_core::Waiting: enum

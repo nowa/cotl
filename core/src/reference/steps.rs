@@ -1695,7 +1695,7 @@ impl Machine {
                 }
                 let id = counts.ask();
                 calling.waits = Waits::Answer(id);
-                let action = form.pack_actions[*action as usize].name.to_string();
+                let action = form.pack_actions[*action as usize].name.clone();
                 let (args, at) = (args.clone(), form.origin(calling.at));
                 Some(Needs::Call {
                     id,

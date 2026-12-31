@@ -26,6 +26,7 @@ use std::io::{self, Read as _, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
@@ -276,7 +277,7 @@ enum Asked {
 /// A use of an action, as the rules ask for it.
 struct Use {
     number: u64,
-    action: String,
+    action: Arc<str>,
     args: Record,
     at: Origin,
     deferred: bool,
