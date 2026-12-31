@@ -74,7 +74,8 @@ file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.bytes(path, from?, count?) -> bytes  # `from=-8` 表示从末尾倒数
-file.sha256(path) -> text          # 64 位小写十六进制哈希
+file.sha256(path, from?, count?) -> text  # 64 位小写十六进制哈希
+file.hmac_sha256(path, key, from?, count?) -> bytes  # 32 个字节，文件可以是任意大小
 proc.which(name)  -> text | none
 proc.lines(program, idle?, raw?) -> stream<text | none>  # `proc.start … output="read"` 子进程实时输出行流
 ```

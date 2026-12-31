@@ -86,6 +86,12 @@ cotl_core::tools::GivenAt: Item { file: u32 }
 cotl_core::tools::GivenAt: Parameter { file: u32, item: (u32, u32) }
 cotl_core::tools::GivenAt: enum
 cotl_core::tools::GivenAt: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
+cotl_core::tools::HmacSha256: fn end(mut self) -> [u8; 32]
+cotl_core::tools::HmacSha256: fn new(key: &[u8]) -> Self
+cotl_core::tools::HmacSha256: fn take(&mut self, bytes: &[u8])
+cotl_core::tools::HmacSha256: impl std::fmt::Debug for HmacSha256
+cotl_core::tools::HmacSha256: is Send, Sync
+cotl_core::tools::HmacSha256: struct
 cotl_core::tools::Item: bytes: (u32, u32)
 cotl_core::tools::Item: comment: Vec<(u32, u32)>
 cotl_core::tools::Item: is Clone, Debug, Eq, PartialEq, Send, Sync

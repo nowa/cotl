@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.5
+
+2026 年 12 月 31 日。
+
+### 宿主新增
+
+- **`file.hmac_sha256(path, key, from?, count?)`** 为任意大小的文件或其中一段计算签名，算法与 `hash.hmac_sha256` 相同，返回 32 个字节。签名附在文件末尾时，用 `count` 把它排除在外。`file.sha256` 同样新增 `from` 与 `count`（见[标准能力包](../reference/standard-packs.md)）。把这样的签名用 `==` 比较时，检查器给出 `compared_signature` 警告。
+
 ## 0.2.1-alpha.3
 
 2026 年 12 月 31 日。

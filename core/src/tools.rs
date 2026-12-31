@@ -33,7 +33,7 @@ pub use crate::pattern::{Pattern, PatternError};
 pub use crate::public::{PublicKind, PublicName, PublicParam};
 pub use crate::rules::MODE_WITHOUT_NUMBER;
 pub use crate::said::said_checked;
-pub use crate::sha256::{Sha256, sha256};
+pub use crate::sha256::{HmacSha256, Sha256, sha256};
 pub use crate::shell::{ShellCode, shell_code};
 pub use crate::sources::{Way, leave_out};
 

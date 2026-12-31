@@ -198,7 +198,8 @@ fact file.stat(path, follow) gives a record with kind, size, modified and mode, 
                                          # with follow=true, what a link leads to at last, or none
 fact file.bytes(path, from, count) gives bytes    # `from` is a place as in slice, below 0 from the end;
                                          # `count` is the most that are read, so a large file can be read in parts
-fact file.sha256(path) gives a text      # of the bytes of a file, as 64 hexadecimal digits
+fact file.sha256(path, from, count) gives a text     # of the bytes of a file, as 64 hexadecimal digits
+fact file.hmac_sha256(path, key, from, count) gives bytes      # 32 of them, for a file of any size
 fact proc.which(name) gives a text or none           # the path of the program that the name would start
 fact proc.lines(program, idle, raw) gives a stream of texts or none     # the lines that a started program writes, as it writes them;
                                          # with idle=1s, none each time that no line came for so long

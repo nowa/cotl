@@ -5,7 +5,7 @@
   "only": [
     "clock.now", "env", "env.names",
     "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
-    "file.bytes", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
+    "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
     "proc.*", "out.*", "script.*", "ask.*"
   ],
   "keeps": false,

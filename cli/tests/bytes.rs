@@ -139,6 +139,117 @@ fn a_part_of_a_file_over_the_limit_is_read() {
     }
 }
 
+/// The two hashes of a file say what those of its bytes say, for each part and each key.
+#[test]
+fn a_file_is_hashed_and_signed_whole_and_in_parts() {
+    let scratch = Scratch::new("signed");
+    let ten = [0, 1, 2, 3, 4, 5, 6, 7, 0xfe, 0xff];
+    scratch.file("ten", ten);
+    scratch.file("none", b"");
+    // It is read in more than one piece.
+    scratch.file("long", ten.repeat(20_000));
+    let parts = [
+        "",
+        ", count=2",
+        ", count=0",
+        ", count=100",
+        ", from=7",
+        ", from=7, count=2",
+        ", from=-2",
+        ", from=-2, count=1",
+        ", from=-100, count=1",
+        ", from=10",
+        ", from=9223372036854775807",
+        ", count=65536",
+        ", from=1, count=65537",
+        ", from=-100000",
+    ];
+    let mut steps = String::from("  let long = join([x\"0b\" for i in range(65)], x\"\")\n");
+    for file in ["ten", "none", "long"] {
+        for part in parts {
+            steps += &format!(
+                r#"  if file.sha256("{file}"{part}) != hex.encode(hash.sha256(file.bytes("{file}"{part}))) {{ out.print "sha256 {file}{part}" }}
+  for key in [x"", x"01", slice(long, 1), long] {{
+    let is = file.hmac_sha256("{file}", key=key{part})
+    if not hash.same(is, hash.hmac_sha256(file.bytes("{file}"{part}), key=key)) {{ out.print "hmac {file}{part}" }}
+  }}
+"#
+            );
+        }
+    }
+    assert_eq!(String::from_utf8_lossy(&prints(&scratch, &steps, b"")), "");
+    // What no function here worked out: `openssl dgst -sha256 -hmac key` of the ten bytes.
+    let known = r#"  out.print hex.encode(file.hmac_sha256("ten", key=utf8.encode("key")))"#;
+    assert_eq!(
+        String::from_utf8_lossy(&prints(&scratch, known, b"")),
+        "8762866d9a2d23dc2b8fea1ae4516f3743b9441c73509658335d2260bd0ae42d\n"
+    );
+    for (asked, code) in [
+        (r#""gone""#, "not_there"),
+        (r#""""#, "not_there"),
+        (r#"".""#, "not_there"),
+        (r#""/dev/null", from=0"#, "bad_input"),
+        (r#""ten", count=len("a") - 2"#, "bad_arguments"),
+    ] {
+        for (fact, key) in [
+            ("file.sha256", ""),
+            ("file.hmac_sha256", r#", key=x"5ec2e7""#),
+        ] {
+            let output = run(
+                &scratch,
+                &format!("  out.print kind({fact}({asked}{key}))"),
+                b"",
+            );
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{fact}({asked}): {errors}");
+            assert!(errors.contains(&format!(" {code}: ")), "{asked}: {errors}");
+            assert!(!errors.contains("5ec2e7"), "{errors}");
+        }
+    }
+}
+
+/// A part that is signed may be longer than a value may be, in a file that is longer than 32
+/// bits count.
+#[test]
+fn more_is_signed_than_a_value_may_hold() {
+    let scratch = Scratch::new("signs-large");
+    let file = File::create(scratch.0.join("large")).expect("the file is made");
+    // It takes no room: what was never written is read as zeros.
+    file.set_len(5 << 30).expect("the file is as long");
+    drop(file);
+    // Seven bytes more than a value may hold, behind the first 4 GiB and before the end.
+    let most = 64 << 20;
+    let steps = format!(
+        r#"  out.print hex.encode(file.hmac_sha256("large", key=x"01", from={}, count={}))
+  out.print file.sha256("large", from=-4)"#,
+        5 * (1i64 << 30) - 2 * most,
+        most + 7
+    );
+    let printed = prints(&scratch, &steps, b"");
+    assert_eq!(
+        String::from_utf8_lossy(&printed),
+        "4884400d55aa12f981e487091e2009c2cd010938d9d054354ad5fb2bf497d3a6\ndf3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119\n"
+    );
+}
+
+/// The warning on a signature that is compared names the one that is there.
+#[test]
+fn a_signature_of_a_file_that_is_compared_is_told() {
+    let scratch = Scratch::new("compared");
+    for (of, warns) in [
+        ("hmac_sha256(\"ten\", key=x\"01\")", true),
+        ("bytes(\"ten\")", false),
+    ] {
+        let steps = format!("  if file.{of} == x\"00\" {{ out.print \"the same\" }}");
+        let script = scratch.file("script.cotl", format!("action main() {{\n{steps}\n}}\n"));
+        let checked = cotl().args(["check", &script]).ended();
+        let said = String::from_utf8_lossy(&checked.stdout).into_owned();
+        let named =
+            "warning compared_signature: a signature of `file.hmac_sha256` is compared with `==`";
+        assert_eq!(said.contains(named), warns, "{said}");
+    }
+}
+
 #[test]
 fn bytes_are_written_as_they_are() {
     let scratch = Scratch::new("write");

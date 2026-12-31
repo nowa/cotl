@@ -328,7 +328,7 @@ What `main` returns is not used.
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
-          "file.bytes", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
+          "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
           "proc.*", "out.*", "script.*", "ask.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -419,12 +419,24 @@ The effect of the first four is `starts`, of `proc.write` it is `feeds`, of `pro
 | `file.glob(pattern)` | A fact | The paths that fit, in order. `*` and `?` stay within one name, `**` goes through folders, and a name that begins with a dot fits only a pattern part that does. `**` follows no link and goes into no folder whose name begins with a dot, and at the end of a pattern it is every name below, as `**/*` is. |
 | `file.lines(path, invalid?, raw?)` | A fact, a stream | The lines of a file, one at a time, each without its line end, or with it by `raw=true`. It fails as `file.read` does, but that the limit of a text is of each line. |
 | `file.bytes(path, from?, count?)` | A fact | The bytes of a file. `from` is the place where they begin, as in `slice`: a negative one counts from the end, and one past an end is that end, so a `from` behind the file gives `x""`. `count` is the most bytes that are read, and a file that ends before gives what there is; one below zero fails with `bad_arguments`. The limit is of what is read, so a short part of a very large file can be had. `from` is for a regular file, and fails with `bad_input` for any other. It fails as `file.read` does otherwise. |
-| `file.sha256(path)` | A fact | The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. It fails with `not_there` where no file is there. |
+| `file.sha256(path, from?, count?)` | A fact | The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. `from` and `count` say which part, as in `file.bytes`, and `count` may be more than a value may hold. It fails with `not_there` where no file is there, and as `file.bytes` does for `from` and `count`. |
+| `file.hmac_sha256(path, key, from?, count?)` | A fact | The HMAC-SHA-256 of the bytes of a file, as 32 bytes: what `hash.hmac_sha256(file.bytes(path), key)` gives, for a file of any size. `key` is bytes. `from`, `count` and the failures are those of `file.sha256`, and no message says the key. |
 | `file.write` | An action; `path` is its main argument; also `text`, `append`, `mode` | Nothing. The file holds the text. `text` may be bytes, which are written as they are. Without `append`, it is written beside the file and put in its place, so no reader sees half of it. With `mode`, the file has that mode afterwards, and has it before it holds the text: a new file is made for the person alone and given its mode, and then written. Without `mode`, a file that was there keeps its mode, and a new one has the system's. Where the path is a link, the file that it leads to is the one written. |
 | `file.copy`, `file.move` | Actions; `from` is their main argument; also `to` | Nothing. `to` is the path of the copy, or of the thing after its move, and never a folder to put it in. A file at `to` is replaced where both are files; anything else at `to` is a failure, `io`. A folder is copied with what it holds, and a link in it as the link that it is. `file.copy` follows a link at `from`, and copies the file or the folder that it leads to; `file.move` moves the link itself. A file is not copied or moved onto itself, by its path or by another name of the same file, and a folder is not copied to a path in itself: each is a failure, `io`, and nothing is changed. |
 | `file.remove` | An action; `path` is its main argument; also `recursive` | Nothing. What is not there is no failure. A folder that holds something needs `recursive=true`. |
 | `file.mkdir` | An action; `path` is its main argument; also `mode` | Nothing. The folders above it are made too, and one that is there is no failure. With `mode`, a text as `"700"`, a folder that is made here has that mode, and is made with no more than it. A folder above it that is made here has no more than the mode either, and is the person's to write and to enter. A folder that was there keeps its mode, with `mode` and without it: it holds what is not this step's, where a file that `file.write` writes is made anew. Without `mode`, a new folder has the system's. |
 | `file.temp` | An action; `dir`, `prefix`, `under`, `keep` | The path of a new file, or of a new folder with `dir=true`. Its name begins with `prefix`, and it lies in the folder `under`, or in the system's folder for such files. It is removed when the run ends, unless `keep=true`. |
+
+`file.sha256` and `file.hmac_sha256` read a file in pieces, without holding it, and a signal ends the reading between two of them. A signature often stands at the end of what it signs, so `count` leaves it out:
+
+```text
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
 
 The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the other actions it is `writes`.
 
@@ -545,6 +557,7 @@ A run computes from three things: its text, its arguments, and what the host ans
 
 - What something gave is `gives` with a value, or `fails` with `code`, `message`, `result` and `final`.
 - **A value keeps its kind.** `none`, a `bool`, a text, a list and a record are `null`, `true` or `false`, a string, an array and an object. An `int` is a number without a point and without an exponent, and a `num` is one with a point or an exponent, `3.0`. A duration is `{"$duration": "1500ms"}` and a time is `{"$time": "2026-12-26T08:09:47.6Z"}`, each written as RFC 0017 has a value written as a text. Bytes are `{"$bytes": "iVBORw=="}`, in base64. A record with a name that begins with `$` is `{"$record": [[NAME, VALUE], …]}`. So `clock.now`, the `modified` of a file and an argument of the type `duration` are read again as what they were, and not as the text and the number that RFC 0017 gives JSON for them. A value is read again however deep its lists and records stand inside one another.
+- **A recording has the arguments of each fact,** so the `key` of `file.hmac_sha256` stands in it. It is a secret as any other that a run reads.
 - **An answer has a line of its own,** which stands where the run was given it, and not at the call. With several uses at a time the lines say which program ended first, how often a `wait until` looked, and where a signal came between two answers.
 - What a program writes to the script's own output, as `proc.run` lets it without `output`, does not pass through the host, and is not in a recording. What `out.print`, `out.error` and `out.write` were given is.
 
@@ -656,7 +669,7 @@ $ sed -n 2,5p last.rec
 | `sha256sum file` | `file.sha256(file)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(file, count=8)`, `file.bytes(file, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(file))`, `base64.encode(file.bytes(file))`, `base64.decode(t)` |
-| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(file), key=utf8.encode(secret)))` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(file, key=utf8.encode(secret)))` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
 
 | In Python | Here |
@@ -1103,3 +1116,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2026-12-30: a command line fills a parameter whose type is `[TYPE]` or a declared record ([The command line](#the-command-line)). The two came with RFC 0017. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-31: a word for an `int` is a whole number within its range ([The command line](#the-command-line)). `1.9` became `1` without a word, and is now an error with the usage. From 0.2.0. The maintainer confirmed this revision on 2026-12-31.
 - 2026-12-30: `ask.text` takes `lines` ([The pack ask](#the-pack-ask)). A message for a commit or a task for an agent has more than one line, and with a question for one line the rest of a pasted text answered the questions that came next. The name and the meaning are those of cotty. It also says how much of a line the system hands over. The maintainer confirmed this revision on 2026-12-30.
+- 2026-12-31: the HMAC of a file of any size, `file.hmac_sha256`, and `from` and `count` for `file.sha256` ([The pack files](#the-pack-files)). `hash.hmac_sha256` takes one value, which has a limit, so a script had to write the algorithm itself or start another program to check the signature of a large file. The maintainer confirmed this revision on 2026-12-31.

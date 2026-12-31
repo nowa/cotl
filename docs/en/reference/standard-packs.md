@@ -104,12 +104,24 @@ The effect of the first four is `starts`, of `proc.write` it is `feeds`, of `pro
 | `file.glob(pattern)` | A fact | The paths that fit, in order. `*` and `?` stay within one name, `**` goes through folders, and a name that begins with a dot fits only a pattern part that does. `**` follows no link and goes into no folder whose name begins with a dot, and at the end of a pattern it is every name below, as `**/*` is. |
 | `file.lines(path, invalid?, raw?)` | A fact, a stream | The lines of a file, one at a time, each without its line end, or with it by `raw=true`. It fails as `file.read` does, but that the limit of a text is of each line. |
 | `file.bytes(path, from?, count?)` | A fact | The bytes of a file. `from` is the place where they begin, as in `slice`: a negative one counts from the end, and one past an end is that end, so a `from` behind the file gives `x""`. `count` is the most bytes that are read, and a file that ends before gives what there is; one below zero fails with `bad_arguments`. The limit is of what is read, so a short part of a very large file can be had. `from` is for a regular file, and fails with `bad_input` for any other. It fails as `file.read` does otherwise. |
-| `file.sha256(path)` | A fact | The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. It fails with `not_there` where no file is there. |
+| `file.sha256(path, from?, count?)` | A fact | The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. `from` and `count` say which part, as in `file.bytes`, and `count` may be more than a value may hold. It fails with `not_there` where no file is there, and as `file.bytes` does for `from` and `count`. |
+| `file.hmac_sha256(path, key, from?, count?)` | A fact | The HMAC-SHA-256 of the bytes of a file, as 32 bytes: what `hash.hmac_sha256(file.bytes(path), key)` gives, for a file of any size. `key` is bytes. `from`, `count` and the failures are those of `file.sha256`, and no message says the key. |
 | `file.write` | An action; `path` is its main argument; also `text`, `append`, `mode` | Nothing. The file holds the text. `text` may be bytes, which are written as they are. Without `append`, it is written beside the file and put in its place, so no reader sees half of it. With `mode`, the file has that mode afterwards, and has it before it holds the text: a new file is made for the person alone and given its mode, and then written. Without `mode`, a file that was there keeps its mode, and a new one has the system's. Where the path is a link, the file that it leads to is the one written. |
 | `file.copy`, `file.move` | Actions; `from` is their main argument; also `to` | Nothing. `to` is the path of the copy, or of the thing after its move, and never a folder to put it in. A file at `to` is replaced where both are files; anything else at `to` is a failure, `io`. A folder is copied with what it holds, and a link in it as the link that it is. `file.copy` follows a link at `from`, and copies the file or the folder that it leads to; `file.move` moves the link itself. A file is not copied or moved onto itself, by its path or by another name of the same file, and a folder is not copied to a path in itself: each is a failure, `io`, and nothing is changed. |
 | `file.remove` | An action; `path` is its main argument; also `recursive` | Nothing. What is not there is no failure. A folder that holds something needs `recursive=true`. |
 | `file.mkdir` | An action; `path` is its main argument; also `mode` | Nothing. The folders above it are made too, and one that is there is no failure. With `mode`, a text as `"700"`, a folder that is made here has that mode, and is made with no more than it. A folder above it that is made here has no more than the mode either, and is the person's to write and to enter. A folder that was there keeps its mode, with `mode` and without it: it holds what is not this step's, where a file that `file.write` writes is made anew. Without `mode`, a new folder has the system's. |
 | `file.temp` | An action; `dir`, `prefix`, `under`, `keep` | The path of a new file, or of a new folder with `dir=true`. Its name begins with `prefix`, and it lies in the folder `under`, or in the system's folder for such files. It is removed when the run ends, unless `keep=true`. |
+
+`file.sha256` and `file.hmac_sha256` read a file in pieces, without holding it, and a signal ends the reading between two of them. A signature often stands at the end of what it signs, so `count` leaves it out:
+
+```cotl
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
 
 The effect of the facts is `reads`, of `file.remove` it is `removes`, and of the other actions it is `writes`.
 

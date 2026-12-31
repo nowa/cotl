@@ -53,6 +53,18 @@ example is_signed(BODY, "", "secret") gives false
 
 比较签名要用 `hash.same`，不要用 `==`。普通比较在第一个不同的字节处停止，攻击者反复尝试，就能从耗时得知猜对了多少。`cotl check` 发现签名出现在 `==` 一侧时，给出告警 `compared_signature`。校验下载文件的哈希时用 `==` 没有问题，因为它不是机密。
 
+文件可能大到一个值放不下。`file.hmac_sha256` 与 `file.sha256` 分段读取文件，不把内容留在内存里；签名附在文件末尾时，用 `count` 把它排除在外：
+
+```cotl
+# Checks a file whose last 32 bytes are the signature of all before them.
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
+
 ## 解析二进制格式
 
 二进制格式规定每个字段的位置和长度。用 `slice` 取出一段，用 `bytes.int` 读取其中的整数；字节序必须写明：

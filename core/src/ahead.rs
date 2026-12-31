@@ -929,7 +929,7 @@ struct Look<'l, 'h, 'e> {
     never: never_equal::Left,
     /// The work that is left for the fields that are nearest to one that is not declared.
     near: u64,
-    /// Whether the file may have a signature of `hash.hmac_sha256`.
+    /// Whether the file may have a signature.
     signs: OnceCell<bool>,
     /// The first element of a written list that is of no kind of a set, by the list and
     /// the set: many uses may name one long list.

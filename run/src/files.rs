@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use cotl_core::tools::Sha256;
+use cotl_core::tools::{HmacSha256, Sha256};
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Time, Value};
 
 use crate::programs::nonce;
@@ -147,61 +147,123 @@ pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
 
 const LET_GO: &str = "the run is being ended by a signal";
 
-/// `file.bytes(path, from?, count?)`: the bytes of a file, or some of them. The limit is of
-/// those that are read, so a part of a file of any size can be had.
-pub(crate) fn bytes(path: &str, mut file: File, part: &[Value], limits: Limits) -> Fallible<Value> {
-    let whole = |at: usize, name: &str| match part.get(at) {
-        None | Some(Value::None) => Ok(None),
-        Some(Value::Int(number)) => Ok(Some(*number)),
-        Some(_) => Err(Failure::new(
-            FailureCode::BadArguments,
-            format!("`{name}` is a whole number"),
-        )),
-    };
-    let (from, count) = (whole(0, "from")?, whole(1, "count")?);
-    let count = match count.map(u64::try_from) {
-        None => None,
-        Some(Ok(count)) => Some(count),
-        Some(Err(_)) => {
-            return Err(Failure::new(
+/// A file with the part of it that is read: `from` and `count` of `file.bytes` and of the two
+/// hashes.
+struct Part<'p> {
+    path: &'p str,
+    /// The file, moved to where the part begins, or nothing where no file reaches so far.
+    file: Option<File>,
+    /// Whether a place in the file was given.
+    is_moved: bool,
+    /// How many bytes are read at most.
+    count: Option<u64>,
+    /// How many are there, where the system says so.
+    there: Option<u64>,
+}
+
+impl<'p> Part<'p> {
+    /// `part` has the two arguments, or fewer where they were left out.
+    fn of(path: &'p str, mut file: File, part: &[Value]) -> Fallible<Self> {
+        let whole = |at: usize, name: &str| match part.get(at) {
+            None | Some(Value::None) => Ok(None),
+            Some(Value::Int(number)) => Ok(Some(*number)),
+            Some(_) => Err(Failure::new(
                 FailureCode::BadArguments,
-                "`count` is how many bytes are read, and none is below 0",
-            ));
-        }
-    };
-    let refused = |error: io::Error| unread(path, &error);
-    let about = file.metadata().map_err(refused)?;
-    let mut there = about.is_file().then_some(about.len());
-    if let Some(from) = from {
-        if !about.is_file() {
-            return Err(Failure::new(
-                FailureCode::BadInput,
-                format!("{path} is no regular file, and `from` is a place in one"),
-            ));
-        }
-        let at = match u64::try_from(from) {
-            Ok(from) => from,
-            // The system says where the end is: a file that it makes as it is read, as
-            // those of `/proc`, has a size of 0 and no end to count from.
-            Err(_) => {
-                let end = file.seek(SeekFrom::End(0)).map_err(refused)?;
-                end.saturating_sub(from.unsigned_abs())
+                format!("`{name}` is a whole number"),
+            )),
+        };
+        let (from, count) = (whole(0, "from")?, whole(1, "count")?);
+        let count = match count.map(u64::try_from) {
+            None => None,
+            Some(Ok(count)) => Some(count),
+            Some(Err(_)) => {
+                return Err(Failure::new(
+                    FailureCode::BadArguments,
+                    "`count` is how many bytes are read, and none is below 0",
+                ));
             }
         };
-        // The system refuses a place that no file of this folder could have, here or when it
-        // is read. Nothing is there.
-        if file.seek(SeekFrom::Start(at)).is_err() {
-            return Ok(Value::bytes(Vec::new()));
+        let refused = |error: io::Error| unread(path, &error);
+        let about = file.metadata().map_err(refused)?;
+        let mut there = about.is_file().then_some(about.len());
+        let mut is_there = true;
+        if let Some(from) = from {
+            if !about.is_file() {
+                return Err(Failure::new(
+                    FailureCode::BadInput,
+                    format!("{path} is no regular file, and `from` is a place in one"),
+                ));
+            }
+            let at = match u64::try_from(from) {
+                Ok(from) => from,
+                // The system says where the end is: a file that it makes as it is read, as
+                // those of `/proc`, has a size of 0 and no end to count from.
+                Err(_) => {
+                    let end = file.seek(SeekFrom::End(0)).map_err(refused)?;
+                    end.saturating_sub(from.unsigned_abs())
+                }
+            };
+            // The system refuses a place that no file of this folder could have, here or when
+            // it is read. Nothing is there.
+            is_there = file.seek(SeekFrom::Start(at)).is_ok();
+            there = there.map(|size| size.saturating_sub(at));
         }
-        there = there.map(|size| size.saturating_sub(at));
+        Ok(Self {
+            path,
+            file: is_there.then_some(file),
+            is_moved: from.is_some(),
+            count,
+            there,
+        })
     }
+
+    /// What a read of the part gave: how many bytes, and none at a place that no file has.
+    fn read(&self, read: io::Result<usize>) -> Fallible<usize> {
+        match read {
+            Err(error) if self.is_moved && error.kind() == ErrorKind::InvalidInput => Ok(0),
+            read => read.map_err(|error| unread(self.path, &error)),
+        }
+    }
+
+    /// Hands all the bytes over, a piece at a time.
+    fn go_through(mut self, mut take: impl FnMut(&[u8])) -> Fallible<()> {
+        let Some(mut file) = self.file.take() else {
+            return Ok(());
+        };
+        let mut left = self.count.unwrap_or(u64::MAX);
+        let mut room = vec![0u8; 1 << 16];
+        while left > 0 {
+            // A file of any size: a signal ends the reading between two pieces.
+            if let Some(ended) = ended() {
+                return Err(ended);
+            }
+            let most = room.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+            let read = file.read(&mut room[..most]);
+            if matches!(&read, Err(error) if error.kind() == ErrorKind::Interrupted) {
+                continue;
+            }
+            match self.read(read)? {
+                0 => break,
+                read => {
+                    take(&room[..read]);
+                    left -= read as u64;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `file.bytes(path, from?, count?)`: the bytes of a file, or some of them. The limit is of
+/// those that are read, so a part of a file of any size can be had.
+pub(crate) fn bytes(path: &str, file: File, part: &[Value], limits: Limits) -> Fallible<Value> {
+    let mut part = Part::of(path, file, part)?;
     let most = limits.text;
     // One byte past the limit is enough to know that there are more.
-    let asked = count.unwrap_or(u64::MAX).min(most.saturating_add(1));
-    let mut read = Vec::with_capacity(there.unwrap_or(0).min(asked) as usize);
-    match file.take(asked).read_to_end(&mut read) {
-        Err(error) if from.is_some() && error.kind() == ErrorKind::InvalidInput => {}
-        done => _ = done.map_err(refused)?,
+    let asked = part.count.unwrap_or(u64::MAX).min(most.saturating_add(1));
+    let mut read = Vec::with_capacity(part.there.unwrap_or(0).min(asked) as usize);
+    if let Some(file) = part.file.take() {
+        part.read(file.take(asked).read_to_end(&mut read))?;
     }
     if read.len() as u64 > most {
         return Err(Failure::new(
@@ -214,41 +276,24 @@ pub(crate) fn bytes(path: &str, mut file: File, part: &[Value], limits: Limits) 
     Ok(Value::bytes(read))
 }
 
-/// `file.sha256(path)`: the hash of the bytes of a file, as 64 hexadecimal digits.
-pub(crate) fn sha256(path: &str) -> Fallible<Value> {
-    if path.is_empty() {
-        return Err(Failure::new(
-            FailureCode::NotThere,
-            "no file has an empty path",
-        ));
-    }
-    let mut file = File::open(path).map_err(|error| unread(path, &error))?;
-    if file.metadata().is_ok_and(|about| about.is_dir()) {
-        return Err(Failure::new(
-            FailureCode::NotThere,
-            format!("{path} is a folder, and no file"),
-        ));
-    }
+/// `file.sha256(path, from?, count?)`: the hash of the bytes of a file, as 64 hexadecimal
+/// digits.
+pub(crate) fn sha256(path: &str, file: File, part: &[Value]) -> Fallible<Value> {
     let mut hash = Sha256::new();
-    let mut room = vec![0u8; 1 << 16];
-    loop {
-        // A file of any size: a signal ends the reading between two pieces.
-        if let Some(ended) = ended() {
-            return Err(ended);
-        }
-        match file.read(&mut room) {
-            Ok(0) => break,
-            Ok(read) => hash.take(&room[..read]),
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) => return Err(unread(path, &error)),
-        }
-    }
-    let digits: String = hash
+    Part::of(path, file, part)?.go_through(|bytes| hash.take(bytes))?;
+    let digits = hash
         .end()
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect();
+        .collect::<String>();
     Ok(Value::text(digits))
+}
+
+/// `file.hmac_sha256(path, key, from?, count?)`: the signature of the bytes of a file.
+pub(crate) fn hmac_sha256(path: &str, file: File, key: &[u8], part: &[Value]) -> Fallible<Value> {
+    let mut signature = HmacSha256::new(key);
+    Part::of(path, file, part)?.go_through(|bytes| signature.take(bytes))?;
+    Ok(Value::bytes(signature.end()))
 }
 
 /// The way to a file from the folder of another. Both are whole paths with links

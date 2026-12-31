@@ -4159,7 +4159,24 @@ impl Script<'_> {
                 _ => return one().map(|_| Value::None),
             },
             "file.glob" => files::glob(one()?, self.limits)?,
-            "file.sha256" => files::sha256(one()?)?,
+            "file.sha256" => match args {
+                [Value::Text(path), part @ ..] => {
+                    files::sha256(path.as_str(), self.standard.open(path.as_str())?, part)?
+                }
+                _ => return one().map(|_| Value::None),
+            },
+            "file.hmac_sha256" => match args {
+                [Value::Text(path), Value::Bytes(key), part @ ..] => {
+                    let file = self.standard.open(path.as_str())?;
+                    files::hmac_sha256(path.as_str(), file, key.as_slice(), part)?
+                }
+                _ => {
+                    return Err(Failure::new(
+                        FailureCode::WrongKind,
+                        "file.hmac_sha256 takes a text and bytes",
+                    ));
+                }
+            },
             "file.bytes" => match args {
                 [Value::Text(path), part @ ..] => {
                     let file = self.standard.open(path.as_str())?;

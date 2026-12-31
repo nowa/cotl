@@ -126,7 +126,7 @@ No `else` and no `retry` of the script takes that, and no `defer` is done. The e
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
-          "file.bytes", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
+          "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
           "proc.*", "out.*", "script.*", "ask.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```

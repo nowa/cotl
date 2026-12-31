@@ -53,6 +53,18 @@ example is_signed(BODY, "", "secret") gives false
 
 Compare with `hash.same`, and not with `==`. A plain comparison stops at the first byte that differs, and who may try often enough learns from its time how much was right. `cotl check` warns with `compared_signature` where a signature stands beside `==`. For the hash of a file that you download, `==` is right: nothing about it is secret.
 
+A file may be larger than one value. `file.hmac_sha256` and `file.sha256` read it in pieces and do not hold it, and `count` leaves out a signature that stands at the end:
+
+```cotl
+# Checks a file whose last 32 bytes are the signature of all before them.
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
+
 ## Take a format apart
 
 A binary format says at which place a field stands and how long it is. `slice` cuts it out, and `bytes.int` reads a number, whose order of bytes you always name:

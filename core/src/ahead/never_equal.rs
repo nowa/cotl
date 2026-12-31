@@ -352,35 +352,34 @@ impl<'l> Look<'l, '_, '_> {
     /// Tells of a signature that is compared by an operator: that stops at the first
     /// difference, and whoever sends one guess after another sees by the time how far it went.
     pub(super) fn signature(&mut self, left: At, right: At, operator: &str) {
-        if !*self
-            .signs
-            .get_or_init(|| !self.forms.is_empty() || self.form.nodes.iter().any(signs))
-        {
+        if !*self.signs.get_or_init(|| {
+            let signs = |node| signs(self.form, node).is_some();
+            !self.forms.is_empty() || self.form.nodes.iter().any(signs)
+        }) {
             return;
         }
-        let Some(at) = [left, right].into_iter().find(|at| self.is_signature(*at)) else {
+        let signed = |at: At| Some((at, self.signed_by(at)?));
+        let Some((at, by)) = [left, right].into_iter().find_map(signed) else {
             return;
         };
         let message = format!(
-            "a signature of `hash.hmac_sha256` is compared with `{operator}`, which takes longer the more of a guess is right"
+            "a signature of `{by}` is compared with `{operator}`, which takes longer the more of a guess is right"
         );
         let hint = "`hash.same(a, b)` compares bytes in a time that says nothing of them: `hex.decode(strip_prefix(header, \"sha256=\"))` gives those of a header that begins so";
         let span = self.span(at);
         self.tell_once(Found::warning(Code::ComparedSignature, span, message).hint(hint));
     }
 
-    /// Whether a value comes from `hash.hmac_sha256`: by names, by an encoding, by `+` and in
-    /// an `f"…"`.
-    fn is_signature(&self, at: At) -> bool {
+    /// What signed, where a value comes from a signature: by names, by an encoding, by `+` and
+    /// in an `f"…"`.
+    fn signed_by(&self, at: At) -> Option<&'static str> {
         let mut open = vec![(self.form, at)];
         for _ in 0..MOST {
-            let Some((form, at)) = open.pop() else {
-                return false;
-            };
+            let (form, at) = open.pop()?;
             let own = std::ptr::eq(form, self.form);
             let node = &form.nodes[at as usize];
-            if signs(node) {
-                return true;
+            if let Some(by) = signs(form, node) {
+                return Some(by);
             }
             match node {
                 Node::Slot(slot) if own => {
@@ -435,7 +434,7 @@ impl<'l> Look<'l, '_, '_> {
                 _ => {}
             }
         }
-        false
+        None
     }
 
     /// A text, a number, a duration, a bool or `none` that is written.
@@ -711,9 +710,17 @@ impl<'l> Look<'l, '_, '_> {
     }
 }
 
-/// Whether a node is a use of `hash.hmac_sha256`.
-fn signs(node: &Node) -> bool {
-    matches!(node, Node::Call { function, .. } if FUNCTIONS[*function as usize].name == "hash.hmac_sha256")
+/// The function that signs, and the fact of a host that signs a file as it does.
+const SIGN: [&str; 2] = ["hash.hmac_sha256", "file.hmac_sha256"];
+
+/// Which of the two that sign a node is a use of.
+fn signs(form: &Form, node: &Node) -> Option<&'static str> {
+    let name = match node {
+        Node::Call { function, .. } => FUNCTIONS[*function as usize].name,
+        Node::Fact { fact, .. } => &form.facts[*fact as usize],
+        _ => return None,
+    };
+    SIGN.into_iter().find(|sign| *sign == name)
 }
 
 /// The names that `kind` gives.

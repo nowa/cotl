@@ -37,7 +37,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `sha256sum file` | `file.sha256(path)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(path, count=8)`, `file.bytes(path, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(path))`, `base64.encode(file.bytes(path))`, `base64.decode(t)` |
-| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(path), key=utf8.encode(secret)))` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(path, key=utf8.encode(secret)))` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
 | `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`, which reads quotes as well |
 | `cmd < file`, `cmd 2> file` | `from=file`; `errors_to=file` |

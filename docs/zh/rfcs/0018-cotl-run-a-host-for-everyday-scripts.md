@@ -328,7 +328,7 @@ $ ./deploy.cotl web1
 {"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
-          "file.bytes", "file.sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
+          "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
           "proc.*", "out.*", "script.*", "ask.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -419,12 +419,24 @@ $ ./deploy.cotl web1
 | `file.glob(pattern)` | 事实 | 按字典序返回所有匹配的路径列表。`*` 与 `?` 仅在单个路径段内匹配，`**` 可跨多级目录匹配；以 `.` 开头的隐藏文件或目录仅在模式对应段同样显式以 `.` 开头时才会匹配。`**` 不会跟随符号链接，也不会进入以 `.` 开头的隐藏目录；写在模式末尾的 `**` 等价于 `**/*`，匹配其下所有非隐藏条目。 |
 | `file.lines(path, invalid?, raw?)` | 事实（流） | 逐行流式读取文件内容，不含行尾；指定 `raw=true` 时带行尾。失败错误码与 `file.read` 一致，区别仅在于单字符串长度上限按单行独立计算，而非限制整个文件大小。 |
 | `file.bytes(path, from?, count?)` | 事实 | 文件的字节。`from` 是起始位置，规则与 `slice` 相同：负数从末尾倒数，超出文件的位置取文件的端点，因此 `from` 在文件末尾之后时得到 `x""`。`count` 是最多读取的字节数，文件不够长时得到剩余部分；负数以 `bad_arguments` 失败。上限只计实际读取的字节数，因此可以从很大的文件里读取一小段。`from` 只能用于普通文件，否则以 `bad_input` 失败。其余失败与 `file.read` 相同。 |
-| `file.sha256(path)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串；文件不存在时以 `not_there` 失败。 |
+| `file.sha256(path, from?, count?)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串。`from` 与 `count` 指定其中一段，规则与 `file.bytes` 相同，`count` 可以超过单个值的上限。文件不存在时以 `not_there` 失败；`from`、`count` 有误时的失败与 `file.bytes` 相同。 |
+| `file.hmac_sha256(path, key, from?, count?)` | 事实 | 计算文件内容的 HMAC-SHA-256，返回 32 个字节，与 `hash.hmac_sha256(file.bytes(path), key)` 的结果相同，但文件可以是任意大小。`key` 是字节序列。`from`、`count` 与失败情形同 `file.sha256`；失败信息中不会出现 `key`。 |
 | `file.write` | 动作；主参数为 `path`，另有 `text`、`append`、`mode` | 无返回值，将文本写入目标文件。`text` 也接受字节，原样写入。未指定 `append` 时，先写入同目录下的临时文件再原子重命名替换目标路径，确保任何并发读取方都不会读到写了一半的残缺文件。指定 `mode` 时，文件最终拥有该权限位，且在写入任何正文之前权限就已收紧到位：新建文件会先以仅当前用户可访问的最小权限创建，设置好目标 `mode` 后再写入内容。未指定 `mode` 时，覆盖已有文件保留原权限，新建文件遵循系统默认权限。若 `path` 是符号链接，则写入其指向的真实目标文件。 |
 | `file.copy`、`file.move` | 动作；主参数为 `from`，另有 `to` | 无返回值。`to` 必须是复制或移动后的完整目标路径本身，绝不会把已存在的目录自动当作存放容器拼接文件名。当源与目标均为普通文件时，直接替换 `to` 处的已有文件；其他任何 `to` 已存在的情形均以 `io` 失败。复制目录时会递归复制其全部内容，其中的符号链接仍复制为符号链接。`from` 本身是符号链接时，`file.copy` 跟随链接，复制它指向的文件或目录；`file.move` 移动的则是链接本身。文件不能复制或移动到它自身（同一路径，或同一文件的另一个硬链接），目录不能复制到它自身内部的路径：这些情形均以 `io` 失败，且不改动任何文件。 |
 | `file.remove` | 动作；主参数为 `path`，另有 `recursive` | 无返回值。目标路径原本不存在时不视为失败；删除非空目录必须显式指定 `recursive=true`。 |
 | `file.mkdir` | 动作；主参数为 `path`，另有 `mode` | 无返回值。自动递归创建缺失的上级目录，目录已存在时不视为失败。指定 `mode`（如 `"700"`）时，本次新建的目标目录具有该权限，且创建瞬间即不超过该权限；本次一并新建的上级目录同样不超过该 `mode` 的开放程度，同时确保当前用户本人拥有写入和进入权限。对于原本就已存在的目录，无论是否传入 `mode` 均保留原有权限不变（因为已有目录中可能存放着非本步骤管理的其他文件，不同于 `file.write` 整文件重建的场景）。未指定 `mode` 时，新建目录遵循系统默认权限。 |
 | `file.temp` | 动作；参数为 `dir`、`prefix`、`under`、`keep` | 返回新建临时文件（或当 `dir=true` 时为新建临时目录）的路径。名称以 `prefix` 开头，创建在 `under` 指定的目录下（省略时位于操作系统的标准临时目录中）。除非指定 `keep=true`，否则运行结束时自动删除。 |
+
+`file.sha256` 与 `file.hmac_sha256` 都分段读取，不把内容留在内存里，段与段之间可以响应信号。签名常常附在所签内容的末尾，用 `count` 把它排除在外：
+
+```text
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
 
 上述各事实的副作用标记均为 `reads`，`file.remove` 为 `removes`，其余文件修改动作均为 `writes`。
 
@@ -545,6 +557,7 @@ action main(customer) {
 
 - 结果写作 `gives` 加一个值，失败写作 `fails`，内含 `code`、`message`、`result` 与 `final`。
 - **值的类型不丢失。** `none`、`bool`、文本、列表和记录分别写成 `null`、`true` 或 `false`、字符串、数组和对象。`int` 写成不带小数点和指数的数字，`num` 必带小数点或指数，例如 `3.0`。时长写成 `{"$duration": "1500ms"}`，时间写成 `{"$time": "2026-12-26T08:09:47.6Z"}`，其中的文本采用 RFC 0017 规定的“值转为文本”的写法。字节写成 `{"$bytes": "iVBORw=="}`，即 base64 文本。含有以 `$` 开头的字段名的记录，写成 `{"$record": [[NAME, VALUE], …]}`。因此，`clock.now`、文件的 `modified` 以及 `duration` 类型的参数，读回后仍是原来的类型，而不会像 RFC 0017 的常规 JSON 映射那样变成文本和数字。列表和记录无论嵌套多深，都能读回。
+- **录制文件包含每个事实的实参，** 因此 `file.hmac_sha256` 的 `key` 也在其中。请像对待运行读到的其他 secret 一样保管它。
 - **应答独占一行，** 写在运行收到它的位置，而不是写在调用处。多个调用项同时进行时，从各行的顺序就能看出哪个程序先结束、`wait until` 重新求值了几次，以及信号出现在哪两个应答之间。
 - 程序直接写到脚本输出的内容（例如未指定 `output` 的 `proc.run`）不经过宿主，因此不在录制文件中；`out.print`、`out.error` 与 `out.write` 输出的内容则会写入。
 
@@ -656,7 +669,7 @@ $ sed -n 2,5p last.rec
 | `sha256sum file` | `file.sha256(file)` |
 | `head -c 8 file`、`tail -c 8 file` | `file.bytes(file, count=8)`、`file.bytes(file, from=-8)` |
 | `xxd -p file`、`base64 file`、`base64 -d` | `hex.encode(file.bytes(file))`、`base64.encode(file.bytes(file))`、`base64.decode(t)` |
-| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(file), key=utf8.encode(secret)))` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(file, key=utf8.encode(secret)))` |
 | `exit 2` | `script.fail "why" status=2`（语言内置的 `fail "msg"` 固定以状态码 `1` 退出） |
 
 | Python 常见写法 | cotl 等价写法 |
@@ -1103,3 +1116,4 @@ action main() {
 - 2026-12-30：命令行可以为类型是 `[TYPE]` 或 `record` 声明的参数传值（见[命令行解析](#命令行解析)）。这两种类型随 RFC 0017 引入。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-31：命令行上传给 `int` 的词必须是范围内的整数（见[命令行解析](#命令行解析)）。此前 `1.9` 会变成 `1`，没有任何提示；现在会报错并打印用法。从 0.2.0 开始。维护者已于 2026-12-31 确认本次修订。
 - 2026-12-30：`ask.text` 新增参数 `lines`（见[ask 能力包](#ask-能力包)）。提交说明和交给 agent 的任务常常不止一行；只能问一行时，粘贴的其余各行会被当作后面几个问题的回答。名称和含义与 cotty 一致。同时写明系统每行最多交给程序多少字节。维护者已于 2026-12-30 确认本次修订。
+- 2026-12-31：新增 `file.hmac_sha256`，可计算任意大小文件的 HMAC；`file.sha256` 新增 `from` 与 `count`（见[files 能力包](#files-能力包)）。`hash.hmac_sha256` 只接受一个值，而值有大小上限，此前校验大文件的签名只能自己写算法，或启动别的程序。维护者已于 2026-12-31 确认本次修订。
