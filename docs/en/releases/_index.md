@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.11
+
+31 December 2026.
+
+### New in the tool
+
+- **A page of the guide, [Calculate with numbers](../guide/numbers.md),** has the calculations that the language leaves to a file: angles in degrees, values between two others, curves, means and quantiles, and sums of money. The tables on moving from Python have five rows more.
+
 ## 0.2.1-alpha.10
 
 31 December 2026.
