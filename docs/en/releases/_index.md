@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.16
+
+1 January 2027.
+
+### Mended
+
+- **A function whose head names no type may use another one again without a wrong result.** 0.2.1-alpha.14 and 0.2.1-alpha.15 compile a function once more for the kinds that a use gives. Where that function used one that takes nothing, or that names the type of all that it takes, and what this one gives became known only later, it was compiled with what was known half way. With `fn f(n) = g()`, `fn g() = h(1)`, `fn h(x) = k(x)` and `fn k(y) = y == 1`, a use `f(1)` in one part of an `if` could give `1` and not `true`, and other files failed with an error of the engine. 0.2.0 and the releases before it do not have this defect.
+
 ## 0.2.1-alpha.15
 
 1 January 2027.

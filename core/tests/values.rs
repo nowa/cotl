@@ -771,6 +771,60 @@ fn values_made_from_the_grammar_are_of_their_kinds() {
     assert!(gave * 5 > files && failed * 5 > files, "{gave} {failed}");
 }
 
+/// Functions that use one another, of which some name no type and some take nothing, in
+/// whatever order they are written. What is known of one may change after another has read it.
+#[test]
+fn functions_in_any_order_give_values_of_their_kinds() {
+    let files: u64 = std::env::var("COTL_STORM")
+        .ok()
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(10_000);
+    let (mut gave, mut failed) = (0, 0);
+    for seed in 0..files {
+        let source = cotl_made::uses::file_of(seed);
+        // As above, what is known ahead is held against each value.
+        let all = std::panic::catch_unwind(|| computed_of_any_kinds(&source, Some(20_000)));
+        let all = all.unwrap_or_else(|panic| {
+            eprintln!("the file of the number {seed}:\n{source}");
+            std::panic::resume_unwind(panic)
+        });
+        for computed in all {
+            match computed.value {
+                Ok(_) => gave += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    assert!(gave > files && failed * 5 > files, "{gave} {failed}");
+}
+
+/// What a function without a type in its head reads of one that takes nothing, or that names
+/// the type of all that it takes, is known later than its own version has had its turn.
+#[test]
+fn what_is_known_of_a_function_that_takes_nothing_may_come_late() {
+    let source = r#"
+fn pick(c: int) = if c == 0 then 2 else f(1)
+fn f(n) = g()
+fn g() = h(1)
+fn h(x) = k(x)
+fn k(y) = y == 1
+fn half(x) = x / 2
+fn scaled(x) = half(x)
+fn base(u: int) = if u == 0 then 1 else scaled(1)
+fn total(n) = base(1) + n
+let r0 = pick(1)
+let r1 = total(1)
+"#;
+    let all = computed(source, None);
+    let values: Vec<Value> = all.into_iter().filter_map(|it| it.value.ok()).collect();
+    assert!(values[0].equals(&Value::bool(true)), "{:?}", values[0]);
+    assert!(
+        values[1].equals(&Value::num(1.5).expect("a number")),
+        "{:?}",
+        values[1]
+    );
+}
+
 /// A file whose functions name no type, and use one another and a value of theirs.
 const OPEN: &str = r#"
 let base = twice(4)

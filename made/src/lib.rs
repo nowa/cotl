@@ -13,6 +13,7 @@
 
 pub mod flows;
 pub mod steps;
+pub mod uses;
 pub mod values;
 
 /// What a maker chooses with.
