@@ -523,7 +523,7 @@ impl<'h> Look<'_, 'h, '_> {
                 return;
             }
             (Node::Constant(Value::Text(text)), Reads::OneOf(texts)) => {
-                if !texts.contains(text) {
+                if !texts.has_text(text.as_str()) {
                     let misfit = Misfit::of_one(way.clone(), texts);
                     self.misfit(self.span(value), &misfit, at, None);
                 }
@@ -642,6 +642,7 @@ impl<'h> Look<'_, 'h, '_> {
 mod tests {
     use super::super::INT;
     use super::*;
+    use crate::one_of::OneOf;
     use crate::reads::Field;
 
     #[test]
@@ -665,7 +666,7 @@ mod tests {
     fn of_more_shapes_than_numbers_nothing_is_known() {
         let mut table = Table::default();
         let list = |of: Reads| Reads::List(Rc::new(of));
-        let nested = list(list(Reads::OneOf(Rc::new([]))));
+        let nested = list(list(Reads::OneOf(Rc::new(OneOf::new(Vec::new())))));
         let first = table.read(&nested);
         while table.push(Shape::Json) != Part::MAX {}
         assert_eq!(table.all.len(), usize::from(Part::MAX) - 1);

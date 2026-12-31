@@ -6,11 +6,10 @@
 use crate::about::{About, Spot, Why};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::form::Param;
-use crate::functions::{KindSet, read_base64};
-use crate::json::Json;
+use crate::functions::KindSet;
 use crate::names::{kinds_taken, taken};
 use crate::ops;
-use crate::pack::{Kinds, Limits, Schema};
+use crate::pack::{Kinds, Schema};
 use crate::reads::plain_from_host;
 use crate::value::{Record, Value};
 
@@ -63,7 +62,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
         });
     }
     if let Some(values) = &schema.one_of
-        && !is_one_of(values, value)
+        && !values.has(value)
     {
         return Some(Misfit {
             about: at.one_of(values),
@@ -102,21 +101,6 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
         Value::Record(fields) => refuses_fields(schema, fields, at),
         _ => None,
     }
-}
-
-/// Whether a value is one of those that a schema names: numbers are the same by their
-/// size, `1` and `1.0` as well. Bytes are named by their text in base64.
-pub(crate) fn is_one_of(values: &[Json], value: &Value) -> bool {
-    if let Value::Bytes(bytes) = value {
-        return values.iter().any(|json| match json {
-            Json::Text(text) => read_base64(text, false).is_ok_and(|one| one == *bytes.reading()),
-            _ => false,
-        });
-    }
-    let mut free = Work::new(None, Limits::default());
-    values
-        .iter()
-        .any(|json| Value::of_json(json, &mut free).is_ok_and(|one| one.equals(value)))
 }
 
 /// Holds a value to the type that a head writes for its parameter. A list whose

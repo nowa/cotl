@@ -15,8 +15,9 @@ use std::rc::Rc;
 use crate::about::{self, About, Spot, Step};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{KindSet, read_base64};
-use crate::json::{Json, write_text};
+use crate::json::write_text;
 use crate::names::{kinds_taken, taken};
+use crate::one_of::OneOf;
 use crate::pack::Kinds;
 use crate::time;
 use crate::value::{Duration, List, Names, Record, Text, Value};
@@ -27,7 +28,7 @@ pub(crate) enum Reads {
     /// A value of these kinds, as it is.
     Of(Kinds),
     /// One of these texts.
-    OneOf(Rc<[Text]>),
+    OneOf(Rc<OneOf>),
     /// `[TYPE]`: a list whose elements each fit the type.
     List(Rc<Self>),
     /// What a declared record reads.
@@ -89,7 +90,7 @@ enum Why {
     /// It is of another kind than those that are taken.
     Kind(Kinds, KindSet),
     /// It is a text, and none of these.
-    OneOf(Rc<[Text]>),
+    OneOf(Rc<OneOf>),
     /// It has not got this field.
     Lacks(Text),
 }
@@ -160,7 +161,7 @@ impl Reads {
             Self::Of(kinds) if kinds.meets(Kinds::of_value(value)) => Ok(None),
             Self::Of(kinds) => Err(Refused::kind(*kinds, value)),
             Self::OneOf(texts) => match value {
-                Value::Text(text) if texts.contains(text) => Ok(None),
+                Value::Text(text) if texts.has_text(text.as_str()) => Ok(None),
                 Value::Text(_) => Err(Refused::of(Why::OneOf(texts.clone()))),
                 _ => Err(Refused::kind(Kinds::TEXT, value)),
             },
@@ -381,7 +382,7 @@ impl Misfit {
     }
 
     /// A text that is none of those that a type takes.
-    pub(crate) fn of_one(mut way: Vec<Part>, texts: &Rc<[Text]>) -> Self {
+    pub(crate) fn of_one(mut way: Vec<Part>, texts: &Rc<OneOf>) -> Self {
         way.reverse();
         let why = Why::OneOf(texts.clone());
         Self { way, why }
@@ -441,24 +442,13 @@ impl Misfit {
                 (message, about.of_kinds(kinds_taken(*takes), *given))
             }
             Why::OneOf(texts) => {
-                let mut shown = String::new();
-                for (at, text) in texts.iter().enumerate() {
-                    shown.push_str(match at {
-                        0 => "",
-                        at if at + 1 == texts.len() => " or ",
-                        _ => ", ",
-                    });
-                    write_text(&mut shown, text.as_str());
-                }
+                let shown = texts.shown();
                 let message = if place.is_empty() {
                     format!("{at} is {shown}, and this is another text")
                 } else {
                     format!("{at}: `{place}` is another text than {shown}")
                 };
-                let texts = texts
-                    .iter()
-                    .map(|text| Json::Text(text.as_str().to_owned()));
-                (message, about.of_one(texts.collect()))
+                (message, about.of_one(texts))
             }
             Why::Lacks(name) => {
                 let name = name.as_str();

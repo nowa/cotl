@@ -13,6 +13,7 @@ use crate::about::Spot;
 use crate::fits::{Misfit, Taker};
 use crate::json::Json;
 use crate::listed::Listed;
+use crate::one_of::OneOf;
 use crate::parse::NEVER;
 use crate::token::is_word;
 use std::fmt::Write as _;
@@ -419,7 +420,7 @@ pub struct Schema {
     /// What each element of an array is.
     pub(crate) items: Option<Box<Schema>>,
     /// The values that it may be, by `enum` or `const`.
-    pub(crate) one_of: Option<Vec<Json>>,
+    pub(crate) one_of: Option<Box<OneOf>>,
     /// The numbers that it takes, by `minimum` and `maximum`: a duration as its
     /// seconds. They say nothing of a value of another type.
     pub(crate) numbers: Option<Box<Range>>,
@@ -477,7 +478,7 @@ impl Schema {
 
     /// Whether no value fits it, as `false` and `{"enum": []}`.
     pub(crate) fn fits_nothing(&self) -> bool {
-        self.kinds == Kinds::NONE || self.one_of.as_ref().is_some_and(Vec::is_empty)
+        self.kinds == Kinds::NONE || self.one_of.as_ref().is_some_and(|all| all.is_empty())
     }
 
     /// The schema of a member, where the schema names it.
@@ -926,15 +927,11 @@ impl Schema {
             schema.items = Some(Box::new(Self::read(&items)?));
         }
         if let Some(values) = node.get("enum") {
-            schema.one_of = Some(
-                values
-                    .list()?
-                    .iter()
-                    .map(|value| value.value.clone())
-                    .collect(),
-            );
+            let values = values.list()?;
+            let values = values.iter().map(|value| value.value.clone());
+            schema.one_of = Some(Box::new(OneOf::new(values.collect())));
         } else if let Some(value) = node.get("const") {
-            schema.one_of = Some(vec![value.value.clone()]);
+            schema.one_of = Some(Box::new(OneOf::new(vec![value.value.clone()])));
         }
         // A schema that names its values and no type has the types of those values:
         // `{"enum": ["linux", "macos"]}` is a text, and never none.
@@ -1682,7 +1679,10 @@ mod tests {
             Some("What to say.")
         );
         assert_eq!(property("status").kinds, Kinds::INTEGER);
-        assert_eq!(property("how").one_of.as_ref().map(Vec::len), Some(2));
+        assert_eq!(
+            property("how").one_of.as_ref().map(|all| all.len()),
+            Some(2)
+        );
         assert_eq!(
             property("words").items.as_ref().map(|items| items.kinds),
             Some(Kinds::STRING)

@@ -6,9 +6,11 @@
 //! data: whoever makes an [`About`] here gives it nothing that a run computed.
 
 use std::fmt;
+use std::sync::Arc;
 
 use crate::functions::KindSet;
 use crate::json::Json;
+use crate::one_of::OneOf;
 use crate::pack::Range;
 use crate::value::{Kind, Value};
 
@@ -119,7 +121,7 @@ pub struct About {
     path: Vec<Step>,
     takes: Option<KindSet>,
     given: Option<KindSet>,
-    one_of: Vec<Json>,
+    one_of: Option<Arc<[Json]>>,
     least: Option<Json>,
     most: Option<Json>,
 }
@@ -161,7 +163,8 @@ impl About {
 
     /// The values that the schema names, where the value is to be one of them.
     pub fn one_of(&self) -> Vec<Value> {
-        self.one_of.iter().filter_map(value).collect()
+        let all = self.one_of.iter().flat_map(|all| all.iter());
+        all.filter_map(value).collect()
     }
 
     /// The least that is taken there: a number, or for a duration its seconds.
@@ -282,9 +285,9 @@ impl<'a> Spot<'a> {
     }
 
     /// A value that is none of those of the schema.
-    pub(crate) fn one_of(&self, values: &[Json]) -> About {
+    pub(crate) fn one_of(&self, values: &OneOf) -> About {
         About {
-            one_of: values.to_vec(),
+            one_of: Some(values.all()),
             ..self.is(Why::OneOf)
         }
     }
@@ -350,9 +353,9 @@ impl About {
     }
 
     /// The same with the values of which it is none.
-    pub(crate) fn of_one(self, values: Vec<Json>) -> Self {
+    pub(crate) fn of_one(self, values: &OneOf) -> Self {
         Self {
-            one_of: values,
+            one_of: Some(values.all()),
             ..self.is(Why::OneOf)
         }
     }
@@ -445,7 +448,10 @@ impl About {
             ("given", self.given.map(kinds)),
             (
                 "one_of",
-                (!self.one_of.is_empty()).then(|| Json::List(self.one_of.clone())),
+                self.one_of
+                    .as_ref()
+                    .filter(|all| !all.is_empty())
+                    .map(|all| Json::List(all.to_vec())),
             ),
             ("least", self.least.clone()),
             ("most", self.most.clone()),
@@ -500,7 +506,7 @@ impl About {
                     let Json::List(values) = part else {
                         return None;
                     };
-                    about.one_of.clone_from(values);
+                    about.one_of = Some(values.as_slice().into());
                 }
                 "least" => about.least = Some(part.clone()),
                 "most" => about.most = Some(part.clone()),

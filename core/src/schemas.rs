@@ -6,6 +6,7 @@
 //! of any size, and what makes one is given a [`Room`].
 
 use crate::functions::write_base64;
+use crate::json::Json;
 use crate::pack::{Kinds, Limits};
 use crate::reads::{Declaration, Reads};
 use crate::time::Ahead;
@@ -138,8 +139,12 @@ fn of_type(
         Reads::Of(kinds) => alone(*kinds, &mut more),
         Reads::OneOf(texts) => {
             room.a_list()?;
-            room.take(texts.iter().map(|text| text.len() + 2).sum())?;
-            let texts = texts.iter().map(|text| Value::Text(text.clone()));
+            let texts = texts.iter().filter_map(|text| match text {
+                Json::Text(text) => Some(text.as_str()),
+                _ => None,
+            });
+            room.take(texts.clone().map(|text| text.len() + 2).sum())?;
+            let texts = texts.map(Value::text);
             let none = or_none.then_some(Value::None);
             put(&mut more, "enum", Value::list(texts.chain(none).collect()));
             Some("string")

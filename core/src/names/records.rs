@@ -9,6 +9,7 @@
 use std::rc::Rc;
 
 use super::Used;
+use super::arguments::one_of;
 use super::lower::description_of;
 use crate::about::{About, Spot};
 use crate::failure::{FailureCode, Fallible, Work};
@@ -85,7 +86,7 @@ fn reads(
     Some(match kind {
         Type::ListOf(of) => Reads::List(Rc::new(reads(&of.0, own, used)?)),
         Type::Words => Reads::List(Rc::new(Reads::Of(Kinds::TEXT))),
-        Type::OneOf(texts) => Reads::OneOf(texts.iter().map(|text| Text::new(&**text)).collect()),
+        Type::OneOf(texts) => Reads::OneOf(Rc::new(one_of(texts))),
         Type::Named(name) => Reads::Record(match &*name.words {
             [name] => own(&name.text)?,
             [file, name, ..] => {

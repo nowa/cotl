@@ -10,15 +10,14 @@
 //! two places is not followed, nor is what a function or an action does in steps.
 
 use super::{BYTES, DURATION, INT, LIST, Look, NONE, NUMBER, TEXT, kinds_of, written_text};
-use crate::about::value as value_of;
 use crate::finding::{Code, Found};
-use crate::fits::is_one_of;
 use crate::flow::{Var, Write};
 use crate::form::{At, Body, Callee, Form, Node, Part, Rule};
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::host::{Mounted, nearest_within};
 use crate::json::Json;
 use crate::names::NEAR_WORK;
+use crate::one_of::{OneOf, listed};
 use crate::ops;
 use crate::pack::Schema;
 use crate::tree::Quantity;
@@ -28,10 +27,6 @@ use crate::value::{Kind, Value};
 const MOST: usize = 64;
 /// The most bytes of a written text whose bytes a hint writes.
 const SHORT: usize = 16;
-/// How many of the values that a type names stand in the message.
-const SHOWN: usize = 12;
-/// The most bytes of each of them there.
-const LONGEST: usize = 100;
 /// The work of a look at one of the values that a type names, against [`NEAR_WORK`]. A head
 /// may name as many as its text has room for, and a file compare as often: past the bound
 /// nothing is told.
@@ -112,7 +107,7 @@ impl<'t> Known<'t> {
                 }
                 if let Some(values) = &schema.one_of {
                     *left = left.checked_sub(EACH * (1 + values.len() as u64))?;
-                    return (!is_one_of(values, value)).then_some(Never::OneOf(values));
+                    return (!values.has(value)).then_some(Never::OneOf(values));
                 }
                 let mut kinds = kinds_of(schema.kinds).without(NONE);
                 // A text that is a time comes as a time.
@@ -152,7 +147,7 @@ fn only_a_list(schema: &Schema) -> bool {
 /// Why two sides are never equal: what the side is that is not written.
 enum Never<'t> {
     /// One of these values.
-    OneOf(&'t [Json]),
+    OneOf(&'t OneOf),
     /// The name of a kind.
     KindName,
     /// A value of these kinds.
@@ -461,12 +456,9 @@ impl<'l> Look<'l, '_, '_> {
                 )
             }
             Never::OneOf(values) => {
-                format!(
-                    "{side} is {}",
-                    one_of(values.len(), values.iter().filter_map(value_of))
-                )
+                format!("{side} is {}", values.shown())
             }
-            Never::KindName => format!("{side} is {}", one_of(Kind::ALL.len(), kind_names())),
+            Never::KindName => format!("{side} is {}", listed(Kind::ALL.len(), kind_names())),
         };
         let mut found = Found::warning(Code::NeverEqual, self.span(at), message);
         match (never, value) {
@@ -705,22 +697,6 @@ fn signs(node: &Node) -> bool {
 /// The names that `kind` gives.
 fn kind_names() -> impl Iterator<Item = Value> {
     Kind::ALL.iter().map(|kind| Value::text(kind.as_str()))
-}
-
-/// Values as a message lists them: `"file", "dir" or "link"`.
-fn one_of(count: usize, values: impl Iterator<Item = Value>) -> String {
-    let mut shown = String::new();
-    for (at, value) in values.take(SHOWN).enumerate() {
-        if at > 0 {
-            let last = at + 1 == count;
-            shown.push_str(if last { " or " } else { ", " });
-        }
-        ops::write_most(&value, &mut shown, LONGEST);
-    }
-    if count > SHOWN {
-        shown.push_str(&format!(" or one of {} more", count - SHOWN));
-    }
-    shown
 }
 
 #[cfg(test)]

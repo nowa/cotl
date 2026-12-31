@@ -30,6 +30,7 @@ mod listed;
 mod marks;
 mod names;
 mod near;
+mod one_of;
 mod opens;
 mod ops;
 mod pack;
