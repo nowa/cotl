@@ -350,6 +350,38 @@ fn a_value_that_was_handed_over_counts_whole_once() {
     assert_eq!(after("echo words as a"), (one + 100, one));
 }
 
+/// So does a text, whether the host holds it still or not, and also where it was asked between
+/// the two whether each of its characters is one byte.
+#[test]
+fn a_text_that_was_handed_over_counts_whole_once() {
+    let made = "let t = join([\"0123456789abcdef\" for n in range(400)], \"\")";
+    let one =
+        units(&format!("{made}; set t += \"1\"; return 0")) - units(&format!("{made}; return 0"));
+    let after = |before: &str| {
+        let more = |sets: &str| units(&format!("{before}{sets}; return 0"));
+        let (none, first, second) = (
+            more(""),
+            more("; set t += \"1\""),
+            more("; set t += \"1\"; set t += \"1\""),
+        );
+        (first - none, second - first)
+    };
+    assert_eq!(after(made), (one, one));
+    assert_eq!(after(&format!("{made}; echo t")), (one + 100, one));
+    assert_eq!(
+        after(&format!("{made}; echo t; let n = find(t, \"f\")")),
+        (one + 100, one)
+    );
+    assert_eq!(
+        after(&format!("{made}; let n = find(t, \"f\"); echo t")),
+        (one + 100, one)
+    );
+    assert_eq!(
+        after(&format!("{made}; echo t as t2; set t = t2; set t2 = 0")),
+        (one + 100, one)
+    );
+}
+
 /// Actions that wait: always, where the first of the elements is the one that is given,
 /// and one that fails at its first use.
 const LATE: &str = "action same_of_late(x: list) { wait 1s; return x }
