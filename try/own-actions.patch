@@ -1708,19 +1708,289 @@ index 3d192cab..b769277a 100644
          | ValueKind::Search(_) => !value.span.of(source).starts_with('('),
          ValueKind::Chain { first, .. } => begins_with(Some(first)),
          ValueKind::Test { left, .. } => begins_with(Some(left)),
+diff --git c/core/src/engine.rs w/core/src/engine.rs
+index 51750b71..13e76fa7 100644
+--- c/core/src/engine.rs
++++ w/core/src/engine.rs
+@@ -19,7 +19,7 @@ mod run;
+ 
+ pub(crate) use code::{Flow, Program};
+ pub(crate) use make::{WHATS, make};
+-pub(crate) use run::{Engine, Files, Gave};
++pub(crate) use run::{Engine, Files, Gave, actions_too_deep};
+ 
+ use code::{Place, RowAt};
+ 
+diff --git c/core/src/engine/code.rs w/core/src/engine/code.rs
+index c96b0181..955b7bdb 100644
+--- c/core/src/engine/code.rs
++++ w/core/src/engine/code.rs
+@@ -402,6 +402,9 @@ pub(crate) struct Unit {
+     pub(crate) places: Vec<Place>,
+     /// What is known of each slot: a plain number is an `int` or a `bool` by it.
+     pub(crate) kinds: Vec<Known>,
++    /// Whether it is an action that a step uses as a whole, for a use that would stand too
++    /// deep: that says of what.
++    pub(crate) is_action: bool,
+ }
+ 
+ /// A row of an action: its first instruction, and the unit whose names it works with.
+@@ -419,6 +422,11 @@ pub(crate) struct Of {
+     /// The values after `=` of the parameters of each function.
+     pub(crate) function_defaults: Vec<Vec<Option<u32>>>,
+     pub(crate) actions: Vec<u32>,
++    /// The unit of each action that a step uses as a whole, as that of a function is used,
++    /// and [`NOTHING`] for the others.
++    pub(crate) whole_actions: Vec<u32>,
++    /// The values after `=` of the parameters of each action.
++    pub(crate) action_defaults: Vec<Vec<Option<u32>>>,
+     /// The first instruction of the row of each value that the steps of an action
+     /// compute one at a time, by the number of its node. The value after `=` of a
+     /// parameter of an action is among them, as a unit of its own.
+@@ -435,10 +443,17 @@ pub(crate) struct Of {
+ #[derive(Clone, Copy, Debug)]
+ pub(crate) struct ParamAt {
+     pub(crate) form: u32,
+-    pub(crate) function: u32,
++    pub(crate) head: HeadAt,
+     pub(crate) param: u32,
+ }
+ 
++/// The function or the action of a file that has a parameter, by its number there.
++#[derive(Clone, Copy, Debug)]
++pub(crate) enum HeadAt {
++    Function(u32),
++    Action(u32),
++}
++
+ /// An entry of a file: a fact that it reads, one of its patterns, or one of its texts
+ /// with stars.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+diff --git c/core/src/engine/make.rs w/core/src/engine/make.rs
+index 7ddc2e07..cd324d10 100644
+--- c/core/src/engine/make.rs
++++ w/core/src/engine/make.rs
+@@ -15,8 +15,8 @@ mod steps;
+ use crate::tables::HashMap;
+ 
+ use super::code::{
+-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op, ParamAt,
+-    Place, Program, READS, Unit,
++    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op,
++    ParamAt, Place, Program, READS, Unit,
+ };
+ use crate::about::Spot;
+ use crate::fits;
+@@ -246,8 +246,21 @@ pub(crate) fn make(forms: &[Form]) -> Program {
+                 .push(unit(&mut program, &function.kinds, function.gives));
+         }
+         for action in &form.actions {
++            of.action_defaults
++                .push(defaults(&mut program, &action.params));
+             of.actions
+                 .push(unit(&mut program, &action.kinds, Known::Any));
++            // One that a step uses as a whole is a second unit: a host may begin with the
++            // action all the same, or a step use it in a way that waits, and then its steps
++            // are done one at a time.
++            of.whole_actions.push(match action.is_used_whole {
++                true => {
++                    let whole = unit(&mut program, &action.kinds, Known::Any);
++                    program.units[whole as usize].is_action = true;
++                    whole
++                }
++                false => NOTHING,
++            });
+         }
+         of.values = vec![NOTHING; form.nodes.len()];
+         of.steps = form
+@@ -330,6 +343,7 @@ fn layout(kinds: &[Known], gives: Known) -> Unit {
+         gives,
+         places,
+         kinds: kinds.to_vec(),
++        is_action: false,
+     }
+ }
+ 
+@@ -373,17 +387,23 @@ impl<'a> Maker<'a> {
+         for (number, action) in form.actions.iter().enumerate() {
+             // The value after `=` of a parameter is a unit that the steps of a run do,
+             // where a use of the action begins. They find it by its node.
+-            for row in action.params.iter().filter_map(|of| of.default.as_ref()) {
+-                let unit = self.program.units.len() as u32;
+-                let of = layout(&row.kinds, kind_of(form, row.value));
+-                self.program.units.push(of);
+-                self.row(unit, row);
+-                self.program.of[at].values[row.value as usize] =
+-                    self.program.units[unit as usize].entry;
+-                self.program.of[at].value_units[row.value as usize] = unit;
++            for (param, of) in action.params.iter().enumerate() {
++                if let (Some(row), Some(unit)) = (
++                    &of.default,
++                    self.program.of[at].action_defaults[number][param],
++                ) {
++                    self.row(unit, row);
++                    self.program.of[at].values[row.value as usize] =
++                        self.program.units[unit as usize].entry;
++                    self.program.of[at].value_units[row.value as usize] = unit;
++                }
+             }
+             let unit = self.program.of[at].actions[number];
+             self.action(unit, action);
++            let whole = self.program.of[at].whole_actions[number];
++            if whole != NOTHING {
++                self.whole_action(whole, action);
++            }
+         }
+     }
+ 
+@@ -1608,7 +1628,8 @@ impl<'a> Maker<'a> {
+                 let unit = self.program.of[of as usize].functions[function as usize];
+                 let head = &forms[of as usize].functions[function as usize];
+                 self.call(unit, head.params.len(), &mut into, |maker, ints, vals| {
+-                    maker.given(of, function, &head.params, args, ints, vals);
++                    let head = (HeadAt::Function(function), &head.params[..]);
++                    maker.given(of, unit, head, args, ints, vals);
+                 })
+             }
+             Node::Pattern {
+@@ -1794,33 +1815,30 @@ impl<'a> Maker<'a> {
+         }
+     }
+ 
+-    /// What a function of a file is given, into its places, which begin at `ints` and
+-    /// `vals`: its arguments in the order of its parameters, and for one that is left
++    /// What a function or an action of the file `of` is given, into the places of its unit,
++    /// which begin at `ints` and `vals`: its arguments in the order of its parameters, and for one that is left
+     /// out the value after `=` of its parameter. Each is held to its parameter as it
+     /// is computed.
+     fn given(
+         &mut self,
+         of: u32,
+-        function: u32,
+-        params: &[Param],
++        unit: u32,
++        (head, params): (HeadAt, &[Param]),
+         args: &[Option<At>],
+         ints: u32,
+         vals: u32,
+     ) {
+-        let (unit, defaults) = {
+-            let units = &self.program.of[of as usize];
+-            (
+-                units.functions[function as usize],
+-                &units.function_defaults[function as usize],
+-            )
++        let units = &self.program.of[of as usize];
++        let defaults = match head {
++            HeadAt::Function(at) => units.function_defaults[at as usize].clone(),
++            HeadAt::Action(at) => units.action_defaults[at as usize].clone(),
+         };
+-        let defaults = defaults.clone();
+         for (at, param) in params.iter().enumerate() {
+             let mark = self.mark();
+             let place = self.program.units[unit as usize].places.get(at).copied();
+             let param_at = ParamAt {
+                 form: of,
+-                function,
++                head,
+                 param: at as u32,
+             };
+             let held = |maker: &mut Self| {
 diff --git c/core/src/engine/make/steps.rs w/core/src/engine/make/steps.rs
-index a2e24ea5..6231d2d3 100644
+index a2e24ea5..a87e7fef 100644
 --- c/core/src/engine/make/steps.rs
 +++ w/core/src/engine/make/steps.rs
-@@ -31,6 +31,7 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
+@@ -3,13 +3,16 @@
+ //!
+ //! A step is done as a whole where neither it nor a step inside it waits: a `let`, a
+ //! `set`, an `if`, a `for` over a list, a `while`, a `return`, a `break`, a `stop` and a
+-//! `fail`. A function has no other steps. The steps of an action that wait, as a use of
+-//! an action and a `wait` do, are not made into instructions: what does the steps of a
+-//! run does them one at a time, and asks for the row of each value that they compute.
++//! `fail`, and a use of an action of a file whose steps are all so. A function has no other
++//! steps. The steps of an action that wait, as a use of an action of a pack and a `wait` do,
++//! are not made into instructions: what does the steps of a run does them one at a time, and
++//! asks for the row of each value that they compute.
+ 
+-use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
+-use super::{Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
+-use crate::form::{Action, At, BlockAt, Body, Callee, Else, Form, Function, Node, Step, Tries};
++use super::super::code::{ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Place};
++use super::{Cur, Into, Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
++use crate::form::{
++    Action, At, BlockAt, Body, Call, Callee, Else, Form, Function, Node, Step, Tries,
++};
+ use crate::kinds::Known;
+ use crate::tree::Operator;
+ use crate::value::Value;
+@@ -31,7 +34,9 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
          | Step::Break
          | Step::Continue
          | Step::Fail(_)
 +        | Step::Free(_)
          | Step::Unbuilt(_) => true,
++        Step::Call(call) => call.is_whole,
          Step::If { arms, otherwise } => {
              arms.iter().all(|(_, of)| block(of)) && otherwise.as_ref().is_none_or(block)
-@@ -195,6 +196,7 @@ impl Maker<'_> {
+         }
+@@ -39,7 +44,6 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
+         // A `set` of a kept value hands the host what it keeps: the steps of the run
+         // do it, as they do every step that needs the host.
+         Step::Keep { .. }
+-        | Step::Call(_)
+         | Step::ForStream { .. }
+         | Step::Wait(_)
+         | Step::Every(_)
+@@ -85,6 +89,48 @@ impl Maker<'_> {
+         }
+     }
+ 
++    /// An action of a file that a step uses as a whole: its steps, as those of a function.
++    pub(super) fn whole_action(&mut self, unit: u32, action: &Action) {
++        self.begin(unit, Making::Unit, &action.kinds);
++        self.program.units[unit as usize].entry = self.program.code.len() as u32;
++        self.block(action.block);
++        self.ends_without_return();
++        self.end(unit);
++    }
++
++    /// A use of an action of a file that is done as a whole. What it gives has the name after
++    /// `as`, and is let go of where the step has none.
++    fn whole_use(&mut self, call: &Call) {
++        let (true, Callee::OfFile { form, action, args }) = (call.is_whole, &call.action) else {
++            return self.unbuilt("a use that waits, where a step is done as a whole");
++        };
++        let forms = self.forms;
++        let head = &forms[*form as usize].actions[*action as usize];
++        let unit = self.program.of[*form as usize].whole_actions[*action as usize];
++        let named = call
++            .result
++            .and_then(|slot| self.places.get(slot as usize).copied());
++        let mut into = Into {
++            v: match named {
++                Some(Place::Val(place)) => place,
++                _ => NOTHING,
++            },
++            i: NOTHING,
++        };
++        let gave = self.call(unit, head.params.len(), &mut into, |maker, ints, vals| {
++            let head = (HeadAt::Action(*action), &head.params[..]);
++            maker.given(*form, unit, head, args, ints, vals);
++        });
++        match (named, gave) {
++            (None, Cur::Val(val)) => self.free(val.at, val.at + 1),
++            // No name of what an action gives is known to hold a plain number.
++            (Some(Place::Int(place)), Cur::Val(val)) => {
++                self.op(Op::ToPlain, place, false, [Some(val), None, None], 0);
++            }
++            _ => {}
++        }
++    }
++
+     /// An action of a file: a row for each of its steps that is done as a whole, and
+     /// for each value that its other steps compute.
+     pub(super) fn action(&mut self, unit: u32, action: &Action) {
+@@ -195,6 +241,7 @@ impl Maker<'_> {
                  | Step::Break
                  | Step::Continue
                  | Step::Fail(_)
@@ -1728,7 +1998,7 @@ index a2e24ea5..6231d2d3 100644
                  | Step::Unbuilt(_) => {}
              }
              for value in values {
-@@ -243,9 +245,15 @@ impl Maker<'_> {
+@@ -243,9 +290,15 @@ impl Maker<'_> {
      /// One step that is done as a whole.
      fn step(&mut self, step: &Step) {
          let mark = self.mark();
@@ -1745,11 +2015,80 @@ index a2e24ea5..6231d2d3 100644
              Step::Set {
                  slot,
                  places,
+@@ -380,9 +433,9 @@ impl Maker<'_> {
+                 self.emit(ins);
+             }
+             Step::Unbuilt(what) => self.unbuilt(what),
++            Step::Call(call) => self.whole_use(call),
+             // A step that waits is not made into instructions.
+             Step::Keep { .. }
+-            | Step::Call(_)
+             | Step::ForStream { .. }
+             | Step::Wait(_)
+             | Step::Every(_)
 diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
-index 3ea6628b..beedf6f2 100644
+index 3ea6628b..a8874d49 100644
 --- c/core/src/engine/run.rs
 +++ w/core/src/engine/run.rs
-@@ -1721,10 +1721,7 @@ impl Doing<'_> {
+@@ -21,8 +21,8 @@
+ use std::mem::take;
+ 
+ use super::code::{
+-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, NUMBERS, Op, Program,
+-    READS, Unit,
++    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Op,
++    Program, READS, Unit,
+ };
+ use super::make::WHATS;
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+@@ -274,6 +274,15 @@ pub(super) fn too_deep(deepest: u32) -> Box<Failure> {
+     Failure::of_limit("depth", u64::from(deepest), message)
+ }
+ 
++/// A use of an action of the file that would stand deeper than the place lets one stand.
++#[cold]
++pub(crate) fn actions_too_deep(deepest: u32) -> Box<Failure> {
++    Failure::by_language(
++        FailureCode::Limit,
++        format!("actions of the file stand more than {deepest} deep inside one another"),
++    )
++}
++
+ #[cold]
+ fn wrong_kind(given: &[&Value], message: String) -> Box<Failure> {
+     crate::failure::wrong_kind(given, message)
+@@ -679,7 +688,10 @@ impl Doing<'_> {
+     #[inline]
+     fn enter(&mut self, of: &Unit, back: usize, ints: usize, vals: usize) -> Fallible<()> {
+         if self.depth + self.frames.len() as u32 >= self.deepest {
+-            return Err(too_deep(self.deepest));
++            return Err(match of.is_action {
++                true => actions_too_deep(self.deepest),
++                false => too_deep(self.deepest),
++            });
+         }
+         self.frames.push(Frame {
+             ret: back as u32,
+@@ -1456,8 +1468,16 @@ impl Doing<'_> {
+         }
+         let of = self.program.params[ins.d as usize];
+         let form = &self.forms[of.form as usize];
+-        let function = &form.functions[of.function as usize];
+-        let (name, params) = (&function.name, &function.params);
++        let (name, params) = match of.head {
++            HeadAt::Function(at) => {
++                let function = &form.functions[at as usize];
++                (&function.name, &function.params)
++            }
++            HeadAt::Action(at) => {
++                let action = &form.actions[at as usize];
++                (&action.name, &action.params)
++            }
++        };
+         let param = &params[of.param as usize];
+         if ins.op == Op::Needs {
+             return Err(fits::needs(name, param.name.as_str()));
+@@ -1721,10 +1741,7 @@ impl Doing<'_> {
                      .get(ins.d as usize)
                      .copied()
                      .unwrap_or("this");
@@ -1831,7 +2170,7 @@ index b858453e..d8f69dc0 100644
  }
  
 diff --git c/core/src/form.rs w/core/src/form.rs
-index 2a92032e..6559697e 100644
+index 2a92032e..ffd80d4e 100644
 --- c/core/src/form.rs
 +++ w/core/src/form.rs
 @@ -8,6 +8,7 @@
@@ -1947,7 +2286,24 @@ index 2a92032e..6559697e 100644
      /// What is not built yet: the step fails where it is reached, and says what it is.
      Unbuilt(&'static str),
  }
-@@ -466,8 +544,8 @@ pub(crate) struct Action {
+@@ -346,6 +424,16 @@ pub(crate) struct Call {
+     /// The slot of the name after `as`.
+     pub(crate) result: Option<u32>,
+     pub(crate) otherwise: Option<Else>,
++    /// Whether it is done as a whole, as a use of a function is: a plain use of an action of
++    /// a file that does not wait. [`mark_actions`] says so, once the files are loaded.
++    pub(crate) is_whole: bool,
++}
++
++impl Call {
++    /// Whether it uses its action once, and does nothing where that fails.
++    fn is_plain(&self) -> bool {
++        self.each.is_none() && self.retry.is_none() && self.otherwise.is_none()
++    }
+ }
+ 
+ /// The action that a call uses, with what it is given.
+@@ -466,51 +554,93 @@ pub(crate) struct Action {
      pub(crate) block: BlockAt,
      pub(crate) slots: u32,
      /// The name that each slot has in the text, and where that name is given: a
@@ -1958,7 +2314,134 @@ index 2a92032e..6559697e 100644
      /// its values so, and by no number.
      pub(crate) names: Vec<Option<(Box<str>, Span)>>,
      /// What is known of each slot, once the kinds are worked out.
-@@ -678,6 +756,22 @@ pub(crate) struct Form {
+     pub(crate) kinds: Vec<Known>,
+     /// Whether a use of it may have uses of its own going on side by side: a call
+     /// with `concurrent` or `parallel` stands in its steps, or in those of an action
+-    /// that it reaches. [`mark_side_by_side`] says so, once the files are loaded.
++    /// that it reaches. [`mark_actions`] says so, once the files are loaded.
+     pub(crate) side_by_side: bool,
++    /// Whether a step uses it as a whole, as a function is used: neither it nor an action
++    /// that it uses waits. [`mark_actions`] says this too.
++    pub(crate) is_used_whole: bool,
+ }
+ 
+-/// Says of each action of the files whether a use of it may have uses of its own
+-/// going on side by side: whether a call with `concurrent` or `parallel` stands in
+-/// its steps, or in those of an action that it uses, itself or through others, in
+-/// its file or in one that the file uses. A use of such an action apart from the run
+-/// is handed a share of the place's `parallel` for them, and a use of any other
+-/// counts as one.
+-pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
++/// Says of the actions of the files, once all of them are loaded, what is known only with
++/// those that they use, in their file or in one that it uses.
++///
++/// Whether a use of an action may have uses of its own going on side by side: whether a call
++/// with `concurrent` or `parallel` stands in its steps, or in those of an action that it
++/// uses, itself or through others. A use of such an action apart from the run is handed a
++/// share of the place's `parallel` for them, and a use of any other counts as one.
++///
++/// And whether a use of it is done as a whole, as that of a function is: whether no step of
++/// it, and of the actions that it uses, needs the host, waits, is put off or ends the run.
++/// Actions that use one another are done so where none of them has such a step.
++pub(crate) fn mark_actions(forms: &mut [Form]) {
+     // What each action says itself, and for each action those that use it.
+-    let mut marked: Vec<Vec<bool>> = Vec::with_capacity(forms.len());
++    let of_each = |marked: bool| -> Vec<Vec<bool>> {
++        let each = forms.iter().map(|form| vec![marked; form.actions.len()]);
++        each.collect()
++    };
++    let (mut side_by_side, mut waits, mut plainly) =
++        (of_each(false), of_each(false), of_each(false));
+     let mut users: Vec<Vec<Vec<(u32, u32)>>> = forms
+         .iter()
+         .map(|form| vec![Vec::new(); form.actions.len()])
+         .collect();
+-    let mut open = Vec::new();
++    let mut any_plainly = false;
+     for (form_at, form) in forms.iter().enumerate() {
+-        let mut of_form = Vec::with_capacity(form.actions.len());
+         for (action_at, action) in form.actions.iter().enumerate() {
+-            let (itself, uses) = form.calls_of(action.block);
++            let uses = form.uses_of(action.block);
+             let user = (form_at as u32, action_at as u32);
+-            for (form, action) in uses {
++            for (form, action, is_plain) in uses.of_files {
+                 let used = users.get_mut(form as usize);
+                 if let Some(used) = used.and_then(|of| of.get_mut(action as usize)) {
+                     used.push(user);
++                    plainly[form as usize][action as usize] |= is_plain;
++                    any_plainly |= is_plain;
+                 }
+             }
+-            if itself {
+-                open.push(user);
+-            }
+-            of_form.push(itself);
++            side_by_side[form_at][action_at] = uses.side_by_side;
++            waits[form_at][action_at] = uses.waits;
+         }
+-        marked.push(of_form);
+     }
+-    // An action that uses one that is marked is marked: each is gone through once.
++    said_of_users(&mut side_by_side, &users);
++    // Most files use no action of theirs so, and nothing is looked at for them.
++    if any_plainly {
++        said_of_users(&mut waits, &users);
++    }
++    for (form_at, form) in forms.iter_mut().enumerate() {
++        for (at, action) in form.actions.iter_mut().enumerate() {
++            action.side_by_side = side_by_side[form_at][at];
++            action.is_used_whole = plainly[form_at][at] && !waits[form_at][at];
++        }
++        if any_plainly {
++            let steps = form.blocks.iter_mut().flat_map(|block| &mut block.steps);
++            for step in steps {
++                if let Step::Call(call) = step
++                    && call.is_plain()
++                    && let Callee::OfFile { form, action, .. } = &call.action
++                {
++                    call.is_whole = !waits[*form as usize][*action as usize];
++                }
++            }
++        }
++    }
++}
++
++/// What is said of an action is said of every one that uses it, itself or through others:
++/// each is gone through once.
++fn said_of_users(marked: &mut [Vec<bool>], users: &[Vec<Vec<(u32, u32)>>]) {
++    let mut open: Vec<(u32, u32)> = Vec::new();
++    for (form, marked) in marked.iter().enumerate() {
++        let of_form = marked.iter().enumerate().filter(|(_, marked)| **marked);
++        open.extend(of_form.map(|(action, _)| (form as u32, action as u32)));
++    }
+     while let Some((form, action)) = open.pop() {
+         for &(form, action) in &users[form as usize][action as usize] {
+             let mark = &mut marked[form as usize][action as usize];
+@@ -520,11 +650,17 @@ pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
+             }
+         }
+     }
+-    for (form, marked) in forms.iter_mut().zip(marked) {
+-        for (action, marked) in form.actions.iter_mut().zip(marked) {
+-            action.side_by_side = marked;
+-        }
+-    }
++}
++
++/// What the steps of an action say of it, without those of the actions that it uses.
++#[derive(Debug, Default)]
++struct Uses {
++    /// Whether a call with `concurrent` or `parallel` stands in them.
++    side_by_side: bool,
++    /// Whether one of them needs the host, waits, is put off or ends the run.
++    waits: bool,
++    /// The actions of files that they use, each with whether that is a plain use.
++    of_files: Vec<(u32, u32, bool)>,
+ }
+ 
+ /// An action of a pack that the file uses.
+@@ -678,6 +814,22 @@ pub(crate) struct Form {
      pub(crate) records: Vec<Rc<Declaration>>,
      pub(crate) patterns: Vec<Pattern>,
      pub(crate) stars: Vec<Stars>,
@@ -1981,7 +2464,59 @@ index 2a92032e..6559697e 100644
  }
  
  /// Whether the text writes a name of the form. The action of a rule, the value of a `keep`
-@@ -772,6 +866,7 @@ impl Form {
+@@ -720,19 +872,41 @@ impl Form {
+         self.unnamed.binary_search(&used).is_ok()
+     }
+ 
+-    /// Whether a call with `concurrent` or `parallel` stands in a block or in a block
+-    /// inside it, and the actions of files that its calls use.
+-    fn calls_of(&self, block: BlockAt) -> (bool, Vec<(u32, u32)>) {
+-        let (mut side_by_side, mut uses) = (false, Vec::new());
+-        self.each_step(block, |step, _| {
+-            if let Step::Call(call) = step {
+-                side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
+-                if let Callee::OfFile { form, action, .. } = &call.action {
+-                    uses.push((*form, *action));
++    /// What the steps of a block and of the blocks inside it say of the action that has them.
++    fn uses_of(&self, block: BlockAt) -> Uses {
++        let mut uses = Uses::default();
++        self.each_step(block, |step, _| match step {
++            Step::Call(call) => {
++                uses.side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
++                let is_plain = call.is_plain();
++                uses.waits |= !is_plain;
++                match &call.action {
++                    Callee::OfFile { form, action, .. } => {
++                        uses.of_files.push((*form, *action, is_plain));
++                    }
++                    Callee::OfPack { .. } => uses.waits = true,
+                 }
+             }
++            Step::Keep { .. }
++            | Step::ForStream { .. }
++            | Step::Wait(_)
++            | Step::Every(_)
++            | Step::WaitUntil { .. }
++            | Step::Defer(_)
++            | Step::Stop => uses.waits = true,
++            Step::Let { .. }
++            | Step::Set { .. }
++            | Step::Free(_)
++            | Step::If { .. }
++            | Step::For { .. }
++            | Step::While { .. }
++            | Step::Return(_)
++            | Step::Break
++            | Step::Continue
++            | Step::Fail(_)
++            | Step::Unbuilt(_) => {}
+         });
+-        (side_by_side, uses)
++        uses
+     }
+ 
+     /// Goes through the steps of a block and of the blocks inside it, in no order that
+@@ -772,6 +946,7 @@ impl Form {
                      | Step::Break
                      | Step::Continue
                      | Step::Fail(_)
@@ -1989,7 +2524,7 @@ index 2a92032e..6559697e 100644
                      | Step::Unbuilt(_) => {}
                  }
              }
-@@ -811,4 +906,55 @@ impl Form {
+@@ -811,4 +986,55 @@ impl Form {
          self.spans.push(span);
          self.nodes.len() as At - 1
      }
@@ -2178,6 +2713,19 @@ index 435291a8..058844a2 100644
      /// The lines are the author's, and how far each stands in is the layout's: a
      /// line that goes on with a step stands one level in from it, and what stands in
      /// brackets one level in from the line on which they were opened.
+diff --git c/core/src/lib.rs w/core/src/lib.rs
+index 0aa7f5ed..0752254c 100644
+--- c/core/src/lib.rs
++++ w/core/src/lib.rs
+@@ -369,7 +369,7 @@ fn loaded(
+     match forms {
+         Some(mut forms) => Ok(Loaded {
+             program: {
+-                form::mark_side_by_side(&mut forms);
++                form::mark_actions(&mut forms);
+                 std::rc::Rc::new(engine::make(&forms))
+             },
+             places: std::cell::RefCell::default(),
 diff --git c/core/src/marks.rs w/core/src/marks.rs
 index bec02411..10efaf22 100644
 --- c/core/src/marks.rs
@@ -2312,7 +2860,7 @@ index c00631ad..1a0bc329 100644
      /// The names that each open block gave, to take them back when it ends.
      scopes: Vec<Vec<&'a str>>,
 diff --git c/core/src/names/lower.rs w/core/src/names/lower.rs
-index f7bc521d..cef76329 100644
+index f7bc521d..89bdc329 100644
 --- c/core/src/names/lower.rs
 +++ w/core/src/names/lower.rs
 @@ -4,10 +4,13 @@
@@ -2363,7 +2911,23 @@ index f7bc521d..cef76329 100644
  }
  
  /// The arguments of a use, each at the place of the parameter that takes it: those
-@@ -768,8 +775,15 @@ impl<'a> Lower<'a> {
+@@ -444,6 +451,7 @@ impl<'a> Lower<'a> {
+             names,
+             kinds: Vec::new(),
+             side_by_side: false,
++            is_used_whole: false,
+         });
+     }
+ 
+@@ -737,6 +745,7 @@ impl<'a> Lower<'a> {
+             names,
+             kinds: Vec::new(),
+             side_by_side: false,
++            is_used_whole: false,
+         });
+         self.form.actions.len() as u32 - 1
+     }
+@@ -768,8 +777,15 @@ impl<'a> Lower<'a> {
      fn block(&mut self, block: &'a tree::Block) -> BlockAt {
          self.finder.open();
          let mut made = Block::default();
@@ -2380,7 +2944,7 @@ index f7bc521d..cef76329 100644
              made.steps.push(lowered);
              made.spans.push(step.span);
          }
-@@ -778,8 +792,10 @@ impl<'a> Lower<'a> {
+@@ -778,8 +794,10 @@ impl<'a> Lower<'a> {
          self.form.blocks.len() as BlockAt - 1
      }
  
@@ -2392,7 +2956,7 @@ index f7bc521d..cef76329 100644
              StepKind::Call(call) => self.call_step(call),
              StepKind::Let { name, value } => {
                  let value = self.value(value);
-@@ -815,12 +831,15 @@ impl<'a> Lower<'a> {
+@@ -815,12 +833,15 @@ impl<'a> Lower<'a> {
                  };
                  let value = self.value(value);
                  match self.finder.slot_of(&name.text) {
@@ -2414,7 +2978,7 @@ index f7bc521d..cef76329 100644
                      None => match self.keep_at.get(&*name.text) {
                          Some(keep) => Step::Keep {
                              keep: *keep,
-@@ -832,13 +851,16 @@ impl<'a> Lower<'a> {
+@@ -832,13 +853,16 @@ impl<'a> Lower<'a> {
                      },
                  }
              }
@@ -2438,7 +3002,7 @@ index f7bc521d..cef76329 100644
              StepKind::For {
                  name,
                  list,
-@@ -850,6 +872,7 @@ impl<'a> Lower<'a> {
+@@ -850,6 +874,7 @@ impl<'a> Lower<'a> {
                  let list = self.value(list);
                  let stream = self.stream(list);
                  let take = take.as_ref().map(|take| self.value(take));
@@ -2446,7 +3010,7 @@ index f7bc521d..cef76329 100644
                  self.finder.open();
                  let slot = self.finder.declare(name, Local::Element);
                  let filter = filter.as_ref().map(|filter| self.value(filter));
-@@ -873,10 +896,13 @@ impl<'a> Lower<'a> {
+@@ -873,10 +898,13 @@ impl<'a> Lower<'a> {
                      block,
                  }
              }
@@ -2464,7 +3028,7 @@ index f7bc521d..cef76329 100644
              StepKind::Wait(value) => Step::Wait(self.value(value)),
              StepKind::WaitUntil {
                  test,
-@@ -887,7 +913,7 @@ impl<'a> Lower<'a> {
+@@ -887,7 +915,7 @@ impl<'a> Lower<'a> {
                  limit: self.value(limit),
                  otherwise: self.otherwise(otherwise.as_ref()),
              },
@@ -2473,7 +3037,7 @@ index f7bc521d..cef76329 100644
              StepKind::Return(value) => Step::Return(self.value(value)),
              StepKind::Stop => Step::Stop,
              StepKind::Break => Step::Break,
-@@ -918,7 +944,9 @@ impl<'a> Lower<'a> {
+@@ -918,7 +946,9 @@ impl<'a> Lower<'a> {
                  self.finder.named.push((failed, "failed", block.span));
                  self.failed.push(failed);
                  let outside = std::mem::replace(&mut self.finder.failed, true);
@@ -2484,7 +3048,15 @@ index f7bc521d..cef76329 100644
                  self.finder.failed = outside;
                  self.failed.pop();
                  Some(Else::Steps { block, failed })
-@@ -1192,6 +1220,7 @@ impl<'a> Lower<'a> {
+@@ -970,6 +1000,7 @@ impl<'a> Lower<'a> {
+                 each,
+                 result,
+                 otherwise,
++                is_whole: false,
+             })),
+             Err(what) => Step::Unbuilt(what),
+         }
+@@ -1192,6 +1223,7 @@ impl<'a> Lower<'a> {
                  }
              }
              ValueKind::Body(body) => return self.body(body, span),
@@ -2492,7 +3064,7 @@ index f7bc521d..cef76329 100644
              ValueKind::Piece { base, places } => {
                  let mut at = self.value(base);
                  for (number, place) in places.iter().enumerate() {
-@@ -1373,6 +1402,25 @@ impl<'a> Lower<'a> {
+@@ -1373,6 +1405,25 @@ impl<'a> Lower<'a> {
      /// A name: what it is, and the words after that as fields of its value.
      fn name(&mut self, name: &'a Name) -> At {
          let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
@@ -2518,7 +3090,7 @@ index f7bc521d..cef76329 100644
          let (node, taken) = match self.finder.lookup(&words) {
              Lookup::Local(slot) => (Node::Slot(slot), 1),
              Lookup::Let(target) => (
-@@ -1428,16 +1476,30 @@ impl<'a> Lower<'a> {
+@@ -1428,16 +1479,30 @@ impl<'a> Lower<'a> {
              }
          };
          let first = name.words[0].span;
@@ -4004,9 +4576,18 @@ index 06a36ac1..3f8fd8cc 100644
      }
  }
 diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
-index 21390a95..f9956b27 100644
+index 21390a95..f644e880 100644
 --- c/core/src/reference/steps.rs
 +++ w/core/src/reference/steps.rs
+@@ -18,7 +18,7 @@ pub(crate) use written::stands;
+ 
+ use super::{Reference, wrong_kind};
+ use crate::about::Spot;
+-use crate::engine::Flow;
++use crate::engine::{Flow, actions_too_deep};
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+ use crate::fits;
+ use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
 @@ -1131,10 +1131,12 @@ impl Machine {
                  }
              };
@@ -4034,6 +4615,21 @@ index 21390a95..f9956b27 100644
                  return self.failed(cx, counts, failure);
              }
          }
+@@ -1778,13 +1777,7 @@ impl Machine {
+                 let action = &cx.forms[*of as usize].actions[*action as usize];
+                 let deepest = cx.work.limits().depth;
+                 if depth >= deepest {
+-                    let failure = Failure::by_language(
+-                        FailureCode::Limit,
+-                        format!(
+-                            "actions of the file stand more than {deepest} deep inside one another"
+-                        ),
+-                    );
+-                    return self.use_failed(cx, counts, failure);
++                    return self.use_failed(cx, counts, actions_too_deep(deepest));
+                 }
+                 let mut slots = value::places(action.slots as usize);
+                 slots[..given.len()].clone_from_slice(given);
 diff --git c/core/src/reference/steps/written.rs w/core/src/reference/steps/written.rs
 index d86d7ee2..9a87b032 100644
 --- c/core/src/reference/steps/written.rs
@@ -5730,6 +6326,374 @@ index 2aebd4d9..9ff6cc55 100644
  ];
  
  #[test]
+diff --git c/core/tests/whole.rs w/core/tests/whole.rs
+new file mode 100644
+index 00000000..f70abf58
+--- /dev/null
++++ w/core/tests/whole.rs
+@@ -0,0 +1,362 @@
++//! Uses of the actions of a file that never wait: a step uses one as a function is used, and
++//! what it asks, gives, fails with and counts is what its steps say, one after another. Each
++//! run is done by the engine with the reference beside it, which does every step alone, and
++//! the two are held against each other.
++
++use cotl_core::tools::Work;
++use cotl_core::{
++    Ahead, Facts, Fallible, Files, Host, Loaded, Needs, Pack, Place, Record, Reply, UseError, Used,
++    Value, load,
++};
++
++const DESK: &str = r#"{"pack": "desk", "facts": [{"name": "ticks"}], "actions": [
++    {"name": "echo", "main": "value", "gives": {}, "params": {"type": "object", "properties": {"value": {}}, "required": ["value"]}}
++]}"#;
++
++/// What every action of these tests may use.
++const HEAD: &str = r#"
++record size { wide: int, high: int = 1 }
++fn two() = 2
++fn bad() = json.parse("[]")[0]
++fn deep(n) = if n == 0 then 0 else deep(n - 1) + 1
++action area(of: size) { return of.wide * of.high }
++action all(sizes: [size], from: int = 0) {
++  let sum = from
++  for one in sizes { area one as each_one; set sum += each_one }
++  return sum
++}
++action times(n: int, by: int = two()) { return n * by }
++action broken(n: int, by: int = bad()) { return n * by }
++action same_of(x: list) { return x }
++action grown(x: list) { let y = x; set y += [4]; set y += [5]; return y }
++action small(n: int) {
++  if n > 2 { fail "too large" }
++  return "small"
++}
++action down(n: int) {
++  if n == 0 { return 0 }
++  down n - 1 as below
++  return below + 1
++}
++action even(n: int) { if n == 0 { return true }; odd n - 1 as other; return other }
++action odd(n: int) { if n == 0 { return false }; even n - 1 as other; return other }
++action to_function(n: int, more: int) {
++  if n == 0 { return deep(more) }
++  to_function n - 1 more as below
++  return below
++}
++action first_of(xs: list) {
++  for x in xs { while true { if x > 1 { return x }; break } }
++}
++action nothing() { let a = 1 }
++"#;
++
++struct NoFiles;
++
++impl Files for NoFiles {
++    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
++        Err(format!("no file `{path}`").into())
++    }
++}
++
++/// One other file, `lib.cotl`, which has the actions of [`HEAD`].
++struct Lib;
++
++impl Files for Lib {
++    fn used(&mut self, _: &str, _: &str) -> Result<Used, UseError> {
++        Ok(Used {
++            name: "lib.cotl".to_owned(),
++            text: HEAD.to_owned(),
++        })
++    }
++}
++
++struct Ticks;
++
++impl Facts for Ticks {
++    fn fact(&mut self, _: &str, _: &[Value], _: &mut Work) -> Fallible<Value> {
++        Ok(Value::Int(3))
++    }
++}
++
++fn loaded(source: &str, limits: &str) -> Loaded {
++    let place = format!(r#"{{"place": "run", "level": 3, "packs": ["desk"]{limits}}}"#);
++    let packs = vec![Pack::from_json(DESK).expect("the pack")];
++    let host = Host::new(Place::from_json(&place).expect("the place"), packs).expect("the host");
++    let read = if source.starts_with("use ") {
++        load("whole.cotl", source, &host, &mut Lib)
++    } else {
++        load("whole.cotl", source, &host, &mut NoFiles)
++    };
++    read.unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"))
++}
++
++/// What a run of `main` asked of its host, how it ended and where, and what it counted.
++#[derive(Debug, PartialEq)]
++struct Ran {
++    asked: Vec<String>,
++    how: String,
++    units: u64,
++}
++
++fn text_of(value: &Value) -> String {
++    let mut out = String::new();
++    cotl_core::tools::ops::write(value, &mut out);
++    out
++}
++
++/// A run of `main`, by the engine with the reference beside it: each thing that the one
++/// needs, the end with its place, and what is counted at each of them are held against what
++/// the other has.
++fn ran(loaded: &Loaded) -> Ran {
++    let mut run = loaded
++        .start_checked("main", Record::default())
++        .expect("`main`");
++    let mut asked = Vec::new();
++    let mut needs = run.go(None, &mut Ticks, &Ahead(0));
++    let how = loop {
++        let (id, reply) = match needs {
++            Needs::Call { id, args, .. } => {
++                let value = args.get("value").cloned().unwrap_or(Value::None);
++                asked.push(text_of(&value));
++                (id, Reply::Gave(value))
++            }
++            Needs::Wait { id, .. } => {
++                asked.push("wait".to_owned());
++                (id, Reply::Go)
++            }
++            Needs::Done(value) => break format!("done {}", text_of(&value)),
++            Needs::Failed(failure) => {
++                let at = failure.at.as_ref().map_or(String::new(), |at| {
++                    format!(" at {}:{}:{}", at.file, at.start.line, at.start.column)
++                });
++                break format!("{failure}{at}");
++            }
++            other => panic!("the run needs {other:?}"),
++        };
++        needs = run.go(Some((id, reply)), &mut Ticks, &Ahead(0));
++    };
++    Ran {
++        asked,
++        how,
++        units: run.units(),
++    }
++}
++
++/// The uses, with what `main` asks and how it ends.
++const USES: &[(&str, &[&str], &str)] = &[
++    // What is given and what comes back, of each kind of place.
++    (
++        "times 3 as a; times 3 by=5 as b; echo [a, b]",
++        &["[6,15]"],
++        "done null",
++    ),
++    (
++        "area {wide: 3, high: 4, note: \"x\"} as a; echo a",
++        &["12"],
++        "done null",
++    ),
++    (
++        "all [{wide: 3, high: 2}, {wide: 5}] from=ticks as a; echo a; return a",
++        &["14"],
++        "done 14",
++    ),
++    ("nothing as a; echo a; nothing", &["null"], "done null"),
++    (
++        "first_of [1, 0, 7, 9] as a; first_of [] as b; echo [a, b]",
++        &["[7,null]"],
++        "done null",
++    ),
++    (
++        "small 1 as a; if a == \"small\" { small 2 as b; echo b }",
++        &["\"small\""],
++        "done null",
++    ),
++    // A list that the use was given, one that it gives, and one that nothing takes.
++    (
++        "let a = [1]; same_of a as b; set b += [2]; set a += [3]; echo [a, b]",
++        &["[[1,3],[1,2]]"],
++        "done null",
++    ),
++    (
++        "let a = [n for n in range(200)]; same_of a; set a += [1]; grown a; set a += [1]; return len(a)",
++        &[],
++        "done 202",
++    ),
++    (
++        "let all_of = []; for n in range(4) { grown [n] as b; set b += [n]; set all_of += [b] }; return all_of",
++        &[],
++        "done [[0,4,5,0],[1,4,5,1],[2,4,5,2],[3,4,5,3]]",
++    ),
++    // Uses inside one another, up to the depth of the place and past it. A function that an
++    // action uses stands below the actions.
++    (
++        "down 6 as a; even 5 as b; echo [a, b]",
++        &["[6,false]"],
++        "done null",
++    ),
++    (
++        "down 7 as a; return a",
++        &[],
++        "limit: actions of the file stand more than 8 deep inside one another at whole.cotl:29:3",
++    ),
++    (
++        "even 9 as a; return a",
++        &[],
++        "limit: actions of the file stand more than 8 deep inside one another at whole.cotl:33:49",
++    ),
++    ("to_function 2 3 as a; return a", &[], "done 3"),
++    (
++        "to_function 2 5 as a; return a",
++        &[],
++        "limit: functions of the file stand more than 8 deep inside one another at whole.cotl:35:17",
++    ),
++    // What fails: in the steps of the use, in what it is given and in what it is not given.
++    (
++        "echo 1; small 3 as a; echo a",
++        &["1"],
++        "failed: too large at whole.cotl:24:14",
++    ),
++    (
++        "broken 1 as a; return a",
++        &[],
++        "not_there: the list has no element 0 at whole.cotl:41:16",
++    ),
++    ("broken 1 by=3 as a; return a", &[], "done 3"),
++    (
++        "let x = json.parse(\"[true]\"); times (x[0]) as a; return a",
++        &[],
++        "bad_arguments: `n` of `times` takes an int, and this is a bool at whole.cotl:41:47",
++    ),
++    (
++        "let x = json.parse(\"[{}]\"); all x as a; return a",
++        &[],
++        "bad_arguments",
++    ),
++    // The same actions used in ways that wait: their steps are done one at a time.
++    (
++        "small 3 as a else { echo failed.message }; small 1 as b; echo b",
++        &["\"too large\"", "\"small\""],
++        "done null",
++    ),
++    (
++        "small 3 retry 2 else pass; down 2 retry 1 as a; echo a",
++        &["2"],
++        "done null",
++    ),
++    (
++        "times n each n in range(3) as a; times 9 as b; echo [a, b]",
++        &["[[0,2,4],18]"],
++        "done null",
++    ),
++    // Actions that end the run, wait or need the host, themselves or through others.
++    ("ends 1; echo 2", &["1"], "done null"),
++    ("through 1; echo 2", &["1"], "done null"),
++    ("waits 2 as a; echo a", &["wait", "2"], "done null"),
++    (
++        "asks 2 as a; asks a as b; echo b",
++        &["2", "2", "2"],
++        "done null",
++    ),
++    (
++        "for n in range(3) { asks n as a; if a == 1 { echo \"one\" } }",
++        &["0", "1", "\"one\"", "2"],
++        "done null",
++    ),
++];
++
++/// Actions that are not done as a whole.
++const WAITING: &str = "
++action ends(n: int) { if n == 1 { echo n; stop } }
++action through(n: int) { ends n; echo 3 }
++action waits(n: int) { wait 1s; return n }
++action asks(n: int) { echo n as a; return a }
++";
++
++#[test]
++fn a_use_of_an_action_that_never_waits() {
++    for (steps, asked, how) in USES {
++        let source = format!("{HEAD}action main() {{ {steps} }}\n{WAITING}");
++        let depth = r#", "limits": {"depth": 8}"#;
++        let free = ran(&loaded(&source, depth));
++        assert_eq!(free.asked, *asked, "{steps}");
++        assert!(free.how.starts_with(how), "{steps}\n{}", free.how);
++        // At every limit of units the engine and the reference end alike, at one place.
++        for units in 1..=free.units {
++            let limits = format!(r#", "units": {units}{depth}"#);
++            let held = ran(&loaded(&source, &limits));
++            if units == free.units {
++                assert_eq!(held, free, "{steps}, {units} units");
++            } else {
++                assert!(
++                    held.how.starts_with("limit: "),
++                    "{steps}, {units}: {}",
++                    held.how
++                );
++            }
++        }
++    }
++}
++
++#[test]
++fn a_use_of_an_action_of_another_file() {
++    let source = "use \"lib.cotl\" as lib
++action main() {
++  let sum = 0
++  for n in range(5) { lib.times n as a; lib.all [{wide: n}] from=a as b; set sum += b }
++  lib.broken sum
++}
++";
++    let free = ran(&loaded(source, ""));
++    assert_eq!(
++        free.how,
++        "not_there: the list has no element 0 at whole.cotl:5:3"
++    );
++    for units in 1..free.units {
++        let held = ran(&loaded(source, &format!(r#", "units": {units}"#)));
++        assert!(held.how.starts_with("limit: "), "{units}: {}", held.how);
++    }
++}
++
++/// The instructions that begin a use, in what a file is made into.
++fn uses_in(source: &str) -> usize {
++    let rows = loaded(source, "").rows();
++    let called = rows.lines().filter(|line| line.contains("  Call "));
++    called.count()
++}
++
++#[test]
++fn which_uses_are_done_as_a_whole() {
++    let main = "action main() { let n = 0; for x in [1, 2] { f x as y; set n += y }; return n }\n";
++    let with = |f: &str| uses_in(&format!("{main}{f}"));
++    // In the steps of `main`.
++    assert_eq!(with("action f(n: int) { return n }"), 1);
++    // In those, and in what the use itself is made into beside its steps.
++    let nested = "action f(n: int) { g n as y; return y }\n";
++    assert_eq!(with(&format!("{nested}action g(n: int) {{ return n }}")), 3);
++    let itself = "action f(n: int) { if n == 0 { return 0 }; f n - 1 as y; return y }";
++    assert_eq!(with(itself), 3);
++    // Not where a step waits, needs the host or ends the run, there or further down.
++    for step in [
++        "wait 1s",
++        "echo n",
++        "stop",
++        "defer { echo n }",
++        "wait until n == 1 up to 1s",
++        "f n else pass",
++        "f n retry 1",
++        "f m each m in [1]",
++    ] {
++        assert_eq!(
++            with(&format!(
++                "action f(n: int) {{ if n == 9 {{ {step} }}; return n }}"
++            )),
++            0
++        );
++        let further = format!("{nested}action g(n: int) {{ if n == 9 {{ {step} }}; return n }}")
++            .replace("f n else", "g n else")
++            .replace("f n retry", "g n retry")
++            .replace("f m each", "g m each");
++        assert_eq!(with(&further), 0, "{step}");
++    }
++}
 diff --git c/docs/en/guide/language.md w/docs/en/guide/language.md
 index 1937d214..c463c19a 100644
 --- c/docs/en/guide/language.md
@@ -6547,19 +7511,133 @@ index 29866f94..d50abef6 100644
                  let list = self.value(Kind::List, 2);
                  let name = self.fresh('e');
 diff --git c/made/src/steps.rs w/made/src/steps.rs
-index f125d336..a51efa98 100644
+index f125d336..cc22eb35 100644
 --- c/made/src/steps.rs
 +++ w/made/src/steps.rs
-@@ -209,7 +209,7 @@ impl<'a> Maker<'a> {
+@@ -43,6 +43,9 @@ struct Maker<'a> {
+     /// Whether the actions that the steps use stand in another file, which the file
+     /// names `lib`.
+     apart: bool,
++    /// Of each action that stands above, whether its steps wait for nothing, ask nothing of
++    /// the host and end no run: a step may use it as a function is used.
++    whole: Vec<bool>,
+     out: String,
+ }
+ 
+@@ -53,6 +56,7 @@ impl<'a> Maker<'a> {
+             holds,
+             next: 0,
+             apart: false,
++            whole: Vec::new(),
+             out: String::new(),
+         }
+     }
+@@ -71,10 +75,94 @@ impl<'a> Maker<'a> {
+             format!("action a{above}(n: int, w: words = [\"a\", \"b\"]) {{")
+         };
+         self.line(0, &head);
+-        self.block(1, 2, &names);
++        let whole = !main && self.choices.chance(40);
++        if whole {
++            self.whole_steps(&mut names);
++        } else {
++            self.block(1, 2, &names);
++        }
++        if !main {
++            self.whole.push(whole);
++        }
+         self.line(0, "}");
+     }
+ 
++    /// The steps of an action that waits for nothing: loops with names that they set, uses of
++    /// such actions above it and of itself, what it gives early or at its end, and what may
++    /// fail in it where the file holds such steps.
++    fn whole_steps(&mut self, names: &mut Names) {
++        let itself = names.above;
++        let number = self.fresh();
++        let sum = format!("v{number}");
++        let int = self.int(names);
++        self.line(1, &format!("let {sum} = {int}"));
++        names.ints.push(sum.clone());
++        let mut inside = names.clone();
++        inside.ints.push(format!("x{number}"));
++        let list = self.list(&format!("x{number}"), false);
++        self.line(1, &format!("for x{number} in {list} {{"));
++        for _ in 0..=self.choices.below(2) {
++            let int = self.int(&inside);
++            match self.choices.below(7) {
++                0 => {
++                    let test = self.test(&inside);
++                    self.line(2, &format!("if {test} {{ return {int} }}"));
++                }
++                1 => {
++                    let test = self.test(&inside);
++                    self.line(
++                        2,
++                        &format!("if {test} {{ break }} else {{ set {sum} += 1 }}"),
++                    );
++                }
++                2 if self.holds != Holds::Sure => {
++                    let test = self.test(&inside);
++                    let step = match self.choices.below(3) {
++                        0 => format!("fail \"w{number}\""),
++                        1 => format!("set {sum} += len(w[{int}])"),
++                        _ => format!("let y{number} = w[{int} - 1]"),
++                    };
++                    self.line(2, &format!("if {test} {{ {step} }}"));
++                }
++                3 | 4 if self.whole.contains(&true) => {
++                    let used = self.fresh();
++                    let action = self.whole_action(&int);
++                    self.line(2, &format!("{action} as r{used}"));
++                    self.line(2, &format!("set {sum} += r{used} ?? 1"));
++                }
++                _ => self.line(2, &format!("set {sum} += {int}")),
++            }
++        }
++        self.line(1, "}");
++        if self.choices.chance(40) {
++            // It uses itself, a few times at most, and lets go of what that gives.
++            let named = if self.choices.chance(60) {
++                format!(" as r{number}; set {sum} += r{number} ?? 2")
++            } else {
++                String::new()
++            };
++            let words = if self.choices.chance(50) { " w=w" } else { "" };
++            let step = format!("a{itself} n - 1{words}{named}");
++            self.line(1, &format!("if n > 0 and n < 4 {{ {step} }}"));
++        }
++        if self.choices.chance(70) {
++            self.line(1, &format!("return {sum} + len(w)"));
++        }
++    }
++
++    /// A plain use of an action that waits for nothing, one of those that stand above.
++    fn whole_action(&mut self, int: &str) -> String {
++        let whole = (0..self.whole.len()).filter(|at| self.whole[*at]);
++        let whole: Vec<usize> = whole.collect();
++        let action = whole[self.choices.below(whole.len())];
++        let words = match self.choices.below(4) {
++            0 => " w=[]",
++            1 => " w=[\"c\"]",
++            _ => "",
++        };
++        format!("{} {int}{words}", self.action(action))
++    }
++
+     fn fresh(&mut self) -> usize {
+         self.next += 1;
+         self.next
+@@ -209,7 +297,7 @@ impl<'a> Maker<'a> {
          if names.keeps && self.choices.chance(15) {
              return self.kept_step(depth, number, names);
          }
 -        let choice = self.choices.below(if room == 0 { 8 } else { 19 });
-+        let choice = self.choices.below(if room == 0 { 8 } else { 20 });
++        let choice = self.choices.below(if room == 0 { 8 } else { 21 });
          match choice {
              0 => {
                  let int = self.int(names);
-@@ -399,6 +399,22 @@ impl<'a> Maker<'a> {
+@@ -399,6 +487,43 @@ impl<'a> Maker<'a> {
                  self.line(depth, &format!("echo q{number} as e{number}"));
                  names.ints.push(format!("e{number}"));
              }
@@ -6578,6 +7656,27 @@ index f125d336..a51efa98 100644
 +                    self.line(depth + 1, "else pass");
 +                }
 +                self.line(depth, "}");
++            }
++            // An action that waits for nothing, alone and in a loop, which is done as a whole
++            // with it. What it gives is asked of the host, so that it is seen.
++            20 if self.whole.contains(&true) => {
++                let int = self.int(names);
++                if self.choices.chance(50) {
++                    let used = self.whole_action(&int);
++                    self.line(depth, &format!("{used} as r{number}"));
++                    self.line(depth, &format!("echo r{number} ?? 0 as e{number}"));
++                } else {
++                    let used = self.whole_action(&format!("x{number} + {int}"));
++                    self.line(depth, &format!("let t{number} = 0"));
++                    self.line(
++                        depth,
++                        &format!(
++                            "for x{number} in range(3) {{ {used} as r{number}; set t{number} += r{number} ?? 1 }}"
++                        ),
++                    );
++                    self.line(depth, &format!("echo t{number} as e{number}"));
++                }
++                names.ints.push(format!("e{number}"));
 +            }
              _ => {
                  let element = format!("x{number}");
