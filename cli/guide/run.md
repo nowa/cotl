@@ -75,7 +75,7 @@ The words after the file become the arguments of the entry:
 - The words that are no options go, in their order, to the parameters that have no value yet,
   passing over those of type `bool`. A parameter of type `list`, or of a type as `[int]`, takes
   every word that is left, and gets one element each time its option is given.
-- A word is the text of a `text`, is read as a number for `int` and `num`, as `90s` or `-5m` for
+- A word is the text of a `text`, is read as a number for `num` and as a whole one for `int`, as `90s` or `-5m` for
   `duration`, as `2026-12-24T09:00:00Z` for `time` and as JSON for `record`, and must be one of
   the texts of a parameter written as `"a" | "b"`. For a record that the file declares it is
   JSON as well, in which a time is such a text, a duration its seconds and bytes a text in

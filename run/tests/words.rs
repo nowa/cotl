@@ -337,6 +337,10 @@ fn a_list_of_a_type_takes_a_word_for_each_element() {
         ("x", "name=\"x\""),
         ("x 80 -1", "name=\"x\" ports=[80, -1]"),
         (
+            "x 1e3 2.0 -0.0 9007199254740993.0",
+            "name=\"x\" ports=[1000, 2, 0, 9007199254740993]",
+        ),
+        (
             "x --ports 80 --ports=81 --kinds b y z",
             "name=\"x\" ports=[80, 81] kinds=[\"b\"] t=[\"y\", \"z\"]",
         ),
@@ -391,6 +395,17 @@ fn what_does_not_fit_is_told_in_one_line() {
         "`[1]` is no record written as JSON, for `with`"
     );
     assert_eq!(why(&head, "a -n 1e999"), "`1e999` is no num, for `n`");
+    // A number is not cut for an `int`, and not rounded to one that it holds.
+    for word in [
+        "1.9",
+        "-0.5",
+        "4503599627370496.5",
+        "9223372036854775808",
+        "1e-1",
+    ] {
+        let line = format!("a --jobs {word}");
+        assert_eq!(why(&head, &line), format!("`{word}` is no int, for `jobs`"));
+    }
     // A list that its option filled takes no further word.
     assert_eq!(
         why(&head, "a b 1 --tag x fast 2.5 {} more"),

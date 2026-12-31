@@ -97,9 +97,10 @@ fn read(name: &str, kind: &ParamType, word: &str) -> Result<Value, String> {
         ParamType::Any | ParamType::Text | ParamType::List | ParamType::Words => {
             Ok(Value::text(word))
         }
-        ParamType::Int => match by("int") {
-            Ok(value @ Value::Int(_)) => Ok(value),
-            _ => no("int"),
+        // The function `int` cuts a number at its point, and a word is not cut unasked.
+        ParamType::Int => match cotl_core::tools::whole_number(word) {
+            Some(int) => Ok(Value::Int(int)),
+            None => no("int"),
         },
         ParamType::Num => match by("num") {
             Ok(value @ Value::Num(_)) => Ok(value),

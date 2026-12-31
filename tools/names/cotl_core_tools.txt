@@ -49,6 +49,7 @@ cotl_core::tools: fn to_json_fixed(finding: &Finding, file: &str) -> String
 cotl_core::tools: fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String>
 cotl_core::tools: fn try_action(loaded: &Loaded, line: u32, given: &Record, source: &str, host: &Host, zone: &dyn Zone) -> Option<Tried>
 cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::tools: fn whole_number(text: &str) -> Option<i64>
 cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn without_name(pack: &mut Pack, name: &str)
@@ -268,6 +269,7 @@ cotl_core::tools::compared::Words: is Debug, Send, Sync
 cotl_core::tools::compared::Words: struct
 cotl_core::tools::functions: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools::functions: fn functions_near(name: &str) -> Vec<String>
+cotl_core::tools::functions: fn whole_number(text: &str) -> Option<i64>
 cotl_core::tools::functions: module
 cotl_core::tools::functions: static FUNCTIONS: &[Function]
 cotl_core::tools::functions::Function: description: &'static str

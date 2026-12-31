@@ -10,46 +10,113 @@ use crate::value::{Duration, Num, Value};
 use std::num::IntErrorKind;
 
 /// A number as a text writes it: digits, with a sign before them or not, and with a
-/// point and digits, an exponent, or both after them or not. White space at its ends
-/// is not read, since the output of a program ends with a line end.
+/// point and digits, an exponent, or both after them or not.
+struct Written<'a> {
+    is_negative: bool,
+    /// The digits before the point, of which there is one or more.
+    before: &'a [u8],
+    /// The digits after the point.
+    after: &'a [u8],
+    /// The exponent, which is 0 where none is written. One that is past the range of an `int`
+    /// is the last number in it: no text has so many digits that this makes a difference.
+    power: i64,
+    /// Whether neither a point nor an exponent is written.
+    is_plain: bool,
+}
+
+impl<'a> Written<'a> {
+    /// Nothing where the text is anything else than a number.
+    fn read(text: &'a str) -> Option<Self> {
+        let bytes = text.as_bytes();
+        let digits = |from: usize| {
+            from + bytes[from..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count()
+        };
+        let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+        let mut at = digits(start);
+        if at == start {
+            return None;
+        }
+        let mut read = Self {
+            is_negative: bytes[0] == b'-',
+            before: &bytes[start..at],
+            after: &[],
+            power: 0,
+            is_plain: true,
+        };
+        if bytes.get(at) == Some(&b'.') {
+            let after = digits(at + 1);
+            if after == at + 1 {
+                return None;
+            }
+            read.after = &bytes[at + 1..after];
+            (at, read.is_plain) = (after, false);
+        }
+        if matches!(bytes.get(at), Some(b'e' | b'E')) {
+            let from = at + 1 + usize::from(matches!(bytes.get(at + 1), Some(b'+' | b'-')));
+            let after = digits(from);
+            if after == from {
+                return None;
+            }
+            let last = match bytes[at + 1] {
+                b'-' => i64::MIN,
+                _ => i64::MAX,
+            };
+            read.power = text[at + 1..after].parse().unwrap_or(last);
+            (at, read.is_plain) = (after, false);
+        }
+        (at == bytes.len()).then_some(read)
+    }
+
+    /// The number cut at its point, and whether that left nothing out. Nothing where an `int`
+    /// does not hold it. It goes by the digits, since a `num` has not got all of them: from
+    /// 2^52 on none of them is after the point, and from 2^53 on the last ones differ.
+    fn cut(&self) -> Option<(i64, bool)> {
+        let digits = || self.before.iter().chain(self.after).map(|byte| byte - b'0');
+        let point = self.power.saturating_add(self.before.len() as i64);
+        let kept = usize::try_from(point.max(0)).unwrap_or(usize::MAX);
+        let mut size = 0_u64;
+        for digit in digits().take(kept) {
+            size = size.checked_mul(10)?.checked_add(digit.into())?;
+        }
+        if size > 0 {
+            // The point stands behind digits that are not written, which are zeros. Twenty of
+            // them are past the range of any number here.
+            for _ in self.before.len() + self.after.len()..kept {
+                size = size.checked_mul(10)?;
+            }
+        }
+        let int = if self.is_negative {
+            0_i64.checked_sub_unsigned(size)?
+        } else {
+            i64::try_from(size).ok()?
+        };
+        Some((int, digits().skip(kept).all(|digit| digit == 0)))
+    }
+}
+
+/// The number that a text is. White space at its ends is not read, since the output of a
+/// program ends with a line end.
 pub(crate) fn read(text: &str) -> Option<Value> {
     let text = text.trim();
-    let bytes = text.as_bytes();
-    let digits = |from: usize| {
-        from + bytes[from..]
-            .iter()
-            .take_while(|byte| byte.is_ascii_digit())
-            .count()
-    };
-    let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let mut at = digits(start);
-    if at == start {
-        return None;
-    }
-    let mut whole = true;
-    if bytes.get(at) == Some(&b'.') {
-        let after = digits(at + 1);
-        if after == at + 1 {
-            return None;
-        }
-        (at, whole) = (after, false);
-    }
-    if matches!(bytes.get(at), Some(b'e' | b'E')) {
-        let from = at + 1 + usize::from(matches!(bytes.get(at + 1), Some(b'+' | b'-')));
-        let after = digits(from);
-        if after == from {
-            return None;
-        }
-        (at, whole) = (after, false);
-    }
-    if at != bytes.len() {
-        return None;
-    }
-    if whole && let Ok(int) = text.parse::<i64>() {
+    let written = Written::read(text)?;
+    if written.is_plain
+        && let Ok(int) = text.parse::<i64>()
+    {
         return Some(Value::Int(int));
     }
     // What a `num` cannot hold is read as a number without an end, and is not one.
     text.parse::<f64>().ok().and_then(Value::num)
+}
+
+/// The `int` that a text writes, where that is a whole number in the range of one: `4`, `-4`,
+/// `2.0` and `1e3` are, and `1.9` is not. White space at its ends is not read.
+#[must_use]
+pub fn whole_number(text: &str) -> Option<i64> {
+    let (int, is_whole) = Written::read(text.trim())?.cut()?;
+    is_whole.then_some(int)
 }
 
 /// A `num` cut at its point, where an `int` holds it.
@@ -233,18 +300,14 @@ pub(super) fn int(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<
         Value::Num(num) => cut(num.get()).map(Value::Int).ok_or_else(past),
         Value::Text(text) => {
             work.through_text(text.len())?;
-            match read(text.as_str()) {
-                Some(Value::Int(int)) => Ok(Value::Int(int)),
-                // A text whose number is past the range of an int is a text that is no
-                // int: what was read is at fault, as where the text is no number.
-                Some(Value::Num(num)) => cut(num.get()).map(Value::Int).ok_or_else(|| {
-                    given.fail(
-                        FailureCode::BadInput,
-                        "the number of the text is past the range of an int",
-                    )
-                }),
-                _ => Err(given.fail(FailureCode::BadInput, "the text is no number")),
-            }
+            let bad = |why| given.fail(FailureCode::BadInput, why);
+            let written = Written::read(text.as_str().trim());
+            let written = written.ok_or_else(|| bad("the text is no number"))?;
+            // A text whose number is past the range of an int is a text that is no int: what
+            // was read is at fault, as where the text is no number.
+            let cut = written.cut();
+            cut.map(|(int, _)| Value::Int(int))
+                .ok_or_else(|| bad("the number of the text is past the range of an int"))
         }
         _ => Err(given.wrong(0, "a number or a text")),
     }
