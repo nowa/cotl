@@ -312,6 +312,51 @@ fn a_wait_among_blocks_and_loops() {
     );
 }
 
+/// No list is made of a `range` that is written at a loop, and what is written down of the
+/// run has one, as that of any other loop has. With it the run goes on where it was, and
+/// counts as one whose list was made does.
+#[test]
+fn a_wait_in_a_loop_over_a_range() {
+    let source = r#"on tick {
+  for x in range(5, 0, -2) {
+    for y in range(9223372036854775806, 9223372036854775807) take 3 {
+      wait 1s
+      note f"{x} {y}"
+    }
+  }
+  note text(n) each n in range(3) where n != 1
+}
+"#;
+    let lines = the_same(source, 0, 3);
+    let last = "9223372036854775806";
+    assert_eq!(
+        lines,
+        [
+            "wait 1000000",
+            &format!("note 5 {last}"),
+            "wait 1000000",
+            &format!("note 3 {last}"),
+            "wait 1000000",
+            &format!("note 1 {last}"),
+            "note 0",
+            "note 2",
+            "done none"
+        ]
+    );
+    let loaded = loaded(source);
+    let mut desk = desk();
+    let mut run = (loaded.set_off(0, None, Record::default())).expect("the rule");
+    let needs = run.go(None, &mut desk, &Ahead(0));
+    assert!(matches!(needs, Needs::Wait { .. }), "{needs:?}");
+    let record = written(&Value::Record(run.written().expect("it waits for a time")));
+    for part in [
+        "list: [5, 3, 1], next: 1, done: 1, take: none".to_owned(),
+        format!("list: [{last}], next: 1, done: 1, take: 3"),
+    ] {
+        assert!(record.contains(&part), "{part}: {record}");
+    }
+}
+
 #[test]
 fn a_wait_inside_the_actions_that_a_rule_uses() {
     let lines = the_same(

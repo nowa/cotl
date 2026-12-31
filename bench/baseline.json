@@ -81,6 +81,10 @@
       "instructions": 1627.2,
       "heap": 1420581
     },
+    "ranged": {
+      "instructions": 64.0,
+      "heap": 1417892
+    },
     "frames": {
       "instructions": 3112.5,
       "heap": 541790

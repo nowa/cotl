@@ -166,6 +166,11 @@ action main() {
   let n = 0
   while n < 3000000 { set n += 1 }
   say text(n)
+  set n = 0
+  for a in range(20) {
+    for b in range(100000) { set n += 1 }
+  }
+  say text(n)
 }
 "#;
     let loaded = loaded(source);
@@ -178,9 +183,9 @@ action main() {
         (desk.goes_on(&mut watched), how.as_str()),
         ("done".to_owned(), "done")
     );
-    assert_eq!(desk.asked, ["say 3000000"]);
+    assert_eq!(desk.asked, ["say 3000000", "say 2000000"]);
     assert_eq!(watched.units(), plain.units());
-    assert!(watched.units() > 6_000_000, "{}", watched.units());
+    assert!(watched.units() > 12_000_000, "{}", watched.units());
     assert!(!watched.is_stopped());
 }
 

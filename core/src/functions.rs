@@ -11,6 +11,7 @@ mod csv;
 mod data;
 mod given;
 mod lists;
+pub(crate) use lists::Numbers;
 mod numbers;
 mod paths;
 pub mod patterns;
@@ -1163,6 +1164,20 @@ impl Function {
                 "it is used with a pattern, by what runs a file",
             )),
         }
+    }
+
+    /// Whether it is `range`, whose numbers a loop goes through with no list of them.
+    pub(crate) fn is_range(&self) -> bool {
+        self.name == "range"
+    }
+
+    /// The numbers that `range` gives for these arguments, which this function is.
+    pub(crate) fn numbers(&'static self, args: &[Value], work: &mut Work) -> Fallible<Numbers> {
+        let given = Given {
+            function: self,
+            args,
+        };
+        Numbers::of(&given, work)
     }
 
     /// How it is used, with `?` after what may be left out: `split(t, sep?)`.

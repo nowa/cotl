@@ -22,9 +22,10 @@ use crate::engine::Flow;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::fits;
 use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
+use crate::functions::{FUNCTIONS, Numbers};
 use crate::ops;
 use crate::run::{Counts, Needs, Reply};
-use crate::value::{self, Duration, Leaving, List, Record, Value};
+use crate::value::{self, Duration, Leaving, Record, Value};
 use beside::Beside;
 
 /// A step, by its block and its number in it.
@@ -126,11 +127,47 @@ impl Open {
     }
 }
 
+/// What a loop goes through.
+#[derive(Debug)]
+enum Through {
+    /// A value, which a loop that has begun knows to be a list.
+    Value(Value),
+    /// The numbers of a `range` that is written at the loop. No list of them is made.
+    Numbers(Numbers),
+}
+
+impl Through {
+    fn get(&self, at: usize) -> Option<Value> {
+        match self {
+            Self::Value(Value::List(list)) => list.as_slice().get(at).cloned(),
+            Self::Value(_) => None,
+            Self::Numbers(numbers) => (at < numbers.count).then(|| Value::Int(numbers.at(at))),
+        }
+    }
+
+    /// The list of all of it, as a run that is written down has it.
+    fn listed(&self) -> Value {
+        match self {
+            Self::Value(value) => value.clone(),
+            Self::Numbers(numbers) => Value::List(numbers.listed()),
+        }
+    }
+
+    /// The value that it holds, where that is one.
+    fn held(&self) -> Option<&Value> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Numbers(_) => None,
+        }
+    }
+}
+
 /// A `for` whose block is being done for one element after another.
 #[derive(Debug)]
 struct Looping {
     at: StepAt,
-    list: List,
+    through: Through,
+    /// The place of the next element in all that it goes through.
     next: usize,
     /// For how many elements the steps were done.
     done: i64,
@@ -718,7 +755,11 @@ impl Machine {
             frame.slots.iter().try_for_each(&mut *each)?;
             for doing in &frame.doing {
                 match doing {
-                    Doing::For(looping) => each(&Value::List(looping.list.clone()))?,
+                    Doing::For(looping) => looping
+                        .through
+                        .held()
+                        .into_iter()
+                        .try_for_each(&mut *each)?,
                     // What the block is left with waits for what it put off.
                     Doing::Block(open) => match &open.leaving {
                         Some(Exit::Return(value)) => each(value)?,
@@ -727,7 +768,11 @@ impl Machine {
                     },
                     Doing::Call(calling) => {
                         if let Some((looping, gave)) = &calling.each {
-                            each(&Value::List(looping.list.clone()))?;
+                            looping
+                                .through
+                                .held()
+                                .into_iter()
+                                .try_for_each(&mut *each)?;
                             gave.iter().skip(calling.handed).try_for_each(&mut *each)?;
                         }
                         // What an action of a pack is used with was handed over then.
@@ -819,6 +864,21 @@ impl Machine {
             Some(frame) => cx.value(at, &mut frame.slots),
             None => Ok(Value::None),
         }
+    }
+
+    /// What a loop goes through, before it is looked at. A `range` that is written there
+    /// counts what the list of its numbers does, and none is made.
+    fn through(&mut self, cx: &mut Reference<'_>, list: At) -> Fallible<Through> {
+        let form = cx.form;
+        let Some((function, args)) = form.range(list) else {
+            return Ok(Through::Value(self.value(cx, list)?));
+        };
+        cx.work.count(1)?;
+        let args: Vec<Value> = (args.iter())
+            .map(|arg| self.value(cx, *arg))
+            .collect::<Fallible<_>>()?;
+        let numbers = FUNCTIONS[function as usize].numbers(&args, cx.work)?;
+        Ok(Through::Numbers(numbers))
     }
 
     fn set_slot(&mut self, slot: u32, value: Value) {
@@ -1159,12 +1219,15 @@ impl Machine {
             }
             Step::For { list, take, .. } => {
                 // The list and the number of `take` are computed once.
-                let list = value!(*list);
+                let through = match self.through(cx, *list) {
+                    Ok(through) => through,
+                    Err(failure) => return self.failed(cx, counts, failure),
+                };
                 let take = match take {
                     Some(take) => Some(value!(*take)),
                     None => None,
                 };
-                match looping(at, &list, take.as_ref(), "a `for`") {
+                match looping(at, through, take.as_ref(), "a `for`") {
                     Ok(looping) => self.push(Doing::For(looping)),
                     Err(failure) => return self.failed(cx, counts, failure),
                 }
@@ -1319,11 +1382,11 @@ impl Machine {
         each: &Each,
         over: bool,
     ) -> Fallible<Uses> {
-        let list = self.value(cx, each.list)?;
+        let through = self.through(cx, each.list)?;
         let take = each.take.map(|take| self.value(cx, take)).transpose()?;
         let most = each.most.map(|most| self.value(cx, most));
         let most = most.transpose()?;
-        let looping = looping(at, &list, take.as_ref(), "a call for each element")?;
+        let looping = looping(at, through, take.as_ref(), "a call for each element")?;
         let word = if each.apart { "parallel" } else { "concurrent" };
         let beside = most.as_ref().map(|most| Beside::new(most, over, word));
         let beside = beside.transpose()?.map(Box::new);
@@ -1844,7 +1907,7 @@ impl Looping {
         if self.take.is_some_and(|take| self.done >= take) {
             return None;
         }
-        let element = self.list.as_slice().get(self.next)?.clone();
+        let element = self.through.get(self.next)?;
         self.next += 1;
         Some(element)
     }
@@ -1869,8 +1932,10 @@ fn not_given(action: &PackAction, value: &Value) -> Option<Box<Failure>> {
 }
 
 /// What a `for` goes through, with the number of its `take`.
-fn looping(at: StepAt, list: &Value, take: Option<&Value>, what: &str) -> Fallible<Looping> {
-    let list = ops::elements(list, what)?.clone();
+fn looping(at: StepAt, through: Through, take: Option<&Value>, what: &str) -> Fallible<Looping> {
+    if let Through::Value(value) = &through {
+        ops::elements(value, what)?;
+    }
     let take = match take {
         None => None,
         Some(Value::Int(take)) => Some(*take),
@@ -1886,7 +1951,7 @@ fn looping(at: StepAt, list: &Value, take: Option<&Value>, what: &str) -> Fallib
     };
     Ok(Looping {
         at,
-        list,
+        through,
         next: 0,
         done: 0,
         take,

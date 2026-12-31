@@ -217,9 +217,7 @@ impl Domain for Counted<'_> {
 /// Works out the kinds of a file, with those of the files that it uses, which stand
 /// before it among those that are loaded together.
 pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
-    let range = FUNCTIONS
-        .iter()
-        .position(|function| function.name == "range");
+    let range = FUNCTIONS.iter().position(|function| function.is_range());
     let counted = Counted {
         earlier,
         range: range.map(|at| at as u32),

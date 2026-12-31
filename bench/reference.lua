@@ -109,6 +109,12 @@ function of.halved(files)
   return s
 end
 
+function of.ranged(n)
+  local s = 0
+  for i = 0, n - 1 do s = s + i end
+  return s
+end
+
 function of.frames(stream)
   local at, count = 1, 0
   while at <= #stream do
@@ -154,4 +160,5 @@ least("order", #given.files, 10, given.files)
 least("texts", #given.files, 10, given.files)
 least("axis", #given.files, 10, given.files)
 least("halved", #given.files, 10, given.files)
+least("ranged", 100000, 4, 100000)
 least("frames", 2048, 10, decoded(given.stream))

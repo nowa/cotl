@@ -309,6 +309,13 @@ const WAYS: &[&str] = &[
     "let parts = split(f\"{long}|{long}\", \"|\"); let a = parts[0]; echo parts; set parts = []; set a += \"1\"; return len(a)",
     // What was changed once is of the run alone, until it is handed over once more.
     "let a = words; set a += [1]; set a += [2]; echo a; set a += [3]; set a += [4]; return len(a)",
+    // The numbers of a `range` that is written at a loop, of which no list is made: in steps
+    // that are done as a whole and in those that wait, and in a call for each of them.
+    "let a = []; for n in range(3, 40, 7) { set a += [n] }; echo a; set a += [1]; return a",
+    "let a = []; for n in range(9) where n % 2 == 0 take 3 { set a += [n]; echo a }; return a",
+    "let a = xs; for n in range(3, 0, -1) { wait 1s; set a += [n] }; return a",
+    "echo n each n in range(2, 5) concurrent 2 as all; set all += [1]; return all",
+    "same_of [n] each n in range(3) where n > 0 parallel 2 as all; set all[0] += [1]; return all",
     // A wait for a time, at which the host has the run written down.
     "let a = [n for n in range(100)]; let b = a; wait 1s; set a += [1]; set b += [1]; return len(a)",
 ];

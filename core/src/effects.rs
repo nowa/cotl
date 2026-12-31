@@ -28,7 +28,6 @@ use crate::host::{Host, Mounted};
 use crate::pack::{Limits, Schema, Words};
 use crate::shape::{Names, Shape};
 use crate::span::Position;
-use crate::time::Ahead;
 use crate::value::{Record, Value};
 
 /// A use of a name that has an effect, or of an action of which it is not known.
@@ -251,21 +250,15 @@ fn most(form: &Form, list: At, take: Option<At>) -> Option<u64> {
         Some(Value::Int(count)) => u64::try_from(count).ok(),
         _ => None,
     });
-    let length = match &form.nodes[list as usize] {
-        Node::Call {
-            function,
-            args,
-            by: None,
-        } if FUNCTIONS[*function as usize].name == "range" => {
+    let length = match form.range(list) {
+        Some((function, args)) => {
             let args: Option<Vec<Value>> = args.iter().map(|&at| written(form, at)).collect();
             let mut work = Work::new(Some(10_000_000), Limits::default());
-            let range = &FUNCTIONS[*function as usize];
-            match args.map(|args| range.call(&args, None, &Ahead(0), &mut work)) {
-                Some(Ok(Value::List(list))) => Some(list.len() as u64),
-                _ => None,
-            }
+            let range = &FUNCTIONS[function as usize];
+            let numbers = args.and_then(|args| range.numbers(&args, &mut work).ok());
+            numbers.map(|numbers| numbers.count as u64)
         }
-        _ => match written(form, list) {
+        None => match written(form, list) {
             Some(Value::List(list)) => Some(list.len() as u64),
             _ => None,
         },

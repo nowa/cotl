@@ -1,0 +1,14 @@
+# The program of a loop over whole numbers, in a file of its own, as those of numbers.cotl
+# are. reference.py and reference.lua write it in the same way.
+
+place "programs.place.json" pack "desk.json"
+
+fn added(n: int) {
+  let s = 0
+  for i in range(n) {
+    set s += i
+  }
+  return s
+}
+
+let ranged = added(100000)

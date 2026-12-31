@@ -134,7 +134,13 @@ impl<'a> Maker<'a> {
         let ints: Vec<String> = (0..count)
             .map(|_| self.choices.below(6).to_string())
             .collect();
-        let mut text = format!("[{}]", ints.join(", "));
+        // The numbers of a `range` are counted where a list is gone through.
+        let mut text = match self.choices.below(6) {
+            0 => format!("range({count})"),
+            1 => format!("range({count}, 0 - {count}, -2)"),
+            2 => format!("range({}, {count}, 1)", self.choices.below(3)),
+            _ => format!("[{}]", ints.join(", ")),
+        };
         if self.choices.chance(25) {
             let _ = write!(text, " where {element} % 2 == 1");
         }

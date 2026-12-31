@@ -15,8 +15,8 @@ mod steps;
 use crate::tables::HashMap;
 
 use super::code::{
-    ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, Of, Op, ParamAt, Place,
-    Program, READS, Unit,
+    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op, ParamAt,
+    Place, Program, READS, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -63,6 +63,30 @@ pub(crate) fn is_plain(known: Known) -> bool {
 struct Val {
     at: u32,
     temp: bool,
+}
+
+/// Where that lies which a loop goes through.
+#[derive(Clone, Copy, Debug)]
+enum Through {
+    /// A list in a place of the file of values, and the place of its next element in one
+    /// of the file of plain numbers.
+    List(u32, u32),
+    /// The numbers of a `range`: the next one, the step to the one after it, and how many are
+    /// left, from the first of these places of the file of plain numbers on. The second is that
+    /// of the name that gets them.
+    Numbers(u32, u32),
+}
+
+/// Where a loop asks for its next element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    /// Before each turn: past the last element, it goes on where it is told.
+    Each,
+    /// The same, before the first turn only: [`Turn::Again`] asks for the others.
+    First,
+    /// At the end of the steps: it goes on where it is told with the next element, and with
+    /// the instruction after it past the last.
+    Again,
 }
 
 /// Where a value lies once it is computed.
@@ -408,9 +432,14 @@ impl<'a> Maker<'a> {
     // ---- places, labels and instructions ----
 
     fn int_temp(&mut self) -> u32 {
-        self.it += 1;
+        self.ints_temp(1)
+    }
+
+    /// So many places of the file of plain numbers, one after another.
+    fn ints_temp(&mut self, count: u32) -> u32 {
+        self.it += count;
         self.ints = self.ints.max(self.it);
-        self.it - 1
+        self.it - count
     }
 
     fn val_temp(&mut self) -> u32 {
@@ -1536,13 +1565,7 @@ impl<'a> Maker<'a> {
             Node::Call { function, args, by } => {
                 self.owe += 1;
                 let v = need_v(self, &mut into);
-                // What was left out at the end is not handed over: a function finds `none`
-                // for it. So `split(t, " ")` has two arguments, though it may have three.
-                let nodes = &self.form.nodes;
-                let is_given =
-                    |at: &At| !matches!(nodes[*at as usize], Node::Constant(Value::None));
-                let given = args.iter().rposition(is_given).unwrap_or(0) + 1;
-                let args = &args[..given.min(args.len())];
+                let args = self.handed(args);
                 // One or two arguments without names are read where they lie.
                 match (by, args) {
                     (None, [one]) => {
@@ -1685,6 +1708,16 @@ impl<'a> Maker<'a> {
             ins.d = units;
             self.emit(ins);
         }
+    }
+
+    /// The arguments that a function of the language is handed. What was left out at the end
+    /// is not: a function finds `none` for it. So `split(t, " ")` has two arguments, though it
+    /// may have three.
+    fn handed<'n>(&self, args: &'n [At]) -> &'n [At] {
+        let nodes = &self.form.nodes;
+        let is_given = |at: &At| !matches!(nodes[*at as usize], Node::Constant(Value::None));
+        let given = args.iter().rposition(is_given).unwrap_or(0) + 1;
+        &args[..given.min(args.len())]
     }
 
     /// Values into places of the file of values, one after another: the arguments of a
@@ -1891,37 +1924,80 @@ impl<'a> Maker<'a> {
 
     // ---- lists that a value goes through ----
 
-    /// The next element of a list into a name, and on with the instruction after this
-    /// one; past the last, on at `end`.
-    fn next(&mut self, list: u32, index: u32, slot: u32, end: Label) {
-        self.element(list, index, slot, end, false);
-    }
-
-    /// The same at the end of the steps of a loop: on at `body` with the next element,
-    /// and on with the instruction after this one past the last.
-    pub(super) fn again(&mut self, list: u32, index: u32, slot: u32, body: Label) {
-        self.element(list, index, slot, body, true);
-    }
-
-    fn element(&mut self, list: u32, index: u32, slot: u32, to: Label, again: bool) {
-        let (op, place) = match (self.places.get(slot as usize).copied(), again) {
-            (Some(Place::Int(place)), false) => (Op::NextPlain, place),
-            (Some(Place::Int(place)), true) => (Op::AgainPlain, place),
-            (Some(Place::Val(place)), false) => (Op::Next, place),
-            (Some(Place::Val(place)), true) => (Op::Again, place),
-            (None, false) => (Op::Next, list),
-            (None, true) => (Op::Again, list),
-        };
-        let mut ins = Ins::new(op);
-        (ins.a, ins.b, ins.c) = (list, index, place);
-        self.jump(ins, to);
-    }
-
-    /// The list of a loop into a place of its own, with the place of its next element.
-    fn list_begin(&mut self, list: At, what: u32) -> (u32, u32) {
+    /// What a loop goes through, into places of its own. The numbers of a `range` that is
+    /// written there are counted, and no list of them is made: the name of such a loop is known
+    /// to hold an int.
+    fn loop_through(&mut self, list: At, slot: u32) -> Through {
+        if let Some((function, args)) = self.form.range(list)
+            && let Some(Place::Int(number)) = self.places.get(slot as usize).copied()
+        {
+            self.owe += 1;
+            let args = self.handed(args);
+            let mark = self.mark();
+            let first = self.arguments(args);
+            let numbers = self.ints_temp(3);
+            let mut ins = Ins::new(Op::CallFn);
+            (ins.a, ins.b, ins.c) = (numbers, first, NOTHING);
+            ins.d = function | (args.len() as u32) << 16;
+            ins.ends = NUMBERS;
+            self.emit(ins);
+            // The numbers stay, and the places of what the function was given do not.
+            self.vt = mark.1;
+            return Through::Numbers(numbers, number);
+        }
         let held = self.val_temp();
         self.value_into(list, held);
-        (held, self.list_check(held, what))
+        Through::List(held, NOTHING)
+    }
+
+    /// Fails where a loop goes through what is no list. `what` says what goes through it.
+    fn checked(&mut self, through: Through, what: u32) -> Through {
+        match through {
+            Through::List(held, _) => Through::List(held, self.list_check(held, what)),
+            // What `range` gives is one.
+            Through::Numbers(..) => through,
+        }
+    }
+
+    /// A loop is done with what it went through.
+    fn gone_through(&mut self, through: Through) {
+        if let Through::List(held, _) = through {
+            self.free(held, held + 1);
+        }
+    }
+
+    /// The next element of what a loop goes through into a name, and a jump: `at` says where
+    /// that is asked for.
+    fn next(&mut self, through: Through, slot: u32, at: Turn, to: Label) {
+        let place = self.places.get(slot as usize).copied();
+        let again = at == Turn::Again;
+        let back = u8::from(again) * BACK;
+        let (op, a, b, c, ends) = match (through, place) {
+            (Through::Numbers(first, number), _) if again => (Op::AgainPlain, 0, first, number, 0),
+            (Through::Numbers(first, number), _) => {
+                let then = u32::from(at == Turn::First);
+                (Op::NextPlain, then, first, number, NUMBERS)
+            }
+            (Through::List(list, index), Some(Place::Int(place))) => {
+                (Op::NextPlain, list, index, place, back)
+            }
+            (Through::List(list, index), place) => {
+                let place = match place {
+                    Some(Place::Val(place)) => place,
+                    _ => list,
+                };
+                (
+                    if again { Op::Again } else { Op::Next },
+                    list,
+                    index,
+                    place,
+                    0,
+                )
+            }
+        };
+        let mut ins = Ins::new(op);
+        (ins.a, ins.b, ins.c, ins.ends) = (a, b, c, ends);
+        self.jump(ins, to);
     }
 
     fn list_check(&mut self, held: u32, what: u32) -> u32 {
@@ -1948,7 +2024,8 @@ impl<'a> Maker<'a> {
         filter: Option<At>,
         into: &mut Into,
     ) -> Cur {
-        let (held, index) = self.list_begin(list, WHAT_SEARCH);
+        let through = self.loop_through(list, slot);
+        let through = self.checked(through, WHAT_SEARCH);
         let (head, end, out) = (self.label(), self.label(), self.label());
         let counted = (quantity == Quantity::Count).then(|| {
             let counted = self.int_temp();
@@ -1962,7 +2039,7 @@ impl<'a> Maker<'a> {
             into.v = self.val_temp();
         }
         self.here(head);
-        self.next(held, index, slot, end);
+        self.next(through, slot, Turn::Each, end);
         // An element for which the value after `where` does not hold is passed over.
         let holds = |maker: &mut Self, to: Label, when: bool| match filter {
             Some(filter) => maker.cond(filter, to, when, 0),
@@ -1976,11 +2053,11 @@ impl<'a> Maker<'a> {
                 // `any` ends at the first that holds, and `all` at the first that
                 // does not.
                 holds(self, head, !found);
-                self.free(held, held + 1);
+                self.gone_through(through);
                 self.plain_constant(into.i, i64::from(found));
                 self.jump(Ins::new(Op::Jump), out);
                 self.here(end);
-                self.free(held, held + 1);
+                self.gone_through(through);
                 self.plain_constant(into.i, i64::from(!found));
                 Cur::Plain(into.i, Known::Bool)
             }
@@ -1992,7 +2069,7 @@ impl<'a> Maker<'a> {
                 self.emit(ins);
                 self.jump(Ins::new(Op::Jump), head);
                 self.here(end);
-                self.free(held, held + 1);
+                self.gone_through(through);
                 let mut ins = Ins::new(Op::IntMove);
                 (ins.a, ins.b) = (into.i, counted);
                 self.emit(ins);
@@ -2013,10 +2090,10 @@ impl<'a> Maker<'a> {
                     None => Cur::Val(self.constant(&Value::None)),
                 };
                 self.val_of(element, into.v);
-                self.free(held, held + 1);
+                self.gone_through(through);
                 self.jump(Ins::new(Op::Jump), out);
                 self.here(end);
-                self.free(held, held + 1);
+                self.gone_through(through);
                 self.emit(Ins::new(Op::FailFirst));
                 Cur::Val(Val {
                     at: into.v,
@@ -2072,8 +2149,7 @@ impl<'a> Maker<'a> {
         else {
             return;
         };
-        let held = self.val_temp();
-        self.value_into(list, held);
+        let through = self.loop_through(list, slot);
         // The number of `take` is looked at before the list is.
         let take = take.map(|take| {
             let take = self.operand(take);
@@ -2084,7 +2160,7 @@ impl<'a> Maker<'a> {
         } else {
             WHAT_BUILD
         };
-        let index = self.list_check(held, what);
+        let through = self.checked(through, what);
         let built = self.val_temp();
         let mut ins = Ins::new(if key.is_some() {
             Op::RecordNew
@@ -2106,8 +2182,9 @@ impl<'a> Maker<'a> {
             (ins.b, ins.c) = (take, taken);
             self.jump(ins, end);
         }
-        self.next(held, index, slot, end);
         let straight = take.is_none();
+        let turn = if straight { Turn::First } else { Turn::Each };
+        self.next(through, slot, turn, end);
         let (body, next) = (self.label(), self.label());
         if straight {
             self.here(body);
@@ -2138,12 +2215,12 @@ impl<'a> Maker<'a> {
         }
         self.here_if_met(next);
         if straight {
-            self.again(held, index, slot, body);
+            self.next(through, slot, Turn::Again, body);
         } else {
             self.jump(Ins::new(Op::Jump), head);
         }
         self.here(end);
-        self.free(held, held + 1);
+        self.gone_through(through);
         let built = Val {
             at: built,
             temp: true,
@@ -2160,7 +2237,8 @@ impl<'a> Maker<'a> {
         let mut ins = Ins::new(Op::KeysBegin);
         (ins.a, ins.b, ins.c) = (keys, first, index);
         self.jump(ins, end);
-        self.next(first, index, by.slot, end);
+        let through = Through::List(first, index);
+        self.next(through, by.slot, Turn::First, end);
         self.here(body);
         let step = self.mark();
         let key = self.operand(by.value);
@@ -2169,7 +2247,7 @@ impl<'a> Maker<'a> {
         ins.ends = u8::from(key.temp) * ENDS_B;
         self.emit(ins);
         self.release(step);
-        self.again(first, index, by.slot, body);
+        self.next(through, by.slot, Turn::Again, body);
         self.here(end);
         keys
     }
@@ -2196,14 +2274,14 @@ impl<'a> Maker<'a> {
             None => self.constant(&Value::None).at,
         };
         self.emit(ins);
-        let index = self.list_check(found, WHAT_REPLACE);
+        let through = self.checked(Through::List(found, NOTHING), WHAT_REPLACE);
         let new = self.val_temp();
         let mut ins = Ins::new(Op::List);
         (ins.a, ins.b, ins.c) = (new, new, 0);
         self.emit(ins);
         let (head, end) = (self.label(), self.label());
         self.here(head);
-        self.next(found, index, each.slot, end);
+        self.next(through, each.slot, Turn::Each, end);
         let step = self.mark();
         let one = self.operand(each.value);
         let mut ins = Ins::new(Op::ListPush);
