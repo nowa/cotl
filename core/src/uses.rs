@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use crate::CHECKS;
 use crate::finding::{Code, Found, Level};
+use crate::flow::Flow;
 use crate::form::{Form, UseOf};
 use crate::host::Host;
 use crate::names::{self, Exports, Used as Given};
@@ -158,7 +159,7 @@ impl<'h, 'f> Reader<'h, 'f> {
     /// Reads a file at the place, with the files that it uses, and gives what is found
     /// in it and what it gives to a file that uses it.
     pub(crate) fn file(&mut self, name: &str, source: &str) -> (Vec<Found>, Exports) {
-        let (found, exports, _) = self.read_file(name, source);
+        let (found, exports, _) = self.read_file(name, source, false);
         (found, exports)
     }
 
@@ -166,10 +167,9 @@ impl<'h, 'f> Reader<'h, 'f> {
     /// where it has no error: those of the files that it uses, each before any file
     /// that uses it, and its own last.
     pub(crate) fn load(&mut self, name: &str, source: &str) -> (Vec<Found>, Option<Vec<Form>>) {
-        let (found, _, form) = self.read_file(name, source);
-        let forms = form.map(|(mut form, _)| {
+        let (found, _, form) = self.read_file(name, source, true);
+        let forms = form.map(|(form, _)| {
             let mut forms = std::mem::take(&mut self.forms);
-            crate::kinds::work_out(&mut form, &forms);
             forms.push(form);
             forms
         });
@@ -177,11 +177,13 @@ impl<'h, 'f> Reader<'h, 'f> {
     }
 
     /// Reads one file, with the files that it uses. Where it has no error its form comes
-    /// with it, and which kinds of value it gives.
+    /// with it, and which kinds of value it gives. `is_run` says that the kinds are worked out
+    /// for the engine too, and for the files that it uses with what it asks of them.
     fn read_file(
         &mut self,
         name: &str,
         source: &str,
+        is_run: bool,
     ) -> (Vec<Found>, Exports, Option<(Form, Gives<'h>)>) {
         let limit = usize::try_from(self.host.place().limits().file).unwrap_or(usize::MAX);
         let parsed = parse::parse(source, limit);
@@ -259,10 +261,12 @@ impl<'h, 'f> Reader<'h, 'f> {
             // Which kinds a value may have is looked at once every name is something:
             // not where a file that is used was not read.
             let mut gives = Gives::default();
+            let mut kinds = None;
             if names::were_read(&used) {
+                let flow = Flow::of(&made);
                 let (told, apart);
                 (told, gives, apart) = ahead::look(
-                    &made,
+                    &flow,
                     self.host,
                     &self.forms,
                     &self.gives,
@@ -271,6 +275,9 @@ impl<'h, 'f> Reader<'h, 'f> {
                     found,
                 );
                 found = told;
+                if is_run && apart.is_empty() && (self.any_kinds || fine(&found)) {
+                    kinds = Some(crate::kinds::worked_out(&flow, &self.forms));
+                }
                 made.settle(apart);
             }
             if CHECKS {
@@ -280,6 +287,12 @@ impl<'h, 'f> Reader<'h, 'f> {
                 found.retain(|found| found.level != Level::Error);
             }
             if fine(&found) {
+                match kinds {
+                    Some(kinds) => kinds.put(&mut made, &mut self.forms),
+                    // The tests of a `match` are others since then, or nothing was looked at.
+                    None if is_run => crate::kinds::work_out(&mut made, &mut self.forms),
+                    None => {}
+                }
                 form = Some((made, gives));
             }
         }
@@ -317,10 +330,9 @@ impl<'h, 'f> Reader<'h, 'f> {
         let read = match self.read.get(&file.name) {
             Some(read) => Rc::clone(read),
             None => {
-                let (inside, mut exports, form) = self.read_file(&file.name, &file.text);
-                exports.form = form.map(|(mut form, gives)| {
+                let (inside, mut exports, form) = self.read_file(&file.name, &file.text, true);
+                exports.form = form.map(|(form, gives)| {
                     // Each file has its kinds before any file that uses it.
-                    crate::kinds::work_out(&mut form, &self.forms);
                     self.forms.push(form);
                     self.gives.push(gives);
                     self.forms.len() as u32 - 1

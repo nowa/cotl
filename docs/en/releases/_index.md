@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.14
+
+31 December 2026.
+
+### Changed
+
+- **A function whose head names no type is as cheap as one with types.** Where a use gives an `int` or a `bool` to a parameter that takes any value, the function is compiled once more with that known, and uses that give the same share it. In `fn add(a, b) = a + b` the numbers of `add(sum, 1)` stay plain numbers. A turn of a loop with three such uses takes 738 instructions instead of 1,489. A function has four such versions at the most, and one with more than 16 parameters has none. What is checked, counted and told of a function does not depend on who uses it, as before.
+- **A file is read with fewer instructions,** 2% to 5% fewer in the two measures of it. The checker and the engine both follow each value from where it is written to where it is read, and that is gone through once for both. It also takes 6% to 16% less memory while it is read.
+
 ## 0.2.1-alpha.13
 
 31 December 2026.

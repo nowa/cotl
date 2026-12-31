@@ -431,6 +431,7 @@ impl<'a> Lower<'a> {
             slots: self.finder.slots,
             kinds: Vec::new(),
             gives: crate::kinds::Known::Any,
+            versions: crate::kinds::Versions::default(),
         });
     }
 

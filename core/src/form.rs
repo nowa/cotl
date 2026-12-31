@@ -545,6 +545,8 @@ pub(crate) struct Function {
     pub(crate) kinds: Vec<Known>,
     /// What is known of the value that it gives, before anything runs.
     pub(crate) gives: Known,
+    /// What is known in it where uses give it more than its head says.
+    pub(crate) versions: crate::kinds::Versions,
 }
 
 /// An action of the file.
@@ -560,8 +562,8 @@ pub(crate) struct Action {
     pub(crate) slots: u32,
     /// The name that each slot has in the text, and where that name is given: a
     /// parameter, the name of a `let`, of an `as` or of a `for`, and `match` for a value of
-    /// one that its parts read. A slot without one is none that the steps read later. What a host writes down of a run that waits names
-    /// its values so, and by no number.
+    /// one that its parts read. A slot without one is none that the steps read later. What a
+    /// host writes down of a run that waits names its values so, and by no number.
     pub(crate) names: Vec<Option<(Box<str>, Span)>>,
     /// What is known of each slot, once the kinds are worked out.
     pub(crate) kinds: Vec<Known>,

@@ -10,6 +10,10 @@
 //! gives another kind of value than its pack says must not lead a run astray. How what
 //! is known goes on from one value to the next is [`crate::flow`].
 
+mod versions;
+
+pub(crate) use versions::{MOST_VERSIONS, OfUse, Versions, has_versions, of_use};
+
 use crate::about::Spot;
 use crate::fits;
 use crate::flow::{Domain, Flow, Write};
@@ -87,6 +91,8 @@ struct Counted<'a> {
     earlier: &'a [Form],
     /// The number of `range` among the functions of the language.
     range: Option<u32>,
+    /// The versions of functions that uses ask for.
+    asks: versions::Asks,
 }
 
 impl Counted<'_> {
@@ -146,6 +152,9 @@ impl Domain for Counted<'_> {
                     Some(kind.copied().unwrap_or_default())
                 }
                 None => {
+                    if let Some(version) = self.version() {
+                        self.reads_outside(version, at);
+                    }
                     let own = form.lets.get(*number as usize);
                     own.and_then(|(_, row)| of[row.value as usize])
                 }
@@ -189,14 +198,8 @@ impl Domain for Counted<'_> {
             Node::CallFile {
                 form: file,
                 function,
-                ..
-            } => match self.earlier.get(*file as usize) {
-                Some(earlier) => Some(earlier.functions[*function as usize].gives),
-                None if (*function as usize) < form.functions.len() => {
-                    of[flow.function(*function) as usize]
-                }
-                None => Some(Known::Any),
-            },
+                args,
+            } => self.used(flow, of, (at, *file, *function), args),
             // It fails, and gives nothing.
             Node::Unbuilt(what) if *what == NO_PART => None,
             // A kept value is what a run set, of whatever kind.
@@ -233,53 +236,89 @@ impl Domain for Counted<'_> {
     }
 }
 
+/// What is known in a file, before its form has it.
+pub(crate) struct Worked {
+    nodes: Vec<Known>,
+    /// The slots of each unit, in the order in which the units are gone through.
+    slots: Vec<Vec<Known>>,
+    /// What each function gives, and each action.
+    functions: Vec<Known>,
+    actions: Vec<Known>,
+    /// The versions that are asked for.
+    versions: Vec<versions::Made>,
+}
+
 /// Works out the kinds of a file, with those of the files that it uses, which stand
-/// before it among those that are loaded together.
-pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
+/// before it among those that are loaded together. A function of any of them gets the versions
+/// that the uses in this file ask for.
+pub(crate) fn work_out(form: &mut Form, earlier: &mut [Form]) {
+    let worked = worked_out(&Flow::of(form), earlier);
+    worked.put(form, earlier);
+}
+
+/// The same for a file whose flow is at hand.
+pub(crate) fn worked_out(flow: &Flow<'_>, earlier: &[Form]) -> Worked {
     let range = FUNCTIONS.iter().position(|function| function.is_range());
-    let counted = Counted {
+    let mut counted = Counted {
         earlier,
         range: range.map(|at| at as u32),
+        asks: versions::Asks::default(),
     };
-    let flow = Flow::of(form);
-    let of = flow.work_out(&counted);
+    counted.asks.are_made = true;
+    let (of, versions) = versions::together(flow, &counted).unwrap_or_else(|| {
+        counted.asks = versions::Asks::default();
+        (flow.work_out(&counted), Vec::new())
+    });
     let known: Vec<Known> = of.iter().map(|known| known.unwrap_or_default()).collect();
-    let slots: Vec<Vec<Known>> = flow.slots(&known).map(<[Known]>::to_vec).collect();
-    let gives: Vec<Known> = (0..form.functions.len())
-        .map(|at| known[flow.function(at as u32) as usize])
-        .collect();
-    let gives_of_actions: Vec<Known> = (0..form.actions.len())
-        .map(|at| known[flow.action(at as u32) as usize])
-        .collect();
-    let nodes = known[..form.nodes.len()].to_vec();
-    form.kinds = nodes;
-    for (function, gives) in form.functions.iter_mut().zip(gives) {
-        function.gives = gives;
+    let form = flow.form;
+    Worked {
+        slots: flow.slots(&known).map(<[Known]>::to_vec).collect(),
+        functions: (0..form.functions.len())
+            .map(|at| known[flow.function(at as u32) as usize])
+            .collect(),
+        actions: (0..form.actions.len())
+            .map(|at| known[flow.action(at as u32) as usize])
+            .collect(),
+        nodes: known[..form.nodes.len()].to_vec(),
+        versions,
     }
-    for (action, gives) in form.actions.iter_mut().zip(gives_of_actions) {
-        action.gives = gives;
-    }
-    // The slots of each unit, in the order in which the units were gone through.
-    let mut slots = slots.into_iter();
-    let mut next = || slots.next().unwrap_or_default();
-    for (_, row) in &mut form.lets {
-        row.kinds = next();
-    }
-    for function in &mut form.functions {
-        for param in &mut function.params {
-            if let Some(row) = &mut param.default {
-                row.kinds = next();
-            }
+}
+
+impl Worked {
+    /// Writes it into the form, and the versions into those of the files that have them.
+    pub(crate) fn put(self, form: &mut Form, earlier: &mut [Form]) {
+        form.kinds = self.nodes;
+        for (of, function, version) in self.versions {
+            let form = earlier.get_mut(of as usize).unwrap_or(&mut *form);
+            form.functions[function as usize].versions.push(version);
         }
-        function.kinds = next();
-    }
-    for action in &mut form.actions {
-        for param in &mut action.params {
-            if let Some(row) = &mut param.default {
-                row.kinds = next();
-            }
+        for (function, gives) in form.functions.iter_mut().zip(self.functions) {
+            function.gives = gives;
         }
-        action.kinds = next();
+        for (action, gives) in form.actions.iter_mut().zip(self.actions) {
+            action.gives = gives;
+        }
+        let mut slots = self.slots.into_iter();
+        let mut next = || slots.next().unwrap_or_default();
+        for (_, row) in &mut form.lets {
+            row.kinds = next();
+        }
+        for function in &mut form.functions {
+            for param in &mut function.params {
+                if let Some(row) = &mut param.default {
+                    row.kinds = next();
+                }
+            }
+            function.kinds = next();
+        }
+        for action in &mut form.actions {
+            for param in &mut action.params {
+                if let Some(row) = &mut param.default {
+                    row.kinds = next();
+                }
+            }
+            action.kinds = next();
+        }
     }
 }
 
@@ -359,7 +398,7 @@ mod tests {
     use crate::uses::Reader;
     use crate::{Files, Host, Pack, Place, UseError, Used};
 
-    const LIB: &str = "let limit = 3\nlet name = \"lib\"\nfn double(n: int) = n * 2\nfn half(n: int) = n / 2\naction third(n: int) { return n * 3 }\n";
+    const LIB: &str = "let limit = 3\nlet name = \"lib\"\nfn double(n: int) = n * 2\nfn half(n: int) = n / 2\nfn plain(n) = n * 2\nfn last(a, b) = b\nlet l0 = last(1, 1)\nlet l1 = last(1, true)\nlet l2 = last(true, 1)\naction third(n: int) { return n * 3 }\n";
 
     struct Folder;
 
@@ -420,6 +459,318 @@ mod tests {
             .map(|(name, known)| (&**name, *known))
             .collect();
         assert_eq!(found, expected);
+    }
+
+    /// The versions of the functions of a file, in the order in which uses ask for them: the
+    /// name of each, what it is given and what it gives.
+    fn versions(form: &Form) -> Vec<(&str, &[Known], Known)> {
+        let of = form.functions.iter().flat_map(|function| {
+            let versions = function.versions.iter();
+            let params = function.params.len();
+            versions.map(move |version| (&*function.name, &version.given[..params], version.gives))
+        });
+        of.collect()
+    }
+
+    #[test]
+    fn a_use_that_gives_more_has_a_version() {
+        use Known::{Any, Bool, Int};
+        let source = r#"
+fn add(a, b) = a + b
+fn typed(a: int, b) = a + b
+fn twice(x) = add(x, x)
+fn or_one(x, more = 1) = if x then more else 1
+fn small(x: int = 1) = x
+fn named(name: text, n) = n
+fn only(name: text) = name
+let ints = add(1, 2)
+let more_ints = add(3, 4)
+let text = add("x", "y")
+let mixed = add(1, "x")
+let one_typed = typed(1, 2)
+let deeper = twice(2)
+let left_out = or_one(true)
+let not_left_out = or_one(true, true)
+let by_name = add(2, b=1)
+let num = add(1.5, 2)
+let as_it_is = small(2)
+let of_wrong = named(0 + 1, 2)
+let not_open = only(0 + 1)
+"#;
+        holds(
+            source,
+            &[
+                ("ints", Int),
+                ("more_ints", Int),
+                ("text", Any),
+                ("mixed", Any),
+                ("one_typed", Int),
+                ("deeper", Int),
+                ("left_out", Int),
+                ("not_left_out", Any),
+                ("by_name", Int),
+                ("num", Any),
+                ("as_it_is", Int),
+                ("of_wrong", Int),
+                ("not_open", Any),
+                // For any use nothing more is known than before.
+                ("add", Any),
+                ("typed", Any),
+                ("twice", Any),
+                ("or_one", Any),
+                ("small", Int),
+                ("named", Any),
+                ("only", Any),
+            ],
+        );
+        let form = form(source);
+        let mut found = versions(&form);
+        found.sort_by_key(|(name, given, _)| (*name, format!("{given:?}")));
+        assert_eq!(
+            found,
+            [
+                ("add", &[Any, Int][..], Any),
+                ("add", &[Int, Any], Any),
+                ("add", &[Int, Int], Int),
+                // An int is no text: such a use fails, and nothing is known by it.
+                ("named", &[Any, Int], Int),
+                ("or_one", &[Bool, Bool], Any),
+                ("or_one", &[Bool, Int], Int),
+                ("twice", &[Int], Int),
+                ("typed", &[Int, Int], Int),
+            ]
+        );
+    }
+
+    #[test]
+    fn functions_that_use_one_another_have_versions() {
+        use Known::{Any, Bool, Int};
+        let source = r#"
+fn fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)
+fn even(n) = if n == 0 then true else odd(n - 1)
+fn odd(n) = if n == 0 then false else even(n - 1)
+fn turns(n, x) = if n == 0 then x else turns(n - 1, x == 0)
+fn ends_not(n) = ends_not(n + 1)
+fn halves(n) = if n == 0 then 1 else halves(n - 1) / 2
+fn add(a, b) = a + b
+fn all(n) {
+  let sum = 0
+  for i in range(n) { set sum = add(sum, i) }
+  return sum
+}
+fn read(n) = z + n
+let a = fib(9)
+let b = even(4)
+let c = turns(3, 1)
+let d = turns(3, true)
+let e = all(4)
+let f = read(1)
+let z = add(1, 2)
+let g = if a > 100 then ends_not(1) else 1
+let h = halves(3)
+"#;
+        holds(
+            source,
+            &[
+                ("a", Int),
+                ("b", Bool),
+                ("c", Any),
+                ("d", Bool),
+                ("e", Int),
+                ("f", Int),
+                ("z", Int),
+                // What never gives a value says nothing against the other part.
+                ("g", Int),
+                // An int or a num, as it says only by itself.
+                ("h", Any),
+                ("fib", Any),
+                ("even", Bool),
+                ("odd", Bool),
+                ("turns", Any),
+                ("ends_not", Any),
+                ("halves", Any),
+                ("add", Any),
+                ("all", Int),
+                ("read", Any),
+            ],
+        );
+        let form = form(source);
+        let of_turns: Vec<_> = versions(&form)
+            .into_iter()
+            .filter(|(name, ..)| *name == "turns")
+            .collect();
+        assert_eq!(
+            of_turns,
+            [
+                ("turns", &[Int, Int][..], Any),
+                ("turns", &[Int, Bool], Bool),
+                // That for any use asks for one as well.
+                ("turns", &[Any, Bool], Bool),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_has_a_few_versions_at_the_most() {
+        use Known::{Bool, Int};
+        let source = r#"
+fn of(a, b, c) = [a, b, c]
+let r0 = of(1, 1, 1)
+let r1 = of(1, 1, true)
+let r2 = of(1, true, 1)
+let r3 = of(1, true, true)
+let r4 = of(true, 1, 1)
+let r5 = of(true, 1, true)
+let again = of(1, 1, 1)
+"#;
+        // One with many parameters has none.
+        let names = |count: usize| {
+            let names: Vec<String> = (0..count).map(|at| format!("p{at}")).collect();
+            names.join(", ")
+        };
+        let ones = |count: usize| vec!["1"; count].join(", ");
+        let wide = format!("fn wide({}) = p0\nlet w = wide({})\n", names(17), ones(17));
+        assert_eq!(versions(&form(&wide)), []);
+        let less = format!("fn less({}) = p0\nlet w = less({})\n", names(16), ones(16));
+        assert_eq!(versions(&form(&less)), [("less", &[Int; 16][..], Int)]);
+        let form = form(source);
+        let found = versions(&form);
+        assert_eq!(found.len(), 4);
+        assert!(found.iter().all(|(_, given, _)| given[0] == Int));
+        assert!(found.iter().any(|(_, given, _)| given[1..] == [Bool, Bool]));
+    }
+
+    #[test]
+    fn versions_go_through_a_long_row_of_functions() {
+        use Known::{Bool, Int};
+        let mut source = "fn f0(a, b) = a\n".to_owned();
+        for at in 1..1_000 {
+            source.push_str(&format!("fn f{at}(a, b) = f{}(b, a)\n", at - 1));
+        }
+        for given in ["1, 2", "1, true", "true, 1", "true, false"] {
+            let at = source.lines().count();
+            source.push_str(&format!("let r{at} = f999({given})\n"));
+        }
+        let form = form(&source);
+        let lets = form.lets.iter();
+        let lets: Vec<Known> = lets
+            .map(|(_, row)| form.kinds[row.value as usize])
+            .collect();
+        // The last of them gives the second, after so many turns.
+        assert_eq!(lets, [Int, Bool, Int, Bool]);
+        assert_eq!(versions(&form).len(), 4_000);
+    }
+
+    #[test]
+    fn a_file_that_asks_for_much_work_has_no_versions() {
+        // Each `let` is known only after the one before it, and a function that reads them all
+        // has a turn after each: what it reads is known a few rules later than what the next
+        // version is asked for with.
+        let count = 1_500;
+        let mut source = "let z0 = 1\nlet y0 = z0 + 1\n".to_owned();
+        for at in 1..count {
+            let before = at - 1;
+            source.push_str(&format!(
+                "fn f{at}(x) = x\nlet z{at} = f{at}(z{before})\nlet y{at} = z{at} + 1\n"
+            ));
+        }
+        let all: Vec<String> = (0..count).map(|at| format!("y{at}")).collect();
+        source.push_str(&format!(
+            "fn all(x) = [x, {}]\nlet a = all(1)\n",
+            all.join(", ")
+        ));
+        let form = form(&source);
+        assert!(versions(&form).is_empty());
+        // What holds for any use is worked out as it is without them.
+        let known = |at: usize| form.kinds[form.lets[at].1.value as usize];
+        assert_eq!(
+            [known(0), known(1), known(2)],
+            [Known::Int, Known::Int, Known::Any]
+        );
+    }
+
+    #[test]
+    fn a_function_of_another_file_has_versions() {
+        use Known::{Any, Int};
+        let mut folder = Folder;
+        let host = host();
+        let mut reader = Reader::new(&host, Some(&mut folder)).of_any_kinds();
+        let source = r#"
+use "lib.cotl" as lib
+let a = lib.plain(1)
+let b = lib.plain("x")
+"#;
+        let (found, forms) = reader.load("kinds.cotl", source);
+        let forms = forms.unwrap_or_else(|| panic!("{found:#?}"));
+        let form = &forms[1];
+        let gives = |at: usize| form.kinds[form.lets[at].1.value as usize];
+        assert_eq!([gives(0), gives(1)], [Int, Any]);
+        assert!(versions(&forms[0]).contains(&("plain", &[Int][..], Int)));
+    }
+
+    #[test]
+    fn a_function_of_another_file_has_a_few_versions_with_those_of_that_file() {
+        use Known::{Any, Bool, Int};
+        let mut folder = Folder;
+        let host = host();
+        let mut reader = Reader::new(&host, Some(&mut folder)).of_any_kinds();
+        // The file itself asked for three of `last`.
+        let source = r#"
+use "lib.cotl" as lib
+let a = lib.last(1, 1)
+let b = lib.last("x", 1)
+let c = lib.last("x", true)
+"#;
+        let (found, forms) = reader.load("kinds.cotl", source);
+        let forms = forms.unwrap_or_else(|| panic!("{found:#?}"));
+        let form = &forms[1];
+        let gives = |at: usize| form.kinds[form.lets[at].1.value as usize];
+        assert_eq!([gives(0), gives(1), gives(2)], [Int, Int, Any]);
+        let of_last = versions(&forms[0]);
+        let given = of_last.iter().filter(|(name, _, _)| *name == "last");
+        let given: Vec<&[Known]> = given.map(|(_, given, _)| *given).collect();
+        assert_eq!(given.len(), 4);
+        assert!(given.contains(&&[Any, Int][..]) && !given.contains(&&[Any, Bool][..]));
+    }
+
+    #[test]
+    fn the_nodes_that_a_match_adds_have_their_kinds() {
+        // Which part of `way` it takes is known only once its declaration is: the tests that
+        // are written then are nodes of the file as well.
+        let form = form(
+            r#"
+record moved { kind: "moved", by: int }
+record still { kind: "still" }
+record way = moved | still
+fn far(w: way) = match w { moved => w.by + 1; still => 0 }
+let a = far({kind: "still"})
+"#,
+        );
+        assert_eq!(form.kinds.len(), form.nodes.len());
+    }
+
+    #[test]
+    fn a_version_waits_for_what_the_file_knows_later() {
+        use Known::Int;
+        // What `h` gives for an int is known once the version of `last` that it asks for has had
+        // its turn, and `f`, `one` and the value after `=` after that. The versions that read
+        // them had their turns before.
+        let source = r#"
+fn last(n) = n + 1
+fn h(n) = last(n)
+fn f(x) = h(1)
+fn of_any(a) = f("x") + a
+fn with_default(x, y = one) = x + y
+fn of_default(a) = with_default(a)
+let one = h(1)
+let r0 = of_any(1)
+let r1 = of_default(1)
+let r2 = with_default(1)
+"#;
+        let form = form(source);
+        for (name, row) in form.lets.iter() {
+            assert_eq!(form.kinds[row.value as usize], Int, "{name}");
+        }
     }
 
     #[test]

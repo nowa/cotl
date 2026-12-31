@@ -71,6 +71,8 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
     }
     // The `let` of loops.cotl.
     add("ranged", 4, 100_000, Box::new(|| of_loops("ranged")));
+    // The `let` of functions.cotl.
+    add("untyped", 4, 100_000, Box::new(|| of_functions("untyped")));
     // The `let` of kinds.cotl.
     add("kinds", 10, FILES, Box::new(|| of_kinds("kinds")));
     // The `let`s of bytes.cotl.
@@ -212,6 +214,16 @@ fn of_loops(name: &'static str) -> Round {
     a_let(
         name,
         loaded(include_str!("loops.cotl"), &host),
+        data::facts(),
+    )
+}
+
+/// A `let` of functions.cotl.
+fn of_functions(name: &'static str) -> Round {
+    let host = desk(include_str!("programs.place.json"));
+    a_let(
+        name,
+        loaded(include_str!("functions.cotl"), &host),
         data::facts(),
     )
 }

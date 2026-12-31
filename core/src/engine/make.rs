@@ -22,7 +22,7 @@ use crate::about::Spot;
 use crate::fits;
 use crate::flow;
 use crate::form::{At, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
-use crate::kinds::Known;
+use crate::kinds::{Known, MOST_VERSIONS, OfUse, of_use};
 use crate::tree::{Operator, Quantity};
 use crate::value::{FieldAt, Record, Value};
 
@@ -166,6 +166,14 @@ struct Maker<'a> {
     records: HashMap<Entry, u32>,
     patterns: HashMap<Entry, u32>,
     stars: HashMap<Entry, u32>,
+    /// For each file, the units of the versions of each function, and `NOTHING` for one that
+    /// nothing uses. A file has them from the first use of one.
+    versions: Vec<Vec<[u32; MOST_VERSIONS]>>,
+    /// Those that are still to be made: the file, the function and the number of each.
+    to_make: Vec<(u32, u32, u32)>,
+    /// What is known of the nodes of the file in the version that is being made. It is empty
+    /// where what is known for any use holds.
+    in_version: Vec<Known>,
 
     making: Making,
     /// The unit that is being made.
@@ -284,6 +292,9 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         records: HashMap::default(),
         patterns: HashMap::default(),
         stars: HashMap::default(),
+        versions: vec![Vec::new(); forms.len()],
+        to_make: Vec::new(),
+        in_version: Vec::new(),
         making: Making::Unit,
         unit: 0,
         places: Vec::new(),
@@ -307,6 +318,7 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         maker.form_at = at as u32;
         maker.file();
     }
+    maker.of_versions();
     let mut program = maker.program;
     program
         .marks
@@ -379,7 +391,7 @@ impl<'a> Maker<'a> {
                 self.row(unit, row);
             }
             let unit = self.program.of[at].functions[number];
-            self.function(unit, function);
+            self.function(unit, function.body, &function.kinds);
         }
         for (number, action) in form.actions.iter().enumerate() {
             // The value after `=` of a parameter is a unit that the steps of a run do,
@@ -714,7 +726,69 @@ impl<'a> Maker<'a> {
     // ---- what is known of a node ----
 
     fn known(&self, at: At) -> Known {
-        kind_of(self.form, at)
+        match self.in_version.get(at as usize) {
+            Some(known) => *known,
+            None => kind_of(self.form, at),
+        }
+    }
+
+    /// The unit of a function for a use of it: that of the version with what is known of what
+    /// the use gives, where there is one.
+    fn unit_for(&mut self, of: u32, function: u32, args: &[Option<At>]) -> u32 {
+        let for_any = self.program.of[of as usize].functions[function as usize];
+        let form = &self.forms[of as usize];
+        let head = &form.functions[function as usize];
+        if head.versions.is_empty() {
+            return for_any;
+        }
+        let known = |at| Some(self.known(at));
+        let of_default = |at| Some(kind_of(form, at));
+        let OfUse::More(given) = of_use(head, args, known, of_default) else {
+            return for_any;
+        };
+        let made = head.versions.iter().position(|made| made.given == given);
+        let Some(at) = made else {
+            return for_any;
+        };
+        let units = &mut self.versions[of as usize];
+        if units.is_empty() {
+            units.resize(form.functions.len(), [NOTHING; MOST_VERSIONS]);
+        }
+        let unit = &mut units[function as usize][at];
+        if *unit == NOTHING {
+            let version = &head.versions[at];
+            *unit = self.program.units.len() as u32;
+            let made = layout(&version.slots, version.gives);
+            self.program.units.push(made);
+            self.to_make.push((of, function, at as u32));
+        }
+        *unit
+    }
+
+    /// The versions of functions that something uses. One may use another.
+    fn of_versions(&mut self) {
+        // What is known in each file, with that of a version where one is being made.
+        let mut known: Vec<Vec<Known>> = Vec::new();
+        known.resize_with(self.forms.len(), Vec::new);
+        while let Some((of, function, at)) = self.to_make.pop() {
+            let unit = self.versions[of as usize][function as usize][at as usize];
+            self.form = &self.forms[of as usize];
+            self.form_at = of;
+            let function = &self.form.functions[function as usize];
+            let version = &function.versions[at as usize];
+            self.in_version = std::mem::take(&mut known[of as usize]);
+            if self.in_version.is_empty() {
+                self.in_version.clone_from(&self.form.kinds);
+            }
+            for (at, known) in &version.nodes {
+                self.in_version[*at as usize] = *known;
+            }
+            self.function(unit, function.body, &version.slots);
+            for (at, _) in &version.nodes {
+                self.in_version[*at as usize] = kind_of(self.form, *at);
+            }
+            known[of as usize] = std::mem::take(&mut self.in_version);
+        }
     }
 
     /// The int that a node writes, where it is one that an instruction can hold.
@@ -1619,7 +1693,7 @@ impl<'a> Maker<'a> {
                 self.owe += 1;
                 let forms = self.forms;
                 let (of, function) = (*of, *function);
-                let unit = self.program.of[of as usize].functions[function as usize];
+                let unit = self.unit_for(of, function, args);
                 let head = &forms[of as usize].functions[function as usize];
                 self.call(unit, head.params.len(), &mut into, |maker, ints, vals| {
                     let head = (HeadAt::Function(function), &head.params[..]);
