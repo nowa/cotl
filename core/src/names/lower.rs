@@ -8,6 +8,7 @@ mod matches;
 
 use crate::tables::HashMap;
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use self::matches::{Narrowed, Root};
@@ -16,8 +17,9 @@ use super::records::Records;
 use super::{Called, Finder, Local, Lookup, Used};
 use crate::effects;
 use crate::form::{
-    Action, Answered, At, Block, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Form, Function,
-    Given, Node, Order, PackAction, Param, Part, PatternUse, Retry, Row, Rule, Step, Trigger,
+    Action, Answered, At, Block, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Fits, Form,
+    Function, Given, Node, Order, PackAction, Param, Part, PatternUse, Retry, Row, Rule, Step,
+    Trigger,
 };
 use crate::functions::{self, FUNCTIONS, Run, Takes};
 use crate::head::{ActionHead, HeadParam, ParamType};
@@ -1003,6 +1005,7 @@ impl<'a> Lower<'a> {
                 result,
                 otherwise,
                 is_whole: false,
+                line: Cell::new(0),
             })),
             Err(what) => Step::Unbuilt(what),
         }
@@ -1096,6 +1099,7 @@ impl<'a> Lower<'a> {
             action: at,
             names: names.clone(),
             args,
+            fits: Cell::new(Fits::Unused),
         })
     }
 

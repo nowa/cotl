@@ -640,11 +640,13 @@ impl Machine {
             self.enter(cx);
             // The run has reached one of its two limits: steps that have not failed
             // with it do so now, but for a call whose uses still go on.
-            let beside = matches!(
-                frame.doing.last(),
-                Some(Doing::Call(calling)) if calling.beside.is_some()
-            );
-            if counts.over && !self.limited && !beside {
+            if counts.over
+                && !self.limited
+                && !matches!(
+                    frame.doing.last(),
+                    Some(Doing::Call(calling)) if calling.beside.is_some()
+                )
+            {
                 // What the answer brought is given up. A stream that it ended is over
                 // all the same, and the host is not asked to let that one go. A limit
                 // that the answer brought is the one that was reached, where a run of
@@ -667,24 +669,26 @@ impl Machine {
                 }
                 continue;
             }
-            let waited = match frame.doing.last() {
-                Some(Doing::Wait { id, rests, anew }) => Some((*id, *rests, *anew)),
-                _ => None,
-            };
             let came = match frame.doing.last() {
                 None => self.frame_ended(cx, counts, None),
                 Some(Doing::Block(_)) => self.block(cx, counts),
                 Some(Doing::For(_)) => self.next_element(cx, counts),
                 Some(Doing::Stream(_)) => self.next_of_stream(cx, counts, answer.take()),
                 Some(Doing::While(_)) => self.test_again(cx, counts),
-                Some(Doing::Call(_)) if beside => self.beside(cx, counts, answer.take()),
+                Some(Doing::Call(calling)) if calling.beside.is_some() => {
+                    self.beside(cx, counts, answer.take())
+                }
                 Some(Doing::Call(_)) => self.call(cx, counts, answer.take()),
                 Some(Doing::Until(_)) => self.until(cx, counts, answer.take()),
-                Some(Doing::Wait { .. }) => {
+                Some(&Doing::Wait {
+                    id: asked,
+                    rests,
+                    anew,
+                }) => {
                     self.pop();
-                    match (answer.take(), waited) {
+                    match answer.take() {
                         // The time has passed.
-                        (Some((id, Reply::Go)), Some((asked, rests, anew))) if id == asked => {
+                        Some((id, Reply::Go)) if id == asked => {
                             if rests {
                                 counts.rested(cx.work);
                             }
@@ -696,7 +700,7 @@ impl Machine {
                         // The host cannot let the run wait, as where what it
                         // keeps of the run would pass what its place keeps: the
                         // step fails where it would have waited.
-                        (Some((id, Reply::Failed(failure))), Some((asked, ..))) if id == asked => {
+                        Some((id, Reply::Failed(failure))) if id == asked => {
                             let failure = handed(failure, cx.work);
                             self.failed(cx, counts, failure)
                         }
@@ -956,14 +960,27 @@ impl Machine {
         // done by its row, with every step inside it, and the next one after it at once.
         while open.leaving.is_none() {
             if open.next == steps.len() {
-                // The block of a `for` over a stream begins anew at once with an element
-                // that the host has at hand.
-                let Some(Doing::Stream(streaming)) = under.last_mut() else {
-                    break;
-                };
                 if !open.deferred.is_empty() {
                     break;
                 }
+                let streaming = match under.last_mut() {
+                    // The block of a `for` begins anew at once with its next element.
+                    Some(Doing::For(looping)) => match looping.begins(cx, &mut frame.slots) {
+                        Ok(Some(_)) => {
+                            open.next = 0;
+                            continue;
+                        }
+                        Ok(None) => break,
+                        Err(failure) => {
+                            frame.doing.pop();
+                            return self.failed(cx, counts, failure);
+                        }
+                    },
+                    // That of a `for` over a stream does so with an element that the host
+                    // has at hand.
+                    Some(Doing::Stream(streaming)) => streaming,
+                    _ => break,
+                };
                 match streaming.at_hand(cx) {
                     None => break,
                     Some(Reply::Gave(element)) => {
@@ -1348,6 +1365,8 @@ impl Machine {
                 if beside.is_some() && self.is_use {
                     counts.going = counts.going.saturating_sub(1);
                 }
+                // Uses beside one another begin with the next turn of the steps.
+                let goes_on = beside.is_none();
                 self.push(Doing::Call(Calling {
                     at,
                     each,
@@ -1362,6 +1381,9 @@ impl Machine {
                 // `else` has its turn.
                 if let Some(failure) = failure {
                     return self.use_failed(cx, counts, failure);
+                }
+                if goes_on {
+                    return self.call(cx, counts, None);
                 }
             }
             Step::Unbuilt(what) => {
@@ -1394,43 +1416,18 @@ impl Machine {
 
     /// The next element of a `for`, or its end.
     fn next_element(&mut self, cx: &mut Reference<'_>, counts: &mut Counts) -> Option<Needs> {
-        let form = cx.form;
-        loop {
-            let frame = self.frames.last_mut()?;
-            let Some(Doing::For(looping)) = frame.doing.last_mut() else {
-                return None;
-            };
-            let Step::For {
-                slot,
-                filter,
-                block,
-                ..
-            } = step_of(form, looping.at)
-            else {
-                return None;
-            };
-            let Some(element) = looping.element() else {
+        let frame = self.frames.last_mut()?;
+        let Some(Doing::For(looping)) = frame.doing.last_mut() else {
+            return None;
+        };
+        match looping.begins(cx, &mut frame.slots) {
+            Ok(Some(block)) => frame.doing.push(Doing::Block(Open::new(block))),
+            Ok(None) => {
                 frame.doing.pop();
-                return None;
-            };
-            // One element gone through.
-            let held = cx.work.count(1).and_then(|()| {
-                frame.slots[*slot as usize] = element;
-                match filter {
-                    Some(filter) => Ok(cx.value(*filter, &mut frame.slots)?.holds()),
-                    None => Ok(true),
-                }
-            });
-            match held {
-                Ok(false) => {}
-                Ok(true) => {
-                    looping.done += 1;
-                    frame.doing.push(Doing::Block(Open::new(*block)));
-                    return None;
-                }
-                Err(failure) => return self.failed(cx, counts, failure),
             }
+            Err(failure) => return self.failed(cx, counts, failure),
         }
+        None
     }
 
     /// The next element of a stream, or its end: the host is asked for each, and what
@@ -1664,7 +1661,17 @@ impl Machine {
                 {
                     outcome = Err(failure);
                 }
-                return self.gave(cx, counts, outcome);
+                match outcome {
+                    // The step of one use is done, and its block goes on in this turn.
+                    Ok(value) if calling.each.is_none() => {
+                        frame.doing.pop();
+                        if let Some(slot) = call.result {
+                            frame.slots[slot as usize] = value;
+                        }
+                        return self.block(cx, counts);
+                    }
+                    outcome => return self.gave(cx, counts, outcome),
+                }
             }
             (Waits::Answer(asked), Some((id, Reply::Failed(failure)))) if *asked == id => {
                 let mut failure = handed(failure, cx.work);
@@ -1722,9 +1729,10 @@ impl Machine {
                     action,
                     args,
                     names,
+                    fits,
                 } => {
                     let action = &form.pack_actions[*action as usize];
-                    cx.given_to_pack(action, names, args, &mut frame.slots)
+                    cx.given_to_pack(action, names, (args, fits), &mut frame.slots)
                         .map(Given::OfPack)
                 }
                 Callee::OfFile {
@@ -1758,7 +1766,7 @@ impl Machine {
                 let id = counts.ask();
                 calling.waits = Waits::Answer(id);
                 let action = form.pack_actions[*action as usize].name.clone();
-                let (args, at) = (args.clone(), form.origin(calling.at));
+                let (args, at) = (args.clone(), form.origin_of(call, calling.at));
                 Some(Needs::Call {
                     id,
                     action,
@@ -1903,6 +1911,33 @@ impl Looping {
         let element = self.through.get(self.next)?;
         self.next += 1;
         Some(element)
+    }
+
+    /// Gives a `for` the next element that its filter lets through, and the block that is
+    /// done for it: `None` where the loop is at its end.
+    fn begins(&mut self, cx: &mut Reference<'_>, slots: &mut [Value]) -> Fallible<Option<BlockAt>> {
+        let Step::For {
+            slot,
+            filter,
+            block,
+            ..
+        } = step_of(cx.form, self.at)
+        else {
+            return Ok(None);
+        };
+        while let Some(element) = self.element() {
+            // One element gone through.
+            cx.work.count(1)?;
+            slots[*slot as usize] = element;
+            if let Some(filter) = filter
+                && !cx.value(*filter, slots)?.holds()
+            {
+                continue;
+            }
+            self.done += 1;
+            return Ok(Some(*block));
+        }
+        Ok(None)
     }
 }
 
