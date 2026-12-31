@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.28
+
+31 December 2026.
+
+### Changed
+
+- **The guide inside cotl says three things more,** which agents that wrote programs with nothing but it were not sure of: that a `bool` in a text is `true` or `false`, that the value after `=` is taken in the records inside a record as well, and that `join` of an empty list is an empty text.
+- **The [roadmap](roadmap.md) says what comes with 0.2.0 and what comes in the versions after it.**
+
 ## 0.2.0-alpha.27
 
 31 December 2026.

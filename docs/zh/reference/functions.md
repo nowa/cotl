@@ -22,7 +22,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `bit.and(x, with)`、`bit.or(x, with)`、`bit.xor(x, with)`、`bit.not(x)` | 对 `int` 的 64 个二进制位做按位与、或、异或和取反。负数的最高位为 1，因此 `bit.not(0)` 得 `-1`。 |
 | `bit.left(x, places)`、`bit.right(x, places)` | 将 `int` 的二进制位左移或右移 `places` 位，见表后的说明。 |
 | `min(list, by?)`、`max(list, by?)`、`sum(list)` | 求最小值、最大值与总和。`min` 与 `max` 除数值外还支持字符串、时长与时刻，传入空列表时报错失败；指定 `by`（字段名字符串或 `by=x => VALUE`）时返回比较键最小或最大的原元素（并列时取最靠前者）。`min(a, b)` 是错误，提示改写为 `min([a, b])`。空列表的 `sum` 返回 `0`。 |
-| `clamp(x, low, high)` | 把 `x` 限制在 `low` 到 `high` 之间：小于 `low` 时返回 `low`，大于 `high` 时返回 `high`，否则返回 `x`。支持的类型与 `min` 相同（数值、字符串、时长、时刻），三个参数须为同一类型，`int` 与 `num` 可以混用。三个都是 `int` 时返回 `int`；其中任一个是 `num` 时，无论返回哪一个都是 `num`。`low` 大于 `high` 时，两者都直接写出的会报 `bad_arguments`，运行时才算出的以 `out_of_range` 失败。 |
+| `clamp(x, low, high)` | 把 `x` 限制在 `low` 到 `high` 之间：小于 `low` 时返回 `low`，大于 `high` 时返回 `high`，否则返回 `x`。支持的类型与 `min` 相同（数值、字符串、时长、时刻），三个参数须为同一类型，`int` 与 `num` 可以混用。三个都是 `int` 时返回 `int`；其中任一个是 `num` 时，无论返回哪一个都是 `num`（超过 2^53 的 `int` 取最接近的 `num`）。`low` 大于 `high` 时，两者都直接写出的会报 `bad_arguments`，运行时才算出的以 `out_of_range` 失败。 |
 | `sort(list, by?, down?)`、`reverse(list)`、`unique(list, by?)`、`flat(list)` | 列表变换：`sort` 按元素自身、`by` 指定的字段路径（如 `"user.id"`）或 `by=x => VALUE` 计算的键值排序（`down=true` 为降序），键值相等的元素保持原有先后顺序，降序时也一样；`reverse` 反转列表；`unique` 去重并保留首次出现顺序（指定 `by` 时按对应字段或映射值去重）；`flat` 将嵌套子列表展开一层。 |
 | `range(to)`、`range(from, to, step?)` | 生成半开区间 `[0, to)` 或 `[from, to)` 内的整数序列（不含终点 `to`）。没有给出 `to` 时，给出的那个数就是终点，序列从 0 开始，指定步长时也一样：`range(6, step=2)` 得 `[0, 2, 4]`。 |
 | `random.numbers(count, bound, seed)`、`random.order(list, seed)` | 由种子决定的随机抽取：`count` 个 `int`，每个都不小于 0 且小于 `bound`；以及同一批元素换一个次序后的列表。种子是 `int`，必须写明。实参相同，结果就相同，与宿主、系统和版本无关。规则见下文。 |

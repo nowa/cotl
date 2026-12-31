@@ -109,6 +109,7 @@ example 0 and 5 gives 0
 example 1 == 1.0 gives true
 example "10" == 10 gives false
 example f"{1 + 1} of {3.0}" gives "2 of 3.0"
+example f"{1 < 2}" gives "true"
 example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
 example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 example flat([[f"{x}{y}" for y in [1, 2]] for x in ["a", "b"]]) gives ["a1", "a2", "b1", "b2"]
@@ -208,7 +209,7 @@ bit.left(x, places)      # from 0 to 63; bits past the highest are gone
 bit.right(x, places)     # the sign stays
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  lines(t)
-join(list, sep?)         # `sep` is "" where it is left out
+join(list, sep?)         # `sep` is "" where it is left out; [] gives ""
 replace(t, old, new, exactly?)     # exactly=1 changes the one place there is, and fails with
                                    # `bad_input` where there is none or more than one
 slice(x, from, to?)      # a part of a text, of bytes or of a list; a place past an end is that end,
@@ -555,8 +556,8 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - `release(x)` reads a value: it gives a record with the declared fields and no others, or
   fails with `bad_input`, and with `not_there` for `none`. It takes the record itself:
   `release({draft: true})`, and no `release(draft=true)`.
-- A field that is left out or `none` has the value after `=`. Without one the reading fails.
-  A field that is not declared is dropped, so a service may add one.
+- A field that is left out or `none` has the value after `=`, also in the records inside. Without
+  one the reading fails. A field that is not declared is dropped, so a service may add one.
 - Nothing is converted: `"3"` is no `int`. JSON has no times: declare `at: text`, and use
   `time.parse(r.at)`.
 - The name is a type too: `r: release` in a head reads the argument, so what is inside has
