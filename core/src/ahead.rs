@@ -29,7 +29,7 @@ use crate::functions::{
     brackets_missing, hint_of,
 };
 use crate::host::{Host, Mounted};
-use crate::names::{kinds_taken, taken};
+use crate::names::{NEAR_WORK, kinds_taken, taken};
 use crate::ops;
 use crate::pack::{Action, Fact, Kinds, Schema};
 use crate::span::Span;
@@ -833,6 +833,7 @@ pub(crate) fn look<'h>(
         once: OnceCell::new(),
         origins: OnceCell::new(),
         never: never_equal::Left::default(),
+        near: NEAR_WORK,
         signs: OnceCell::new(),
         unfit: HashMap::default(),
         told: HashSet::default(),
@@ -924,6 +925,8 @@ struct Look<'l, 'h, 'e> {
     /// that is written.
     origins: OnceCell<never_equal::Origins>,
     never: never_equal::Left,
+    /// The work that is left for the fields that are nearest to one that is not declared.
+    near: u64,
     /// Whether the file may have a signature of `hash.hmac_sha256`.
     signs: OnceCell<bool>,
     /// The first element of a written list that is of no kind of a set, by the list and
@@ -1331,14 +1334,12 @@ impl<'h> Look<'_, 'h, '_> {
             self.without_a_type(at, param.at, before);
         }
         self.elements_of(at, items_of(schema), &what);
-        // One that may be left out takes `none`, which its type does not read.
-        let is_left_out = schema.kinds.has(Kinds::NULL)
-            && matches!(self.form.nodes[at as usize], Node::Constant(Value::None));
         if let Some(reads) = &param.reads
             && self.found.len() == before
-            && !is_left_out
         {
-            self.reads(at, reads, &what, &mut Vec::new());
+            // One that may be left out takes `none`, which its type does not read.
+            let or_none = schema.kinds.has(Kinds::NULL);
+            self.reads(at, reads, or_none, &what, &mut Vec::new());
         }
     }
 

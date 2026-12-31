@@ -29,7 +29,7 @@ use crate::about::{About, Spot};
 use crate::finding::{Code, Found, Kept};
 use crate::functions;
 use crate::head::ActionHead;
-use crate::host::{Host, Mounted, nearest, nearest_within};
+use crate::host::{Host, Mounted, nearest_within};
 use crate::pack::{Answer, Event, Fact, Schema};
 use crate::reads::Declaration;
 use crate::span::Span;
@@ -192,14 +192,10 @@ pub(crate) fn find<'a>(
     used: &'a [Used<'a>],
     records: &'a Records,
     found: Vec<Found>,
-    near: Option<&mut u64>,
+    near: &mut u64,
 ) -> (Vec<Found>, Held, OfRun, only::Reach) {
     let mut finder = Finder::new(source, host, used, records, found);
-    // The work for the nearest names is that of the text, or what is left of the
-    // work that a host has for several texts.
-    if let Some(left) = &near {
-        finder.near = **left;
-    }
+    finder.near = *near;
     finder.collect(file);
     let after = stood_after(file);
     for (item, after) in file.items.iter().zip(after) {
@@ -218,9 +214,7 @@ pub(crate) fn find<'a>(
     let of_run = finder.put_apart();
     finder.hold();
     let reach = finder.reach_of();
-    if let Some(left) = near {
-        *left = finder.near;
-    }
+    *near = finder.near;
     let mut found = finder.found;
     if found.has_error() || !were_read(used) {
         for one in finder.unbracketed {
@@ -983,7 +977,11 @@ impl<'a> Finder<'a> {
                     self.not_mounted(&name, span, message);
                 }
                 Mounted::Nothing if hears => {
-                    let near = nearest(&name, host.events().map(|event| event.name.as_str()));
+                    let near = nearest_within(
+                        &name,
+                        host.events().map(|event| event.name.as_str()),
+                        &mut self.near,
+                    );
                     let message = format!("no event is named `{name}`");
                     self.report(Found::error(Code::NoEvent, span, message).nearest(near));
                 }

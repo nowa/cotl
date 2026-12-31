@@ -11,9 +11,9 @@ use std::rc::Rc;
 use super::Used;
 use super::lower::description_of;
 use crate::about::{About, Spot};
-use crate::failure::{FailureCode, Work};
-use crate::finding::{Code, Found};
-use crate::host::nearest;
+use crate::failure::{FailureCode, Fallible, Work};
+use crate::finding::{Code, Found, Kept};
+use crate::host::nearest_within;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits};
 use crate::reads::{Declaration, Field, Reads, Refused};
@@ -28,6 +28,13 @@ const MOST_FIELDS: u64 = 1_000;
 
 /// How deep types stand inside one another.
 const DEEPEST: u32 = 64;
+
+/// The most units that reading the values behind the `=` of a file's fields takes, together:
+/// one for each element and for each field. A record that is written with one field may be
+/// one of a thousand, so what they hold is not bounded by the text of the file. A value that
+/// is written out whole has two bytes and more for each element, and passes it in no file of
+/// the size that a place takes where it sets none.
+const MOST_READ: u64 = 1_000_000;
 
 /// The records that a file declares, by their names: those that could be made.
 #[derive(Debug, Default)]
@@ -138,9 +145,49 @@ pub(crate) fn written(value: &Value) -> Option<Data> {
     })
 }
 
+/// Whether each list and each record of a value that is written has no more in it than the
+/// place takes.
+fn fits(value: &Data, work: &Work) -> Fallible<()> {
+    match value {
+        Data::List(list) => {
+            work.list_fits(list.len())?;
+            list.iter().try_for_each(|element| fits(element, work))
+        }
+        Data::Record(record) => {
+            work.list_fits(record.len())?;
+            record.iter().try_for_each(|(_, value)| fits(value, work))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The value behind the `=` of a field or of a parameter, as its type reads it, or nothing
+/// where it stays as it is written.
+pub(crate) fn read_default(
+    reads: &Reads,
+    written: &Data,
+    work: &mut Work,
+) -> Result<Option<Data>, Refused> {
+    fits(written, work)?;
+    reads.read(written, work)
+}
+
+/// What reads the values behind the `=` in a file, by the limits of the place.
+pub(crate) fn reader_of_defaults(limits: Limits) -> Work {
+    Work::new(Some(MOST_READ), limits)
+}
+
 /// The records that a file declares, and what is wrong with them and with the types of its
-/// heads. `used` are the files that it uses: nothing is told of one that was not read.
-pub(crate) fn declared(file: &File, source: &str, used: &[Used<'_>]) -> (Records, Vec<Found>) {
+/// heads, kept with what was found before. `used` are the files that it uses: nothing is
+/// told of one that was not read. `near` is the work that is left for the nearest names.
+pub(crate) fn declared(
+    file: &File,
+    source: &str,
+    limits: Limits,
+    used: &[Used<'_>],
+    found: Vec<Found>,
+    near: &mut u64,
+) -> (Records, Vec<Found>) {
     let mut making = Making {
         source,
         used,
@@ -148,7 +195,9 @@ pub(crate) fn declared(file: &File, source: &str, used: &[Used<'_>]) -> (Records
         at: HashMap::default(),
         comments: HashMap::default(),
         records: Records::default(),
-        found: Vec::new(),
+        work: reader_of_defaults(limits),
+        near,
+        found: Kept::of(found),
     };
     for item in &file.items {
         // Where a name is given twice, which is told, the first has it.
@@ -175,23 +224,24 @@ pub(crate) fn declared(file: &File, source: &str, used: &[Used<'_>]) -> (Records
                 if reads.is_some_and(|reads| reads.depth() > DEEPEST) {
                     let message =
                         format!("types stand more than {DEEPEST} deep inside one another");
-                    making.found.push(Found::syntax(*span, message));
+                    making.found.keep(Found::syntax(*span, message));
                 }
             }
         }
     }
-    (making.records, making.found)
+    (making.records, making.found.in_order())
 }
 
 /// The warning of a field that is written where a declaration reads the record, which has
-/// none of that name and so drops it.
-pub(crate) fn no_field(name: &str, span: Span, of: &Declaration) -> Found {
+/// none of that name and so drops it. `left` is the work that is left for the nearest names.
+pub(crate) fn no_field(name: &str, span: Span, of: &Declaration, left: &mut u64) -> Found {
     let message = format!(
         "`{}` declares no field `{}`, and drops it",
         of.name.as_str(),
         name
     );
-    let near = nearest(name, of.fields.iter().map(|field| field.name.as_str()));
+    let known = of.fields.iter().map(|field| field.name.as_str());
+    let near = nearest_within(name, known, left);
     Found::warning(Code::NoField, span, message)
         .nearest(near)
         .about(About::named_in(name, of.name.as_str()))
@@ -206,7 +256,10 @@ struct Making<'a> {
     /// The comment lines above each.
     comments: HashMap<&'a str, &'a [Span]>,
     records: Records,
-    found: Vec<Found>,
+    /// What reads the values behind the `=`: all of them count together.
+    work: Work,
+    near: &'a mut u64,
+    found: Kept,
 }
 
 impl<'a> Making<'a> {
@@ -290,7 +343,7 @@ impl<'a> Making<'a> {
         let hint =
             "a field of the type `record` or `list` takes what a declaration would go on with";
         self.found
-            .push(Found::syntax(name.span, message).hint(hint));
+            .keep(Found::syntax(name.span, message).hint(hint));
     }
 
     /// The value after the `=` of a field, as its type reads it.
@@ -301,20 +354,39 @@ impl<'a> Making<'a> {
             return Some(written);
         }
         self.undeclared(value, reads);
-        let mut free = Work::new(None, Limits::default());
-        match reads.read(&written, &mut free) {
-            Ok(made) => Some(made.unwrap_or(written)),
-            Err(Refused::Misfit(misfit)) => {
-                let of = Spot::Named(&declared.name.text);
-                let at = Spot::Of(&field.name.text, &of);
-                let (message, about) = misfit.said(&at, &FailureCode::BadArguments);
-                let found = Found::error(Code::BadArguments, value.span, message);
-                self.found.push(found.about(about));
-                None
+        let was_over = self.work.units() > MOST_READ;
+        let refused = match read_default(reads, &written, &mut self.work) {
+            Ok(made) => return Some(made.unwrap_or(written)),
+            Err(refused) => refused,
+        };
+        let (field, record) = (&*field.name.text, &*declared.name.text);
+        let of = Spot::Named(record);
+        let found = match refused {
+            Refused::Misfit(misfit) => {
+                let (message, about) =
+                    misfit.said(&Spot::Of(field, &of), &FailureCode::BadArguments);
+                Found::error(Code::BadArguments, value.span, message).about(about)
             }
-            // What a file writes out passes none.
-            Err(Refused::Failed(_)) => None,
-        }
+            // The first that has more says it for those behind it.
+            Refused::Failed(_) if was_over => return Some(written),
+            Refused::Failed(_) if self.work.units() > MOST_READ => {
+                let message = format!(
+                    "the values after `=` in the declarations of a file have at most {MOST_READ} elements and fields, as their types read them, and with that of `{field}` of `{record}` these have more"
+                );
+                Found::error(Code::Limit, value.span, message)
+            }
+            Refused::Failed(failure) => {
+                let message = format!(
+                    "the value after `=` of `{field}` of `{record}`: {}",
+                    failure.message
+                );
+                Found::error(Code::Limit, value.span, message)
+            }
+        };
+        self.found.keep(found);
+        // The field has a value, though it cannot be had: it is told of here, and not where
+        // the record is used.
+        Some(written)
     }
 
     /// Tells of the fields of a value that is written which its type drops as it reads them.
@@ -332,7 +404,10 @@ impl<'a> Making<'a> {
                     };
                     match of.field(&name.text) {
                         Some(declared) => self.undeclared(&field.value, &declared.reads),
-                        None => self.found.push(no_field(&name.text, name.span, of)),
+                        None => {
+                            let found = no_field(&name.text, name.span, of, self.near);
+                            self.found.keep(found);
+                        }
                     }
                 }
             }
@@ -357,7 +432,7 @@ impl<'a> Making<'a> {
                 file.text
             );
             self.found
-                .push(Found::syntax(name.span(), message).hint(hint));
+                .keep(Found::syntax(name.span(), message).hint(hint));
             return;
         };
         // A file that was not read is not checked here.
@@ -371,7 +446,8 @@ impl<'a> Making<'a> {
             .keys()
             .map(|of| format!("{}.{of}", file.text))
             .collect();
-        let near = nearest(&name.text(), known.iter().map(String::as_str));
+        let known = known.iter().map(String::as_str);
+        let near = nearest_within(&name.text(), known, self.near);
         let message = if of.text.starts_with('_') {
             format!(
                 "`{}` is the own record of the file that `{}` names, and is not taken from it",
@@ -384,7 +460,7 @@ impl<'a> Making<'a> {
             )
         };
         self.found
-            .push(Found::syntax(name.span(), message).nearest(near));
+            .keep(Found::syntax(name.span(), message).nearest(near));
     }
 
     /// Tells of the declarations that hold themselves, each cycle once.
@@ -427,7 +503,7 @@ impl<'a> Making<'a> {
             let message = format!("the record `{}` holds itself: {by}", name.text);
             let hint = "a tree goes on in a field of the type `record` or `list`";
             self.found
-                .push(Found::error(Code::Cycle, name.span, message).hint(hint));
+                .keep(Found::error(Code::Cycle, name.span, message).hint(hint));
         }
     }
 }

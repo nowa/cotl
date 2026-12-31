@@ -7,6 +7,7 @@
 //! another it does not hand on, so none of these is here.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use crate::ahead;
 use crate::examples::on_one_line;
@@ -15,13 +16,14 @@ use crate::form::{self, Form};
 use crate::functions::KindSet;
 use crate::head::ParamType;
 use crate::host::Host;
+use crate::json::write_text;
 use crate::names::{lower, records};
-use crate::pack::Limits;
 use crate::parse;
-use crate::reads::Reads;
+use crate::reads::{Declaration, Reads};
 use crate::schemas::{self, Property};
 use crate::span::Lines;
 use crate::tables::HashMap;
+use crate::token;
 use crate::tree::{ItemKind, Member, Param, Type, ValueKind};
 use crate::value::{Kind, Value};
 
@@ -92,14 +94,25 @@ pub struct PublicName {
     /// each time. An action that returns nothing gives `none`, and a pattern has no kind.
     pub gives: Vec<Kind>,
     /// The JSON Schema, draft 2020-12, of the arguments of an action, or of a declared
-    /// record: an object, as JSON on one line. A function and a `let` have none.
+    /// record: an object, as JSON on one line. A function and a `let` have none, nor has
+    /// one with which the schemas of the file would have more than 16 MiB together, and each
+    /// behind it, nor one that would stand deeper than JSON is read.
     pub schema: Option<String>,
 }
 
+/// The most bytes that the schemas of a file have together.
+const MOST_OF_SCHEMAS: u64 = 16 << 20;
+
 impl PublicParam {
-    /// The parameter as a head writes it: `fast: bool = false`.
+    /// The parameter as a head writes it: `fast: bool = false`. The name of a field that is
+    /// no word stands in quotes, as the declaration has it.
     pub fn head(&self) -> String {
-        let mut written = self.name.clone();
+        let mut written = String::new();
+        if token::is_word(&self.name) {
+            written.push_str(&self.name);
+        } else {
+            write_text(&mut written, &self.name);
+        }
         if let Some(kind) = &self.kind {
             written.push_str(": ");
             written.push_str(&kind.written());
@@ -171,7 +184,6 @@ fn fields_of(source: &str, fields: &[Member]) -> Vec<PublicParam> {
     let fields = fields.iter().map(|field| {
         let default = field.default.as_ref();
         PublicParam {
-            // A name that is no word stands in quotes.
             name: field.name.text.to_string(),
             kind: Some(lower::type_of(&field.kind.0)),
             default: default.map(|value| on_one_line(value.span.of(source))),
@@ -183,7 +195,12 @@ fn fields_of(source: &str, fields: &[Member]) -> Vec<PublicParam> {
 
 /// The JSON Schema of the arguments of an action. The value after a `=` is in it where the
 /// file writes it out: one that is computed is another each time.
-fn schema_of(params: &[Param], made: &form::Action) -> String {
+fn schema_of(
+    params: &[Param],
+    made: &form::Action,
+    work: &mut Work,
+    left: &mut u64,
+) -> Option<String> {
     let reads: Vec<Cow<'_, Reads>> = params
         .iter()
         .zip(&made.params)
@@ -199,18 +216,19 @@ fn schema_of(params: &[Param], made: &form::Action) -> String {
         .map(|(param, reads)| {
             let written = records::written(param.default.as_ref()?)?;
             // It is what the action has where nothing is given.
-            let read = reads.read(&written, &mut Work::new(None, Limits::default()));
+            let read = records::read_default(reads, &written, work);
             Some(read.ok().flatten().unwrap_or(written))
         })
         .collect();
     let properties = params.iter().zip(&reads).zip(&defaults);
-    schemas::of_action(properties.map(|((param, reads), default)| Property {
+    let properties = properties.map(|((param, reads), default)| Property {
         name: &param.name.text,
         reads,
         default: default.as_ref(),
         is_needed: param.default.is_none(),
         description: &[],
-    }))
+    });
+    schemas::of_action(properties, left)
 }
 
 /// The kinds that the names of a form may give, by the names, which stand in the order of
@@ -240,13 +258,22 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
     let lines = Lines::new(source);
     // The text was loaded, so it is no longer than its place takes.
     let parsed = parse::parse(source, usize::MAX);
+    // Where a name is given twice the file has an error, and was not loaded.
+    let made = form.actions.iter().map(|of| (&*of.name, of));
+    let made_actions: HashMap<&str, &form::Action> = made.collect();
+    // Those of the file stand before what it reads of others, and win.
+    let made = form.records.iter().rev().map(|of| (of.name.as_str(), of));
+    let made_records: HashMap<&str, &Rc<Declaration>> = made.collect();
+    let mut left = MOST_OF_SCHEMAS;
+    let mut work = records::reader_of_defaults(host.place().limits());
     let mut names = Vec::new();
     for item in &parsed.file.items {
         let mut schema = None;
         let (kind, name, params, gives) = match &item.kind {
             ItemKind::Action(action) => {
-                let made = form.actions.iter().find(|of| of.name == action.name.text);
-                schema = made.map(|made| schema_of(&action.params, made));
+                let made = made_actions.get(&*action.name.text);
+                schema =
+                    made.and_then(|made| schema_of(&action.params, made, &mut work, &mut left));
                 (
                     PublicKind::Action,
                     &action.name,
@@ -261,10 +288,8 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
                 kinds(&functions, &function.name.text),
             ),
             ItemKind::Record(declared) => {
-                // Those of the file stand before what it reads of others.
-                let mut all = form.records.iter();
-                let made = all.find(|of| of.name.as_str() == &*declared.name.text);
-                schema = made.map(|made| schemas::of_record(made));
+                let made = made_records.get(&*declared.name.text);
+                schema = made.and_then(|made| schemas::of_record(made, &mut left));
                 (
                     PublicKind::Record,
                     &declared.name,

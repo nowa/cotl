@@ -58,9 +58,10 @@ fn head_of<'a>(text: &'a str, item: &Item) -> &'a str {
 /// What the file writes of an item, where the item is a declared record.
 fn record_of<'a>(text: &'a str, item: &Item) -> Option<&'a str> {
     let written = text.get(item.bytes.0 as usize..item.bytes.1 as usize)?;
-    // No other item begins with this word and a space.
+    // No other item begins with this word, and its name may stand on the line below.
     let rest = written.strip_prefix("record")?;
-    rest.starts_with([' ', '\t']).then(|| written.trim_end())
+    rest.starts_with(char::is_whitespace)
+        .then(|| written.trim_end())
 }
 
 /// What is told of a mark, as lines: the first is a head, and whether it is one of the
@@ -249,7 +250,12 @@ pub(crate) fn offers(text: &str, marks: &Marks, host: &Host, offset: usize) -> V
             _ => VARIABLE,
         };
         offered.offer(name, kind, || {
-            (*what != What::File).then(|| head_of(text, item).to_owned())
+            let head = || match record_of(text, item) {
+                // Without its fields, which may stand on the line of its name.
+                Some(_) => format!("record {name}"),
+                None => head_of(text, item).to_owned(),
+            };
+            (*what != What::File).then(head)
         });
     }
     let holds = |item: &&Item| (item.bytes.0 as usize) <= offset && offset <= item.bytes.1 as usize;
