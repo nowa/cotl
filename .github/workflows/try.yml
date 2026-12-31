@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        piece: [own-actions]
+        piece: [angles, own-actions]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
