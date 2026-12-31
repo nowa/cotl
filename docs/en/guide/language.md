@@ -104,6 +104,7 @@ What is no UTF-8 is a value of the kind `bytes`, and neither it nor a `text` bec
 ```text
 len(x)  kind(x)  bool(x)  text(x, base?, digits?, whole?)  int(x, base?)  num(x)
 round(x, digits?)  floor(x)  ceil(x)  abs(x)  pow(x, power)  math.sqrt(x)  math.exp(x)  math.log(x, base?)
+math.sin(x)  math.cos(x)  math.atan2(y, x)
 bit.and(x, with)  bit.or(x, with)  bit.xor(x, with)  bit.not(x)  bit.left(x, places)  bit.right(x, places)
 lower(t)  upper(t)  trim(t)  strip_prefix(t, prefix)  strip_suffix(t, suffix)
 split(t, sep?, max?)  join(list, sep?)  lines(t)  replace(t, old, new, exactly?)

@@ -70,7 +70,7 @@ fn power_with(x: f64, power: f64, limbs: usize) -> f64 {
 }
 
 /// What is told with so many limbs, or with twice as many, and so on.
-fn more(mut limbs: usize, tell: impl Fn(usize) -> Option<f64>) -> f64 {
+pub(super) fn more(mut limbs: usize, tell: impl Fn(usize) -> Option<f64>) -> f64 {
     loop {
         if let Some(nearest) = tell(limbs) {
             return nearest;
@@ -180,7 +180,7 @@ impl Power {
 
 /// A number times `part * 2^exponent`, or `None` where that is 1,024 or more. The number is
 /// below 2^10, and the part below 2^53.
-fn scaled(mut number: Fixed, part: u64, exponent: i32) -> Option<Fixed> {
+pub(super) fn scaled(mut number: Fixed, part: u64, exponent: i32) -> Option<Fixed> {
     let limbs = number.len() - 1;
     times(&mut number, part);
     // Upwards bit by bit, for few bits are left, and downwards by many at once.

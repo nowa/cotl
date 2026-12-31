@@ -1025,10 +1025,10 @@ fn a_seed_counts_its_elements() {
     }
 }
 
-/// The text says what a logarithm and a power that is a `num` count, whatever they are of. A
+/// The text says what a logarithm, a sine and a power that is a `num` count, whatever they are of. A
 /// root and a power of whole numbers count as one use.
 #[test]
-fn a_logarithm_and_a_power_count_100_units() {
+fn what_is_worked_out_to_more_places_counts_100_units() {
     let units = |used: &str| computed(&format!("let x = {used}"), "x", None, None).units;
     let one = units("math.sqrt(2.5)");
     assert_eq!(units("pow(2, 3)"), one);
@@ -1038,6 +1038,11 @@ fn a_logarithm_and_a_power_count_100_units() {
         "math.log(1)",
         "math.exp(2.5)",
         "math.exp(0)",
+        "math.sin(2.5)",
+        "math.sin(0)",
+        "math.cos(1000000000000000000000000.0)",
+        "math.atan2(1, 2.5)",
+        "math.atan2(0, 0)",
         "pow(2.5, 2.5)",
         "pow(2.5, 2)",
         "pow(2, 0.5)",

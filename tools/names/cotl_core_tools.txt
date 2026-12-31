@@ -3,6 +3,7 @@
 cotl_core::tools: const LIST_WRITTEN: usize = 64 << 20
 cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
 cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
+cotl_core::tools: const PI: (&str, &str) = ("math.pi", "math.pi gives num\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.")
 cotl_core::tools: fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead>
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
 cotl_core::tools: fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String>
@@ -279,6 +280,7 @@ cotl_core::tools::compared::Words: fn within(&mut self, within: &str) -> Word
 cotl_core::tools::compared::Words: impl Default for Words
 cotl_core::tools::compared::Words: is Debug, Send, Sync
 cotl_core::tools::compared::Words: struct
+cotl_core::tools::functions: const PI: (&str, &str) = ("math.pi", "math.pi gives num\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.")
 cotl_core::tools::functions: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools::functions: fn functions_near(name: &str) -> Vec<String>
 cotl_core::tools::functions: fn whole_number(text: &str) -> Option<i64>

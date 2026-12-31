@@ -29,6 +29,37 @@ pub(crate) enum Here {
     More,
     /// A record without a field, or a list without an element.
     Less,
+    /// A few signs of its own, with what is given in the place of each `{}`.
+    Written {
+        form: &'static str,
+        /// What stands there where nothing is known of what is given.
+        shown: &'static str,
+        /// The most values that may be given.
+        most: usize,
+        /// Whether it is the same as there, so that it may be put in its place unseen. What
+        /// is given stands in it once then, and in brackets or before a comma.
+        same: bool,
+    },
+}
+
+/// What a function of one number is here, which has none for it.
+const fn of_one(form: &'static str, same: bool) -> Here {
+    Here::Written {
+        form,
+        shown: "x",
+        most: 1,
+        same,
+    }
+}
+
+/// The greatest or the least of the values that are given one after the other.
+const fn of_all(form: &'static str) -> Here {
+    Here::Written {
+        form,
+        shown: "a, b",
+        most: usize::MAX,
+        same: true,
+    }
 }
 
 const fn function(name: &'static str) -> Here {
@@ -40,7 +71,7 @@ const fn function(name: &'static str) -> Here {
 }
 
 /// The names, and what each of them is here.
-const NAMES: [(&[&str], Here); 17] = [
+const NAMES: [(&[&str], Here); 36] = [
     (
         &[
             "starts_with",
@@ -109,6 +140,45 @@ const NAMES: [(&[&str], Here); 17] = [
         },
     ),
     (&["json.loads", "JSON.parse"], function("json.parse")),
+    (&["math.floor", "Math.floor"], function("floor")),
+    (&["math.ceil", "Math.ceil"], function("ceil")),
+    (&["math.fabs", "math.abs", "Math.abs"], function("abs")),
+    (&["math.pow", "Math.pow"], function("pow")),
+    (&["Math.sqrt"], function("math.sqrt")),
+    (&["Math.exp"], function("math.exp")),
+    (&["Math.log"], function("math.log")),
+    (&["Math.sin"], function("math.sin")),
+    (&["Math.cos"], function("math.cos")),
+    (&["Math.atan2"], function("math.atan2")),
+    (&["Math.max", "math.max"], of_all("max([{}])")),
+    (&["Math.min", "math.min"], of_all("min([{}])")),
+    (
+        // A half goes up there, and away from 0 here.
+        &["Math.round", "math.round"],
+        Here::Function {
+            name: "round",
+            by_place: 0,
+            more: " takes a half away from 0: -2.5 is -3, where another language may have it -2",
+        },
+    ),
+    (
+        &["math.atan", "Math.atan"],
+        of_one("math.atan2({}, 1)", true),
+    ),
+    (
+        &["math.tan", "Math.tan"],
+        of_one("math.sin({}) / math.cos({})", false),
+    ),
+    (
+        &["math.asin", "Math.asin"],
+        of_one("math.atan2({}, math.sqrt((1 - {}) * (1 + {})))", false),
+    ),
+    (
+        &["math.acos", "Math.acos"],
+        of_one("math.atan2(math.sqrt((1 - {}) * (1 + {})), {})", false),
+    ),
+    (&["math.radians"], of_one("{} * math.pi / 180", false)),
+    (&["math.degrees"], of_one("{} * 180 / math.pi", false)),
 ];
 
 /// What `name` is here, with its dots.
@@ -160,6 +230,37 @@ impl Here {
         }
     }
 
+    /// The few signs that it is here, with what is given, where that is no more than it takes
+    /// and stands by its place. A value that would not hold together beside a sign stands in
+    /// brackets.
+    pub(crate) fn written(self, source: &str, given: &[Argument]) -> Option<String> {
+        let Self::Written { form, most, .. } = self else {
+            return None;
+        };
+        let values = given.iter().map(|given| match given.name {
+            Some(_) => None,
+            None => value_of(given),
+        });
+        let values: Vec<&Value> = values.collect::<Option<_>>()?;
+        if !(1..=most).contains(&values.len()) {
+            return None;
+        }
+        let all: Vec<&str> = values.iter().map(|value| value.span.of(source)).collect();
+        let (all, apart) = (all.join(", "), values.iter().any(|it| is_apart(it, source)));
+        let mut pieces = form.split("{}");
+        let mut written = pieces.next()?.to_owned();
+        for piece in pieces {
+            let alone = written.ends_with(['(', '[']) || written.ends_with(", ");
+            if apart && !(alone && piece.starts_with([')', ']', ','])) {
+                written.extend(["(", &all, ")"]);
+            } else {
+                written.push_str(&all);
+            }
+            written.push_str(piece);
+        }
+        Some(written)
+    }
+
     /// How it is written, as a hint: with the value that stood before the dot, and with
     /// what is given, where that is as many as the form takes.
     pub(crate) fn hint(self, source: &str, before: Option<&str>, given: &[Argument]) -> String {
@@ -203,6 +304,13 @@ impl Here {
                 });
                 let params: Vec<String> = params.collect();
                 format!("`{name}({})`{more}", params.join(", "))
+            }
+            Self::Written { form, shown, .. } => {
+                let written = self.written(source, given).filter(|_| before.is_none());
+                let short = written.filter(|written| {
+                    written.chars().nth(3 * SHOWN).is_none() && !written.contains('\n')
+                });
+                format!("`{}`", short.unwrap_or_else(|| form.replace("{}", shown)))
             }
             Self::Compared(word, turned) => {
                 let (one, other) = match (values.next(), values.next()) {
@@ -336,9 +444,9 @@ mod tests {
                 );
                 met.push(name);
             }
-            if let Here::Function { name, by_place, .. } = here {
+            if let Here::Function { name, .. } = here {
                 let function = function_named(name).expect(name);
-                assert!(by_place > 0 && !function.params.is_empty(), "{name}");
+                assert!(!function.params.is_empty(), "{name}");
             }
         }
     }

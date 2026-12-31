@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.10
+
+31 December 2026.
+
+### New in the language
+
+- **`math.sin`, `math.cos`, `math.atan2` and `math.pi`** ([Built-in functions](../reference/functions.md)). Angles are in radians, and each result is the `num` nearest to the exact one, so it is the same at every host.
+
+### New in the tool
+
+- **`cotl check` knows how other languages write a calculation.** `Math.floor(x)`, `math.tan(x)` or `Math.PI` is told as before, and now with what to write here, which `cotl check --fix` puts in where it means the same.
+
 ## 0.2.1-alpha.9
 
 31 December 2026.

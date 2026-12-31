@@ -291,6 +291,8 @@ enum Lookup<'a> {
         name: String,
         words: usize,
     },
+    /// `math.pi`, which is the language's where nothing else has the name.
+    Pi,
     /// A pack of the host has the name, and the place does not mount it.
     NotMounted(String),
     Nothing,
@@ -703,6 +705,9 @@ impl<'a> Finder<'a> {
                 Mounted::NotHere if elsewhere.is_none() => elsewhere = Some(head),
                 Mounted::NotHere | Mounted::Nothing => {}
             }
+        }
+        if matches!(words, ["math", "pi", ..]) {
+            return Lookup::Pi;
         }
         elsewhere.map_or(Lookup::Nothing, Lookup::NotMounted)
     }

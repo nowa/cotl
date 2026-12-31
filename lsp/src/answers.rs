@@ -1,6 +1,6 @@
 //! What stands at a place of a document, and which names may be written there.
 
-use cotl_core::tools::{FUNCTIONS, Function, Item, Mark, Marks, What, function_named};
+use cotl_core::tools::{FUNCTIONS, Function, Item, Mark, Marks, PI, What, function_named};
 use cotl_core::{Entry, Host};
 
 use crate::tables::HashSet;
@@ -73,7 +73,10 @@ fn told(text: &str, marks: &Marks, host: &Host, mark: &Mark) -> Option<(Vec<Stri
     let lines = |told: String| told.lines().map(str::to_owned).collect();
     match mark.what {
         What::FunctionOfLanguage => Some((lines(function_named(name)?.described()), false)),
-        What::Fact => Some((host.told(Entry::Fact, name)?, false)),
+        What::Fact => match host.told(Entry::Fact, name) {
+            None if name == PI.0 => Some((lines(PI.1.to_owned()), false)),
+            told => Some((told?, false)),
+        },
         What::ActionOfHost => Some((host.told(Entry::Action, name)?, false)),
         What::Event => Some((host.told(Entry::Event, name)?, false)),
         What::Function | What::Action | What::Let | What::Kept | What::Type => {
@@ -134,11 +137,13 @@ const MODULE: u32 = 9;
 const CONSTANT: u32 = 21;
 const EVENT: u32 = 23;
 
-/// A name that a place mounts, or a function of the language.
+/// A name that a place mounts, or one of the language.
 #[derive(Clone, Copy)]
 enum Known<'a> {
     Entry(Entry, &'a str),
     Function(&'static Function),
+    /// `math.pi`.
+    Pi,
 }
 
 impl<'a> Known<'a> {
@@ -146,6 +151,7 @@ impl<'a> Known<'a> {
         match self {
             Self::Entry(_, name) => name,
             Self::Function(function) => function.name,
+            Self::Pi => PI.0,
         }
     }
 
@@ -156,6 +162,7 @@ impl<'a> Known<'a> {
             Self::Entry(Entry::Event, _) => EVENT,
             Self::Entry(_, _) => VARIABLE,
             Self::Function(_) => FUNCTION,
+            Self::Pi => CONSTANT,
         }
     }
 
@@ -169,16 +176,18 @@ impl<'a> Known<'a> {
             Self::Function(function) => {
                 Some(format!("{} gives {}", function.signature(), function.gives))
             }
+            Self::Pi => PI.1.lines().next().map(str::to_owned),
         }
     }
 }
 
-/// The names of a place, and after them the functions of the language.
+/// The names of a place, and after them the functions of the language and `math.pi`.
 fn known(host: &Host) -> impl Iterator<Item = Known<'_>> {
     let mounted = host.names().into_iter();
     mounted
         .map(|(entry, name)| Known::Entry(entry, name))
         .chain(FUNCTIONS.iter().map(Known::Function))
+        .chain([Known::Pi])
 }
 
 /// The names that are offered so far, in the order in which they came.

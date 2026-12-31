@@ -253,6 +253,12 @@ pub(crate) struct Least {
     pub(crate) is_off_by_one: bool,
 }
 
+/// The one name that the language has a value for, and what is told of it in lines.
+pub const PI: (&str, &str) = (
+    "math.pi",
+    "math.pi gives num\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.",
+);
+
 /// A function of the language.
 #[derive(Clone, Copy, Debug)]
 pub struct Function {
@@ -580,6 +586,27 @@ pub static FUNCTIONS: &[Function] = &[
         &[needs("x", NUMBER), may("base", NUMBER)],
         "num",
         "The logarithm of a number above 0 to a base, or the natural one without a base: the num that is nearest to it. math.log(1000, 10) is 3.0.",
+    ),
+    function(
+        "math.sin",
+        Plain(roots::sin),
+        &[needs("x", NUMBER)],
+        "num",
+        "The sine of an angle in radians: the num that is nearest to it, however large the angle is. math.sin(math.pi / 2) is 1.0.",
+    ),
+    function(
+        "math.cos",
+        Plain(roots::cos),
+        &[needs("x", NUMBER)],
+        "num",
+        "The cosine of an angle in radians: the num that is nearest to it, however large the angle is. math.cos(math.pi) is -1.0.",
+    ),
+    function(
+        "math.atan2",
+        Plain(roots::atan2),
+        &[needs("y", NUMBER), needs("x", NUMBER)],
+        "num",
+        "The angle at which the point (x, y) stands from the origin, in radians from -pi to pi: the num that is nearest to it. y stands first. math.atan2(1, 1) is 0.7853981633974483, and math.atan2(0, 0) is 0.0.",
     ),
     function(
         "bit.and",
@@ -1277,7 +1304,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 92);
+        assert_eq!(FUNCTIONS.len(), 95);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

@@ -10,5 +10,9 @@ fn on_an_axis(list: list) = sum([math.log(f.size + 1, 10) for f in list])
 # What the files weigh together, where a weight halves with every 100,000 bytes.
 fn that_halve(list: list) = sum([pow(0.5, f.size / 100000) for f in list])
 
+# The directions of the points that the sizes are the angles of, on a circle around the origin.
+fn on_a_circle(list: list) = sum([math.atan2(math.sin(f.size), math.cos(f.size)) for f in list])
+
 let axis = on_an_axis(files)
 let halved = that_halve(files)
+let circle = on_a_circle(files)

@@ -2323,6 +2323,100 @@ fn a_function_of_another_language_that_is_one_here_is_renamed() {
     }
 }
 
+/// The mathematics of other languages. What gives the same is put in its place, and what
+/// would have to compute its value twice is only shown.
+#[test]
+fn the_mathematics_of_another_language_is_told() {
+    let source = |value: &str| format!("fn f(t, x, xs, a, b) = {value}\n");
+    for (theirs, ours) in [
+        ("math.floor(x)", "floor(x)"),
+        ("Math.floor(x / 2)", "floor(x / 2)"),
+        ("math.ceil(x)", "ceil(x)"),
+        ("Math.ceil(x)", "ceil(x)"),
+        ("math.fabs(x)", "abs(x)"),
+        ("Math.abs(x)", "abs(x)"),
+        ("math.pow(a, b)", "pow(a, b)"),
+        ("Math.pow(a, 2)", "pow(a, 2)"),
+        ("Math.sqrt(x)", "math.sqrt(x)"),
+        ("Math.exp(x)", "math.exp(x)"),
+        ("Math.log(x)", "math.log(x)"),
+        ("Math.sin(x)", "math.sin(x)"),
+        ("Math.cos(x)", "math.cos(x)"),
+        ("Math.atan2(a, b)", "math.atan2(a, b)"),
+        ("Math.max(a, b)", "max([a, b])"),
+        ("Math.min(a, b, x + 1)", "min([a, b, x + 1])"),
+        ("math.max(a)", "max([a])"),
+        ("math.atan(x)", "math.atan2(x, 1)"),
+        ("Math.atan(a - b)", "math.atan2(a - b, 1)"),
+        ("Math.PI", "math.pi"),
+        ("x / math.tau", "x / (2 * math.pi)"),
+        ("math.e", "math.exp(1)"),
+        ("Math.E", "math.exp(1)"),
+        ("math.pi()", "math.pi"),
+        ("math.pi( )", "math.pi"),
+    ] {
+        let theirs = source(theirs);
+        let finding = one("rules", &theirs);
+        assert_eq!(finding.fixed(&theirs).as_deref(), Some(&*source(ours)));
+        fine("rules", &source(ours));
+    }
+    for (theirs, hint) in [
+        ("math.tan(x)", "`math.sin(x) / math.cos(x)`"),
+        ("Math.tan(a + b)", "`math.sin(a + b) / math.cos(a + b)`"),
+        (
+            "math.asin(x)",
+            "`math.atan2(x, math.sqrt((1 - x) * (1 + x)))`",
+        ),
+        (
+            "Math.acos(x)",
+            "`math.atan2(math.sqrt((1 - x) * (1 + x)), x)`",
+        ),
+        (
+            "math.asin(a + b)",
+            "`math.atan2(a + b, math.sqrt((1 - (a + b)) * (1 + (a + b))))`",
+        ),
+        ("math.radians(a + b)", "`(a + b) * math.pi / 180`"),
+        ("math.degrees(a)", "`a * 180 / math.pi`"),
+        ("math.radians()", "`x * math.pi / 180`"),
+        ("math.atan(a, b)", "`math.atan2(x, 1)`"),
+        ("math.atan(x=a)", "`math.atan2(x, 1)`"),
+        ("Math.max()", "`max([a, b])`"),
+        (
+            "Math.round(x)",
+            "`round(x, digits?)` takes a half away from 0: -2.5 is -3, where another language may have it -2",
+        ),
+    ] {
+        let finding = one("rules", &source(theirs));
+        assert!(finding.fix.is_none(), "{finding:?}");
+        assert_eq!(finding.hint.as_deref(), Some(hint), "{theirs}");
+    }
+    let finding = one("rules", &source("math.pi(x)"));
+    assert!(finding.fix.is_none(), "{finding:?}");
+    assert_eq!(
+        finding.message,
+        "`math.pi` is a value, and stands without brackets"
+    );
+}
+
+/// `math.pi` is the language's where nothing else has the name.
+#[test]
+fn the_name_of_pi_gives_way_to_every_other() {
+    fine("rules", "let turn = 2 * math.pi\nfn f(x) = x * math.pi\n");
+    // A name of the lines, of the file, and a field of its value.
+    for source in [
+        "fn f(math) = math.pi\n",
+        "let math = {pi: 3}\nlet a = math.pi\n",
+        "keep math = {pi: 3}\nfn f(x) = [math.pi for math in x]\n",
+    ] {
+        fine("rules", source);
+    }
+    let found = one("rules", "let a = math.py\n");
+    assert_eq!(found.nearest, ["math.pi"], "{found:?}");
+    // A number has no field.
+    let found = one("rules", "let a = math.pi.x\n");
+    assert_eq!(found.code, crate::Code::BadKind, "{found:?}");
+}
+
 #[test]
 fn a_function_of_another_language_that_is_a_form_here_is_written_out() {
     const PLACE: &str = "`find(x, what, from?)` gives the first place, and fails where there is none: `find(x, what) ?? none` is `none` there";

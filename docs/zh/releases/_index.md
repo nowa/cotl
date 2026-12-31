@@ -7,6 +7,18 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.10
+
+2026 年 12 月 31 日。
+
+### 语言新增
+
+- **新增 `math.sin`、`math.cos`、`math.atan2` 与 `math.pi`**（见[内置函数](../reference/functions.md)）。角以弧度计，结果都取最接近精确值的 `num`，因此在所有宿主上都相同。
+
+### 工具新增
+
+- **`cotl check` 能识别其他语言的数学写法。** `Math.floor(x)`、`math.tan(x)`、`Math.PI` 这类写法照旧报错，现在还会给出在 cotl 里的写法；含义相同时，`cotl check --fix` 会直接改好。
+
 ## 0.2.1-alpha.9
 
 2026 年 12 月 31 日。
