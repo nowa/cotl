@@ -846,10 +846,7 @@ impl Reference<'_> {
                 let read = form.records[*record as usize].call(&value, self.work)?;
                 Ok(read.unwrap_or(value))
             }
-            Node::Unbuilt(what) => Err(Failure::by_language(
-                FailureCode::Other("not_built".into()),
-                format!("{what} is not built yet"),
-            )),
+            Node::Unbuilt(what) => Err(crate::form::not_built(what)),
         }
     }
 }

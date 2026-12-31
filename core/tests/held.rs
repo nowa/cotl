@@ -235,13 +235,22 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
     }
 }
 
+/// A value of the file that is one of several records.
+const DOOR: &str = "
+record open { state: \"open\", path: text }
+record shut { state: \"shut\" }
+record door = open | shut
+record house { of: door }
+let front = door({state: \"open\", path: long})
+";
+
 /// How the action `main` of a file ends and what it counts, which is the same with a
 /// host that holds and with one that lets go, by the engine alone, by the reference
 /// alone and by both beside each other.
 #[track_caller]
 fn units(steps: &str) -> u64 {
     let source = format!(
-        "keep log = [0]\naction same_of(x: list) {{ return x }}\naction falls(x: list) {{ fail {{code: \"broke\", message: \"it broke\", result: x}} }}\naction main(xs: list) {{\n{steps}\n}}"
+        "keep log = [0]\naction same_of(x: list) {{ return x }}\naction falls(x: list) {{ fail {{code: \"broke\", message: \"it broke\", result: x}} }}\naction main(xs: list) {{\n{steps}\n}}{DOOR}"
     );
     let loaded = loaded(&source);
     let mut first = None;
@@ -318,6 +327,14 @@ const WAYS: &[&str] = &[
     "same_of [n] each n in range(3) where n > 0 parallel 2 as all; set all[0] += [1]; return all",
     // A wait for a time, at which the host has the run written down.
     "let a = [n for n in range(100)]; let b = a; wait 1s; set a += [1]; set b += [1]; return len(a)",
+    // The value of a `match` in a part that waits: one of the file, one that lies in a name, and
+    // one that the part changes.
+    "match front { open { wait 1s; return front.path }; shut { return 0 } }",
+    "let s = house({of: front}); match s.of { open { wait 1s; return s.of.path }; shut { return 0 } }",
+    "let s = front; match s { open { wait 1s; let p = s.path; set s = shut({state: \"shut\"}); wait 1s; return p }; shut pass }; return 0",
+    "let s = front; match s { open { let p = s.path; set s = shut({state: \"shut\"}); wait 1s; set p += \"1\"; return p }; shut pass }; return s",
+    "for n in range(2) { match front { open { wait 1s; echo front.path; wait 1s; echo front.path }; else pass } }; return 0",
+    "match front { open { match front { open { wait 1s; return front.path }; shut pass } }; shut pass }; return 0",
 ];
 
 #[test]

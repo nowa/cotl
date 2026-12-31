@@ -28,7 +28,7 @@ impl Maker<'_> {
             let kept = ["k0", "len(k1)", "(k0 + 1)", "k1"];
             return kept[self.choices.below(kept.len())].to_owned();
         }
-        let choice = self.choices.below(if room == 0 { 9 } else { 40 });
+        let choice = self.choices.below(if room == 0 { 9 } else { 42 });
         let inner = |maker: &mut Self| maker.value(names, room.saturating_sub(1));
         // What stands in a hole of a text: a name, or a number where there is none.
         let hole = |maker: &mut Self| match names.len() {
@@ -71,6 +71,23 @@ impl Maker<'_> {
             },
             17 => format!("(not {})", inner(self)),
             18 => format!("(-{})", inner(self)),
+            // The first part that a value fits, whatever its kind is.
+            40 | 41 => {
+                let number = self.fresh();
+                let value = inner(self);
+                let mut names = names.to_vec();
+                names.push(format!("m{number}"));
+                let [one, two] = [
+                    ["1", "\"t\" | 2"],
+                    ["none", "1 | 2.5"],
+                    ["x\"62\" | true", "\"b\""],
+                    ["0 | 1 | 2", "-1 | 1s"],
+                ][self.choices.below(4)];
+                let [a, b, c] = [(); 3].map(|()| self.value(&names, room - 1));
+                format!(
+                    "(let m{number} = {value}; match m{number} {{ {one} => {a}; {two} => {b}; else => {c} }})"
+                )
+            }
             19 | 20 => format!(
                 "(if {} then {} else {})",
                 inner(self),
@@ -384,7 +401,7 @@ impl Maker<'_> {
             let name = lets[self.choices.below(lets.len())].clone();
             let how = ["=", "+="][self.choices.below(2)];
             let set = format!("set {name} {how} {}", self.value(&names, 1));
-            let line = match self.choices.below(5) {
+            let line = match self.choices.below(6) {
                 0 => format!("  for i in {} {{ {set} }}\n", self.range()),
                 1 => format!("  if {} {{ {set} }}\n", self.value(&names, 1)),
                 2 => format!(
@@ -393,6 +410,13 @@ impl Maker<'_> {
                     self.value(&names, 1)
                 ),
                 3 => format!("  for x in [1, 2.5, 3] {{ {set} }}\n"),
+                4 => {
+                    let of = lets[self.choices.below(lets.len())].clone();
+                    let value = self.value(&names, 1);
+                    format!(
+                        "  match {of} {{ 1 | \"t\" {{ {set} }}; none {{ return {value} }}; else pass }}\n"
+                    )
+                }
                 _ => format!("  {set}\n"),
             };
             out.push_str(&line);

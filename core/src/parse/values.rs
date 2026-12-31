@@ -13,13 +13,13 @@ use crate::tree::{
 use crate::value::{Duration, Num};
 
 impl Parser<'_> {
-    /// `value = "if" value "then" value "else" value | or`
+    /// `value = "if" value "then" value "else" value | "match" value "{" … "}" | or`
     pub(super) fn value(&mut self) -> Read<Value> {
         self.enter()?;
-        let value = if self.is_word(0, "if") {
-            self.choice()
-        } else {
-            self.or()
+        let value = match self.word_ahead(0) {
+            Some("if") => self.choice(),
+            Some("match") if self.is_match() => self.match_value(),
+            _ => self.or(),
         };
         self.depth -= 1;
         value
@@ -337,7 +337,7 @@ impl Parser<'_> {
     }
 
     /// `unary = [ "-" ] piece`
-    fn unary(&mut self) -> Read<Value> {
+    pub(super) fn unary(&mut self) -> Read<Value> {
         if !self.is_mark(0, Mark::Minus) {
             return self.piece();
         }
@@ -1131,6 +1131,13 @@ impl Parser<'_> {
                 names: false,
             });
             return self.expected("a value");
+        }
+        if text == "match" && self.is_match() {
+            let message = "a `match` that is a part of another value stands in brackets";
+            return self.stop(
+                Found::syntax(token.span, message)
+                    .hint("`(match VALUE { … })`, or a `let` before it"),
+            );
         }
         let name = self.name("a name")?;
         if !(self.is_mark(0, Mark::RoundOpen) && self.here()) {

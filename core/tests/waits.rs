@@ -357,6 +357,60 @@ fn a_wait_in_a_loop_over_a_range() {
     }
 }
 
+/// A part reads the fields of the value that its `match` has computed, also once the run was
+/// written down in it and made again: the value goes with the run, though no name of the steps
+/// holds it.
+#[test]
+fn a_wait_in_a_part_of_a_match() {
+    let lines = the_same(
+        r#"record open { state: "open", path: text }
+record shut { state: "shut", at: int }
+record door = open | shut
+let front = door({state: "open", path: "/a"})
+let back = door({state: "shut", at: 4})
+on tick {
+  match front {
+    open {
+      wait 1s
+      note front.path
+      match back {
+        shut { wait 2s; note f"{front.path} {back.at}" }
+        open pass
+      }
+      wait 1s
+      note front.path
+    }
+    shut pass
+  }
+  let own = front
+  match own {
+    open { wait 1s; note own.path; set own = back; wait 1s }
+    shut pass
+  }
+  note own.state
+}
+"#,
+        0,
+        5,
+    );
+    assert_eq!(
+        lines,
+        [
+            "wait 1000000",
+            "note /a",
+            "wait 2000000",
+            "note /a 4",
+            "wait 1000000",
+            "note /a",
+            "wait 1000000",
+            "note /a",
+            "wait 1000000",
+            "note shut",
+            "done none"
+        ]
+    );
+}
+
 #[test]
 fn a_wait_inside_the_actions_that_a_rule_uses() {
     let lines = the_same(

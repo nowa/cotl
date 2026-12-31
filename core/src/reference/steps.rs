@@ -1131,10 +1131,12 @@ impl Machine {
                 }
             };
         }
-        if let Err(failure) = cx.work.count(1) {
+        let step = step_of(form, at);
+        if let Err(failure) = cx.work.count(u64::from(!matches!(step, Step::Free(_)))) {
             return self.failed(cx, counts, failure);
         }
-        match step_of(form, at) {
+        match step {
+            Step::Free(slot) => self.set_slot(*slot, Value::None),
             Step::Let { slot, value } => {
                 let value = value!(*value);
                 self.set_slot(*slot, value);
@@ -1363,10 +1365,7 @@ impl Machine {
                 }
             }
             Step::Unbuilt(what) => {
-                let failure = Failure::by_language(
-                    FailureCode::Other("not_built".into()),
-                    format!("{what} is not built yet"),
-                );
+                let failure = crate::form::not_built(what);
                 return self.failed(cx, counts, failure);
             }
         }

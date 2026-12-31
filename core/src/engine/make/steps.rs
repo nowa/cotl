@@ -31,6 +31,7 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
         | Step::Break
         | Step::Continue
         | Step::Fail(_)
+        | Step::Free(_)
         | Step::Unbuilt(_) => true,
         Step::If { arms, otherwise } => {
             arms.iter().all(|(_, of)| block(of)) && otherwise.as_ref().is_none_or(block)
@@ -195,6 +196,7 @@ impl Maker<'_> {
                 | Step::Break
                 | Step::Continue
                 | Step::Fail(_)
+                | Step::Free(_)
                 | Step::Unbuilt(_) => {}
             }
             for value in values {
@@ -243,9 +245,15 @@ impl Maker<'_> {
     /// One step that is done as a whole.
     fn step(&mut self, step: &Step) {
         let mark = self.mark();
-        self.owe += 1;
+        self.owe += u32::from(!matches!(step, Step::Free(_)));
         match step {
             Step::Let { slot, value } => self.let_value(*slot, *value),
+            Step::Free(slot) => {
+                // A plain number has no holders.
+                if let Some(Place::Val(place)) = self.places.get(*slot as usize).copied() {
+                    self.free(place, place + 1);
+                }
+            }
             Step::Set {
                 slot,
                 places,

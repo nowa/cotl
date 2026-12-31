@@ -116,6 +116,59 @@ fn one_named(
     }
 }
 
+impl Records {
+    /// All of them, by their names, in no order that means anything.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (&str, &Rc<Declaration>)> {
+        self.0.iter().map(|(name, of)| (&**name, of))
+    }
+
+    /// The declared record of a name that a part of a `match` has.
+    pub(crate) fn named(&self, name: &Name, used: &[Used<'_>]) -> Option<Rc<Declaration>> {
+        one_named(name, &|name| self.get(name).cloned(), used)
+    }
+}
+
+/// What is wrong with the name of a record of a file that is used: `FILE.NAME`.
+pub(crate) fn lacks(name: &Name, used: &[Used<'_>], near: &mut u64) -> Option<Found> {
+    let [file, of, ..] = &*name.words else {
+        return None;
+    };
+    let read = used.iter().find(|(name, _)| *name == &*file.text);
+    let Some((_, exports)) = read else {
+        let message = format!(
+            "`{}` is no type: no file is used as `{}`",
+            name.text(),
+            file.text
+        );
+        let hint = format!(
+            "`use \"FILE.cotl\" as {}` at the head of the file",
+            file.text
+        );
+        return Some(Found::syntax(name.span(), message).hint(hint));
+    };
+    // A file that was not read is not checked here, and of one that has an error it was told
+    // at the `use`.
+    let exports = exports.as_ref().filter(|exports| exports.form.is_some())?;
+    if exports.records.contains_key(&*of.text) {
+        return None;
+    }
+    let known = exports.records.keys();
+    let known: Vec<String> = known.map(|of| format!("{}.{of}", file.text)).collect();
+    let near = nearest_within(&name.text(), known.iter().map(String::as_str), near);
+    let message = if of.text.starts_with('_') {
+        format!(
+            "`{}` is the own record of the file that `{}` names, and is not taken from it",
+            of.text, file.text
+        )
+    } else {
+        format!(
+            "the file that `{}` names declares no record `{}`",
+            file.text, of.text
+        )
+    };
+    Some(Found::syntax(name.span(), message).nearest(near))
+}
+
 /// What a type reads that names no record.
 pub(crate) fn reads_alone(kind: &Type) -> Reads {
     reads(kind, &|_| None, &[]).unwrap_or(Reads::Of(Kinds::ANY))
@@ -594,48 +647,9 @@ impl<'a> Making<'a> {
 
     /// The same of the name itself.
     fn names_used(&mut self, name: &Name) {
-        let [file, of, ..] = &*name.words else { return };
-        let used = self.used.iter().find(|(name, _)| *name == &*file.text);
-        let Some((_, exports)) = used else {
-            let message = format!(
-                "`{}` is no type: no file is used as `{}`",
-                name.text(),
-                file.text
-            );
-            let hint = format!(
-                "`use \"FILE.cotl\" as {}` at the head of the file",
-                file.text
-            );
-            self.found
-                .keep(Found::syntax(name.span(), message).hint(hint));
-            return;
-        };
-        // A file that was not read is not checked here.
-        let Some(exports) = exports else { return };
-        // Of one that has an error it was told at the `use`.
-        if exports.records.contains_key(&*of.text) || exports.form.is_none() {
-            return;
+        if let Some(found) = lacks(name, self.used, self.near) {
+            self.found.keep(found);
         }
-        let known: Vec<String> = exports
-            .records
-            .keys()
-            .map(|of| format!("{}.{of}", file.text))
-            .collect();
-        let known = known.iter().map(String::as_str);
-        let near = nearest_within(&name.text(), known, self.near);
-        let message = if of.text.starts_with('_') {
-            format!(
-                "`{}` is the own record of the file that `{}` names, and is not taken from it",
-                of.text, file.text
-            )
-        } else {
-            format!(
-                "the file that `{}` names declares no record `{}`",
-                file.text, of.text
-            )
-        };
-        self.found
-            .keep(Found::syntax(name.span(), message).nearest(near));
     }
 
     /// Tells of the declarations that hold themselves, each cycle once.

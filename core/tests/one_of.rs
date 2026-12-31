@@ -353,7 +353,7 @@ fn a_declaration_that_is_written_wrongly_is_told() {
         ),
         (
             format!("{a}record d {{ kind: \"d\", x: int = 1 }}\nrecord c = a | d\nrecord e {{ f: c = {{kind: \"d\"}} }}\nlet v = e({{}}).f.x + 1\nexample e({{}}) gives {{f: {{kind: \"d\", x: 1}}}}"),
-            vec!["6:17 no_field `c` may be a record without a field `x`: `a` | hint: `d(e({}).f).x` reads it as one that has it".into()],
+            vec!["6:17 no_field `c` may be a record without a field `x`: `a` | hint: a part `d` of `match x` can read it, with `let x = e({}).f` before that".into()],
         ),
         // JSON has no times. Where one of them can be read from it, nothing is told.
         (
@@ -416,19 +416,19 @@ fn what_is_known_of_a_field_before_a_run() {
         (
             "c.path",
             &[
-                "no_field `change` may be a record without a field `path`: `renamed` | hint: `added(c).path` reads it as one that has it",
+                "no_field `change` may be a record without a field `path`: `renamed` | hint: a part `added` of `match c` can read it",
             ],
         ),
         (
             "h.of.to",
             &[
-                "no_field `change` may be a record without a field `to`: `added` and `removed` | hint: `renamed(h.of).to` reads it as one that has it",
+                "no_field `change` may be a record without a field `to`: `added` and `removed` | hint: a part `renamed` of `match h.of` can read it",
             ],
         ),
         (
             "[c.lines for c in h.all]",
             &[
-                "no_field `change` may be a record without a field `lines`: `removed` and `renamed` | hint: `added(c).lines` reads it as one that has it",
+                "no_field `change` may be a record without a field `lines`: `removed` and `renamed` | hint: a part `added` of `match c` can read it",
             ],
         ),
         ("renamed(c).to", &[]),
@@ -446,7 +446,7 @@ fn what_is_known_of_a_field_before_a_run() {
         (
             "(if t == \"a\" then c else f).path",
             &[
-                "no_field `change` and `far` may be a record without a field `path`: `renamed`, `moved` and `still` | hint: `added((if t == \"a\" then c else f)).path` reads it as one that has it",
+                "no_field `change` and `far` may be a record without a field `path`: `renamed`, `lib.moved` and `lib.still` | hint: `added((if t == \"a\" then c else f)).path` reads it as one that has it",
             ],
         ),
         (

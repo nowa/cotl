@@ -392,6 +392,7 @@ impl Finder<'_> {
                     | Step::Break
                     | Step::Continue
                     | Step::Fail(_)
+                    | Step::Free(_)
                     | Step::Unbuilt(_) => {}
                 }
             }

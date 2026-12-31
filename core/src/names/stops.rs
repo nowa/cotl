@@ -85,7 +85,7 @@ impl<'a> Finder<'a> {
 
 /// The `stop`s in those `if`s of an action that come before its first use of an action,
 /// each with a step of the action after the `if`. An `if` inside such an `if` is one with
-/// it. A `stop` in a loop or in the `else` of a call is not of this shape.
+/// it, and a `match` is an `if`. A `stop` in a loop or in the `else` of a call is not of this shape.
 fn stops_at_its_head(action: &Action) -> Vec<Span> {
     let mut stops = Vec::new();
     // The last step has none after it.
@@ -95,9 +95,7 @@ fn stops_at_its_head(action: &Action) -> Vec<Span> {
         .split_last()
         .map_or(&[][..], |(_, before)| before);
     for step in steps {
-        if matches!(step.kind, StepKind::If { .. }) {
-            stops_of_if(step, &mut stops);
-        }
+        stops_of_if(step, &mut stops);
         if super::steps::is_in(step, &|kind| matches!(kind, StepKind::Call(_))) {
             break;
         }
@@ -106,16 +104,23 @@ fn stops_at_its_head(action: &Action) -> Vec<Span> {
 }
 
 fn stops_of_if(step: &Step, stops: &mut Vec<Span>) {
-    let StepKind::If { arms, otherwise } = &step.kind else {
-        return;
-    };
-    let blocks = arms.iter().map(|(_, block)| block).chain(otherwise);
-    for step in blocks.flat_map(|block| &block.steps) {
+    for step in choices(step).into_iter().flat_map(|block| &block.steps) {
         match step.kind {
             StepKind::Stop => stops.push(step.span),
-            StepKind::If { .. } => stops_of_if(step, stops),
-            _ => {}
+            _ => stops_of_if(step, stops),
         }
+    }
+}
+
+/// The blocks of which an `if` or a `match` does one. Of any other step there are none.
+fn choices(step: &Step) -> Vec<&Block> {
+    match &step.kind {
+        StepKind::If { arms, otherwise } => {
+            let arms = arms.iter().map(|(_, block)| block);
+            arms.chain(otherwise).collect()
+        }
+        StepKind::Match(of) => super::steps::blocks_of(of).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -138,8 +143,8 @@ fn uses_with_more_to_do<'a>(block: &'a Block, follows: bool, found: &mut impl Fn
                     found(&name.text, call.name.span());
                 }
             }
-            StepKind::If { arms, otherwise } => {
-                for block in arms.iter().map(|(_, block)| block).chain(otherwise) {
+            StepKind::If { .. } | StepKind::Match(_) => {
+                for block in choices(step) {
                     inside(block, follows);
                 }
             }

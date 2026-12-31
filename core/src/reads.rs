@@ -83,6 +83,9 @@ pub(crate) struct Several {
     /// The record that takes each other text, where there is one: the type of its tag is
     /// `text`. One behind it is never read.
     pub(crate) rest: Option<usize>,
+    /// The declaration of which these are some of the records, where it is not all of them: what
+    /// a value is known to be in a part of a `match`.
+    pub(crate) part_of: Option<Rc<Declaration>>,
 }
 
 /// Why no field tells records apart.
@@ -369,6 +372,40 @@ impl Declaration {
         }
     }
 
+    /// What is known of a value that a declaration has read as one of these of its records:
+    /// one of them alone, where that says as much, the declaration itself, or a part of it. No
+    /// value is read by a part. Of no records there is nothing.
+    pub(crate) fn some_of(of: &Rc<Self>, all: Vec<Rc<Self>>) -> Option<Rc<Self>> {
+        let Of::Several(several) = &of.of else {
+            return Some(of.clone());
+        };
+        let rest = several.rest.map(|rest| &several.all[rest]);
+        let rest = rest.and_then(|rest| all.iter().position(|one| Rc::ptr_eq(one, rest)));
+        match all.as_slice() {
+            [] => return None,
+            [one] if rest.is_none() => return Some(one.clone()),
+            // None behind the record that takes every text is read.
+            some if some.len() == several.rest.map_or(several.all.len(), |rest| rest + 1) => {
+                return Some(of.clone());
+            }
+            _ => {}
+        }
+        Some(Rc::new(Self {
+            name: of.name.clone(),
+            description: Vec::new(),
+            size: of.size,
+            depth: of.depth,
+            of: Of::Several(Several {
+                all,
+                tag: several.tag.clone(),
+                tags: several.tags.clone(),
+                by: HashMap::default(),
+                rest,
+                part_of: Some(of.clone()),
+            }),
+        }))
+    }
+
     /// The fields that it is declared with, where it is not one of several records.
     pub(crate) const fn fields(&self) -> Option<&Fields> {
         match &self.of {
@@ -547,6 +584,7 @@ impl Several {
             tags,
             by,
             rest,
+            part_of: None,
         })
     }
 

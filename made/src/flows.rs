@@ -93,6 +93,14 @@ struct Maker<C> {
     focus: Option<String>,
 }
 
+/// What two parts of a `match` on a text or an int fit.
+const fn cases(of: Kind) -> [&'static str; 2] {
+    match of {
+        Kind::Int => ["1 | 2", "0"],
+        _ => ["\"a\" | \"b\"", "\"\""],
+    }
+}
+
 impl<C: Choices> Maker<C> {
     fn below(&mut self, count: usize) -> usize {
         self.choices.below(count)
@@ -197,6 +205,17 @@ impl<C: Choices> Maker<C> {
             let test = self.value(Kind::Bool, room - 1);
             let (a, b) = (self.value(kind, room - 1), self.value(kind, room - 1));
             return format!("(if {test} then {a} else {b})");
+        }
+        if room > 0 && self.chance(6) {
+            let of = [Kind::Text, Kind::Int][self.below(2)];
+            let value = self.value(of, room - 1);
+            return self.with(of, |maker, name| {
+                let [a, b, c] = [(); 3].map(|()| maker.value(kind, room - 1));
+                let [one, two] = cases(of);
+                format!(
+                    "(let {name} = {value}; match {name} {{ {one} => {a}; {two} => {b}; else => {c} }})"
+                )
+            });
         }
         if room > 0 && self.chance(5) {
             let of = VALUES[self.below(VALUES.len())];
@@ -517,7 +536,7 @@ impl<C: Choices> Maker<C> {
                 false => self.set(),
             };
         }
-        match self.below(28) {
+        match self.below(30) {
             0..=3 => {
                 let kind = self.kind();
                 let value = self.value(kind, 2);
@@ -538,6 +557,29 @@ impl<C: Choices> Maker<C> {
                 if self.chance(40) {
                     self.line("} else {");
                     self.block(depth - 1);
+                }
+                self.line("}");
+            }
+            28 | 29 if depth > 0 => {
+                let of = [Kind::Text, Kind::Int][self.below(2)];
+                let value = self.value(of, 2);
+                self.name_it(of, &value);
+                let name = self
+                    .names
+                    .last()
+                    .map_or_else(String::new, |last| last.name.clone());
+                self.line(&format!("match {name} {{"));
+                for case in cases(of) {
+                    self.line(&format!("{case} {{"));
+                    self.block(depth - 1);
+                    self.line("}");
+                }
+                if self.chance(50) {
+                    self.line("else {");
+                    self.block(depth - 1);
+                    self.line("}");
+                } else {
+                    self.line("else pass");
                 }
                 self.line("}");
             }

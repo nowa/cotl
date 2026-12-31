@@ -371,7 +371,7 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
     }
     let mut names = Vec::new();
     for (slot, value) in frame.slots.iter().enumerate() {
-        // A slot that no text names holds nothing that the steps read.
+        // A slot without a name holds nothing that the steps read later.
         let Some(Some((name, given))) = action.names.get(slot) else {
             continue;
         };

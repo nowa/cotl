@@ -309,6 +309,7 @@ fn is_apart(value: &Value, source: &str) -> bool {
         ValueKind::Negative(_)
         | ValueKind::Not { .. }
         | ValueKind::If { .. }
+        | ValueKind::Match(_)
         | ValueKind::Search(_) => !value.span.of(source).starts_with('('),
         ValueKind::Chain { first, .. } => begins_with(Some(first)),
         ValueKind::Test { left, .. } => begins_with(Some(left)),

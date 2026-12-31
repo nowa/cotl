@@ -11,6 +11,8 @@ let repo_scripts = [
   "editors/zed/dev.cotl",
   "bench/bench.cotl",
   "bench/src/numbers.cotl",
+  "bench/src/loops.cotl",
+  "bench/src/kinds.cotl",
   "bench/src/programs.cotl",
   "bench/src/bytes.cotl",
   "bench/start/empty.cotl",

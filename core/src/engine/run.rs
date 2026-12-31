@@ -1721,10 +1721,7 @@ impl Doing<'_> {
                     .get(ins.d as usize)
                     .copied()
                     .unwrap_or("this");
-                Failure::by_language(
-                    FailureCode::Other("not_built".into()),
-                    format!("{what} is not built yet"),
-                )
+                crate::form::not_built(what)
             }
         }
     }

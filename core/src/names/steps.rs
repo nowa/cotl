@@ -12,7 +12,7 @@ use crate::parse::other_language;
 use crate::shell::{ShellCode, shell_code};
 use crate::span::Span;
 use crate::tree::{
-    Block, Call, Else, Name, Place, Step, StepKind, TextPart, Value, ValueKind, Word,
+    Block, Call, Else, Match, Name, Place, Step, StepKind, TextPart, Value, ValueKind, Word,
 };
 
 impl<'a> Finder<'a> {
@@ -56,6 +56,15 @@ impl<'a> Finder<'a> {
                 }
                 if let Some(block) = otherwise {
                     self.block(block);
+                }
+            }
+            StepKind::Match(of) => {
+                self.value(&of.of);
+                self.cases(of);
+                for part in &of.parts {
+                    if let Else::Steps(block) = &part.then {
+                        self.block(block);
+                    }
                 }
             }
             StepKind::For {
@@ -551,8 +560,16 @@ impl<'a> Finder<'a> {
 }
 
 /// Whether a block holds a step of some kind, at any depth.
-fn has(block: &Block, wanted: &impl Fn(&StepKind) -> bool) -> bool {
+pub(super) fn has(block: &Block, wanted: &impl Fn(&StepKind) -> bool) -> bool {
     block.steps.iter().any(|step| is_in(step, wanted))
+}
+
+/// The blocks of the parts of a `match`, in the order of the text.
+pub(super) fn blocks_of(of: &Match<Else>) -> impl Iterator<Item = &Block> {
+    of.parts.iter().filter_map(|part| match &part.then {
+        Else::Steps(block) => Some(block),
+        Else::Pass(_) => None,
+    })
 }
 
 /// Whether a step, or a step inside it, is a wanted one.
@@ -567,6 +584,7 @@ pub(super) fn is_in(step: &Step, wanted: &impl Fn(&StepKind) -> bool) -> bool {
             arms.iter().any(|(_, block)| has(block, wanted))
                 || otherwise.as_ref().is_some_and(|block| has(block, wanted))
         }
+        StepKind::Match(of) => blocks_of(of).any(|block| has(block, wanted)),
         StepKind::For { block, .. } | StepKind::While { block, .. } | StepKind::Defer(block) => {
             has(block, wanted)
         }

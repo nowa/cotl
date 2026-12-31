@@ -238,17 +238,17 @@ fn a_way_that_is_left_out_is_found() {
 /// decided by is mostly named for another reason too, so `Way::Raised` has a program by
 /// hand alone.
 const FOUND_BY: [(Way, u64); 11] = [
-    (Way::After, 10),
-    (Way::Inside, 997),
-    (Way::Met, 59),
-    (Way::Left, 2209),
-    (Way::Wrote, 304),
-    (Way::Behind, 34),
-    (Way::Taken, 17),
-    (Way::Again, 28),
-    (Way::Kept, 36),
-    (Way::Default, 2),
-    (Way::Asked, 49),
+    (Way::After, 4),
+    (Way::Inside, 523),
+    (Way::Met, 120),
+    (Way::Left, 1392),
+    (Way::Wrote, 283),
+    (Way::Behind, 12),
+    (Way::Taken, 43),
+    (Way::Again, 24),
+    (Way::Kept, 50),
+    (Way::Default, 3),
+    (Way::Asked, 101),
 ];
 
 #[test]

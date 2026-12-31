@@ -23,9 +23,9 @@ use crate::parse;
 use crate::span::Span;
 use crate::token::{self, Kind, Mark as Sign, VALUE_WORDS, WORDS};
 use crate::tree::{
-    Argument, Block, Body, Call, Declared, Else, File, FunctionBody, Given, ItemKind, Key,
-    ModifierKind, Name, Param, Place, PlaceOf, Rule, Step, StepKind, TextPart, Then, Type, Value,
-    ValueKind, Word,
+    Argument, Block, Body, Call, Case, Declared, Else, File, FunctionBody, Given, ItemKind, Key,
+    Match, ModifierKind, Name, Param, Place, PlaceOf, Rule, Step, StepKind, TextPart, Then, Type,
+    Value, ValueKind, Word,
 };
 
 /// What a part of a text is.
@@ -980,6 +980,15 @@ impl<'a> Marker<'a> {
                     self.block(block);
                 }
             }
+            StepKind::Match(of) => {
+                self.value(&of.of);
+                self.cases(of);
+                for part in &of.parts {
+                    if let Else::Steps(block) = &part.then {
+                        self.block(block);
+                    }
+                }
+            }
             StepKind::For {
                 name,
                 list,
@@ -1198,6 +1207,22 @@ impl<'a> Marker<'a> {
                     self.value(then);
                 }
                 self.value(otherwise);
+            }
+            ValueKind::Match(of) => {
+                self.value(&of.of);
+                self.cases(of);
+                for part in &of.parts {
+                    self.value(&part.then);
+                }
+            }
+        }
+    }
+
+    /// The names of records that the parts of a `match` fit.
+    fn cases<T>(&mut self, of: &'a Match<T>) {
+        for case in of.cases() {
+            if let Case::Record(name) = case {
+                self.type_name(name);
             }
         }
     }
@@ -1434,6 +1459,36 @@ mod tests {
         let marked = marks(source, &host()).marks;
         let given = source.find("one {").expect("the name") as u32;
         let named = source.find("one |").expect("the use of it") as u32;
+        let leads = marked.iter().find(|mark| mark.bytes.0 == named);
+        assert_eq!(leads.expect("a mark").given_at, Some(GivenAt::Here(given)));
+    }
+
+    /// The word `match` is the language's before a value and a brace, and a name elsewhere. What
+    /// a part fits is a type, and leads to the record.
+    #[test]
+    fn the_parts_of_a_match_are_marked_as_types() {
+        let source = "record one { kind: \"one\" }\n\
+                      record two { kind: \"two\" }\n\
+                      record all = one | two\n\
+                      fn match(x: all) = match x { one => x.kind; two => \"\" }\n\
+                      action main(x: all) { match x { one pass; two { let y = match(x) } } }\n";
+        let own = |what, given| (what, given);
+        for name in ["one", "two"] {
+            let wanted = [true, false, false, false].map(|given| own(What::Type, given));
+            assert_eq!(of(source, name), wanted, "{name}");
+        }
+        assert_eq!(
+            of(source, "match"),
+            [
+                own(What::Function, true),
+                own(What::Word, false),
+                own(What::Word, false),
+                own(What::Function, false)
+            ]
+        );
+        let marked = marks(source, &host()).marks;
+        let given = source.find("two {").expect("the name") as u32;
+        let named = source.find("two =>").expect("the use of it") as u32;
         let leads = marked.iter().find(|mark| mark.bytes.0 == named);
         assert_eq!(leads.expect("a mark").given_at, Some(GivenAt::Here(given)));
     }

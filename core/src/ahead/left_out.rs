@@ -534,7 +534,7 @@ impl<'l> Look<'l, '_, '_> {
                 let says = "`fail` takes a text, or a record with `code` and `message`";
                 walk.next.push(value(*why, Place::says(says)));
             }
-            Step::Stop | Step::Break | Step::Continue | Step::Unbuilt(_) => {}
+            Step::Stop | Step::Break | Step::Continue | Step::Free(_) | Step::Unbuilt(_) => {}
         }
         walk.next.push(Next::Steps(block, at + 1, put_off));
     }

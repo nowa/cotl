@@ -115,6 +115,20 @@ function of.ranged(n)
   return s
 end
 
+function of.kinds(files)
+  local s = 0
+  for _, f in ipairs(files) do
+    if f.kind == "file" then
+      s = s + f.size // 4096 + 1
+    elseif f.kind == "folder" then
+      s = s + 1
+    elseif f.kind ~= "link" then
+      error(f.kind)
+    end
+  end
+  return s
+end
+
 function of.frames(stream)
   local at, count = 1, 0
   while at <= #stream do
@@ -161,4 +175,5 @@ least("texts", #given.files, 10, given.files)
 least("axis", #given.files, 10, given.files)
 least("halved", #given.files, 10, given.files)
 least("ranged", 100000, 4, 100000)
+least("kinds", #given.files, 10, given.files)
 least("frames", 2048, 10, decoded(given.stream))

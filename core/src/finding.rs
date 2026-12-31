@@ -65,6 +65,8 @@ pub enum Code {
     BadAnswer,
     /// An example does not hold.
     BadExample,
+    /// A `match` has no part for a value that there may be.
+    MissingCase,
     /// A function, an action or a file reaches itself.
     Cycle,
     /// A text in double quotes holds a name in braces, and no `f` stands before it.
@@ -127,6 +129,7 @@ impl Code {
             Self::BadKind => "bad_kind",
             Self::BadAnswer => "bad_answer",
             Self::BadExample => "bad_example",
+            Self::MissingCase => "missing_case",
             Self::Cycle => "cycle",
             Self::PlainBraces => "plain_braces",
             Self::NeverNone => "never_none",

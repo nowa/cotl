@@ -1,0 +1,18 @@
+# The program of data of several kinds, in a file of its own, as those of numbers.cotl are.
+# reference.py and reference.lua write it as one does there.
+
+place "programs.place.json" pack "desk.json"
+
+record a_file { kind: "file", name: text, size: int }
+record a_folder { kind: "folder", name: text }
+record a_link { kind: "link", name: text }
+record entry = a_file | a_folder | a_link
+
+# How many blocks of a disk it takes.
+fn blocks(e: entry) = match e {
+  a_file => floor(e.size / 4096) + 1
+  a_folder => 1
+  a_link => 0
+}
+
+let kinds = sum([blocks(f) for f in files])

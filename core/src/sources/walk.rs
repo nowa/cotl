@@ -1372,7 +1372,7 @@ impl<'t, 'a> Walk<'t, 'a> {
                     self.maybe(*block, by, &failed, start, now);
                 }
             }
-            Step::Defer(_) | Step::Unbuilt(_) => {}
+            Step::Defer(_) | Step::Free(_) | Step::Unbuilt(_) => {}
             Step::Return(value) => {
                 let of = self.taken(*value, by, now);
                 let here = now.here(by);

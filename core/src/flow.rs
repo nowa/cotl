@@ -342,6 +342,7 @@ impl<'a> Flow<'a> {
                 | Step::Break
                 | Step::Continue
                 | Step::Fail(_)
+                | Step::Free(_)
                 | Step::Unbuilt(_) => {}
             }
         }
@@ -361,13 +362,19 @@ impl<'a> Flow<'a> {
     }
 
     /// Whether the steps of a block never come to its end, so that nothing after it is
-    /// done: its last step leaves it, or is an `if` with an `else` whose blocks all do.
+    /// done: its last step leaves it or fails, or is an `if` with an `else` whose blocks all
+    /// do.
     pub(crate) fn never_ends(&self, block: BlockAt) -> bool {
         let mut open = vec![block];
         while let Some(block) = open.pop() {
             match self.form.blocks[block as usize].steps.last() {
                 Some(
-                    Step::Return(_) | Step::Fail(_) | Step::Stop | Step::Break | Step::Continue,
+                    Step::Return(_)
+                    | Step::Fail(_)
+                    | Step::Stop
+                    | Step::Break
+                    | Step::Continue
+                    | Step::Unbuilt(_),
                 ) => {}
                 Some(Step::If {
                     arms,
@@ -540,7 +547,12 @@ pub(crate) fn values_of(step: &Step, into: &mut Vec<At>) {
                 into.extend(each.most);
             }
         }
-        Step::Defer(_) | Step::Stop | Step::Break | Step::Continue | Step::Unbuilt(_) => {}
+        Step::Defer(_)
+        | Step::Stop
+        | Step::Break
+        | Step::Continue
+        | Step::Free(_)
+        | Step::Unbuilt(_) => {}
     }
 }
 

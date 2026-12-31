@@ -42,9 +42,10 @@ impl Parser<'_> {
                     if !self.at_end() {
                         let token = self.peek();
                         let message = format!("{} after the end of a step", self.shown(token));
+                        let hint = self.match_before();
                         self.found(
                             Found::syntax(token.span, message)
-                                .hint("a step ends with its line, or at `;`"),
+                                .hint(hint.unwrap_or("a step ends with its line, or at `;`")),
                         );
                         self.skip(from);
                     }
@@ -86,7 +87,7 @@ impl Parser<'_> {
         block
     }
 
-    fn step(&mut self) -> Read<Step> {
+    pub(super) fn step(&mut self) -> Read<Step> {
         let token = self.peek();
         let Some(word) = self.word_ahead(0) else {
             let found = Found::syntax(
@@ -121,7 +122,9 @@ impl Parser<'_> {
                 .hint("`ACTION ARGUMENTS each NAME in LIST` uses the action once for each element"),
             );
         }
-        let kind = if dotted || !STEP_WORDS.contains(&word) {
+        let kind = if word == "match" && self.is_match() {
+            self.match_step()?
+        } else if dotted || !STEP_WORDS.contains(&word) {
             self.call_step(word)?
         } else {
             match word {
@@ -524,7 +527,7 @@ impl Parser<'_> {
             };
             return self.stop(
                 Found::error(Code::NotHere, start, message)
-                    .hint("a function only computes: `let`, `set`, `if`, `for`, `break`, `return` and `fail`; what does steps is written as an action"),
+                    .hint("a function only computes: `let`, `set`, `if`, `match`, `for`, `break`, `return` and `fail`; what does steps is written as an action"),
             );
         }
         match self.call() {
