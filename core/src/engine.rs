@@ -19,7 +19,7 @@ mod run;
 
 pub(crate) use code::{Flow, Program};
 pub(crate) use make::{WHATS, make};
-pub(crate) use run::{Engine, Files, Gave};
+pub(crate) use run::{Engine, Files, Gave, actions_too_deep};
 
 use code::{Place, RowAt};
 

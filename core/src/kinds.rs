@@ -11,7 +11,7 @@
 //! is known goes on from one value to the next is [`crate::flow`].
 
 use crate::flow::{Domain, Flow, Write};
-use crate::form::{At, Form, NO_PART, Node, Param};
+use crate::form::{At, Call, Callee, Form, NO_PART, Node, Param};
 use crate::functions::FUNCTIONS;
 use crate::pack::Kinds as Types;
 use crate::tree::{Operator, Quantity};
@@ -99,6 +99,23 @@ impl Counted<'_> {
                 .fold(None, |known, at| either(known, of[*at as usize])),
             Node::Call { function, .. } if Some(*function) == self.range => Some(Known::Int),
             _ => Some(Known::Any),
+        }
+    }
+
+    /// What the name after `as` holds once its step is done. A use for each element gives a
+    /// list, and one with an `else` may give `none`; the word of a pack is not taken.
+    fn gave(&self, flow: &Flow<'_>, of: &[SoFar], call: &Call) -> SoFar {
+        let (None, None, Callee::OfFile { form, action, .. }) =
+            (&call.each, &call.otherwise, &call.action)
+        else {
+            return Some(Known::Any);
+        };
+        match self.earlier.get(*form as usize) {
+            Some(earlier) => Some(earlier.actions[*action as usize].gives),
+            None if (*action as usize) < flow.form.actions.len() => {
+                of[flow.action(*action) as usize]
+            }
+            None => Some(Known::Any),
         }
     }
 }
@@ -204,14 +221,12 @@ impl Domain for Counted<'_> {
             }
             // A `set` of a place leaves the name a list or a record, which it was.
             Write::Inside => None,
+            Write::Gave(call) => self.gave(flow, of, call),
             // The end of steps without a `return` gives `none`. What a function that is
             // written is given is not followed here.
-            Write::End
-            | Write::Handed(_)
-            | Write::Stream(_)
-            | Write::Gave(_)
-            | Write::Failed
-            | Write::Any => Some(Known::Any),
+            Write::End | Write::Handed(_) | Write::Stream(_) | Write::Failed | Write::Any => {
+                Some(Known::Any)
+            }
         }
     }
 }
@@ -231,10 +246,16 @@ pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
     let gives: Vec<Known> = (0..form.functions.len())
         .map(|at| known[flow.function(at as u32) as usize])
         .collect();
+    let gives_of_actions: Vec<Known> = (0..form.actions.len())
+        .map(|at| known[flow.action(at as u32) as usize])
+        .collect();
     let nodes = known[..form.nodes.len()].to_vec();
     form.kinds = nodes;
     for (function, gives) in form.functions.iter_mut().zip(gives) {
         function.gives = gives;
+    }
+    for (action, gives) in form.actions.iter_mut().zip(gives_of_actions) {
+        action.gives = gives;
     }
     // The slots of each unit, in the order in which the units were gone through.
     let mut slots = slots.into_iter();
@@ -266,8 +287,7 @@ mod tests {
     use crate::uses::Reader;
     use crate::{Files, Host, Pack, Place, UseError, Used};
 
-    const LIB: &str =
-        "let limit = 3\nlet name = \"lib\"\nfn double(n: int) = n * 2\nfn half(n: int) = n / 2\n";
+    const LIB: &str = "let limit = 3\nlet name = \"lib\"\nfn double(n: int) = n * 2\nfn half(n: int) = n / 2\naction third(n: int) { return n * 3 }\n";
 
     struct Folder;
 
@@ -285,7 +305,9 @@ mod tests {
 
     /// A place of level 3 with one fact.
     fn host() -> Host {
-        let pack = r#"{"pack": "p", "facts": [{"name": "ticks", "type": {"type": "integer"}}]}"#;
+        let pack = r#"{"pack": "p", "facts": [{"name": "ticks", "type": {"type": "integer"}}],
+            "actions": [{"name": "next", "gives": {"type": "integer"},
+                "params": {"type": "object"}}]}"#;
         let place = r#"{"place": "run", "level": 3, "packs": ["p"]}"#;
         let packs = vec![Pack::from_json(pack).expect("the pack")];
         Host::new(Place::from_json(place).expect("the place"), packs).expect("the host")
@@ -302,14 +324,17 @@ mod tests {
         forms.pop().expect("the file itself")
     }
 
-    /// What is known of each `let` and of what each function gives, by their names.
+    /// What is known of each `let` and of what each function and each action gives, by their
+    /// names.
     fn known(source: &str) -> Vec<(String, Known)> {
         let form = form(source);
         let lets = form.lets.iter();
         let lets = lets.map(|(name, row)| (name.to_string(), form.kinds[row.value as usize]));
         let functions = form.functions.iter();
         let functions = functions.map(|function| (function.name.to_string(), function.gives));
-        lets.chain(functions).collect()
+        let actions = form.actions.iter();
+        let actions = actions.map(|action| (action.name.to_string(), action.gives));
+        lets.chain(functions).chain(actions).collect()
     }
 
     #[track_caller]
@@ -440,6 +465,79 @@ fn squares(n: int) {
                 ("changes", Any),
                 ("grows", Any),
                 ("squares", Int),
+            ],
+        );
+    }
+
+    #[test]
+    fn what_an_action_of_the_file_gives() {
+        use Known::{Any, Bool, Int};
+        holds(
+            r#"
+use "lib.cotl" as lib
+action area(n: int) {
+  let all = n * 2
+  return all
+}
+action twice(n: int) {
+  area n as one
+  area one as two
+  return one + two
+}
+action even(n: int) {
+  if n == 0 { return true }
+  odd n - 1 as other
+  return other
+}
+action odd(n: int) {
+  if n == 0 { return false }
+  even n - 1 as other
+  return other
+}
+action of_lib(n: int) {
+  lib.third n as other
+  return other
+}
+action waits(n: int) {
+  wait 1s
+  area n retry 2 as one
+  return one
+}
+action perhaps(n: int) {
+  if n > 0 { return n }
+}
+action through(n: int) {
+  perhaps n as one
+  return one
+}
+action or_none(n: int) {
+  area n as one else pass
+  return one
+}
+action all_of(n: int) {
+  area x each x in [n] as all
+  return all
+}
+action of_pack() {
+  next as one
+  return one
+}
+"#,
+            &[
+                ("area", Int),
+                ("twice", Int),
+                ("even", Bool),
+                ("odd", Bool),
+                ("of_lib", Int),
+                // Also where its steps wait, or its use is tried again.
+                ("waits", Int),
+                ("perhaps", Any),
+                ("through", Any),
+                // An `else` that goes on leaves `none`, and a use for each element a list.
+                ("or_none", Any),
+                ("all_of", Any),
+                // The word of a pack is not taken.
+                ("of_pack", Any),
             ],
         );
     }

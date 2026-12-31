@@ -109,6 +109,10 @@
       "instructions": 3413.8,
       "heap": 135578
     },
+    "own_action": {
+      "instructions": 464.3,
+      "heap": 33505
+    },
     "host": {
       "instructions": 495.4,
       "heap": 1736

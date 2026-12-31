@@ -82,6 +82,8 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
         add(name, rounds, things, Box::new(move || of_bytes(name)));
     }
     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
+    // An action of actions.cotl.
+    add("own_action", 20, 1_000, Box::new(|| own_actions(1_000)));
     add(
         "host",
         1_000,
@@ -256,6 +258,22 @@ fn an_action(turns: i64) -> Round {
             answer = Some((id, Reply::Gave(Value::None)));
         }
         assert_eq!(run.calls(), turns as u64, "each turn has a call");
+    })
+}
+
+/// A run of an action that uses another action of its file in each of so many turns. It asks
+/// nothing of the host.
+fn own_actions(turns: i64) -> Round {
+    let place = desk(include_str!("programs.place.json"));
+    let programs = loaded(include_str!("actions.cotl"), &place);
+    Box::new(move || {
+        let mut args = Record::default();
+        args.set("n".into(), Value::Int(turns));
+        let mut run = programs.start("areas", args).expect("the action");
+        match run.go(None, &mut Desk(Vec::new()), &Ahead(0)) {
+            Needs::Done(Value::Int(sum)) => assert_eq!(sum, turns * (turns - 1), "the sum"),
+            other => panic!("the run needs {other:?}"),
+        }
     })
 }
 

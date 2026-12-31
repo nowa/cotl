@@ -370,7 +370,7 @@ fn loaded(
     match forms {
         Some(mut forms) => Ok(Loaded {
             program: {
-                form::mark_side_by_side(&mut forms);
+                form::mark_actions(&mut forms);
                 std::rc::Rc::new(engine::make(&forms))
             },
             places: std::cell::RefCell::default(),

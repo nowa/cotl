@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.12
+
+31 December 2026.
+
+### Changed
+
+- **An action of the file that never waits costs as much as a function.** That holds where neither it nor an action that it uses calls the host, waits, defers a step or ends the run with `stop`, and where the step uses it without `each`, `retry` and `else`. A turn of a loop that uses such an action takes 463 instructions instead of 4,623, as many as with a function. What a run does, counts and fails with is as before.
+
 ## 0.2.1-alpha.11
 
 31 December 2026.

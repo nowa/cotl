@@ -424,6 +424,16 @@ pub(crate) struct Call {
     /// The slot of the name after `as`.
     pub(crate) result: Option<u32>,
     pub(crate) otherwise: Option<Else>,
+    /// Whether it is done as a whole, as a use of a function is: a plain use of an action of
+    /// a file that does not wait. [`mark_actions`] says so, once the files are loaded.
+    pub(crate) is_whole: bool,
+}
+
+impl Call {
+    /// Whether it uses its action once, and does nothing where that fails.
+    fn is_plain(&self) -> bool {
+        self.each.is_none() && self.retry.is_none() && self.otherwise.is_none()
+    }
 }
 
 /// The action that a call uses, with what it is given.
@@ -550,59 +560,142 @@ pub(crate) struct Action {
     pub(crate) names: Vec<Option<(Box<str>, Span)>>,
     /// What is known of each slot, once the kinds are worked out.
     pub(crate) kinds: Vec<Known>,
+    /// What is known of the value that it gives, before anything runs.
+    pub(crate) gives: Known,
     /// Whether a use of it may have uses of its own going on side by side: a call
     /// with `concurrent` or `parallel` stands in its steps, or in those of an action
-    /// that it reaches. [`mark_side_by_side`] says so, once the files are loaded.
+    /// that it reaches. [`mark_actions`] says so, once the files are loaded.
     pub(crate) side_by_side: bool,
+    /// Whether a step uses it as a whole, as a function is used: neither it nor an action
+    /// that it uses waits. [`mark_actions`] says this too.
+    pub(crate) is_used_whole: bool,
 }
 
-/// Says of each action of the files whether a use of it may have uses of its own
-/// going on side by side: whether a call with `concurrent` or `parallel` stands in
-/// its steps, or in those of an action that it uses, itself or through others, in
-/// its file or in one that the file uses. A use of such an action apart from the run
-/// is handed a share of the place's `parallel` for them, and a use of any other
-/// counts as one.
-pub(crate) fn mark_side_by_side(forms: &mut [Form]) {
-    // What each action says itself, and for each action those that use it.
-    let mut marked: Vec<Vec<bool>> = Vec::with_capacity(forms.len());
-    let mut users: Vec<Vec<Vec<(u32, u32)>>> = forms
+/// Says of the actions of the files, once all of them are loaded, what is known only with
+/// those that they use, in their file or in one that it uses.
+///
+/// Whether a use of an action may have uses of its own going on side by side: whether a call
+/// with `concurrent` or `parallel` stands in its steps, or in those of an action that it
+/// uses, itself or through others. A use of such an action apart from the run is handed a
+/// share of the place's `parallel` for them, and a use of any other counts as one.
+///
+/// And whether a use of it is done as a whole, as that of a function is: whether no step of
+/// it, and of the actions that it uses, needs the host, waits, is put off or ends the run.
+/// Actions that use one another are done so where none of them has such a step.
+pub(crate) fn mark_actions(forms: &mut [Form]) {
+    // The actions of all files, those of each behind those of the files before it. Every
+    // file that is read pays for this, and most use no action of theirs: one table then.
+    let mut count = 0;
+    let firsts: Vec<usize> = forms
         .iter()
-        .map(|form| vec![Vec::new(); form.actions.len()])
+        .map(|form| {
+            let first = count;
+            count += form.actions.len();
+            first
+        })
         .collect();
-    let mut open = Vec::new();
-    for (form_at, form) in forms.iter().enumerate() {
-        let mut of_form = Vec::with_capacity(form.actions.len());
-        for (action_at, action) in form.actions.iter().enumerate() {
-            let (itself, uses) = form.calls_of(action.block);
-            let user = (form_at as u32, action_at as u32);
-            for (form, action) in uses {
-                let used = users.get_mut(form as usize);
-                if let Some(used) = used.and_then(|of| of.get_mut(action as usize)) {
-                    used.push(user);
+    let mut marks = vec![Marks::default(); count];
+    let mut users: Vec<User> = Vec::new();
+    let mut any_plainly = false;
+    for (form, first) in forms.iter().zip(&firsts) {
+        for (action, user) in form.actions.iter().zip(*first..) {
+            let uses = form.uses_of(action.block);
+            marks[user].side_by_side = uses.side_by_side;
+            marks[user].waits = uses.waits;
+            for (form, action, is_plain) in uses.of_files {
+                let has_it = |form: &Form| (action as usize) < form.actions.len();
+                if !forms.get(form as usize).is_some_and(has_it) {
+                    continue;
+                }
+                let used = &mut marks[firsts[form as usize] + action as usize];
+                let before = used.last_user.replace(users.len() as u32);
+                users.push(User {
+                    action: user as u32,
+                    before,
+                });
+                used.plainly |= is_plain;
+                any_plainly |= is_plain;
+            }
+        }
+    }
+    if !users.is_empty() {
+        said_of_users(&mut marks, &users, |of| &mut of.side_by_side);
+    }
+    // Most files use no action of theirs so, and nothing is looked at for them.
+    if any_plainly {
+        said_of_users(&mut marks, &users, |of| &mut of.waits);
+    }
+    for (form, first) in forms.iter_mut().zip(&firsts) {
+        for (action, of) in form.actions.iter_mut().zip(&marks[*first..]) {
+            action.side_by_side = of.side_by_side;
+            action.is_used_whole = of.plainly && !of.waits;
+        }
+        if any_plainly {
+            let steps = form.blocks.iter_mut().flat_map(|block| &mut block.steps);
+            for step in steps {
+                if let Step::Call(call) = step
+                    && call.is_plain()
+                    && let Callee::OfFile { form, action, .. } = &call.action
+                {
+                    call.is_whole = !marks[firsts[*form as usize] + *action as usize].waits;
                 }
             }
-            if itself {
-                open.push(user);
-            }
-            of_form.push(itself);
         }
-        marked.push(of_form);
     }
-    // An action that uses one that is marked is marked: each is gone through once.
-    while let Some((form, action)) = open.pop() {
-        for &(form, action) in &users[form as usize][action as usize] {
-            let mark = &mut marked[form as usize][action as usize];
+}
+
+/// What [`mark_actions`] says of an action.
+#[derive(Clone, Copy, Debug, Default)]
+struct Marks {
+    side_by_side: bool,
+    waits: bool,
+    /// Whether a step uses it plainly.
+    plainly: bool,
+    /// The last of those that use it, in the list of all uses.
+    last_user: Option<u32>,
+}
+
+/// An action that uses another one.
+#[derive(Debug)]
+struct User {
+    /// Its place among the actions of all files.
+    action: u32,
+    /// The one before it that uses the same.
+    before: Option<u32>,
+}
+
+/// What is said of an action is said of every one that uses it, itself or through others:
+/// each is gone through once.
+fn said_of_users(marks: &mut [Marks], users: &[User], said: impl Fn(&mut Marks) -> &mut bool) {
+    let mut open: Vec<usize> = Vec::new();
+    for (action, marks) in marks.iter_mut().enumerate() {
+        if *said(marks) {
+            open.push(action);
+        }
+    }
+    while let Some(action) = open.pop() {
+        let mut next = marks[action].last_user;
+        while let Some(at) = next {
+            let user = &users[at as usize];
+            next = user.before;
+            let mark = said(&mut marks[user.action as usize]);
             if !*mark {
                 *mark = true;
-                open.push((form, action));
+                open.push(user.action as usize);
             }
         }
     }
-    for (form, marked) in forms.iter_mut().zip(marked) {
-        for (action, marked) in form.actions.iter_mut().zip(marked) {
-            action.side_by_side = marked;
-        }
-    }
+}
+
+/// What the steps of an action say of it, without those of the actions that it uses.
+#[derive(Debug, Default)]
+struct Uses {
+    /// Whether a call with `concurrent` or `parallel` stands in them.
+    side_by_side: bool,
+    /// Whether one of them needs the host, waits, is put off or ends the run.
+    waits: bool,
+    /// The actions of files that they use, each with whether that is a plain use.
+    of_files: Vec<(u32, u32, bool)>,
 }
 
 /// An action of a pack that the file uses.
@@ -814,19 +907,41 @@ impl Form {
         self.unnamed.binary_search(&used).is_ok()
     }
 
-    /// Whether a call with `concurrent` or `parallel` stands in a block or in a block
-    /// inside it, and the actions of files that its calls use.
-    fn calls_of(&self, block: BlockAt) -> (bool, Vec<(u32, u32)>) {
-        let (mut side_by_side, mut uses) = (false, Vec::new());
-        self.each_step(block, |step, _| {
-            if let Step::Call(call) = step {
-                side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
-                if let Callee::OfFile { form, action, .. } = &call.action {
-                    uses.push((*form, *action));
+    /// What the steps of a block and of the blocks inside it say of the action that has them.
+    fn uses_of(&self, block: BlockAt) -> Uses {
+        let mut uses = Uses::default();
+        self.each_step(block, |step, _| match step {
+            Step::Call(call) => {
+                uses.side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
+                let is_plain = call.is_plain();
+                uses.waits |= !is_plain;
+                match &call.action {
+                    Callee::OfFile { form, action, .. } => {
+                        uses.of_files.push((*form, *action, is_plain));
+                    }
+                    Callee::OfPack { .. } => uses.waits = true,
                 }
             }
+            Step::Keep { .. }
+            | Step::ForStream { .. }
+            | Step::Wait(_)
+            | Step::Every(_)
+            | Step::WaitUntil { .. }
+            | Step::Defer(_)
+            | Step::Stop => uses.waits = true,
+            Step::Let { .. }
+            | Step::Set { .. }
+            | Step::Free(_)
+            | Step::If { .. }
+            | Step::For { .. }
+            | Step::While { .. }
+            | Step::Return(_)
+            | Step::Break
+            | Step::Continue
+            | Step::Fail(_)
+            | Step::Unbuilt(_) => {}
         });
-        (side_by_side, uses)
+        uses
     }
 
     /// Goes through the steps of a block and of the blocks inside it, in no order that

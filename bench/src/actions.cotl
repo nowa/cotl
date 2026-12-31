@@ -1,0 +1,17 @@
+# A loop that uses an action of the file, in a file of its own, as the loop of loops.cotl is.
+
+place "programs.place.json" pack "desk.json"
+
+action area(wide: int, high: int = 2) {
+  let of_it = wide * high
+  return of_it
+}
+
+action areas(n: int) {
+  let sum = 0
+  for i in range(n) {
+    area i as one
+    set sum += one
+  }
+  return sum
+}
