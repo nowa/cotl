@@ -7,6 +7,53 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0
+
+31 December 2026.
+
+There is a new kind of value, `bytes`; a file can say which fields a record has; and a script can be run without a file. Most scripts written for 0.1 need no change. Read "Changed" first if you have a rule for an event with answers that names no `mode`, a pack of your own, or a host in Rust. [From 0.1 to 0.2](compatibility.md#from-01-to-02) goes through it item by item.
+
+### New in the language
+
+- **`bytes`, a kind of value beside `text`** ([Work with bytes](../guide/bytes.md)). `x"89 50 4e 47"` writes four of them, and `slice`, `split`, `join`, `in`, `starts`, `ends` and `+` take them as they take texts. Thirteen functions are for UTF-8, hexadecimal digits, base64, SHA-256, HMAC and the integers in bytes. So a rule can hold the signature of a webhook against its body with no other program.
+- **`record` says which fields a record has** ([Records that a file declares](../reference/records.md)): after `record release { tag_name: text, body: text = none }`, `release(json.parse(t))` reads a value by it, and so does the parameter of `fn notes(r: release)`. What does not fit fails before anything is done with it, with its place: `assets[3].size`.
+- **A type may be a list of a type:** `[text]`, `["open" | "closed"]`, `[release]`.
+- **`replace` and `re.replace` take `exactly`,** the number of places that there must be. With any other number they fail, and nothing is replaced ([Functions](../reference/functions.md)).
+- **`clamp(x, low, high)`** holds `x` between two ends, **`math.exp(x)`** gives *e* at a power, and **`pow`** takes a power that is no whole number.
+- **`shell.calls` and `shell.seen` give the `input` that a command line itself writes:** the lines of a here-document, or the word behind `<<<`. A rule can so judge the code of `cotl run - <<'E'`, and not its words alone.
+
+### New in the tool
+
+- **A script can be run without a file** ([A script without a file](../reference/run.md#a-script-without-a-file)): `cotl run -` reads it from the standard input, and `cotl run -e CODE` takes the next word for it. `cotl check` and `cotl effects` take one in the same two ways.
+- **`cotl check` knows the fields that are declared:** a name that is misspelled, and a `??` behind a field that is always there, are told before any run ([Checks before a run](../reference/types.md)).
+- **`cotl describe FILE` shows the records of a file,** and with `--json` a JSON Schema, from which another tool can write the arguments. Editors colour declared records, show them, lead to them, offer them and rename them.
+- **An option of `cotl run` may be given more than once:** `--id 3 --id 4` for `ids: [int]`.
+- **`cotl check --fix` gives a `defer` the brackets that it lacks.**
+
+### New in the hosts
+
+- **Scripts read and write bytes** ([Standard packs](../reference/standard-packs.md)): `file.bytes` gives a file or a part of it, `proc.bytes` the output of a program, `script.bytes` the standard input, and `out.write` writes to the standard output. The actions that write a file, or write to a program, take bytes too.
+- **Bytes go between `cotl serve` and a program:** a pack says so with `"contentEncoding": "base64"`. They are a text in base64 on the lines of the protocol, and bytes in a file ([Pack and place format](../reference/packs.md)).
+
+### Changed
+
+- **A rule for an event with answers that names no `mode` has `parallel 64`** ([Rules](../reference/rules.md)). It had `single`, so the second of two requests that came together had no answer of it, and a rule that denies let it through. Write `mode single` where events are meant to be passed over.
+- **`pow` of a `num` gives the `num` nearest to the exact result,** so the last digits may be others than before: `pow(1.1, 10)` was 2.593742460100002 and is 2.5937424601000023.
+- **`shell.calls` takes a here-document and `<<<`** whose whole text is written. It failed on every one. A rule that looks at the program and the words alone now lets such a call through: have it look at `input` too. A carriage return outside quotes is a part of its word, and was read as a blank.
+- **A word of a command line for an `int` is a whole number** ([The command line](../reference/run.md#the-command-line)). `1.9` became `1` without a word, and is an error with the usage now, with status 2. `2.0` and `1e3` are taken.
+- **`cotl check` tells of more:** more is known of a value before a run, so a file that would have failed at each run has an error now.
+- **Where a pack writes `"contentEncoding": "base64"` on a string,** a file has `bytes` there, and no longer the text in base64.
+- **The folder of `--state` has a new form.** One of 0.1 is read, and is written on in the new form. A `cotl serve` of 0.1 refuses the new form and changes nothing in it.
+- **`math.log` is some forty times as fast** and gives the same bits, and what a host keeps is written sooner after a run has changed it.
+- **A host in Rust** needs a few changes, each with what takes its place in [From 0.1 to 0.2](compatibility.md#from-01-to-02).
+
+### Mended
+
+- **A call for each of many elements, whose uses all wait, takes time in proportion to their number.** Where a host lets the time pass by itself, twice the elements took four times as long. With `cotl run` it is not to be seen.
+- **`int(text)` goes by the digits of the text.** One with a point or an exponent was read as a `num` first, so past 2^53 the last digits could be others.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.0-alpha.29
 
 31 December 2026.

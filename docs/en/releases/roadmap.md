@@ -9,12 +9,7 @@ This is the order of work, without dates. Each item is designed in the open befo
 
 ## In 0.1.x
 
-Repairs only, which are released from the branch `0.1`. What is new goes into 0.2.0.
-
-## In 0.2.0
-
-- **`bytes`, a kind of value,** also for a part of a large file. A new kind of value changes what a host has to handle, so it begins a new version.
-- **Records that a file declares.** `record release { tag_name: text, … }` says which fields a value from outside has. It is held to them where it is read, and `cotl check` finds a field that is written wrongly.
+Repairs only, which are released from the branch `0.1`. What is new goes into 0.2.x.
 
 ## In 0.2.x
 
