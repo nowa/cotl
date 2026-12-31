@@ -15,10 +15,7 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 Each of these adds a form or a query. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **Loops and steps that take less.** A loop over `range` makes no list first, and the steps of an action run in bytecode, as functions do.
-- **Small functions of everyday use.** `find`, which says where something stands, and the trigonometric functions.
-- **One of several records.** `record change = added | removed` tells records apart by a tag. `match` has a part for each, and `cotl check` says which one is missing.
-- **Binary data by its layout.** A declaration says how wide each field is and in which order its bytes stand, and `bytes` are read into a record by it.
+- **A part of some bytes that has to be there.** `bytes.part` is for reading binary formats: data that is cut off fails at once, and is not read as a wrong number.
 - **A bound that is known before a run.** At levels 1 and 2, where every run ends, `cotl check` says how many units and calls a rule may take at most, as far as the file tells it.
 - **The extensions for editors** can be installed from the stores of the editors.
 
