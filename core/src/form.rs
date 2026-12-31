@@ -6,6 +6,7 @@
 //! Everything that computes reads this form, and nothing but the part that makes it
 //! reads the tree.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::failure::{Failure, FailureCode};
@@ -427,6 +428,9 @@ pub(crate) struct Call {
     /// Whether it is done as a whole, as a use of a function is: a plain use of an action of
     /// a file that does not wait. [`mark_actions`] says so, once the files are loaded.
     pub(crate) is_whole: bool,
+    /// The line on which its step begins, once a run has asked its host for a use of it, and
+    /// 0 before: it is looked for once.
+    pub(crate) line: Cell<u32>,
 }
 
 impl Call {
@@ -446,6 +450,7 @@ pub(crate) enum Callee {
         action: u32,
         args: Vec<(Text, At)>,
         names: Rc<Names>,
+        fits: Cell<Fits>,
     },
     /// An action of a file, the file itself or one that it uses, with its arguments
     /// in the order of its parameters. One that is left out has the value after `=`
@@ -881,6 +886,21 @@ impl Action {
     }
 }
 
+/// Whether the arguments of a call are what its action takes, as far as a run has asked. A file
+/// may have many calls that are used once: only one that is used again is looked at for what
+/// can be known of all its uses.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Fits {
+    /// It was not used yet.
+    Unused,
+    /// The arguments of one use were held to what the action takes.
+    Used,
+    /// They fit whatever the data is.
+    Always,
+    /// The arguments of each use have to be looked at.
+    Looked,
+}
+
 impl Form {
     /// The `range` that is written at a node, by its number among the functions of the
     /// language, and what it is given. A loop over it goes through its numbers, and no list
@@ -1013,6 +1033,17 @@ impl Form {
         Origin {
             file: self.name.clone(),
             line: line.max(1) as u32,
+        }
+    }
+
+    /// Where a step stands that uses an action, which is kept with it.
+    pub(crate) fn origin_of(&self, call: &Call, at: (BlockAt, u32)) -> Origin {
+        if call.line.get() == 0 {
+            call.line.set(self.origin(at).line);
+        }
+        Origin {
+            file: self.name.clone(),
+            line: call.line.get(),
         }
     }
 

@@ -12,6 +12,7 @@
 
 pub(crate) mod steps;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::CHECKS;
@@ -20,9 +21,10 @@ use crate::engine::{Engine, Files, Flow, Gave, Program};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::fits;
 use crate::form::{
-    At, BlockAt, Body, FieldKey, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
+    At, BlockAt, Body, FieldKey, Fits, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
 };
 use crate::functions::{FUNCTIONS, patterns};
+use crate::kinds;
 use crate::ops::{self, Stars};
 use crate::run::Reply;
 use crate::time::Zone;
@@ -354,12 +356,13 @@ impl Reference<'_> {
     }
 
     /// What an action of a pack is given: its arguments by their names. Arguments that
-    /// its schema does not take are `bad_arguments`.
+    /// its schema does not take are `bad_arguments`. Those that fit whatever the data is are
+    /// held to it by the reference alone, which so holds what is known of them to what they are.
     pub(crate) fn given_to_pack(
         &mut self,
         action: &PackAction,
         names: &Rc<Names>,
-        args: &[(Text, At)],
+        (args, fits): (&[(Text, At)], &Cell<Fits>),
         slots: &mut [Value],
     ) -> Fallible<Record> {
         let mut values = Vec::with_capacity(args.len());
@@ -367,6 +370,18 @@ impl Reference<'_> {
             values.push(self.value(*value, slots)?);
         }
         let given = Record::of_names(names.clone(), values);
+        if self.rows.is_some() {
+            match fits.get() {
+                Fits::Always => return Ok(given),
+                Fits::Looked => {}
+                Fits::Unused => fits.set(Fits::Used),
+                Fits::Used => {
+                    let (nodes, kinds) = (&self.form.nodes, &self.form.kinds);
+                    let always = kinds::are_fit(&action.params, (args, names), nodes, kinds);
+                    fits.set(if always { Fits::Always } else { Fits::Looked });
+                }
+            }
+        }
         match fits::refuses_fields(&action.params, &given, &Spot::Named(&action.name)) {
             Some(misfit) => Err(misfit.failure()),
             None => Ok(given),

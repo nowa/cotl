@@ -419,9 +419,10 @@ impl Beside {
                     action,
                     args,
                     names,
+                    fits,
                 } => {
                     let action = &around.form.pack_actions[*action as usize];
-                    cx.given_to_pack(action, names, args, around.slots)
+                    cx.given_to_pack(action, names, (args, fits), around.slots)
                         .map(Given::OfPack)
                 }
                 Callee::OfFile {
@@ -486,7 +487,7 @@ impl Beside {
                     id,
                     action: around.form.pack_actions[*action as usize].name.clone(),
                     args: args.clone(),
-                    at: around.form.origin(around.at),
+                    at: around.form.origin_of(around.call, around.at),
                     apart: around.each.apart,
                     deferred: around.deferred,
                 };

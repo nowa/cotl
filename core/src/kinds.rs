@@ -10,12 +10,14 @@
 //! gives another kind of value than its pack says must not lead a run astray. How what
 //! is known goes on from one value to the next is [`crate::flow`].
 
+use crate::about::Spot;
+use crate::fits;
 use crate::flow::{Domain, Flow, Write};
-use crate::form::{At, Call, Callee, Form, NO_PART, Node, Param};
+use crate::form::{At, Call, Callee, FieldKey, Form, NO_PART, Node, Param};
 use crate::functions::FUNCTIONS;
-use crate::pack::Kinds as Types;
+use crate::pack::{Kinds as Types, Range, Schema};
 use crate::tree::{Operator, Quantity};
-use crate::value::Value;
+use crate::value::{Names, Text, Value};
 
 /// What is known of a value before anything runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -281,9 +283,79 @@ pub(crate) fn work_out(form: &mut Form, earlier: &[Form]) {
     }
 }
 
+/// Whether arguments fit what an action of a pack takes, whatever the data is: each has a
+/// parameter that takes every value which the argument may be, and none that is needed is
+/// left out.
+pub(crate) fn are_fit(
+    takes: &Schema,
+    (args, names): (&[(Text, At)], &Names),
+    nodes: &[Node],
+    kinds: &[Known],
+) -> bool {
+    let of_param = |(name, at): &(Text, At)| match takes.property(name.as_str()) {
+        Some(param) => fits_ahead(param, *at, nodes, kinds),
+        None => !takes.closed,
+    };
+    let is_given = |name: &String| names.place_of(name).is_some();
+    args.iter().all(of_param) && takes.required.iter().all(is_given)
+}
+
+/// Whether every value that a node may be fits a schema. A value that is written is held to it
+/// here, and a list or a record that is written by its parts.
+///
+/// It holds only where the kind is known for certain. A value that may be `none`, or that is
+/// what a pack says that it gives, is of no known kind.
+fn fits_ahead(schema: &Schema, at: At, nodes: &[Node], kinds: &[Known]) -> bool {
+    /// A record that needs more fields than these is held to them where it is used.
+    const NEEDED: usize = 64;
+    if schema.takes_all() {
+        return true;
+    }
+    let takes = |kind: Types| schema.kinds.meets(kind) && schema.one_of.is_none();
+    let kind = match &nodes[at as usize] {
+        Node::Constant(value) => return fits::refuses(schema, value, &Spot::Named("")).is_none(),
+        Node::List(elements) => {
+            let count = |range: &Range| !range.leaves_out_count(elements.len());
+            let fit = |items: &Schema| {
+                let mut elements = elements.iter();
+                elements.all(|at| fits_ahead(items, *at, nodes, kinds))
+            };
+            return takes(Types::ARRAY)
+                && schema.elements.as_deref().is_none_or(count)
+                && schema.items.as_deref().is_none_or(fit);
+        }
+        Node::Record(fields) => {
+            let of_field = |(key, at): &(FieldKey, At)| match key {
+                FieldKey::Name(name) => match schema.property(name.as_str()) {
+                    Some(property) => fits_ahead(property, *at, nodes, kinds),
+                    None => !schema.closed,
+                },
+                FieldKey::Computed(_) => false,
+            };
+            let is_given = |needed: &String| {
+                let mut keys = fields.iter().map(|(key, _)| key);
+                keys.any(|key| matches!(key, FieldKey::Name(name) if name.as_str() == needed))
+            };
+            return takes(Types::OBJECT)
+                && fields.iter().all(of_field)
+                && schema.required.len() <= NEEDED
+                && schema.required.iter().all(is_given);
+        }
+        Node::TextWith(_) => Types::TEXT,
+        _ => match kinds[at as usize] {
+            Known::Int => Types::INTEGER,
+            Known::Bool => Types::BOOLEAN,
+            Known::Num => Types::FRACTION,
+            Known::Any => return false,
+        },
+    };
+    schema.takes_all_of(kind)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::form::Step;
     use crate::uses::Reader;
     use crate::{Files, Host, Pack, Place, UseError, Used};
 
@@ -315,10 +387,13 @@ mod tests {
 
     /// The file itself, as it is loaded at that place.
     fn form(source: &str) -> Form {
-        let host = host();
+        form_at(&host(), source)
+    }
+
+    fn form_at(host: &Host, source: &str) -> Form {
         // What is known of a use that cannot go well counts as well.
         let mut folder = Folder;
-        let mut reader = Reader::new(&host, Some(&mut folder)).of_any_kinds();
+        let mut reader = Reader::new(host, Some(&mut folder)).of_any_kinds();
         let (found, forms) = reader.load("kinds.cotl", source);
         let mut forms = forms.unwrap_or_else(|| panic!("{source}\n{found:#?}"));
         forms.pop().expect("the file itself")
@@ -540,6 +615,89 @@ action of_pack() {
                 ("of_pack", Any),
             ],
         );
+    }
+
+    /// Arguments that are known to fit are not looked at when the action is used: the kind of
+    /// each is known for certain, and what its parameter says is no more than kinds.
+    #[test]
+    fn which_arguments_fit_whatever_the_data_is() {
+        let pack = r#"{"pack": "p", "facts": [{"name": "ticks", "type": {"type": "integer"}}],
+            "actions": [
+                {"name": "take", "params": {"type": "object", "additionalProperties": false,
+                    "properties": {
+                        "i": {"type": "integer"}, "n": {"type": "number"},
+                        "t": {"type": "string"}, "b": {"type": "boolean"}, "v": {},
+                        "few": {"type": "integer", "minimum": 1, "maximum": 5},
+                        "one": {"enum": ["a", "b"]}, "ls": {"enum": [[1, 2], [3]]}, "also": {"type": ["integer", "string"]},
+                        "xs": {"type": "array", "items": {"type": "integer"}, "maxItems": 2},
+                        "r": {"type": "object", "additionalProperties": false,
+                            "required": ["i"], "properties": {"i": {"type": "integer"},
+                                "of": {"type": "object", "properties": {
+                                    "t": {"type": "string"}, "w": {}}}}}}}},
+                {"name": "needs", "params": {"type": "object", "required": ["t"],
+                    "properties": {"t": {"type": "string"}, "i": {"type": "integer"}}}}]}"#;
+        let place = Place::from_json(r#"{"place": "run", "level": 3, "packs": ["p"]}"#);
+        let packs = vec![Pack::from_json(pack).expect("the pack")];
+        let host = Host::new(place.expect("the place"), packs).expect("the host");
+        for (call, expected) in [
+            ("take", true),
+            ("take i=a", true),
+            ("take i=a + 1", true),
+            ("take n=a", true),
+            ("take n=a / 2", true),
+            ("take b=a > 1", true),
+            ("take t=f\"{a}\"", true),
+            ("take v=a", true),
+            ("take also=a", true),
+            ("take also=f\"{a}\"", true),
+            ("needs t=f\"{a}\"", true),
+            ("needs t=\"a\" i=a", true),
+            // This parameter takes any value.
+            ("take v=ticks", true),
+            ("take v=[ticks, {a: s}]", true),
+            ("take xs=[]", true),
+            ("take xs=[a, a * 2]", true),
+            ("take r={i: a}", true),
+            ("take r={i: a, of: {t: f\"{a}\", w: s}}", true),
+            // What is written is held to all that its parameter says.
+            ("take t=\"a\" few=5 one=\"b\" xs=[1, 2]", true),
+            // The value itself has to be looked at.
+            ("take few=a", false),
+            ("take one=f\"{a}\"", false),
+            ("take xs=[a, s]", false),
+            ("take ls=[a]", false),
+            ("take r={i: a, of: {t: s}}", false),
+            ("take r={i: a, (s): a}", false),
+            // Its kind is not known, or a pack alone says it.
+            ("take t=s", false),
+            ("take i=ticks", false),
+            ("take i=if a > 1 then a else none", false),
+            // One of several is enough.
+            ("take b=a > 1 i=ticks", false),
+            ("take i=ticks b=a > 1", false),
+        ] {
+            let source = format!("action main(a: int, s) {{\n  {call}\n}}\n");
+            let form = form_at(&host, &source);
+            let steps = form.blocks.iter().flat_map(|block| &block.steps);
+            let calls: Vec<bool> = steps
+                .filter_map(|step| match step {
+                    Step::Call(call) => match &call.action {
+                        Callee::OfPack {
+                            action,
+                            args,
+                            names,
+                            ..
+                        } => {
+                            let takes = &form.pack_actions[*action as usize].params;
+                            Some(are_fit(takes, (args, names), &form.nodes, &form.kinds))
+                        }
+                        Callee::OfFile { .. } => None,
+                    },
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(calls, [expected], "{call}");
+        }
     }
 
     #[test]

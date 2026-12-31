@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.13
+
+31 December 2026.
+
+### Changed
+
+- **An action of the host costs a fifth less in a loop.** A turn that uses one takes 2,337 instructions instead of 2,944. The line of the step is looked for once. From its third use on, a step no longer holds its arguments to the schema of the action where the file shows that they fit whatever the data is, as an `int` for a parameter of the type `integer`. All others are looked at as before, also the value of a fact, whose type is only what the pack says. What a run does, counts, fails with and writes down is as before.
+
 ## 0.2.1-alpha.12
 
 31 December 2026.
