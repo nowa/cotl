@@ -383,6 +383,58 @@ action main() {{ lib.area {{wide: 2}} as a; return a }}
     assert_eq!(beside("wait 1s"), beside("let a = 1"));
 }
 
+/// The uses at which a row stops for its host, in what the steps of `main` are made into.
+fn stops_in(source: &str) -> usize {
+    let rows = loaded(source, "").rows();
+    let ends = rows.lines().filter(|line| line.contains("  EndStep "));
+    ends.filter(|line| line.ends_with(" 5")).count()
+}
+
+/// A loop in which nothing is awaited but plain uses of the actions of a pack has a row that
+/// stops at each of them.
+#[test]
+fn which_loops_stop_for_their_host() {
+    let of = |steps: &str| {
+        stops_in(&format!(
+            "action main(n: int) {{ {steps} }}\naction own(n: int) {{ echo n }}\n"
+        ))
+    };
+    for (stops, steps) in [
+        (1, "for x in [1, 2] { echo x }"),
+        (1, "for x in range(n) where x != 1 take 2 { echo x }"),
+        (1, "while n > 1 { echo n }"),
+        (2, "for x in [1, 2] { echo x as y; echo y }"),
+        (
+            2,
+            "for x in [1, 2] { if x == n { echo x } else { echo n } }",
+        ),
+        // Loops in one another have one row together, which is that of the outermost.
+        (
+            1,
+            "for x in [1, 2] { for y in [x] { while y < n { echo y } } }",
+        ),
+        (2, "for x in [1, 2] { for y in [x] { echo y }; echo x }"),
+        // That one is no more in one where something else in it is awaited.
+        (1, "for x in [1, 2] { for y in [x] { echo y }; wait 1s }"),
+        (1, "if n == 1 { for x in [1, 2] { echo x } }"),
+        (1, "defer { for x in [1, 2] { echo x } }; let a = 1"),
+        // Not where there is no loop, and not where no host is asked.
+        (0, "echo n; echo n"),
+        (0, "for x in [1, 2] { let a = x }"),
+        // Nor where a step in it waits for anything else.
+        (0, "for x in [1, 2] { echo x; wait 1s }"),
+        (0, "for x in [1, 2] { echo x else pass }"),
+        (0, "for x in [1, 2] { echo x else { let a = 1 } }"),
+        (0, "for x in [1, 2] { echo x retry 1 }"),
+        (0, "for x in [1, 2] { echo y each y in [x] }"),
+        (0, "for x in [1, 2] { echo x; own x }"),
+        (0, "for x in [1, 2] { defer { let a = x }; echo x }"),
+        (0, "for x in [1, 2] { echo x; wait until x == n up to 1s }"),
+    ] {
+        assert_eq!(of(steps), stops, "{steps}");
+    }
+}
+
 #[test]
 fn a_version_uses_the_versions_of_others() {
     // Both for values of any kind, and both once more for an int. In those of an int nothing

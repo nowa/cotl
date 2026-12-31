@@ -329,6 +329,19 @@ pub(crate) fn same_computed(name: &str, engine: &Computed, reference: &Computed)
     );
 }
 
+/// What is written down of a run by the engine is what is written of the same run by the
+/// reference.
+pub(crate) fn same_written(engine: Option<&Value>, reference: Option<&Value>) {
+    let is_same = match (engine, reference) {
+        (Some(engine), Some(reference)) => same(engine, reference),
+        (engine, reference) => engine.is_none() && reference.is_none(),
+    };
+    assert!(
+        is_same,
+        "the engine and the reference differ in what is written down of a run\nthe engine: {engine:?}\nand the reference: {reference:?}"
+    );
+}
+
 /// What a run by the engine needs of its host, or how it ended, is what the same run
 /// by the reference needs, or how that ended.
 pub(crate) fn same_needs(engine: &Needs, reference: &Needs) {
@@ -338,20 +351,21 @@ pub(crate) fn same_needs(engine: &Needs, reference: &Needs) {
                 id,
                 action,
                 args,
+                at,
                 apart,
                 deferred,
-                ..
             },
             Needs::Call {
                 id: other_id,
                 action: other_action,
                 args: other_args,
+                at: other_at,
                 apart: other_apart,
                 deferred: other_deferred,
-                ..
             },
         ) => {
             id == other_id
+                && at == other_at
                 && action == other_action
                 && apart == other_apart
                 && deferred == other_deferred

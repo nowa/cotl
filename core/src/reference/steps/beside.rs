@@ -276,7 +276,7 @@ impl Beside {
             };
             match &mut one.going {
                 Going::Strand(machine) => {
-                    machine.end(counts, own);
+                    machine.end(counts, own, None);
                     true
                 }
                 Going::Apart(_) => true,
@@ -643,7 +643,7 @@ impl Beside {
         // What is computed after it is of the use that the call stands in: of its file,
         // by the text of that file and by its rows.
         let (form, form_at, depth) = (cx.form, cx.form_at, cx.depth);
-        let needs = machine.go(cx, counts, answer);
+        let needs = machine.goes(cx, counts, answer);
         let (stopped, reached) = (machine.stopped, machine.reached);
         (cx.form, cx.form_at, cx.depth) = (form, form_at, depth);
         match needs {

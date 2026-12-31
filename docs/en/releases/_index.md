@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.15
+
+1 January 2027.
+
+### Changed
+
+- **An action of the host costs half as much in a loop.** Where nothing in a `for` or a `while` waits but uses of the host's actions without `each`, `retry` and `else`, the loop stops at a use and goes on in the same place once the host has answered. A turn with one such use takes 1,159 instructions instead of 2,337. What a run does, counts and fails with is as before.
+
+### Mended
+
+- **A deferred step that is done after a run has reached its limit of units reads each name as it was at the step that reached it.** A loop or an `if` in which nothing waits could do one more `set` of an int, a bool or a whole value before it saw the limit, and a `defer` before the loop then read what that `set` had given.
+- **What a host writes down of a run that waits has the names that the steps after the wait may read, and no others.** A name that an earlier turn of a loop had given, or a block that has ended, was written too. A host that takes up a run with a changed text was refused where the text had lost such a name.
+
 ## 0.2.1-alpha.14
 
 31 December 2026.

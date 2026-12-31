@@ -213,7 +213,8 @@ pub(crate) enum Op {
     /// The row of a value of an action ends, and gives `v[b]`.
     EndVal,
     /// The row of a step of an action ends: the steps go on, or leave as `d` says,
-    /// with `v[b]` for a `return`.
+    /// with `v[b]` for a `return`. With [`ASKS`] in `d` the row does not end there: it
+    /// stops at the use `a` of [`Stops::asks`], and goes on once the host has answered.
     EndStep,
     /// A failure up to the next [`Op::Done`] goes on at `d`, with the places of the file
     /// of values from `c` on emptied: one that says that the data has not got what was
@@ -414,6 +415,10 @@ pub(crate) struct RowAt {
     pub(crate) unit: u32,
 }
 
+/// Of an entry of [`Of::steps`]: the row stops at each use of an action of a pack, and goes on
+/// with the answer. [`NOTHING`] has it too.
+pub(crate) const STOPS: u32 = 1 << 31;
+
 /// The units of one file, by what they are in its form.
 #[derive(Debug, Default)]
 pub(crate) struct Of {
@@ -433,7 +438,8 @@ pub(crate) struct Of {
     /// parameter of an action is among them, as a unit of its own.
     pub(crate) values: Vec<u32>,
     /// The first instruction of the row of each step that is done as a whole, by its
-    /// block and its number in it.
+    /// block and its number in it, and with [`STOPS`] that of a loop whose row stops for
+    /// the host.
     pub(crate) steps: Vec<Vec<u32>>,
     /// The unit of the action that each such value and each such block is of.
     pub(crate) value_units: Vec<u32>,
@@ -476,6 +482,56 @@ pub(crate) enum Flow {
     Continue,
 }
 
+/// What stands in place of a [`Flow`] where a row stops for its host.
+pub(crate) const ASKS: u32 = 5;
+
+/// A use of an action of a pack by a step inside a row. The row stops there, with the
+/// names and all that it is in the middle of in their places.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ask {
+    /// The step.
+    pub(crate) block: BlockAt,
+    pub(crate) step: u32,
+    /// The first of the places that its arguments are computed into.
+    pub(crate) args: u32,
+    /// The place of the name after its `as`, or [`NOTHING`].
+    pub(crate) gives: u32,
+    /// The instruction that the row goes on with.
+    pub(crate) next: u32,
+    /// The innermost `for` of the row that it stands in, by its number in
+    /// [`Stops::passes`], or [`NOTHING`].
+    pub(crate) within: u32,
+}
+
+/// A `for` of a row that may stop in the middle of it: where the places lie that say how far
+/// it has come, so that a run which waits there can be written down.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pass {
+    /// The step.
+    pub(crate) block: BlockAt,
+    pub(crate) step: u32,
+    /// The `for` around it in the row, or [`NOTHING`].
+    pub(crate) within: u32,
+    pub(crate) through: Passing,
+    /// The plain place of how many elements its steps were done for, or [`NOTHING`] where
+    /// they are done for every one.
+    pub(crate) done: u32,
+    /// The plain place of the number after its `take`, or [`NOTHING`].
+    pub(crate) take: u32,
+}
+
+/// What such a `for` goes through.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Passing {
+    /// A list in a place of the file of values, and the plain place of the next element's
+    /// number.
+    List { list: u32, next: u32 },
+    /// The numbers of a `range`, in five plain places from this one on: the next number, the
+    /// step to the one after it, what says where they end, the first number, and how many there
+    /// are.
+    Numbers(u32),
+}
+
 /// The files that were loaded together, as rows of instructions.
 #[derive(Debug, Default)]
 pub(crate) struct Program {
@@ -502,6 +558,15 @@ pub(crate) struct Program {
     /// The steps that stand inside a row, each with its instructions, in the order
     /// of where they begin, and of two that begin together the outer first.
     pub(crate) marks: Vec<Mark>,
+    /// What the rows that stop for their host have. Most files have none.
+    pub(crate) stops: Option<Box<Stops>>,
+}
+
+/// The uses at which rows stop for their host, and the `for`s that these stand in.
+#[derive(Debug, Default)]
+pub(crate) struct Stops {
+    pub(crate) asks: Vec<Ask>,
+    pub(crate) passes: Vec<Pass>,
 }
 
 /// A step that stands inside a row: the instructions that it was made into, from the
@@ -536,12 +601,28 @@ impl Program {
         self.marks[..after].iter().rev().find(|mark| pc < mark.end)
     }
 
+    /// A use at which a row stops for its host, by its number.
+    #[inline(always)]
+    pub(crate) fn ask(&self, ask: u32) -> Option<&Ask> {
+        self.stops.as_ref()?.asks.get(ask as usize)
+    }
+
     /// The row of a step that is done as a whole.
     pub(crate) fn step_row(&self, form: u32, block: BlockAt, step: u32) -> Option<RowAt> {
         let of = self.of.get(form as usize)?;
         let entry = *of.steps.get(block as usize)?.get(step as usize)?;
         let unit = *of.block_units.get(block as usize)?;
-        (entry != NOTHING && unit != NOTHING).then_some(RowAt { entry, unit })
+        (entry & STOPS == 0 && unit != NOTHING).then_some(RowAt { entry, unit })
+    }
+
+    /// The row of a loop that stops for its host.
+    pub(crate) fn row_that_stops(&self, form: u32, block: BlockAt, step: u32) -> Option<RowAt> {
+        let of = self.of.get(form as usize)?;
+        let entry = *of.steps.get(block as usize)?.get(step as usize)?;
+        let unit = *of.block_units.get(block as usize)?;
+        let is_one = entry != NOTHING && entry & STOPS != 0 && unit != NOTHING;
+        let entry = entry & !STOPS;
+        is_one.then_some(RowAt { entry, unit })
     }
 
     /// The instructions, a line for each: its number, what it does, the units that it

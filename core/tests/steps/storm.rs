@@ -23,6 +23,8 @@ fn begun_and_tidied(asked: &[String]) -> (Vec<&str>, Vec<&str>) {
         let mut names: Vec<&str> = asked
             .iter()
             .filter_map(|line| line.strip_prefix(before))
+            // Its number, and not what a deferred step says beside it.
+            .map(|line| line.trim_end_matches('"').split(' ').next().unwrap_or(""))
             .collect();
         names.sort_unstable();
         names
@@ -152,4 +154,69 @@ fn files_made_from_the_grammar_at_their_limits() {
             }
         }
     }
+}
+
+/// What a run of `main` asked, with a host that answers each thing before it goes on. Where
+/// `made_again` says so by a number, the run is written down before its answer comes, let go
+/// and made again: how often is given back too.
+fn written_down(loaded: &Loaded, made_again: Option<u64>) -> (Ran, usize) {
+    let text = |record: &Record| written(&Value::Record(record.clone()));
+    let mut run = (loaded.start_checked("main", Record::default())).expect("`main`");
+    let mut desk = Desk::default();
+    let mut needs = run.go(None, &mut desk, &Ahead(0));
+    let (mut mixed, mut times) = (made_again.unwrap_or(0), 0);
+    let how = loop {
+        // What is written of a run is held to what is written of the same run by the
+        // reference, wherever it waits.
+        let record = run.written();
+        let (mut id, reply) = match desk.answer(needs) {
+            Ok(answer) => answer,
+            Err(ended) => break how(&ended),
+        };
+        mixed = mixed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        if let Some(record) = record.filter(|_| made_again.is_some() && (mixed >> 33) % 3 == 0) {
+            run = (loaded.resume(&record)).unwrap_or_else(|why| panic!("{why}\n{}", text(&record)));
+            let anew = run.written().expect("the run that was made again waits");
+            assert_eq!(text(&anew), text(&record));
+            id = match run.waits().expect("it waits") {
+                Waiting::Time { id, .. } | Waiting::Until { id, .. } | Waiting::Call { id, .. } => {
+                    id
+                }
+            };
+            times += 1;
+        }
+        needs = run.go(Some((id, reply)), &mut desk, &Ahead(0));
+    };
+    let ran = Ran {
+        asked: desk.asked,
+        how,
+        units: run.units(),
+        calls: run.calls(),
+    };
+    (ran, times)
+}
+
+#[test]
+fn files_made_from_the_grammar_are_written_down_wherever_they_wait() {
+    let mut times = 0;
+    for seed in 0..files(400) {
+        for holds in [Holds::Sure, Holds::Failing, Holds::Any] {
+            let source = file_of(seed, holds);
+            let loaded = loaded(&source, "");
+            let (plain, _) = written_down(&loaded, None);
+            let (again, made) = written_down(&loaded, Some(seed));
+            let what = || format!("{holds:?} {seed}\n{source}");
+            assert_eq!(plain.asked, again.asked, "{}", what());
+            assert_eq!(plain.how, again.how, "{}", what());
+            // The host may keep what it gave a run to be made again of, so the first change of
+            // each list copies it, and counts that: the units are held to the reference alone,
+            // which was made again of the same.
+            assert_eq!(plain.calls, again.calls, "{}", what());
+            times += made;
+        }
+    }
+    // As many as this at the least, or the files wait where nothing can be written.
+    assert!(times > 1_000, "{times}");
 }

@@ -15,7 +15,8 @@ use cotl_core::tools::Work;
 use cotl_core::tools::function_named;
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
-    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, action_heads, load, load_with,
+    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, Waiting, action_heads, load,
+    load_with,
 };
 
 /// A pack as a host with a desk would have it, for these tests and for the files
@@ -1802,6 +1803,287 @@ action tidies() {
         r#"echo value=1; say text="inner"; say text="first"; end; say text="outer""#
     );
     assert_eq!(how, "failed failed: it broke");
+}
+
+/// What ends a loop in the middle of it, at a use that its host was asked for: what is around
+/// the loop has its names as they were then, and goes on from there.
+#[test]
+fn a_loop_ends_where_it_waits_for_its_host() {
+    let source = r#"
+action sums() {
+  let sum = 0
+  let seen = []
+  defer { say f"tidy {sum} {len(seen)}" }
+  for x in [1, 2, 3] {
+    set sum += x
+    echo [x] as got
+    set seen += got
+  }
+  return seen
+}
+action around() {
+  let left = 2
+  while left > 0 {
+    set left = left - 1
+    sums else { say f"else {failed.message} {left}" }
+  }
+}
+"#;
+    // What the host does at the second `echo`, given its number.
+    type Does = fn(&mut Run, u32, &mut Desk) -> Needs;
+    let zone = &Ahead(0);
+    let run_of = |action: &str, limits: &str, does: Does| {
+        let loaded = loaded(source, limits);
+        let mut run = (loaded.start_checked(action, Record::default())).expect("the action");
+        let mut desk = Desk::default();
+        let mut needs = run.go(None, &mut desk, zone);
+        loop {
+            let (id, reply) = match desk.answer(needs) {
+                Ok(answer) => answer,
+                Err(ended) => {
+                    let line = match &ended {
+                        Needs::Failed(failure) => failure.at.as_ref().map(|at| at.line),
+                        _ => None,
+                    };
+                    return (desk.asked, how(&ended), line);
+                }
+            };
+            needs = if desk
+                .asked
+                .last()
+                .is_some_and(|line| line == "echo value=[2]")
+            {
+                does(&mut run, id, &mut desk)
+            } else {
+                run.go(Some((id, reply)), &mut desk, zone)
+            };
+        }
+    };
+    let gives: Does = |run, id, desk| {
+        let gave = Reply::Gave(Value::list(vec![Value::Int(2)]));
+        run.go(Some((id, gave)), desk, &Ahead(0))
+    };
+    let fails: Does = |run, id, desk| {
+        let failure = Failure::new(FailureCode::named("busy"), "it broke");
+        run.go(Some((id, Reply::Failed(failure))), desk, &Ahead(0))
+    };
+    let ends: Does = |run, _, desk| run.end(desk, &Ahead(0));
+    let ends_failed: Does = |run, id, desk| {
+        let failure = Failure::new(FailureCode::named("busy"), "it broke");
+        run.end_failed(id, failure, desk, &Ahead(0))
+    };
+    let misled: Does =
+        |run, id, desk| run.go(Some((id + 1, Reply::Gave(Value::None))), desk, &Ahead(0));
+    let of_another_sort: Does = |run, id, desk| run.go(Some((id, Reply::Go)), desk, &Ahead(0));
+    let too_large: Does = |run, id, desk| {
+        let gave = Value::text("x".repeat(2_000_000));
+        run.go(Some((id, Reply::Gave(gave))), desk, &Ahead(0))
+    };
+    let not_yet: Does = |run, id, desk| {
+        // Without an answer it waits as it did.
+        for _ in 0..2 {
+            let needs = run.go(None, desk, &Ahead(0));
+            assert!(matches!(needs, Needs::Answers), "{needs:?}");
+        }
+        let gave = Reply::Gave(Value::list(vec![Value::Int(2)]));
+        run.go(Some((id, gave)), desk, &Ahead(0))
+    };
+    let told = "failed refused: the host answered what the run did not ask";
+    // A failure that the host ends the run with is told as it came, with no place of its own.
+    for (what, does, tidy, end, line) in [
+        ("gives", gives, "6 3", "done [1, 2, 3]", None),
+        ("not yet", not_yet, "6 3", "done [1, 2, 3]", None),
+        ("fails", fails, "3 1", "failed busy: it broke", Some(8)),
+        ("ends", ends, "3 1", "stopped", None),
+        (
+            "ends failed",
+            ends_failed,
+            "3 1",
+            "failed busy: it broke",
+            None,
+        ),
+        ("misled", misled, "3 1", told, Some(8)),
+        ("of another sort", of_another_sort, "3 1", told, Some(8)),
+        (
+            "too large",
+            too_large,
+            "3 1",
+            "failed limit: a text of 2000000 bytes is over the limit of 1048576",
+            Some(8),
+        ),
+    ] {
+        let (asked, how, at) = run_of("sums", "", does);
+        assert_eq!(
+            asked.last(),
+            Some(&format!(r#"say text="tidy {tidy}""#)),
+            "{what}"
+        );
+        assert_eq!((how.as_str(), at), (end, line), "{what}");
+    }
+    // The action around it goes on, and uses it again.
+    let (asked, how, _) = run_of("around", "", fails);
+    assert_eq!(how, "done null");
+    let once = ["echo value=[1]", "echo value=[2]", r#"say text="tidy 3 1""#];
+    let mut all = Vec::new();
+    for left in ["1", "0"] {
+        all.extend(once.map(str::to_owned));
+        all.push(format!(r#"say text="else it broke {left}""#));
+    }
+    assert_eq!(asked, all);
+    // The calls of the place are spent in the loop: nothing but what was put off is done.
+    let (asked, how, at) = run_of("around", r#", "calls": 2"#, gives);
+    assert_eq!(
+        asked,
+        ["echo value=[1]", "echo value=[2]", r#"say text="tidy 6 2""#]
+    );
+    assert_eq!(how, "failed limit: the run passed the limit of 2 calls");
+    assert_eq!(at, Some(8));
+}
+
+/// What a use gave is counted where it is changed as in a run that does each step alone: the
+/// places of the loop hold nothing longer than its names do.
+#[test]
+fn a_loop_that_waits_for_its_host_copies_no_more() {
+    let source = r#"
+action main() {
+  let kept = range(100)
+  for n in range(20) {
+    echo kept as got
+    set got += [n]
+    set kept += [len(got)]
+  }
+  for part in [range(300), range(300)] {
+    echo part as got
+    set got[0] = 7
+    set kept = got
+  }
+  set kept[1] = 8
+  let left = 3
+  while left > 0 {
+    set left = left - 1
+    echo kept as kept_too
+    set kept[left] = len(kept_too)
+  }
+  for n in [1, 2] {
+    big 0 lists=n as given
+    set given[0][0] = n
+    set kept[0] = len(given[n - 1])
+  }
+  return sum(kept)
+}
+"#;
+    let loaded = loaded(source, "");
+    let of = |run: Option<Run>| {
+        let (mut run, mut desk) = (run.expect("`main`"), Desk::default());
+        let begun = run.go(None, &mut desk, &Ahead(0));
+        let how = desk.goes_on(&mut run, begun);
+        (how, desk.asked, run.units(), run.calls())
+    };
+    let by_reference = of(loaded.start_by_reference("main", Record::default()));
+    let alone = of(loaded.start_alone("main", Record::default()));
+    assert_eq!(alone, by_reference);
+    assert!(alone.0.starts_with("done "), "{}", alone.0);
+}
+
+/// The instructions of a row count together, and a run that has reached a limit does what it put
+/// off all the same. So what that reads is as the text has it at the step that reached the
+/// limit: a `set` behind that step has not been done.
+#[test]
+fn a_deferred_step_after_a_limit_reads_what_was_set_before_it() {
+    let source = |begins: &str, later: &str, steps: &str| {
+        format!("action main() {{\n  let x = {begins}\n  defer {{ {later} }}\n  {steps}\n}}\n")
+    };
+    // What `x` begins as, what is put off, and the `set`.
+    let sets = [
+        ("0", "echo x", "set x = 1"),
+        ("0", "echo x", "set x = i"),
+        ("0", "echo x", "set x = i * 7 + 1"),
+        ("0", "echo x", "set x += 3"),
+        ("0", "echo x", "set x += i"),
+        ("0", "echo x", "set x += len(text(i))"),
+        ("false", "echo x", "set x = i % 2 == 0"),
+        ("[0]", "echo x", "set x = [i]"),
+        ("[0]", "echo x[0]", "set x[0] = i"),
+        ("[0]", "echo x[0]", "set x[0] += i"),
+        ("[0]", "echo len(x)", "set x += [i]"),
+        ("\"\"", "echo x", "set x = text(i)"),
+        ("\"\"", "echo x", "set x += \"a\""),
+        ("{n: 0}", "echo x.n", "set x.n = i"),
+        ("none", "echo x", "set x = i"),
+        ("0", "echo x + 1", "set x = i + 1"),
+        ("[0]", "set x[0] = 1\n echo 1", "set x = none"),
+        (
+            "0",
+            "for n in range(2) { if n == 1 { echo x } }",
+            "set x = 1",
+        ),
+    ];
+    let loops = [
+        "for i in range(6) { let more = i * 2 + 3\n SET }",
+        "for i in range(6) { let more = i * 2 + 3\n SET\n echo 0 }",
+        "for i in range(6) { echo 0\n let more = i * 2 + 3\n if more > 5 { SET } }",
+        "let i = 0\n while i < 6 { set i += 1\n SET }",
+        "let i = 4\n let more = i * 2 + 3\n SET\n echo more",
+    ];
+    let mut limited = 0;
+    for (begins, later, set) in sets {
+        for steps in loops {
+            let source = source(begins, later, &steps.replace("SET", set));
+            for units in 1..90 {
+                let loaded = loaded(&source, &format!(", \"units\": {units}"));
+                let of = |run: Option<Run>| {
+                    let (mut run, mut desk) = (run.expect("`main`"), Desk::default());
+                    let begun = run.go(None, &mut desk, &Ahead(0));
+                    let how = desk.goes_on(&mut run, begun);
+                    (desk.asked, how)
+                };
+                let by_reference = of(loaded.start_by_reference("main", Record::default()));
+                let alone = of(loaded.start_alone("main", Record::default()));
+                assert_eq!(alone, by_reference, "{units} units\n{source}");
+                limited += usize::from(alone.1.starts_with("failed limit") && !alone.0.is_empty());
+            }
+        }
+    }
+    assert!(limited > 2_000, "{limited}");
+}
+
+/// Only a `set` of a name that a deferred step reads counts by itself for that.
+#[test]
+fn a_set_that_no_deferred_step_reads_counts_with_what_follows() {
+    let rows = |defers: &str| {
+        let steps = "for i in range(6) { let more = i * 2\n set x = more\n set x += i }";
+        let source = format!(
+            "action main() {{\n  let x = 0\n  let y = 0\n  {defers}\n  {steps}\n  echo x + y\n}}\n"
+        );
+        let rows = loaded(&source, "").rows();
+        rows.lines().filter(|line| line.contains(" Count ")).count()
+    };
+    let without = rows("defer { echo 0 }");
+    assert_eq!(rows("defer { echo y }"), without);
+    assert_eq!(rows("defer { echo x }"), without + 2);
+    assert_eq!(
+        rows("defer { if y > 0 { echo y\n echo [x] } }"),
+        without + 2
+    );
+}
+
+/// What a use in a loop is given is held to the parameters of the action at each turn, where
+/// that is not known ahead.
+#[test]
+fn a_loop_that_waits_for_its_host_looks_at_what_it_gives() {
+    let source = r#"
+action main(all: list) {
+  for n in all {
+    flaky key="k" times=n
+  }
+}
+"#;
+    let all = Value::list(vec![Value::Int(0), Value::Int(0), Value::text("no")]);
+    let ran = ran(source, "main", &[("all", all)]);
+    let once = "flaky key=\"k\" times=0";
+    assert_eq!(ran.asked, [once, once]);
+    assert!(ran.how.starts_with("failed bad_arguments: "), "{}", ran.how);
+    assert_eq!(ran.calls, 2);
 }
 
 /// A host that ends a run twice in the middle of the same `defer` has ended it

@@ -292,12 +292,95 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// A loop in which nothing waits but plain uses of the host's actions, with others of its
+    /// kind in it: it is done in one row, which stops at each such use. `gathers` is a list of
+    /// the steps around it that its steps add to.
+    fn plain_loop(&mut self, depth: usize, room: usize, gathers: &str, names: &mut Names) {
+        let number = self.fresh();
+        let name = format!("x{number}");
+        names.in_loop = true;
+        if self.choices.chance(25) {
+            let turns = self.choices.below(4);
+            self.line(depth, &format!("let {name} = 0"));
+            self.line(depth, &format!("while {name} < {turns} {{"));
+            self.line(depth + 1, &format!("set {name} += 1"));
+        } else {
+            let list = match self.choices.below(4) {
+                // Its elements are of no kind that is known for certain.
+                0 => format!("{gathers} take 3"),
+                _ => self.list(&name, false),
+            };
+            self.line(depth, &format!("for {name} in {list} {{"));
+        }
+        names.ints.push(name);
+        self.plain_steps(depth + 1, room, gathers, names);
+        self.line(depth, "}");
+    }
+
+    /// The steps of such a loop, and of the blocks in it.
+    fn plain_steps(&mut self, depth: usize, room: usize, gathers: &str, names: &mut Names) {
+        for _ in 0..=self.choices.below(4) {
+            let number = self.fresh();
+            let int = self.int(names);
+            match self.choices.below(if room == 0 { 9 } else { 14 }) {
+                0 | 1 => self.line(depth, &format!("say f\"l{number} {{{int}}}\"")),
+                2 => {
+                    self.line(depth, &format!("echo {int} as e{number}"));
+                    // What the host gives is of no kind that is known.
+                    self.line(depth, &format!("let v{number} = int(e{number})"));
+                    names.ints.push(format!("v{number}"));
+                    names.lets.push(format!("v{number}"));
+                }
+                3 => {
+                    self.line(depth, &format!("let v{number} = {int}"));
+                    names.ints.push(format!("v{number}"));
+                    names.lets.push(format!("v{number}"));
+                }
+                4 if !names.lets.is_empty() => {
+                    let name = names.lets[self.choices.below(names.lets.len())].clone();
+                    self.line(depth, &format!("set {name} += {int}"));
+                }
+                // The host has the list while the loop adds to it.
+                5 | 6 => {
+                    self.line(depth, &format!("set {gathers} += [{int}]"));
+                    self.line(depth, &format!("echo {gathers} as h{number}"));
+                    self.line(depth, &format!("set h{number} += [{number}]"));
+                    self.line(depth, &format!("say f\"h {{len(h{number})}}\""));
+                }
+                7 if self.holds != Holds::Sure => {
+                    let test = self.test(names);
+                    self.line(depth, &format!("if {test} {{ boom \"p{number}\" }}"));
+                }
+                8 => {
+                    let test = self.test(names);
+                    let leaves = match self.choices.below(4) {
+                        0 => "break".to_owned(),
+                        1 => "continue".to_owned(),
+                        2 if self.holds != Holds::Sure => "stop".to_owned(),
+                        _ => format!("return {int}"),
+                    };
+                    self.line(depth, &format!("if {test} {{ {leaves} }}"));
+                }
+                9 | 10 => {
+                    let test = self.test(names);
+                    self.line(depth, &format!("if {test} {{"));
+                    self.plain_steps(depth + 1, room - 1, gathers, &mut names.clone());
+                    self.line(depth, "} else {");
+                    self.plain_steps(depth + 1, room - 1, gathers, &mut names.clone());
+                    self.line(depth, "}");
+                }
+                11 | 12 => self.plain_loop(depth, room - 1, gathers, &mut names.clone()),
+                _ => self.line(depth, &format!("say \"plain {number}\"")),
+            }
+        }
+    }
+
     fn step(&mut self, depth: usize, room: usize, names: &mut Names) {
         let number = self.fresh();
         if names.keeps && self.choices.chance(15) {
             return self.kept_step(depth, number, names);
         }
-        let choice = self.choices.below(if room == 0 { 8 } else { 21 });
+        let choice = self.choices.below(if room == 0 { 8 } else { 24 });
         match choice {
             0 => {
                 let int = self.int(names);
@@ -321,7 +404,12 @@ impl<'a> Maker<'a> {
                 self.line(depth, &format!("set {name} {how} {int}"));
             }
             4 => {
-                self.line(depth, &format!("defer {{ say \"tidy {number}\" }}"));
+                // What it reads may be set behind it, also where the run has reached a limit.
+                let int = self.int(names);
+                self.line(
+                    depth,
+                    &format!("defer {{ say f\"tidy {number} {{{int}}}\" }}"),
+                );
                 self.line(depth, &format!("say \"begin {number}\""));
             }
             5 => {
@@ -522,6 +610,15 @@ impl<'a> Maker<'a> {
                     );
                     self.line(depth, &format!("echo t{number} as e{number}"));
                 }
+                names.ints.push(format!("e{number}"));
+            }
+            21..=23 => {
+                // What the loop gathers is given to the host while it goes on, and once more
+                // after it.
+                self.line(depth, &format!("let g{number} = [{number}]"));
+                let mut inside = names.clone();
+                self.plain_loop(depth, 2, &format!("g{number}"), &mut inside);
+                self.line(depth, &format!("echo len(g{number}) as e{number}"));
                 names.ints.push(format!("e{number}"));
             }
             _ => {
