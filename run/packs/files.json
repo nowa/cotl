@@ -83,14 +83,32 @@
     },
     {
       "name": "file.sha256",
-      "description": "The SHA-256 of the bytes of a file, as 64 hexadecimal digits in lower case. It fails with not_there where no file is there.",
+      "description": "The SHA-256 of the bytes of a file, or of some of them, as 64 hexadecimal digits in lower case. It fails with not_there where no file is there, and with bad_input where `from` is given for what is no regular file.",
       "type": {"type": "string"},
       "params": {
         "type": "object",
         "properties": {
-          "path": {"type": "string", "description": "The path of the file."}
+          "path": {"type": "string", "description": "The path of the file."},
+          "from": {"type": "integer", "description": "The place in the file where the bytes begin, from 0. A negative one counts from the end, and one past an end is that end. Without it, the beginning."},
+          "count": {"type": "integer", "minimum": 0, "description": "The most bytes that are read, which may be more than a value may hold. A file that ends before gives what there is. Without it, all to the end."}
         },
         "required": ["path"]
+      },
+      "effect": ["reads"]
+    },
+    {
+      "name": "file.hmac_sha256",
+      "description": "The HMAC-SHA-256 of the bytes of a file of any size, or of some of them, as 32 bytes. It fails as file.sha256 does.",
+      "type": {"type": "string", "contentEncoding": "base64"},
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The path of the file."},
+          "key": {"type": "string", "contentEncoding": "base64", "description": "The key of the signature."},
+          "from": {"type": "integer", "description": "The place in the file where the bytes begin, from 0. A negative one counts from the end, and one past an end is that end. Without it, the beginning."},
+          "count": {"type": "integer", "minimum": 0, "description": "The most bytes that are read, which may be more than a value may hold. A file that ends before gives what there is. Without it, all to the end."}
+        },
+        "required": ["path", "key"]
       },
       "effect": ["reads"]
     }

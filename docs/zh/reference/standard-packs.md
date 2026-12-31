@@ -104,12 +104,24 @@ description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`�
 | `file.glob(pattern)` | 事实 | 按字典序返回所有匹配的路径列表。`*` 与 `?` 仅在单个路径段内匹配，`**` 可跨多级目录匹配；以 `.` 开头的隐藏文件或目录仅在模式对应段同样显式以 `.` 开头时才会匹配。`**` 不会跟随符号链接，也不会进入以 `.` 开头的隐藏目录；写在模式末尾的 `**` 等价于 `**/*`，匹配其下所有非隐藏条目。 |
 | `file.lines(path, invalid?, raw?)` | 事实（流） | 逐行流式读取文件内容，不含行尾；指定 `raw=true` 时带行尾。失败错误码与 `file.read` 一致，区别仅在于单字符串长度上限按单行独立计算，而非限制整个文件大小。 |
 | `file.bytes(path, from?, count?)` | 事实 | 文件的字节。`from` 是起始位置，规则与 `slice` 相同：负数从末尾倒数，超出文件的位置取文件的端点，因此 `from` 在文件末尾之后时得到 `x""`。`count` 是最多读取的字节数，文件不够长时得到剩余部分；负数以 `bad_arguments` 失败。上限只计实际读取的字节数，因此可以从很大的文件里读取一小段。`from` 只能用于普通文件，否则以 `bad_input` 失败。其余失败与 `file.read` 相同。 |
-| `file.sha256(path)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串；文件不存在时以 `not_there` 失败。 |
+| `file.sha256(path, from?, count?)` | 事实 | 计算文件原始字节的 SHA-256 摘要，返回 64 位小写十六进制字符串。`from` 与 `count` 指定其中一段，规则与 `file.bytes` 相同，`count` 可以超过单个值的上限。文件不存在时以 `not_there` 失败；`from`、`count` 有误时的失败与 `file.bytes` 相同。 |
+| `file.hmac_sha256(path, key, from?, count?)` | 事实 | 计算文件内容的 HMAC-SHA-256，返回 32 个字节，与 `hash.hmac_sha256(file.bytes(path), key)` 的结果相同，但文件可以是任意大小。`key` 是字节序列。`from`、`count` 与失败情形同 `file.sha256`；失败信息中不会出现 `key`。 |
 | `file.write` | 动作；主参数为 `path`，另有 `text`、`append`、`mode` | 无返回值，将文本写入目标文件。`text` 也接受字节，原样写入。未指定 `append` 时，先写入同目录下的临时文件再原子重命名替换目标路径，确保任何并发读取方都不会读到写了一半的残缺文件。指定 `mode` 时，文件最终拥有该权限位，且在写入任何正文之前权限就已收紧到位：新建文件会先以仅当前用户可访问的最小权限创建，设置好目标 `mode` 后再写入内容。未指定 `mode` 时，覆盖已有文件保留原权限，新建文件遵循系统默认权限。若 `path` 是符号链接，则写入其指向的真实目标文件。 |
 | `file.copy`、`file.move` | 动作；主参数为 `from`，另有 `to` | 无返回值。`to` 必须是复制或移动后的完整目标路径本身，绝不会把已存在的目录自动当作存放容器拼接文件名。当源与目标均为普通文件时，直接替换 `to` 处的已有文件；其他任何 `to` 已存在的情形均以 `io` 失败。复制目录时会递归复制其全部内容，其中的符号链接仍复制为符号链接。`from` 本身是符号链接时，`file.copy` 跟随链接，复制它指向的文件或目录；`file.move` 移动的则是链接本身。文件不能复制或移动到它自身（同一路径，或同一文件的另一个硬链接），目录不能复制到它自身内部的路径：这些情形均以 `io` 失败，且不改动任何文件。 |
 | `file.remove` | 动作；主参数为 `path`，另有 `recursive` | 无返回值。目标路径原本不存在时不视为失败；删除非空目录必须显式指定 `recursive=true`。 |
 | `file.mkdir` | 动作；主参数为 `path`，另有 `mode` | 无返回值。自动递归创建缺失的上级目录，目录已存在时不视为失败。指定 `mode`（如 `"700"`）时，本次新建的目标目录具有该权限，且创建瞬间即不超过该权限；本次一并新建的上级目录同样不超过该 `mode` 的开放程度，同时确保当前用户本人拥有写入和进入权限。对于原本就已存在的目录，无论是否传入 `mode` 均保留原有权限不变（因为已有目录中可能存放着非本步骤管理的其他文件，不同于 `file.write` 整文件重建的场景）。未指定 `mode` 时，新建目录遵循系统默认权限。 |
 | `file.temp` | 动作；参数为 `dir`、`prefix`、`under`、`keep` | 返回新建临时文件（或当 `dir=true` 时为新建临时目录）的路径。名称以 `prefix` 开头，创建在 `under` 指定的目录下（省略时位于操作系统的标准临时目录中）。除非指定 `keep=true`，否则运行结束时自动删除。 |
+
+`file.sha256` 与 `file.hmac_sha256` 都分段读取，不把内容留在内存里，段与段之间可以响应信号。签名常常附在所签内容的末尾，用 `count` 把它排除在外：
+
+```cotl
+action main(path: text, key_file: text) {
+  let size = file.stat(path).size
+  if size < 32 { fail "the signature does not fit" }
+  let signed = file.hmac_sha256(path, key=file.bytes(key_file), count=size - 32)
+  if not hash.same(signed, file.bytes(path, from=-32)) { fail "the signature does not fit" }
+}
+```
 
 上述各事实的副作用标记均为 `reads`，`file.remove` 为 `removes`，其余文件修改动作均为 `writes`。
 

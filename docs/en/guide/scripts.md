@@ -74,7 +74,8 @@ file.list(path)   -> list<text>
 file.glob(pat)    -> list<text>
 file.stat(path, follow?) -> {kind, size, modified, mode} | none
 file.bytes(path, from?, count?) -> bytes  # `from=-8` counts from the end
-file.sha256(path) -> text          # 64 lowercase hex digits
+file.sha256(path, from?, count?) -> text  # 64 lowercase hex digits
+file.hmac_sha256(path, key, from?, count?) -> bytes  # 32 bytes, for a file of any size
 proc.which(name)  -> text | none
 proc.lines(program, idle?, raw?) -> stream<text | none>  # streaming stdout lines from `proc.start … output="read"`
 ```

@@ -5,7 +5,7 @@ use super::PARTS;
 use super::given::{Given, push};
 use crate::bytes::{Bytes, SHORT, Sought};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
-use crate::sha256::Sha256;
+use crate::sha256::{HmacSha256, Sha256};
 use crate::time::Zone;
 use crate::value::{List, Value};
 
@@ -252,22 +252,9 @@ pub(super) fn hmac_sha256(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> F
     // The two hashes: a block of the key before the bytes, and one before the first hash.
     let all = of_key + blocks(64 + bytes.len()) + blocks(64 + 32);
     work.count(OF_A_BLOCK * all)?;
-    let mut block = [0u8; 64];
-    if key.len() > 64 {
-        let mut hash = Sha256::new();
-        hash.take(&key.reading());
-        block[..32].copy_from_slice(&hash.end());
-    } else {
-        block[..key.len()].copy_from_slice(&key.reading());
-    }
-    let hash = |pad: u8, bytes: &[u8]| {
-        let mut hash = Sha256::new();
-        hash.take(&block.map(|byte| byte ^ pad));
-        hash.take(bytes);
-        hash.end()
-    };
-    let inner = hash(0x36, &bytes.reading());
-    Ok(Value::bytes(hash(0x5c, &inner)))
+    let mut signature = HmacSha256::new(&key.reading());
+    signature.take(&bytes.reading());
+    Ok(Value::bytes(signature.end()))
 }
 
 /// Whether two rows of bytes are the same, in a time that depends on how long they are and

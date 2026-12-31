@@ -14,6 +14,9 @@
     {"name": "file.list", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
     {"name": "file.glob", "params": {"type": "object", "properties": {"pattern": {}}, "required": ["pattern"]}},
     {"name": "file.sha256", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.hmac_sha256", "params": {"type": "object", "properties": {"path": {}, "key": {}, "from": {}, "count": {}}, "required": ["path", "key"]}},
+    {"name": "file.stat", "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
+    {"name": "file.bytes", "params": {"type": "object", "properties": {"path": {}, "from": {}, "count": {}}, "required": ["path"]}},
     {"name": "script.lines", "stream": true},
     {"name": "file.lines", "stream": true, "params": {"type": "object", "properties": {"path": {}}, "required": ["path"]}},
     {"name": "proc.lines", "stream": true, "params": {"type": "object", "properties": {"program": {}}, "required": ["program"]}}

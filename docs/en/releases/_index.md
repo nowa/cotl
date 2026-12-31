@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.5
+
+31 December 2026.
+
+### New in the hosts
+
+- **`file.hmac_sha256(path, key, from?, count?)`** signs a file of any size, or a part of it, as `hash.hmac_sha256` signs a value, and gives 32 bytes. A signature that stands at the end of a file is left out by `count`. `file.sha256` takes `from` and `count` too ([Standard packs](../reference/standard-packs.md)). The checker warns with `compared_signature` where such a signature is compared with `==`.
+
 ## 0.2.1-alpha.3
 
 31 December 2026.

@@ -71,7 +71,7 @@ fn every_script_of_the_specification_is_read_at_the_place() {
         read += 1;
     }
     // The number is written down, so that a block that is passed over is seen.
-    assert_eq!(read, 11);
+    assert_eq!(read, 12);
 }
 
 /// The rows of the table "How a run ends": the steps of an entry, each read as the

@@ -123,6 +123,55 @@ impl Sha256 {
     }
 }
 
+/// HMAC with SHA-256, as RFC 2104 has it, for bytes that come in pieces.
+pub struct HmacSha256 {
+    /// The hash of the bytes, behind a block made of the key.
+    inner: Sha256,
+    /// The hash of that one, behind another block made of the key.
+    outer: Sha256,
+}
+
+impl HmacSha256 {
+    /// The signature of nothing yet, with a key.
+    pub fn new(key: &[u8]) -> Self {
+        let mut block = [0u8; 64];
+        if key.len() > 64 {
+            let mut hash = Sha256::new();
+            hash.take(key);
+            block[..32].copy_from_slice(&hash.end());
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let behind = |pad: u8| {
+            let mut hash = Sha256::new();
+            hash.take(&block.map(|byte| byte ^ pad));
+            hash
+        };
+        Self {
+            inner: behind(0x36),
+            outer: behind(0x5c),
+        }
+    }
+
+    /// Takes the next bytes.
+    pub fn take(&mut self, bytes: &[u8]) {
+        self.inner.take(bytes);
+    }
+
+    /// The signature of all the bytes that it took.
+    pub fn end(mut self) -> [u8; 32] {
+        self.outer.take(&self.inner.end());
+        self.outer.end()
+    }
+}
+
+/// What it holds signs as the key does, so it is not shown.
+impl std::fmt::Debug for HmacSha256 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HmacSha256").finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

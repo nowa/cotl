@@ -78,7 +78,7 @@ by side.
 | `sha256sum file` | `file.sha256(log)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(log, count=8)`, `file.bytes(log, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(log))`, `base64.encode(file.bytes(log))`, `base64.decode(t)` |
-| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(hash.hmac_sha256(file.bytes(log), key=utf8.encode(a)))` |
+| `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(log, key=utf8.encode(a)))` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
 | `exec cmd "$@"` as the last line | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`, with `rest: words` as the last parameter. The script stays until the program has ended, and ends with its status, or with 1 where a signal ended it |
 | `echo text`, `echo text >&2` | `out.print t`, `out.error t` |
