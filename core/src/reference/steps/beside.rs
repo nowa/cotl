@@ -484,7 +484,7 @@ impl Beside {
                 let id = counts.ask();
                 let needs = Needs::Call {
                     id,
-                    action: around.form.pack_actions[*action as usize].name.to_string(),
+                    action: around.form.pack_actions[*action as usize].name.clone(),
                     args: args.clone(),
                     at: around.form.origin(around.at),
                     apart: around.each.apart,

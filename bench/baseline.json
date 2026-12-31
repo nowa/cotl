@@ -251,6 +251,11 @@
       "version": "0.2.0-alpha.19",
       "count": "rules_1 instructions",
       "why": "The parameter of an action may be read by a record that a file declares. What a rule hands to an action is asked for it, and that takes about 70 instructions an event."
+    },
+    {
+      "version": "0.2.0-alpha.29",
+      "count": "shell_seen instructions",
+      "why": "cotl's own functions take as many as before, to the instruction. What was added is in the C library: where it copies, and inside its `malloc`. The same source, built with the names of its functions kept, has the lower count."
     }
   ],
   "raised": [],

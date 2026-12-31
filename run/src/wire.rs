@@ -153,7 +153,7 @@ impl ToProcess {
                 let handed = match take_byte(bytes)? {
                     0 => Handed::Use(UseApart::read(bytes)?),
                     1 => Handed::Call {
-                        action: take_text(bytes)?,
+                        action: take_text(bytes)?.into(),
                         args: Sent::read(bytes)?,
                     },
                     2 => Handed::Quit,

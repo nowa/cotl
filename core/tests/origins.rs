@@ -59,7 +59,7 @@ fn run(source: &str) -> (Vec<String>, Option<(String, Option<String>)>) {
                 ..
             } => {
                 calls.push(format!("{action}@{}:{}", at.file, at.line));
-                let reply = match (action.as_str(), args.get_str("code")) {
+                let reply = match (&*action, args.get_str("code")) {
                     ("boom", Some(Value::Text(code))) => Reply::Failed(Failure::new(
                         FailureCode::named(code.as_str()),
                         "it went wrong",

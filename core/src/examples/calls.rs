@@ -175,9 +175,9 @@ pub(super) fn held(
     work: &mut Work,
 ) -> Fallible<Option<String>> {
     work.count(used.len().min(wanted.len()) as u64)?;
-    let same = |(call, wanted): (&Call, &Wanted)| call.action == wanted.action.as_str();
+    let same = |(call, wanted): (&Call, &Wanted)| *call.action == *wanted.action.as_str();
     if used.len() != wanted.len() || !used.iter().zip(wanted).all(same) {
-        let names = used.iter().map(|call| Value::text(call.action.as_str()));
+        let names = used.iter().map(|call| Value::text(&*call.action));
         return Ok(Some(format!(
             "the example uses {}, and not {}",
             written(&Value::list(names.collect())),

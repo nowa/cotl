@@ -39,7 +39,7 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 
 ## 数据格式
 
-任何语言编写的程序都可以读写以下格式。从 0.1.0 起，在 `0.1.x` 期间保证：
+任何语言编写的程序都可以读写以下格式。从 0.2.0 起，在 `0.2.x` 期间保证：
 
 | 格式 | 格式编号 | 保持不变的内容 |
 |---|---|---|
@@ -72,6 +72,7 @@ description: "cotl 各版本之间哪些内容保持不变，哪些仍可能变�
 | 穷举 `Value` 或 `Kind` 所有分支的 `match` | 多一个分支 `Bytes` |
 | `schema.with_times(value)`、`event.with_times(fields)` | `schema.read_wire(value)?`、`event.read_wire(fields)?`：能力包声明为字节的位置不是合法 base64 时返回错误 |
 | 用 `to_json` 写出值或应答 | 能力包声明了字节时，先用 `schema.to_wire(&value)` 或 `event.answer_to_wire(&answer)` 转换，因为 `to_json` 遇到字节会失败 |
+| `Call`、`Needs::Call`、`Waiting::Call`、`Output::Call`、`Output::Awaits` 中的 `action` 是 `String`，写作 `action.as_str()` | 是各次调用共用的 `Arc<str>`，写作 `&*action` |
 | 不带 `..` 的 `Output::Answer { … }` | 多一个字段 `name` |
 | `Code::NoMode` | 已随该警告去掉 |
 

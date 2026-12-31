@@ -39,7 +39,7 @@ The repository holds this with programs ([`compat`](https://github.com/nowa/cotl
 
 ## The formats
 
-A program in any language may write and read these. From version 0.1.0 on, this holds while versions begin with `0.1`:
+A program in any language may write and read these. From version 0.2.0 on, this holds while versions begin with `0.2`:
 
 | Format | Its number | What stays |
 |---|---|---|
@@ -72,6 +72,7 @@ Version 0.2 has a new kind of value, [`bytes`](../guide/bytes.md). A file that r
 | A `match` on every case of `Value` or `Kind` | One case more, `Bytes` |
 | `schema.with_times(value)`, `event.with_times(fields)` | `schema.read_wire(value)?`, `event.read_wire(fields)?`: a text that is no base64 is an error where the pack says bytes |
 | A value or an answer that is written with `to_json` | `schema.to_wire(&value)` or `event.answer_to_wire(&answer)` first, where a pack says that something is bytes: `to_json` fails on them |
+| `action.as_str()` of a `Call`, a `Needs::Call`, a `Waiting::Call`, an `Output::Call` or an `Output::Awaits`, where `action` is a `String` | `&*action`: it is an `Arc<str>`, which every call shares |
 | `Output::Answer { … }` without `..` | The field `name` beside the others |
 | `Code::NoMode` | Gone, with the warning |
 

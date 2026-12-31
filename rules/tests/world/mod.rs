@@ -434,7 +434,7 @@ impl World {
                 if self.opens_at.as_ref() == Some(&args) {
                     self.is("door", Value::bool(true));
                 }
-                if let Some(gives) = self.answers.get(&action).cloned() {
+                if let Some(gives) = self.answers.get(&*action).cloned() {
                     let now = self.made.now();
                     self.rules.call_ended(number, gives, now);
                 }

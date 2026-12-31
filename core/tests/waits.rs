@@ -140,7 +140,7 @@ fn played(loaded: &Loaded, again: bool, changes: u32) -> (Vec<String>, u32, u64)
                     _ => String::new(),
                 };
                 lines.push(format!("{action} {text}"));
-                let reply = if action == "flaky" {
+                let reply = if &*action == "flaky" {
                     // `2 name` fails twice, and then gives.
                     let fails: i64 = text
                         .split(' ')
@@ -793,7 +793,7 @@ fn a_host_that_cannot_keep_a_run_fails_its_wait() {
     else {
         panic!("the deferred step");
     };
-    assert_eq!(action, "note");
+    assert_eq!(&*action, "note");
     let Needs::Failed(failure) = run.go(Some((id, Reply::Gave(Value::None))), &mut desk, &Ahead(0))
     else {
         panic!("a failure");

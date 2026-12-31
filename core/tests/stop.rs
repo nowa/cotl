@@ -80,7 +80,7 @@ impl Desk {
                         other => format!("{other:?}"),
                     };
                     self.asked.push(format!("{action} {shown}"));
-                    if action == "echo" {
+                    if &*action == "echo" {
                         (self.at_echo)(self);
                         self.open.push((id, given));
                         run.go(None, self, &Ahead(0))

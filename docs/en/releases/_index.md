@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.29
+
+31 December 2026.
+
+### Changed
+
+- **A host in Rust is given the name of an action as an `Arc<str>`,** in `Call`, `Needs::Call`, `Waiting::Call`, `Output::Call` and `Output::Awaits`. It was a `String`, made anew for each call. A call of an action with one argument takes about 9% fewer instructions. Write `&*action` where `action.as_str()` was ([From 0.1 to 0.2](compatibility.md#from-01-to-02)).
+
 ## 0.2.0-alpha.28
 
 31 December 2026.

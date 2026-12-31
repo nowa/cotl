@@ -516,7 +516,7 @@ fn write_tried(json: &mut Json, tried: &Tried, host: &Host) {
             for call in &tried.calls {
                 let written = host
                     .written_most(&call.action, &call.args, WRITTEN_LIMIT)
-                    .unwrap_or_else(|| call.action.clone());
+                    .unwrap_or_else(|| call.action.to_string());
                 arr.item().object(|entry| {
                     entry.key("line").num(call.at.line);
                     entry.key("written").str(&written);

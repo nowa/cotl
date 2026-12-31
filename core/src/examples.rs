@@ -45,7 +45,7 @@ pub(crate) const CALLS: u64 = 10_000;
 #[non_exhaustive]
 pub struct Call {
     /// The name of the action.
-    pub action: String,
+    pub action: std::sync::Arc<str>,
     /// Its arguments, by their names.
     pub args: Record,
     /// The step that uses it.
