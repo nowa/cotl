@@ -853,23 +853,26 @@ impl<'a> Marker<'a> {
         }
         match kind {
             Type::OneOf(_) => {}
-            Type::Named(name) => {
-                let first = &name.words[0];
-                let own = self.functions.get(&*first.text).copied();
-                let used = self.uses.get(&*first.text).copied();
-                match (own, used) {
-                    (Some(at), _) if name.words.len() == 1 => {
-                        self.named(first.span, What::Type, GivenAt::Here(at));
-                    }
-                    // A record of another file, behind the name that this one has for it.
-                    (_, Some(file)) if name.words.len() > 1 => {
-                        self.named(first.span, What::File, GivenAt::Here(file));
-                        self.of_used(file, &name.words, What::Type);
-                    }
-                    _ => self.nothing(span),
-                }
-            }
+            Type::Named(name) => self.type_name(name),
             _ => self.mark(span, What::Type),
+        }
+    }
+
+    /// The name of a declared record where it stands for what it reads.
+    fn type_name(&mut self, name: &'a Name) {
+        let first = &name.words[0];
+        let own = self.functions.get(&*first.text).copied();
+        let used = self.uses.get(&*first.text).copied();
+        match (own, used) {
+            (Some(at), _) if name.words.len() == 1 => {
+                self.named(first.span, What::Type, GivenAt::Here(at));
+            }
+            // A record of another file, behind the name that this one has for it.
+            (_, Some(file)) if name.words.len() > 1 => {
+                self.named(first.span, What::File, GivenAt::Here(file));
+                self.of_used(file, &name.words, What::Type);
+            }
+            _ => self.nothing(name.span()),
         }
     }
 
@@ -877,7 +880,10 @@ impl<'a> Marker<'a> {
     /// their types.
     fn declared(&mut self, declared: &'a Declared) {
         self.given(&declared.name, What::Type);
-        for field in &declared.fields {
+        for name in declared.several() {
+            self.type_name(name);
+        }
+        for field in declared.fields() {
             // One in quotes is a text, as in a record.
             let Span { start, end } = field.name.span;
             if (end - start) as usize == field.name.text.len() {
@@ -1397,6 +1403,39 @@ mod tests {
         assert!(at(given).expect("a mark").given);
         let leads = at(type_of).expect("a mark").given_at;
         assert_eq!(leads, Some(GivenAt::Here(given)), "{marked:#?}");
+    }
+
+    /// The names of which one is declared to be one are types, and lead to where they are
+    /// declared.
+    #[test]
+    fn one_of_several_records_is_marked_with_their_names() {
+        let source = "use \"l.cotl\" as lib\n\
+                      record one { kind: \"one\" }\n\
+                      record all = one | lib.two\n\
+                      fn f(x: all) = all(x)\n";
+        let own = |what, given| (what, given);
+        assert_eq!(
+            of(source, "all"),
+            [
+                own(What::Type, true),
+                own(What::Type, false),
+                own(What::Function, false)
+            ]
+        );
+        assert_eq!(
+            of(source, "one"),
+            [own(What::Type, true), own(What::Type, false)]
+        );
+        assert_eq!(of(source, "two"), [own(What::Type, false)]);
+        assert_eq!(
+            of(source, "lib"),
+            [own(What::File, true), own(What::File, false)]
+        );
+        let marked = marks(source, &host()).marks;
+        let given = source.find("one {").expect("the name") as u32;
+        let named = source.find("one |").expect("the use of it") as u32;
+        let leads = marked.iter().find(|mark| mark.bytes.0 == named);
+        assert_eq!(leads.expect("a mark").given_at, Some(GivenAt::Here(given)));
     }
 
     /// No mark holds white space, the end of a line or a comment: a name whose words

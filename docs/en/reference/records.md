@@ -41,3 +41,27 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - **What a declaration does not say.** It says no range, no length and no pattern: `if r.size < 0 { fail "…" }` does. It takes no type as a parameter and takes over no fields of another. It cannot hold itself, by any chain, which is `cycle`: a tree has a field of the type `record` or `list` where it goes on.
 - **Its name** is one of the names of the file, as that of a function is, and may be used before the declaration stands. Another file uses it behind its `use`, as `lib.release(x)` and as `r: lib.release`. One that begins with `_` is the file's own. It is none of the words that are types. A word with a dot behind it is no such word: after `use "time.cotl" as time`, `time.window` is the record of that file. It may be the name of a function of the language, which the file then does not reach, as with a function of the file, so a function that the language gains breaks no file. A type that the language gains later is looked for after the names of the file, for the same reason.
 - **Its description** is the comment directly above it, and that of a field the comment directly above the field.
+
+## One of several records
+
+Data from outside is often one of several things: a change adds, removes or renames a file. A `record` with `=` names the kinds that there are.
+
+```cotl
+record added { kind: "added", path: text, lines: int = 0 }
+record removed { kind: "removed", path: text }
+record renamed { kind: "renamed", from: text, to: text }
+record change = added | removed | renamed
+
+fn kinds(all: [change]) = [c.kind for c in all]
+
+example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
+example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
+```
+
+- **What it may name** is two or more records that are declared with fields, of this file or of one that it uses. A name that is itself declared with `=` is `syntax`.
+- **The tag** tells the kinds apart. It is a field that each of them has, whose type is one or more written texts, and no text stands in two of them. Where several fields are so, it is the first of these in the order of the first record. Without one the declaration is `syntax`, and the message says what each record lacks. A tag takes no value after `=`.
+- **A kind for what is not known yet.** The last record may have `text` as the type of the tag: `record other { kind: text }`. Every value whose tag is none of the others is read as it, so a service may add a kind. Without it a new kind is refused. A record behind such a one is never read: that is the warning `never_equal`, at its name.
+- **`change(x)`** looks at the tag and reads `x` as that record. It gives what `added(x)` gives, a record with nothing beside its fields. `change(none)` fails with `not_there`. A value that is no record, one without the tag, a tag that is not among them, and a field that does not fit fail with `bad_input`. The message is about that one kind: `` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``.
+- **As a type** the name stands wherever that of another record does: `c: change`, `[change]`, a field.
+- **What is known of such a value** is that it is one of the kinds. A field that each of them has can be read. One that some have not is `no_field`, with a `hint` that reads the value as one that has it, `renamed(c).to`, and so is one that none has.

@@ -171,9 +171,34 @@ pub(crate) struct Param {
 #[derive(Debug, PartialEq)]
 pub(crate) struct Declared {
     pub(crate) name: Word,
-    /// From its `{` to its `}`.
-    pub(crate) braces: Span,
-    pub(crate) fields: Vec<Member>,
+    pub(crate) of: DeclaredOf,
+}
+
+/// What a record is declared as.
+#[derive(Debug, PartialEq)]
+pub(crate) enum DeclaredOf {
+    /// These fields, from its `{` to its `}`.
+    Fields(Span, Vec<Member>),
+    /// One of several: the names of declared records, with `|` between them.
+    Several(Vec<Name>),
+}
+
+impl Declared {
+    /// Its fields. One of several has none of its own.
+    pub(crate) fn fields(&self) -> &[Member] {
+        match &self.of {
+            DeclaredOf::Fields(_, fields) => fields,
+            DeclaredOf::Several(_) => &[],
+        }
+    }
+
+    /// The names of the records of which it is one.
+    pub(crate) fn several(&self) -> &[Name] {
+        match &self.of {
+            DeclaredOf::Fields(..) => &[],
+            DeclaredOf::Several(names) => names,
+        }
+    }
 }
 
 /// A field of a declared record.

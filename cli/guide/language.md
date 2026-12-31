@@ -474,6 +474,7 @@ fn NAME(a, b: int = 3) { STEPS }    # or steps that only compute, with return
 keep NAME = VALUE                   # a value that the host keeps between runs; set NAME = ...
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
 record NAME { a: text, b: [int] = [] }               # the fields of a record that comes from outside
+record NAME = A | B                 # one of these records, told apart by a written text in each
 example VALUE gives VALUE           # checked when the file is read
 example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts given
 ```
@@ -567,6 +568,24 @@ example release(json.parse("[1, 2]")) ?? none gives none
   `no_field`, also before a `??`. `??` behind a field that is always there is `never_none`.
 - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
   ask for a range with an `if` and `fail`.
+
+Where a value is one of several kinds, declare each, and name them behind a `=`:
+
+```cotl
+record added { kind: "added", path: text }
+record removed { kind: "removed", path: text }
+record renamed { kind: "renamed", from: text, to: text }
+record change = added | removed | renamed
+
+example change(json.parse('{"kind": "removed", "path": "a.txt"}')) gives {kind: "removed", path: "a.txt"}
+example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
+```
+
+- A field that each has, whose type is a text written out, says which one it is. The value is
+  read as that record. A text that none has fails, so a new kind is not taken for another.
+- As the last one, `record other { kind: text }` takes every text that the others do not have.
+- Outside, only the fields that all have can be read: `c.kind`. For the others, read it as the
+  one that has them: `if c.kind == "renamed" { out.print renamed(c).to }`.
 
 ### Examples
 

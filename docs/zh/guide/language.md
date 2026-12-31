@@ -207,7 +207,7 @@ let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
-record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }
+record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }   |   record NAME = RECORD | RECORD
 example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
@@ -247,7 +247,7 @@ example release(json.parse('{"tag_name": "v1", "draft": false, "id": 7}')) gives
 example release(json.parse("[1, 2]")) ?? none gives none
 ```
 
-调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。
+调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。数据是几种情形之一时，`record change = added | removed` 会按 `kind` 的文本选用对应的声明来读取（见[几种记录之一](../reference/records.md#几种记录之一)）。
 
 紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
 

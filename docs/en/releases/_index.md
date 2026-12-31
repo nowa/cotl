@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.6
+
+31 December 2026.
+
+### New in the language
+
+- **`record NAME = A | B` names the kinds of a value that is one of several** ([One of several records](../reference/records.md#one-of-several-records)). A text that is written out in each of them, such as `kind: "added"`, tells them apart, and the value is read as the one that it names. A kind that no record has fails, and is not taken for another.
+
+### New in the tool
+
+- **`cotl describe FILE` shows such a record with the names of its kinds.** `--json` gives them in `one_of`, and a schema with `oneOf`.
+
 ## 0.2.1-alpha.5
 
 31 December 2026.

@@ -161,6 +161,7 @@ cotl_core::tools::PublicName: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::PublicName: kind: PublicKind
 cotl_core::tools::PublicName: line: u32
 cotl_core::tools::PublicName: name: String
+cotl_core::tools::PublicName: one_of: Vec<String>
 cotl_core::tools::PublicName: params: Vec<PublicParam>
 cotl_core::tools::PublicName: schema: Option<String>
 cotl_core::tools::PublicName: struct, may grow

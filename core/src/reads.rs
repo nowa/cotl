@@ -15,10 +15,11 @@ use std::rc::Rc;
 use crate::about::{self, About, Spot, Step};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{KindSet, read_base64};
-use crate::json::write_text;
+use crate::json::{Json, write_text};
 use crate::names::{kinds_taken, taken};
-use crate::one_of::OneOf;
+use crate::one_of::{OneOf, listed};
 use crate::pack::Kinds;
+use crate::tables::HashMap;
 use crate::time;
 use crate::value::{Duration, List, Names, Record, Text, Value};
 
@@ -41,14 +42,94 @@ pub(crate) struct Declaration {
     pub(crate) name: Text,
     /// The comment lines directly above it.
     pub(crate) description: Vec<String>,
-    pub(crate) fields: Vec<Field>,
-    /// The names of the fields, which the records that it gives hold together.
-    names: Rc<Names>,
+    pub(crate) of: Of,
     /// How many fields it has, with those of the records that it names, counted wherever
     /// they are named.
     size: u64,
     /// How deep types stand inside one another in it.
     depth: u32,
+}
+
+/// What a record is declared as.
+#[derive(Debug)]
+pub(crate) enum Of {
+    /// These fields.
+    Fields(Fields),
+    /// One of several records, by the text of a field that each of them has.
+    Several(Several),
+}
+
+/// The fields of a declared record.
+#[derive(Debug)]
+pub(crate) struct Fields {
+    pub(crate) all: Vec<Field>,
+    /// Their names, which the records that it gives hold together.
+    names: Rc<Names>,
+}
+
+/// The records of which one is declared to be one.
+#[derive(Debug)]
+pub(crate) struct Several {
+    /// Each is declared with its fields.
+    pub(crate) all: Vec<Rc<Declaration>>,
+    /// The field that tells them apart.
+    pub(crate) tag: Text,
+    /// The texts of the tag, in the order of the records.
+    pub(crate) tags: Rc<OneOf>,
+    /// The record of each of these texts. Its values are of another type than those of the
+    /// table of a record's names: with a second table of that type, the search in it would no
+    /// longer be compiled into the search of a field.
+    by: HashMap<Text, usize>,
+    /// The record that takes each other text, where there is one: the type of its tag is
+    /// `text`. One behind it is never read.
+    pub(crate) rest: Option<usize>,
+}
+
+/// Why no field tells records apart.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NoTag {
+    /// None of them has a field whose type is written texts.
+    Nowhere,
+    /// The field that is nearest to it, and what records lack for that, by their places: the
+    /// first of them.
+    Lacks(Text, Vec<(usize, Lack)>),
+    /// This field does, and has a value behind `=` in the record at the place.
+    Default(Text, usize),
+}
+
+/// What a record lacks for a field to tell it from the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lack {
+    /// It has no such field.
+    Field,
+    /// The type of the field is no written texts.
+    Texts,
+    /// One of the texts stands in a record before it too.
+    Own,
+    /// The type of the field is `text`, and it is the first of them.
+    Every,
+}
+
+impl NoTag {
+    /// The most records of which it is said what they lack, and the most fields that are
+    /// looked at for the nearest.
+    pub(crate) const MOST: usize = 12;
+
+    #[cold]
+    fn of(all: &[Rc<Declaration>]) -> Self {
+        let Some(first) = all
+            .iter()
+            .find_map(|of| named_by_texts(of).next().and(Some(of)))
+        else {
+            return Self::Nowhere;
+        };
+        let looked = named_by_texts(first).take(Self::MOST);
+        let lacks = looked.filter_map(|name| Some((name, told_by(all, name, Self::MOST).err()?)));
+        match lacks.min_by_key(|(_, lacks)| lacks.len()) {
+            Some((name, lacks)) => Self::Lacks(name.clone(), lacks),
+            None => Self::Nowhere,
+        }
+    }
 }
 
 /// A field of a declared record.
@@ -93,6 +174,8 @@ enum Why {
     OneOf(Rc<OneOf>),
     /// It has not got this field.
     Lacks(Text),
+    /// It is this text, and none of those that tell the records of a declaration apart.
+    Tag(Text, Rc<OneOf>),
 }
 
 type Read = Result<Option<Value>, Refused>;
@@ -228,17 +311,7 @@ impl Reads {
                 }
                 Some(Value::List(List::new(made?)))
             }
-            (Self::Record(of), Value::Record(record)) => {
-                let mut made: Option<Record> = None;
-                for field in &of.fields {
-                    let given = record.get(&field.name);
-                    if let Some(new) = given.and_then(|given| field.reads.given_by_host(given)) {
-                        made.get_or_insert_with(|| record.clone())
-                            .set(field.name.clone(), new);
-                    }
-                }
-                made.map(Value::Record)
-            }
+            (Self::Record(of), Value::Record(record)) => of.given_by_host(record),
             (Self::List(_) | Self::Record(_), _) => None,
         }
     }
@@ -278,15 +351,38 @@ impl Declaration {
         Self {
             name,
             description,
-            fields,
-            names,
+            of: Of::Fields(Fields { all: fields, names }),
             size,
             depth: depth.unwrap_or(0) + 1,
         }
     }
 
-    pub(crate) fn field(&self, name: &str) -> Option<&Field> {
-        self.names.place_of(name).map(|at| &self.fields[at])
+    /// One of several records, whose fields count together.
+    pub(crate) fn several(name: Text, description: Vec<String>, of: Several) -> Self {
+        let depth = of.all.iter().map(|one| one.depth).max();
+        Self {
+            name,
+            description,
+            size: Several::size(&of.all),
+            depth: depth.unwrap_or(0),
+            of: Of::Several(of),
+        }
+    }
+
+    /// The fields that it is declared with, where it is not one of several records.
+    pub(crate) const fn fields(&self) -> Option<&Fields> {
+        match &self.of {
+            Of::Fields(fields) => Some(fields),
+            Of::Several(_) => None,
+        }
+    }
+
+    /// The records that it may give: itself, or those of which it is one.
+    pub(crate) fn each(self: &Rc<Self>) -> &[Rc<Self>] {
+        match &self.of {
+            Of::Fields(_) => std::slice::from_ref(self),
+            Of::Several(several) => &several.all,
+        }
     }
 
     pub(crate) fn size(&self) -> u64 {
@@ -302,13 +398,61 @@ impl Declaration {
         let Value::Record(record) = value else {
             return Err(Refused::kind(Kinds::OBJECT, value));
         };
-        work.count(self.fields.len() as u64)?;
+        match &self.of {
+            Of::Fields(fields) => fields.read(record, work),
+            Of::Several(several) => {
+                work.count(1)?;
+                several.told(record)?.read(value, work)
+            }
+        }
+    }
+
+    /// `NAME(x)`: what the value becomes, or nothing where it stays as it is.
+    pub(crate) fn call(&self, value: &Value, work: &mut Work) -> Fallible<Option<Value>> {
+        let misfit = match self.read(value, work) {
+            Ok(read) => return Ok(read),
+            Err(Refused::Failed(failure)) => return Err(failure),
+            Err(Refused::Misfit(misfit)) => misfit,
+        };
+        let code = match value {
+            Value::None => FailureCode::NotThere,
+            _ => FailureCode::BadInput,
+        };
+        Err(misfit.failure(&Spot::Named(self.name.as_str()), code))
+    }
+
+    /// See [`Reads::given_by_host`].
+    fn given_by_host(&self, record: &Record) -> Option<Value> {
+        let fields = match &self.of {
+            Of::Fields(fields) => fields,
+            // Of one whose tag fits none of them it is told as it is read.
+            Of::Several(several) => return several.told(record).ok()?.given_by_host(record),
+        };
+        let mut made: Option<Record> = None;
+        for field in &fields.all {
+            let given = record.get(&field.name);
+            if let Some(new) = given.and_then(|given| field.reads.given_by_host(given)) {
+                made.get_or_insert_with(|| record.clone())
+                    .set(field.name.clone(), new);
+            }
+        }
+        made.map(Value::Record)
+    }
+}
+
+impl Fields {
+    pub(crate) fn named(&self, name: &str) -> Option<&Field> {
+        self.names.place_of(name).map(|at| &self.all[at])
+    }
+
+    fn read(&self, record: &Record, work: &mut Work) -> Read {
+        work.count(self.all.len() as u64)?;
         let mut made: Option<Vec<Value>> = None;
         // A record that has these fields and no others, in this order, may stay as it is.
         if !record.has_names(&self.names) {
-            made = Some(Vec::with_capacity(self.fields.len()));
+            made = Some(Vec::with_capacity(self.all.len()));
         }
-        for (at, field) in self.fields.iter().enumerate() {
+        for (at, field) in self.all.iter().enumerate() {
             let given = match &made {
                 None => Some(record.value(at)),
                 Some(_) => record.get(&field.name),
@@ -319,7 +463,7 @@ impl Declaration {
                 (None, Some(new)) => {
                     // What was looked at before it stays as it is, and what follows is
                     // looked for by its name.
-                    let mut all = Vec::with_capacity(self.fields.len());
+                    let mut all = Vec::with_capacity(self.all.len());
                     all.extend((0..at).map(|at| record.value(at).clone()));
                     all.push(new);
                     made = Some(all);
@@ -338,19 +482,137 @@ impl Declaration {
             made,
         ))))
     }
+}
 
-    /// `NAME(x)`: what the value becomes, or nothing where it stays as it is.
-    pub(crate) fn call(&self, value: &Value, work: &mut Work) -> Fallible<Option<Value>> {
-        let misfit = match self.read(value, work) {
-            Ok(read) => return Ok(read),
-            Err(Refused::Failed(failure)) => return Err(failure),
-            Err(Refused::Misfit(misfit)) => misfit,
+impl Several {
+    /// How many fields these records have together: see [`Declaration::size`].
+    pub(crate) fn size(all: &[Rc<Declaration>]) -> u64 {
+        let sizes = all.iter().map(|of| of.size);
+        sizes.fold(0, u64::saturating_add)
+    }
+
+    /// How much is gone through at most to find what tells these records apart, for each of
+    /// their fields that it may be: the fields, and the texts that their types name.
+    pub(crate) fn work(all: &[Rc<Declaration>]) -> u64 {
+        let fields = all.iter().filter_map(|of| of.fields());
+        let texts = fields
+            .flat_map(|of| &of.all)
+            .map(|field| match &field.reads {
+                Reads::OneOf(texts) => texts.len() as u64,
+                _ => 0,
+            });
+        Self::size(all) + texts.sum::<u64>()
+    }
+
+    /// Finds the field that tells these records apart, two or more that are declared with
+    /// fields. Each of them has it, and its type is written texts, none of which stands in two
+    /// of them; the last of them may have `text` in their place. Where there are several such
+    /// fields it is the first of the first record, and one that names all its texts before
+    /// one that does not.
+    pub(crate) fn of(all: Vec<Rc<Declaration>>) -> Result<Self, NoTag> {
+        let mut found: Option<(Text, Option<usize>)> = None;
+        for name in named_by_texts(&all[0]) {
+            match told_by(&all, name, 1) {
+                Ok(None) => {
+                    found = Some((name.clone(), None));
+                    break;
+                }
+                Ok(rest) if found.is_none() => found = Some((name.clone(), rest)),
+                Ok(_) | Err(_) => {}
+            }
+        }
+        let Some((tag, rest)) = found else {
+            return Err(NoTag::of(&all));
         };
-        let code = match value {
-            Value::None => FailureCode::NotThere,
-            _ => FailureCode::BadInput,
+        let told = &all[..rest.map_or(all.len(), |rest| rest + 1)];
+        let (mut by, mut tags) = (HashMap::default(), Vec::new());
+        for (at, of) in told.iter().enumerate() {
+            let Some(field) = of.fields().and_then(|fields| fields.named(tag.as_str())) else {
+                continue;
+            };
+            if field.default.is_some() {
+                return Err(NoTag::Default(tag, at));
+            }
+            if let Reads::OneOf(texts) = &field.reads {
+                for text in texts.texts() {
+                    by.insert(Text::new(text), at);
+                    tags.push(Json::Text(text.to_owned()));
+                }
+            }
+        }
+        let tags = Rc::new(OneOf::new(tags));
+        Ok(Self {
+            all,
+            tag,
+            tags,
+            by,
+            rest,
+        })
+    }
+
+    /// The record that a text of the tag names.
+    pub(crate) fn by_tag(&self, text: &Text) -> Option<&Rc<Declaration>> {
+        let at = self.by.get(text).copied();
+        at.or(self.rest).map(|at| &self.all[at])
+    }
+
+    /// The record that a value is read as.
+    fn told(&self, value: &Record) -> Result<&Rc<Declaration>, Refused> {
+        let inside = |refused: Refused| refused.inside(Part::Field(self.tag.clone()));
+        match value.get(&self.tag) {
+            Some(Value::Text(text)) => self.by_tag(text).ok_or_else(|| {
+                let why = Why::Tag(text.clone(), self.tags.clone());
+                inside(Refused::of(why))
+            }),
+            Some(other) => Err(inside(Refused::kind(Kinds::TEXT, other))),
+            None => Err(Refused::of(Why::Lacks(self.tag.clone()))),
+        }
+    }
+}
+
+/// The names of the fields of a record whose types are written texts.
+fn named_by_texts(of: &Declaration) -> impl Iterator<Item = &Text> {
+    let fields = of.fields().into_iter().flat_map(|fields| &fields.all);
+    let texts = fields.filter(|field| matches!(field.reads, Reads::OneOf(_)));
+    texts.map(|field| &field.name)
+}
+
+/// Whether a field tells records apart, and which of them takes each text that the others do
+/// not. If it does not, what the first records lack for it, no more than `most` of them.
+fn told_by(
+    all: &[Rc<Declaration>],
+    name: &Text,
+    most: usize,
+) -> Result<Option<usize>, Vec<(usize, Lack)>> {
+    let mut met: HashMap<&str, usize> = HashMap::default();
+    let (mut lacks, mut rest) = (Vec::new(), None);
+    for (at, of) in all.iter().enumerate() {
+        let field = of.fields().and_then(|fields| fields.named(name.as_str()));
+        let lack = match field.map(|field| &field.reads) {
+            None => Some(Lack::Field),
+            Some(Reads::OneOf(texts)) => {
+                let is_own = texts
+                    .texts()
+                    .all(|text| *met.entry(text).or_insert(at) == at);
+                (!is_own).then_some(Lack::Own)
+            }
+            Some(Reads::Of(Kinds::TEXT)) if at == 0 => Some(Lack::Every),
+            // One behind it is never read.
+            Some(Reads::Of(Kinds::TEXT)) => {
+                rest = Some(at);
+                break;
+            }
+            Some(_) => Some(Lack::Texts),
         };
-        Err(misfit.failure(&Spot::Named(self.name.as_str()), code))
+        lacks.extend(lack.map(|lack| (at, lack)));
+        if lacks.len() == most {
+            break;
+        }
+    }
+    if lacks.is_empty() {
+        Ok(rest)
+    } else {
+        Err(lacks)
     }
 }
 
@@ -388,6 +650,13 @@ impl Misfit {
         Self { way, why }
     }
 
+    /// A text that names none of the records which a tag tells apart.
+    pub(crate) fn of_tag(mut way: Vec<Part>, given: &Text, tags: &Rc<OneOf>) -> Self {
+        way.reverse();
+        let why = Why::Tag(given.clone(), tags.clone());
+        Self { way, why }
+    }
+
     /// A record that has not got a field that is needed.
     pub(crate) fn lacks(mut way: Vec<Part>, name: Text) -> Self {
         way.reverse();
@@ -409,7 +678,7 @@ impl Misfit {
     pub(crate) const fn takes(&self) -> Option<Kinds> {
         match self.why {
             Why::Kind(takes, _) => Some(takes),
-            Why::OneOf(_) | Why::Lacks(_) => None,
+            Why::OneOf(_) | Why::Lacks(_) | Why::Tag(..) => None,
         }
     }
 
@@ -448,6 +717,12 @@ impl Misfit {
                 } else {
                     format!("{at}: `{place}` is another text than {shown}")
                 };
+                (message, about.of_one(texts))
+            }
+            Why::Tag(given, texts) => {
+                let given = listed(1, std::iter::once(Value::Text(given.clone())));
+                let shown = texts.shown();
+                let message = format!("{at}: `{place}` is {given}, and takes {shown}");
                 (message, about.of_one(texts))
             }
             Why::Lacks(name) => {
@@ -607,7 +882,10 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let (first, second) = (read(), read());
-        assert!(first.holds_names(&one.names) && second.holds_names(&one.names));
+        assert!(
+            first.holds_names(&one.fields().unwrap().names)
+                && second.holds_names(&one.fields().unwrap().names)
+        );
         let (Some(one), Some(other)) = (first.get(&"t".into()), second.get(&"t".into())) else {
             panic!("a field that was left out")
         };

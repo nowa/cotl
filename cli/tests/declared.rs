@@ -266,6 +266,92 @@ fn the_schemas_of_a_file_have_a_bound() {
     );
 }
 
+/// What is one of several records is printed with their names, and its schema names what may
+/// be read as each of them.
+#[test]
+fn describe_prints_one_of_several_records() {
+    let lib = "record moved { kind: \"moved\", by: int }\n";
+    let file = r#"use "lib.cotl" as lib
+# It is there now.
+record added { kind: "added", path: text }
+record removed { path: text, kind: "removed" | "gone" }
+# What a later service says.
+record other {
+  # Its name.
+  kind: text,
+}
+# What became of a file.
+record change = added | removed |
+  lib.moved
+record wide = added | removed | other
+fn first(c: change, w: wide = none) = c.kind
+"#;
+    let folder = Scratch::new("several", &[("lib.cotl", lib), ("a.cotl", file)]);
+    let told = folder.cotl(&["describe", "a.cotl"]);
+    assert_eq!(told.status.code(), Some(0), "{}", text(&told.stderr));
+    let shown = "\na.cotl:11: record change = added | removed | lib.moved\n    What became of a file.\n\na.cotl:13: record wide = added | removed | other\n\na.cotl:14: fn first(c: change, w: wide = none) gives text\n";
+    let told = text(&told.stdout);
+    assert!(told.ends_with(shown), "{told}");
+
+    let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+    let lines: Vec<&str> = text(&told.stdout).lines().collect();
+    let added = r#"{"type": "object", "description": "It is there now.", "properties": {"kind": {"type": "string", "enum": ["added"]}, "path": {"type": "string"}}, "required": ["kind", "path"]}"#;
+    let removed = r#"{"type": "object", "properties": {"path": {"type": "string"}, "kind": {"type": "string", "enum": ["removed", "gone"]}}, "required": ["path", "kind"]}"#;
+    let moved = r#"{"type": "object", "properties": {"kind": {"type": "string", "enum": ["moved"]}, "by": {"type": "integer"}}, "required": ["kind", "by"]}"#;
+    assert_eq!(
+        lines[3],
+        format!(
+            r#"{{"kind": "record", "file": "a.cotl", "line": 11, "name": "change", "fields": [], "one_of": ["added", "removed", "lib.moved"], "schema": {{"description": "What became of a file.", "oneOf": [{added}, {removed}, {moved}]}}, "description": "What became of a file."}}"#
+        )
+    );
+    // The last takes what the others do not.
+    let other = r#"{"type": "object", "description": "What a later service says.", "properties": {"kind": {"type": "string", "description": "Its name.", "not": {"enum": ["added", "removed", "gone"]}}}, "required": ["kind"]}"#;
+    let wide = format!(r#""schema": {{"oneOf": [{added}, {removed}, {other}]}}, "#);
+    assert!(lines[4].contains(&wide), "{}", lines[4]);
+    // Only what is one of several has the names.
+    let named = lines.iter().filter(|line| line.contains("one_of")).count();
+    assert_eq!(named, 2, "{lines:#?}");
+    // What is behind the one that takes the rest is never read, and is not in the schema.
+    let folder = Scratch::new(
+        "never",
+        &[(
+            "a.cotl",
+            "record a { kind: \"a\" }\nrecord o { kind: text }\nrecord b { kind: \"b\" }\nrecord c = a | o | b\naction main(c: c = none) { stop }\n",
+        )],
+    );
+    let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+    let lines: Vec<&str> = text(&told.stdout).lines().collect();
+    let both = r#""oneOf": [{"type": "object", "properties": {"kind": {"type": "string", "enum": ["a"]}}, "required": ["kind"]}, {"type": "object", "properties": {"kind": {"type": "string", "not": {"enum": ["a"]}}}, "required": ["kind"]}"#;
+    assert!(lines[3].contains(&format!("{both}]}}")), "{}", lines[3]);
+    let or_none = format!(r#""c": {{{both}, {{"type": "null"}}], "default": null}}"#);
+    assert!(lines[4].contains(&or_none), "{}", lines[4]);
+}
+
+/// A command line gives one of them as JSON, whose fields are read by the types of the record
+/// that its tag names, and is told what it may be.
+#[test]
+fn a_command_line_gives_one_of_several_records() {
+    let file = "record added { kind: \"added\", path: text, took: duration }\nrecord removed { kind: \"removed\" }\nrecord change = added | removed\naction main(c: change) { out.print json.text(added(c)) }\n";
+    let folder = Scratch::new("one-of", &[("a.cotl", file)]);
+    let told = folder.cotl(&[
+        "run",
+        "a.cotl",
+        r#"{"kind": "added", "path": "a", "took": 1.5, "x": 1}"#,
+    ]);
+    assert_eq!(
+        text(&told.stdout),
+        "{\"kind\": \"added\", \"path\": \"a\", \"took\": 1.5}\n"
+    );
+    assert_eq!(told.status.code(), Some(0), "{}", text(&told.stderr));
+    let told = folder.cotl(&["run", "a.cotl", r#"{"kind": "copied"}"#]);
+    assert_eq!(told.status.code(), Some(2));
+    let first = text(&told.stderr).lines().next();
+    assert_eq!(
+        first,
+        Some("a.cotl: `c` of `main`: `kind` is \"copied\", and takes \"added\" or \"removed\"")
+    );
+}
+
 /// A schema stands no deeper than a line which has it as a member can be read as JSON.
 #[test]
 fn a_schema_is_read_by_the_language_itself() {
@@ -279,12 +365,19 @@ fn a_schema_is_read_by_the_language_itself() {
         "record = {}",
         "\"x\" | \"y\"",
         "\"x\" | \"y\" = none",
+        "either",
+        "either = none",
+        "[either]",
+        "any_more",
+        "[any_more]",
     ];
+    let several = "record x { kind: \"x\" }\nrecord y { kind: \"y\" | \"z\" }\nrecord o { kind: text }\n\
+                   record either = x | y\nrecord any_more = x | y | o\n";
     for kind in kinds {
         let mut file: String = (0..40)
             .map(|at| format!("record r{at} {{ a: r{} = none }}\n", at + 1))
             .collect();
-        file.push_str(&format!("record r40 {{ a: {kind} }}\n"));
+        file.push_str(&format!("record r40 {{ a: {kind} }}\n{several}"));
         let folder = Scratch::new("deep", &[("a.cotl", &file)]);
         let told = folder.cotl(&["describe", "--json", "a.cotl"]);
         let lines: Vec<&str> = text(&told.stdout).lines().collect();

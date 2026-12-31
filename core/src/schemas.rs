@@ -6,9 +6,9 @@
 //! of any size, and what makes one is given a [`Room`].
 
 use crate::functions::write_base64;
-use crate::json::Json;
+use crate::one_of::OneOf;
 use crate::pack::{Kinds, Limits};
-use crate::reads::{Declaration, Reads};
+use crate::reads::{Declaration, Of, Reads, Several};
 use crate::time::Ahead;
 use crate::value::{List, Record, Text, Value};
 
@@ -139,14 +139,8 @@ fn of_type(
         Reads::Of(kinds) => alone(*kinds, &mut more),
         Reads::OneOf(texts) => {
             room.a_list()?;
-            let texts = texts.iter().filter_map(|text| match text {
-                Json::Text(text) => Some(text.as_str()),
-                _ => None,
-            });
-            room.take(texts.clone().map(|text| text.len() + 2).sum())?;
-            let texts = texts.map(Value::text);
             let none = or_none.then_some(Value::None);
-            put(&mut more, "enum", Value::list(texts.chain(none).collect()));
+            put(&mut more, "enum", all_texts(texts, none, room)?);
             Some("string")
         }
         Reads::List(of) => {
@@ -154,10 +148,16 @@ fn of_type(
             put(&mut more, "items", Value::Record(items));
             Some("array")
         }
-        Reads::Record(of) => {
-            fields_of(of, &mut more, room)?;
-            Some("object")
-        }
+        Reads::Record(of) => match &of.of {
+            Of::Fields(_) => {
+                fields_of(of, None, &mut more, room)?;
+                Some("object")
+            }
+            Of::Several(several) => {
+                put(&mut more, "oneOf", one_of(several, or_none, room)?);
+                None
+            }
+        },
     };
     let mut schema = Record::default();
     if let Some(kind) = kind {
@@ -187,14 +187,57 @@ fn of_type(
     Some(schema)
 }
 
-/// The words of an object that say its fields.
-fn fields_of(of: &Declaration, schema: &mut Record, room: &mut Room) -> Option<()> {
-    let fields = of.fields.iter().map(|field| Property {
+/// These texts as a list, which stands one level further in.
+fn all_texts(of: &OneOf, more: Option<Value>, room: &mut Room) -> Option<Value> {
+    room.a_list()?;
+    room.take(of.texts().map(|text| text.len() + 2).sum())?;
+    Some(Value::list(
+        of.texts().map(Value::text).chain(more).collect(),
+    ))
+}
+
+/// The schemas of the records of which a value is one, by the text of their tag. One that is
+/// never read is left out.
+fn one_of(several: &Several, or_none: bool, room: &mut Room) -> Option<Value> {
+    room.inside(2, |room| {
+        let read = several.rest.map_or(several.all.len(), |rest| rest + 1);
+        let mut all = Vec::with_capacity(read);
+        for (at, of) in several.all[..read].iter().enumerate() {
+            // The brackets and `"type": "object"`.
+            room.take(2 + 16)?;
+            let mut one = Record::default();
+            put(&mut one, "type", text("object"));
+            describes(&mut one, &of.description, room)?;
+            let others = (several.rest == Some(at)).then_some((&several.tag, &*several.tags));
+            fields_of(of, others, &mut one, room)?;
+            all.push(Value::Record(one));
+        }
+        if or_none {
+            room.take(16)?;
+            let mut null = Record::default();
+            put(&mut null, "type", text("null"));
+            all.push(Value::Record(null));
+        }
+        Some(Value::list(all))
+    })
+}
+
+/// The words of an object that say its fields. `others` are the texts that a field does not
+/// take: those by which the other records are told, of the tag of the one that takes the rest.
+fn fields_of(
+    of: &Declaration,
+    others: Option<(&Text, &OneOf)>,
+    schema: &mut Record,
+    room: &mut Room,
+) -> Option<()> {
+    let fields = of.fields().into_iter().flat_map(|fields| &fields.all);
+    let fields = fields.map(|field| Property {
         name: field.name.as_str(),
         reads: &field.reads,
         default: field.default.as_ref(),
         is_needed: field.default.is_none(),
         description: &field.description,
+        not: others.and_then(|(tag, texts)| (*tag == field.name).then_some(texts)),
     });
     object(fields, schema, room)
 }
@@ -207,6 +250,8 @@ pub(crate) struct Property<'a> {
     pub(crate) default: Option<&'a Value>,
     pub(crate) is_needed: bool,
     pub(crate) description: &'a [String],
+    /// The texts that it does not take, where that is said.
+    pub(crate) not: Option<&'a OneOf>,
 }
 
 fn object<'a>(
@@ -218,7 +263,16 @@ fn object<'a>(
     for of in properties {
         // It stands in the object that has all of them.
         let property = room.inside(2, |room| {
-            of_type(of.reads, of.default, of.description, room)
+            let mut property = of_type(of.reads, of.default, of.description, room)?;
+            if let Some(texts) = of.not {
+                // `"not": {"enum": …}`.
+                room.take(17)?;
+                let mut not = Record::default();
+                let texts = room.inside(1, |room| all_texts(texts, None, room))?;
+                put(&mut not, "enum", texts);
+                put(&mut property, "not", Value::Record(not));
+            }
+            Some(property)
         })?;
         // `"NAME": `.
         room.take(of.name.len() + 4)?;
@@ -270,9 +324,14 @@ fn written(schema: Record) -> String {
 pub(crate) fn of_record(of: &Declaration, left: &mut u64) -> Option<String> {
     within(left, |room| {
         let mut schema = Record::default();
+        if let Of::Several(several) = &of.of {
+            describes(&mut schema, &of.description, room)?;
+            put(&mut schema, "oneOf", one_of(several, false, room)?);
+            return Some(schema);
+        }
         put(&mut schema, "type", text("object"));
         describes(&mut schema, &of.description, room)?;
-        fields_of(of, &mut schema, room)?;
+        fields_of(of, None, &mut schema, room)?;
         Some(schema)
     })
 }

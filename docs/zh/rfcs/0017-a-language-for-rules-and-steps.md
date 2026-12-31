@@ -323,6 +323,7 @@ param     = word [ ":" type ] [ "=" value ]
 type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes" | "list" | "words" | "record" | "any"
           | text { "|" text } | "[" type "]" | [ word "." ] word
 record    = "record" word "{" member { "," member } [ "," ] "}"
+          | "record" word "=" name "|" name { "|" name }
 member    = ( word | text ) ":" type [ "=" written ]
 written   = text | [ "-" ] ( number | duration ) | bytes | "true" | "false" | "none"
           | "[" [ written { "," written } [ "," ] ] "]"
@@ -513,6 +514,30 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - **名称**与函数名一样属于文件，可以在声明之前使用。其他文件在 `use` 之后以 `lib.release(x)` 与 `r: lib.release` 使用它；以 `_` 开头的仅供本文件使用。名称不能是内置的类型名。后面带点的词不按内置类型名解析：写了 `use "time.cotl" as time` 之后，`time.window` 就是那个文件中的声明。它可以与内置函数同名，此时本文件不再能使用那个函数，与自定义函数同名时的规则相同，因此语言新增内置函数不会使已有文件失效。以后新增的类型名排在文件自身的名称之后查找，也是这个原因。
 - **说明**取自声明正上方的注释；字段的说明取自该字段正上方的注释。
 
+#### 几种记录之一
+
+外来数据常常是几种情形之一：一次变更可能是新增、删除或改名文件。带 `=` 的 `record` 写明一共有哪几种。
+
+```text
+record added { kind: "added", path: text, lines: int = 0 }
+record removed { kind: "removed", path: text }
+record renamed { kind: "renamed", from: text, to: text }
+record change = added | removed | renamed
+
+fn kinds(all: [change]) = [c.kind for c in all]
+
+example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
+example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
+```
+
+- **可以写的名称**是两个或更多用花括号声明字段的 `record`，可以来自本文件或它 `use` 的文件。名称本身也用 `=` 声明时，报 `syntax`。
+- **标签**用来区分各种记录：它是每一种都有的字段，类型是一个或几个写明的文本，且任何一个文本只属于其中一种。有几个这样的字段时，取第一种记录里排在最前的那个。一个也没有时，声明报 `syntax`，信息写明各种记录分别缺什么。标签不能写默认值。
+- **收下尚未认识的种类。** 最后一种的标签类型可以写成 `text`：`record other { kind: text }`。标签不属于其他各种的值都按它读取，因此服务可以增加种类；不写它，新的种类会被拒绝。写在它之后的记录永远读不到，在其名称处报警告 `never_equal`。
+- **`change(x)`** 先看标签，再按对应的记录读取 `x`，结果与 `added(x)` 相同，除声明的字段外没有别的内容。`change(none)` 以 `not_there` 失败。值不是记录、没有标签、标签不在其中，或字段不符时，以 `bad_input` 失败，信息只针对那一种：`` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``。
+- **用作类型。** 凡是能写其他 `record` 名称的位置都能写它：`c: change`、`[change]`、字段。
+- **对这样的值知道什么：** 它是其中一种。可以读取各种都有的字段；读取只有一部分才有的字段报 `no_field`，`hint` 提示先按有该字段的一种读取，如 `renamed(c).to`；读取哪一种都没有的字段同样报 `no_field`。
+
 #### 内置函数
 
 | 函数签名 | 返回结果与语义 |
@@ -638,10 +663,10 @@ fn inline_code(line) {
 - **由声明读取的记录是确定的，** 因为它由语言构造，不来自宿主。`release(x)` 的结果与这种类型的形参都具有声明的全部字段，类型确定且一定存在；`[TYPE]` 的元素在任意深度都具有该类型。名称像携带类型一样携带这些信息。
   - 用 `.` 或方括号中直接写出的名称**读取没有声明的字段**，报错误 `no_field`，附带 `nearest`；有相近的名称时附带 `fix`。之后写有 `??` 时同样报错，否则结果每次都是 `??` 右侧的值，拼错的名称不会被发现。
   - **类型不接受 `none` 的字段之后的 `??`** 报警告 `never_none`，前提是字段名直接写出，且记录是运行中的一个名称（形参，或步骤中由 `let`、`as` 给出的名称），本身不可能是 `none`。`let r = release(x) ?? none` 之后，`r` 可能是 `none`，因此 `r.tag_name ?? "unknown"` 是正确的写法，不报。文件顶层的 `let` 在读取处才求值，可能在那里失败，而 `??` 会接住这个失败，因此读取它的字段时也不报。
-  - **直接写出的记录**交给声明读取时，逐个字段核对。缺少字段或类型不符报 `bad_arguments`；多出没有声明的字段报警告 `no_field`，因为读取时会去掉它。
+  - **直接写出的记录**交给声明读取时，逐个字段核对；声明写的是几种记录之一时，按标签对应的那种核对。缺少字段或类型不符报 `bad_arguments`；多出没有声明的字段报警告 `no_field`，因为读取时会去掉它。
   - **`json.parse` 的结果**在任意深度都不含时间、时长与字节序列。如果声明中有这三种类型的必填字段，`release(json.parse(t))` 报 `bad_arguments`，`hint` 说明字段应怎样声明和读取。直接传入文本（如 `release(got)`）也报 `bad_arguments`，`hint` 为 `release(json.parse(got))`。
   - **信息的保留与丢失。** 文件自定义函数的结果沿用其 `return` 的信息；`sort`、`reverse`、`unique`、用于列表的 `slice`、`min` 与 `max` 原样给出传入的元素，信息不变。`without`、`merge` 等构造新记录的函数，其结果的字段不再确定；`set` 修改过内部某处的名称也是如此。
-  - **值可能是几个值之一时**（如 `if … then … else` 或 `??` 的结果），如果其中可能的记录都由声明读取，且都没有该字段，就报 `no_field`。`none` 不计入判断，因此 `(release(x) ?? none).tagname ?? ""` 会报出。值可能是三种以上声明的记录之一时，不再推导它的字段。
+  - **值可能是几个值之一时**（如 `if … then … else` 或 `??` 的结果），如果其中可能的记录都由声明读取，且都没有该字段，就报 `no_field`。`none` 不计入判断，因此 `(release(x) ?? none).tagname ?? ""` 会报出。由带 `=` 的声明读取的值算作一种。值可能是三种以上声明的记录之一时，不再推导它的字段。
 - **字节序列。** `x"…"` 的类型是 `bytes`。`slice` 与 `+` 的结果和传入的值类型相同；`join` 的结果取 `sep` 的类型，省略 `sep` 时是 `text`。
 - **类型随名称传递。** 由 `let` 或 `as` 绑定的名称，类型与绑定的值相同。`for`、`each`、列表推导、记录推导以及 `any`、`all`、`count`、`first` 绑定的名称，还有 `by=` 中函数的参数，取所遍历列表的元素类型；流事实在能力包中声明的就是单个元素的类型，遍历它的 `for` 直接取该类型。被 `set` 改写过的名称，在每一处读取时都取所有写入值的类型之并集。步骤的 `else` 处理失败后继续往下执行时，`as` 绑定的名称还可能是 `none`；调用带有 `each` 时，它是列表。
 - **何时报错。** 如果值可能的类型中没有一种能被接受，加载文件时就报错；对运算符而言，则是两侧可能的类型无论怎样组合都不被接受，例如 `"a" < 1`。函数、事实、应答与动作的实参，以及形参 `=` 之后的默认值，报 `bad_arguments`；带 `base` 时，`text` 的值不是 `int`、`int` 的值不是文本，或者带 `digits` 或 `whole` 时，`text` 的值不是数字，也报 `bad_arguments`。以下情形报 `bad_kind`：
@@ -775,7 +800,8 @@ fn inline_code(line) {
 | 单个字符串（`text`），单个字节序列（`bytes`） | 1 MiB | 当前求值以 `limit` 失败。 |
 | 单个列表长度，或单个记录的字段数 | 100,000 | 当前求值以 `limit` 失败。 |
 | 表达式、步骤与括号的语法嵌套深度 | 64 层 | 拒绝加载文件，报 `syntax` 错误。 |
-| 一个 `record` 声明的字段总数（所用到的其他声明，每引用一次计一次）；类型的嵌套深度 | 1,000；64 层 | 拒绝加载文件，报 `syntax` 错误。 |
+| 一个 `record` 声明的字段总数（所用到的其他声明，以及带 `=` 时写出的各种记录，每引用一次计一次）；类型的嵌套深度 | 1,000；64 层 | 拒绝加载文件，报 `syntax` 错误。 |
+| 单个文件中所有带 `=` 的 `record` 声明所写的各种记录（每写一次计一次）：它们的字段，以及字段类型中写明的文本 | 合计 100,000 | 在超出上限的声明处报 `limit` 错误，文件不加载。 |
 | 单个文件中所有 `record` 声明的默认值（按类型读取之后） | 合计 1,000,000 个元素与字段 | 在超出上限的默认值处报 `limit` 错误，文件不加载。 |
 | 单个源码文件体积 | 1 MiB | 拒绝加载文件，报 `syntax` 错误。 |
 | 文件内函数、动作与顶层 `let` 的运行时调用嵌套深度（所有级别均适用） | 64 层 | 当前求值或运行以 `limit` 失败。 |
@@ -986,7 +1012,7 @@ fn inline_code(line) {
 | `cotl` | `describe`（首行） | `version`（工具版本号）、`language`（语言版本号） |
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
-| `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；`schema`，对应的 JSON Schema，超出[上限](#资源与执行上限)时为 `null` |
+| `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](#资源与执行上限)时为 `null` |
 | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
 | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
 | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
@@ -1848,3 +1874,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-30：文件可以用 `record NAME { … }` 声明记录的字段，类型可以写作 `[TYPE]`（见[记录声明](#记录声明record)）。此前检查器对读入的 JSON 一无所知：缺少的字段要到用它的步骤才失败，前面的步骤已经执行；写错的字段名也能通过检查。原文排除一切自定义类型，现在仍然排除泛型、继承与方法。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-30：新增函数 `find`（见[内置函数](#内置函数)）。此前要用 `len(split(t, mark, max=2)[0])` 求位置，求下一处时还要加上前面切掉的长度，很容易差一位。找不到时失败，而不是返回 -1：`slice(t, -1)` 是最后一个字符，-1 会悄悄传下去。它只计实际经过的部分，因此在很长的文本或字节序列中逐处查找，总步数大致就是全文长度的一遍。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-31：`compared_signature` 也识别 `file.hmac_sha256` 算出的签名，这个事实由 RFC 0018 提供，可用于任意大小的文件（见[加载时的类型推导](#加载时的类型推导)）。维护者已于 2026-12-31 确认本次修订。
+- 2026-12-31：`record NAME = A | B` 声明数据是几种记录之一，由各种记录中写明的文本区分（见[几种记录之一](#几种记录之一)）。此前只能写 `if c.kind == …` 链：数据多了一种，就会落进最后的 `else`，按错误的一种处理，且没有任何提示。本次修订尚未经维护者确认。

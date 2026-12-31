@@ -7,6 +7,18 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.6
+
+2026 年 12 月 31 日。
+
+### 语言新增
+
+- **`record NAME = A | B` 写明一个值是哪几种记录之一**（见[几种记录之一](../reference/records.md#几种记录之一)）。每种记录中写明的文本（例如 `kind: "added"`）用来区分它们，读取时按对应的那一种进行。遇到没有声明的种类会失败，不会误当作另一种。
+
+### 工具新增
+
+- **`cotl describe FILE` 会写出这样的记录由哪几种组成。** `--json` 在 `one_of` 中列出它们，Schema 使用 `oneOf`。
+
 ## 0.2.1-alpha.5
 
 2026 年 12 月 31 日。

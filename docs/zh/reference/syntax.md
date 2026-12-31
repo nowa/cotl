@@ -17,6 +17,7 @@ param     = word [ ":" type ] [ "=" value ]
 type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes" | "list" | "words" | "record" | "any"
           | text { "|" text } | "[" type "]" | [ word "." ] word
 record    = "record" word "{" member { "," member } [ "," ] "}"
+          | "record" word "=" name "|" name { "|" name }
 member    = ( word | text ) ":" type [ "=" written ]
 written   = text | [ "-" ] ( number | duration ) | bytes | "true" | "false" | "none"
           | "[" [ written { "," written } [ "," ] ] "]"
