@@ -1,0 +1,19 @@
+# The program of functions whose heads name no type, in a file of its own, as those of
+# numbers.cotl are. reference.py and reference.lua write it in the same way.
+
+place "programs.place.json" pack "desk.json"
+
+fn added(a, b) = a + b
+fn is_under(a, b) = a < b
+
+fn all(n) {
+  let s = 0
+  let i = 0
+  while is_under(i, n) {
+    set s = added(s, i)
+    set i = added(i, 1)
+  }
+  return s
+}
+
+let untyped = all(100000)

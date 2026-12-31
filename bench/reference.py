@@ -133,6 +133,22 @@ def ranged(n):
     return s
 
 
+def added(a, b):
+    return a + b
+
+
+def is_under(a, b):
+    return a < b
+
+
+def untyped(n):
+    s = i = 0
+    while is_under(i, n):
+        s = added(s, i)
+        i = added(i, 1)
+    return s
+
+
 def kinds(files):
     s = 0
     for f in files:
@@ -198,6 +214,7 @@ for of, things, rounds, *given in [
     (halved, len(files), 10, files),
     (circle, len(files), 10, files),
     (ranged, 100_000, 4, 100_000),
+    (untyped, 100_000, 4, 100_000),
     (kinds, len(files), 10, files),
     (frames, 2_048, 10, stream),
     (digest, 512, 4, stream),

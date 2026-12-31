@@ -1,5 +1,5 @@
 //! Files of values: a few functions, with a value or with steps, and a few `let`s
-//! that use them. They need no pack.
+//! that use them. Some name no type in their heads and use one another. They need no pack.
 
 use crate::{Choices, Numbers};
 use std::fmt::Write as _;
@@ -11,6 +11,12 @@ struct Maker<'a> {
     /// How many functions of the file are written so far: a value uses those alone,
     /// so none reaches itself.
     functions: usize,
+    /// How many functions the file has whose heads name no type but that of `k`. They use
+    /// one another and themselves: each use gives a smaller `k`, and at 0 there is none.
+    open: usize,
+    /// What a use of one gives it as its `k`, where it stands: a number, `k - 1` in one of
+    /// them, and nothing where no use may stand.
+    turns: Option<&'static str>,
     /// Whether the file has the kept values `k0`, which begins as an int, and `k1`,
     /// which begins as a list.
     keeps: bool,
@@ -118,6 +124,9 @@ impl Maker<'_> {
                 let numbers = self.range();
                 format!("({quantity} {name} in {numbers} where {filter})")
             }
+            25 if self.open > 0 && self.turns.is_some() && self.choices.chance(2) => {
+                self.use_of_open(names, room)
+            }
             25 if self.functions > 0 => {
                 let function = self.choices.below(self.functions);
                 // A value that is computed is checked where it is used, and not where
@@ -211,6 +220,70 @@ impl Maker<'_> {
                 _ => format!("join([{}, {}], \",\")", inner(self), inner(self)),
             },
         }
+    }
+
+    /// A use of a function whose head names no type: the same one is given values of one kind
+    /// here and of another there, and what it is given may decide what is known in it.
+    fn use_of_open(&mut self, names: &[String], room: usize) -> String {
+        let function = self.choices.below(self.open);
+        let turns = match self.turns {
+            Some("k - 1") => "k - 1".to_owned(),
+            _ => self.choices.below(4).to_string(),
+        };
+        let plain = |maker: &mut Self| match maker.choices.below(7) {
+            0 | 1 => maker.choices.below(6).to_string(),
+            2 => format!("({} < 3)", maker.choices.below(6)),
+            3 => "0.5".to_owned(),
+            _ => maker.value(names, room.saturating_sub(1)),
+        };
+        let first = plain(self);
+        match self.choices.below(4) {
+            0 => format!("g{function}({turns}, {first})"),
+            // A number that is computed: another value that is written is refused ahead.
+            1 => format!("g{function}({turns}, {first}, c=0 + {})", plain(self)),
+            _ => format!("g{function}({turns}, {first}, {})", plain(self)),
+        }
+    }
+
+    /// The functions whose heads name no type.
+    fn open_functions(&mut self, out: &mut String) {
+        if self.open == 0 {
+            return;
+        }
+        // One that uses no other, and a value of the file that it gives, which they read.
+        let value = self.value(&["n".to_owned()], 1);
+        let given = ["1", "true", "0.5", "\"t\""][self.choices.below(4)];
+        let _ = writeln!(out, "fn h(n) = {value}\nlet z = h({given})");
+        for function in 0..self.open {
+            let default = ["0", "1", "true", "0.5", "\"t\"", "none", "(1 + 1)", "z"];
+            let default = default[self.choices.below(default.len())];
+            let last = ["c", "c: num", "c: any"][self.choices.below(3)];
+            let head = format!("fn g{function}(k: int, n, b = {default}, {last} = 1)");
+            let names = ["k", "n", "b", "c", "z"].map(str::to_owned);
+            self.turns = None;
+            let end = match self.choices.below(3) {
+                0 => names[1 + self.choices.below(3)].clone(),
+                _ => self.value(&names, 1),
+            };
+            self.turns = Some("k - 1");
+            if self.choices.below(3) == 0 {
+                let _ = writeln!(out, "{head} {{\n  if k <= 0 {{ return {end} }}");
+                self.steps(out, &names);
+                out.push_str("}\n");
+            } else {
+                let then = match self.choices.below(3) {
+                    0 => self.value(&names, 3),
+                    1 => self.use_of_open(&names, 2),
+                    _ => {
+                        let operator = ["+", "-", "*", "==", "<", "??"][self.choices.below(6)];
+                        let left = self.value(&names, 1);
+                        format!("({left} {operator} {})", self.use_of_open(&names, 1))
+                    }
+                };
+                let _ = writeln!(out, "{head} = if k <= 0 then {end} else {then}");
+            }
+        }
+        self.turns = Some("");
     }
 
     /// A value that is bytes, as a rule: with a value of another kind inside it fails, and
@@ -369,8 +442,6 @@ impl Maker<'_> {
         }
     }
 
-    /// A function with steps: names that are set to values of any kind, in loops and
-    /// behind tests.
     /// A few whole numbers, which a loop counts where they stand: up and down, none, and at
     /// the ends of what an `int` holds.
     fn range(&mut self) -> String {
@@ -385,8 +456,10 @@ impl Maker<'_> {
         }
     }
 
-    fn steps(&mut self, out: &mut String) {
-        let mut names = vec!["n".to_owned()];
+    /// A function with steps: names that are set to values of any kind, in loops and
+    /// behind tests.
+    fn steps(&mut self, out: &mut String, given: &[String]) {
+        let mut names = given.to_vec();
         let mut lets = Vec::new();
         for _ in 0..1 + self.choices.below(3) {
             let name = format!("v{}", self.fresh());
@@ -443,6 +516,8 @@ fn made(choices: &mut dyn Choices, keeps: bool) -> String {
         choices,
         next: 0,
         functions: 0,
+        open: 0,
+        turns: None,
         keeps,
     };
     let mut out = String::new();
@@ -453,10 +528,12 @@ fn made(choices: &mut dyn Choices, keeps: bool) -> String {
             maker.choices.below(6)
         );
     }
+    maker.open = maker.choices.below(3);
+    maker.open_functions(&mut out);
     for function in 0..1 + maker.choices.below(4) {
         if maker.choices.below(2) == 0 {
             let _ = writeln!(out, "fn f{function}(n: int) {{");
-            maker.steps(&mut out);
+            maker.steps(&mut out, &["n".to_owned()]);
             out.push_str("}\n");
         } else {
             let names = ["n", "x", "m", "w"].map(str::to_owned);

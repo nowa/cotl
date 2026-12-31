@@ -1185,6 +1185,10 @@ impl Parser<'_> {
                     value
                 })
             };
+            // Most uses have one, and a list that is pushed to takes places for four at once.
+            if arguments.is_empty() {
+                arguments.reserve_exact(1);
+            }
             arguments.push(Argument { name, value });
             if !self.is_mark(0, Mark::Comma) {
                 break;

@@ -771,6 +771,81 @@ fn values_made_from_the_grammar_are_of_their_kinds() {
     assert!(gave * 5 > files && failed * 5 > files, "{gave} {failed}");
 }
 
+/// A file whose functions name no type, and use one another and a value of theirs.
+const OPEN: &str = r#"
+let base = twice(4)
+fn twice(n) = n + n
+fn above(n, by = base) = twice(n) + by
+fn turns(k, x) = if k <= 0 then x else turns(k - 1, x == 1)
+fn all(n, of) {
+  let sum = 0
+  for i in range(n) {
+    if i == of { return sum }
+    set sum = above(sum, i)
+  }
+  return sum
+}
+"#;
+
+#[test]
+fn a_function_of_another_file_is_used_with_values_of_every_kind() {
+    struct Folder;
+    impl Files for Folder {
+        fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+            Ok(Used {
+                name: path.to_owned(),
+                text: OPEN.to_owned(),
+            })
+        }
+    }
+    let source = r#"
+use "open.cotl" as open
+let ints = open.above(1)
+let given = open.above(1, 2)
+let texts = open.twice("ab")
+let nums = open.above(0.5)
+let mixed = open.above(1, 0.5)
+let bools = open.twice(true)
+let turned = [open.turns(k, 1) for k in range(4)]
+let turned_bool = open.turns(1, false)
+let whole = open.all(5, none)
+let until = open.all(5, 3)
+let part = open.all(5, 2.0)
+let widest = open.twice(9223372036854775807)
+"#;
+    // The engine and the reference compute each beside one another, in a build that checks
+    // itself.
+    let loaded = load_of_any_kinds("values.cotl", source, &place(None), &mut Folder);
+    let found: Vec<String> = each_of(source, loaded)
+        .into_iter()
+        .map(|computed| match computed.value {
+            Ok(value) => {
+                let mut out = String::new();
+                cotl_core::tools::ops::write(&value, &mut out);
+                out
+            }
+            Err(failure) => failure.code.as_str().to_owned(),
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "10",
+            "4",
+            "\"abab\"",
+            "9.0",
+            "2.5",
+            "wrong_kind",
+            "[1, true, false, false]",
+            "false",
+            "26",
+            "4",
+            "1",
+            "out_of_range",
+        ]
+    );
+}
+
 #[test]
 fn a_default_that_is_computed_is_held_to_its_type() {
     let source = r#"

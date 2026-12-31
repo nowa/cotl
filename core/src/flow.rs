@@ -9,6 +9,7 @@
 //! something that has changed, and nothing else, so the work is in proportion to the
 //! file, however long a chain of its functions is and in whatever order they stand.
 
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 
 use crate::form::{At, BlockAt, Body, Call, Callee, Each, Else, FieldKey, Form, Node, Param};
@@ -95,10 +96,13 @@ pub(crate) struct Flow<'a> {
     /// The first name of each unit, in the order of [`units`], and past the last.
     begins: Vec<Var>,
     pub(crate) written: Vec<Written<'a>>,
+    /// Where the writings of each unit begin, in the same order, and past the last.
+    writes: Vec<u32>,
     functions: Var,
     actions: Var,
     /// How many variables there are.
     pub(crate) count: usize,
+    readers: OnceCell<Readers>,
 }
 
 /// The `let`s of a form, the values after `=`, its functions and its actions, in a fixed
@@ -154,13 +158,17 @@ impl<'a> Flow<'a> {
             names_of_block: vec![NO_UNIT; form.blocks.len()],
             begins,
             written: Vec::new(),
+            writes: Vec::with_capacity(units.len() + 1),
             functions,
             actions,
             count: actions as usize + form.actions.len(),
+            readers: OnceCell::new(),
         };
         for (at, unit) in units.iter().enumerate() {
+            flow.writes.push(flow.written.len() as u32);
             flow.unit(flow.begins[at], unit);
         }
+        flow.writes.push(flow.written.len() as u32);
         flow
     }
 
@@ -400,8 +408,19 @@ impl<'a> Flow<'a> {
                 let own = self.form.lets.get(*number as usize);
                 into.extend(own.map(|(_, row)| row.value));
             }
-            Node::CallFile { function, .. } if (*function as usize) < self.form.functions.len() => {
-                into.push(self.function(*function));
+            Node::CallFile { function, args, .. } => {
+                if let Some(head) = self.form.functions.get(*function as usize) {
+                    into.push(self.function(*function));
+                    if crate::kinds::has_versions(head) {
+                        // The value after `=` of a parameter that the use leaves out.
+                        let left_out = |at: usize| args.get(at).copied().flatten().is_none();
+                        let params = head.params.iter().enumerate();
+                        let rows = params.filter_map(|(at, param)| {
+                            param.default.as_ref().filter(|_| left_out(at))
+                        });
+                        into.extend(rows.map(|row| row.value));
+                    }
+                }
             }
             _ => {}
         }
@@ -436,26 +455,103 @@ impl<'a> Flow<'a> {
         }
     }
 
-    /// Works out what is known of every variable. The rules are the nodes, by their
-    /// numbers, and after them the writings.
+    /// Adds the nodes that a function reaches to a list, each once.
+    pub(crate) fn nodes_of(&self, body: Body, nodes: &mut Vec<At>) {
+        let first = nodes.len();
+        match body {
+            Body::Value(value) => nodes.push(value),
+            Body::Steps(block) => self.form.each_step(block, |step, _| values_of(step, nodes)),
+        }
+        let mut next = first;
+        while let Some(at) = nodes.get(next) {
+            parts(&self.form.nodes[*at as usize], nodes);
+            next += 1;
+        }
+        // A part stands before what it is a part of, and is a part of nothing else.
+        let nodes = &mut nodes[first..];
+        nodes.sort_unstable();
+        debug_assert!(nodes.is_sorted_by(|one, next| one < next));
+    }
+
+    /// The names of a unit, by its number in the order of [`units`].
+    pub(crate) fn names(&self, unit: u32) -> std::ops::Range<Var> {
+        self.begins[unit as usize]..self.begins[unit as usize + 1]
+    }
+
+    /// The writings of a unit, by its number in the same order.
+    pub(crate) fn writes(&self, unit: u32) -> std::ops::Range<u32> {
+        self.writes[unit as usize]..self.writes[unit as usize + 1]
+    }
+
+    /// What a rule says: of which variable, and what is known of it. The rules are the nodes,
+    /// by their numbers, and after them the writings.
+    pub(crate) fn rule<D: Domain>(&self, domain: &D, of: &[D::Of], rule: u32) -> (Var, D::Of) {
+        match (rule as usize).checked_sub(self.form.nodes.len()) {
+            None => (rule, domain.node(self, of, rule)),
+            Some(at) => {
+                let Written { to, write, .. } = self.written[at];
+                (to, domain.write(self, of, write))
+            }
+        }
+    }
+
+    /// The rules that read each variable.
+    pub(crate) fn readers(&self) -> &Readers {
+        self.readers.get_or_init(|| Readers::of(self))
+    }
+
+    /// Works out what is known of every variable.
     pub(crate) fn work_out<D: Domain>(&self, domain: &D) -> Vec<D::Of> {
-        let nodes = self.form.nodes.len();
-        let rules = nodes + self.written.len();
-        // Who reads each variable: one list for all, and where that of each begins.
+        let readers = self.readers();
+        let mut of = vec![D::NOTHING; self.count];
+        let mut waits = vec![true; readers.rules];
+        // Each has its turn once, in their order, and then those of which something changed.
+        let mut open: VecDeque<u32> = VecDeque::new();
+        let mut first = 0..readers.rules as u32;
+        while let Some(rule) = first.next().or_else(|| open.pop_front()) {
+            waits[rule as usize] = false;
+            let (to, found) = self.rule(domain, &of, rule);
+            let now = domain.either(of[to as usize], found);
+            if now == of[to as usize] {
+                continue;
+            }
+            of[to as usize] = now;
+            for reader in readers.of_var(to) {
+                if !std::mem::replace(&mut waits[*reader as usize], true) {
+                    open.push_back(*reader);
+                }
+            }
+        }
+        of
+    }
+}
+
+/// The rules that read each variable: one list for all, and where that of each begins.
+pub(crate) struct Readers {
+    /// How many rules there are.
+    pub(crate) rules: usize,
+    begins: Vec<u32>,
+    readers: Vec<u32>,
+}
+
+impl Readers {
+    fn of(flow: &Flow<'_>) -> Self {
+        let nodes = flow.form.nodes.len();
+        let rules = nodes + flow.written.len();
         let mut reads: Vec<Var> = Vec::new();
         let mut ends = Vec::with_capacity(rules);
         for rule in 0..rules {
             match rule.checked_sub(nodes) {
-                None => self.read_by(rule as At, &mut reads),
-                Some(at) => self.read_by_write(self.written[at].write, &mut reads),
+                None => flow.read_by(rule as At, &mut reads),
+                Some(at) => flow.read_by_write(flow.written[at].write, &mut reads),
             }
             ends.push(reads.len());
         }
-        let mut begins = vec![0u32; self.count + 1];
+        let mut begins = vec![0u32; flow.count + 1];
         for read in &reads {
             begins[*read as usize + 1] += 1;
         }
-        for at in 0..self.count {
+        for at in 0..flow.count {
             begins[at + 1] += begins[at];
         }
         let mut filled = begins.clone();
@@ -469,34 +565,17 @@ impl<'a> Flow<'a> {
             }
             from = *end;
         }
-
-        let mut of = vec![D::NOTHING; self.count];
-        let mut waits = vec![true; rules];
-        // Each has its turn once, in their order, and then those of which something changed.
-        let mut open: VecDeque<u32> = VecDeque::new();
-        let mut first = 0..rules as u32;
-        while let Some(rule) = first.next().or_else(|| open.pop_front()) {
-            waits[rule as usize] = false;
-            let (to, found) = match (rule as usize).checked_sub(nodes) {
-                None => (rule, domain.node(self, &of, rule)),
-                Some(at) => {
-                    let Written { to, write, .. } = self.written[at];
-                    (to, domain.write(self, &of, write))
-                }
-            };
-            let now = domain.either(of[to as usize], found);
-            if now == of[to as usize] {
-                continue;
-            }
-            of[to as usize] = now;
-            let (from, end) = (begins[to as usize], begins[to as usize + 1]);
-            for reader in &readers[from as usize..end as usize] {
-                if !std::mem::replace(&mut waits[*reader as usize], true) {
-                    open.push_back(*reader);
-                }
-            }
+        Self {
+            rules,
+            begins,
+            readers,
         }
-        of
+    }
+
+    /// The rules that read a variable.
+    pub(crate) fn of_var(&self, of: Var) -> &[u32] {
+        let (from, end) = (self.begins[of as usize], self.begins[of as usize + 1]);
+        &self.readers[from as usize..end as usize]
     }
 }
 

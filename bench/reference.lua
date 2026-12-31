@@ -122,6 +122,23 @@ function of.ranged(n)
   return s
 end
 
+local function added(a, b)
+  return a + b
+end
+
+local function is_under(a, b)
+  return a < b
+end
+
+function of.untyped(n)
+  local s, i = 0, 0
+  while is_under(i, n) do
+    s = added(s, i)
+    i = added(i, 1)
+  end
+  return s
+end
+
 function of.kinds(files)
   local s = 0
   for _, f in ipairs(files) do
@@ -183,5 +200,6 @@ least("axis", #given.files, 10, given.files)
 least("halved", #given.files, 10, given.files)
 least("circle", #given.files, 10, given.files)
 least("ranged", 100000, 4, 100000)
+least("untyped", 100000, 4, 100000)
 least("kinds", #given.files, 10, given.files)
 least("frames", 2048, 10, decoded(given.stream))

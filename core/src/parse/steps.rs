@@ -38,6 +38,11 @@ impl Parser<'_> {
             let from = self.at;
             match self.step() {
                 Ok(step) => {
+                    // Many blocks have one step, and a list that is pushed to takes places for
+                    // four at once.
+                    if steps.is_empty() {
+                        steps.reserve_exact(1);
+                    }
                     steps.push(step);
                     if !self.at_end() {
                         let token = self.peek();
@@ -73,6 +78,8 @@ impl Parser<'_> {
                 .hint("it stands in the block outside, before the steps that it is to follow"),
             );
         }
+        // A step is large, and the list has places for up to twice as many as there are.
+        steps.shrink_to_fit();
         Ok(Block {
             steps,
             span: open.span.to(close.span),

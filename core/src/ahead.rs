@@ -832,13 +832,13 @@ fn written_text(form: &Form, at: At) -> Option<&str> {
     }
 }
 
-/// Works out the kinds of a file that has no other error, and tells of each use that
+/// Works out the kinds of a file that has no other error, by its flow, and tells of each use that
 /// cannot go well. `earlier` is what the files that it uses give, by the numbers of
 /// their forms, which `forms` has. What the file itself gives comes with the findings, and
 /// with that what tells the records of its `match`es apart. `source` is the text of the file,
 /// of which a fix is made.
 pub(crate) fn look<'h>(
-    form: &Form,
+    flow: &Flow<'_>,
     host: &'h Host,
     forms: &[Form],
     earlier: &[Gives<'h>],
@@ -846,6 +846,7 @@ pub(crate) fn look<'h>(
     source: &str,
     found: Vec<Found>,
 ) -> (Vec<Found>, Gives<'h>, Vec<Told>) {
+    let form = flow.form;
     let fact = |name: &str| match host.fact(name) {
         Mounted::Here(fact) => Some(fact),
         _ => None,
@@ -868,11 +869,10 @@ pub(crate) fn look<'h>(
             .map(|of| action(&of.name))
             .collect(),
     };
-    let flow = Flow::of(form);
     let of = flow.work_out(&ahead);
     let mut look = Look {
         ahead: &ahead,
-        flow: &flow,
+        flow,
         of: &of,
         form,
         forms,
@@ -924,7 +924,15 @@ pub(crate) fn given(forms: &[Form], host: &Host) -> GivenKinds {
     let mut gives: Vec<Gives<'_>> = Vec::with_capacity(forms.len());
     let shapes = Shapes::default();
     for (at, form) in forms.iter().enumerate() {
-        let (_, own, _) = look(form, host, &forms[..at], &gives, &shapes, "", Vec::new());
+        let (_, own, _) = look(
+            &Flow::of(form),
+            host,
+            &forms[..at],
+            &gives,
+            &shapes,
+            "",
+            Vec::new(),
+        );
         gives.push(own);
     }
     let own = gives.pop().unwrap_or_default();

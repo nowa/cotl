@@ -382,3 +382,19 @@ action main() {{ lib.area {{wide: 2}} as a; return a }}
     assert!(beside("wait 1s") > 0);
     assert_eq!(beside("wait 1s"), beside("let a = 1"));
 }
+
+#[test]
+fn a_version_uses_the_versions_of_others() {
+    // Both for values of any kind, and both once more for an int. In those of an int nothing
+    // is done with a value that may be of any kind.
+    let source = "fn one(a) = a + 1
+fn two(a) = one(a) + 1
+action main() { return two(1) }
+";
+    let rows = loaded(source, "").rows();
+    let ops = rows.lines().filter(|line| !line.starts_with("unit"));
+    let ops = ops.filter_map(|line| line.split_whitespace().nth(1));
+    let count = |op: &str| ops.clone().filter(|found| *found == op).count();
+    assert_eq!((count("Add"), count("IntAddI")), (2, 2), "{rows}");
+    assert_eq!((count("Move"), count("IntMove")), (1, 1), "{rows}");
+}

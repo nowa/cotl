@@ -10,9 +10,7 @@
 
 use super::super::code::{ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Place};
 use super::{Cur, Into, Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
-use crate::form::{
-    Action, At, BlockAt, Body, Call, Callee, Else, Form, Function, Node, Step, Tries,
-};
+use crate::form::{Action, At, BlockAt, Body, Call, Callee, Else, Form, Node, Step, Tries};
 use crate::kinds::Known;
 use crate::tree::Operator;
 use crate::value::Value;
@@ -63,10 +61,10 @@ fn gone_through(form: &Form, list: At) -> Vec<At> {
 
 impl Maker<'_> {
     /// A function of a file: its value, or its steps.
-    pub(super) fn function(&mut self, unit: u32, function: &Function) {
-        self.begin(unit, Making::Unit, &function.kinds);
+    pub(super) fn function(&mut self, unit: u32, body: Body, kinds: &[Known]) {
+        self.begin(unit, Making::Unit, kinds);
         self.program.units[unit as usize].entry = self.program.code.len() as u32;
-        match function.body {
+        match body {
             Body::Value(value) => self.tail(value),
             Body::Steps(block) => {
                 self.block(block);
