@@ -235,23 +235,26 @@ impl Counted<'_> {
             Some(_) => Some(head.gives),
             None => of[flow.function(function) as usize],
         };
-        if !self.asks.are_made || !has_versions(head) {
+        if !self.asks.are_made {
             return for_any;
         }
         let who = self.asks.who.get();
         // What is known of the function for any use, and of the values after `=` in its head,
         // is the file's.
         let is_outside = who != FILE && earlier.is_none();
-        let is_left_out = |at: usize| args.get(at).copied().flatten().is_none();
-        if is_outside && (0..head.params.len()).any(is_left_out) {
-            self.reads_outside(who, at);
-        }
         let for_any = || {
             if is_outside {
                 self.reads_outside(who, at);
             }
             for_any
         };
+        if !has_versions(head) {
+            return for_any();
+        }
+        let is_left_out = |at: usize| args.get(at).copied().flatten().is_none();
+        if is_outside && (0..head.params.len()).any(is_left_out) {
+            self.reads_outside(who, at);
+        }
         let of_default = |at: At| match earlier {
             Some(form) => Some(form.kinds.get(at as usize).copied().unwrap_or_default()),
             None => of[at as usize],
