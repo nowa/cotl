@@ -14,7 +14,7 @@ categories = ["date-and-time", "development-tools"]
 exclude = ["/tests"]
 
 [dependencies]
-cotl-core = { path = "../core", version = "0.2.1-alpha.8" }
+cotl-core = { path = "../core", version = "0.2.1-alpha.9" }
 
 [dev-dependencies]
 # The tests run with a language that checks itself.

@@ -32,6 +32,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `timeout 30 cmd` | `within=30s` on the call |
 | `$1`, `getopts`, `shift` | Typed parameters on `action main(…)` |
 | `for f in *.md` | `for f in file.glob("*.md") { … }` |
+| `case "$x" in start\|stop) …;; *) …;; esac` | `match x { "start" \| "stop" { … }; else { … } }`; for a pattern, `if x starts "a" { … }` |
 | `export K=V`, `cd dir`, `umask 077` | Per-call `env={K: V}`, `folder=dir`, `mask="077"` (no hidden global mutation) |
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
@@ -152,6 +153,7 @@ action serve(port: int = 8000) {
 | `argparse.ArgumentParser()` | Parameters of `action main(…)` |
 | `try: … except: …` and `finally:` | `else { … }` (with `failed`) and `defer { … }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
+| `match x:`, `case "a" \| "b":`, `case _:` | `match x { "a" \| "b" => 1; else => 2 }`; a kind that no part has is told before a run |
 | `d.get(k, 0)`, `d.items()` | `d[k] ?? 0`, `entries(d)` |
 | `del d[k]` | `set d = without(d, k)` |
 | `for line in open(p):` | `for line in file.lines(p) { … }` |

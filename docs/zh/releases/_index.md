@@ -7,6 +7,16 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.1-alpha.9
+
+2026 年 12 月 31 日。
+
+### 工具新增
+
+- **编辑器可以写出 `match` 缺少的分支的开头**（见[语言服务器](../reference/language-server.md#快速修复code-action)）：一项操作把它们写在最后一支之后，每一支做什么由你填写。`cotl check --json` 在 `lacks` 中列出缺少哪些。
+- **编辑器的语法高亮识别 `match` 与 `record NAME = A | B`：** 其中的记录名称按类型着色。
+- **指南新增[处理多种类型的数据](../guide/kinds.md)：** 从声明消息有哪几种，讲到用 `match` 分别处理，以及服务新增一种时会怎样。
+
 ## 0.2.1-alpha.8
 
 2026 年 12 月 31 日。

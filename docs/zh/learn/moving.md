@@ -32,6 +32,7 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `timeout 30 cmd` | 在调用后直接附加 `within=30s` |
 | `$1`、`getopts`、`shift` | `action main(…)` 的类型化参数列表 |
 | `for f in *.md` | `for f in file.glob("*.md") { … }` |
+| `case "$x" in start\|stop) …;; *) …;; esac` | `match x { "start" \| "stop" { … }; else { … } }`；按模式判断时写 `if x starts "a" { … }` |
 | `export K=V`、`cd dir`、`umask 077` | 在具体调用上传 `env={K: V}`、`folder=dir`、`mask="077"`（无隐式全局污染） |
 | `xargs -P 4` | `proc.run ["cmd", f] each f in files parallel 4` |
 | `sha256sum file` | `file.sha256(path)` |
@@ -152,6 +153,7 @@ action serve(port: int = 8000) {
 | `argparse.ArgumentParser()` | `action main(…)` 参数签名 |
 | `try: … except: …` 与 `finally:` | 步骤后的 `else { … }`（读取 `failed`）与 `defer { … }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
+| `match x:`、`case "a" \| "b":`、`case _:` | `match x { "a" \| "b" => 1; else => 2 }`；漏写某一种时，运行之前就会提示 |
 | `d.get(k, 0)`、`d.items()` | `d[k] ?? 0`、`entries(d)` |
 | `del d[k]` | `set d = without(d, k)` |
 | `for line in open(p):` | `for line in file.lines(p) { … }` |

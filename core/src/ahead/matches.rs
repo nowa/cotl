@@ -10,6 +10,7 @@ use std::rc::Rc;
 use super::declared::{Parts, listed_of};
 use super::never_equal::{Never, Once, Stands};
 use super::{Ahead, BOOL, INT, Look, NONE, NUMBER, RECORD, Said, Within, written_text};
+use crate::about::About;
 use crate::finding::{Code, Found};
 use crate::flow::Write;
 use crate::form::{At, CaseOf, Matched, MatchedPart, Node, Told};
@@ -754,7 +755,9 @@ impl<'l> Look<'l, '_, '_> {
             [_] => format!("its part is written {begins}"),
             _ => format!("their parts are written {begins}"),
         };
-        self.tell(Code::MissingCase, matched.head, message, Some(hint));
+        let about = About::lacking(lacks.to_vec(), matched.among_steps);
+        let found = Found::error(Code::MissingCase, matched.head, message);
+        self.tell_of(found, Some(hint), about);
     }
 
     /// A declared record as the file calls it.

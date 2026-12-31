@@ -87,6 +87,8 @@ A document is read at the place that its first line says, as with every [file th
 | `isPreferred` | `true` for the fix of an error |
 | `edit` | `changes`, with one edit for the URI of the document: the range of the finding and the text of the fix |
 
+A finding `missing_case` carries no fix, since what is to be done with a kind is for the author to say. Where it names what is missing, its action begins these parts behind the last part of the `match`, each on a line of its own where the closing bracket has one: `renamed =>` in a value, which is an error until something stands behind it, and `renamed { }` among steps. Its `title` is ``add the part `renamed` ``, or `add the 3 parts that are missing`, and `isPreferred` is `false`.
+
 ## Semantic tokens
 
 `textDocument/semanticTokens/full` is answered with the marks of the document in the order of the text, each as the five numbers of the protocol. A mark that goes over several lines, as a text may, is a token for each of its lines.

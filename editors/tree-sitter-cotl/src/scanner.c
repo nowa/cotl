@@ -2,14 +2,17 @@
 // that comes next (RFC 0017, "The language: its text", under "Lines" and "Words
 // that are read by their place").
 //
-// It gives three tokens of no length, and one mark, the dot of a name:
+// It gives five tokens of no length, and one mark, the dot of a name:
 //
 // - `_end`, where the end of a line ends an item, a step or a `let` at the head of a
 //   value: where the grammar can take an end and the next line that holds something
 //   does not go on with the line above;
+// - `_end_of_part`, the same behind a part of a `match`, where an `else` on the next line
+//   is the next part;
 // - `_each_ahead` and `_search_ahead`, before `each`, and before `any`, `all`,
 //   `count` and `first`, where a name and `in` follow the word;
 // - `_until_ahead`, before `until`, where something follows the word on its line;
+// - `_match_ahead`, before `match`, where a value and a `{` follow the word;
 // - `_dot`, `_dot_of_line` and `_dot_joined`, a dot with a word after it. Outside
 //   brackets the word and what stands before the dot are on the line of the dot. The
 //   last of the three has nothing between it and what stands before it.
@@ -27,9 +30,11 @@
 // In the order of `externals` in grammar.js.
 enum Token {
   END,
+  END_OF_PART,
   EACH_AHEAD,
   SEARCH_AHEAD,
   UNTIL_AHEAD,
+  MATCH_AHEAD,
   DOT,
   DOT_OF_LINE,
   DOT_JOINED,
@@ -123,6 +128,181 @@ static bool two(TSLexer *lexer, int32_t second) {
   return lexer->lookahead == second;
 }
 
+// The words that stand between two values.
+static bool is_between(const char *word) {
+  return is(word, "and") || is(word, "or") || is(word, "not") || is(word, "in") ||
+         is(word, "starts") || is(word, "ends") || is(word, "matches");
+}
+
+// The words that are never names, and with which no value begins that is a name or a
+// written one.
+static bool ends_value(const char *word) {
+  return is(word, "if") || is(word, "then") || is(word, "else") || is(word, "for") ||
+         is(word, "where") || is(word, "let") || is(word, "as") || is(word, "when") ||
+         is(word, "gives") || is(word, "retry");
+}
+
+// Goes over a text in quotes, from its first quote. A quote inside the braces of a text
+// with values ends it here: such a text is seldom what a `match` is asked of.
+static void pass_text(TSLexer *lexer) {
+  int32_t quote = lexer->lookahead;
+  pass(lexer);
+  while (lexer->lookahead != quote && !lexer->eof(lexer)) {
+    if (quote == '"' && lexer->lookahead == '\\') {
+      pass(lexer);
+    }
+    pass(lexer);
+  }
+  pass(lexer);
+}
+
+// Whether the brackets that open here hold the parts of a `match`: a `=>` that stands in no
+// brackets inside them. A record has none, and neither have the steps of a block.
+static bool has_arrow(TSLexer *lexer) {
+  unsigned open = 0;
+  while (!lexer->eof(lexer)) {
+    int32_t c = lexer->lookahead;
+    if (c == '#') {
+      pass_between(lexer);
+    } else if (c == '"' || c == '\'') {
+      pass_text(lexer);
+    } else if (c == '(' || c == '[' || c == '{') {
+      open += 1;
+      pass(lexer);
+    } else if (c == ')' || c == ']' || c == '}') {
+      open -= 1;
+      if (open == 0) {
+        return false;
+      }
+      pass(lexer);
+    } else if (c == '=' && open == 1) {
+      if (two(lexer, '>')) {
+        return true;
+      }
+    } else {
+      pass(lexer);
+    }
+  }
+  return false;
+}
+
+// The words of an `example` that have a record behind them: `example match keeps {n: 1}`.
+static bool is_of_example(const char *word) {
+  return is(word, "given") || is(word, "fails") || is(word, "keeps");
+}
+
+// Whether the brackets that open here hold a record, which begins with a field or is empty.
+// The parts of a `match` begin with what they fit.
+static bool holds_record(TSLexer *lexer) {
+  pass(lexer);
+  pass_between(lexer);
+  int32_t c = lexer->lookahead;
+  if (c == '}' || c == '(') {
+    return true;
+  }
+  if (c == '"' || c == '\'') {
+    pass_text(lexer);
+  } else if (is_letter(c)) {
+    char word[WORD];
+    read_word(lexer, word);
+  } else {
+    return false;
+  }
+  pass_between(lexer);
+  return lexer->lookahead == ':';
+}
+
+// Whether the value of a `match` follows here, which begins with a name or a written
+// value, and a `{` behind it. No other text has two values beside one another and a
+// brace after them, so without that the word is a name.
+//
+// Inside brackets the value may begin on a line below, and nothing here says whether the
+// word stands in some. Outside them `match` may be an action, and the line below it one
+// more step with a `{` in it. So there the brackets have to hold parts.
+static bool value_and_brace_follow(TSLexer *lexer) {
+  while (is_blank(lexer->lookahead)) {
+    pass(lexer);
+  }
+  int32_t first = lexer->lookahead;
+  bool below = first == '\n' || first == '#';
+  if (below) {
+    pass_between(lexer);
+    first = lexer->lookahead;
+  }
+  if (!is_of_word(first) && first != '"' && first != '\'') {
+    return false;
+  }
+  unsigned open = 0;
+  bool begun = false;
+  bool complete = false;
+  // Whether the value so far is a word of an `example`, and nothing beside it.
+  bool of_example = false;
+  for (;;) {
+    int32_t c = lexer->lookahead;
+    if (lexer->eof(lexer)) {
+      return false;
+    }
+    if (is_blank(c)) {
+      pass(lexer);
+    } else if (c == '\n' || c == '#') {
+      pass_between(lexer);
+    } else if (is_of_word(c)) {
+      char word[WORD];
+      read_word(lexer, word);
+      if (begins_text(lexer, word)) {
+        pass_text(lexer);
+      } else if (open == 0 && (ends_value(word) || (!begun && is_between(word)))) {
+        return false;
+      } else if (is_between(word)) {
+        complete = false;
+        continue;
+      }
+      if (open == 0 && complete) {
+        return false;
+      }
+      of_example = !begun && is_of_example(word);
+      begun = true;
+      complete = true;
+    } else if (c == '"' || c == '\'') {
+      pass_text(lexer);
+      if (open == 0 && complete) {
+        return false;
+      }
+      of_example = false;
+      begun = true;
+      complete = true;
+    } else if (c == '{' && open == 0 && complete) {
+      if (below) {
+        return has_arrow(lexer);
+      }
+      return !(of_example && holds_record(lexer));
+    } else if (c == '(' || c == '[' || c == '{') {
+      of_example = false;
+      open += 1;
+      pass(lexer);
+    } else if (c == ')' || c == ']' || c == '}') {
+      if (open == 0) {
+        return false;
+      }
+      open -= 1;
+      complete = true;
+      pass(lexer);
+    } else if (open == 0 && (c == ',' || c == ';' || c == ':')) {
+      return false;
+    } else if (open == 0 && c == '=') {
+      // `=` and `=>` end a value, and `==` stands in one.
+      if (!two(lexer, '=')) {
+        return false;
+      }
+      pass(lexer);
+      complete = false;
+    } else {
+      complete = false;
+      pass(lexer);
+    }
+  }
+}
+
 // Whether the line that begins here goes on with the line above it. `each` is set
 // where the line begins with the `each` of a call.
 static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
@@ -146,8 +326,10 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
       return two(lexer, '=');
     case '&':
       return two(lexer, '&');
+    // One more of the records that a declaration names, or `||`, which is of another
+    // language.
     case '|':
-      return two(lexer, '|');
+      return true;
     default:
       break;
   }
@@ -166,7 +348,8 @@ static bool goes_on(TSLexer *lexer, const bool *valid, bool *each) {
   };
   for (unsigned i = 0; i < sizeof(after) / sizeof(after[0]); i++) {
     if (is(word, after[i])) {
-      return true;
+      // Behind a part of a `match` an `else` is the next part.
+      return valid[END] || !is(word, "else");
     }
   }
   // These four may be the names of actions: they go on only where the grammar can
@@ -231,7 +414,7 @@ static bool dot_after(TSLexer *lexer, const bool *valid, bool over) {
   // `if`, and wherever else a word or a mark has to follow the value, the line cannot
   // end either, so there the scanner takes a dot as it does inside brackets. To be told
   // of those marks as well would make the parser half as large again.
-  bool in_line = valid[DOT_OF_LINE] || valid[END];
+  bool in_line = valid[DOT_OF_LINE] || valid[END] || valid[END_OF_PART];
   if ((in_line && over) || !dot(lexer, in_line)) {
     return false;
   }
@@ -267,7 +450,7 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
     skip(lexer);
   }
 
-  if (lexer->lookahead == '\n' && valid[END]) {
+  if (lexer->lookahead == '\n' && (valid[END] || valid[END_OF_PART])) {
     // The token stands before what the next line holds, after the empty lines
     // between them. A comment is a token of its own, so where one comes first the
     // token stands before it: from there on the scanner only looks ahead.
@@ -291,7 +474,7 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
     }
     bool each = false;
     if (!goes_on(lexer, valid, &each)) {
-      lexer->result_symbol = END;
+      lexer->result_symbol = valid[END] ? END : END_OF_PART;
       return true;
     }
     // After a comment the scanner is asked again, and says it then.
@@ -331,6 +514,13 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
   if (valid[EACH_AHEAD] && is(word, "each")) {
     if (name_and_in_follow(lexer)) {
       lexer->result_symbol = EACH_AHEAD;
+      return true;
+    }
+    return false;
+  }
+  if (valid[MATCH_AHEAD] && is(word, "match")) {
+    if (value_and_brace_follow(lexer)) {
+      lexer->result_symbol = MATCH_AHEAD;
       return true;
     }
     return false;

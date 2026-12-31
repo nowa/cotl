@@ -87,6 +87,8 @@ description: "`cotl lsp` 支持哪些请求，以及不启动它时编辑器所�
 | `isPreferred` | 针对错误（error）的修复设为 `true` |
 | `edit` | `changes` 映射，包含针对当前文档 URI 的单次编辑：替换区间为该诊断项的范围，新文本为修复文本 |
 
+诊断项 `missing_case` 不附带 fix，因为缺的那种怎样处理要由作者决定。它写明了缺哪些值时，对应的操作会在 `match` 的最后一支之后写出这些分支的开头；右花括号单独占一行时，每一支也各占一行。用作值时写成 `renamed =>`，补上内容之前仍会报错；用作步骤时写成 `renamed { }`。`title` 为 ``add the part `renamed` `` 或 `add the 3 parts that are missing`，`isPreferred` 为 `false`。
+
 ## 语义 token（Semantic Tokens）
 
 `textDocument/semanticTokens/full` 按源码顺序返回文档的全部语义标记，每项按 LSP 规范编码为五个整数。跨越多行的标记（例如多行字符串）会按行切分，每一行各自作为一个独立的 token 返回。

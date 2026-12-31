@@ -1705,6 +1705,63 @@ fn one_of_several_records_is_known_to_an_editor() {
     assert_eq!(session.renamed(A, (3, 25), "gone"), wanted);
 }
 
+/// The parts that a `match` has not are begun behind those that are there, by an action that
+/// is no fix.
+#[test]
+fn the_parts_that_a_match_lacks_are_begun_for_a_person() {
+    let head = "record a { kind: \"a\" }\nrecord b { kind: \"b\" }\nrecord c { kind: \"c\" }\nrecord every = a | b | c\n";
+    let rows = [
+        (
+            "fn f(x: every) = [match x {\n  a => 1\n  b => 2\n}]\n",
+            "add the part `c`",
+            (7, 0),
+            r"  c =>\n",
+        ),
+        (
+            "action f(x: every) {\n  match x {\n    a { stop }\n  }\n}\n",
+            "add the 2 parts that are missing",
+            (7, 0),
+            r"    b { }\n    c { }\n",
+        ),
+        (
+            "fn f(x: every) = match x { a => 1 }\n",
+            "add the 2 parts that are missing",
+            (4, 33),
+            "; b =>; c =>",
+        ),
+    ];
+    let mut session = Session::ready(&[]);
+    session.open(A, 1, "");
+    for (version, (source, title, (line, character), written)) in (2..).zip(rows) {
+        session.change(A, version, &format!("{head}{source}"));
+        session.0.settle();
+        // Asked for at the word `match`.
+        let at = source.lines().position(|line| line.contains("match"));
+        let at = at.expect("the line of the `match`");
+        let word = source.lines().nth(at).and_then(|line| line.find("match"));
+        let word = word.expect("the word") as u32;
+        let said = session.ask("codeAction", A, 4 + at as u32, word);
+        let place = format!(r#"{{"line": {line}, "character": {character}}}"#);
+        let edit = format!(
+            r#"[{{"range": {{"start": {place}, "end": {place}}}, "newText": "{written}"}}]"#
+        );
+        assert_eq!(said.matches(r#""title""#).count(), 1, "{said}");
+        for part in [
+            format!(r#""title": "{title}", "kind": "quickfix""#),
+            r#""code": "missing_case""#.to_owned(),
+            r#""isPreferred": false"#.to_owned(),
+            edit,
+        ] {
+            assert!(said.contains(&part), "{part}\n{said}");
+        }
+    }
+    // Where the value may be anything there is nothing to begin.
+    session.change(A, 9, "fn f(x: int) = match x { 1 => 1 }\n");
+    session.0.settle();
+    let nothing = r#"{"jsonrpc": "2.0", "id": 7, "result": []}"#;
+    assert_eq!(session.ask("codeAction", A, 0, 15), nothing);
+}
+
 /// A type that names a record of another file leads there, and is written anew with it.
 #[test]
 fn a_record_of_another_file_is_followed_from_a_type() {

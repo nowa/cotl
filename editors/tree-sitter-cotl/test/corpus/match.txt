@@ -1,0 +1,612 @@
+==================
+One of several records
+==================
+
+use "lib.cotl" as lib
+record added { kind: "added" }
+record renamed { kind: "renamed" }
+record change = added | lib.removed | renamed
+record long = added
+  | lib.removed # One.
+  | renamed
+record next { a: int }
+
+---
+
+(file
+  (use
+    file: (text)
+    name: (word))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text))))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text))))
+  (declaration
+    name: (word)
+    one_of: (name
+      (word))
+    one_of: (name
+      (word)
+      (word))
+    one_of: (name
+      (word)))
+  (declaration
+    name: (word)
+    one_of: (name
+      (word))
+    one_of: (name
+      (word)
+      (word))
+    (comment)
+    one_of: (name
+      (word)))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type))))
+
+==================
+A match that is a value
+==================
+
+use "lib.cotl" as lib
+record added { kind: "added", path: text }
+record renamed { kind: "renamed", to: text }
+record change = added | lib.removed | renamed
+fn said(c: change) = match c {
+  added | lib.removed => f"+ {c.path}"
+  renamed =>
+    c.to
+  else => [1,
+    2]
+}
+fn of(x) = [match f(x, {a: 1})[0] { "a" | 'b' => 1; -2 | 3s => 2; x"01" => 3; true => 4; none => 5 } for x in xs]
+let a = 1 + (match a == "{" { true => 1; false => 2 })
+let b = (match f("}") { 1 => { a: 1 }; else => 2 })
+
+---
+
+(file
+  (use
+    file: (text)
+    name: (word))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text)))
+    (member
+      name: (word)
+      type: (type)))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text)))
+    (member
+      name: (word)
+      type: (type)))
+  (declaration
+    name: (word)
+    one_of: (name
+      (word))
+    one_of: (name
+      (word)
+      (word))
+    one_of: (name
+      (word)))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type
+          (name
+            (word)))))
+    value: (match_value
+      value: (name
+        (word))
+      (value_part
+        case: (name
+          (word))
+        case: (name
+          (word)
+          (word))
+        then: (text_with_values
+          (value_in_text
+            (name
+              (word)
+              (word)))))
+      (value_part
+        case: (name
+          (word))
+        then: (name
+          (word)
+          (word)))
+      (value_part
+        then: (list
+          (number)
+          (number)))))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)))
+    value: (built_list
+      value: (match_value
+        value: (index
+          base: (function_call
+            function: (name
+              (word))
+            (name
+              (word))
+            (record
+              (field
+                key: (word)
+                value: (number))))
+          key: (number))
+        (value_part
+          case: (text)
+          case: (text)
+          then: (number))
+        (value_part
+          case: (negative
+            (number))
+          case: (duration)
+          then: (number))
+        (value_part
+          case: (bytes)
+          then: (number))
+        (value_part
+          case: (true)
+          then: (number))
+        (value_part
+          case: (none)
+          then: (number)))
+      name: (word)
+      list: (name
+        (word))))
+  (let
+    name: (word)
+    value: (sum
+      left: (number)
+      right: (round
+        value: (match_value
+          value: (test
+            left: (name
+              (word))
+            right: (text))
+          (value_part
+            case: (true)
+            then: (number))
+          (value_part
+            case: (false)
+            then: (number))))))
+  (let
+    name: (word)
+    value: (round
+      value: (match_value
+        value: (function_call
+          function: (name
+            (word))
+          (text))
+        (value_part
+          case: (number)
+          then: (record
+            (field
+              key: (word)
+              value: (number))))
+        (value_part
+          then: (number))))))
+
+==================
+A match among steps
+==================
+
+record added { kind: "added", path: text }
+record removed { kind: "removed" }
+record renamed { kind: "renamed" }
+record change = added | removed | renamed
+action main(event: record) {
+  match event.change {
+    added {
+      out.print event.change.path
+    }
+    removed | renamed { stop };
+    else pass
+  }
+  match c { added pass; else { match d { 1 { stop }; else pass } } }
+  match d {
+    1 pass
+
+    # Every other.
+    else { stop }
+  }
+  if d == 1 { stop }
+  else { stop }
+}
+
+---
+
+(file
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text)))
+    (member
+      name: (word)
+      type: (type)))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text))))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type
+        (text))))
+  (declaration
+    name: (word)
+    one_of: (name
+      (word))
+    one_of: (name
+      (word))
+    one_of: (name
+      (word)))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type)))
+    steps: (block
+      (match
+        value: (name
+          (word)
+          (word))
+        (part
+          case: (name
+            (word))
+          then: (block
+            (call
+              action: (name
+                (word)
+                (word))
+              value: (name
+                (word)
+                (word)
+                (word)))))
+        (part
+          case: (name
+            (word))
+          case: (name
+            (word))
+          then: (block
+            (stop)))
+        (part))
+      (match
+        value: (name
+          (word))
+        (part
+          case: (name
+            (word)))
+        (part
+          then: (block
+            (match
+              value: (name
+                (word))
+              (part
+                case: (number)
+                then: (block
+                  (stop)))
+              (part)))))
+      (match
+        value: (name
+          (word))
+        (part
+          case: (number))
+        (comment)
+        (part
+          then: (block
+            (stop))))
+      (if
+        test: (test
+          left: (name
+            (word))
+          right: (number))
+        then: (block
+          (stop))
+        else: (block
+          (stop))))))
+
+==================
+Names that are called match
+==================
+
+fn match(match) = if match > 0 then match(match - 1) + match else match
+let xs = [{match: 1}]
+let a = xs[0].match
+let b = [match for match in xs where match in xs]
+action b(match: int, late: text) {
+  if late starts "a" { stop }
+  if match not in xs { stop }
+  for match in [match] { out.print match }
+  let match = 2
+  while match > 0 { set match = match - 1 }
+}
+
+---
+
+(file
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)))
+    value: (conditional
+      test: (test
+        left: (name
+          (word))
+        right: (number))
+      then: (sum
+        left: (function_call
+          function: (name
+            (word))
+          (sum
+            left: (name
+              (word))
+            right: (number)))
+        right: (name
+          (word)))
+      else: (name
+        (word))))
+  (let
+    name: (word)
+    value: (list
+      (record
+        (field
+          key: (word)
+          value: (number)))))
+  (let
+    name: (word)
+    value: (field_access
+      base: (index
+        base: (name
+          (word))
+        key: (number))
+      field: (word)))
+  (let
+    name: (word)
+    value: (built_list
+      value: (name
+        (word))
+      name: (word)
+      list: (name
+        (word))
+      (where
+        (test
+          left: (name
+            (word))
+          right: (name
+            (word))))))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type))
+      (parameter
+        name: (word)
+        type: (type)))
+    steps: (block
+      (if
+        test: (test
+          left: (name
+            (word))
+          right: (text))
+        then: (block
+          (stop)))
+      (if
+        test: (test
+          left: (name
+            (word))
+          right: (name
+            (word)))
+        then: (block
+          (stop)))
+      (for
+        name: (word)
+        list: (list
+          (name
+            (word)))
+        steps: (block
+          (call
+            action: (name
+              (word)
+              (word))
+            value: (name
+              (word)))))
+      (let
+        name: (word)
+        value: (number))
+      (while
+        test: (test
+          left: (name
+            (word))
+          right: (number))
+        steps: (block
+          (set
+            name: (word)
+            value: (sum
+              left: (name
+                (word))
+              right: (number))))))))
+
+==================
+An action that is called match
+==================
+
+action match(at = "a", to = "b") { out.print at + to }
+action c(a, b) {
+  match a to=b
+  match
+  match else pass
+  defer { match }
+  match a
+}
+
+---
+
+(file
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        value: (text))
+      (parameter
+        name: (word)
+        value: (text)))
+    steps: (block
+      (call
+        action: (name
+          (word)
+          (word))
+        value: (sum
+          left: (name
+            (word))
+          right: (name
+            (word))))))
+  (action
+    name: (word)
+    (parameters
+      (parameter
+        name: (word))
+      (parameter
+        name: (word)))
+    steps: (block
+      (call
+        action: (name
+          (word))
+        value: (name
+          (word))
+        (argument
+          name: (word)
+          value: (name
+            (word))))
+      (call
+        action: (name
+          (word)))
+      (call
+        action: (name
+          (word))
+        (else))
+      (defer
+        steps: (block
+          (call
+            action: (name
+              (word)))))
+      (call
+        action: (name
+          (word))
+        value: (name
+          (word))))))
+
+==================
+A name called match before a record in an example
+==================
+
+let given = "a"
+let match = 4
+
+example match given {} gives 4
+example match given { event_name: "a" } gives 4
+example match given {"event_name": "a"} gives match
+example match given {'event_name': "a"} gives 4
+example match given {("a" + "b"): 1} gives 4
+example match given {_n: 1} gives 4
+example match given { "a" => 1; else => 2 } gives 1
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (text))
+  (let
+    name: (word)
+    value: (number))
+  (example
+    value: (name
+      (word))
+    given: (record)
+    gives: (number))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (word)
+        value: (text)))
+    gives: (number))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (text)
+        value: (text)))
+    gives: (name
+      (word)))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (text)
+        value: (text)))
+    gives: (number))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (sum
+          left: (text)
+          right: (text))
+        value: (number)))
+    gives: (number))
+  (example
+    value: (name
+      (word))
+    given: (record
+      (field
+        key: (word)
+        value: (number)))
+    gives: (number))
+  (example
+    value: (match_value
+      value: (name
+        (word))
+      (value_part
+        case: (text)
+        then: (number))
+      (value_part
+        then: (number)))
+    gives: (number)))

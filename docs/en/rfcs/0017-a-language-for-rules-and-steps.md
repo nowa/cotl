@@ -988,6 +988,7 @@ The message of a finding and of a failure is a sentence in English, for a person
 | `takes` | The kinds of value that are taken there, a list of the words that `kind(x)` gives |
 | `given` | The kinds that the value given may have, a list of the same words: one, while a file runs |
 | `one_of` | The values that the schema names |
+| `lacks` | What has no part in a `match`, each as the part begins |
 | `least`, `most` | The bounds that hold there, each where there is one. For a `given` of `duration` they are seconds |
 
 So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`.
@@ -1000,6 +1001,7 @@ So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "r
 | `not_there` | `name`, where the text writes the name of the field |
 | `no_fact`, `no_action`, `no_function`, `no_event`, `not_here`, `event_field`, `no_field` | `name`, and `in` where the text says it |
 | `limit` | `name`, as a place names the limit, and `most` |
+| `missing_case` | `lacks`, where the values that there may be are known |
 
 - **The parts are of the text and of the schemas, never of the data.** A text that was given, a number outside its bounds, and the name of a field that only the data has are in no part, though the message may write how they begin. So a host can show the parts, and keep them in a log, where the data may be what a person copied.
 - **Who gave the failure** stands beside its code as `by`: `language`, where this specification says that the step fails; `host`, for what the host answered for a fact or an action; and `script`, for each `fail`, `fail failed` as well. The code, the message and the result of a failure by `script` may be computed from data, and it has no parts.
@@ -1903,3 +1905,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-30: `find` ([The language: functions](#the-language-functions)). A place had to be worked out as `len(split(t, mark, max=2)[0])`, and the next one with the length of what was cut off before added to it, which is easily one off. It fails where nothing is found, and gives no -1: `slice(t, -1)` is the last character, so a -1 would go on unseen. It counts only what it goes through, so that going through a large text or large bytes from place to place counts their length about once. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-31: `compared_signature` knows a signature of `file.hmac_sha256` too, which RFC 0018 has for files of any size ([The language: kinds known ahead](#the-language-kinds-known-ahead)). The maintainer confirmed this revision on 2026-12-31.
 - 2026-12-31: `record NAME = A | B` declares that a value is one of several records, and `match` has a part for each; one that is missing is told before a run ([The language: one of several records](#the-language-one-of-several-records)). There was only a chain of `if c.kind == …`. When the data gains a kind, such a chain takes it for the one of its last `else`, and nothing tells of it. The maintainer confirmed this revision on 2026-12-31.
+- 2026-12-31: `missing_case` says what is missing as a part of its own, `lacks` ([What an error is about](#what-an-error-is-about)). An editor writes the beginnings of these parts from it, and need not take the message apart. The maintainer confirmed this revision on 2026-12-31.

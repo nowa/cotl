@@ -98,6 +98,7 @@ by side.
 | `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(log))]`, which reads quotes as well |
 | `date -u +%FT%TZ` | `time.text(clock.now)`, which has the part of a second as well: `"2026-12-03T15:54:17.52652Z"` |
 | `case "$x" in a*) …;; *) …;; esac` | `if a starts "a" { } else { }` |
+| `case "$x" in start\|stop) …;; *) …;; esac` | `match a { "start" \| "stop" { }; else { } }` |
 | A function | `fn` where it computes, `action` where it does something |
 
 A shell script, and the same in cotl:
@@ -174,6 +175,7 @@ action serve(port: int = 8000) {
 | `argparse`, `sys.argv` | The parameters of `main` |
 | `try:` with `except:`, and `finally:` | `else { }` after the step, where `failed` is the failure; `defer { }` |
 | `sorted(xs, key=lambda x: x.size)` | `sort(xs, by=x => x.size)` |
+| `match x:`, `case "a" \| "b":`, `case _:` | `match a { "a" \| "b" => 1; else => 2 }` |
 | `d[k] = v`, `xs.append(x)`, `n += 1` | `set d[k] = v`, `set xs += [a]`, `set n += 1` |
 | `d.get(k, 0)`, `d.items()` | `d[k] ?? 0`, `entries(d)` |
 | `del d[k]` | `set d = without(d, k)` |

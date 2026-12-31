@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use cotl_core::tools::{GivenAt, Mark, Marks};
+use cotl_core::tools::{GivenAt, Mark, Marks, missing_parts};
 use cotl_core::{Files, Finding, Host, LayoutError, Part, SaidPlace, UseError, Used, Value};
 
 use crate::answers;
@@ -331,6 +331,46 @@ fn no_folder(name: &str) -> String {
     );
     let params = object([("type", int(2)), ("message", text(said))]);
     notification("window/showMessage", params)
+}
+
+/// What an action writes into a document.
+struct Written {
+    title: String,
+    /// What it stands in the place of.
+    bytes: (usize, usize),
+    text: String,
+    /// Whether it is the fix of the finding, and not something for the person to go on with.
+    is_fix: bool,
+}
+
+impl Written {
+    /// What the action of a finding writes, where it has one.
+    fn by(source: &str, finding: &Finding) -> Option<Self> {
+        if let Some(fix) = &finding.fix {
+            let title = match fix.as_str() {
+                "" => "fix: take it out".to_owned(),
+                "\n" => "fix: a line feed".to_owned(),
+                _ => format!("fix: {fix}"),
+            };
+            return Some(Self {
+                title,
+                bytes: (finding.bytes.0 as usize, finding.bytes.1 as usize),
+                text: fix.clone(),
+                is_fix: true,
+            });
+        }
+        let missing = missing_parts(source, finding)?;
+        let title = match finding.about.as_ref()?.lacks() {
+            [one] => format!("add the part `{one}`"),
+            all => format!("add the {} parts that are missing", all.len()),
+        };
+        Some(Self {
+            title,
+            bytes: (missing.at, missing.at),
+            text: missing.text,
+            is_fix: false,
+        })
+    }
 }
 
 /// The positions of the starts and the ends of findings.
@@ -693,34 +733,33 @@ impl<T: Tool> Server<T> {
             lines::offset(&open.text, end),
         );
         let touched = |finding: &&Finding| {
-            finding.fix.is_some()
-                && finding.bytes.0 as usize <= end
-                && start <= finding.bytes.1 as usize
+            finding.bytes.0 as usize <= end && start <= finding.bytes.1 as usize
         };
-        let touched: Vec<&Finding> = read.findings.iter().filter(touched).collect();
-        let positions = positions_of(&open.text, touched.iter().copied());
-        let uri = uri.unwrap_or_default();
-        let actions = touched.iter().map(|finding| {
-            let fix = finding.fix.as_deref().unwrap_or_default();
-            let title = match fix {
-                "" => "fix: take it out".to_owned(),
-                "\n" => "fix: a line feed".to_owned(),
-                _ => format!("fix: {fix}"),
-            };
+        let touched = read.findings.iter().filter(touched);
+        let all: Vec<(&Finding, Written)> = touched
+            .filter_map(|finding| Some((finding, Written::by(&open.text, finding)?)))
+            .collect();
+        let ends = all.iter().flat_map(|(finding, written)| {
             let (from, to) = (finding.bytes.0 as usize, finding.bytes.1 as usize);
+            [from, to, written.bytes.0, written.bytes.1]
+        });
+        let positions = Positions::of(&open.text, ends);
+        let uri = uri.unwrap_or_default();
+        let actions = all.iter().map(|(finding, written)| {
+            let (from, to) = written.bytes;
             let edit = object([
                 ("range", range(positions.at(from), positions.at(to))),
-                ("newText", text(fix)),
+                ("newText", text(written.text.as_str())),
             ]);
             let changes = object([(uri.as_str(), Value::list(vec![edit]))]);
             object([
-                ("title", text(title)),
+                ("title", text(written.title.as_str())),
                 ("kind", text("quickfix")),
                 (
                     "diagnostics",
                     Value::list(vec![diagnostic(finding, &positions)]),
                 ),
-                ("isPreferred", bool(finding.is_error())),
+                ("isPreferred", bool(written.is_fix && finding.is_error())),
                 ("edit", object([("changes", changes)])),
             ])
         });
