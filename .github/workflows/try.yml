@@ -25,7 +25,8 @@ jobs:
           git checkout -q --detach "$BASE"
           git apply "$RUNNER_TEMP/piece.patch"
           rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          cp -r . "$RUNNER_TEMP/before"
           rustup run "$RUST" cargo fmt --all
-          git diff --stat | tail -1
-          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || true
+          diff -rq --exclude=.git "$RUNNER_TEMP/before" . | sed 's/^/UNFORMATTED /' || true
+          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || echo "CLIPPY FAILED"
           rustup run "$RUST" cargo test --locked --workspace --no-fail-fast

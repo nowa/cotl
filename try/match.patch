@@ -1709,18 +1709,9 @@ index 3d192cab..b769277a 100644
          ValueKind::Chain { first, .. } => begins_with(Some(first)),
          ValueKind::Test { left, .. } => begins_with(Some(left)),
 diff --git c/core/src/engine/make/steps.rs w/core/src/engine/make/steps.rs
-index a2e24ea5..2e6684aa 100644
+index a2e24ea5..6231d2d3 100644
 --- c/core/src/engine/make/steps.rs
 +++ w/core/src/engine/make/steps.rs
-@@ -8,7 +8,7 @@
- //! run does them one at a time, and asks for the row of each value that they compute.
- 
- use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
--use super::{Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
-+use super::{Cur, Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
- use crate::form::{Action, At, BlockAt, Body, Callee, Else, Form, Function, Node, Step, Tries};
- use crate::kinds::Known;
- use crate::tree::Operator;
 @@ -31,6 +31,7 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
          | Step::Break
          | Step::Continue
@@ -1737,7 +1728,7 @@ index a2e24ea5..2e6684aa 100644
                  | Step::Unbuilt(_) => {}
              }
              for value in values {
-@@ -243,9 +245,16 @@ impl Maker<'_> {
+@@ -243,9 +245,15 @@ impl Maker<'_> {
      /// One step that is done as a whole.
      fn step(&mut self, step: &Step) {
          let mark = self.mark();
@@ -1748,8 +1739,7 @@ index a2e24ea5..2e6684aa 100644
 +            Step::Free(slot) => {
 +                // A plain number has no holders.
 +                if let Some(Place::Val(place)) = self.places.get(*slot as usize).copied() {
-+                    let none = self.constant(&Value::None);
-+                    self.val_of(Cur::Val(none), place);
++                    self.free(place, place + 1);
 +                }
 +            }
              Step::Set {
@@ -4198,10 +4188,10 @@ index d2c5b383..ca3bbb79 100644
              if self.any_kinds {
                  found.retain(|found| found.level != Level::Error);
 diff --git c/core/tests/held.rs w/core/tests/held.rs
-index ddd9392d..06692521 100644
+index ddd9392d..040bfff1 100644
 --- c/core/tests/held.rs
 +++ w/core/tests/held.rs
-@@ -235,13 +235,21 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
+@@ -235,13 +235,22 @@ fn ended(loaded: &Loaded, mut run: Run, desk: &mut Desk, again: bool) -> (String
      }
  }
  
@@ -4210,6 +4200,7 @@ index ddd9392d..06692521 100644
 +record open { state: \"open\", path: text }
 +record shut { state: \"shut\" }
 +record door = open | shut
++record house { of: door }
 +let front = door({state: \"open\", path: long})
 +";
 +
@@ -4224,15 +4215,15 @@ index ddd9392d..06692521 100644
      );
      let loaded = loaded(&source);
      let mut first = None;
-@@ -318,6 +326,14 @@ const WAYS: &[&str] = &[
+@@ -318,6 +327,14 @@ const WAYS: &[&str] = &[
      "same_of [n] each n in range(3) where n > 0 parallel 2 as all; set all[0] += [1]; return all",
      // A wait for a time, at which the host has the run written down.
      "let a = [n for n in range(100)]; let b = a; wait 1s; set a += [1]; set b += [1]; return len(a)",
 +    // The value of a `match` in a part that waits: one of the file, one that lies in a name, and
 +    // one that the part changes.
 +    "match front { open { wait 1s; return front.path }; shut { return 0 } }",
-+    "let s = {of: front}; match s.of { open { wait 1s; return s.of.path }; shut { return 0 } }",
-+    "let s = {of: front}; match s.of { open { wait 1s; set s.of.path += \"1\" }; shut pass }; return s",
++    "let s = house({of: front}); match s.of { open { wait 1s; return s.of.path }; shut { return 0 } }",
++    "let s = house({of: front}); match s.of { open { wait 1s; set s.of.path += \"1\" }; shut pass }; return s",
 +    "let s = front; match s { open { set s.path += \"1\"; wait 1s; set s.path += \"1\" }; shut pass }; return s",
 +    "for n in range(2) { match front { open { wait 1s; echo front.path; wait 1s; echo front.path }; else pass } }; return 0",
 +    "match front { open { match front { open { wait 1s; return front.path }; shut pass } }; shut pass }; return 0",
