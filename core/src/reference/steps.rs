@@ -18,7 +18,7 @@ pub(crate) use written::stands;
 
 use super::{Reference, wrong_kind};
 use crate::about::Spot;
-use crate::engine::Flow;
+use crate::engine::{Flow, actions_too_deep};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::fits;
 use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
@@ -1777,13 +1777,7 @@ impl Machine {
                 let action = &cx.forms[*of as usize].actions[*action as usize];
                 let deepest = cx.work.limits().depth;
                 if depth >= deepest {
-                    let failure = Failure::by_language(
-                        FailureCode::Limit,
-                        format!(
-                            "actions of the file stand more than {deepest} deep inside one another"
-                        ),
-                    );
-                    return self.use_failed(cx, counts, failure);
+                    return self.use_failed(cx, counts, actions_too_deep(deepest));
                 }
                 let mut slots = value::places(action.slots as usize);
                 slots[..given.len()].clone_from_slice(given);

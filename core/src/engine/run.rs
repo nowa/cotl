@@ -21,8 +21,8 @@
 use std::mem::take;
 
 use super::code::{
-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, Ins, JUMPS, K, NOTHING, NUMBERS, Op, Program,
-    READS, Unit,
+    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Op,
+    Program, READS, Unit,
 };
 use super::make::WHATS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -272,6 +272,15 @@ pub(super) fn too_deep(deepest: u32) -> Box<Failure> {
     let message =
         format!("functions of the file stand more than {deepest} deep inside one another");
     Failure::of_limit("depth", u64::from(deepest), message)
+}
+
+/// A use of an action of the file that would stand deeper than the place lets one stand.
+#[cold]
+pub(crate) fn actions_too_deep(deepest: u32) -> Box<Failure> {
+    Failure::by_language(
+        FailureCode::Limit,
+        format!("actions of the file stand more than {deepest} deep inside one another"),
+    )
 }
 
 #[cold]
@@ -679,7 +688,10 @@ impl Doing<'_> {
     #[inline]
     fn enter(&mut self, of: &Unit, back: usize, ints: usize, vals: usize) -> Fallible<()> {
         if self.depth + self.frames.len() as u32 >= self.deepest {
-            return Err(too_deep(self.deepest));
+            return Err(match of.is_action {
+                true => actions_too_deep(self.deepest),
+                false => too_deep(self.deepest),
+            });
         }
         self.frames.push(Frame {
             ret: back as u32,
@@ -1456,8 +1468,16 @@ impl Doing<'_> {
         }
         let of = self.program.params[ins.d as usize];
         let form = &self.forms[of.form as usize];
-        let function = &form.functions[of.function as usize];
-        let (name, params) = (&function.name, &function.params);
+        let (name, params) = match of.head {
+            HeadAt::Function(at) => {
+                let function = &form.functions[at as usize];
+                (&function.name, &function.params)
+            }
+            HeadAt::Action(at) => {
+                let action = &form.actions[at as usize];
+                (&action.name, &action.params)
+            }
+        };
         let param = &params[of.param as usize];
         if ins.op == Op::Needs {
             return Err(fits::needs(name, param.name.as_str()));

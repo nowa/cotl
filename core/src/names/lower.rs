@@ -450,7 +450,9 @@ impl<'a> Lower<'a> {
             slots: self.finder.slots,
             names,
             kinds: Vec::new(),
+            gives: crate::kinds::Known::Any,
             side_by_side: false,
+            is_used_whole: false,
         });
     }
 
@@ -743,7 +745,9 @@ impl<'a> Lower<'a> {
             slots,
             names,
             kinds: Vec::new(),
+            gives: crate::kinds::Known::Any,
             side_by_side: false,
+            is_used_whole: false,
         });
         self.form.actions.len() as u32 - 1
     }
@@ -998,6 +1002,7 @@ impl<'a> Lower<'a> {
                 each,
                 result,
                 otherwise,
+                is_whole: false,
             })),
             Err(what) => Step::Unbuilt(what),
         }

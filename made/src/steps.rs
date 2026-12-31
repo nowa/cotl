@@ -43,6 +43,9 @@ struct Maker<'a> {
     /// Whether the actions that the steps use stand in another file, which the file
     /// names `lib`.
     apart: bool,
+    /// Of each action that stands above, whether its steps wait for nothing, ask nothing of
+    /// the host and end no run: a step may use it as a function is used.
+    whole: Vec<bool>,
     out: String,
 }
 
@@ -53,6 +56,7 @@ impl<'a> Maker<'a> {
             holds,
             next: 0,
             apart: false,
+            whole: Vec::new(),
             out: String::new(),
         }
     }
@@ -71,8 +75,92 @@ impl<'a> Maker<'a> {
             format!("action a{above}(n: int, w: words = [\"a\", \"b\"]) {{")
         };
         self.line(0, &head);
-        self.block(1, 2, &names);
+        let whole = !main && self.choices.chance(40);
+        if whole {
+            self.whole_steps(&mut names);
+        } else {
+            self.block(1, 2, &names);
+        }
+        if !main {
+            self.whole.push(whole);
+        }
         self.line(0, "}");
+    }
+
+    /// The steps of an action that waits for nothing: loops with names that they set, uses of
+    /// such actions above it and of itself, what it gives early or at its end, and what may
+    /// fail in it where the file holds such steps.
+    fn whole_steps(&mut self, names: &mut Names) {
+        let itself = names.above;
+        let number = self.fresh();
+        let sum = format!("v{number}");
+        let int = self.int(names);
+        self.line(1, &format!("let {sum} = {int}"));
+        names.ints.push(sum.clone());
+        let mut inside = names.clone();
+        inside.ints.push(format!("x{number}"));
+        let list = self.list(&format!("x{number}"), false);
+        self.line(1, &format!("for x{number} in {list} {{"));
+        for _ in 0..=self.choices.below(2) {
+            let int = self.int(&inside);
+            match self.choices.below(7) {
+                0 => {
+                    let test = self.test(&inside);
+                    self.line(2, &format!("if {test} {{ return {int} }}"));
+                }
+                1 => {
+                    let test = self.test(&inside);
+                    self.line(
+                        2,
+                        &format!("if {test} {{ break }} else {{ set {sum} += 1 }}"),
+                    );
+                }
+                2 if self.holds != Holds::Sure => {
+                    let test = self.test(&inside);
+                    let step = match self.choices.below(3) {
+                        0 => format!("fail \"w{number}\""),
+                        1 => format!("set {sum} += len(w[{int}])"),
+                        _ => format!("let y{number} = w[{int} - 1]"),
+                    };
+                    self.line(2, &format!("if {test} {{ {step} }}"));
+                }
+                3 | 4 if self.whole.contains(&true) => {
+                    let used = self.fresh();
+                    let action = self.whole_action(&int);
+                    self.line(2, &format!("{action} as r{used}"));
+                    self.line(2, &format!("set {sum} += r{used} ?? 1"));
+                }
+                _ => self.line(2, &format!("set {sum} += {int}")),
+            }
+        }
+        self.line(1, "}");
+        if self.choices.chance(40) {
+            // It uses itself, a few times at most, and lets go of what that gives.
+            let named = if self.choices.chance(60) {
+                format!(" as r{number}; set {sum} += r{number} ?? 2")
+            } else {
+                String::new()
+            };
+            let words = if self.choices.chance(50) { " w=w" } else { "" };
+            let step = format!("a{itself} n - 1{words}{named}");
+            self.line(1, &format!("if n > 0 and n < 4 {{ {step} }}"));
+        }
+        if self.choices.chance(70) {
+            self.line(1, &format!("return {sum} + len(w)"));
+        }
+    }
+
+    /// A plain use of an action that waits for nothing, one of those that stand above.
+    fn whole_action(&mut self, int: &str) -> String {
+        let whole = (0..self.whole.len()).filter(|at| self.whole[*at]);
+        let whole: Vec<usize> = whole.collect();
+        let action = whole[self.choices.below(whole.len())];
+        let words = match self.choices.below(4) {
+            0 => " w=[]",
+            1 => " w=[\"c\"]",
+            _ => "",
+        };
+        format!("{} {int}{words}", self.action(action))
     }
 
     fn fresh(&mut self) -> usize {
@@ -209,7 +297,7 @@ impl<'a> Maker<'a> {
         if names.keeps && self.choices.chance(15) {
             return self.kept_step(depth, number, names);
         }
-        let choice = self.choices.below(if room == 0 { 8 } else { 20 });
+        let choice = self.choices.below(if room == 0 { 8 } else { 21 });
         match choice {
             0 => {
                 let int = self.int(names);
@@ -414,6 +502,27 @@ impl<'a> Maker<'a> {
                     self.line(depth + 1, "else pass");
                 }
                 self.line(depth, "}");
+            }
+            // An action that waits for nothing, alone and in a loop, which is done as a whole
+            // with it. What it gives is asked of the host, so that it is seen.
+            20 if self.whole.contains(&true) => {
+                let int = self.int(names);
+                if self.choices.chance(50) {
+                    let used = self.whole_action(&int);
+                    self.line(depth, &format!("{used} as r{number}"));
+                    self.line(depth, &format!("echo r{number} ?? 0 as e{number}"));
+                } else {
+                    let used = self.whole_action(&format!("x{number} + {int}"));
+                    self.line(depth, &format!("let t{number} = 0"));
+                    self.line(
+                        depth,
+                        &format!(
+                            "for x{number} in range(3) {{ {used} as r{number}; set t{number} += r{number} ?? 1 }}"
+                        ),
+                    );
+                    self.line(depth, &format!("echo t{number} as e{number}"));
+                }
+                names.ints.push(format!("e{number}"));
             }
             _ => {
                 let element = format!("x{number}");

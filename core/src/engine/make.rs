@@ -15,8 +15,8 @@ mod steps;
 use crate::tables::HashMap;
 
 use super::code::{
-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op, ParamAt,
-    Place, Program, READS, Unit,
+    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op,
+    ParamAt, Place, Program, READS, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -215,6 +215,7 @@ pub(crate) fn make(forms: &[Form]) -> Program {
     }
     let reaches: Vec<Vec<bool>> = forms.iter().map(reaches).collect();
     let mut program = Program::default();
+    program.of.reserve_exact(forms.len());
     // Where every name lies is worked out first: a use of a function computes its
     // arguments into the places of the function.
     for form in forms {
@@ -227,17 +228,13 @@ pub(crate) fn make(forms: &[Form]) -> Program {
             of.lets
                 .push(unit(&mut program, &row.kinds, kind_of(form, row.value)));
         }
-        let defaults = |program: &mut Program, params: &[Param]| -> Vec<Option<u32>> {
-            let mut made = Vec::with_capacity(params.len());
-            for param in params {
-                made.push(param.default.as_ref().map(|row| {
-                    program
-                        .units
-                        .push(layout(&row.kinds, kind_of(form, row.value)));
-                    program.units.len() as u32 - 1
-                }));
+        let defaults = |program: &mut Program, params: &[Param]| -> u32 {
+            let first = program.units.len() as u32;
+            for row in params.iter().filter_map(|param| param.default.as_ref()) {
+                let gives = kind_of(form, row.value);
+                program.units.push(layout(&row.kinds, gives));
             }
-            made
+            first
         };
         for function in &form.functions {
             of.function_defaults
@@ -245,9 +242,25 @@ pub(crate) fn make(forms: &[Form]) -> Program {
             of.functions
                 .push(unit(&mut program, &function.kinds, function.gives));
         }
+        of.actions.reserve_exact(form.actions.len());
+        of.whole_actions.reserve_exact(form.actions.len());
+        of.action_defaults.reserve_exact(form.actions.len());
         for action in &form.actions {
+            of.action_defaults
+                .push(defaults(&mut program, &action.params));
             of.actions
                 .push(unit(&mut program, &action.kinds, Known::Any));
+            // One that a step uses as a whole is a second unit: a host may begin with the
+            // action all the same, or a step use it in a way that waits, and then its steps
+            // are done one at a time.
+            of.whole_actions.push(match action.is_used_whole {
+                true => {
+                    let whole = unit(&mut program, &action.kinds, action.gives);
+                    program.units[whole as usize].is_action = true;
+                    whole
+                }
+                false => NOTHING,
+            });
         }
         of.values = vec![NOTHING; form.nodes.len()];
         of.steps = form
@@ -330,6 +343,7 @@ fn layout(kinds: &[Known], gives: Known) -> Unit {
         gives,
         places,
         kinds: kinds.to_vec(),
+        is_action: false,
     }
 }
 
@@ -359,13 +373,10 @@ impl<'a> Maker<'a> {
             self.row(unit, row);
         }
         for (number, function) in form.functions.iter().enumerate() {
-            for (param, of) in function.params.iter().enumerate() {
-                if let (Some(row), Some(unit)) = (
-                    &of.default,
-                    self.program.of[at].function_defaults[number][param],
-                ) {
-                    self.row(unit, row);
-                }
+            let defaults = function.params.iter();
+            let defaults = defaults.filter_map(|param| param.default.as_ref());
+            for (unit, row) in (self.program.of[at].function_defaults[number]..).zip(defaults) {
+                self.row(unit, row);
             }
             let unit = self.program.of[at].functions[number];
             self.function(unit, function);
@@ -373,10 +384,9 @@ impl<'a> Maker<'a> {
         for (number, action) in form.actions.iter().enumerate() {
             // The value after `=` of a parameter is a unit that the steps of a run do,
             // where a use of the action begins. They find it by its node.
-            for row in action.params.iter().filter_map(|of| of.default.as_ref()) {
-                let unit = self.program.units.len() as u32;
-                let of = layout(&row.kinds, kind_of(form, row.value));
-                self.program.units.push(of);
+            let defaults = action.params.iter();
+            let defaults = defaults.filter_map(|param| param.default.as_ref());
+            for (unit, row) in (self.program.of[at].action_defaults[number]..).zip(defaults) {
                 self.row(unit, row);
                 self.program.of[at].values[row.value as usize] =
                     self.program.units[unit as usize].entry;
@@ -384,6 +394,10 @@ impl<'a> Maker<'a> {
             }
             let unit = self.program.of[at].actions[number];
             self.action(unit, action);
+            let whole = self.program.of[at].whole_actions[number];
+            if whole != NOTHING {
+                self.whole_action(whole, action);
+            }
         }
     }
 
@@ -1608,7 +1622,8 @@ impl<'a> Maker<'a> {
                 let unit = self.program.of[of as usize].functions[function as usize];
                 let head = &forms[of as usize].functions[function as usize];
                 self.call(unit, head.params.len(), &mut into, |maker, ints, vals| {
-                    maker.given(of, function, &head.params, args, ints, vals);
+                    let head = (HeadAt::Function(function), &head.params[..]);
+                    maker.given(of, unit, head, args, ints, vals);
                 })
             }
             Node::Pattern {
@@ -1794,33 +1809,32 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// What a function of a file is given, into its places, which begin at `ints` and
-    /// `vals`: its arguments in the order of its parameters, and for one that is left
-    /// out the value after `=` of its parameter. Each is held to its parameter as it
-    /// is computed.
+    /// What a function or an action of the file `of` is given, into the places of its unit,
+    /// which begin at `ints` and `vals`: its arguments in the order of its parameters, and
+    /// for one that is left out the value after `=` of its parameter. Each is held to its
+    /// parameter as it is computed.
     fn given(
         &mut self,
         of: u32,
-        function: u32,
-        params: &[Param],
+        unit: u32,
+        (head, params): (HeadAt, &[Param]),
         args: &[Option<At>],
         ints: u32,
         vals: u32,
     ) {
-        let (unit, defaults) = {
-            let units = &self.program.of[of as usize];
-            (
-                units.functions[function as usize],
-                &units.function_defaults[function as usize],
-            )
+        let units = &self.program.of[of as usize];
+        let mut next = match head {
+            HeadAt::Function(at) => units.function_defaults[at as usize],
+            HeadAt::Action(at) => units.action_defaults[at as usize],
         };
-        let defaults = defaults.clone();
         for (at, param) in params.iter().enumerate() {
+            let default = param.default.as_ref().map(|_| next);
+            next += u32::from(default.is_some());
             let mark = self.mark();
             let place = self.program.units[unit as usize].places.get(at).copied();
             let param_at = ParamAt {
                 form: of,
-                function,
+                head,
                 param: at as u32,
             };
             let held = |maker: &mut Self| {
@@ -1828,7 +1842,6 @@ impl<'a> Maker<'a> {
                 maker.program.params.len() as u32 - 1
             };
             let arg = args.get(at).copied().flatten();
-            let default = defaults.get(at).copied().flatten();
             match (arg, default, place) {
                 (Some(arg), _, Some(Place::Int(place))) => {
                     let known = self.known(arg);

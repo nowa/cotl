@@ -3,13 +3,16 @@
 //!
 //! A step is done as a whole where neither it nor a step inside it waits: a `let`, a
 //! `set`, an `if`, a `for` over a list, a `while`, a `return`, a `break`, a `stop` and a
-//! `fail`. A function has no other steps. The steps of an action that wait, as a use of
-//! an action and a `wait` do, are not made into instructions: what does the steps of a
-//! run does them one at a time, and asks for the row of each value that they compute.
+//! `fail`, and a use of an action of a file whose steps are all so. A function has no other
+//! steps. The steps of an action that wait, as a use of an action of a pack and a `wait` do,
+//! are not made into instructions: what does the steps of a run does them one at a time, and
+//! asks for the row of each value that they compute.
 
-use super::super::code::{ENDS_B, ENDS_C, Flow, Ins, Mark, NOTHING, Op, Place};
-use super::{Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
-use crate::form::{Action, At, BlockAt, Body, Callee, Else, Form, Function, Node, Step, Tries};
+use super::super::code::{ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Place};
+use super::{Cur, Into, Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
+use crate::form::{
+    Action, At, BlockAt, Body, Call, Callee, Else, Form, Function, Node, Step, Tries,
+};
 use crate::kinds::Known;
 use crate::tree::Operator;
 use crate::value::Value;
@@ -33,6 +36,7 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
         | Step::Fail(_)
         | Step::Free(_)
         | Step::Unbuilt(_) => true,
+        Step::Call(call) => call.is_whole,
         Step::If { arms, otherwise } => {
             arms.iter().all(|(_, of)| block(of)) && otherwise.as_ref().is_none_or(block)
         }
@@ -40,7 +44,6 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
         // A `set` of a kept value hands the host what it keeps: the steps of the run
         // do it, as they do every step that needs the host.
         Step::Keep { .. }
-        | Step::Call(_)
         | Step::ForStream { .. }
         | Step::Wait(_)
         | Step::Every(_)
@@ -83,6 +86,48 @@ impl Maker<'_> {
             let mut ins = Ins::new(Op::ReturnVal);
             ins.b = none.at;
             self.emit(ins);
+        }
+    }
+
+    /// An action of a file that a step uses as a whole: its steps, as those of a function.
+    pub(super) fn whole_action(&mut self, unit: u32, action: &Action) {
+        self.begin(unit, Making::Unit, &action.kinds);
+        self.program.units[unit as usize].entry = self.program.code.len() as u32;
+        self.block(action.block);
+        self.ends_without_return();
+        self.end(unit);
+    }
+
+    /// A use of an action of a file that is done as a whole. What it gives has the name after
+    /// `as`, and is let go of where the step has none.
+    fn whole_use(&mut self, call: &Call) {
+        let (true, Callee::OfFile { form, action, args }) = (call.is_whole, &call.action) else {
+            return self.unbuilt("a use that waits, where a step is done as a whole");
+        };
+        let forms = self.forms;
+        let head = &forms[*form as usize].actions[*action as usize];
+        let unit = self.program.of[*form as usize].whole_actions[*action as usize];
+        let named = call
+            .result
+            .and_then(|slot| self.places.get(slot as usize).copied());
+        let (v, i) = match named {
+            Some(Place::Val(place)) => (place, NOTHING),
+            Some(Place::Int(place)) => (NOTHING, place),
+            None => (NOTHING, NOTHING),
+        };
+        let mut into = Into { v, i };
+        let gave = self.call(unit, head.params.len(), &mut into, |maker, ints, vals| {
+            let head = (HeadAt::Action(*action), &head.params[..]);
+            maker.given(*form, unit, head, args, ints, vals);
+        });
+        match (named, gave) {
+            (None, Cur::Val(val)) => self.free(val.at, val.at + 1),
+            // A name of which less is known than of what the action gives, or more.
+            (Some(Place::Val(place)), gave @ Cur::Plain(..)) => self.val_of(gave, place),
+            (Some(Place::Int(place)), Cur::Val(val)) => {
+                self.op(Op::ToPlain, place, false, [Some(val), None, None], 0);
+            }
+            _ => {}
         }
     }
 
@@ -388,9 +433,9 @@ impl Maker<'_> {
                 self.emit(ins);
             }
             Step::Unbuilt(what) => self.unbuilt(what),
+            Step::Call(call) => self.whole_use(call),
             // A step that waits is not made into instructions.
             Step::Keep { .. }
-            | Step::Call(_)
             | Step::ForStream { .. }
             | Step::Wait(_)
             | Step::Every(_)

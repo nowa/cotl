@@ -402,6 +402,9 @@ pub(crate) struct Unit {
     pub(crate) places: Vec<Place>,
     /// What is known of each slot: a plain number is an `int` or a `bool` by it.
     pub(crate) kinds: Vec<Known>,
+    /// Whether it is an action that a step uses as a whole, for a use that would stand too
+    /// deep: that says of what.
+    pub(crate) is_action: bool,
 }
 
 /// A row of an action: its first instruction, and the unit whose names it works with.
@@ -416,9 +419,15 @@ pub(crate) struct RowAt {
 pub(crate) struct Of {
     pub(crate) lets: Vec<u32>,
     pub(crate) functions: Vec<u32>,
-    /// The values after `=` of the parameters of each function.
-    pub(crate) function_defaults: Vec<Vec<Option<u32>>>,
+    /// The unit of the first value after `=` among the parameters of each function. Those
+    /// of its other parameters that have one follow it, in their order.
+    pub(crate) function_defaults: Vec<u32>,
     pub(crate) actions: Vec<u32>,
+    /// The unit of each action that a step uses as a whole, as that of a function is used,
+    /// and [`NOTHING`] for the others.
+    pub(crate) whole_actions: Vec<u32>,
+    /// The same of each action.
+    pub(crate) action_defaults: Vec<u32>,
     /// The first instruction of the row of each value that the steps of an action
     /// compute one at a time, by the number of its node. The value after `=` of a
     /// parameter of an action is among them, as a unit of its own.
@@ -435,8 +444,15 @@ pub(crate) struct Of {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ParamAt {
     pub(crate) form: u32,
-    pub(crate) function: u32,
+    pub(crate) head: HeadAt,
     pub(crate) param: u32,
+}
+
+/// The function or the action of a file that has a parameter, by its number there.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HeadAt {
+    Function(u32),
+    Action(u32),
 }
 
 /// An entry of a file: a fact that it reads, one of its patterns, or one of its texts
