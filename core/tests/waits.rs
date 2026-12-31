@@ -357,6 +357,337 @@ fn a_wait_in_a_loop_over_a_range() {
     }
 }
 
+/// A loop that waits for nothing but its host is done in a row of the engine, which stops at
+/// each use. What is written of a run that waits in the middle of one is what is written where
+/// each step is done alone, and with it the run goes on where it was.
+#[test]
+fn a_call_in_loops_that_await_nothing_else() {
+    let source = r#"on tick {
+  let seen = 0
+  for x in [1, 2, 3, 4, 5] where x != 2 {
+    flaky f"0 a{x}" as got
+    set seen += len(got)
+    if x == 4 { break }
+  }
+  for n in range(3) { note f"up {n}" }
+  for n in range(9, 0, -4) take 2 { note f"down {n}" }
+  for n in range(0, 100) where n % 7 == 3 take 2 {
+    let left = 2
+    while left > 0 {
+      set left = left - 1
+      if left == 1 { continue }
+      note f"{n} {left}"
+    }
+  }
+  tell 5 as told
+  note f"{seen} {told}"
+}
+action tell(most: int) {
+  for x in ["b", "c"] {
+    for n in range(most) {
+      flaky f"0 {x}{n}" as got
+      if n == 1 and x == "c" { return got }
+      if n == 2 { break }
+    }
+  }
+}
+"#;
+    assert_eq!(
+        the_same(source, 0, 0),
+        [
+            "flaky 0 a1",
+            "flaky 0 a3",
+            "flaky 0 a4",
+            "note up 0",
+            "note up 1",
+            "note up 2",
+            "note down 9",
+            "note down 5",
+            "note 3 0",
+            "note 10 0",
+            "flaky 0 b0",
+            "flaky 0 b1",
+            "flaky 0 b2",
+            "flaky 0 c0",
+            "flaky 0 c1",
+            "note 27 gave 0 c1",
+            "done none"
+        ]
+    );
+}
+
+/// What is written of a loop is where it stands: the whole list, and also that of a `range` at
+/// the ends of the ints, after whose last number there is none.
+#[test]
+fn what_is_written_of_loops_that_wait_for_their_host() {
+    let least = "-9223372036854775807 - 1";
+    for (list, whole) in [
+        ("[4, 5, 6]".to_owned(), "[4, 5, 6]"),
+        ("range(7, 0, -3)".to_owned(), "[7, 4, 1]"),
+        ("range(3, 4)".to_owned(), "[3]"),
+        (
+            "range(9223372036854775804, 9223372036854775807, 2)".to_owned(),
+            "[9223372036854775804, 9223372036854775806]",
+        ),
+        (
+            format!("range(-9223372036854775805, {least}, -2)"),
+            "[-9223372036854775805, -9223372036854775807]",
+        ),
+        (
+            format!("range({least}, 9223372036854775807, 4611686018427387904)"),
+            "[-9223372036854775808, -4611686018427387904, 0, 4611686018427387904]",
+        ),
+        (
+            format!("range({least}, 9223372036854775807, 9223372036854775807)"),
+            "[-9223372036854775808, -1, 9223372036854775806]",
+        ),
+    ] {
+        // Of all of them, without the first, and of two at the most.
+        let elements = whole.split(", ").count();
+        for (more, done, take) in [
+            ("", 0, "none"),
+            (" where x != whole[0]", 1, "none"),
+            (" take 2", 0, "2"),
+        ] {
+            let source = format!(
+                "on tick {{\n  let whole = {whole}\n  for x in {list}{more} {{ note text(x) }}\n}}\n"
+            )
+            .replace("-9223372036854775808", &format!("({least})"));
+            let loaded = loaded(&source);
+            let mut desk = desk();
+            let mut run = (loaded.set_off(0, None, Record::default())).expect("the rule");
+            let mut answer = None;
+            let mut next = done;
+            while let Needs::Call { id, .. } = run.go(answer.take(), &mut desk, &Ahead(0)) {
+                next += 1;
+                let record = written(&Value::Record(run.written().expect("it waits for a call")));
+                let part = format!(
+                    "list: {whole}, next: {next}, done: {}, take: {take}",
+                    next - done
+                );
+                assert!(record.contains(&part), "{part}: {record}");
+                answer = Some((id, Reply::Gave(Value::None)));
+            }
+            let most = if take == "2" {
+                elements.min(2)
+            } else {
+                elements
+            };
+            assert_eq!(next, most, "{source}");
+        }
+    }
+}
+
+/// What a run says of its names where it waits, each as `NAME=VALUE`, for each call and each
+/// wait in turn, which are given what they ask.
+fn names_at_each_wait(run: Option<Run>) -> Vec<String> {
+    let (mut run, mut desk, mut answer) = (run.expect("the rule"), desk(), None);
+    let mut all = Vec::new();
+    loop {
+        let (id, reply) = match run.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call { id, args, .. } => {
+                let gave = args.get_str("text").cloned().unwrap_or(Value::None);
+                (id, Reply::Gave(gave))
+            }
+            Needs::Wait { id, .. } => (id, Reply::Go),
+            Needs::Until { id, .. } => (id, Reply::AtLimit),
+            Needs::Done(_) => return all,
+            other => panic!("the run asked for {other:?}"),
+        };
+        let written = run.written().expect("it waits for one answer");
+        let Some(Value::List(uses)) = written.get_str("uses") else {
+            panic!("{written:?}");
+        };
+        let Some(Value::Record(of)) = uses.get(0) else {
+            panic!("{written:?}");
+        };
+        let Some(Value::List(names)) = of.get_str("names") else {
+            panic!("{written:?}");
+        };
+        // The event and its name are the parameters of every rule.
+        let names = (0..names.len()).skip(2).map(|at| match names.get(at) {
+            Some(Value::Record(named)) => format!(
+                "{}={}",
+                shown(named.get_str("name").expect("its name")),
+                shown(named.get_str("value").expect("its value"))
+            ),
+            other => panic!("{other:?}"),
+        });
+        all.push(names.collect::<Vec<_>>().join(" "));
+        answer = Some((id, reply));
+    }
+}
+
+fn shown(value: &Value) -> String {
+    match value {
+        Value::Text(text) => text.as_str().to_owned(),
+        other => written(other),
+    }
+}
+
+/// What is written down has the names that the steps after the wait may read, each as the text
+/// gives it: a bool is a bool, and one that a turn before gave, or a block that has ended, is
+/// none of them. It is the same where a loop has a row that stops for the host, where its steps
+/// go one at a time since a `wait` stands in it, and by the reference.
+#[test]
+fn the_names_that_are_written_are_those_that_may_be_read() {
+    let ways: [(&str, &[&str]); 8] = [
+        (
+            "for n in range(3) {\n note text(n)\n let later = n + 10\n }",
+            &["n=0", "n=1", "n=2"],
+        ),
+        (
+            "for n in range(3) {\n if n == 0 {\n let is_first = true\n let list = [n]\n }\n \
+             note text(n)\n }\n note \"end\"",
+            &["n=0", "n=1", "n=2", ""],
+        ),
+        (
+            "let odd = false\n let sum = 0\n for n in [1, 2] {\n set odd = n % 2 == 1\n \
+             set sum += n\n note text(n) as got\n note got\n }\n note f\"{odd} {sum}\"",
+            &[
+                "odd=true sum=1 n=1",
+                "odd=true sum=1 n=1 got=1",
+                "odd=false sum=3 n=2",
+                "odd=false sum=3 n=2 got=2",
+                "odd=false sum=3",
+            ],
+        ),
+        (
+            "for a in range(2) {\n for b in range(2) {\n let c = b > 0\n while c {\n \
+             note \"in\"\n break\n }\n let d = 1\n }\n note \"out\"\n }",
+            &["a=0 b=1 c=true", "a=0", "a=1 b=1 c=true", "a=1"],
+        ),
+        (
+            "for n in [1, 2] {\n let one = n\n if n == 2 {\n let two = n\n note \"a\"\n } \
+             else {\n let three = n\n note \"b\"\n }\n let four = n\n }",
+            &["n=1 one=1 three=1", "n=2 one=2 two=2"],
+        ),
+        (
+            "note \"a\" as got else {\n note \"b\"\n }\n let n = 0\n while n < 2 {\n \
+             set n += 1\n note got\n let got_too = n\n }",
+            &["", "got=a n=1", "got=a n=2"],
+        ),
+        (
+            "let n = 0\n for i in range(2) {\n match n {\n none {\n set n = 1\n }\n \
+             else {\n set n += 2\n note \"a\"\n }\n }\n }",
+            &["n=2 i=0", "n=4 i=1"],
+        ),
+        (
+            "let c = {kind: \"one\", by: 1}\n for i in range(2) {\n match c {\n none pass\n \
+             else {\n note \"a\"\n }\n }\n }",
+            &[
+                "c={kind: \"one\", by: 1} i=0",
+                "c={kind: \"one\", by: 1} i=1",
+            ],
+        ),
+    ];
+    for (steps, names) in ways {
+        let source = format!("on tick {{\n {steps}\n}}\n");
+        let with = loaded(&source);
+        assert_eq!(
+            names_at_each_wait(with.set_off(0, None, Record::default())),
+            names,
+            "{steps}"
+        );
+        // With a wait before each call, which has the same names and leaves no loop a row.
+        let slow = source.replace(" note ", " wait 1s\n note ");
+        let twice: Vec<&str> = names.iter().flat_map(|names| [*names; 2]).collect();
+        let slow_too = loaded(&slow);
+        let at_each = names_at_each_wait(slow_too.set_off(0, None, Record::default()));
+        assert_eq!(at_each, twice, "{slow}");
+    }
+    // The name of an `each` is one while its uses go on.
+    let each =
+        loaded("on tick {\n note text(x) each x in [1, 2] as all\n note text(len(all))\n}\n");
+    let names = names_at_each_wait(each.set_off(0, None, Record::default()));
+    assert_eq!(names, ["x=1", "x=2", "all=[\"1\", \"2\"]"]);
+    // And `failed` in the block after an `else`, for as long as that is open.
+    let waits = loaded(
+        "on tick {\n for n in [1, 2] {\n wait until n > 2 up to 1s else {\n \
+         let code = failed.code\n note code\n }\n }\n}\n",
+    );
+    let names = names_at_each_wait(waits.set_off(0, None, Record::default()));
+    let inside = |n: u32| {
+        format!(
+            "n={n} failed={{code: \"timeout\", message: \"the value of `wait until` did not hold \
+             within its limit\", final: false}} code=timeout"
+        )
+    };
+    assert_eq!(names, ["n=1", &inside(1), "n=2", &inside(2)]);
+    let calls = loaded(
+        "on tick {\n for n in [1, 2] {\n flaky f\"9 {n}\" as got else {\n note \"else\"\n }\n }\n}\n",
+    );
+    let mut run = (calls.set_off(0, None, Record::default())).expect("the rule");
+    let (mut desk, mut answer, mut seen) = (desk(), None, Vec::new());
+    while let Needs::Call { id, action, .. } = run.go(answer.take(), &mut desk, &Ahead(0)) {
+        let record = written(&Value::Record(run.written().expect("written")));
+        seen.push(record.contains("name: \"failed\""));
+        answer = Some((
+            id,
+            if &*action == "flaky" {
+                Reply::Failed(Failure::new(FailureCode::Failed, "no"))
+            } else {
+                Reply::Gave(Value::None)
+            },
+        ));
+    }
+    assert_eq!(seen, [false, true, false, true]);
+}
+
+/// So a text whose lines after the wait have changed takes a run that has been there before,
+/// where those lines gave a name.
+#[test]
+fn a_name_that_the_text_gives_after_a_wait_may_go_from_it() {
+    for wait in ["note text(n)", "wait 1s"] {
+        let of = |later: &str| {
+            loaded(&format!(
+                "on tick {{\n  for n in range(3) {{\n    {wait}\n{later}    note f\"{{n}}\"\n  }}\n}}\n"
+            ))
+        };
+        let first = of("    let twice = n * 2\n");
+        let (mut desk, zone) = (desk(), &Ahead(0));
+        let mut run = first.set_off(0, None, Record::default()).expect("the rule");
+        let mut answer = None;
+        // To the wait of the second turn.
+        for _ in 0..3 {
+            answer = Some(match run.go(answer.take(), &mut desk, zone) {
+                Needs::Call { id, .. } => (id, Reply::Gave(Value::None)),
+                Needs::Wait { id, .. } => (id, Reply::Go),
+                other => panic!("the run asked for {other:?}"),
+            });
+        }
+        let record = run.written().expect("written");
+        for later in ["    let twice = n * 2\n", "", "    let other = 1\n"] {
+            let again = of(later);
+            if let Err(why) = again.resume(&record) {
+                panic!("{wait}, {later:?}: {why}");
+            }
+        }
+    }
+}
+
+/// The names of a rule lie with the row of a loop while that waits, and the event is given all
+/// the same.
+#[test]
+fn the_event_of_a_run_that_waits_in_a_loop() {
+    let source = "on tick {\n  for n in range(2) { note f\"{event_name} {n} {len(event)}\" }\n}\n";
+    let loaded = loaded(source);
+    let mut desk = desk();
+    let mut event = Record::default();
+    event.set("by".into(), Value::Int(3));
+    let mut run = (loaded.set_off(0, None, event)).expect("the rule");
+    let mut lines = Vec::new();
+    let mut answer = None;
+    while let Needs::Call { id, args, .. } = run.go(answer.take(), &mut desk, &Ahead(0)) {
+        lines.push(text_of(&args));
+        let (name, fields) = cotl_core::tools::event_of(&run).expect("the event");
+        assert_eq!(name.as_str(), "tick");
+        assert_eq!(written(&Value::Record(fields.clone())), "{by: 3}");
+        answer = Some((id, Reply::Gave(Value::None)));
+    }
+    assert_eq!(lines, ["tick 0 1", "tick 1 1"]);
+}
+
 /// A part reads the fields of the value that its `match` has computed, also once the run was
 /// written down in it and made again: the value goes with the run, though no name of the steps
 /// holds it.
@@ -1022,6 +1353,27 @@ fn nested(source: &str, calls: u32, handed: bool) -> (Vec<String>, String, Vec<S
     };
     let (lines, ended) = calls_of(&mut outer, &mut inside);
     (lines, ended, within.0, within.1)
+}
+
+/// A loop with a use that brings a limit fails with it there, and asks for nothing more.
+#[test]
+fn a_loop_that_waits_for_its_host_is_told_of_a_limit() {
+    let source = "on tick {\n  for text in [\"use it\", \"b\"] { note text }\n}\n\
+        on tick {\n  note \"x\"\n  note \"y\"\n  note \"z\"\n}\n";
+    let (lines, ended, inner, inner_ended) = nested(source, 5, true);
+    assert_eq!(
+        (
+            lines.len(),
+            ended.as_str(),
+            inner.len(),
+            inner_ended.as_str()
+        ),
+        (2, "done", 3, "done")
+    );
+    let (lines, ended, inner, inner_ended) = nested(source, 3, true);
+    assert_eq!((lines.len(), inner.len()), (1, 2));
+    assert_eq!(inner_ended, "limit: the run passed the limit of 3 calls");
+    assert_eq!(ended, "limit: the run has reached a limit of its place");
 }
 
 /// The runs of one use have the calls of the place together.

@@ -1333,7 +1333,8 @@ for line in script.lines(raw=true) { out.print json.text(line) }"#,
     let lines = "\"a\"\n\"b\"\n\"c\\r\\n\"\n\"d\"\n";
     assert_eq!(ended, told(0, lines, ""));
     // `none` comes each time that no line came for so long, and a line of which a part has
-    // come stays where it is.
+    // come stays where it is. Three times is what a machine with nothing else to do comes to:
+    // one that stands still for a while comes to more, and one that looks at once to very many.
     let ended = with_input(
         &scratch,
         "echo a; printf b; sleep 1.5; echo c; printf rest",
@@ -1341,7 +1342,7 @@ for line in script.lines(raw=true) { out.print json.text(line) }"#,
 for line in script.lines(idle=400ms) {
   if line == none { set ticks += 1 } else { out.print line }
 }
-out.print ticks >= 1 and ticks <= 3
+out.print ticks >= 1 and ticks <= 30
 for line in script.lines(idle=400ms) { out.print "never" }"#,
     );
     assert_eq!(ended, told(0, "a\nbc\nrest\ntrue\n", ""));

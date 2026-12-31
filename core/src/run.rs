@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::apart::UseApart;
 use crate::check;
-use crate::engine::{Files, Program};
+use crate::engine::{Files, Places, Program};
 use crate::failure::{Failure, FailureCode, Fallible, StopWord, Work};
 use crate::form::{Form, Rule};
 use crate::pack::Limits;
@@ -426,7 +426,11 @@ impl Going {
 
     /// The host ends the run, with the failure of what the run awaited where that
     /// has failed. `None` where the steps go on to their end as in `go`.
-    fn end(&mut self, failed: Option<(u32, Box<Failure>)>) -> Option<Needs> {
+    fn end(
+        &mut self,
+        failed: Option<(u32, Box<Failure>)>,
+        rows: Option<&mut Rows<'_>>,
+    ) -> Option<Needs> {
         if self.ended {
             return None;
         }
@@ -436,7 +440,7 @@ impl Going {
             return Some(Needs::Stopped);
         }
         self.counts.ended = true;
-        self.machine.end(&mut self.counts, failed);
+        self.machine.end(&mut self.counts, failed, rows);
         None
     }
 
@@ -639,7 +643,14 @@ impl Run {
         if !quiet {
             return None;
         }
-        let uses = going.machine.written(self.held.forms())?;
+        let uses = going.machine.written(self.held.forms(), self.places());
+        if crate::CHECKS
+            && let Some(beside) = &self.beside
+        {
+            let by_reference = beside.machine.written(self.held.forms(), None);
+            check::same_written(uses.as_ref(), by_reference.as_ref());
+        }
+        let uses = uses?;
         let main = self.held.main();
         let most_calls = counts.most_calls.unwrap_or(u64::MAX);
         let spent = most_calls.saturating_sub(counts.calls_left);
@@ -680,7 +691,16 @@ impl Run {
         if self.going.ended {
             return None;
         }
-        self.going.machine.waiting(self.held.forms())
+        self.going.machine.waiting(self.held.forms(), self.places())
+    }
+
+    /// The program and the places of the run, where it is done with the rows of the engine.
+    fn places(&self) -> Option<Places<'_>> {
+        let program = self.held.program.as_deref()?;
+        Some(Places {
+            program,
+            files: &self.files,
+        })
     }
 
     /// The run that was written down, made again: its steps for the engine, and
@@ -728,13 +748,13 @@ impl Run {
         facts: &mut dyn Facts,
         zone: &dyn Zone,
     ) -> Needs {
-        match (self.turn(answer, facts, zone), self.rule) {
-            (Needs::Done(gave), Some(rule)) => match rules::taken(self.held.rule(rule), &gave) {
-                Ok(()) => Needs::Done(gave),
-                Err(failure) => Needs::Failed(failure),
-            },
-            (needs, _) => needs,
+        let needs = self.turn(answer, facts, zone);
+        if let (Needs::Done(gave), Some(rule)) = (&needs, self.rule)
+            && let Err(failure) = rules::taken(self.held.rule(rule), gave)
+        {
+            return Needs::Failed(failure);
         }
+        needs
     }
 
     /// One turn of the run, with the reference beside it where the run checks itself.
@@ -819,8 +839,12 @@ impl Run {
         zone: &dyn Zone,
     ) -> Needs {
         let twin = self.beside.as_mut();
-        let by_reference = twin.and_then(|beside| beside.end(failed.clone()));
-        let ended = self.going.end(failed);
+        let by_reference = twin.and_then(|beside| beside.end(failed.clone(), None));
+        let mut rows = self.held.program.as_deref().map(|program| Rows {
+            program,
+            files: &mut self.files,
+        });
+        let ended = self.going.end(failed, rows.as_mut());
         match ended {
             Some(needs) => {
                 if let (Some(_), Some(by_reference)) = (&self.beside, &by_reference) {
@@ -958,9 +982,9 @@ impl Run {
                 .as_ref()
                 .and_then(|args| args.get_str(name))
         };
-        let slots = self.going.machine.outermost();
-        let event = given("event").or_else(|| slots.first())?;
-        let name = given("event_name").or_else(|| slots.get(1))?;
+        let lies = |slot| self.going.machine.outermost(slot, self.places());
+        let event = given("event").or_else(|| lies(0))?;
+        let name = given("event_name").or_else(|| lies(1))?;
         match (name, event) {
             (Value::Text(name), Value::Record(event)) => Some((name, event)),
             _ => None,

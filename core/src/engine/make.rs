@@ -21,7 +21,7 @@ use super::code::{
 use crate::about::Spot;
 use crate::fits;
 use crate::flow;
-use crate::form::{At, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
+use crate::form::{At, BlockAt, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
 use crate::kinds::{Known, MOST_VERSIONS, OfUse, of_use};
 use crate::tree::{Operator, Quantity};
 use crate::value::{FieldAt, Record, Value};
@@ -76,6 +76,9 @@ enum Through {
     /// of the name that gets them.
     Numbers(u32, u32),
 }
+
+/// The step that is being made, by its block and its number in it.
+type StepAt = (BlockAt, u32);
 
 /// Where a loop asks for its next element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +204,15 @@ struct Maker<'a> {
     /// Whether a label stands at the next instruction.
     at_label: bool,
     loops: Vec<Loop>,
+    /// The step that is being made.
+    at: StepAt,
+    /// The names of the action, by their slots, that a `defer` before that step reads: what is
+    /// put off does so where the run has reached a limit too. Empty where no `defer` stands.
+    read_later: Vec<bool>,
+    /// Whether the row stops for its host, and the innermost `for` that is open in such a
+    /// row, by its number in the passes of the program, or [`NOTHING`].
+    stops: bool,
+    within: u32,
 }
 
 /// A record with the names of the fields, where each of them is written and stands once.
@@ -312,6 +324,10 @@ pub(crate) fn make(forms: &[Form]) -> Program {
         jumps: Vec::new(),
         at_label: false,
         loops: Vec::new(),
+        at: (0, 0),
+        read_later: Vec::new(),
+        stops: false,
+        within: NOTHING,
     };
     for (at, form) in forms.iter().enumerate() {
         maker.form = form;
@@ -434,6 +450,7 @@ impl<'a> Maker<'a> {
         self.labels.clear();
         self.jumps.clear();
         self.loops.clear();
+        self.read_later.clear();
     }
 
     /// Ends a unit: its jumps go to the instructions that their labels stand at, and
@@ -500,12 +517,17 @@ impl<'a> Maker<'a> {
     /// The label stands at the next instruction. What is owed is counted before it:
     /// whatever jumps to it has counted its own.
     fn here(&mut self, label: Label) {
+        self.settle();
+        self.labels[label as usize] = self.program.code.len() as u32;
+        self.at_label = true;
+    }
+
+    /// Counts what is owed: where that is past the limit, nothing after it is done.
+    fn settle(&mut self) {
         self.running += std::mem::take(&mut self.owe);
         if self.running > 0 {
             self.emit(Ins::new(Op::Count));
         }
-        self.labels[label as usize] = self.program.code.len() as u32;
-        self.at_label = true;
     }
 
     fn emit(&mut self, mut ins: Ins) -> usize {

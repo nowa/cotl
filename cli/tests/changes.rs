@@ -523,8 +523,10 @@ fn a_recording_has_the_paths_and_its_play_reads_no_file() {
 on file.changed "src/*.rs", file.changed "Cargo.toml" { out.print f"all {join(event.paths, " ")}" }
 "#;
     let mut host = folder.starts(&["--record", "played.jsonl"], rules);
-    folder.write("src/a.rs", "a");
-    folder.write("Cargo.toml", "a");
+    common::while_it_stands(host.host.id(), || {
+        folder.write("src/a.rs", "a");
+        folder.write("Cargo.toml", "a");
+    });
     let mut said = [host.out.line(), host.out.line()];
     said.sort_unstable();
     assert_eq!(said, ["all Cargo.toml src/a.rs\n", "code src/a.rs\n"]);

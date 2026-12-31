@@ -16,9 +16,9 @@ mod written;
 pub use written::Waiting;
 pub(crate) use written::stands;
 
-use super::{Reference, wrong_kind};
+use super::{Reference, Rows, wrong_kind};
 use crate::about::Spot;
-use crate::engine::{Flow, actions_too_deep};
+use crate::engine::{Flow, Gave, NOTHING, Places, RowAt, actions_too_deep};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::fits;
 use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
@@ -83,6 +83,21 @@ enum Exit {
     Ended,
     /// A step failed, and nothing took the failure.
     Failed(Box<Failure>),
+}
+
+impl Exit {
+    /// How a step that was done as a whole leaves its block: `None` where the next step
+    /// follows it.
+    #[inline(always)]
+    fn of(flow: Flow, value: Value) -> Option<Self> {
+        match flow {
+            Flow::Next => None,
+            Flow::Break => Some(Self::Break),
+            Flow::Continue => Some(Self::Continue),
+            Flow::Return => Some(Self::Return(value)),
+            Flow::Stop => Some(Self::Stop),
+        }
+    }
 }
 
 /// A block whose steps are being done.
@@ -277,6 +292,23 @@ impl Streaming {
     }
 }
 
+/// A loop that is done in a row of the engine, which stops at each use of an action of a
+/// pack. While it waits there, the names of the use lie in the places of the run, and so does
+/// all that the loop is in the middle of.
+#[derive(Debug)]
+struct InRow {
+    /// The unit whose names they are.
+    unit: u32,
+    /// The use that the row stopped at, by its number in the program.
+    ask: u32,
+    /// The number of what was asked of the host.
+    id: u32,
+    /// What the use is given, until it is answered.
+    args: Option<Record>,
+    /// Whether a step that was put off does the loop.
+    deferred: bool,
+}
+
 /// What is open in a use of an action or of a function, the innermost last.
 #[derive(Debug)]
 enum Doing {
@@ -287,6 +319,8 @@ enum Doing {
     Stream(Streaming),
     /// Under the block of a `while`.
     While(StepAt),
+    /// Over the block that the loop stands in, and under nothing.
+    Row(InRow),
     Call(Calling),
     Until(Awaiting),
     /// A `wait`, by the number of what was asked of the host, and whether any time
@@ -403,9 +437,17 @@ fn step_of(form: &Form, at: StepAt) -> &Step {
 }
 
 impl Machine {
-    /// The values of the names of the outermost frame.
-    pub(crate) fn outermost(&self) -> &[Value] {
-        self.frames.first().map_or(&[], |frame| &frame.slots)
+    /// The value of a name of the outermost use, by its slot.
+    pub(crate) fn outermost<'a>(
+        &'a self,
+        slot: usize,
+        places: Option<Places<'a>>,
+    ) -> Option<&'a Value> {
+        let frame = self.frames.first()?;
+        match frame.doing.last() {
+            Some(Doing::Row(row)) => places?.held(row.unit, slot),
+            _ => frame.slots.get(slot),
+        }
     }
 
     /// The steps of a block, with the names that its head gave in their slots.
@@ -467,7 +509,7 @@ impl Machine {
             return true;
         }
         match self.frames.last().and_then(|frame| frame.doing.last()) {
-            Some(Doing::Wait { .. }) => true,
+            Some(Doing::Wait { .. } | Doing::Row(_)) => true,
             Some(Doing::Until(awaiting)) => awaiting.asked.is_some(),
             Some(Doing::Stream(streaming)) => streaming.asked.is_some(),
             // A call whose uses go on beside one another may have a use to begin.
@@ -485,7 +527,9 @@ impl Machine {
             return true;
         }
         match self.frames.last().and_then(|frame| frame.doing.last()) {
-            Some(Doing::Wait { id: asked, .. }) => *asked == id,
+            Some(Doing::Wait { id: asked, .. } | Doing::Row(InRow { id: asked, .. })) => {
+                *asked == id
+            }
             Some(Doing::Until(awaiting)) => awaiting.asked == Some(id),
             Some(Doing::Stream(streaming)) => streaming.asked == Some(id),
             Some(Doing::Call(calling)) => match &calling.beside {
@@ -532,11 +576,17 @@ impl Machine {
     /// any that came then, behind one that the steps had before. In the middle of
     /// deferred steps it is the step of the `defer` that has failed so, which ends
     /// its `defer` as any step that fails there.
-    pub(crate) fn end(&mut self, counts: &mut Counts, failed: Option<(u32, Box<Failure>)>) {
+    pub(crate) fn end(
+        &mut self,
+        counts: &mut Counts,
+        failed: Option<(u32, Box<Failure>)>,
+        rows: Option<&mut Rows<'_>>,
+    ) {
         if failed.is_none() && self.is_put_off() {
             self.ends_after = true;
             return;
         }
+        self.out_of_row(rows);
         self.closes = None;
         self.ended_below = self.frames.len();
         // Steps that were done, and had not said so while their streams were let go,
@@ -565,7 +615,7 @@ impl Machine {
         // Its units are those of the value that uses it, which fails where they end.
         self.limited = true;
         self.is_function = true;
-        let needs = self.go(cx, &mut counts, None);
+        let needs = self.goes(cx, &mut counts, None);
         cx.depth = self.base;
         match needs {
             Needs::Done(value) => Ok(value),
@@ -579,7 +629,35 @@ impl Machine {
     }
 
     /// Goes on until the run ends or needs its host.
+    #[inline(always)]
     pub(crate) fn go(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        answer: Option<(u32, Reply)>,
+    ) -> Needs {
+        // What a use of a loop that has a row gave goes to that row at once: nothing else is
+        // open there, and no limit was reached that the steps are not told of.
+        match answer {
+            Some((id, Reply::Gave(value)))
+                if (!counts.over || self.limited)
+                    && matches!(self.last(), Some(Doing::Row(row)) if row.id == id) =>
+            {
+                self.enter(cx);
+                if let Some(needs) = self.row_gave(cx, counts, value) {
+                    if !self.is_said_later(&needs) {
+                        return needs;
+                    }
+                    self.ended = Some(needs);
+                }
+                self.goes(cx, counts, None)
+            }
+            answer => self.goes(cx, counts, answer),
+        }
+    }
+
+    /// The same with any answer, from what is open last.
+    fn goes(
         &mut self,
         cx: &mut Reference<'_>,
         counts: &mut Counts,
@@ -606,7 +684,13 @@ impl Machine {
             let waits = self.frames.last().is_some_and(|frame| {
                 matches!(
                     frame.doing.last(),
-                    Some(Doing::Call(_) | Doing::Until(_) | Doing::Wait { .. } | Doing::Stream(_))
+                    Some(
+                        Doing::Call(_)
+                            | Doing::Row(_)
+                            | Doing::Until(_)
+                            | Doing::Wait { .. }
+                            | Doing::Stream(_)
+                    )
                 )
             });
             if !waits && answer.take().is_some() {
@@ -661,7 +745,9 @@ impl Machine {
                     _ => {}
                 }
                 self.reached = limit.is_none();
-                if let Some(needs) = self.failed(cx, counts, limit.unwrap_or_else(reached)) {
+                let mut limit = limit.unwrap_or_else(reached);
+                self.out_of_failed_row(cx, &mut limit);
+                if let Some(needs) = self.failed(cx, counts, limit) {
                     if !self.is_said_later(&needs) {
                         return needs;
                     }
@@ -679,6 +765,7 @@ impl Machine {
                     self.beside(cx, counts, answer.take())
                 }
                 Some(Doing::Call(_)) => self.call(cx, counts, answer.take()),
+                Some(Doing::Row(_)) => self.row(cx, counts, answer.take()),
                 Some(Doing::Until(_)) => self.until(cx, counts, answer.take()),
                 Some(&Doing::Wait {
                     id: asked,
@@ -1002,16 +1089,14 @@ impl Machine {
             }
             let at = (open.block, open.next as u32);
             open.next += 1;
-            let exit = match cx.whole_step(at.0, at.1, &mut frame.slots) {
+            match cx.whole_step(at.0, at.1, &mut frame.slots) {
                 None => return self.step(cx, counts, at),
-                Some(Ok((Flow::Next, _))) => continue,
-                Some(Ok((Flow::Break, _))) => Exit::Break,
-                Some(Ok((Flow::Continue, _))) => Exit::Continue,
-                Some(Ok((Flow::Return, value))) => Exit::Return(value),
-                Some(Ok((Flow::Stop, _))) => Exit::Stop,
+                Some(Ok((flow, value))) => match Exit::of(flow, value) {
+                    None => continue,
+                    Some(exit) => self.leave(exit),
+                },
                 Some(Err(failure)) => return self.failed(cx, counts, failure),
-            };
-            self.leave(exit);
+            }
             return None;
         }
         let frame = if cx.work.has_parts() && open.leaving.is_some() {
@@ -1084,7 +1169,7 @@ impl Machine {
                     Some(_) => let_go(frame.doing.pop(), &mut self.closing),
                 },
                 // The block after `else` has ended, and its step with it.
-                Some(Doing::Call(_) | Doing::Until(_) | Doing::Wait { .. }) => {
+                Some(Doing::Call(_) | Doing::Until(_) | Doing::Wait { .. } | Doing::Row(_)) => {
                     frame.doing.pop();
                 }
                 None => return self.frame_ended(cx, counts, exit),
@@ -1149,6 +1234,14 @@ impl Machine {
             };
         }
         let step = step_of(form, at);
+        // The names of a use that goes on beside others stay with its steps: the others go on
+        // while it waits, in the same places.
+        if matches!(step, Step::For { .. } | Step::While { .. })
+            && !self.is_use
+            && let Some(row) = cx.row_that_stops(at)
+        {
+            return self.enters_row(cx, counts, row);
+        }
         if let Err(failure) = cx.work.count(u64::from(!matches!(step, Step::Free(_)))) {
             return self.failed(cx, counts, failure);
         }
@@ -1412,6 +1505,178 @@ impl Machine {
         let beside = most.as_ref().map(|most| Beside::new(most, over, word));
         let beside = beside.transpose()?.map(Box::new);
         Ok((Some((looping, Vec::new())), beside))
+    }
+
+    /// Begins the row of a loop that stops for its host.
+    fn enters_row(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        row: RowAt,
+    ) -> Option<Needs> {
+        let deferred = self.is_put_off();
+        let frame = self.frames.last_mut()?;
+        let rows = cx.rows.as_mut()?;
+        rows.files
+            .row_begins(rows.program, row.unit, &mut frame.slots);
+        frame.doing.push(Doing::Row(InRow {
+            unit: row.unit,
+            ask: NOTHING,
+            id: 0,
+            args: None,
+            deferred,
+        }));
+        self.row_goes(cx, counts, row.entry)
+    }
+
+    /// The answer to what a row asked of the host: the row goes on with what the use gave,
+    /// or the loop has failed.
+    fn row(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        answer: Option<(u32, Reply)>,
+    ) -> Option<Needs> {
+        let Some(Doing::Row(row)) = self.last() else {
+            return None;
+        };
+        let asked = row.id;
+        let mut failure = match answer {
+            Some((id, Reply::Gave(value))) if asked == id => {
+                return self.row_gave(cx, counts, value);
+            }
+            Some((id, Reply::Failed(failure))) if asked == id => handed(failure, cx.work),
+            _ => not_asked(),
+        };
+        self.out_of_failed_row(cx, &mut failure);
+        self.failed(cx, counts, failure)
+    }
+
+    /// The row goes on with what the use gave. What a host hands over is held to the sizes of
+    /// values, and counts as what made it.
+    #[inline]
+    fn row_gave(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        value: Value,
+    ) -> Option<Needs> {
+        let Some(Doing::Row(row)) = self.last() else {
+            return None;
+        };
+        row.args = None;
+        let ask = row.ask;
+        if let Err(mut limit) = value.count_made(cx.work) {
+            self.out_of_failed_row(cx, &mut limit);
+            return self.failed(cx, counts, limit);
+        }
+        value.hand_over();
+        let rows = cx.rows.as_mut()?;
+        let ask = rows.program.ask(ask)?;
+        rows.files.answered(ask, value);
+        self.row_goes(cx, counts, ask.next)
+    }
+
+    /// Goes on with the row of a loop until it ends, or stops at a use of an action of a
+    /// pack: the host is asked for that.
+    fn row_goes(
+        &mut self,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        entry: u32,
+    ) -> Option<Needs> {
+        let form = cx.form;
+        let Some(Doing::Row(row)) = self.frames.last_mut()?.doing.last_mut() else {
+            return None;
+        };
+        let ask = match cx.goes_on(entry, row.unit) {
+            Ok(Gave::Ask(ask)) => ask,
+            // The loop has ended, or an instruction of it failed.
+            gave => {
+                self.out_of_row(cx.rows.as_mut());
+                match gave {
+                    Ok(Gave::Step(flow, value)) => {
+                        if let Some(exit) = Exit::of(flow, value) {
+                            self.leave(exit);
+                        }
+                        return None;
+                    }
+                    Ok(_) => return None,
+                    Err(failure) => return self.failed(cx, counts, failure),
+                }
+            }
+        };
+        row.ask = ask;
+        let rows = cx.rows.as_mut()?;
+        let ask = rows.program.ask(ask)?;
+        let at = (ask.block, ask.step);
+        let Step::Call(call) = step_of(form, at) else {
+            return None;
+        };
+        let Callee::OfPack {
+            action,
+            args,
+            names,
+            fits,
+        } = &call.action
+        else {
+            return None;
+        };
+        let action = &form.pack_actions[*action as usize];
+        let values = rows.files.taken(ask.args, args.len());
+        // As one try of a use whose step is done alone.
+        macro_rules! tried {
+            ($fallible:expr) => {
+                match $fallible {
+                    Ok(given) => given,
+                    Err(mut failure) => {
+                        self.out_of_failed_row(cx, &mut failure);
+                        return self.failed(cx, counts, failure);
+                    }
+                }
+            };
+        }
+        let args = tried!(cx.held_to_pack(action, names, (args, fits), values));
+        tried!(counts.call());
+        tried!(args.hand_out(cx.work));
+        let id = counts.ask();
+        row.id = id;
+        row.args = Some(args.clone());
+        Some(Needs::Call {
+            id,
+            action: action.name.clone(),
+            args,
+            at: form.origin_of(call, at),
+            apart: false,
+            deferred: row.deferred,
+        })
+    }
+
+    /// Gives up the row that is open, if one is, where it stopped: the loop is over, and the
+    /// use has its names again. The step that the row stopped at is given.
+    fn out_of_row(&mut self, rows: Option<&mut Rows<'_>>) -> Option<StepAt> {
+        let frame = self.frames.last_mut()?;
+        let Some(Doing::Row(row)) = frame.doing.last() else {
+            return None;
+        };
+        let (unit, ask) = (row.unit, row.ask);
+        frame.doing.pop();
+        let rows = rows?;
+        rows.files.row_ends(rows.program, unit, &mut frame.slots);
+        let ask = rows.program.ask(ask)?;
+        Some((ask.block, ask.step))
+    }
+
+    /// The same where the use that the row stopped at has failed: a failure without a
+    /// place has that of the step.
+    #[cold]
+    fn out_of_failed_row(&mut self, cx: &mut Reference<'_>, failure: &mut Failure) {
+        let Some(at) = self.out_of_row(cx.rows.as_mut()) else {
+            return;
+        };
+        if failure.at.is_none() {
+            failure.at = Some(cx.form.origin(at));
+        }
     }
 
     /// The next element of a `for`, or its end.

@@ -625,6 +625,28 @@ fn goes_on(mut run: Run, source: &str, fails: bool) -> (Vec<&'static str>, Falli
     }
 }
 
+/// A part that a loop gives to its host counts its length at each turn, where the loop stays in
+/// place while it waits as where its steps go one at a time.
+#[test]
+fn a_part_that_a_loop_gives_to_its_host_counts_its_length() {
+    let units = |gives: &str| {
+        let source = format!(
+            "action main() {{\n  let whole = utf8.encode(pad(\"\", 64000))\n  \
+             for n in range(1, 4) {{\n    take it={gives}\n  }}\n}}\n"
+        );
+        let loaded = load("bytes.cotl", &source, &desk(), &mut NoFiles);
+        let loaded = loaded.unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"));
+        let of = |run: Option<Run>| goes_on(run.expect("`main`"), &source, false).2;
+        let alone = of(loaded.start_alone("main", Record::default()));
+        let by_reference = of(loaded.start_by_reference("main", Record::default()));
+        assert_eq!(alone, by_reference, "{gives}");
+        alone
+    };
+    // Three parts of 1,000 units each. Their lengths take one unit each to compute.
+    let more = units("slice(whole, n)") + 3 - units("len(slice(whole, n))");
+    assert_eq!(more, 3_000);
+}
+
 /// A wait begins the units of a run anew. So what a run holds is counted before it waits, and
 /// what passes the limit there fails the run instead: after the wait nothing would tell.
 #[test]

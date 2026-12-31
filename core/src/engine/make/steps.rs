@@ -7,9 +7,17 @@
 //! steps. The steps of an action that wait, as a use of an action of a pack and a `wait` do,
 //! are not made into instructions: what does the steps of a run does them one at a time, and
 //! asks for the row of each value that they compute.
+//!
+//! A `for` or a `while` in which nothing waits but plain uses of the host's actions has both:
+//! a row that stops at each such use, and the rows of what its steps compute. The second are
+//! for a run that was written down in the middle of the loop, and for uses that go on beside
+//! one another.
 
-use super::super::code::{ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Place};
-use super::{Cur, Into, Loop, Maker, Making, Turn, Val, WHAT_FOR, is_plain};
+use super::super::code::{
+    ASKS, Ask, ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Pass, Passing, Place, STOPS,
+    Stops,
+};
+use super::{Cur, Into, Loop, Maker, Making, StepAt, Through, Turn, Val, WHAT_FOR, is_plain};
 use crate::form::{Action, At, BlockAt, Body, Call, Callee, Else, Form, Node, Step, Tries};
 use crate::kinds::Known;
 use crate::tree::Operator;
@@ -47,6 +55,37 @@ pub(crate) fn is_whole(form: &crate::form::Form, step: &Step) -> bool {
         | Step::Every(_)
         | Step::WaitUntil { .. }
         | Step::Defer(_) => false,
+    }
+}
+
+/// Whether a loop is done in a row that stops for its host: some step in it is a plain use
+/// of an action of a pack, with no `each`, `retry` or `else`, and every other is done as a
+/// whole.
+pub(crate) fn stops(form: &Form, step: &Step) -> bool {
+    matches!(step, Step::For { .. } | Step::While { .. })
+        && !is_whole(form, step)
+        && asks(form, step)
+}
+
+/// Whether neither a step nor one inside it waits for anything but the answer to a plain use
+/// of an action of a pack.
+fn asks(form: &Form, step: &Step) -> bool {
+    let block = |block: &BlockAt| {
+        let steps = &form.blocks[*block as usize].steps;
+        steps.iter().all(|step| asks(form, step))
+    };
+    match step {
+        Step::Call(call) if !call.is_whole => {
+            matches!(call.action, Callee::OfPack { .. })
+                && call.each.is_none()
+                && call.retry.is_none()
+                && call.otherwise.is_none()
+        }
+        Step::If { arms, otherwise } => {
+            arms.iter().all(|(_, of)| block(of)) && otherwise.as_ref().is_none_or(block)
+        }
+        Step::For { block: of, .. } | Step::While { block: of, .. } => block(of),
+        _ => is_whole(form, step),
     }
 }
 
@@ -133,23 +172,33 @@ impl Maker<'_> {
     /// for each value that its other steps compute.
     pub(super) fn action(&mut self, unit: u32, action: &Action) {
         self.begin(unit, Making::Action, &action.kinds);
-        self.rows_of(action.block);
+        self.rows_of(action.block, false);
         self.end(unit);
     }
 
-    /// The rows of a block whose steps are done one at a time.
-    fn rows_of(&mut self, block: BlockAt) {
+    /// The rows of a block whose steps are done one at a time. With `is_inside` the block
+    /// stands in a loop that has a row: no loop inside it has one of its own, so no step is
+    /// made more than twice.
+    fn rows_of(&mut self, block: BlockAt, is_inside: bool) {
         let form = self.form;
         let at = self.form_at as usize;
         self.program.of[at].block_units[block as usize] = self.unit;
         for (number, step) in form.blocks[block as usize].steps.iter().enumerate() {
-            if is_whole(form, step) {
+            let is_whole = is_whole(form, step);
+            let stops = !is_whole && !is_inside && stops(form, step);
+            if is_whole || stops {
                 self.begin_row();
-                self.program.of[at].steps[block as usize][number] = self.program.code.len() as u32;
+                let entry = self.program.code.len() as u32;
+                self.program.of[at].steps[block as usize][number] =
+                    entry | if stops { STOPS } else { 0 };
+                (self.stops, self.at) = (stops, (block, number as u32));
                 self.step(step);
+                self.stops = false;
                 let mut ins = Ins::new(Op::EndStep);
                 ins.d = Flow::Next as u32;
                 self.emit(ins);
+            }
+            if is_whole {
                 continue;
             }
             let mut values: Vec<At> = Vec::new();
@@ -204,7 +253,10 @@ impl Maker<'_> {
                     values.extend([*test, *limit]);
                     otherwise(after, &mut blocks);
                 }
-                Step::Defer(block) => blocks.push(*block),
+                Step::Defer(block) => {
+                    self.is_read_later(*block);
+                    blocks.push(*block);
+                }
                 Step::Call(call) => {
                     match &call.action {
                         Callee::OfPack { args, .. } => {
@@ -258,7 +310,7 @@ impl Maker<'_> {
                 self.release(mark);
             }
             for block in blocks {
-                self.rows_of(block);
+                self.rows_of(block, is_inside || stops);
             }
         }
     }
@@ -274,6 +326,7 @@ impl Maker<'_> {
         let form = self.form;
         for (number, step) in form.blocks[block as usize].steps.iter().enumerate() {
             let start = self.program.code.len() as u32;
+            self.at = (block, number as u32);
             self.step(step);
             self.program.marks.push(Mark {
                 start,
@@ -326,7 +379,21 @@ impl Maker<'_> {
                 take,
                 block,
             } => {
+                // In a loop that the row may stop in the middle of, what says how far it has
+                // come is kept: the first of the numbers and how many there are, and for how
+                // many elements its steps were done.
+                let at = self.at;
+                let stops = self.stops && !is_whole(self.form, step);
                 let through = self.loop_through(*list, *slot);
+                if let (true, Through::Numbers(numbers, _)) = (stops, through) {
+                    let kept = self.ints_temp(2);
+                    debug_assert_eq!(kept, numbers + 3);
+                    for (to, from) in [(kept, numbers), (kept + 1, numbers + 2)] {
+                        let mut ins = Ins::new(Op::IntMove);
+                        (ins.a, ins.b) = (to, from);
+                        self.emit(ins);
+                    }
+                }
                 // The number of `take` is computed before the list is looked at, and
                 // looked at after it.
                 let take = take.map(|take| self.operand(take));
@@ -337,6 +404,16 @@ impl Maker<'_> {
                     self.plain_constant(done, 0);
                     (take, done)
                 });
+                // Without a `take` that is counted where a filter leaves elements out.
+                let counted = match (stops, take, filter) {
+                    (true, None, Some(_)) => {
+                        let done = self.int_temp();
+                        self.plain_constant(done, 0);
+                        done
+                    }
+                    _ => NOTHING,
+                };
+                let outer = stops.then(|| self.passes(at, through, take, counted));
                 let (head, end) = (self.label(), self.label());
                 self.here(head);
                 // The steps were done for as many elements as the `for` takes.
@@ -355,7 +432,8 @@ impl Maker<'_> {
                 if let Some(filter) = filter {
                     self.cond(*filter, if straight { next } else { head }, false, 0);
                 }
-                if let Some((_, done)) = take {
+                let done = take.map_or(counted, |(_, done)| done);
+                if done != NOTHING {
                     let mut ins = Ins::new(Op::IntAddI);
                     (ins.a, ins.b, ins.c) = (done, done, 1);
                     self.emit(ins);
@@ -373,6 +451,7 @@ impl Maker<'_> {
                 }
                 self.here(end);
                 self.gone_through(through);
+                self.within = outer.unwrap_or(self.within);
             }
             Step::While { test, block } => {
                 // The test stands twice: before the first turn, and after each, where
@@ -431,6 +510,7 @@ impl Maker<'_> {
                 self.emit(ins);
             }
             Step::Unbuilt(what) => self.unbuilt(what),
+            Step::Call(call) if self.stops && !call.is_whole => self.asks(call),
             Step::Call(call) => self.whole_use(call),
             // A step that waits is not made into instructions.
             Step::Keep { .. }
@@ -441,6 +521,58 @@ impl Maker<'_> {
             | Step::Defer(_) => self.unbuilt("a step that waits, where a step is done as a whole"),
         }
         self.release(mark);
+    }
+
+    /// A plain use of an action of a pack, in a row that stops for its host: the arguments
+    /// lie in places of their own, and the row goes on with the instruction after it. The
+    /// answer is put into the place of the name after `as` by what gives it to the row.
+    fn asks(&mut self, call: &Call) {
+        let Callee::OfPack { args, .. } = &call.action else {
+            return self.unbuilt("a use that waits, where a step is done as a whole");
+        };
+        let gives = match call.result.map(|slot| self.places.get(slot as usize)) {
+            None => NOTHING,
+            Some(Some(Place::Val(place))) => *place,
+            // Nothing is known of what the action of a pack gives.
+            Some(_) => return self.unbuilt("a name of an answer among the plain numbers"),
+        };
+        let args: Vec<At> = args.iter().map(|(_, value)| *value).collect();
+        let first = self.arguments(&args);
+        let mut ins = Ins::new(Op::EndStep);
+        (ins.a, ins.d) = (self.halts().asks.len() as u32, ASKS);
+        let next = self.emit(ins) as u32 + 1;
+        let ((block, step), within) = (self.at, self.within);
+        self.halts().asks.push(Ask {
+            block,
+            step,
+            args: first,
+            gives,
+            next,
+            within,
+        });
+    }
+
+    fn halts(&mut self) -> &mut Stops {
+        self.program.stops.get_or_insert_default()
+    }
+
+    /// Writes down where the places of a `for` lie that a row may stop in the middle of, and
+    /// that it is the innermost now. The one around it is given.
+    fn passes(&mut self, at: StepAt, through: Through, take: Option<(u32, u32)>, done: u32) -> u32 {
+        let within = self.within;
+        self.within = self.halts().passes.len() as u32;
+        self.halts().passes.push(Pass {
+            block: at.0,
+            step: at.1,
+            within,
+            through: match through {
+                Through::List(list, next) => Passing::List { list, next },
+                Through::Numbers(numbers, _) => Passing::Numbers(numbers),
+            },
+            done: take.map_or(done, |(_, done)| done),
+            take: take.map_or(NOTHING, |(take, _)| take),
+        });
+        within
     }
 
     /// The row of a step ends, and the steps of the action leave as `flow` says.
@@ -469,7 +601,29 @@ impl Maker<'_> {
             Some(place) => place,
             None => return,
         };
+        // A name that is read once a limit was reached has the value then that it had where
+        // the text reaches it. What an instruction owes is counted with one behind it, so all
+        // that stands before such a `set` is counted first. An operation on a value counts
+        // before it changes anything.
+        let is_read_later = self.read_later.get(slot as usize) == Some(&true);
         match (place, places.is_empty(), add) {
+            (Place::Int(place), true, false) if is_read_later => {
+                let value = self.plain_operand(value);
+                self.settle();
+                self.int_of(Cur::Plain(value, Known::Int), place);
+            }
+            (Place::Val(place), true, false) if is_read_later => {
+                let held = self.val_temp();
+                self.value_into(value, held);
+                self.settle();
+                self.val_of(
+                    Cur::Val(Val {
+                        at: held,
+                        temp: true,
+                    }),
+                    place,
+                );
+            }
             (Place::Int(place), true, false) => self.plain_into(value, place),
             (Place::Int(place), true, true)
                 if self.slot_kinds.get(slot as usize) == Some(&Known::Int)
@@ -489,6 +643,9 @@ impl Maker<'_> {
                     }
                 };
                 self.owe += 1;
+                if is_read_later {
+                    self.settle();
+                }
                 (ins.a, ins.b) = (place, place);
                 self.emit(ins);
             }
@@ -501,7 +658,7 @@ impl Maker<'_> {
                     .copied()
                     .unwrap_or(Known::Int);
                 let held = self.val_temp();
-                self.val_of(super::Cur::Plain(place, known), held);
+                self.val_of(Cur::Plain(place, known), held);
                 self.put(held, places, add, value, calls);
                 let held = Val {
                     at: held,
@@ -528,6 +685,31 @@ impl Maker<'_> {
                 self.put(place, places, add, value, calls);
             }
         }
+    }
+
+    /// The names that the steps of a `defer` read are read later than any step behind it.
+    fn is_read_later(&mut self, block: BlockAt) {
+        let form = self.form;
+        let mut open = Vec::new();
+        form.values_in(block, &mut open);
+        self.read_later.resize(self.places.len(), false);
+        while let Some(at) = open.pop() {
+            let node = &form.nodes[at as usize];
+            if let Node::Slot(slot) = node {
+                self.read_later[*slot as usize] = true;
+            }
+            crate::flow::parts(node, &mut open);
+        }
+        form.each_step(block, |step, _| {
+            // What it changes it reads, if only to put it back.
+            if let Step::Set {
+                slot, places, add, ..
+            } = step
+                && (*add || !places.is_empty())
+            {
+                self.read_later[*slot as usize] = true;
+            }
+        });
     }
 
     /// Where a `set` is written as `set NAME[KEY] = (NAME[KEY] ?? DEFAULT) + VALUE`,

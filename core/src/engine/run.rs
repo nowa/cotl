@@ -21,7 +21,7 @@
 use std::mem::take;
 
 use super::code::{
-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Op,
+    ASKS, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Op,
     Program, READS, Unit,
 };
 use super::make::WHATS;
@@ -98,6 +98,9 @@ pub(crate) enum Gave {
     Plain(i64),
     /// How the steps of an action go on after a step, with the value of a `return`.
     Step(Flow, Value),
+    /// The row has stopped at a use of an action of a pack, by its number in
+    /// [`Stops::asks`](super::code::Stops::asks): it goes on where that says, among the places as they are.
+    Ask(u32),
 }
 
 /// What does the rows of the files that were loaded together.
@@ -745,6 +748,18 @@ impl Doing<'_> {
     fn end_step(&mut self, ins: &Ins, at: usize) -> Gave {
         let flow = match ins.d {
             0 => Flow::Next,
+            ASKS => {
+                // Nothing is open in the engine there: the use is a step of the action whose
+                // row this is, and no function and no `??` stands around a step.
+                assert!(
+                    !crate::CHECKS
+                        || self.frames.is_empty()
+                            && self.catches.is_empty()
+                            && self.held.is_empty(),
+                    "a row stops in the middle of an instruction"
+                );
+                return Gave::Ask(ins.a);
+            }
             1 => Flow::Break,
             2 => Flow::Return,
             4 => Flow::Continue,
@@ -1749,6 +1764,7 @@ impl Doing<'_> {
 
 impl Files {
     /// Room for so many places in each file.
+    #[inline(always)]
     pub(crate) fn room(&mut self, ints: u32, vals: u32) {
         if self.ints.len() < ints as usize {
             self.ints.resize(ints as usize, 0);

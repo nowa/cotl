@@ -20,11 +20,13 @@
 use crate::tables::HashMap;
 
 use super::{
-    Awaiting, Calling, Doing, Frame, Given, Looping, Machine, Open, StepAt, Through, Waits,
+    Awaiting, Calling, Doing, Frame, Given, InRow, Looping, Machine, Open, StepAt, Through, Waits,
 };
 use crate::about::Spot;
+use crate::engine::{Pass, Passing, Places};
 use crate::fits;
 use crate::form::{Action, BlockAt, Callee, Else, Form, PackAction, Step};
+use crate::functions::Numbers;
 use crate::span::Origin;
 use crate::value::{self, Duration, List, Record, Value};
 
@@ -107,6 +109,68 @@ fn of_loop(entry: &mut Record, looping: &Looping) {
     entry.set("take".into(), looping.take.map_or(Value::None, Value::Int));
 }
 
+/// What is written of a use of an action of a pack that is answered or tried again later.
+fn of_call(form: &Form, at: StepAt, waits: &str) -> Option<Record> {
+    let mut entry = entry("call", form, at)?;
+    entry.set("waits".into(), Value::text(waits));
+    // The action of a pack is the host's, and the host may have another under the name when
+    // the run goes on.
+    if let ("retry" | "answer", Some(action)) = (waits, pack_action(form, at)) {
+        entry.set("action".into(), Value::text(&*action.name));
+        entry.set("pack".into(), Value::text(&*action.pack));
+    }
+    Some(entry)
+}
+
+/// A `for` of a row that has stopped in the middle of it, as the steps have one.
+fn looping_of(pass: &Pass, places: &Places<'_>) -> Option<Looping> {
+    let (through, next) = match pass.through {
+        Passing::List { list, next } => {
+            let through = Through::Value(places.value(list)?.clone());
+            (through, usize::try_from(places.int(next)?).ok()?)
+        }
+        Passing::Numbers(first) => {
+            let [number, step, _, from, count] = [0, 1, 2, 3, 4].map(|at| places.int(first + at));
+            let (from, step) = (from?, step?);
+            let count = usize::try_from(count?).ok()?;
+            // The steps are done for an element, so one was gone through at least. The number
+            // after the last may be past an `int`, and is any number then: where the place that
+            // it would have is none between the first and the last, all of them were.
+            let gone = i128::from(number?) - i128::from(from);
+            let next = usize::try_from(gone.checked_div(i128::from(step))?).ok();
+            let next = next.filter(|next| (1..count).contains(next));
+            let numbers = Numbers { from, step, count };
+            (Through::Numbers(numbers), next.unwrap_or(count))
+        }
+    };
+    Some(Looping {
+        at: (pass.block, pass.step),
+        through,
+        next,
+        // Without a filter and a `take`, the steps are done for each element.
+        done: places.int(pass.done).unwrap_or(next as i64),
+        take: places.int(pass.take),
+    })
+}
+
+/// What is written of a row that has stopped at a use of an action of a pack: each `for` that
+/// the use stands in, and the use.
+fn of_row(form: &Form, row: &InRow, places: &Places<'_>, open: &mut Vec<Value>) -> Option<()> {
+    let ask = places.ask(row.ask)?;
+    for pass in places.passes(ask) {
+        let looping = looping_of(pass, places)?;
+        let mut entry = entry("for", form, looping.at)?;
+        of_loop(&mut entry, &looping);
+        open.push(Value::Record(entry));
+    }
+    let mut entry = of_call(form, (ask.block, ask.step), "answer")?;
+    entry.set("tries".into(), Value::Int(0));
+    entry.set("each".into(), Value::None);
+    entry.set("given".into(), Value::Record(row.args.clone()?));
+    open.push(Value::Record(entry));
+    Some(())
+}
+
 /// The blocks that a block has put off by the time its step with this number is next:
 /// those of the `defer`s that stand before it.
 fn put_off(form: &Form, block: BlockAt, next: usize) -> Vec<BlockAt> {
@@ -167,6 +231,86 @@ fn parents(form: &Form, root: BlockAt) -> HashMap<BlockAt, StepAt> {
     parents
 }
 
+/// The names that a use has where it waits, by their slots: those that the steps after that
+/// may read. What a block has given that has ended is nothing any more, though its slot may
+/// hold the value still: the text may lose such a name while the run is written down.
+fn given_names(
+    form: &Form,
+    action: &Action,
+    frame: &Frame,
+    places: Option<Places<'_>>,
+) -> Option<Vec<bool>> {
+    let mut given = vec![false; frame.slots.len()];
+    given
+        .iter_mut()
+        .take(action.params.len())
+        .for_each(|of| *of = true);
+    let mut outside: Option<&Step> = None;
+    for (at, doing) in frame.doing.iter().enumerate() {
+        let Doing::Block(of) = doing else {
+            continue;
+        };
+        // In the block after an `else` there is `failed`.
+        let otherwise = match outside {
+            Some(Step::Call(call)) => call.otherwise.as_ref(),
+            Some(Step::WaitUntil { otherwise, .. }) => otherwise.as_ref(),
+            _ => None,
+        };
+        if let Some(Else::Steps { failed, .. }) = otherwise {
+            *given.get_mut(*failed as usize)? = true;
+        }
+        let now = (of.block, u32::try_from(of.next.checked_sub(1)?).ok()?);
+        until(form, now, &mut given)?;
+        outside = form.blocks[now.0 as usize].steps.get(now.1 as usize);
+        if let Some(Doing::Row(row)) = frame.doing.get(at + 1) {
+            // Which blocks are open inside a loop that has a row follows from the text.
+            let ask = places.as_ref()?.ask(row.ask)?;
+            let &[(body, _)] = &inside(form.blocks[now.0 as usize].steps.get(now.1 as usize)?)[..]
+            else {
+                return None;
+            };
+            let parents = parents(form, body);
+            let mut steps = vec![(ask.block, ask.step)];
+            while let Some(&(block, _)) = steps.last().filter(|step| step.0 != body) {
+                steps.push(*parents.get(&block)?);
+            }
+            for step in steps.into_iter().rev() {
+                until(form, step, &mut given)?;
+            }
+        }
+    }
+    Some(given)
+}
+
+/// Adds the names that the steps of a block give before one of them, and those that this one
+/// gives to the steps inside it.
+fn until(form: &Form, (block, step): StepAt, given: &mut [bool]) -> Option<()> {
+    let steps = &form.blocks.get(block as usize)?.steps;
+    for before in steps.get(..step as usize)? {
+        match before {
+            Step::Let { slot, .. } => *given.get_mut(*slot as usize)? = true,
+            Step::Call(call) => {
+                if let Some(slot) = call.result {
+                    *given.get_mut(slot as usize)? = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    match steps.get(step as usize)? {
+        Step::For { slot, .. } | Step::ForStream { slot, .. } => {
+            *given.get_mut(*slot as usize)? = true;
+        }
+        Step::Call(call) => {
+            if let Some(each) = &call.each {
+                *given.get_mut(each.slot as usize)? = true;
+            }
+        }
+        _ => {}
+    }
+    Some(())
+}
+
 /// The word under which a step is written where a use waits at it.
 fn word_of(step: &Step) -> Option<&'static str> {
     match step {
@@ -185,7 +329,7 @@ impl Machine {
     /// inside, the outermost first. `None` where the steps are no such steps: they
     /// have ended or are being ended, they await a stream or uses beside one another,
     /// or they stand in something that was put off or in a stream's `for`.
-    pub(crate) fn written(&self, forms: &[Form]) -> Option<Value> {
+    pub(crate) fn written(&self, forms: &[Form], places: Option<Places<'_>>) -> Option<Value> {
         let whole = self.closing.is_empty()
             && self.closes.is_none()
             && self.ended.is_none()
@@ -197,15 +341,35 @@ impl Machine {
         let last = self.frames.len().checked_sub(1)?;
         let mut uses = Vec::with_capacity(self.frames.len());
         for (number, frame) in self.frames.iter().enumerate() {
-            uses.push(Value::Record(of_use(forms, frame, number == last)?));
+            uses.push(Value::Record(of_use(forms, frame, number == last, places)?));
         }
         Some(Value::list(uses))
     }
 
     /// What steps wait for, where it is a time or the answer to one call.
-    pub(crate) fn waiting(&self, forms: &[Form]) -> Option<Waiting> {
+    pub(crate) fn waiting(&self, forms: &[Form], places: Option<Places<'_>>) -> Option<Waiting> {
         let frame = self.frames.last()?;
+        // A use of an action of a pack that is not answered.
+        let answer = |id: u32, at: StepAt, args: &Record| {
+            let form = forms.get(frame.form as usize)?;
+            args.hand_over();
+            Some(Waiting::Call {
+                id,
+                action: pack_action(form, at)?.name.clone(),
+                args: args.clone(),
+                at: form.origin(at),
+            })
+        };
         match frame.doing.last()? {
+            Doing::Row(InRow {
+                id,
+                ask,
+                args: Some(args),
+                ..
+            }) => {
+                let ask = places.as_ref()?.ask(*ask)?;
+                answer(*id, (ask.block, ask.step), args)
+            }
             Doing::Wait { id, anew, .. } => Some(Waiting::Time {
                 id: *id,
                 again: *anew,
@@ -232,16 +396,7 @@ impl Machine {
                 given: Some(Given::OfPack(args)),
                 beside: None,
                 ..
-            }) => {
-                let form = forms.get(frame.form as usize)?;
-                args.hand_over();
-                Some(Waiting::Call {
-                    id: *id,
-                    action: pack_action(form, *at)?.name.clone(),
-                    args: args.clone(),
-                    at: form.origin(*at),
-                })
-            }
+            }) => answer(*id, *at, args),
             _ => None,
         }
     }
@@ -283,7 +438,7 @@ impl Machine {
 }
 
 /// What is written of one use.
-fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
+fn of_use(forms: &[Form], frame: &Frame, last: bool, places: Option<Places<'_>>) -> Option<Record> {
     let form = forms.get(frame.form as usize)?;
     let Some(Doing::Block(first)) = frame.doing.first() else {
         return None;
@@ -303,6 +458,9 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
                 }
             }
             Doing::While(_) if !innermost => {}
+            Doing::Row(row) if innermost && last => {
+                of_row(form, row, places.as_ref()?, &mut open)?;
+            }
             Doing::For(looping) if !innermost => {
                 let mut entry = entry("for", form, looping.at)?;
                 of_loop(&mut entry, looping);
@@ -316,14 +474,7 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
                     (Waits::Answer(_), true, true) => "answer",
                     _ => return None,
                 };
-                let mut entry = entry("call", form, calling.at)?;
-                entry.set("waits".into(), Value::text(waits));
-                // The action of a pack is the host's, and the host may have another
-                // under the name when the run goes on.
-                if let ("retry" | "answer", Some(action)) = (waits, pack_action(form, calling.at)) {
-                    entry.set("action".into(), Value::text(&*action.name));
-                    entry.set("pack".into(), Value::text(&*action.pack));
-                }
+                let mut entry = of_call(form, calling.at, waits)?;
                 entry.set("tries".into(), Value::Int(i64::from(calling.tries)));
                 let each = calling.each.as_ref().map(|(looping, gave)| {
                     let mut each = Record::default();
@@ -370,10 +521,15 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
         }
     }
     let mut names = Vec::new();
-    for (slot, value) in frame.slots.iter().enumerate() {
+    for (slot, is_given) in given_names(form, action, frame, places)?.iter().enumerate() {
         // A slot without a name holds nothing that the steps read later.
-        let Some(Some((name, given))) = action.names.get(slot) else {
+        let (true, Some(Some((name, given)))) = (is_given, action.names.get(slot)) else {
             continue;
+        };
+        // The names lie with the steps, or in the places of a row that has stopped.
+        let value = match (frame.doing.last(), places) {
+            (Some(Doing::Row(row)), Some(places)) => places.name(row.unit, slot)?,
+            _ => frame.slots[slot].clone(),
         };
         if matches!(value, Value::None) {
             continue;
@@ -383,7 +539,7 @@ fn of_use(forms: &[Form], frame: &Frame, last: bool) -> Option<Record> {
         named.set("name".into(), Value::text(&**name));
         named.set("line".into(), Value::Int(line));
         named.set("column".into(), Value::Int(column));
-        named.set("value".into(), value.clone());
+        named.set("value".into(), value);
         names.push(Value::Record(named));
     }
     let mut of = Record::default();

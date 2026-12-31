@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use crate::CHECKS;
 use crate::about::Spot;
-use crate::engine::{Engine, Files, Flow, Gave, Program};
+use crate::engine::{Engine, Files, Flow, Gave, Program, RowAt};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::fits;
 use crate::form::{
@@ -101,7 +101,8 @@ pub trait Facts {
 pub(crate) struct Rows<'a> {
     pub(crate) program: &'a Program,
     /// The places of the row that is done. They are those of no use of an action: the
-    /// names of a use lie with the steps, and are in the places for one row at a time.
+    /// names of a use lie with the steps, and are in the places for one row at a time. Only
+    /// a row that has stopped for the host has them there while the run waits.
     pub(crate) files: &'a mut Files,
 }
 
@@ -239,6 +240,8 @@ impl Reference<'_> {
         match engine.row(files, row, slots, depth)? {
             Gave::Val(value) | Gave::Step(_, value) => Ok(value),
             Gave::Plain(plain) => Ok(Value::Int(plain)),
+            // The row of a value stops for nothing.
+            Gave::Ask(_) => Err(not_built(at)),
         }
     }
 
@@ -257,9 +260,25 @@ impl Reference<'_> {
         Some(match engine.row(files, row, slots, depth) {
             Ok(Gave::Step(flow, value)) => Ok((flow, value)),
             Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
-            Ok(Gave::Plain(_)) => Ok((Flow::Next, Value::None)),
+            // A step that is done as a whole stops for nothing.
+            Ok(Gave::Plain(_) | Gave::Ask(_)) => Ok((Flow::Next, Value::None)),
             Err(failure) => Err(failure),
         })
+    }
+
+    /// The row of a loop that stops for its host, which has not begun.
+    pub(crate) fn row_that_stops(&self, (block, step): (BlockAt, u32)) -> Option<RowAt> {
+        let rows = self.rows.as_ref()?;
+        rows.program.row_that_stops(self.form_at, block, step)
+    }
+
+    /// Goes on with a row that stops for its host, from one of its instructions.
+    pub(crate) fn goes_on(&mut self, entry: u32, unit: u32) -> Fallible<Gave> {
+        let depth = self.depth;
+        match self.engine() {
+            Some((mut engine, files)) => engine.run(files, entry, unit, depth, true),
+            None => Err(not_built(entry)),
+        }
     }
 
     /// The values of some nodes, in their order.
@@ -369,7 +388,34 @@ impl Reference<'_> {
         for (_, value) in args {
             values.push(self.value(*value, slots)?);
         }
+        self.held_to_pack(action, names, (args, fits), values)
+    }
+
+    /// The same of arguments that were computed.
+    #[inline(always)]
+    pub(crate) fn held_to_pack(
+        &self,
+        action: &PackAction,
+        names: &Rc<Names>,
+        (args, fits): (&[(Text, At)], &Cell<Fits>),
+        values: Vec<Value>,
+    ) -> Fallible<Record> {
         let given = Record::of_names(names.clone(), values);
+        if self.rows.is_some() && matches!(fits.get(), Fits::Always) {
+            return Ok(given);
+        }
+        self.looked_at(action, (args, fits), names, given)
+    }
+
+    /// The same where the arguments have to be looked at, or may have to.
+    #[inline(never)]
+    fn looked_at(
+        &self,
+        action: &PackAction,
+        (args, fits): (&[(Text, At)], &Cell<Fits>),
+        names: &Rc<Names>,
+        given: Record,
+    ) -> Fallible<Record> {
         if self.rows.is_some() {
             match fits.get() {
                 Fits::Always => return Ok(given),

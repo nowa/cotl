@@ -66,7 +66,7 @@
       "heap": 1441004
     },
     "shell_seen": {
-      "instructions": 26256.6,
+      "instructions": 26254.7,
       "heap": 1441004
     },
     "times": {
@@ -110,7 +110,7 @@
       "heap": 1761819
     },
     "action": {
-      "instructions": 2469.8,
+      "instructions": 1280.7,
       "heap": 112032
     },
     "own_action": {
@@ -142,7 +142,7 @@
       "heap": 37552
     },
     "rules_100": {
-      "instructions": 144855.1,
+      "instructions": 144790.7,
       "heap": 802644
     },
     "rules_1000": {
