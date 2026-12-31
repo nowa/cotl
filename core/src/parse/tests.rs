@@ -672,7 +672,7 @@ fn a_field_has_the_comment_lines_directly_above_it() {
     let of = |spans: &[Span]| -> Vec<&str> { spans.iter().map(|span| span.of(source)).collect() };
     assert_eq!(of(&file.items[0].comment), [" Of the record."]);
     let comments: Vec<Vec<&str>> = declared
-        .fields
+        .fields()
         .iter()
         .map(|of_one| of(&of_one.comment))
         .collect();

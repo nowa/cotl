@@ -9,7 +9,8 @@ description: "How much a file, a value and a run may take at each level."
 | A text, and bytes | 1 MiB | The value fails with `limit`. |
 | A list, and the fields of a record | 100,000 | The value fails with `limit`. |
 | Values, steps and brackets inside one another | 64 deep | The file is not read: `syntax`. |
-| The fields of a declared record, with those of the records that it names, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
+| The fields of a declared record, with those of the records that it names, or of which it is one, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
+| The records that the declarations with `=` of a file name, counted wherever they are named: their fields, and the texts that the types of these name | 100,000, together | The declaration that passes it has an error with the code `limit`, and the file is not loaded. |
 | The values after `=` in the declared records of a file, as their types read them | 1,000,000 elements and fields, together | The value that passes it has an error with the code `limit`, and the file is not loaded. |
 | A file | 1 MiB | The file is not read: `syntax`. |
 | Functions, actions and `let`s of a file inside one another, at every level | 64 deep | The value or the run fails with `limit`. |

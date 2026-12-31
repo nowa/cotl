@@ -21,8 +21,8 @@ use crate::parse;
 use crate::span::{Lines, Span};
 use crate::token::{self, Kind, Lexed, Mark, Token};
 use crate::tree::{
-    Argument, Block, Body, Call, Else, File, FunctionBody, Given, ItemKind, Key, ModifierKind,
-    Param, Place, Step, StepKind, Then, Value, ValueKind,
+    Argument, Block, Body, Call, DeclaredOf, Else, File, FunctionBody, Given, ItemKind, Key,
+    ModifierKind, Param, Place, Step, StepKind, Then, Value, ValueKind,
 };
 use crate::{CHECKS, FILE_LIMIT};
 
@@ -352,9 +352,11 @@ impl Walk<'_> {
             match &item.kind {
                 ItemKind::Place(_) => {}
                 ItemKind::Record(declared) => {
-                    let Span { start, end } = declared.braces;
-                    self.roles.declared.extend([start, end.saturating_sub(1)]);
-                    for field in &declared.fields {
+                    let DeclaredOf::Fields(Span { start, end }, fields) = &declared.of else {
+                        continue;
+                    };
+                    self.roles.declared.extend([*start, end.saturating_sub(1)]);
+                    for field in fields {
                         self.values(&field.default);
                     }
                 }
@@ -990,6 +992,37 @@ mod tests {
             "  n: [\"x\" | \"y\"],\n",
             "}\n",
             "fn f(x: [a], y: lib.window) = a({b: 1})\n",
+        );
+        assert_eq!(anew(source), wanted);
+    }
+
+    /// What is one of several records is written as a value is: the bars with a space on
+    /// each side, and a line that goes on one level in.
+    #[test]
+    fn one_of_several_records_has_the_one_layout() {
+        let source = concat!(
+            "record   change=added|lib . removed   |renamed\n",
+            "record a =\n",
+            "  added |  # One.\n",
+            "  removed\n",
+            "record b = added\n",
+            "      # Of the next.\n",
+            "| removed\n",
+            "record  added{kind:\"added\"}\n",
+            "record removed {kind:\"removed\"}\n",
+            "record renamed {kind:\"renamed\"}\n",
+        );
+        let wanted = concat!(
+            "record change = added | lib.removed | renamed\n",
+            "record a =\n",
+            "  added | # One.\n",
+            "  removed\n",
+            "record b = added\n",
+            "  # Of the next.\n",
+            "  | removed\n",
+            "record added { kind: \"added\" }\n",
+            "record removed { kind: \"removed\" }\n",
+            "record renamed { kind: \"renamed\" }\n",
         );
         assert_eq!(anew(source), wanted);
     }

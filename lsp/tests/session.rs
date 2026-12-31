@@ -1686,6 +1686,25 @@ fn a_declared_record_is_known_to_an_editor() {
     }
 }
 
+/// One of several records is shown with their names, and each leads to its declaration and is
+/// written anew with it.
+#[test]
+fn one_of_several_records_is_known_to_an_editor() {
+    let text = "record added { kind: \"added\" }\nrecord removed { kind: \"removed\" }\n# What became of it.\nrecord change = added | removed\nfn f(c: change) = c.kind\n";
+    let mut session = Session::in_folder(&[("/w/a.cotl", text)]);
+    session.open(A, 1, text);
+    session.0.settle();
+    let shown = r#""value": "```cotl\nrecord change = added | removed\n```\nWhat became of it.""#;
+    for at in [(3, 9), (4, 9)] {
+        let said = session.ask("hover", A, at.0, at.1);
+        assert!(said.contains(shown), "{at:?} {said}");
+        assert_eq!(session.given(A, at), location(A, 3, 7, 13), "{at:?}");
+    }
+    assert_eq!(session.given(A, (3, 25)), location(A, 1, 7, 14));
+    let wanted = edits("gone", &[(A, &[(1, 7, 14), (3, 24, 31)])]);
+    assert_eq!(session.renamed(A, (3, 25), "gone"), wanted);
+}
+
 /// A type that names a record of another file leads there, and is written anew with it.
 #[test]
 fn a_record_of_another_file_is_followed_from_a_type() {

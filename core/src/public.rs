@@ -89,6 +89,9 @@ pub struct PublicName {
     /// Its parameters, in their order. The first of an action is its main one. The fields of
     /// a declared record.
     pub params: Vec<PublicParam>,
+    /// The records of which a declared one is one, as the file names them. None for one that
+    /// is declared with fields.
+    pub one_of: Vec<String>,
     /// The kinds of value that it may give, as far as the text says them, in the order
     /// of [`Kind::ALL`]: every kind where nothing is known, and none where it fails
     /// each time. An action that returns nothing gives `none`, and a pattern has no kind.
@@ -128,7 +131,8 @@ impl PublicParam {
 impl PublicName {
     /// The head as a file writes it: `action build(target: text, fast: bool = false)`,
     /// `fn width(t)`, `let limit`. Of a declared record it is `record release`, without the
-    /// fields, of which each has a line of its own.
+    /// fields, of which each has a line of its own, and `record change = added | removed` of
+    /// one that is one of several.
     pub fn head(&self) -> String {
         let word = match self.kind {
             PublicKind::Action => "action",
@@ -138,6 +142,9 @@ impl PublicName {
         };
         let params: Vec<String> = self.params.iter().map(PublicParam::head).collect();
         match self.kind {
+            PublicKind::Record if !self.one_of.is_empty() => {
+                format!("{word} {} = {}", self.name, self.one_of.join(" | "))
+            }
             PublicKind::Let | PublicKind::Pattern | PublicKind::Record => {
                 format!("{word} {}", self.name)
             }
@@ -227,6 +234,7 @@ fn schema_of(
         default: default.as_ref(),
         is_needed: param.default.is_none(),
         description: &[],
+        not: None,
     });
     schemas::of_action(properties, left)
 }
@@ -268,7 +276,7 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
     let mut work = records::reader_of_defaults(host.place().limits());
     let mut names = Vec::new();
     for item in &parsed.file.items {
-        let mut schema = None;
+        let (mut schema, mut one_of) = (None, Vec::new());
         let (kind, name, params, gives) = match &item.kind {
             ItemKind::Action(action) => {
                 let made = made_actions.get(&*action.name.text);
@@ -290,10 +298,12 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
             ItemKind::Record(declared) => {
                 let made = made_records.get(&*declared.name.text);
                 schema = made.and_then(|made| schemas::of_record(made, &mut left));
+                let names = declared.several().iter();
+                one_of = names.map(|one| one.text().into_owned()).collect();
                 (
                     PublicKind::Record,
                     &declared.name,
-                    fields_of(source, &declared.fields),
+                    fields_of(source, declared.fields()),
                     vec![Kind::Record],
                 )
             }
@@ -312,6 +322,7 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
             line: lines.position(name.span.start).line,
             description: lower::description_of(source, &item.comment),
             params,
+            one_of,
             gives,
             schema,
         });

@@ -19,7 +19,7 @@ use crate::functions::KindSet;
 use crate::host::nearest_within;
 use crate::names::records::no_field;
 use crate::pack::Kinds;
-use crate::reads::{Declaration, Misfit, Part as Way, Reads, json_has_none};
+use crate::reads::{Declaration, Field, Misfit, Of, Part as Way, Reads, json_has_none};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
 use crate::token;
@@ -105,12 +105,19 @@ enum Shape {
 #[derive(Debug, Default)]
 pub(crate) struct Shapes(RefCell<Table>);
 
+/// What a field is that each of several records has, or that some of them have not got it.
+type Known = Option<(KindSet, Parts)>;
+
 #[derive(Debug)]
 struct Table {
     all: Vec<Shape>,
     lists: HashMap<(KindSet, [Part; 3]), Part>,
     /// The declared records, by the place where each is held: the table holds them too.
     records: HashMap<*const Declaration, Part>,
+    /// What the fields are of one of several records, by their names, once they were asked for:
+    /// nothing for one that some of these have not. Of a thousand records each would be asked
+    /// anew wherever a field is read.
+    fields: HashMap<Part, HashMap<Box<str>, Known>>,
     /// What no text of JSON has of a declared record, once it was asked for.
     not_in_json: HashMap<Part, Option<Rc<Misfit>>>,
 }
@@ -121,6 +128,7 @@ impl Default for Table {
             all: vec![Shape::Json],
             lists: HashMap::default(),
             records: HashMap::default(),
+            fields: HashMap::default(),
             not_in_json: HashMap::default(),
         }
     }
@@ -183,6 +191,47 @@ impl Table {
             }
             Reads::Record(of) => self.of_record(of),
         }
+    }
+
+    /// What a field is of a value that a declared record has read, or nothing where that has
+    /// not such a field. One of several records has those that each of these has.
+    fn field<'h>(&mut self, part: Part, of: &Declaration, name: &str) -> Option<Said<'h>> {
+        let several = match &of.of {
+            Of::Fields(fields) => return fields.named(name).map(|field| self.of_field(field)),
+            Of::Several(several) => several,
+        };
+        let asked = self.fields.get(&part).and_then(|known| known.get(name));
+        if let Some(known) = asked {
+            let (kinds, parts) = (*known)?;
+            return Some(with_parts(kinds, parts, self));
+        }
+        let mut all = Some(Said::NOTHING);
+        for one in &several.all {
+            let field = one.fields().and_then(|fields| fields.named(name));
+            let field = field.map(|field| self.of_field(field));
+            all = all.zip(field).map(|(all, field)| all.or(field));
+            if all.is_none() {
+                break;
+            }
+        }
+        let known = all.map(|said| (said.kinds, self.parts(said)));
+        self.fields
+            .entry(part)
+            .or_default()
+            .insert(name.into(), known);
+        all
+    }
+
+    /// What a field gives that a declared record has read.
+    fn of_field<'h>(&mut self, field: &Field) -> Said<'h> {
+        let mut said = self.read(&field.reads);
+        match &field.default {
+            Some(Value::None) => said.kinds = said.kinds.with(NONE),
+            // What is `none` is taken for one that is not there.
+            Some(_) => said.kinds = said.kinds.without(NONE),
+            None => {}
+        }
+        said
     }
 
     /// What a value is that a declared record has read.
@@ -263,32 +312,28 @@ impl Shapes {
             let Some(name) = name else {
                 return all.or(Said::ANY);
             };
-            let Some(field) = of.field(name) else {
-                return all;
-            };
-            let mut said = table.read(&field.reads);
-            match &field.default {
-                Some(Value::None) => said.kinds = said.kinds.with(NONE),
-                // What is `none` is taken for one that is not there.
-                Some(_) => said.kinds = said.kinds.without(NONE),
-                None => {}
+            match table.field(part, &of, name) {
+                Some(said) => all.or(said),
+                None => all,
             }
-            all.or(said)
         })
     }
 
-    /// The declared records among these, where each that is a record is one.
-    fn declared(&self, parts: Parts) -> Option<Vec<Rc<Declaration>>> {
-        let table = self.0.borrow();
-        let mut all = Vec::new();
+    /// The declared records among these, where each that is a record is one, and how many of
+    /// them have a field.
+    fn declared(&self, parts: Parts, name: &str) -> Option<(Vec<Rc<Declaration>>, usize)> {
+        let mut table = self.0.borrow_mut();
+        let (mut all, mut have) = (Vec::new(), 0);
         for part in parts.all() {
-            match table.get(part) {
+            let of = match table.get(part) {
                 None | Some(Shape::Json) => return None,
-                Some(Shape::List(..)) => {}
-                Some(Shape::Record(of)) => all.push(of.clone()),
-            }
+                Some(Shape::List(..)) => continue,
+                Some(Shape::Record(of)) => of.clone(),
+            };
+            have += usize::from(table.field(part, &of, name).is_some());
+            all.push(of);
         }
-        (!all.is_empty()).then_some(all)
+        (!all.is_empty()).then_some((all, have))
     }
 
     /// What of a declared record no text of JSON has: the first field that it needs and that
@@ -311,9 +356,24 @@ impl Shapes {
 }
 
 /// The first field that a declared record needs and that JSON never has, with the way to it.
-/// One in a list may be missing, since the list may be empty.
+/// One in a list may be missing, since the list may be empty. One of several records may be
+/// read from JSON where one of these may be.
 fn lacks_in_json(of: &Declaration, way: &mut Vec<Way>) -> Option<Kinds> {
-    let needed = of.fields.iter().filter(|field| field.default.is_none());
+    let fields = match &of.of {
+        Of::Fields(fields) => &fields.all,
+        Of::Several(several) => {
+            let mut first = None;
+            for one in &several.all {
+                let mut inside = Vec::new();
+                let lacks = lacks_in_json(one, &mut inside)?;
+                first.get_or_insert((inside, lacks));
+            }
+            let (inside, lacks) = first?;
+            way.extend(inside);
+            return Some(lacks);
+        }
+    };
+    let needed = fields.iter().filter(|field| field.default.is_none());
     for field in needed {
         way.push(Way::Field(field.name.clone()));
         let found = match &field.reads {
@@ -329,10 +389,14 @@ fn lacks_in_json(of: &Declaration, way: &mut Vec<Way>) -> Option<Kinds> {
     None
 }
 
-/// The names in backticks, with `and` before the last.
+/// The names in backticks, with `and` before the last. Of many the first of them.
 fn listed(names: &[&str]) -> String {
     let mut all = String::new();
     for (at, name) in names.iter().enumerate() {
+        if at == MOST_NAMES {
+            all.push_str(&format!(" and {} more", names.len() - MOST_NAMES));
+            break;
+        }
         all.push_str(match at {
             0 => "",
             at if at + 1 == names.len() => " and ",
@@ -345,6 +409,9 @@ fn listed(names: &[&str]) -> String {
     all
 }
 
+/// How many names a message or a hint has.
+const MOST_NAMES: usize = 12;
+
 impl<'h> Look<'_, 'h, '_> {
     /// `r.name` of a record that a file declares: a field that it does not declare.
     pub(super) fn declared_field(&mut self, base: At, key: At) {
@@ -356,21 +423,43 @@ impl<'h> Look<'_, 'h, '_> {
         if !kinds.has(Kind::Record) || kinds.has(Kind::Time) {
             return;
         }
-        let Some(all) = self.ahead.shapes.declared(parts) else {
+        let Some((all, 0)) = self.ahead.shapes.declared(parts, name) else {
             return;
         };
-        if all.iter().any(|of| of.field(name).is_some()) {
-            return;
-        }
         let records: Vec<&str> = all.iter().map(|of| of.name.as_str()).collect();
+        let span = self.span(key);
+        // One of several records may be one that has it.
+        let each = || all.iter().flat_map(|of| of.each());
+        let has = |of: &&Rc<Declaration>| {
+            let fields = of.fields();
+            fields.is_some_and(|fields| fields.named(name).is_some())
+        };
+        if let Some(with) = each().find(has) {
+            let without = each().filter(|of| !has(of));
+            let without: Vec<&str> = without.map(|of| of.name.as_str()).collect();
+            let message = format!(
+                "{} may be a record without a field `{name}`: {}",
+                listed(&records),
+                listed(&without)
+            );
+            let of = self.span(base).of(self.source);
+            let of = if of.len() < 60 { of } else { "x" };
+            let hint = format!(
+                "`{}({of}).{name}` reads it as one that has it",
+                with.name.as_str()
+            );
+            let about = About::named_in(name, records[0]);
+            let found = Found::error(Code::NoField, span, message).about(about);
+            return self.tell_once(found.hint(hint));
+        }
         let message = match records.as_slice() {
             [one] => format!("`{one}` declares no field `{name}`"),
             _ => format!("none of {} declares a field `{name}`", listed(&records)),
         };
-        let span = self.span(key);
         let known = || {
-            all.iter()
-                .flat_map(|of| &of.fields)
+            let fields = each().filter_map(|of| of.fields());
+            fields
+                .flat_map(|fields| &fields.all)
                 .map(|field| &field.name)
         };
         let near = nearest_within(name, known().map(Text::as_str), &mut self.near);
@@ -389,16 +478,18 @@ impl<'h> Look<'_, 'h, '_> {
             }
         }
         if near.is_empty() {
-            /// How many fields a hint names.
-            const MOST: usize = 12;
             let mut met = HashSet::default();
             let mut names: Vec<&str> = known()
                 .map(Text::as_str)
                 .filter(|name| met.insert(*name))
-                .take(MOST + 1)
+                .take(MOST_NAMES + 1)
                 .collect();
-            let more = if names.len() > MOST { ", …" } else { "" };
-            names.truncate(MOST);
+            let more = if names.len() > MOST_NAMES {
+                ", …"
+            } else {
+                ""
+            };
+            names.truncate(MOST_NAMES);
             if !names.is_empty() {
                 let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
                 found = found.hint(format!("its fields are {}{more}", names.join(", ")));
@@ -422,7 +513,7 @@ impl<'h> Look<'_, 'h, '_> {
         let Within::Parts(parts) = self.of[*base as usize].within else {
             return;
         };
-        let Some(all) = self.ahead.shapes.declared(parts) else {
+        let Some((all, _)) = self.ahead.shapes.declared(parts, name) else {
             return;
         };
         let (before, after) = (self.span(first), self.span(second));
@@ -455,8 +546,8 @@ impl<'h> Look<'_, 'h, '_> {
                     ) else {
                         return false;
                     };
-                    let all = self.ahead.shapes.declared(parts).unwrap_or_default();
-                    if all.is_empty() || all.iter().any(|of| of.field(name).is_none()) {
+                    let all = self.ahead.shapes.declared(parts, name);
+                    if all.is_none_or(|(all, have)| have < all.len()) {
                         return false;
                     }
                     open = *base;
@@ -512,7 +603,10 @@ impl<'h> Look<'_, 'h, '_> {
         let form = self.form;
         match (&form.nodes[value as usize], reads) {
             (Node::Record(fields), Reads::Record(of)) => {
-                return self.written_record(value, fields, of, at, way);
+                if let Some(of) = self.read_as(value, fields, of, at, way) {
+                    self.written_record(value, fields, of, at, way);
+                }
+                return;
             }
             (Node::List(elements), Reads::List(of)) => {
                 for (place, element) in elements.iter().enumerate() {
@@ -554,7 +648,55 @@ impl<'h> Look<'_, 'h, '_> {
         self.tell_of(found, hint.map(str::to_owned), about);
     }
 
-    /// A record that is written where a declared one reads it.
+    /// The declared record, with its fields, as which one that is written is read. Of one of
+    /// several the tag says it: where that fits none of them it is told, and where it is not
+    /// known, nothing is.
+    fn read_as<'d>(
+        &mut self,
+        record: At,
+        fields: &[(FieldKey, At)],
+        of: &'d Rc<Declaration>,
+        at: &Spot<'_>,
+        way: &mut Vec<Way>,
+    ) -> Option<&'d Rc<Declaration>> {
+        let Of::Several(several) = &of.of else {
+            return Some(of);
+        };
+        let mut last = None;
+        for (key, value) in fields.iter().rev() {
+            match key {
+                FieldKey::Name(name) if *name == several.tag => {
+                    last = Some(*value);
+                    break;
+                }
+                FieldKey::Name(_) => {}
+                // It may be the tag.
+                _ => return None,
+            }
+        }
+        let Some(tag) = last else {
+            let misfit = Misfit::lacks(way.clone(), several.tag.clone());
+            self.misfit(self.span(record), &misfit, at, None);
+            return None;
+        };
+        let inside = |way: &mut Vec<Way>| {
+            let mut way = way.clone();
+            way.push(Way::Field(several.tag.clone()));
+            way
+        };
+        let misfit = match &self.form.nodes[tag as usize] {
+            Node::Constant(Value::Text(text)) => match several.by_tag(text) {
+                Some(of) => return Some(of),
+                None => Misfit::of_tag(inside(way), text, &several.tags),
+            },
+            _ if self.may(tag, TEXT) => return None,
+            _ => Misfit::of_kind(inside(way), Kinds::TEXT, self.said(tag)),
+        };
+        self.misfit(self.span(tag), &misfit, at, None);
+        None
+    }
+
+    /// A record that is written where one that is declared with fields reads it.
     fn written_record(
         &mut self,
         record: At,
@@ -563,6 +705,7 @@ impl<'h> Look<'_, 'h, '_> {
         at: &Spot<'_>,
         way: &mut Vec<Way>,
     ) {
+        let Some(declared) = of.fields() else { return };
         // Of two fields with one name the record has the last, and one whose name is computed
         // may be any of them.
         let is_computed = |(key, _): &(FieldKey, At)| !matches!(key, FieldKey::Name(_));
@@ -579,7 +722,7 @@ impl<'h> Look<'_, 'h, '_> {
             let FieldKey::Name(name) = key else {
                 continue;
             };
-            let Some(field) = of.field(name.as_str()) else {
+            let Some(field) = declared.named(name.as_str()) else {
                 let whole = self.span(record);
                 let keys = keys.get_or_insert_with(|| self.keys_of(whole));
                 let span = keys.get(place).copied().unwrap_or(whole);
@@ -604,7 +747,7 @@ impl<'h> Look<'_, 'h, '_> {
         let lacks = |field: &&crate::reads::Field| {
             field.default.is_none() && !last.contains_key(field.name.as_str())
         };
-        if let Some(field) = of.fields.iter().find(lacks) {
+        if let Some(field) = declared.all.iter().find(lacks) {
             let misfit = Misfit::lacks(way.clone(), field.name.clone());
             self.misfit(self.span(record), &misfit, at, None);
         }
@@ -643,7 +786,6 @@ mod tests {
     use super::super::INT;
     use super::*;
     use crate::one_of::OneOf;
-    use crate::reads::Field;
 
     #[test]
     fn the_parts_of_several_values_are_in_one_order() {
@@ -693,7 +835,7 @@ mod tests {
         assert!(known.not_in_json(&of).is_none());
         let parts = Parts::one(Part::MAX);
         assert!(unknown(known.element(parts)) && unknown(known.field(parts, Some("a"))));
-        assert!(known.declared(parts).is_none());
+        assert!(known.declared(parts, "a").is_none());
     }
 
     #[test]

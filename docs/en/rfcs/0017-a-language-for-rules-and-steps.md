@@ -323,6 +323,7 @@ param     = word [ ":" type ] [ "=" value ]
 type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes" | "list" | "words" | "record" | "any"
           | text { "|" text } | "[" type "]" | [ word "." ] word
 record    = "record" word "{" member { "," member } [ "," ] "}"
+          | "record" word "=" name "|" name { "|" name }
 member    = ( word | text ) ":" type [ "=" written ]
 written   = text | [ "-" ] ( number | duration ) | bytes | "true" | "false" | "none"
           | "[" [ written { "," written } [ "," ] ] "]"
@@ -513,6 +514,30 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - **Its name** is one of the names of the file, as that of a function is, and may be used before the declaration stands. Another file uses it behind its `use`, as `lib.release(x)` and as `r: lib.release`. One that begins with `_` is the file's own. It is none of the words that are types. A word with a dot behind it is no such word: after `use "time.cotl" as time`, `time.window` is the record of that file. It may be the name of a function of the language, which the file then does not reach, as with a function of the file, so a function that the language gains breaks no file. A type that the language gains later is looked for after the names of the file, for the same reason.
 - **Its description** is the comment directly above it, and that of a field the comment directly above the field.
 
+#### The language: one of several records
+
+Data from outside is often one of several things: a change adds, removes or renames a file. A `record` with `=` names the kinds that there are.
+
+```text
+record added { kind: "added", path: text, lines: int = 0 }
+record removed { kind: "removed", path: text }
+record renamed { kind: "renamed", from: text, to: text }
+record change = added | removed | renamed
+
+fn kinds(all: [change]) = [c.kind for c in all]
+
+example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
+example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
+```
+
+- **What it may name** is two or more records that are declared with fields, of this file or of one that it uses. A name that is itself declared with `=` is `syntax`.
+- **The tag** tells the kinds apart. It is a field that each of them has, whose type is one or more written texts, and no text stands in two of them. Where several fields are so, it is the first of these in the order of the first record. Without one the declaration is `syntax`, and the message says what each record lacks. A tag takes no value after `=`.
+- **A kind for what is not known yet.** The last record may have `text` as the type of the tag: `record other { kind: text }`. Every value whose tag is none of the others is read as it, so a service may add a kind. Without it a new kind is refused. A record behind such a one is never read: that is the warning `never_equal`, at its name.
+- **`change(x)`** looks at the tag and reads `x` as that record. It gives what `added(x)` gives, a record with nothing beside its fields. `change(none)` fails with `not_there`. A value that is no record, one without the tag, a tag that is not among them, and a field that does not fit fail with `bad_input`. The message is about that one kind: `` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``.
+- **As a type** the name stands wherever that of another record does: `c: change`, `[change]`, a field.
+- **What is known of such a value** is that it is one of the kinds. A field that each of them has can be read. One that some have not is `no_field`, with a `hint` that reads the value as one that has it, `renamed(c).to`, and so is one that none has.
+
 #### The language: functions
 
 | Function | Gives |
@@ -638,10 +663,10 @@ The reader follows the kinds of the values through a file, so that a use that ca
 - **A declared record is known for certain,** since the language makes it and no host. What `release(x)` gives and a parameter of such a type have the declared fields, each with its type and each there, and the elements of a `[TYPE]` have that type, at any depth. A name carries this as it carries the kinds.
   - **A field that is not declared** is the error `no_field` where a `.` or a name written in square brackets reads it, with `nearest`, and with a `fix` where one name is close. It is one also before a `??`, which would give its other side each time and never tell of the name.
   - **`??` after a field** whose type does not take `none` is the warning `never_none`, where the text writes the name of the field and the record is a name of the run that cannot be `none`: a parameter, or what a `let` or an `as` among steps gave. After `let r = release(x) ?? none` it can, and `r.tag_name ?? "unknown"` is right. A `let` of the file is computed where it is read and may fail there, which the `??` takes, so a field of one is not told of.
-  - **A record that is written** where a declaration reads it is held to it field by field. One that is missing or of another kind is `bad_arguments`. One that is not declared is the warning `no_field`, since the reading drops it.
+  - **A record that is written** where a declaration reads it is held to it field by field, and to the record that its tag names where the declaration names several. One that is missing or of another kind is `bad_arguments`. One that is not declared is the warning `no_field`, since the reading drops it.
   - **What `json.parse` gives** holds no time, no duration and no bytes, at any depth. Where a declaration needs a field of one of these, `release(json.parse(t))` is `bad_arguments`, and the `hint` says how the field is declared and read. A text that is given, as in `release(got)`, is `bad_arguments` as well, with the `hint` `release(json.parse(got))`.
   - **What keeps it.** What a function of the file gives has what its `return`s have. `sort`, `reverse`, `unique`, a `slice` of a list, `min` and `max` give the elements that they are given. A function that makes a record anew, as `without` and `merge` do, gives one of which no field is known, and so does a name with a place inside that a `set` writes.
-  - **Where a value may be one of several,** as after `if … then … else` or `??`, a field is `no_field` where each record that it may be is a declared one, and none of them has the field. `none` is left out of this, so `(release(x) ?? none).tagname ?? ""` is told. Of a value that may be one of more than three declared records no field is known.
+  - **Where a value may be one of several,** as after `if … then … else` or `??`, a field is `no_field` where each record that it may be is a declared one, and none of them has the field. `none` is left out of this, so `(release(x) ?? none).tagname ?? ""` is told. What is read by a declaration that names several records counts as one of them. Of a value that may be one of more than three declared records no field is known.
 - **Bytes.** `x"…"` is bytes. `slice` and `+` give the kind that they are given, and `join` that of its `sep`, which is a text where it is left out.
 - **A name carries what is known.** A name that a `let` or an `as` gives has the kinds of what it was given. The name of a `for`, of an `each`, of a list or a record that is made and of `any`, `all`, `count` and `first`, and the parameter of a function in `by=`, have the kinds of an element of the list. The type of a stream in its pack is that of one element, and the name of a `for` over it has those kinds. A name that a `set` writes has, wherever it is read, the kinds of everything that is written to it. The name of an `as` may be `none` as well where the `else` of its step goes on, and is a list where the call has an `each`.
 - **What is an error.** A use is an error when the file is read where a value has no kind that is taken there, or where the two sides of an operation have no two kinds that it takes together, as in `"a" < 1`. An argument of a function, a fact, an answer or an action, and a value after `=` in a head, is then `bad_arguments`. So is the value that `text` is given with a `base` where it is no `int`, and with `digits` or `whole` where it is no number, and that `int` is given with a `base` where it is no text. These are `bad_kind`:
@@ -775,7 +800,8 @@ A host knows the place at which it reads a file. A tool that reads a file and st
 | A text, and bytes | 1 MiB | The value fails with `limit`. |
 | A list, and the fields of a record | 100,000 | The value fails with `limit`. |
 | Values, steps and brackets inside one another | 64 deep | The file is not read: `syntax`. |
-| The fields of a declared record, with those of the records that it names, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
+| The fields of a declared record, with those of the records that it names, or of which it is one, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
+| The records that the declarations with `=` of a file name, counted wherever they are named: their fields, and the texts that the types of these name | 100,000, together | The declaration that passes it has an error with the code `limit`, and the file is not loaded. |
 | The values after `=` in the declared records of a file, as their types read them | 1,000,000 elements and fields, together | The value that passes it has an error with the code `limit`, and the file is not loaded. |
 | A file | 1 MiB | The file is not read: `syntax`. |
 | Functions, actions and `let`s of a file inside one another, at every level | 64 deep | The value or the run fails with `limit`. |
@@ -986,7 +1012,7 @@ With `--json`, each line is an object with `kind`, in the manner of RFC 0016:
 | `cotl` | `describe`, first | `version`, that of the tool, and `language`, the version of the language |
 | `function` | `describe function` | `name`, `params`, `gives`, `description` |
 | `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing, `pattern` for a `let` that names a pattern and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it; of an action also `schema`, the JSON Schema of its arguments, as for a record |
-| `record` | `describe FILE` | `file`, `line`, `name`, `description`; `fields`, each with `name`, `type`, `optional`, `default` and `description`; and `schema`, its JSON Schema, or `null` where that would pass [its limits](#the-language-limits) |
+| `record` | `describe FILE` | `file`, `line`, `name`, `description`; `fields`, each with `name`, `type`, `optional`, `default` and `description`; `one_of`, the names of the records behind its `=`, where it has one; and `schema`, its JSON Schema, or `null` where that would pass [its limits](#the-language-limits) |
 | `not_read` | `check` of packs alone | `file`, the pack; `at`, the place of the field in it, as `facts[0].gives`; `field`, its name; and `near`, the name that was probably meant, where there is one |
 | `not_held` | `check` of packs alone | `file`, the pack; `at`, the place of the word in it, as `actions[0].params.properties.width`; and `word`, the word |
 | `no_effect` | `check` of packs alone | `file`, the pack, and `name`, an action for which it has no `effect` |
@@ -1848,3 +1874,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-30: a file may declare the fields of a record, `record NAME { … }`, and a type may be `[TYPE]` ([The language: records that a file declares](#the-language-records-that-a-file-declares)). Of what came as JSON nothing was known: a field that was missing failed at the step that used it, after others were done, and a name that was written wrongly passed the check. Until now the text ruled out every type of the person's. It keeps out types with parameters, inheritance and methods. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-30: `find` ([The language: functions](#the-language-functions)). A place had to be worked out as `len(split(t, mark, max=2)[0])`, and the next one with the length of what was cut off before added to it, which is easily one off. It fails where nothing is found, and gives no -1: `slice(t, -1)` is the last character, so a -1 would go on unseen. It counts only what it goes through, so that going through a large text or large bytes from place to place counts their length about once. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-31: `compared_signature` knows a signature of `file.hmac_sha256` too, which RFC 0018 has for files of any size ([The language: kinds known ahead](#the-language-kinds-known-ahead)). The maintainer confirmed this revision on 2026-12-31.
+- 2026-12-31: `record NAME = A | B` declares that a value is one of several records, which a written text in each of them tells apart ([The language: one of several records](#the-language-one-of-several-records)). There was only a chain of `if c.kind == …`. When the data gains a kind, such a chain takes it for the one of its last `else`, and nothing tells of it. The maintainer has not confirmed this revision.

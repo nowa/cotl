@@ -17,10 +17,12 @@ use crate::finding::{Code, Found, Kept};
 use crate::host::nearest_within;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits};
-use crate::reads::{Declaration, Field, Reads, Refused};
+use crate::reads::{Declaration, Field, Lack, NoTag, Of, Reads, Refused, Several};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
-use crate::tree::{Declared, File, ItemKind, Key, Member, Name, Type, Value, ValueKind};
+use crate::tree::{
+    self, Declared, DeclaredOf, File, ItemKind, Key, Member, Name, Type, Value, ValueKind, Word,
+};
 use crate::value::{List, Record, Text, Value as Data};
 
 /// The most fields that a declared record has, with those of the records that it names,
@@ -36,6 +38,12 @@ const DEEPEST: u32 = 64;
 /// is written out whole has two bytes and more for each element, and passes it in no file of
 /// the size that a place takes where it sets none.
 const MOST_READ: u64 = 1_000_000;
+
+/// The most fields of the records that the declarations with `=` of a file name, and texts
+/// that the types of these fields name, together and counted wherever a record is named. The
+/// record of each text is looked for among them, and a line of a few bytes may name as many
+/// as a declaration takes.
+const MOST_TOLD: u64 = 100_000;
 
 /// The records that a file declares, by their names: those that could be made.
 #[derive(Debug, Default)]
@@ -87,16 +95,25 @@ fn reads(
         Type::ListOf(of) => Reads::List(Rc::new(reads(&of.0, own, used)?)),
         Type::Words => Reads::List(Rc::new(Reads::Of(Kinds::TEXT))),
         Type::OneOf(texts) => Reads::OneOf(Rc::new(one_of(texts))),
-        Type::Named(name) => Reads::Record(match &*name.words {
-            [name] => own(&name.text)?,
-            [file, name, ..] => {
-                let (_, exports) = used.iter().find(|(name, _)| *name == &*file.text)?;
-                exports.as_ref()?.records.get(&*name.text)?.clone()
-            }
-            [] => return None,
-        }),
+        Type::Named(name) => Reads::Record(one_named(name, own, used)?),
         kind => Reads::Of(alone(kind)),
     })
+}
+
+/// The declared record that a name stands for: one of this file, or of one that it uses.
+fn one_named(
+    name: &Name,
+    own: &dyn Fn(&str) -> Option<Rc<Declaration>>,
+    used: &[Used<'_>],
+) -> Option<Rc<Declaration>> {
+    match &*name.words {
+        [name] => own(&name.text),
+        [file, name, ..] => {
+            let (_, exports) = used.iter().find(|(name, _)| *name == &*file.text)?;
+            exports.as_ref()?.records.get(&*name.text).cloned()
+        }
+        [] => None,
+    }
 }
 
 /// What a type reads that names no record.
@@ -114,6 +131,14 @@ fn named(mut kind: &Type) -> Option<&Name> {
             _ => return None,
         }
     }
+}
+
+/// The names of the records that a declaration needs: those of its fields, or those of which
+/// it is one.
+fn names_of(declared: &Declared) -> impl Iterator<Item = &Name> {
+    let of_fields = declared.fields().iter();
+    let of_fields = of_fields.filter_map(|field| named(&field.kind.0));
+    of_fields.chain(declared.several())
 }
 
 /// The value that is written, as a declaration has it after a `=`. Nothing where one is
@@ -197,6 +222,7 @@ pub(crate) fn declared(
         comments: HashMap::default(),
         records: Records::default(),
         work: reader_of_defaults(limits),
+        told: 0,
         near,
         found: Kept::of(found),
     };
@@ -241,11 +267,64 @@ pub(crate) fn no_field(name: &str, span: Span, of: &Declaration, left: &mut u64)
         of.name.as_str(),
         name
     );
-    let known = of.fields.iter().map(|field| field.name.as_str());
-    let near = nearest_within(name, known, left);
+    let known = of.fields().into_iter().flat_map(|of| &of.all);
+    let near = nearest_within(name, known.map(|field| field.name.as_str()), left);
     Found::warning(Code::NoField, span, message)
         .nearest(near)
         .about(About::named_in(name, of.name.as_str()))
+}
+
+/// The record as which a value that is written is read, where its tag says so.
+fn read_as<'d>(fields: &[tree::Field], of: &'d Rc<Declaration>) -> Option<&'d Rc<Declaration>> {
+    let Of::Several(several) = &of.of else {
+        return Some(of);
+    };
+    let is_tag = |field: &&tree::Field| matches!(&field.key, Key::Word(name) | Key::Text(name) if *name.text == *several.tag.as_str());
+    match &fields.iter().rfind(is_tag)?.value.kind {
+        ValueKind::Text { text, .. } => several.by_tag(&Text::new(&**text)),
+        _ => None,
+    }
+}
+
+/// The sentence that says why nothing tells the records of a declaration apart. `shown` are
+/// their names as the file writes them.
+fn not_told(of: &str, shown: &[String], why: &NoTag) -> String {
+    let (tag, lacks) = match why {
+        NoTag::Nowhere => {
+            return format!(
+                "no field tells the records of `{of}` apart: none of them has one whose type is a written text"
+            );
+        }
+        NoTag::Default(tag, at) => {
+            return format!(
+                "`{}` tells the records of `{of}` apart, and takes no value after `=`, as in `{}`",
+                tag.as_str(),
+                shown[*at]
+            );
+        }
+        NoTag::Lacks(tag, lacks) => (tag.as_str(), lacks),
+    };
+    let lacks: Vec<String> = lacks
+        .iter()
+        .map(|(at, lack)| {
+            let one = &shown[*at];
+            match lack {
+                Lack::Field => format!("`{one}` has no field `{tag}`"),
+                Lack::Texts => format!("`{tag}` of `{one}` is no written text"),
+                Lack::Own => format!("a text of `{tag}` of `{one}` stands in a record before it"),
+                Lack::Every => format!("`{tag}` of `{one}`, which stands first, takes every text"),
+            }
+        })
+        .collect();
+    let more = if lacks.len() == NoTag::MOST {
+        ", …"
+    } else {
+        ""
+    };
+    format!(
+        "no field tells the records of `{of}` apart: {}{more}",
+        lacks.join(", ")
+    )
 }
 
 struct Making<'a> {
@@ -259,18 +338,16 @@ struct Making<'a> {
     records: Records,
     /// What reads the values behind the `=`: all of them count together.
     work: Work,
+    /// How many fields and texts the records have that are told apart: see [`MOST_TOLD`].
+    told: u64,
     near: &'a mut u64,
     found: Kept,
 }
 
 impl<'a> Making<'a> {
-    /// The declarations of the file that one names itself, one for each field that does.
+    /// The declarations of the file that one names itself, one for each name.
     fn needs(&self, declared: &'a Declared) -> impl Iterator<Item = usize> {
-        let names = declared
-            .fields
-            .iter()
-            .filter_map(|field| named(&field.kind.0));
-        names.filter_map(|name| match &*name.words {
+        names_of(declared).filter_map(|name| match &*name.words {
             [name] => self.at.get(&*name.text).copied(),
             _ => None,
         })
@@ -292,7 +369,7 @@ impl<'a> Making<'a> {
         ready.reverse();
         while let Some(at) = ready.pop() {
             self.make(self.all[at]);
-            for &user in &users[at] {
+            for &user in users[at].iter().rev() {
                 waits[user] -= 1;
                 if waits[user] == 0 {
                     ready.push(user);
@@ -303,8 +380,11 @@ impl<'a> Making<'a> {
     }
 
     fn make(&mut self, declared: &'a Declared) {
-        let mut fields = Vec::with_capacity(declared.fields.len());
-        for field in &declared.fields {
+        if let DeclaredOf::Several(names) = &declared.of {
+            return self.make_several(&declared.name, names);
+        }
+        let mut fields = Vec::with_capacity(declared.fields().len());
+        for field in declared.fields() {
             self.names_one(&field.kind.0);
             let Some(reads) = self.records.reads(&field.kind.0, self.used) else {
                 continue;
@@ -318,13 +398,11 @@ impl<'a> Making<'a> {
             });
         }
         // One that lacks a field would tell of the field where it is used.
-        if fields.len() < declared.fields.len() {
+        if fields.len() < declared.fields().len() {
             return;
         }
         let name = &declared.name;
-        let above = self.comments.get(&*name.text).copied();
-        let description = description_of(self.source, above.unwrap_or_default());
-        let made = Declaration::new(Text::new(&*name.text), description, fields);
+        let made = Declaration::new(Text::new(&*name.text), self.description(name), fields);
         let message = if made.size() > MOST_FIELDS {
             format!(
                 "`{}` has {} fields, with those of the records that it names, and the most are {MOST_FIELDS}",
@@ -345,6 +423,93 @@ impl<'a> Making<'a> {
             "a field of the type `record` or `list` takes what a declaration would go on with";
         self.found
             .keep(Found::syntax(name.span, message).hint(hint));
+    }
+
+    /// What the comment lines above a declaration say.
+    fn description(&self, name: &Word) -> Vec<String> {
+        let above = self.comments.get(&*name.text).copied();
+        description_of(self.source, above.unwrap_or_default())
+    }
+
+    /// Makes the declaration that is one of these records.
+    fn make_several(&mut self, name: &'a Word, names: &'a [Name]) {
+        let of = &*name.text;
+        let mut all: Vec<Rc<Declaration>> = Vec::with_capacity(names.len());
+        let mut met = HashSet::default();
+        for one in names {
+            self.names_used(one);
+            let own = |name: &str| self.records.get(name).cloned();
+            // Of one that is not there, or that has an error, it was told.
+            let Some(made) = one_named(one, &own, self.used) else {
+                continue;
+            };
+            let shown = one.text();
+            let found = if made.fields().is_none() {
+                let message = format!(
+                    "`{shown}` is itself one of several records, and `{of}` names those that are declared with fields"
+                );
+                Found::syntax(one.span(), message)
+                    .hint(format!("the records of `{shown}`, in its place"))
+            } else if !met.insert(Rc::as_ptr(&made)) {
+                Found::syntax(one.span(), format!("`{of}` names `{shown}` twice"))
+            } else {
+                all.push(made);
+                continue;
+            };
+            self.found.keep(found);
+        }
+        // Of fewer than two the parser told.
+        if all.len() < names.len().max(2) {
+            return;
+        }
+        let size = Several::size(&all);
+        if size > MOST_FIELDS {
+            let message = format!(
+                "the records of `{of}` have {size} fields, with those of the records that they name, and the most are {MOST_FIELDS}"
+            );
+            self.found.keep(Found::syntax(name.span, message));
+            return;
+        }
+        let was_over = self.told > MOST_TOLD;
+        self.told += Several::work(&all);
+        if self.told > MOST_TOLD {
+            // The first that has more says it for those behind it.
+            if !was_over {
+                let message = format!(
+                    "the records that the declarations with `=` of a file name have at most {MOST_TOLD} fields and written texts together, and with those of `{of}` these have more"
+                );
+                self.found
+                    .keep(Found::error(Code::Limit, name.span, message));
+            }
+            return;
+        }
+        let shown: Vec<String> = names.iter().map(|one| one.text().into_owned()).collect();
+        let several = match Several::of(all) {
+            Ok(several) => several,
+            Err(why) => {
+                let found = Found::syntax(name.span, not_told(of, &shown, &why));
+                let hint = "each record has a field of one name whose type is a text of its own, as `kind: \"added\"`";
+                self.found.keep(match why {
+                    NoTag::Default(..) => found,
+                    _ => found.hint(hint),
+                });
+                return;
+            }
+        };
+        if let Some(rest) = several.rest {
+            for (one, never) in names.iter().zip(&shown).skip(rest + 1) {
+                let message = format!(
+                    "`{never}` is never read: `{}` before it takes every text of `{}`",
+                    shown[rest],
+                    several.tag.as_str()
+                );
+                let hint = "the record that takes every text stands last";
+                self.found
+                    .keep(Found::warning(Code::NeverEqual, one.span(), message).hint(hint));
+            }
+        }
+        let made = Declaration::several(Text::new(of), self.description(name), several);
+        self.records.0.insert(name.text.clone(), Rc::new(made));
     }
 
     /// The value after the `=` of a field, as its type reads it.
@@ -399,11 +564,14 @@ impl<'a> Making<'a> {
                 }
             }
             (ValueKind::Record(fields), Reads::Record(of)) => {
+                let Some(of) = read_as(fields, of) else {
+                    return;
+                };
                 for field in fields {
                     let (Key::Word(name) | Key::Text(name)) = &field.key else {
                         continue;
                     };
-                    match of.field(&name.text) {
+                    match of.fields().and_then(|of| of.named(&name.text)) {
                         Some(declared) => self.undeclared(&field.value, &declared.reads),
                         None => {
                             let found = no_field(&name.text, name.span, of, self.near);
@@ -419,7 +587,13 @@ impl<'a> Making<'a> {
     /// Tells of a type that names a record of a used file which that does not give. Of one of
     /// this file the reader of the text told.
     fn names_one(&mut self, kind: &Type) {
-        let Some(name) = named(kind) else { return };
+        if let Some(name) = named(kind) {
+            self.names_used(name);
+        }
+    }
+
+    /// The same of the name itself.
+    fn names_used(&mut self, name: &Name) {
         let [file, of, ..] = &*name.words else { return };
         let used = self.used.iter().find(|(name, _)| *name == &*file.text);
         let Some((_, exports)) = used else {
@@ -468,10 +642,7 @@ impl<'a> Making<'a> {
     fn cycles(&mut self, left: &HashSet<usize>) {
         for at in 0..self.all.len() {
             if left.contains(&at) {
-                let fields = &self.all[at].fields;
-                fields
-                    .iter()
-                    .for_each(|field| self.names_one(&field.kind.0));
+                names_of(self.all[at]).for_each(|name| self.names_used(name));
             }
         }
         // Which walk came by first, for each that was come by.

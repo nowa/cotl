@@ -8,7 +8,9 @@ use crate::host::nearest_within;
 use crate::names::NEAR_WORK;
 use crate::span::Span;
 use crate::token::{Kind, Mark};
-use crate::tree::{Declared, ItemKind, Key, Member, Type, Value, ValueKind, Word};
+use crate::tree::{
+    Declared, DeclaredOf, ItemKind, Key, Member, Name, Type, Value, ValueKind, Word,
+};
 
 /// The names of the types of the language.
 const NAMES: [&str; 11] = [
@@ -85,7 +87,7 @@ fn computed(value: &Value) -> Option<Span> {
 type Typed = (Option<(Type, Span)>, Option<Value>);
 
 impl Parser<'_> {
-    /// `record = "record" word "{" member { "," member } [ "," ] "}"`
+    /// `record = "record" word ( "{" member { "," member } [ "," ] "}" | "=" name "|" name { "|" name } )`
     pub(super) fn declared(&mut self) -> Read<ItemKind> {
         self.bump();
         let name = self.word("the name of a declared record")?;
@@ -97,13 +99,20 @@ impl Parser<'_> {
             self.found(Found::syntax(name.span, message));
         }
         self.declared.insert(name.text.clone());
+        if self.is_mark(0, Mark::Is) {
+            let of = DeclaredOf::Several(self.several(&name)?);
+            return Ok(ItemKind::Record(Declared { name, of }));
+        }
         if !self.is_mark(0, Mark::CurlyOpen) {
             let token = self.peek();
             let message = format!(
                 "{} where the fields of a record were expected",
                 self.shown(token)
             );
-            let hint = format!("`record {} {{ FIELD: TYPE, … }}`", name.text);
+            let hint = format!(
+                "`record {0} {{ FIELD: TYPE, … }}`, or `record {0} = A | B` for one of several records",
+                name.text
+            );
             return self.stop(Found::syntax(token.span, message).hint(hint));
         }
         let open = self.bump();
@@ -117,11 +126,53 @@ impl Parser<'_> {
             let hint = "the type `record` takes a record with any fields";
             self.found(Found::syntax(open.span.to(close.span), message).hint(hint));
         }
-        Ok(ItemKind::Record(Declared {
-            name,
-            braces: open.span.to(close.span),
-            fields,
-        }))
+        let of = DeclaredOf::Fields(open.span.to(close.span), fields);
+        Ok(ItemKind::Record(Declared { name, of }))
+    }
+
+    /// `"=" name "|" name { "|" name }`: the records of which one is declared to be one. Each
+    /// is a word that this file declares, or one behind the name of a used file.
+    fn several(&mut self, of: &Word) -> Read<Vec<Name>> {
+        self.bump();
+        let mut names = Vec::new();
+        let mut is_whole = true;
+        loop {
+            let start = self.peek().span;
+            // `record NAME = { … }` of one who has seen a type written so.
+            if names.is_empty() && self.is_mark(0, Mark::CurlyOpen) {
+                let sign = self.tokens[self.at - 1].span;
+                let message = "the fields of a record stand directly behind its name";
+                return self.stop(Found::syntax(sign, message).fix(""));
+            }
+            let (kind, span) = self.kind_alone()?;
+            match kind {
+                Type::Named(name) => names.push(*name),
+                _ => {
+                    let shown = span.of(self.source);
+                    let message = format!(
+                        "`{}` is one of several declared records, and `{shown}` is none",
+                        of.text
+                    );
+                    let hint =
+                        "`record NAME = A | B`, where `A` and `B` are declared with their fields";
+                    self.found(Found::syntax(start.to(span), message).hint(hint));
+                    is_whole = false;
+                }
+            }
+            if !self.is_mark(0, Mark::Bar) {
+                break;
+            }
+            self.bump();
+        }
+        if is_whole && names.len() == 1 {
+            let message = format!(
+                "`{}` is one of two records or more, and this names one",
+                of.text
+            );
+            let hint = "`record NAME = A | B`; one record is named by its own name";
+            self.found(Found::syntax(of.span, message).hint(hint));
+        }
+        Ok(names)
     }
 
     /// `member = ( word | text ) ":" type [ "=" written ]`

@@ -41,3 +41,27 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - **声明不能表达的内容。** 声明不写取值范围、长度与模式，这些用 `if r.size < 0 { fail "…" }` 判断。声明没有类型参数，也不能沿用另一个声明的字段。声明不能直接或间接包含自身，否则报 `cycle`；树状数据在继续向下的位置使用类型为 `record` 或 `list` 的字段。
 - **名称**与函数名一样属于文件，可以在声明之前使用。其他文件在 `use` 之后以 `lib.release(x)` 与 `r: lib.release` 使用它；以 `_` 开头的仅供本文件使用。名称不能是内置的类型名。后面带点的词不按内置类型名解析：写了 `use "time.cotl" as time` 之后，`time.window` 就是那个文件中的声明。它可以与内置函数同名，此时本文件不再能使用那个函数，与自定义函数同名时的规则相同，因此语言新增内置函数不会使已有文件失效。以后新增的类型名排在文件自身的名称之后查找，也是这个原因。
 - **说明**取自声明正上方的注释；字段的说明取自该字段正上方的注释。
+
+## 几种记录之一
+
+外来数据常常是几种情形之一：一次变更可能是新增、删除或改名文件。带 `=` 的 `record` 写明一共有哪几种。
+
+```cotl
+record added { kind: "added", path: text, lines: int = 0 }
+record removed { kind: "removed", path: text }
+record renamed { kind: "renamed", from: text, to: text }
+record change = added | removed | renamed
+
+fn kinds(all: [change]) = [c.kind for c in all]
+
+example change({kind: "added", path: "a.txt"}) gives {kind: "added", path: "a.txt", lines: 0}
+example kinds(json.parse('[{"kind": "removed", "path": "a.txt", "id": 7}]')) gives ["removed"]
+example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
+```
+
+- **可以写的名称**是两个或更多用花括号声明字段的 `record`，可以来自本文件或它 `use` 的文件。名称本身也用 `=` 声明时，报 `syntax`。
+- **标签**用来区分各种记录：它是每一种都有的字段，类型是一个或几个写明的文本，且任何一个文本只属于其中一种。有几个这样的字段时，取第一种记录里排在最前的那个。一个也没有时，声明报 `syntax`，信息写明各种记录分别缺什么。标签不能写默认值。
+- **收下尚未认识的种类。** 最后一种的标签类型可以写成 `text`：`record other { kind: text }`。标签不属于其他各种的值都按它读取，因此服务可以增加种类；不写它，新的种类会被拒绝。写在它之后的记录永远读不到，在其名称处报警告 `never_equal`。
+- **`change(x)`** 先看标签，再按对应的记录读取 `x`，结果与 `added(x)` 相同，除声明的字段外没有别的内容。`change(none)` 以 `not_there` 失败。值不是记录、没有标签、标签不在其中，或字段不符时，以 `bad_input` 失败，信息只针对那一种：`` `change`: `kind` is "copied", and takes "added", "removed" or "renamed" ``。
+- **用作类型。** 凡是能写其他 `record` 名称的位置都能写它：`c: change`、`[change]`、字段。
+- **对这样的值知道什么：** 它是其中一种。可以读取各种都有的字段；读取只有一部分才有的字段报 `no_field`，`hint` 提示先按有该字段的一种读取，如 `renamed(c).to`；读取哪一种都没有的字段同样报 `no_field`。

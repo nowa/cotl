@@ -91,6 +91,11 @@ impl OneOf {
         self.sorted.binary_search_by(found).is_ok()
     }
 
+    /// Those that are texts, in their order.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &str> {
+        self.iter().filter_map(text_of)
+    }
+
     /// Those that are no texts. A type of a file names `none` alone beside its texts, so they
     /// are found without going through the texts.
     fn others(&self) -> impl Iterator<Item = &Json> {
