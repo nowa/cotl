@@ -101,7 +101,10 @@ a backslash does go with the character after it."
     (constant . "(trigger event: (name) @font-lock-constant-face)
 (lines events: (name) @font-lock-constant-face)")
     (type . "(type [\"text\" \"int\" \"num\" \"duration\" \"time\" \"bytes\" \"bool\" \"list\" \"words\" \"any\" \"record\"] @font-lock-type-face)
-(type (name (word) @font-lock-type-face .))")
+(type (name (word) @font-lock-type-face .))
+(declaration one_of: (name (word) @font-lock-type-face .))
+(part case: (name (word) @font-lock-type-face .))
+(value_part case: (name (word) @font-lock-type-face .))")
     (string . "(text) @font-lock-string-face
 (text_with_values) @cotl-ts-mode--text-with-values
 (bytes) @font-lock-string-face")
@@ -119,7 +122,7 @@ a backslash does go with the character after it."
 \"use\" @font-lock-keyword-face
 (use \"as\" @font-lock-keyword-face)
 (only \"only\" @font-lock-keyword-face)
-[\"if\" \"then\" \"else\"] @font-lock-keyword-face
+[\"if\" \"then\" \"else\" \"match\"] @font-lock-keyword-face
 [\"for\" \"while\" \"each\" \"in\" \"where\" \"take\" (break) (continue)] @font-lock-keyword-face
 [\"return\" (stop)] @font-lock-keyword-face
 \"fail\" @font-lock-keyword-face
@@ -165,7 +168,7 @@ OVERRIDE, START and END are what `treesit-fontify-with-override' takes."
 (defvar cotl-ts-mode--holders
   (rx bos
       (or "file" "block" "parameters" "function_call" "only" "list" "built_list"
-          "record" "built_record" "round")
+          "record" "built_record" "round" "match" "match_value")
       eos)
   "The nodes that hold items, steps or the elements of a bracket.")
 

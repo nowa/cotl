@@ -390,6 +390,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `takes` | 该处接受的类型，用 `kind(x)` 返回的名称列出 |
 | `given` | 实际给出的值可能具有的类型，同样以列表给出；运行时只有一个 |
 | `one_of` | Schema 列出的可选值 |
+| `lacks` | `match` 中没有对应分支的值，按分支的写法列出 |
 | `least`、`most` | 该处生效的下限与上限，有哪个写哪个；`given` 为 `duration` 时以秒计 |
 
 例如 Schema 规定 `width` 在 0.3 到 1 之间，那么 `column(width=5)` 的 `about` 是 `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`。
@@ -402,6 +403,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `not_there` | `name`，仅当字段名写在源码中 |
 | `no_fact`、`no_action`、`no_function`、`no_event`、`not_here`、`event_field`、`no_field` | `name`，源码写明所属对象时另有 `in` |
 | `limit` | `name`（与挂载点中该上限的名称一致）与 `most` |
+| `missing_case` | `lacks`，仅在取值已知时有 |
 
 - **这些字段只来自源码与 Schema，绝不来自运行时数据。** 传入的文本、越界的数值、只有数据中才有的字段名，都不会出现在任何字段里，尽管 `message` 可能会引用它们的开头。因此，即使数据可能是用户复制的内容，宿主也可以显示这些字段并写入日志。
 - **失败由谁给出**记录在与错误码并列的 `by` 中：`language` 表示语言规定该步骤失败；`host` 表示宿主对事实或动作的答复；`script` 表示 `fail`，包括 `fail failed`。`by` 为 `script` 时，错误码、消息与结果都可能由数据计算得出，并且没有 `about`。

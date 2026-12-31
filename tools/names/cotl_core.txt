@@ -18,6 +18,7 @@ cotl_core: type Fallible<T> = Result<T, Box<Failure>>
 cotl_core::About: const fn given(&self) -> Option<KindSet>
 cotl_core::About: const fn takes(&self) -> Option<KindSet>
 cotl_core::About: const fn why(&self) -> Option<Why>
+cotl_core::About: fn lacks(&self) -> &[String]
 cotl_core::About: fn least(&self) -> Option<Value>
 cotl_core::About: fn most(&self) -> Option<Value>
 cotl_core::About: fn name(&self) -> Option<&str>

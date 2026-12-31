@@ -36,6 +36,9 @@
           "include": "#dotted"
         },
         {
+          "include": "#parts_of_match"
+        },
+        {
           "include": "#words"
         },
         {
@@ -133,6 +136,38 @@
           ]
         },
         {
+          "comment": "A record that is one of several. More of their names may stand on lines below, each behind a `|`.",
+          "begin": "^\\x{FEFF}?[ \\t]*(record)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(=)(?![=>])",
+          "end": "^(?![ \\t]*(?:\\||#|\\r?$))",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.cotl"
+            },
+            "2": {
+              "name": "entity.name.type.cotl"
+            },
+            "3": {
+              "name": "keyword.operator.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "match": "(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\.[ \\t]*)?([A-Za-z_][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.type.cotl"
+                }
+              }
+            },
+            {
+              "include": "#marks"
+            }
+          ]
+        },
+        {
           "comment": "The line that uses another file. Only on it is `only` a word of the language, before its list.",
           "begin": "^\\x{FEFF}?[ \\t]*(use)(?=[ \\t]*[\"'])",
           "end": "(?=;)|$",
@@ -178,7 +213,7 @@
           }
         },
         {
-          "comment": "From `example` at the beginning of a line to the end of the line, `given` before a value is the word of the example: on no other line is it one. After it stands none of the words that are never names and begin no value, no `not in`, no `take` with a value, and no name with `=`; a minus takes away from a name. A `given` before the word is a name.",
+          "comment": "From `example` at the beginning of a line to the end of the line, `given` before a value is the word of the example: on no other line is it one. After it stands none of the words that are never names and begin no value, no `not in`, no `take` with a value, and no name with `=`; a minus takes away from a name. A `given` before the word is a name, and so is one behind `match` whose brackets hold parts.",
           "begin": "^\\x{FEFF}?[ \\t]*(example)(?![A-Za-z0-9_.])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?=[ \\t]*[^ \\t\\n#])",
           "end": "$",
           "beginCaptures": {
@@ -189,7 +224,7 @@
           "patterns": [
             {
               "name": "keyword.other.cotl",
-              "match": "(?<![A-Za-z0-9_.])(given|fails|keeps)(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[])(?![ \\t]+(?:given|fails|keeps)(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))"
+              "match": "(?<![A-Za-z0-9_.])(?!(?<=[^A-Za-z0-9_.]match[ \\t])(?:given|fails|keeps)[ \\t]*\\{(?![ \\t]*(?:[}(]|(?:[A-Za-z_][A-Za-z0-9_]*|\"(?:\\\\.|[^\"\\\\])*\"|'[^']*')[ \\t]*:)))(given|fails|keeps)(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[])(?![ \\t]+(?:given|fails|keeps)(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?![ \\t]+not[ \\t]+in(?![A-Za-z0-9_]))(?![ \\t]+take(?![A-Za-z0-9_])(?![ \\t]+(?:and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]*[{\"']|[ \\t]+[A-Za-z0-9_(\\[]))"
             },
             {
               "include": "#steps"
@@ -493,6 +528,69 @@
     "marks": {
       "name": "keyword.operator.cotl",
       "match": "==|!=|<=|>=|\\?\\?|=>|\\+=|[-+*/%<>=|]"
+    },
+    "parts_of_match": {
+      "comment": "`match` is a word of the language before a value with a `{` behind it on its line. What stands in those brackets is its parts. In an `example` a few words have a record behind them.",
+      "begin": "(?<![A-Za-z0-9_.])(match)(?![A-Za-z0-9_])(?![ \\t]+(?:given|fails|keeps)[ \\t]*\\{[ \\t]*(?:[}(]|(?:[A-Za-z_][A-Za-z0-9_]*|\"(?:\\\\.|[^\"\\\\])*\"|'[^']*')[ \\t]*:))(?=[ \\t]+(?!(?:and|or|not|in|then|else|if|for|where|let|as|when|gives|starts|ends|matches|retry)(?![A-Za-z0-9_]))[A-Za-z0-9_\"'](?:\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|\\((?:[^()]|\\([^()]*\\))*\\)|==|[^;,:={}\"'()])*\\{)",
+      "end": "(?<=\\})",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.cotl"
+        }
+      },
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "comment": "A record that a part names.",
+              "match": "(?:^|(?<=[{;|]))[ \\t]*(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\.[ \\t]*)?(?!(?:true|false|none|else)(?![A-Za-z0-9_]))([A-Za-z_][A-Za-z0-9_]*)(?=[ \\t]*(?:\\|(?!\\|)|=>|\\{|pass(?![A-Za-z0-9_.])))",
+              "captures": {
+                "1": {
+                  "name": "entity.name.type.cotl"
+                }
+              }
+            },
+            {
+              "comment": "`pass` in the place of the block of a part.",
+              "name": "keyword.control.cotl",
+              "match": "(?<![A-Za-z0-9_.])(?<!=>)(?<!=>[ \\t])pass(?![A-Za-z0-9_.])(?=[ \\t]*(?:$|[;}#\\r]))"
+            },
+            {
+              "include": "#block"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        },
+        {
+          "include": "#round"
+        },
+        {
+          "include": "#values"
+        }
+      ]
+    },
+    "block": {
+      "comment": "The steps of a part, or a record that is its value: its closing bracket does not end the `match`.",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#block"
+        },
+        {
+          "include": "#steps"
+        },
+        {
+          "include": "#values"
+        }
+      ]
     }
   }
 }

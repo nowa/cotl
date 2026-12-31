@@ -1,12 +1,13 @@
 /**
  * The grammar of cotl for tree-sitter, after RFC 0017, "The language: its text".
  *
- * Three things of the language are told by more than the token that comes next,
+ * Four things of the language are told by more than the token that comes next,
  * and the scanner in src/scanner.c tells them:
  *
  * - where the end of a line ends an item, a step or a `let` at the head of a value;
  * - that `each`, `any`, `all`, `count` and `first` are words of the language before
  *   a name and `in`, and names everywhere else;
+ * - that `match` is one before a value with a `{` behind it;
  * - that `until` after `wait` is a word of the language where something follows it
  *   on its line.
  *
@@ -28,14 +29,25 @@ const listed = rule => seq(rule, repeat(seq(',', rule)));
  */
 const held = rule => optional(seq(listed(rule), optional(',')));
 
+/**
+ * The parts of a `match`. The end of a line ends one as it ends a step, also where the next
+ * line begins with `else`, which is a part of its own here.
+ */
+const parts = ($, part) => seq(
+  repeat(';'),
+  optional(seq(part, repeat(seq($._ends_of_part, part)), optional($._ends_of_part))),
+);
+
 module.exports = grammar({
   name: 'cotl',
 
   externals: $ => [
     $._end,
+    $._end_of_part,
     $._each_ahead,
     $._search_ahead,
     $._until_ahead,
+    $._match_ahead,
     // The dot of a name. The end of a line stands on neither side of it outside
     // brackets, and means nothing inside them: `_dot` is the one of a value, which may
     // stand in brackets, `_dot_of_line` that of a name which never does, and
@@ -67,6 +79,8 @@ module.exports = grammar({
     ),
 
     _ends: $ => repeat1(choice($._end, ';')),
+
+    _ends_of_part: $ => repeat1(choice($._end_of_part, ';')),
 
     _item: $ => choice(
       $.place,
@@ -119,14 +133,17 @@ module.exports = grammar({
       field('steps', $.block),
     ),
 
-    // A record that the file declares, with its fields.
+    // A record that the file declares: with its fields, or as one of several records.
     declaration: $ => seq(
       'record',
       field('name', $.word),
-      '{',
-      held($.member),
-      '}',
+      choice(
+        seq('{', held($.member), '}'),
+        seq('=', $._one_of, repeat1(seq('|', $._one_of))),
+      ),
     ),
+
+    _one_of: $ => field('one_of', alias($._name_of_line, $.name)),
 
     member: $ => seq(
       field('name', choice($.word, $.text)),
@@ -218,6 +235,7 @@ module.exports = grammar({
       $.let,
       $.set,
       $.if,
+      $.match,
       $.for,
       $.while,
       $.wait,
@@ -301,6 +319,34 @@ module.exports = grammar({
       optional(seq('else', field('else', choice($.if, $.block)))),
     ),
 
+    match: $ => seq(
+      $._match_ahead,
+      'match',
+      field('value', $._value),
+      '{',
+      parts($, $.part),
+      '}',
+    ),
+
+    // The steps of a `match` for what one of these fits.
+    part: $ => seq($._cases, field('then', choice($.block, 'pass'))),
+
+    _cases: $ => choice('else', seq($._case, repeat(seq('|', $._case)))),
+
+    _case: $ => field('case', choice(
+      alias($._name_of_line, $.name),
+      $.text,
+      $.number,
+      $.duration,
+      alias($._number_below_zero, $.negative),
+      $.bytes,
+      $.true,
+      $.false,
+      $.none,
+    )),
+
+    _number_below_zero: $ => seq('-', choice($.number, $.duration)),
+
     for: $ => seq(
       'for',
       field('name', $.word),
@@ -350,7 +396,7 @@ module.exports = grammar({
 
     _body: $ => seq(repeat(seq($.let, choice($._end, ';'))), field('value', $._value)),
 
-    _value: $ => choice($.conditional, $._or),
+    _value: $ => choice($.conditional, $.match_value, $._or),
 
     conditional: $ => seq(
       'if',
@@ -360,6 +406,18 @@ module.exports = grammar({
       'else',
       field('else', $._value),
     ),
+
+    // A `match` that is a value, whose parts have a value each.
+    match_value: $ => seq(
+      $._match_ahead,
+      'match',
+      field('value', $._value),
+      '{',
+      parts($, $.value_part),
+      '}',
+    ),
+
+    value_part: $ => seq($._cases, '=>', field('then', $._value)),
 
     _or: $ => choice($.or, $._and),
 

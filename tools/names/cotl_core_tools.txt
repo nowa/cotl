@@ -25,6 +25,7 @@ cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
 cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
 cotl_core::tools: fn marks(source: &str, host: &Host) -> Marks
 cotl_core::tools: fn marks_checked(source: &str, host: &Host) -> Result<Marks, MarksError>
+cotl_core::tools: fn missing_parts(source: &str, finding: &Finding) -> Option<MissingParts>
 cotl_core::tools: fn more_than(host: &Host, other: &Host) -> Vec<String>
 cotl_core::tools: fn mounted(host: &Host, entry: Entry) -> Vec<&str>
 cotl_core::tools: fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String
@@ -120,6 +121,10 @@ cotl_core::tools::MarksError: enum, may grow
 cotl_core::tools::MarksError: impl fmt::Display for MarksError
 cotl_core::tools::MarksError: impl std::error::Error for MarksError
 cotl_core::tools::MarksError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::MissingParts: at: usize
+cotl_core::tools::MissingParts: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::tools::MissingParts: struct
+cotl_core::tools::MissingParts: text: String
 cotl_core::tools::Noting: fn new(loaded: &'a Loaded, facts: &'a mut dyn Facts) -> Self
 cotl_core::tools::Noting: fn read(self, zone: &dyn Zone) -> (Vec<(String, Value)>, u64)
 cotl_core::tools::Noting: impl Facts for Noting<'_>

@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.1-alpha.9
+
+31 December 2026.
+
+### New in the tool
+
+- **An editor begins the parts that a `match` has not** ([Language server](../reference/language-server.md#fixes)): an action writes them behind the last one, and leaves what each does to you. `cotl check --json` names what is missing in `lacks`.
+- **The colours of an editor know `match` and `record NAME = A | B`:** the names of records in them stand out as types do.
+- **A page of the guide, [Handle data of several kinds](../guide/kinds.md),** goes from the kinds of a message to a `match`, and to what happens when the service adds one.
+
 ## 0.2.1-alpha.8
 
 31 December 2026.

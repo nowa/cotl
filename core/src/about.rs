@@ -124,6 +124,9 @@ pub struct About {
     one_of: Option<Arc<[Json]>>,
     least: Option<Json>,
     most: Option<Json>,
+    lacks: Vec<String>,
+    /// Whether what it lacks are parts among steps, each with a block.
+    among_steps: bool,
 }
 
 /// No number of JSON is another than itself.
@@ -175,6 +178,17 @@ impl About {
     /// The most that is taken there, as [`About::least`].
     pub fn most(&self) -> Option<Value> {
         self.most.as_ref().and_then(value)
+    }
+
+    /// What has no part in a `match`, with `missing_case`: the names of records and the
+    /// values, each as a part begins with it. There are none where that may be anything.
+    pub fn lacks(&self) -> &[String] {
+        &self.lacks
+    }
+
+    /// Whether each part that is missing has a block of steps, and no value.
+    pub(crate) const fn is_among_steps(&self) -> bool {
+        self.among_steps
     }
 }
 
@@ -416,6 +430,15 @@ impl About {
         }
     }
 
+    /// What has no part in a `match`.
+    pub(crate) fn lacking(lacks: Vec<String>, among_steps: bool) -> Self {
+        Self {
+            lacks,
+            among_steps,
+            ..Self::default()
+        }
+    }
+
     /// The parts as a record, for a host that hands them on as a value.
     pub fn to_value(&self) -> Value {
         value(&self.as_json()).unwrap_or(Value::None)
@@ -455,6 +478,11 @@ impl About {
             ),
             ("least", self.least.clone()),
             ("most", self.most.clone()),
+            (
+                "lacks",
+                (!self.lacks.is_empty())
+                    .then(|| Json::List(self.lacks.iter().map(|one| text(one)).collect())),
+            ),
         ];
         let known = parts.into_iter();
         Json::Object(
@@ -464,7 +492,8 @@ impl About {
         )
     }
 
-    /// Reads the parts from what [`About::to_json`] wrote.
+    /// Reads the parts of a failure from what [`About::to_json`] wrote. What a `match` lacks is
+    /// told before a run, so no failure has it.
     pub(crate) fn read(json: &str) -> Option<Self> {
         let Json::Object(parts) = Json::read(json).ok()? else {
             return None;

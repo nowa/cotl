@@ -28,6 +28,7 @@ mod kinds;
 mod layout;
 mod listed;
 mod marks;
+mod missing;
 mod names;
 mod near;
 mod one_of;

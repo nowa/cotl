@@ -29,6 +29,7 @@ pub use crate::gathered::Gathered;
 pub use crate::host::nearest_line;
 pub use crate::layout::laid_out_checked;
 pub use crate::marks::{GivenAt, Item, Mark, Marks, MarksError, What, marks, marks_checked};
+pub use crate::missing::{MissingParts, missing_parts};
 pub use crate::pattern::{Pattern, PatternError};
 pub use crate::public::{PublicKind, PublicName, PublicParam};
 pub use crate::rules::MODE_WITHOUT_NUMBER;

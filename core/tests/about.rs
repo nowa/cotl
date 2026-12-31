@@ -82,6 +82,9 @@ fn agree(message: &str, about: &About) {
     if let (Some(given), Some(Why::Kind) | None) = (about.given(), about.why()) {
         has(&given.to_string());
     }
+    for missing in about.lacks() {
+        has(missing);
+    }
     // The values that a schema names are written out where the file is read alone.
     let mut values = about.one_of();
     if message.contains("one of the values that its schema names") {
@@ -397,6 +400,33 @@ fn a_failure_has_the_parts_of_its_sentence_and_nothing_of_the_data() {
 }
 
 /// A host reads the parts by their names, and needs no reader of JSON for them.
+/// What has no part in a `match` stands as a part begins with it, where that is known.
+#[test]
+fn a_match_says_what_has_no_part() {
+    let records = "record a { kind: \"a\" }\nrecord b { kind: \"b\" }\nrecord c { kind: \"c\" }\nrecord every = a | b | c\n";
+    for (text, says) in [
+        (
+            "fn f(x: every) = match x { b => 1 }",
+            r#"missing_case {"lacks": ["a", "c"]}"#,
+        ),
+        (
+            "action f(x: every) { match x { b pass; c { stop } } }",
+            r#"missing_case {"lacks": ["a"]}"#,
+        ),
+        (
+            "fn f(x: \"on\" | \"off\" = none) = match x { \"on\" => 1 }",
+            r#"missing_case {"lacks": ["\"off\"", "none"]}"#,
+        ),
+        (
+            "fn f(x: bool) = match x { true => 1 }",
+            r#"missing_case {"lacks": ["false"]}"#,
+        ),
+        ("fn f(x: int) = match x { 1 => 1 }", "missing_case nothing"),
+    ] {
+        assert_eq!(found(&format!("{records}{text}\n")), says, "{text}");
+    }
+}
+
 #[test]
 fn the_parts_are_given_by_their_names() {
     let text = "action a() { p.do layout={panes: [{size: 0}]} side=3 }";

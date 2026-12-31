@@ -62,15 +62,16 @@ syn region cotlBytes start=/\v%([A-Za-z0-9_])@1<!x"/ end=/"/
 " where Vim reads the file with the ends of lines of another system.
 syn match cotlComment /#[^\r]*/ contains=@Spell
 
-syn cluster cotlValues contains=cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlBytes,cotlComment
+syn cluster cotlValues contains=cotlMatch,cotlMatchParts,cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlBytes,cotlComment
 
 " Words that are read by their place in a step.
 " `given`, `fails` and `keeps` are words of an example from `example` at the beginning
 " of a line to the end of the line, before a value: on no other line are they. After each
 " stands none of the words that are never names and begin no value, no `not in`, no
 " `take` with a value, and no name with `=`; a minus takes away from a name. One that
-" stands before another of them is a name.
-syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=%([ \t]+%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!/ contained
+" stands before another of them is a name, and so is one behind `match` whose brackets
+" hold parts.
+syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!%(%([^A-Za-z0-9_.]match[ \t]+)@<=%(given|fails|keeps)[ \t]*\{%([ \t]*%([}(]|%([A-Za-z_][A-Za-z0-9_]*|"%(\\.|[^"\\])*"|'[^']*')[ \t]*:))@!)@!%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=%([ \t]+%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!/ contained
 syn match cotlModeWord /\v%(single|restart|queue|parallel)%([A-Za-z0-9_])@!/ contained
 syn match cotlMode /\v%([A-Za-z0-9_.])@1<!mode%([A-Za-z0-9_])@!%([ \t]+%(single|restart|queue|parallel)%([A-Za-z0-9_])@!)@=/ nextgroup=cotlModeWord skipwhite
 syn match cotlTime /\v%([A-Za-z0-9_.])@1<!%(held|every)%([A-Za-z0-9_])@!%([ \t]+[0-9])@=/
@@ -88,6 +89,14 @@ syn match cotlWaitUntil /\v%(%(^%ufeff?|[{;])[ \t]*)@<=wait%([ \t]+until%([A-Za-
 syn match cotlRetryWait /\v%([A-Za-z0-9_.])@1<!wait%([A-Za-z0-9_])@!%([ \t]*%(\=%([=>])@!|\+\=|:))@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]+[A-Za-z0-9_"'([{-])@=/ contained
 
 syn cluster cotlSteps contains=cotlMode,cotlTime,cotlEachLine,cotlEach,cotlRetry,cotlElsePass,cotlUpTo,cotlStep,cotlWaitUntil
+
+" `match` is a word of the language before a value with a `{` behind it on its line. What
+" stands in those brackets is its parts, and each begins with what it fits.
+syn match cotlMatch /\v%([A-Za-z0-9_.])@1<!match%([A-Za-z0-9_])@!%([ \t]+%(given|fails|keeps)[ \t]*\{[ \t]*%([}(]|%([A-Za-z_][A-Za-z0-9_]*|"%(\\.|[^"\\])*"|'[^']*')[ \t]*:))@!%([ \t]+%(%(and|or|not|in|then|else|if|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@![A-Za-z0-9_"']@=%("%(\\.|[^"\\])*"|'[^']*'|\(%([^()]|\([^()]*\))*\)|\=\=|[^;,:={}"'()])*\{)@=/
+syn region cotlBlock matchgroup=cotlBracket start=/{/ end=/}/ contained transparent contains=cotlBlock,cotlMatchParts,@cotlSteps,@cotlValues
+syn region cotlMatchParts matchgroup=cotlBracket start=/\v%(%([A-Za-z0-9_.])@1<!match[ \t]+%(%(and|or|not|in|then|else|if|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@![A-Za-z0-9_"']@=%("%(\\.|[^"\\])*"|'[^']*'|\(%([^()]|\([^()]*\))*\)|\=\=|[^;,:={}"'()])*)@<=%(%(match[ \t]+%(given|fails|keeps)[ \t]*)@<=\{[ \t]*%([}(]|%([A-Za-z_][A-Za-z0-9_]*|"%(\\.|[^"\\])*"|'[^']*')[ \t]*:))@!\{/ end=/}/ transparent contains=cotlCase,cotlCasePass,cotlBlock,@cotlValues
+syn match cotlCase /\v%(%(^|[{;|])[ \t]*%([A-Za-z_][A-Za-z0-9_]*[ \t]*\.[ \t]*)?)@<=%(%(true|false|none|else)%([A-Za-z0-9_])@!)@![A-Za-z_][A-Za-z0-9_]*%([A-Za-z0-9_])@!%([ \t]*%(\||\=\>|\{|pass%([A-Za-z0-9_.])@!))@=/ contained
+syn match cotlCasePass /\v%([A-Za-z0-9_.]|\=\>|\=\>[ \t])@<!pass%([A-Za-z0-9_.])@!%([ \t]*%($|[;}#\r]))@=/ contained
 
 " Words that begin an item of a file.
 syn region cotlExample matchgroup=cotlItemWord start=/\v%(^%ufeff?[ \t]*)@<=example%([A-Za-z0-9_.])@!%([ \t]*%(\=%([=>])@!|\+\=|:))@!%([ \t]*[^ \t\r#])@=/ end=/$/ transparent contains=cotlGiven,@cotlSteps,@cotlValues
@@ -107,6 +116,10 @@ syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=%(fn|action)%([ \t]+[A-Za-z_][A-Za
 syn region cotlFields matchgroup=cotlBracket start=/{/ end=/}/ contained transparent contains=cotlType,cotlDeclared,cotlDeclaredDotted,cotlBraces,cotlRound,@cotlValues
 syn match cotlRecordName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlFields skipwhite
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=record%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\{)@=/ nextgroup=cotlRecordName skipwhite
+syn match cotlOneOf /\v%([A-Za-z_][A-Za-z0-9_]*[ \t]*\.[ \t]*)@<=[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*%([A-Za-z0-9_]|[ \t]*\.)@!/ contained
+syn region cotlSeveral matchgroup=cotlOperator start=/=/ matchgroup=NONE excludenl end=/\v$%(\_s*\|)@!/ contained transparent contains=cotlOneOf,cotlOperator,cotlComment
+syn match cotlSeveralName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlSeveral skipwhite
+syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=record%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/ nextgroup=cotlSeveralName skipwhite
 
 " The line that says the place.
 syn match cotlPlaceWord /\v%([A-Za-z0-9_.])@1<!%(pack|lines)%([A-Za-z0-9_])@!/ contained
@@ -137,6 +150,8 @@ hi def link cotlTo cotlControl
 hi def link cotlElsePass cotlControl
 hi def link cotlPass cotlControl
 hi def link cotlEach cotlControl
+hi def link cotlMatch cotlControl
+hi def link cotlCasePass cotlControl
 hi def link cotlEachLine cotlControl
 hi def link cotlTake cotlControl
 hi def link cotlKeyword Keyword
@@ -151,6 +166,9 @@ hi def link cotlPlaceName Identifier
 hi def link cotlType Type
 hi def link cotlDeclared Type
 hi def link cotlRecordName Type
+hi def link cotlSeveralName Type
+hi def link cotlOneOf Type
+hi def link cotlCase Type
 
 let b:current_syntax = 'cotl'
 

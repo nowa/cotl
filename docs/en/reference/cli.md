@@ -390,6 +390,7 @@ The message of a finding and of a failure is a sentence in English, for a person
 | `takes` | The kinds of value that are taken there, a list of the words that `kind(x)` gives |
 | `given` | The kinds that the value given may have, a list of the same words: one, while a file runs |
 | `one_of` | The values that the schema names |
+| `lacks` | What has no part in a `match`, each as the part begins |
 | `least`, `most` | The bounds that hold there, each where there is one. For a `given` of `duration` they are seconds |
 
 So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "range", "name": "width", "in": "column", "given": ["int"], "least": 0.3, "most": 1}`.
@@ -402,6 +403,7 @@ So `column(width=5)`, where the schema has `width` from 0.3 to 1, is `{"why": "r
 | `not_there` | `name`, where the text writes the name of the field |
 | `no_fact`, `no_action`, `no_function`, `no_event`, `not_here`, `event_field`, `no_field` | `name`, and `in` where the text says it |
 | `limit` | `name`, as a place names the limit, and `most` |
+| `missing_case` | `lacks`, where the values that there may be are known |
 
 - **The parts are of the text and of the schemas, never of the data.** A text that was given, a number outside its bounds, and the name of a field that only the data has are in no part, though the message may write how they begin. So a host can show the parts, and keep them in a log, where the data may be what a person copied.
 - **Who gave the failure** stands beside its code as `by`: `language`, where the language says that the step fails; `host`, for what the host answered for a fact or an action; and `script`, for each `fail`, `fail failed` as well. The code, the message and the result of a failure by `script` may be computed from data, and it has no parts.

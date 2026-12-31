@@ -285,11 +285,11 @@ GROUPS = [
         re.compile(
             r"^cotl(Keyword|Control|OperatorWord|Constant|ItemWord|PlaceWord|Step"
             r"|WaitUntil|Until|RetryWait|UpTo|To|ElsePass|Pass|Each|EachLine|Take|Given|Mode"
-            r"|ModeWord|Time)$"
+            r"|ModeWord|Time|Match|CasePass)$"
         ),
         "words",
     ),
-    (re.compile(r"^cotl(Type|Declared|RecordName)$"), "types"),
+    (re.compile(r"^cotl(Type|Declared|RecordName|SeveralName|OneOf|Case)$"), "types"),
     (re.compile(r"^cotlComment$"), "comments"),
     (re.compile(r"^cotlPattern$"), "patterns"),
 ]
@@ -459,6 +459,14 @@ ENDS = ("\n", " \n", " # c\n", "\n\n", "\r\n")
 
 # How such a text is named after the text that it is made of.
 BROKEN = ", with the end of a line after "
+
+# Where a line ends with `match given {`, the next one says whether the brackets hold the
+# record of an example, as `} gives 4` does, or the parts of a `match`. Both take the parts.
+APART |= {
+    f"{TEST}match.txt: A name called match before a record in an example"
+    f"{BROKEN}24 of its pieces: {end!r}"
+    for end in ENDS
+}
 
 
 class Text(NamedTuple):

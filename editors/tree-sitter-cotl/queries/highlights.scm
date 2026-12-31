@@ -53,6 +53,9 @@
     "record"
   ] @type.builtin)
 (type (name (word) @type .))
+(declaration one_of: (name (word) @type .))
+(part case: (name (word) @type .))
+(value_part case: (name (word) @type .))
 
 ; Values that are written.
 
@@ -119,6 +122,7 @@
   "if"
   "then"
   "else"
+  "match"
 ] @keyword.conditional
 
 [
