@@ -232,8 +232,8 @@ fn a_pack_of_a_program_has_one_place_for_each() {
 fn the_values_that_a_schema_of_bytes_names_are_in_base64() {
     let of = schema(r#"{"type": "string", "contentEncoding": "base64", "enum": ["aGk=", "AA=="]}"#);
     assert_eq!(
-        of.one_of,
-        Some(vec![Json::Text("aGk=".into()), Json::Text("AA==".into())])
+        ***of.one_of.as_ref().unwrap(),
+        [Json::Text("aGk=".into()), Json::Text("AA==".into())]
     );
     let fits = |value: Value| of.refuses(&value, crate::Taker::Named("it")).is_none();
     assert!(fits(Value::bytes(b"hi".to_vec())) && fits(Value::bytes(vec![0])));

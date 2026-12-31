@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.0-alpha.27
+
+31 December 2026.
+
+### Changed
+
+- **A message names 12 of the texts that a type has, and says how many more there are.** It named every one, which for a type of thousands is a message of thousands. `one_of` in the parts of an error has all of them, as before.
+
+### Mended
+
+- **A type of very many texts takes no more time than one of a few.** `"a" | "b" | …` was gone through for each value, and no unit was counted for that: with tens of thousands of texts a run took seconds that its bound did not see.
+
 ## 0.2.0-alpha.26
 
 31 December 2026.

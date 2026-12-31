@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::host::Host;
 use crate::host::names::{Entries, Entry, by_length};
 use crate::listed::Listed;
+use crate::one_of::OneOf;
 
 #[doc(hidden)]
 pub use crate::json::Json;
@@ -772,7 +773,7 @@ pub fn schema(
         required,
         closed,
         items: items.map(Box::new),
-        one_of,
+        one_of: one_of.map(|values| Box::new(OneOf::new(values))),
         numbers: Range::between(numbers),
         elements: Range::between(elements),
         description: description.map(Words::Borrowed),

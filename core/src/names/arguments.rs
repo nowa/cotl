@@ -15,10 +15,10 @@ use super::{Finder, Head, Local, listed};
 use crate::about::{About, Spot, Why};
 use crate::failure::Work;
 use crate::finding::{Code, Found};
-use crate::fits::is_one_of;
 use crate::functions::{self, Function, KindSet, Takes};
 use crate::host::{Mounted, nearest_within};
 use crate::json::Json;
+use crate::one_of::OneOf;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits, Schema, Words};
 use crate::span::Span;
@@ -49,7 +49,9 @@ impl<'s> Slot<'s> {
     pub(super) fn of_function(param: &'s functions::Param) -> Self {
         let words = param.words.map(|words| {
             Cow::Owned(Schema {
-                one_of: Some(words.map(|word| Json::Text(word.to_owned())).to_vec()),
+                one_of: Some(Box::new(OneOf::new(
+                    words.map(|word| Json::Text(word.to_owned())).to_vec(),
+                ))),
                 ..only(Kinds::TEXT)
             })
         });
@@ -81,7 +83,7 @@ impl<'s> Slot<'s> {
         {
             schema.kinds = schema.kinds.with(Kinds::NULL);
             if let Some(values) = &mut schema.one_of {
-                values.push(Json::Null);
+                **values = values.with_none();
             }
         }
         Self {
@@ -157,15 +159,16 @@ fn schema_of(kind: &Type) -> Schema {
             ..only(Kinds::ARRAY)
         },
         Type::OneOf(texts) => Schema {
-            one_of: Some(
-                texts
-                    .iter()
-                    .map(|text| Json::Text(text.to_string()))
-                    .collect(),
-            ),
+            one_of: Some(Box::new(one_of(texts))),
             ..only(Kinds::TEXT)
         },
     }
+}
+
+/// The texts that a type of a file names.
+pub(super) fn one_of(texts: &[Box<str>]) -> OneOf {
+    let all = texts.iter().map(|text| Json::Text(text.to_string()));
+    OneOf::new(all.collect())
 }
 
 /// How something is used, as a hint shows it: `split(t, sep?)`.
@@ -813,12 +816,11 @@ impl<'a> Finder<'a> {
         if let Some(values) = &schema.one_of
             && let Some(json) = as_json(value)
             && !Data::of_json(&json, &mut Work::new(None, Limits::default()))
-                .is_ok_and(|given| is_one_of(values, &given))
+                .is_ok_and(|given| values.has(&given))
         {
-            let shown: Vec<String> = values.iter().map(shown_value).collect();
             let message = format!(
                 "{at} is {}, and this is {}",
-                listed(&shown, "or"),
+                values.shown(),
                 shown_value(&json)
             );
             let texts = values.iter().filter_map(|value| match value {
