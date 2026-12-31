@@ -162,6 +162,11 @@ action serve(port: int = 8000) {
 | `s.find(x)`、`s.index(x)`、`xs.index(x)`，以及 JavaScript 的 `s.indexOf(x)` | `find(t, a) ?? none`，找不到时得到 `none` 而不是 -1；或 `find(t, a)`，找不到时失败 |
 | `tomllib.load(f)` | `toml.parse(file.read(p))` |
 | `ThreadPoolExecutor(4).map(fn, xs)` | `_work x each x in xs parallel 4 as results` |
+| `for i, x in enumerate(xs):` | `for i in range(len(xs)) { … xs[i] … }` |
+| `for a, b in zip(xs, xs[1:]):` | `for i in range(1, len(xs)) { … xs[i - 1], xs[i] … }` |
+| `re.split(r"\s*[,;]\s*", s)` | `split(re.replace(t, re"\s*[,;]\s*", "\u{0}"), "\u{0}")` |
+| `s.rstrip("\n")`、`s.rstrip()`、`s.lstrip()` | `strip_suffix(t, "\n")`（只去掉一个）、`re.replace(t, re"\s+$", "")`、`re.replace(t, re"^\s+", "")` |
+| `math.floor(x)`、`math.sin(x)`、`math.pi`、`math.hypot(a, b)` | `floor(x)`、`math.sin(x)`、`math.pi`、`math.sqrt(a * a + b * b)` |
 | `[f(x) for x in xs if cond]` | `[f(x) for x in xs where cond]` |
 | `os.environ.get("K", "d")` | `env("K") ?? "d"` |
 | `sys.exit(2)` | `script.fail "why" status=2` |

@@ -202,6 +202,11 @@ action serve(port: int = 8000) {
 | `tempfile.mkdtemp()`, `tempfile.TemporaryDirectory()` | `file.temp dir=true keep=true as tmp`, which stays; `file.temp dir=true as tmp`, which is removed with the run |
 | `time.sleep(5)` | `wait 5s` |
 | `x if c else y`, `None`, `x is None` | `if n > 0 then a else b`, `none`, `a == none` |
+| `for i, x in enumerate(xs):` | `for i in range(len(xs)) { out.print f"{i} {xs[i]}" }` |
+| `for a, b in zip(xs, xs[1:]):` | `for i in range(1, len(xs)) { out.print f"{xs[i - 1]} {xs[i]}" }` |
+| `re.split(r"\s*[,;]\s*", s)` | `split(re.replace(t, re"\s*[,;]\s*", "\u{0}"), "\u{0}")` |
+| `s.rstrip("\n")`, `s.rstrip()`, `s.lstrip()` | `strip_suffix(t, "\n")`, which takes one, `re.replace(t, re"\s+$", "")`, `re.replace(t, re"^\s+", "")` |
+| `math.floor(x)`, `math.sin(x)`, `math.pi`, `math.hypot(x, y)` | `floor(n)`, `math.sin(n)`, `math.pi`, `math.sqrt(n * n + 1)` |
 | `[f(x) for x in xs if c]` | `[upper(x) for x in xs where x != ""]` |
 | `{x.id: x for x in xs}`, `dict(zip(files, xs))`, `{**d, **p}` | `{(x.id): x for x in xs}`, `{(files[i]): xs[i] for i in range(len(files))}`, `merge(d, with=p)` |
 | `f"{x:.2f}"`, `f"{n:03}"`, `f"{n:x}"` | `text(n, digits=2)`, `text(n, whole=3)`, `text(n, 16)` |
