@@ -1,4 +1,4 @@
-name: Try on macOS
+name: Try on GitHub's machines
 on:
   push:
     branches: [mac-try]
@@ -6,22 +6,38 @@ permissions:
   contents: read
 env:
   RUST: 1.100.1
-  MAIN: 64a4dc63247a9b828f8bfa770814f91bf1a86d6c
+  BELOW: 289f0d23854d5d91c2a458f4026330cfe5e3f734
+  ABOVE: 11835280e5364ef14ee2c2ff8324e91d51b3967e
 jobs:
-  whole:
+  counts:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: --cfg fuzzing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp try/record-review.patch "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$MAIN"
-          git apply "$RUNNER_TEMP/piece.patch"
-          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
-          rustup run "$RUST" cargo fmt --all
-          git diff --stat | tail -1
-          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || true
-          rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
+          rustup toolchain install "$RUST" --profile minimal
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends valgrind
+          git checkout -q --detach "$ABOVE"
+          git worktree add --detach ../prev "$BELOW"
+          for at in ../prev .; do
+            (cd $at && rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench)
+          done
+          B=glibc.cpu.x86_rep_movsb_threshold=1000000000:glibc.cpu.x86_rep_stosb_threshold=1000000000:glibc.cpu.hwcaps=-AVX2
+          count() { GLIBC_TUNABLES=$3 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$4" "$1/target/bench/release/cotl-bench" shell_seen "$2" 2>&1 | grep 'I *refs' | sed 's/.*refs: *//; s/,//g'; }
+          for at in ../prev .; do
+            for with in plain mxfast; do
+              T=$B; if [ $with = mxfast ]; then T=$B:glibc.malloc.mxfast=0; fi
+              n=$(echo "$at" | tr -dc a-z)
+              a=$(count $at 4 "$T" "$RUNNER_TEMP/cg-$n-$with-4"); b=$(count $at 0 "$T" "$RUNNER_TEMP/cg-$n-$with-0")
+              echo "RESULT ${n:-this} $with $(( (a - b) / 4 ))"
+            done
+          done
+          for f in "$RUNNER_TEMP"/cg-*-plain-4; do
+            echo "FUNCTIONS $f"; cg_annotate "$f" 2>/dev/null | grep -E 'libc|malloc|ld-linux|cotl-bench|PROGRAM' | head -24 | cut -c1-200
+          done
